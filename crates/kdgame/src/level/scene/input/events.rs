@@ -42,7 +42,6 @@ pub(in crate::level::scene) enum HotKey {
     GodSquad,
     CheatHealth,
     CheatMp,
-    CheatItems,
     /// `X`: инспектор гекса под курсором (режим разработчика, [`crate::core::dev_mode`]).
     HexInspector,
 }
@@ -56,7 +55,6 @@ impl HotKey {
                 | Self::GodSquad
                 | Self::CheatHealth
                 | Self::CheatMp
-                | Self::CheatItems
                 | Self::HexInspector
         )
     }
@@ -101,7 +99,6 @@ impl HotKey {
             KeyCode::KeyQ if !repeat => Some(Self::GodSquad),
             KeyCode::KeyA if !repeat => Some(Self::CheatHealth),
             KeyCode::KeyO if !repeat => Some(Self::CheatMp),
-            KeyCode::KeyD if !repeat => Some(Self::CheatItems),
             KeyCode::KeyX if !repeat => Some(Self::HexInspector),
             _ => None,
         }
@@ -164,7 +161,7 @@ impl GameScene {
     pub(in crate::level::scene) fn on_relative_motion(&mut self, delta: (f64, f64)) -> SceneCmd {
         let (x, y) = delta;
         if x.is_finite() && y.is_finite() {
-            let overlay = self.shell.options.is_some();
+            let overlay = self.shell.options.is_some() || self.console_open();
             if self.input.captured {
                 if !overlay {
                     // Игрок держит камеру — `Self::suspend_camera_take`.
@@ -218,6 +215,10 @@ impl GameScene {
         event: &UiEvent,
         ctx: &mut SceneCtx,
     ) -> Option<SceneCmd> {
+        // Консоль (`~`, режим разработчика) — над всеми слоями: пока открыта, ввод уходит в неё, а не в игру.
+        if let Some(command) = self.pump_console(event) {
+            return Some(command);
+        }
         // «Помощник»: F1 (`byte_6CAB8B`) читает менеджер на следующем кадре; событие дальше идёт как шло (клавишу «Помощник» не съедает).
         if let UiEvent::Key {
             code: KeyCode::F1,
@@ -440,7 +441,7 @@ impl GameScene {
                 self.toggle_hex_inspector();
                 None
             }
-            HotKey::GodSquad | HotKey::CheatHealth | HotKey::CheatMp | HotKey::CheatItems => {
+            HotKey::GodSquad | HotKey::CheatHealth | HotKey::CheatMp => {
                 self.run_cheat_hotkey(hotkey);
                 None
             }
@@ -653,20 +654,13 @@ impl GameScene {
             }
             // `O` -- очки действия всех живых бойцов отряда в 999, «на ход»:
             // следующее начало хода стороны перепишет их по-родному.
-            HotKey::CheatMp => {
-                if !self.player_input_locked() {
-                    let touched = self.debug_cheat_squad_mp(CHEAT_MP);
-                    eprintln!(
-                        "kdr level {}: очки действия = {CHEAT_MP} у {touched} бойца(ов) \
+            HotKey::CheatMp if !self.player_input_locked() => {
+                let touched = self.debug_cheat_squad_mp(CHEAT_MP);
+                eprintln!(
+                    "kdr level {}: очки действия = {CHEAT_MP} у {touched} бойца(ов) \
                                  (до конца хода)",
-                        self.level.name
-                    );
-                }
-            }
-            // `D` -- выдать предметы из cheats.txt рабочего каталога; файла нет --
-            // создается шаблон с абсолютным путём в отладочном выводе.
-            HotKey::CheatItems => {
-                self.cheat_give_items();
+                    self.level.name
+                );
             }
             _ => {}
         }

@@ -1,0 +1,207 @@
+//! Консоль сверху (`~`, `console/`): открытие тильдой, ввод только в неё, команды `give`/`get`/`help`, режим разработчика.
+use super::*;
+
+/// Набрать строку так, как её присылает окно: `Text` на каждый символ, затем `Enter`.
+fn enter_line(scene: &mut GameScene, ctx: &mut SceneCtx, line: &str) {
+    for ch in line.chars() {
+        scene.on_event(UiEvent::Text(ch.to_string()), ctx);
+    }
+    scene.on_event(key_event(KeyCode::Enter, true), ctx);
+}
+
+fn backpack_things(scene: &GameScene, body: usize) -> Vec<crate::logic::carried::Carried> {
+    scene
+        .body(body)
+        .inventory
+        .iter_group(crate::logic::death::Group::Backpack)
+        .map(|(_, item)| item.clone())
+        .collect()
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_tilde_opens_the_console_and_give_hands_out_sets_and_single_names() {
+    crate::core::dev_mode::set_thread_override(Some(true));
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    let before = backpack_things(&scene, fighter).len();
+    let purse_before = scene.trade.purse.amount();
+
+    assert!(!scene.console_open());
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(scene.console_open(), "тильда открывает консоль");
+    // Платформа присылает символ клавиши-тильды текстом следом за нажатием: в строку он не попадает.
+    scene.on_event(UiEvent::Text("`".into()), &mut ctx);
+    assert_eq!(scene.debug.console.input, "");
+
+    enter_line(
+        &mut scene,
+        &mut ctx,
+        "give notebook money500 amc4 no_such_item_xyz",
+    );
+    let things = backpack_things(&scene, fighter);
+    assert!(
+        things.iter().any(
+            |item| matches!(item, crate::logic::carried::Carried::Key(name) if name == "notebook")
+        ),
+        "набор notebook лежит в рюкзаке: {things:?}"
+    );
+    assert!(
+        things.iter().any(|item| item.sys_name() == Some("amc4")),
+        "одиночное имя amc4 лежит в рюкзаке: {things:?}"
+    );
+    assert_eq!(
+        scene.trade.purse.amount(),
+        purse_before + 500,
+        "набор money500 пополняет кошелёк, а не рюкзак"
+    );
+    assert_eq!(
+        things.len(),
+        before + 2,
+        "мусорное имя ничего не добавило, деньги не в рюкзаке"
+    );
+    let output = scene.debug.console.lines.join("\n");
+    assert!(
+        output.contains("> give notebook") && output.contains("no_such_item_xyz"),
+        "эхо и диагноз мусорного имени видны в консоли: {output}"
+    );
+    assert_eq!(
+        scene.debug.console.history.last().map(String::as_str),
+        Some("give notebook money500 amc4 no_such_item_xyz")
+    );
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_open_console_keeps_every_key_away_from_the_game_and_escape_only_closes_it() {
+    crate::core::dev_mode::set_thread_override(Some(true));
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    scene.debug_set_body_health(fighter, 3);
+    let health_before = scene.body(fighter).health;
+    let mp_before = scene.body(fighter).current_mp;
+
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(scene.console_open());
+    // Q (бог), A (здоровье), O (очки), I (инвентарь), J (журнал), F11/`\` (снимок): печатаются, а не исполняются.
+    for (code, ch) in [
+        (KeyCode::KeyQ, "q"),
+        (KeyCode::KeyA, "a"),
+        (KeyCode::KeyO, "o"),
+        (KeyCode::KeyI, "i"),
+        (KeyCode::KeyJ, "j"),
+        (KeyCode::Backslash, "\\"),
+    ] {
+        scene.on_event(key_event(code, true), &mut ctx);
+        scene.on_event(UiEvent::Text(ch.into()), &mut ctx);
+        scene.on_event(key_event(code, false), &mut ctx);
+    }
+    assert_eq!(
+        scene.debug.console.input, "qaoij\\",
+        "символы в строке ввода"
+    );
+    assert!(scene.debug.god_teams.is_empty(), "Q не взвела бога");
+    assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
+    assert_eq!(scene.body(fighter).current_mp, mp_before, "O не дошла");
+    assert_eq!(
+        scene.ui.screens.current().screen_name(),
+        None,
+        "I и J не открыли экраны"
+    );
+    assert!(
+        scene.debug.scene_dump_requested.is_none(),
+        "`\\` не просит снимок"
+    );
+
+    // Esc закрывает ТОЛЬКО консоль: внутриигровое меню не открывается.
+    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert!(!scene.console_open());
+    assert!(scene.shell.options.is_none(), "Esc консоли не открыл меню");
+    // После закрытия мир слышит клавиши снова.
+    scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+    assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_console_commands_god_hp_get_level_and_help_answer() {
+    crate::core::dev_mode::set_thread_override(Some(true));
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+
+    enter_line(&mut scene, &mut ctx, "god on");
+    assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
+    enter_line(&mut scene, &mut ctx, "god off");
+    assert!(!scene.debug.god_teams.contains(squad::PLAYER_TEAM));
+    enter_line(&mut scene, &mut ctx, "hp");
+    assert!(
+        scene
+            .body(fighter)
+            .health
+            .is_some_and(|h| h.current >= CHEAT_HP),
+        "hp поднял здоровье бойца"
+    );
+
+    scene.debug.console.lines.clear();
+    enter_line(&mut scene, &mut ctx, "level");
+    enter_line(&mut scene, &mut ctx, "get port.debug.enabled");
+    enter_line(&mut scene, &mut ctx, "get no.such.key");
+    enter_line(&mut scene, &mut ctx, "nonsense");
+    enter_line(&mut scene, &mut ctx, "help give");
+    let output = scene.debug.console.lines.join("\n");
+    assert!(output.contains("уровень h_sandbox"), "{output}");
+    assert!(output.contains("port.debug.enabled = "), "{output}");
+    assert!(output.contains("ключа «no.such.key» нет"), "{output}");
+    assert!(
+        output.contains("неизвестная команда «nonsense»"),
+        "{output}"
+    );
+    assert!(output.contains("give <набор|предмет>"), "{output}");
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_tilde_does_nothing_outside_developer_mode_and_the_console_closes_itself() {
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+
+    crate::core::dev_mode::set_thread_override(Some(false));
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(
+        !scene.console_open(),
+        "без режима разработчика тильда молчит"
+    );
+
+    crate::core::dev_mode::set_thread_override(Some(true));
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(scene.console_open());
+    // Вторая тильда закрывает.
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(!scene.console_open());
+    // Режим выключили при открытой консоли: следующее событие её закрывает.
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(scene.console_open());
+    crate::core::dev_mode::set_thread_override(Some(false));
+    scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+    assert!(!scene.console_open());
+}

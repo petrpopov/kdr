@@ -18,10 +18,10 @@
   "entries": 11499,
   "distinct_addresses": 4888,
   "distinct_symbols": 3342,
-  "wired_false": 174,
+  "wired_false": 176,
   "verified_gold": 543,
-  "verified_test": 5330,
-  "verified_none": 5626,
+  "verified_test": 5333,
+  "verified_none": 5623,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -342,7 +342,7 @@
   {
    "rva_fn": "sub_401950",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -8689,7 +8689,7 @@
   {
    "rva_fn": "sub_443F20",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -14547,7 +14547,7 @@
   {
    "rva_fn": "sub_464790",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -15130,7 +15130,7 @@
   {
    "rva_fn": "sub_465E40",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -17764,7 +17764,7 @@
   {
    "rva_fn": "sub_47499D",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -17797,7 +17797,7 @@
   {
    "rva_fn": "sub_474B9F",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -20449,7 +20449,7 @@
   {
    "rva_fn": "sub_47AD91",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -20460,7 +20460,7 @@
   {
    "rva_fn": "sub_47AD9B",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -20504,7 +20504,7 @@
   {
    "rva_fn": "sub_47B230",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -20680,7 +20680,7 @@
   {
    "rva_fn": "sub_47B860",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -22397,7 +22397,7 @@
   {
    "rva_fn": "sub_4817DE",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -22408,7 +22408,7 @@
   {
    "rva_fn": "sub_4817F0",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -26715,7 +26715,7 @@
   {
    "rva_fn": "sub_4979C0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -29037,7 +29037,7 @@
   {
    "rva_fn": "sub_4AF970",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -45852,7 +45852,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::debug::world::GameScene::debug_put_in_backpack",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:929",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:922",
    "role": "Тестовый шов: поднести предмет В РЮКЗАК живого тела — порт-онли выдача для проверок лута, тот же [`crate::logic::death::Inventory::insert`], каким `{ПСК sub_516F50}` кладёт вещи скрипты ([`Self::debug_give_set_to`]); ден",
    "verified": "test",
    "wired": false,
@@ -60365,14 +60365,15 @@
   },
   {
    "rva_fn": "sub_537C60",
-   "ours": "level::scene::cheats::GameScene::cheat_give_items",
-   "at": "crates/kdgame/src/level/scene/cheats.rs:24",
-   "role": "Чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный предмет в рюкзак тела `player`, а без него — первого живого бойца отряда ([`Self::cheat_target`]).",
+   "ours": "level::scene::cheats::GameScene::cheat_give",
+   "at": "crates/kdgame/src/level/scene/cheats.rs:17",
+   "role": "Команда консоли `give`: выдать каждое названное имя в рюкзак тела `player`, а без него — первого живого бойца отряда ([`Self::cheat_target`]). Строки ответа идут в консоль.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_537C60",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_537C60",
@@ -62304,7 +62305,7 @@
   {
    "rva_fn": "sub_545650",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -65014,7 +65015,7 @@
   {
    "rva_fn": "sub_548450",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -67566,7 +67567,7 @@
   {
    "rva_fn": "sub_54F490",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -68248,7 +68249,7 @@
   {
    "rva_fn": "sub_550490",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:76",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -68700,7 +68701,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::debug::world::GameScene::debug_corpse_shelf_items",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:942",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:935",
    "role": "Тестовый шов: описания предметов на ПОЛКЕ ТРУПА — те же имена, что у [`Self::debug_ground_descriptions`]. Пусто без открытого окна: полку показывает только `InventoryUi::corpse_shelf`, как у оригинала — `UsualGround` жив",
    "verified": "test",
    "wired": false,
@@ -80909,7 +80910,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "level::scene::debug::world::GameScene::debug_relation",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:534",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:527",
    "role": "Шов headless-прогона: прочитать отношение `a` к `b` из ЖИВОЙ таблицы уровня; парный к [`Self::debug_set_relation`]: без него проверка видит писателя, но не то, что пережило перечитывание `alignment.txt` на входе ([`Self:",
    "verified": "test",
    "wired": false,
@@ -81383,7 +81384,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::debug::world::GameScene::debug_relation",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:534",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:527",
    "role": "Шов headless-прогона: прочитать отношение `a` к `b` из ЖИВОЙ таблицы уровня; парный к [`Self::debug_set_relation`]: без него проверка видит писателя, но не то, что пережило перечитывание `alignment.txt` на входе ([`Self:",
    "verified": "test",
    "wired": false,
@@ -86369,7 +86370,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -86788,7 +86789,7 @@
   {
    "rva_fn": "sub_5823E0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -86877,7 +86878,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -87284,7 +87285,7 @@
   {
    "rva_fn": "sub_5832E0",
    "ours": "level::scene::debug::world::GameScene::debug_kill_body_torn_apart",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:797",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:790",
    "role": "Тестовый шов: то же, но «разорвало на части» — ветка A `sub_5832E0` (бит сущности `0x200000`, ставит повреждатель `sub_584D60` при уроне выше порога) без подбора оружия с таким уроном.",
    "verified": "test",
    "wired": false,
@@ -88353,7 +88354,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "level::scene::debug::world::GameScene::debug_kill_body_torn_apart",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:797",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:790",
    "role": "Тестовый шов: то же, но «разорвало на части» — ветка A `sub_5832E0` (бит сущности `0x200000`, ставит повреждатель `sub_584D60` при уроне выше порога) без подбора оружия с таким уроном.",
    "verified": "test",
    "wired": false,
@@ -90953,7 +90954,7 @@
   {
    "rva_fn": "sub_597C10",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -90997,7 +90998,7 @@
   {
    "rva_fn": "sub_597C80",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:652",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:654",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -103748,7 +103749,7 @@
   {
    "rva_fn": "sub_5BAF80",
    "ours": "level::scene::debug::world::GameScene::debug_explosion_voice",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:804",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:797",
    "role": "Тестовый шов: событие-взрыв `sub_5BAF80` (`1`) — тот же вызов, которым пуля ([`Self::apply_bullet_arrival`]) и детонация ([`Self::detonate_grenade`]) кормят `ShootSndPlayer`. Плазменного боеприпаса в руках отряда на сток",
    "verified": "test",
    "wired": false,
@@ -109509,14 +109510,15 @@
   },
   {
    "rva_fn": "sub_5C6E70",
-   "ours": "level::scene::cheats::GameScene::cheat_give_items",
-   "at": "crates/kdgame/src/level/scene/cheats.rs:24",
-   "role": "Чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный предмет в рюкзак тела `player`, а без него — первого живого бойца отряда ([`Self::cheat_target`]).",
+   "ours": "level::scene::cheats::GameScene::cheat_give",
+   "at": "crates/kdgame/src/level/scene/cheats.rs:17",
+   "role": "Команда консоли `give`: выдать каждое названное имя в рюкзак тела `player`, а без него — первого живого бойца отряда ([`Self::cheat_target`]). Строки ответа идут в консоль.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5C6E70",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_5C6E70",
@@ -110403,7 +110405,7 @@
    "ours": "logic::pol::registry::Registry::register",
    "at": "crates/kdgame/src/logic/pol/registry.rs:842",
    "role": "Положить свежий объект в T3, имя — в таблицу.",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x5CA620",
    "kind": "fn",
@@ -110557,7 +110559,7 @@
    "ours": "logic::pol::registry::Registry::register",
    "at": "crates/kdgame/src/logic/pol/registry.rs:842",
    "role": "Положить свежий объект в T3, имя — в таблицу.",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x5CABC1",
    "kind": "fn",
@@ -110656,7 +110658,7 @@
    "ours": "logic::pol::registry::Registry::register",
    "at": "crates/kdgame/src/logic/pol/registry.rs:842",
    "role": "Положить свежий объект в T3, имя — в таблицу.",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x5CAC2A",
    "kind": "fn",

@@ -4,9 +4,8 @@ use crate::level::scene::*;
 pub(in crate::level::scene) struct DebugFlags {
     /// Отладка (`-possess-any` / `KeyP` вживую): обходит проверку [`crate::logic::squad::can_select`].
     pub(in crate::level::scene) possess_any: bool,
-    /// Где чит-клавиша `D` ищет `cheats.txt` ([`GameScene::cheat_give_items`]). `None` — рабочий каталог процесса;
-    /// переопределяет только тестовый шов `GameScene::debug_set_cheats_path`.
-    pub(in crate::level::scene) cheats_path: Option<std::path::PathBuf>,
+    /// Консоль сверху (`~`): открыта ли, строка ввода, история, вывод и реестр команд ([`console`]).
+    pub(in crate::level::scene) console: console::Console,
     /// Печатать ли диагностику в [`GameScene::select`] (по умолчанию да; `false` для тестов с массовым выбором, `GameScene::set_selection_diagnostics`).
     /// Отказ в [`GameScene::handle_tactical_click`] этим не гасится: у него свой фильтр [`Self::refused_selection_diagnostics`].
     pub(in crate::level::scene) selection_diagnostics: bool,

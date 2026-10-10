@@ -30,7 +30,7 @@
 
 ## D. Общая основа (до E)
 - [ ] D1. Конфиг хоткеев (настройка в options) — все хоткеи вынести
-- [ ] D2. Консоль сверху, как в Half-Life: по тильде, полупрозрачный фон, команды движка и читы. Заменит клавишу D + `cheats.txt`.
+- [x] D2. Консоль сверху, как в Half-Life: по тильде, полупрозрачный фон, команды движка и читы. Заменила клавишу D + `cheats.txt` (`give`). Работает в режиме разработчика (`port.debug.enabled`); команды: help, clear, echo, give, level, pos, get, set, find, god, hp, mp, possess, inspector; реестр — `crates/kdgame/src/level/scene/console/commands.rs`.
 - [ ] D3. YOLO mode в options — опции, которых нет в оригинале, добавляем сами по фану (страница + общий выключатель)
 
 ## E. Функции YOLO (после D)

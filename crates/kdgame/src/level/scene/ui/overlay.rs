@@ -58,6 +58,8 @@ impl GameScene {
         self.draw_modals(&mut builder, clip);
         // Инспектор гекса (режим разработчика): поверх экранов, под курсором.
         self.draw_hex_inspector(&mut builder, width_px, height_px, clip);
+        // Консоль (режим разработчика): над всем интерфейсом, под курсором.
+        self.draw_console(&mut builder, width_px, height_px, clip);
         // САМЫМ ПОСЛЕДНИМ квадом кадра: курсор у оригинала рисует не экран и не HUD, а `MenuMgr::ic_MouseCursor` поверх всего нарисованного (`sub_47AB80`). На ходу компьютера (занавес поднят ИЛИ опущен) флаг рисования снят — курсора нет, пока ход не вернётся к игроку.
         if self.game_mouse_cursor_drawn() {
             draw_cursor(

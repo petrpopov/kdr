@@ -1,0 +1,387 @@
+//! Консоль сверху, как в Half-Life: открывается по тильде (`~`, физическая клавиша над `Tab`), закрывает ту же клавишу и `Esc`.
+//!
+//! Решение порта: у оригинала консоли нет {ОТСТ решение владельца}. Она заменила клавишу `D` и файл `cheats.txt`: выдача предметов теперь команда `give`.
+//! Консоль — часть режима разработчика ([`crate::core::dev_mode`]): без `port.debug.enabled` и без отладочного флага запуска тильда ничего не делает, как и остальные читы порта. Отдельного выключателя «можно ли читерить» нет и не нужно: читы и так за режимом разработчика.
+//!
+//! Пока консоль открыта, игра её ввод не видит: клавиши и текст идут в строку ввода, нажатия мыши глотаются, колесо листает вывод, камера не двигается ([`GameScene::drive_camera_input`]). Мир при этом идёт; пауза логики — отладочный порт.
+//!
+//! Реестр команд ([`Registry`]) — таблица «имя, справка, обработчик»; команду добавляет один вызов [`Registry::register`] (так же будет подключаться MCP-сервер).
+mod commands;
+mod draw;
+
+use crate::level::scene::*;
+use winit::keyboard::KeyCode;
+
+pub(in crate::level::scene) use self::commands::Registry;
+
+/// Сколько строк вывода помнит консоль.
+const MAX_LINES: usize = 500;
+/// Сколько введённых строк помнит история.
+const MAX_HISTORY: usize = 100;
+/// На сколько строк листают `PageUp`/`PageDown`.
+const PAGE_LINES: usize = 8;
+/// Символы клавиши-тильды: после нажатия платформа присылает их текстом, в строку они не попадают.
+const TOGGLE_CHARS: &str = "`~ёЁ";
+
+/// Состояние консоли сцены.
+pub(in crate::level::scene) struct Console {
+    pub(in crate::level::scene) open: bool,
+    /// Набираемая строка.
+    pub(in crate::level::scene) input: String,
+    /// Введённые строки, старые первыми.
+    pub(in crate::level::scene) history: Vec<String>,
+    /// Какую строку истории показывает поле (`Up`/`Down`); `None` — набирается своя.
+    history_pos: Option<usize>,
+    /// Недобранная строка, пока пролистывается история.
+    draft: String,
+    /// Вывод консоли, старые первыми.
+    pub(in crate::level::scene) lines: Vec<String>,
+    /// На сколько строк вывод отмотан вверх от конца.
+    pub(in crate::level::scene) scroll: usize,
+    pub(in crate::level::scene) registry: Registry,
+}
+
+impl Console {
+    pub(in crate::level::scene) fn new() -> Self {
+        Self {
+            open: false,
+            input: String::new(),
+            history: Vec::new(),
+            history_pos: None,
+            draft: String::new(),
+            lines: Vec::new(),
+            scroll: 0,
+            registry: Registry::builtin(),
+        }
+    }
+
+    /// Дописать строку вывода (длинные строки переносит рисование, а не вывод).
+    pub(in crate::level::scene) fn print(&mut self, line: impl Into<String>) {
+        self.lines.push(line.into());
+        if self.lines.len() > MAX_LINES {
+            self.lines.drain(..self.lines.len() - MAX_LINES);
+        }
+        self.scroll = 0;
+    }
+
+    /// Запомнить введённую строку; подряд одинаковые не дублируются.
+    fn remember(&mut self, line: &str) {
+        if self.history.last().map(String::as_str) != Some(line) {
+            self.history.push(line.to_owned());
+            if self.history.len() > MAX_HISTORY {
+                self.history.remove(0);
+            }
+        }
+        self.history_pos = None;
+    }
+
+    /// `Up`: строка истории раньше.
+    fn history_back(&mut self) {
+        if self.history.is_empty() {
+            return;
+        }
+        let next = match self.history_pos {
+            None => {
+                self.draft = std::mem::take(&mut self.input);
+                self.history.len() - 1
+            }
+            Some(0) => 0,
+            Some(pos) => pos - 1,
+        };
+        self.history_pos = Some(next);
+        self.input = self.history[next].clone();
+    }
+
+    /// `Down`: строка истории позже, а за последней — недобранная.
+    fn history_forward(&mut self) {
+        match self.history_pos {
+            None => {}
+            Some(pos) if pos + 1 < self.history.len() => {
+                self.history_pos = Some(pos + 1);
+                self.input = self.history[pos + 1].clone();
+            }
+            Some(_) => {
+                self.history_pos = None;
+                self.input = std::mem::take(&mut self.draft);
+            }
+        }
+    }
+
+    /// `Tab`: дополнить имя команды в первом слове до единственного совпадения или до общего начала.
+    fn complete(&mut self) {
+        if self.input.contains(char::is_whitespace) {
+            return;
+        }
+        let names = self.registry.names_with_prefix(&self.input);
+        match names.as_slice() {
+            [] => {}
+            [only] => self.input = format!("{only} "),
+            many => {
+                let first = many[0];
+                let mut common = first.len();
+                for name in &many[1..] {
+                    common = common.min(
+                        first
+                            .bytes()
+                            .zip(name.bytes())
+                            .take_while(|(a, b)| a == b)
+                            .count(),
+                    );
+                }
+                self.input = first[..common].to_owned();
+                let listing = many.join("  ");
+                self.print(listing);
+            }
+        }
+    }
+
+    fn scroll_up(&mut self, lines: usize) {
+        self.scroll = (self.scroll + lines).min(self.lines.len().saturating_sub(1));
+    }
+
+    fn scroll_down(&mut self, lines: usize) {
+        self.scroll = self.scroll.saturating_sub(lines);
+    }
+
+    /// Дописать печатный текст в строку ввода; символы клавиши-тильды и управляющие знаки отбрасываются.
+    fn type_text(&mut self, text: &str) -> bool {
+        let mut typed = false;
+        for ch in text.chars() {
+            if ch.is_control() || TOGGLE_CHARS.contains(ch) {
+                continue;
+            }
+            self.input.push(ch);
+            typed = true;
+        }
+        if typed {
+            self.history_pos = None;
+        }
+        typed
+    }
+}
+
+impl GameScene {
+    /// Консоль открыта: игровой ввод ей не отдаётся (камера, мышь, клавиши мира).
+    pub(in crate::level::scene) fn console_open(&self) -> bool {
+        self.debug.console.open
+    }
+
+    /// Разобрать и выполнить введённую строку: эхо, история, ответ команды (или ошибка) в вывод и в лог.
+    pub(in crate::level::scene) fn console_execute(&mut self, line: &str) {
+        let line = line.trim();
+        if line.is_empty() {
+            return;
+        }
+        self.debug.console.remember(line);
+        self.console_say(format!("> {line}"));
+        let words = commands::split_words(line);
+        let Some((name, args)) = words.split_first() else {
+            return;
+        };
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let Some(command) = self.debug.console.registry.find(name) else {
+            self.console_say(format!("неизвестная команда «{name}»; список команд: help"));
+            return;
+        };
+        match (command.run)(self, &args) {
+            Ok(lines) => {
+                for text in lines {
+                    self.console_say(text);
+                }
+            }
+            Err(message) => self.console_say(format!("ошибка: {message}")),
+        }
+    }
+
+    /// Строка в вывод консоли и в лог запуска.
+    pub(in crate::level::scene) fn console_say(&mut self, text: String) {
+        eprintln!("kdr level {}: консоль: {text}", self.level.name);
+        for line in text.split('\n') {
+            self.debug.console.print(line);
+        }
+    }
+
+    /// События ввода консоли; `Some` — событие съедено. Зовётся первым в [`Self::pump_modals`]: тильда открывает консоль и поверх меню, и под вопросами.
+    pub(in crate::level::scene) fn pump_console(&mut self, event: &UiEvent) -> Option<SceneCmd> {
+        if !crate::core::dev_mode::enabled() {
+            // Режим разработчика выключили при открытой консоли — она закрывается сама.
+            self.debug.console.open = false;
+            return None;
+        }
+        if !self.debug.console.open {
+            return match event {
+                UiEvent::Key {
+                    code: KeyCode::Backquote,
+                    state: UiElementState::Pressed,
+                    repeat: false,
+                } => {
+                    self.debug.console.open = true;
+                    self.debug.console.scroll = 0;
+                    Some(SceneCmd::Redraw)
+                }
+                _ => None,
+            };
+        }
+        match event {
+            UiEvent::Key {
+                code,
+                state: UiElementState::Pressed,
+                repeat,
+            } => Some(self.console_key(*code, *repeat)),
+            UiEvent::Key { .. } => Some(SceneCmd::Continue),
+            UiEvent::Text(text) => Some(if self.debug.console.type_text(text) {
+                SceneCmd::Redraw
+            } else {
+                SceneCmd::Continue
+            }),
+            UiEvent::Wheel(delta) => {
+                let notches = match delta {
+                    UiWheelDelta::Lines(_, y) => *y,
+                    UiWheelDelta::Pixels(_, y) => (*y / 120.0) as f32,
+                };
+                let lines = (notches.abs().ceil() as usize).max(1) * 3;
+                if notches > 0.0 {
+                    self.debug.console.scroll_up(lines);
+                } else if notches < 0.0 {
+                    self.debug.console.scroll_down(lines);
+                }
+                Some(SceneCmd::Redraw)
+            }
+            // Отпускание левой кнопки идёт в мир: оно лишь снимает нажатую кнопку, поднятую до консоли.
+            UiEvent::MouseButton {
+                state: UiElementState::Released,
+                ..
+            } => None,
+            UiEvent::MouseButton { .. } | UiEvent::MouseDown | UiEvent::MouseUp => {
+                Some(SceneCmd::Continue)
+            }
+            // Окно, фокус, положение курсора и модификаторы идут своим ходом.
+            _ => None,
+        }
+    }
+
+    /// Клавиша при открытой консоли.
+    fn console_key(&mut self, code: KeyCode, repeat: bool) -> SceneCmd {
+        let ctrl = self.input.held_keys.ctrl;
+        let console = &mut self.debug.console;
+        match code {
+            KeyCode::Backquote | KeyCode::Escape if !repeat => {
+                console.open = false;
+                SceneCmd::Redraw
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter if !repeat => {
+                let line = std::mem::take(&mut console.input);
+                console.draft.clear();
+                self.console_execute(&line);
+                SceneCmd::Redraw
+            }
+            KeyCode::Backspace => {
+                console.input.pop();
+                console.history_pos = None;
+                SceneCmd::Redraw
+            }
+            KeyCode::KeyU if ctrl => {
+                console.input.clear();
+                SceneCmd::Redraw
+            }
+            KeyCode::ArrowUp => {
+                console.history_back();
+                SceneCmd::Redraw
+            }
+            KeyCode::ArrowDown => {
+                console.history_forward();
+                SceneCmd::Redraw
+            }
+            KeyCode::PageUp => {
+                console.scroll_up(PAGE_LINES);
+                SceneCmd::Redraw
+            }
+            KeyCode::PageDown => {
+                console.scroll_down(PAGE_LINES);
+                SceneCmd::Redraw
+            }
+            KeyCode::Tab if !repeat => {
+                console.complete();
+                SceneCmd::Redraw
+            }
+            // Прочее съедается; печатные символы придут следом отдельным `UiEvent::Text`.
+            _ => SceneCmd::Continue,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typing_drops_control_chars_and_the_tilde_key_text() {
+        let mut console = Console::new();
+        assert!(!console.type_text("`"));
+        assert!(!console.type_text("\r"));
+        assert!(console.type_text("give"));
+        assert_eq!(console.input, "give");
+    }
+
+    #[test]
+    fn history_walks_back_and_forth_and_restores_the_draft() {
+        let mut console = Console::new();
+        console.remember("one");
+        console.remember("two");
+        console.remember("two");
+        assert_eq!(
+            console.history,
+            ["one", "two"],
+            "подряд одинаковые не дублируются"
+        );
+        console.type_text("dra");
+        console.history_back();
+        assert_eq!(console.input, "two");
+        console.history_back();
+        console.history_back();
+        assert_eq!(console.input, "one", "дальше первой не уходит");
+        console.history_forward();
+        assert_eq!(console.input, "two");
+        console.history_forward();
+        assert_eq!(
+            console.input, "dra",
+            "за последней возвращается недобранное"
+        );
+    }
+
+    #[test]
+    fn tab_completes_a_unique_name_and_lists_ambiguous_ones() {
+        let mut console = Console::new();
+        console.type_text("inspe");
+        console.complete();
+        assert_eq!(console.input, "inspector ");
+        console.input = "g".into();
+        console.complete();
+        assert_eq!(console.input, "g", "общего начала у get/give/god нет");
+        assert!(console.lines.last().is_some_and(|l| l.contains("give")));
+    }
+
+    #[test]
+    fn scrolling_stays_inside_the_output_and_new_lines_snap_to_the_end() {
+        let mut console = Console::new();
+        for n in 0..10 {
+            console.print(format!("line {n}"));
+        }
+        console.scroll_up(100);
+        assert_eq!(console.scroll, 9);
+        console.scroll_down(4);
+        assert_eq!(console.scroll, 5);
+        console.print("fresh");
+        assert_eq!(console.scroll, 0);
+    }
+
+    #[test]
+    fn output_is_capped() {
+        let mut console = Console::new();
+        for n in 0..MAX_LINES + 20 {
+            console.print(format!("{n}"));
+        }
+        assert_eq!(console.lines.len(), MAX_LINES);
+        assert_eq!(console.lines.last().map(String::as_str), Some("519"));
+    }
+}

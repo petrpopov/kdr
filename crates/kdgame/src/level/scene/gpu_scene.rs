@@ -160,8 +160,8 @@ impl GpuScene for GameScene {
             repeat: false,
         } = event
         {
-            // Отладочная клавиша порта: только в режиме разработчика ([`crate::core::dev_mode`]); иначе событие идёт дальше как обычная клавиша.
-            if crate::core::dev_mode::enabled() {
+            // Отладочная клавиша порта: только в режиме разработчика ([`crate::core::dev_mode`]); иначе событие идёт дальше как обычная клавиша. Под открытой консолью `\` — символ ввода.
+            if crate::core::dev_mode::enabled() && !self.console_open() {
                 self.request_scene_dump(self.input.held_keys.shift);
                 return SceneCmd::Redraw;
             }
