@@ -309,6 +309,7 @@ impl GameScene {
         });
         // Бросок — тоже активность (`ActivityStatusSender`): флаги автомата промахов гаснут, как на старте ходьбы.
         self.shoot_voice_other_activity(thrower_index);
+        self.note_activity_started(thrower_index);
         // Слот 8 `CameramanImp` (`sub_52AEC0`, гейт маски `0x8`): объект слежения строит фабрика броска `sub_5AE600` — как у выстрела, но со СВОИМ битом; раньше бросок камеры не имел вовсе.
         if let Some(watched) = self.throw_camera_watched(thrower_index, target) {
             self.build_camera_take(watched, thrower_index);

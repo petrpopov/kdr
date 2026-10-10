@@ -10,6 +10,8 @@ use crate::level::scene::*;
 pub(in crate::level::scene) enum HotKey {
     EndTurn,
     Run,
+    /// `C` (DIK 0x2E): довести выбранного недошедшего до цели (`sub_56A420` -> `sub_568180`).
+    BringWalker,
     Crouch,
     StandUp,
     Reload,
@@ -68,6 +70,7 @@ impl HotKey {
         match code {
             KeyCode::Enter | KeyCode::NumpadEnter if !repeat => Some(Self::EndTurn),
             KeyCode::KeyR if !repeat => Some(Self::Run),
+            KeyCode::KeyC if !repeat => Some(Self::BringWalker),
             KeyCode::KeyS if !repeat => Some(Self::Crouch),
             KeyCode::KeyW if !repeat => Some(Self::StandUp),
             KeyCode::KeyE if !repeat => Some(Self::Reload),
@@ -448,6 +451,10 @@ impl GameScene {
                 if !self.player_input_locked() {
                     self.run_hud_action(crate::level::hud::HudAction::ToggleRun);
                 }
+            }
+            // `C` (0x2E): `sub_568180` -> `sub_568070` -> `sub_56AE20` -- недошедший выбранный идёт к своей цели дальше.
+            HotKey::BringWalker => {
+                self.bring_selected_walker();
             }
             // `S` (0x1F): присесть ⇄ встать, k = 1 HUD.
             HotKey::Crouch => {

@@ -351,6 +351,7 @@ impl GameScene {
         );
         // `sub_5BBA80`: состояние 5, дедлайн 0, менеджер загружен. Замена того, что было в слоте — как делают тела состояний (`crate::logic::activity::ActivitySlot::queue`).
         self.voices.begin_shot(shooter_index);
+        self.note_activity_started(shooter_index);
         self.inflight.shot = Some(active_shot);
         // Телеметрия headless-прогона: выстрел НАЧАЛСЯ.
         self.note_trace(
@@ -748,6 +749,7 @@ impl GameScene {
             },
         );
         self.voices.begin_shot(shooter_index);
+        self.note_activity_started(shooter_index);
         self.inflight.shot = Some(active_shot);
         // Телеметрия headless-прогона: выстрел в ТОЧКУ — цели-тела нет.
         self.note_trace(

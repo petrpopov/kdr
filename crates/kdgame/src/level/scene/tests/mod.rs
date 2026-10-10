@@ -64,6 +64,7 @@ mod ui_menus_journal;
 mod ui_screens;
 mod ui_textbox_scroll;
 mod voices;
+mod walkers;
 mod world;
 
 fn identity() -> Matrix3 {
