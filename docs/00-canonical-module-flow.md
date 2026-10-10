@@ -77,7 +77,7 @@ itself (NOT an oracle). Compare **semantically/functionally**, not byte-for-byte
 artifact is expected (see Conventions).
 
 ### Phase 4 — Verify + finish
-All tests green → `superpowers:finishing-a-development-branch` (merge/PR). Закрыть задачу в task-master.
+All tests green → `superpowers:finishing-a-development-branch` (merge/PR).
 
 ---
 
@@ -119,7 +119,7 @@ All tests green → `superpowers:finishing-a-development-branch` (merge/PR). З�
 - [ ] Stage 2: capture goldens — **direct-call (DLL, wine) or Frida (exe, guest)**; cross-check vs any byte-exact ground truth
 - [ ] Stage 3: replay CTest green (+ labeled `_selftest`; comparator sabotage-checked)
 - [ ] `KNOWN_DIVERGENCES.md` for any tolerated platform artifact
-- [ ] Phase 4: `finishing-a-development-branch` + закрыть задачу в task-master
+- [ ] Phase 4: `finishing-a-development-branch`
 
 ## Order (bottom-up)
 geometry → `mll_core`/`Storage`/`mll_fs` → `vis`/`vis_mesh` → exe. Pilot = **`mll_fs`** (small,
@@ -132,7 +132,7 @@ transport with no Frida).
 
 Порядок задачи: **разведка → спека → реализация → проводка → проверки → проверка глазами
 владельца**. Задача не закрыта, пока владелец не подтвердил. Очередь работ и задачи —
-**task-master**. Разборы раундов — `docs/archive/history/`.
+`notebook-todo.md`. Разборы раундов — `docs/archive/history/`.
 
 **Четыре запрета агенту-реализатору:**
 
