@@ -2296,8 +2296,10 @@ name = "options_ui"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "kdgame",
  "options",
  "png 0.17.16",
+ "serde_json",
  "winresource",
 ]
 

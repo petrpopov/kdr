@@ -5,6 +5,7 @@
 //! `--screenshot <файл.png>` (снять окно и выйти), `--keys-md` (напечатать `docs/options-keys.md`).
 mod app;
 mod launcher;
+mod saves;
 mod theme;
 
 use app::{OptionsApp, Plan, Tab};
