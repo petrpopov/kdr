@@ -40,6 +40,8 @@ pub(in crate::level::scene) struct InputState {
     /// Какие из пяти клавиш-модификаторов зажаты в этом кадре — половина `byte_70DC88[DIK]` каждого предиката `UsualCursorAdviser` (`sub_56DCE0`, `sub_56DA30`, `sub_56D9D0`, `sub_56DCB0`, `sub_56DCD0`).
     /// Оригинал читает массив DirectInput; winit узнаёт о клавише из события, поэтому состояние защёлкивается. Через него достижимы `Use`, `Attack`, `Treatment`, `Rotate`, `Swap`.
     pub(in crate::level::scene) held_keys: cursor_manager::HeldKeys,
+    /// YOLO «подвинуть» (E5): зажата ли клавиша `push_aside`. Вне [`cursor_manager::HeldKeys`] намеренно: тот строго по оригиналу (пять предикатов `UsualCursorAdviser`), а режим порта добавляется поверх цепочки ([`GameScene::push_mode_on`]).
+    pub(in crate::level::scene) push_held: bool,
 }
 
 /// Зажатые кнопки мыши (защёлка фронтов `UiEvent`): левая, правая, средняя.

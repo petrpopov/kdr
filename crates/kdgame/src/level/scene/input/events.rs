@@ -39,6 +39,8 @@ pub(in crate::level::scene) enum HotKey {
     Medikit,
     Grenade,
     PickUp,
+    /// YOLO (E4): отменить последний приказ идти выбранного ([`GameScene::undo_last_move`]).
+    UndoMove,
     GodSquad,
     CheatHealth,
     CheatMp,
@@ -92,6 +94,7 @@ impl HotKey {
             "medikit" => Self::Medikit,
             "grenade" => Self::Grenade,
             "pick_up" => Self::PickUp,
+            "undo_move" => Self::UndoMove,
             "god_squad" => Self::GodSquad,
             "cheat_health" => Self::CheatHealth,
             "cheat_mp" => Self::CheatMp,
@@ -151,6 +154,10 @@ impl GameScene {
             }
             if self.input.keymap.is(*code, "swap_modifier") {
                 self.input.held_keys.swap = pressed;
+            }
+            // YOLO «подвинуть» (E5): защёлка клавиши; действует, только пока включена галка ([`GameScene::push_mode_on`]).
+            if self.input.keymap.is(*code, "push_aside") {
+                self.input.push_held = pressed;
             }
         }
         // `Shift` из рёбер «нажал/отпустил» терял отпускание (`Cmd`+`Tab`, системные комбинации, окно поверх) и флаг `Rotate` (`{ДИЗ}` `sub_56DCB0`: `byte_70DCB2` / `byte_70DCBE`)
@@ -454,7 +461,8 @@ impl GameScene {
             | HotKey::HackMode
             | HotKey::Medikit
             | HotKey::Grenade
-            | HotKey::PickUp => {
+            | HotKey::PickUp
+            | HotKey::UndoMove => {
                 self.run_port_hotkey(hotkey);
                 None
             }
@@ -639,6 +647,10 @@ impl GameScene {
                 if let Some(index) = self.world.selected {
                     self.pick_up_from_ground(index);
                 }
+            }
+            // `Backspace`: YOLO «отмена хода» (E4). Работает и посреди ходьбы: форма игрока заперта для приказов, но не для отмены.
+            HotKey::UndoMove => {
+                self.undo_last_move();
             }
             _ => {}
         }

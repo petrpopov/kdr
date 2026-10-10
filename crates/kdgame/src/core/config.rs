@@ -151,6 +151,8 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`HOVER_SOUNDS_KEY`] — звук наведения (блок `journal_button_selected`) для кнопок, у которых данные своего не несут (`1`); `0` — молчат, как у оригинала;
 /// * [`BLUR_BRIGHTNESS_KEY`] — яркость размытого фона по краям меню (и экрана загрузки), в процентах от яркости картинки;
 /// * [`YOLO_ENABLED_KEY`] — общий выключатель YOLO-функций (`0` — игра как оригинал);
+/// * [`YOLO_PUSH_ALLY_KEY`] — YOLO: подвинуть союзника по клавише и щелчку (`0`: клавиша мертва);
+/// * [`YOLO_UNDO_MOVE_KEY`] — YOLO: отменить последний приказ идти по клавише (`0`: клавиша мертва);
 /// * [`CONSOLE_ENABLED_KEY`] — консоль на тильде доступна и без режима разработчика (`0`: только в режиме разработчика);
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
@@ -185,6 +187,8 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (VOICE_LAZY_PLAYER_CHANCE_KEY, Setting::Int(100)),
     (VOICE_MISS_CHANCE_KEY, Setting::Int(100)),
     (VOICE_ONE_AT_A_TIME_KEY, Setting::Int(0)),
+    (YOLO_PUSH_ALLY_KEY, Setting::Int(0)),
+    (YOLO_UNDO_MOVE_KEY, Setting::Int(0)),
 ];
 
 /// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdr_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
@@ -278,6 +282,10 @@ pub const VOICE_LAZY_PLAYER_CHANCE_KEY: &str = "port.yolo.voice_lazy_player_chan
 pub const VOICE_MISS_CHANCE_KEY: &str = "port.yolo.voice_miss_chance";
 /// YOLO: фоновые реплики (lazy, приказ, промах) не начинаются, пока кто-то говорит.
 pub const VOICE_ONE_AT_A_TIME_KEY: &str = "port.yolo.voice_one_at_a_time";
+/// Ключ порта: YOLO «подвинуть союзника» (E5), см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].
+pub const YOLO_PUSH_ALLY_KEY: &str = "port.yolo.push_ally";
+/// Ключ порта: YOLO «отмена хода» (E4), см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].
+pub const YOLO_UNDO_MOVE_KEY: &str = "port.yolo.undo_move";
 
 /// Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.
 #[must_use]

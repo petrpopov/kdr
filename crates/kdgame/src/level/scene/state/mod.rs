@@ -14,6 +14,8 @@ mod navigation;
 pub(in crate::level::scene) use self::navigation::Navigation;
 mod event_bus;
 pub(in crate::level::scene) use self::event_bus::EventBus;
+#[cfg(test)]
+pub(in crate::level::scene) use self::event_bus::REVERSIBLE_TRACE_KINDS;
 mod voices;
 pub(in crate::level::scene) use self::voices::Voices;
 mod grid_overlay;

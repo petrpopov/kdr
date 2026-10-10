@@ -73,6 +73,8 @@ impl GameScene {
         if self.player_input_locked() {
             return None;
         }
+        // YOLO «отмена хода»: лечение тратит заряд и очки -- после него ход не откатить.
+        self.seal_move_undo();
         self.apply_treatment(healer, patient)
     }
 
@@ -357,6 +359,8 @@ impl GameScene {
         if self.player_input_locked() {
             return PickUp::Nothing;
         }
+        // YOLO «отмена хода»: попытка подбора запечатывает отмену (консервативно: и неудачная).
+        self.seal_move_undo();
         let Some(placement) = self.try_body(index) else {
             return PickUp::Nothing;
         };

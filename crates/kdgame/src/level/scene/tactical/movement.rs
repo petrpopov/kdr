@@ -340,7 +340,7 @@ impl GameScene {
         });
         // Старт НЕ-стрелковой активности: `ActivityStatusSender` кладёт в флаги слово `1` (`sub_583B20`), биты «снова та же цель»/«попал» и счётчик промахов гаснут ([`Self::shoot_voice_other_activity`]).
         self.shoot_voice_other_activity(index);
-        self.note_activity_started(index);
+        self.note_walk_started(index);
         // Телеметрия headless-прогона: ходьба НАЧАЛАСЬ.
         self.note_trace(
             "walk_start",

@@ -17,6 +17,12 @@ impl GameScene {
             );
             return;
         }
+        // YOLO «подвинуть» (E5): пока зажата клавиша режима, щелчок -- только сдвиг (ходьбу и прочие менеджеры не запускает). Выключено -- `push_mode_on` ложно, ветки нет.
+        self.refresh_cursor_pick_if_dirty();
+        if self.push_mode_on() {
+            self.push_ally_at_cursor();
+            return;
+        }
         // Страховка того же вида, что у `Self::refresh_cursor_pick_if_dirty` для пика: мышь могла сдвинуться после последнего кадра, и менеджер кадра посчитан для прежней точки. Пересчёт идёт ТЕМ ЖЕ методом, а не второй копией цепочки.
         if self.cursor.pick_dirty {
             let (width, height) = self.ui_canvas_i32();
@@ -260,7 +266,12 @@ impl GameScene {
             start_hex
         );
         // `sub_568480` = `EntityMoveManager` слот 1, обработчик ЭТОГО клика: `sub_5AD870(entity, path, 0x8FBB)` @ `0x568426`/`0x5685EA` {ДИЗ}. Слово несёт `0x10`, поэтому собственный приказ игрока — тот, что зажигает маршрут.
+        // YOLO «отмена хода» (E4): снимок ДО запуска (запуск стирает запись недошедшего и пишет живой баланс). Выключено -- `None`, ничего не запоминается.
+        let undo = self.snapshot_for_undo(index);
         let started = self.start_move_along(index, &path, activity::MASK_MOVE_PLAYER);
+        if let Some(undo) = undo.filter(|_| started) {
+            self.push_move_undo(undo);
+        }
         self.note_player_walk_order(
             index,
             target_hex,
