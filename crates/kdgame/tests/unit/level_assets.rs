@@ -134,9 +134,9 @@ fn indexed_names_normalize_and_the_working_directory_serves() {
 }
 
 /// The original's whole mount ladder, exercised through the level loader's own read path:
-/// `Data` paks < `polmis` paks < the active mod's paks < a working-directory file.
+/// `Data` paks < `polmis` paks < a working-directory file < `kdr_update/` < the active mod.
 #[test]
-fn the_documented_priority_is_disk_mod_polmis_data() {
+fn the_documented_priority_is_mod_disk_polmis_data() {
     // One fixture per rung: a materialized pack entry is cached under the game root, and the
     // cache deliberately does not know which MOUNT produced it (the game has one static mount
     // set), so different mount sets must not share a base.
@@ -152,7 +152,10 @@ fn the_documented_priority_is_disk_mod_polmis_data() {
             .level_bytes("priority")
             .expect("the level resolves in every rung");
         if disk {
-            assert_eq!(bytes, b"disk", "a working-directory file beats every pack");
+            assert_eq!(
+                bytes, b"mod",
+                "the mod's pack beats a working-directory file"
+            );
         }
         bytes
     };
