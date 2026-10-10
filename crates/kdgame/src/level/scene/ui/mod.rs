@@ -1,5 +1,6 @@
 //! Интерфейс сцены: экраны, оверлей, меню, журнал, торговля, окна сообщений.
 
+mod helper_window;
 mod hero_info;
 mod hud_icons;
 mod hud_state;
@@ -16,6 +17,7 @@ mod textbox_scroll;
 mod trade;
 mod widgets;
 
+pub use self::helper_window::HelperWindowView;
 pub(in crate::level::scene) use self::journal::*;
 pub(in crate::level::scene) use self::messages::*;
 pub(in crate::level::scene) use self::screens::*;

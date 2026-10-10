@@ -2,6 +2,8 @@ mod destruction;
 pub(in crate::level::scene) use self::destruction::{DebrisBurst, Destruction};
 mod message_log;
 pub(in crate::level::scene) use self::message_log::MessageLog;
+mod helper_ui;
+pub(in crate::level::scene) use self::helper_ui::{HelperUi, HelperWindow};
 mod say_window;
 pub(in crate::level::scene) use self::say_window::SayState;
 mod journal_ui;

@@ -147,6 +147,8 @@ pub enum HelperEvent {
     NewQuest,
     /// Открыта форма меню (код 11).
     FormEntered(MenuForm),
+    /// Открыта любая другая форма (игра, паника, ...): та же рассылка 11 с чужим кодом — все `MenuHelper` обнуляют слово (`sub_509530`, ветка «не совпал»).
+    FormLeft,
     /// Герой добавлен в отряд (спавнер, код 3).
     HeroJoined,
     /// Уровень загружен, расстановка кончилась (спавнер, коды 0 и 5; код 1 для `china_town_load`).
@@ -290,6 +292,7 @@ impl Helpers {
                         helper.s = 0;
                     }
                 }
+                (Kind::Menu(_), HelperEvent::FormLeft) => helper.s = 0,
                 (Kind::NewHero, HelperEvent::LevelLoaded(_)) => helper.s = 2,
                 (Kind::NewHero, HelperEvent::HeroJoined) => {
                     if helper.s & 2 != 0 {
@@ -706,6 +709,27 @@ mod tests {
         helpers.event(&HelperEvent::FormEntered(MenuForm::Journal));
         let shows = helpers.tick(true);
         assert_eq!(shows, vec![row_of("journal_menu", 0)]);
+    }
+
+    #[test]
+    fn leaving_a_menu_form_rearms_the_helper_for_the_next_entry() {
+        let mut helpers = Helpers::new(&table());
+        helpers.event(&HelperEvent::FormEntered(MenuForm::Journal));
+        let shows = helpers.tick(false);
+        let checks = helpers.begin_show(shows[0]);
+        // Игрок оставил галку «показывать это сообщение».
+        helpers.finish_show(
+            shows[0],
+            WindowChecks {
+                this_message: true,
+                ..checks
+            },
+        );
+        assert!(helpers.tick(true).len() == 1, "F1 внутри формы повторяет");
+        helpers.event(&HelperEvent::FormLeft);
+        assert!(helpers.tick(true).is_empty(), "вне формы F1 молчит");
+        helpers.event(&HelperEvent::FormEntered(MenuForm::Journal));
+        assert_eq!(helpers.tick(false), vec![row_of("journal_menu", 0)]);
     }
 
     #[test]

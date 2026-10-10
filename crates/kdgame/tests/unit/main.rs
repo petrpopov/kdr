@@ -8,6 +8,7 @@ mod camera;
 mod config_golden;
 mod corpus_filter;
 mod game_route;
+mod kdr_update_helper_pictures;
 mod level_assets;
 mod level_document;
 mod level_music;

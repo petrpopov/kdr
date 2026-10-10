@@ -146,6 +146,10 @@ impl GameScene {
         else {
             return;
         };
+        // «Помощник»: событие 6 шины игры («начался разговор с партнёром», `sub_57EC00`).
+        crate::logic::helper::event(&crate::logic::helper::HelperEvent::Talked(
+            target_name.clone(),
+        ));
         let assets = std::rc::Rc::clone(&self.level.assets);
         // Флаг Finder-акта уходит в разговор (образ подписчика BringSignal, который в обходе `on_talk` стоит раньше remind-подписчика: `sub_629260` → `sub_625B20`).
         let chatter_allowed = crate::logic::pol::runtime::with(&assets, |campaign| {

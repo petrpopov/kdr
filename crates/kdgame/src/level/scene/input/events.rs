@@ -215,6 +215,21 @@ impl GameScene {
         event: &UiEvent,
         ctx: &mut SceneCtx,
     ) -> Option<SceneCmd> {
+        // «Помощник»: F1 (`byte_6CAB8B`) читает менеджер на следующем кадре; событие дальше идёт как шло (клавишу «Помощник» не съедает).
+        if let UiEvent::Key {
+            code: KeyCode::F1,
+            state: UiElementState::Pressed,
+            repeat: false,
+        } = event
+        {
+            self.helper_ui.f1 = true;
+        }
+        // Окно подсказки — вложенный модальный цикл `sub_4BA970`: над всем, ест весь ввод.
+        if self.helper_ui.window.is_some() {
+            if let Some(command) = self.pump_helper_window(event) {
+                return Some(command);
+            }
+        }
         // Внутриигровое меню — ОТЛОЖЕННАЯ форма (`sub_54F6E0`): пока оно открыто, менеджер ввода уровня не тикает; каждое событие сначала идёт оверлею, до уровня доходят только оконные (размер, фокус, закрытие).
         if self.shell.options.is_some() {
             if let Some(command) = self.pump_ingame_menu(event) {
