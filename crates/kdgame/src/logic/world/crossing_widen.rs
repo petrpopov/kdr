@@ -3,7 +3,7 @@
 //!
 //! Правило выбора гекса (ничего из этого у оригинала нет, это решение порта):
 //! * сосед гекса участка с `Joint == 0` (чужой участок не затрагиваем);
-//! * не «сплошной» ([`hex_is_solid`]) и без имени двери/объекта высоты (`ManObjName`/`HeightObjName` пусты): дверь на участке выхода была бы ловушкой;
+//! * не «сплошной» ([`hex_is_solid`]) и с теми же `ManObjName`/`HeightObjName`, что у примыкающего гекса участка (чужая дверь или подъёмник на участке выхода были бы ловушкой);
 //! * ребро между ним и гексом участка проходимо В ОБЕ стороны ([`edge_passable`]);
 //! * высота центра отличается от гекса участка не больше чем на [`MAX_STEP_Z`] (не на другой этаж);
 //! * предпочтение: без `RegionName` (зона спавна), затем ближе к середине участка, затем меньший индекс (детерминизм).
@@ -75,11 +75,14 @@ fn best_neighbour(grid: &Grid, zone: &[usize]) -> Option<usize> {
             }
             let hex = &grid.hexes[n];
             let property = grid.property_of(hex);
-            if property.is_some_and(|p| {
-                p.joint != 0
-                    || !p.maneuver_object_name.is_empty()
-                    || !p.height_object_name.is_empty()
-            }) {
+            // Имя объекта у кандидата допустимо только то же, что у гекса участка, к которому он примыкает (на `reactor` весь пол помечен `boil_02`): чужая дверь/подъёмник — нет.
+            let zone_property = grid.property_of(&grid.hexes[z]);
+            let name_of = |p: Option<&HexProperty>| {
+                p.map(|p| (p.maneuver_object_name.clone(), p.height_object_name.clone()))
+                    .unwrap_or_default()
+            };
+            if property.is_some_and(|p| p.joint != 0) || name_of(property) != name_of(zone_property)
+            {
                 continue;
             }
             if hex_is_solid(hex)

@@ -757,6 +757,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     };
 
     let armed = HudState {
+        monitor_capacity: 0,
         selected: Some(SelectedBody {
             // `sub_515D60` per zone: an untouched body reads 0 everywhere, which is threshold 1.
             wounds: [0, 0, 7, 20],
