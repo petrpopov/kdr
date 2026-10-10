@@ -2,7 +2,8 @@
 //!
 //! Захват берёт ФИЗИЧЕСКУЮ клавишу (`physical_key`): игра читает положение клавиши, а не букву раскладки. egui не различает цифровую панель и основной ряд, поэтому клавиши панели (`Num +`, `Num Enter`, …) назначаются из списка.
 use super::{label_cell, OptionsApp};
-use eframe::egui::{self, Color32, Key, RichText};
+use crate::theme;
+use eframe::egui::{self, Key, RichText};
 use options::keymap::{self, ActionDef, Section, KEY_NAMES};
 
 /// Физическая клавиша egui → имя реестра. `None` — клавиша не назначаемая (модификаторы, `Esc`, медиа).
@@ -120,6 +121,24 @@ pub fn captured_key(events: &[egui::Event]) -> Captured {
     Captured::Nothing
 }
 
+/// Действия раздела, видимые в окне (продвинутые и заложенные — только при «Показать все опции»).
+#[must_use]
+pub fn section_defs(section: Section, show_all: bool) -> Vec<&'static ActionDef> {
+    keymap::ACTIONS
+        .iter()
+        .filter(|def| def.section == section && (show_all || (!def.advanced && def.live)))
+        .collect()
+}
+
+/// Подвкладки страницы клавиш: разделы реестра, в которых есть что показать.
+#[must_use]
+pub fn key_tabs(show_all: bool) -> Vec<Section> {
+    Section::ALL
+        .into_iter()
+        .filter(|section| !section_defs(*section, show_all).is_empty())
+        .collect()
+}
+
 impl OptionsApp {
     /// Снимает клавишу с ожидающего захвата, если игрок нажал её в этом кадре.
     fn poll_capture(&mut self, ctx: &egui::Context) {
@@ -162,20 +181,42 @@ impl OptionsApp {
         );
         ui.add_space(6.0);
         self.poll_capture(&ui.ctx().clone());
-        for section in Section::ALL {
-            let defs: Vec<&'static ActionDef> = keymap::ACTIONS
-                .iter()
-                .filter(|def| def.section == section && (self.show_all || !def.advanced))
-                .filter(|def| def.live || self.show_all)
-                .collect();
-            if defs.is_empty() {
-                continue;
+        let tabs = key_tabs(self.show_all);
+        if !tabs.contains(&self.keys_tab) {
+            if let Some(first) = tabs.first() {
+                self.keys_tab = *first;
             }
-            ui.add_space(6.0);
-            ui.label(RichText::new(section.title()).strong());
-            for def in defs {
-                self.key_row(ui, def);
+        }
+        let conflicting: Vec<&'static str> = self
+            .keymap
+            .conflicts()
+            .iter()
+            .flat_map(|c| c.actions.iter().copied())
+            .collect();
+        ui.horizontal_wrapped(|ui| {
+            for section in &tabs {
+                let has_conflict = section_defs(*section, self.show_all)
+                    .iter()
+                    .any(|def| conflicting.contains(&def.id));
+                let title = if has_conflict {
+                    format!("{} ⚠", section.title())
+                } else {
+                    section.title().to_owned()
+                };
+                if ui
+                    .selectable_label(
+                        self.keys_tab == *section,
+                        RichText::new(title).size(theme::SIZE_TAB - 1.5),
+                    )
+                    .clicked()
+                {
+                    self.keys_tab = *section;
+                }
             }
+        });
+        ui.separator();
+        for def in section_defs(self.keys_tab, self.show_all) {
+            self.key_row(ui, def);
         }
         let conflicts = self.keymap.conflicts();
         if !conflicts.is_empty() {
@@ -185,7 +226,7 @@ impl OptionsApp {
                     "Споров на одной клавише: {}. Игра применит верхнее действие списка.",
                     conflicts.len()
                 ))
-                .color(Color32::from_rgb(220, 170, 80)),
+                .color(crate::theme::WARN),
             );
         }
     }
@@ -207,7 +248,7 @@ impl OptionsApp {
                         .join("  /  ")
                 };
                 ui.add_sized(
-                    [150.0, 20.0],
+                    crate::theme::KEY_CELL,
                     egui::Label::new(RichText::new(text).monospace()),
                 );
                 if ui.button("Назначить").clicked() {
@@ -260,7 +301,7 @@ impl OptionsApp {
         if !def.live {
             ui.label(
                 RichText::new("Заложено под будущую функцию: пока игра эту клавишу не читает.")
-                    .color(Color32::GRAY)
+                    .color(crate::theme::MUTED)
                     .small(),
             );
         }
@@ -271,7 +312,7 @@ impl OptionsApp {
                     "Клавиша {} занята ещё и действием «{other_label}»",
                     keymap::key_title(key)
                 ))
-                .color(Color32::from_rgb(220, 170, 80))
+                .color(crate::theme::WARN)
                 .small(),
             );
         }
@@ -299,6 +340,21 @@ mod tests {
             if let Some(name) = key_name(*key) {
                 assert!(keymap::known_key(name).is_some(), "{key:?} → {name}");
             }
+        }
+    }
+
+    /// Подвкладки покрывают все видимые действия ровно по разу, пустых нет.
+    #[test]
+    fn key_tabs_partition_the_visible_actions() {
+        for show_all in [false, true] {
+            let tabs = key_tabs(show_all);
+            assert!(tabs.len() >= 4, "{show_all}: {tabs:?}");
+            let total: usize = tabs.iter().map(|t| section_defs(*t, show_all).len()).sum();
+            let visible = keymap::ACTIONS
+                .iter()
+                .filter(|d| show_all || (!d.advanced && d.live))
+                .count();
+            assert_eq!(total, visible);
         }
     }
 

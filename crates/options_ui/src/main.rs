@@ -5,6 +5,7 @@
 //! `--screenshot <файл.png>` (снять окно и выйти), `--keys-md` (напечатать `docs/options-keys.md`).
 mod app;
 mod launcher;
+mod theme;
 
 use app::{OptionsApp, Plan, Tab};
 use options::catalog::Group;
@@ -73,8 +74,8 @@ fn main() -> eframe::Result {
     }
     let native = eframe::NativeOptions {
         viewport: viewport
-            .with_inner_size([860.0, 620.0])
-            .with_min_inner_size([680.0, 480.0]),
+            .with_inner_size([980.0, 700.0])
+            .with_min_inner_size([760.0, 500.0]),
         ..Default::default()
     };
     eframe::run_native(
