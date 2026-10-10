@@ -260,3 +260,90 @@ fn answering_yes_removes_the_bonus_costs_the_turn_and_fades_over_three_turns() {
     );
     reset_overrides();
 }
+
+/// Штраф вынутого импланта переживает сохранение и загрузку по настоящему пути (`snapshot` -> файл -> `load_from_file` -> `GameScene::open`): обездвиженность и расписание восстановления на месте, дальше штраф идёт 45, 30, 15, база. Старый файл без куска штрафов читается и штрафа не несёт.
+#[test]
+fn the_implant_penalty_survives_save_and_load() {
+    use kdgame::core::config::SystemConfig;
+    use kdgame::level::scene::{DebugOptions, LevelSource, LoadRequest};
+    use kdgame::logic::saves;
+
+    let Some((mut scene, hero, base)) = setup() else {
+        return;
+    };
+    runtime::install(PolRuntime::from_sources(vec![(
+        "probe.act".to_owned(),
+        b"counter nturns;".to_vec(),
+    )]));
+    yolo::set_thread_override(Some(true));
+    yolo_gear::set_implant_extraction_override(Some(true));
+    click_installed_implant(&mut scene);
+    press_key(&mut scene, KeyCode::KeyY);
+    assert!(scene.body(hero).implant_shock);
+    // Один ход штрафа уже прошёл: в файл идёт середина расписания, не только начало.
+    cycle_to_player(&mut scene);
+    assert_eq!(scene.body(hero).resistances.shock - base, -45);
+    let stage = scene.body(hero).implant_fades.clone();
+    assert_eq!(stage.len(), 1);
+
+    let data = scene.snapshot().expect("мир снимается");
+    let saved = data.implant_penalties.as_ref().expect("кусок штрафов есть");
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].number, hero);
+    assert_eq!(saved[0].fades, stage);
+    let path =
+        std::env::temp_dir().join(format!("kdr_implant_penalty_{}.json", std::process::id()));
+    saves::save_to_file(&path, &data).expect("сейв записался");
+    let loaded = saves::load_from_file(&path).expect("свой файл читается");
+    let _ = std::fs::remove_file(&path);
+    drop(scene);
+
+    // «Новый процесс»: синглтоны снесены.
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::kills::reset_for_tests();
+    kdgame::logic::door_memory::reset_for_tests();
+    kdgame::level::scene::entities::reset_for_tests();
+    runtime::install(PolRuntime::from_sources(vec![(
+        "probe.act".to_owned(),
+        b"counter nturns;".to_vec(),
+    )]));
+    let assets = Rc::new(Assets::new(game_dir()));
+    let open = |data: &saves::SaveData| {
+        GameScene::open(
+            Rc::clone(&assets),
+            LoadRequest::new(LevelSource::Save(data))
+                .debug(&DebugOptions::default())
+                .config(&SystemConfig::default())
+                .progress(&mut |_tick| {}),
+        )
+        .expect("лоад из сейва")
+    };
+    let mut restored = open(&loaded);
+    assert_eq!(
+        restored.body(hero).implant_fades,
+        stage,
+        "расписание восстановлено"
+    );
+    assert_eq!(restored.body(hero).resistances.shock - base, -45);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        cycle_to_player(&mut restored);
+        seen.push(restored.body(hero).resistances.shock - base);
+    }
+    assert_eq!(
+        seen,
+        vec![-30, -15, 0],
+        "штраф дошёл до конца после загрузки"
+    );
+    assert!(restored.body(hero).implant_fades.is_empty());
+    drop(restored);
+
+    // Старый файл: куска нет — штрафа нет, чтение не падает.
+    let mut old = loaded.clone();
+    old.implant_penalties = None;
+    let plain = open(&old);
+    assert!(!plain.body(hero).implant_shock);
+    assert!(plain.body(hero).implant_fades.is_empty());
+    reset_overrides();
+}
