@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11439,
-  "distinct_addresses": 4851,
-  "distinct_symbols": 3321,
+  "entries": 11442,
+  "distinct_addresses": 4852,
+  "distinct_symbols": 3322,
   "wired_false": 171,
   "verified_gold": 542,
-  "verified_test": 5312,
-  "verified_none": 5585,
+  "verified_test": 5313,
+  "verified_none": 5587,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -2478,7 +2478,7 @@
   {
    "rva_fn": "sub_40E9F0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -5665,7 +5665,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -11867,7 +11867,7 @@
   {
    "rva_fn": "sub_450130",
    "ours": "level::scene::tactical::turns::GameScene::start_ai_move",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:170",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:183",
    "role": "ИИ-тело идёт по маршруту. Мгновенность решает не маска камеры, а мувер `sub_4507D0` ({ДИЗ 0x450841..0x450872}): тело не нарисовано (не замечено отрядом) ИЛИ мир не рисуется (занавес поднят) — весь остаток пути проходится",
    "verified": "test",
    "wired": true,
@@ -12077,7 +12077,7 @@
   {
    "rva_fn": "sub_4507D0",
    "ours": "level::scene::tactical::turns::GameScene::start_ai_move",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:170",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:183",
    "role": "ИИ-тело идёт по маршруту. Мгновенность решает не маска камеры, а мувер `sub_4507D0` ({ДИЗ 0x450841..0x450872}): тело не нарисовано (не замечено отрядом) ИЛИ мир не рисуется (занавес поднят) — весь остаток пути проходится",
    "verified": "test",
    "wired": true,
@@ -12154,7 +12154,7 @@
   {
    "rva_fn": "sub_450841",
    "ours": "level::scene::tactical::turns::GameScene::start_ai_move",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:170",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:183",
    "role": "ИИ-тело идёт по маршруту. Мгновенность решает не маска камеры, а мувер `sub_4507D0` ({ДИЗ 0x450841..0x450872}): тело не нарисовано (не замечено отрядом) ИЛИ мир не рисуется (занавес поднят) — весь остаток пути проходится",
    "verified": "test",
    "wired": true,
@@ -12187,7 +12187,7 @@
   {
    "rva_fn": "sub_450872",
    "ours": "level::scene::tactical::turns::GameScene::start_ai_move",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:170",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:183",
    "role": "ИИ-тело идёт по маршруту. Мгновенность решает не маска камеры, а мувер `sub_4507D0` ({ДИЗ 0x450841..0x450872}): тело не нарисовано (не замечено отрядом) ИЛИ мир не рисуется (занавес поднят) — весь остаток пути проходится",
    "verified": "test",
    "wired": true,
@@ -25808,7 +25808,7 @@
   {
    "rva_fn": "sub_492000",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:698",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -27746,7 +27746,7 @@
   {
    "rva_fn": "sub_4A0270",
    "ours": "level::effects::EffectManager::extinguish",
-   "at": "crates/kdgame/src/level/effects/mod.rs:869",
+   "at": "crates/kdgame/src/level/effects/mod.rs:872",
    "role": "Смерть RiskSite ≙ слот 0 `sub_526480`: снять эффект группы мгновенно (`sub_546470` → `sub_4A0270`)",
    "verified": "none",
    "wired": true,
@@ -27956,7 +27956,7 @@
   {
    "rva_fn": "sub_4A2490",
    "ours": "level::effects::EffectManager::push",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1152",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1155",
    "role": "Вставка без вытеснения: живой список оригинала (`0x4A2490`, RB-дерево) верхней границы не имеет;",
    "verified": "gold",
    "wired": true,
@@ -33108,8 +33108,8 @@
   {
    "rva_fn": "sub_4D71D0",
    "ours": "level::effects::EffectManager::turn_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:832",
-   "role": "Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли",
+   "at": "crates/kdgame/src/level/effects/mod.rs:829",
+   "role": "Походовый тик живых эффектов: слот 6 (`0x4D71D0`) каждому. Висит на конце хода стороны. Горящую землю НЕ трогает: её счётчик снимает [`Self::risk_site_tick`] на другом событии.",
    "verified": "test",
    "wired": true,
    "cited_as": "0x4D71D0",
@@ -36763,7 +36763,7 @@
   {
    "rva_fn": "sub_50DBC0",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -36785,7 +36785,7 @@
   {
    "rva_fn": "sub_50DBC9",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -36796,7 +36796,7 @@
   {
    "rva_fn": "sub_50DC05",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -36807,7 +36807,7 @@
   {
    "rva_fn": "sub_50DC07",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -36818,7 +36818,7 @@
   {
    "rva_fn": "sub_50DC0C",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -37634,7 +37634,7 @@
   {
    "rva_fn": "sub_50F660",
    "ours": "logic::turn::mp_restore",
-   "at": "crates/kdgame/src/logic/session/turn.rs:270",
+   "at": "crates/kdgame/src/logic/session/turn.rs:271",
    "role": "Пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода реестра**; отбора",
    "verified": "test",
    "wired": true,
@@ -39175,7 +39175,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -39186,7 +39186,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::effects::sample_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1282",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1285",
    "role": "≙ `sub_529180`: выбрать из пула `budget = (int)(radius·0.8 + 1.0)` случайных клиньев без повторов.",
    "verified": "test",
    "wired": true,
@@ -40209,7 +40209,7 @@
   {
    "rva_fn": "sub_513AF0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -41356,7 +41356,7 @@
   {
    "rva_fn": "sub_514BB0",
    "ours": "level::scene::tactical::turns::GameScene::begin_side_turn",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:350",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:363",
    "role": "Ведётся [`TurnEvent::Started`]: восстанавливает очки хода каждому телу стороны, чей ход",
    "verified": "test",
    "wired": true,
@@ -43074,7 +43074,7 @@
   {
    "rva_fn": "sub_5165F0",
    "ours": "level::scene::tactical::turns::GameScene::begin_side_turn",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:350",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:363",
    "role": "Ведётся [`TurnEvent::Started`]: восстанавливает очки хода каждому телу стороны, чей ход",
    "verified": "test",
    "wired": true,
@@ -43085,7 +43085,7 @@
   {
    "rva_fn": "sub_5165F0",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -48721,7 +48721,7 @@
   {
    "rva_fn": "sub_51FCC0",
    "ours": "level::scene::tactical::turns::GameScene::begin_side_turn",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:350",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:363",
    "role": "Ведётся [`TurnEvent::Started`]: восстанавливает очки хода каждому телу стороны, чей ход",
    "verified": "test",
    "wired": true,
@@ -48732,7 +48732,7 @@
   {
    "rva_fn": "sub_51FCC0",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -48776,7 +48776,7 @@
   {
    "rva_fn": "sub_51FCC0",
    "ours": "logic::turn::mp_restore",
-   "at": "crates/kdgame/src/logic/session/turn.rs:270",
+   "at": "crates/kdgame/src/logic/session/turn.rs:271",
    "role": "Пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода реестра**; отбора",
    "verified": "test",
    "wired": true,
@@ -49095,7 +49095,7 @@
   {
    "rva_fn": "sub_5205F0",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -49458,7 +49458,7 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "level::effects::OUTCOME_HIT_SHIELD",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1351",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1354",
    "role": "Код исхода «пуля упёрлась в силовой экран»: `sub_5208F0` пишет `5` в `rec+80`, `sub_5B9D60` отвечает зашитым `\"hit_shield\"`.",
    "verified": "none",
    "wired": true,
@@ -50241,7 +50241,7 @@
   {
    "rva_fn": "sub_5229B0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -50252,7 +50252,7 @@
   {
    "rva_fn": "sub_5229B0",
    "ours": "level::effects::wedge_centroid",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1307",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1310",
    "role": "≙ `sub_52D1A0`: точка эффекта клина. x/y — центроид `(A + B + C) * `[`CENTROID_THIRD`] (сумма,",
    "verified": "test",
    "wired": true,
@@ -51023,7 +51023,7 @@
   {
    "rva_fn": "sub_526480",
    "ours": "level::effects::EffectManager::extinguish",
-   "at": "crates/kdgame/src/level/effects/mod.rs:869",
+   "at": "crates/kdgame/src/level/effects/mod.rs:872",
    "role": "Смерть RiskSite ≙ слот 0 `sub_526480`: снять эффект группы мгновенно (`sub_546470` → `sub_4A0270`)",
    "verified": "none",
    "wired": true,
@@ -51033,9 +51033,9 @@
   },
   {
    "rva_fn": "sub_526480",
-   "ours": "level::effects::EffectManager::turn_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:832",
-   "role": "Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли",
+   "ours": "level::effects::EffectManager::risk_site_tick",
+   "at": "crates/kdgame/src/level/effects/mod.rs:837",
+   "role": "Тик клиньев горящей земли ≙ слот 4 `RiskSiteImp` (`sub_529760`: `--count < 0`, {ДИЗ 0x529760}) в обходе `RiskAreaImp` `sub_5302E0`, который берёт ТОЛЬКО событие `{4, 0}` — начало хода игрока ({ДИЗ 0x5302E0}: `*a4 == 4 &&",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_526480",
@@ -52189,7 +52189,7 @@
   {
    "rva_fn": "sub_527570",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -52211,7 +52211,7 @@
   {
    "rva_fn": "sub_527570",
    "ours": "logic::turn::mp_restore",
-   "at": "crates/kdgame/src/logic/session/turn.rs:270",
+   "at": "crates/kdgame/src/logic/session/turn.rs:271",
    "role": "Пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода реестра**; отбора",
    "verified": "test",
    "wired": true,
@@ -52475,7 +52475,7 @@
   {
    "rva_fn": "sub_527830",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:747",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:839",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -52486,7 +52486,7 @@
   {
    "rva_fn": "sub_527830",
    "ours": "level::scene::tactical::turns::GameScene::queue_rotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:187",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:200",
    "role": "`sub_5AE170` целиком: оценить поворот через [`movepoints::turn_cost`] (`sub_527830`), затем построить `RotateActivity` вокруг цены (`sub_5ADFC0` → `sub_5BC980`).",
    "verified": "test",
    "wired": true,
@@ -54357,7 +54357,7 @@
   {
    "rva_fn": "sub_528E70",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -54368,7 +54368,7 @@
   {
    "rva_fn": "sub_528E70",
    "ours": "level::effects::fire_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1227",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1230",
    "role": "≙ `sub_528E70`: обход ГОТОВОГО поля диска, для каждой клетки — клинья. Слот `dir` кандидата",
    "verified": "none",
    "wired": true,
@@ -54379,7 +54379,7 @@
   {
    "rva_fn": "sub_529180",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -54390,7 +54390,7 @@
   {
    "rva_fn": "sub_529180",
    "ours": "level::effects::sample_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1282",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1285",
    "role": "≙ `sub_529180`: выбрать из пула `budget = (int)(radius·0.8 + 1.0)` случайных клиньев без повторов.",
    "verified": "test",
    "wired": true,
@@ -54433,9 +54433,9 @@
   },
   {
    "rva_fn": "sub_529760",
-   "ours": "level::effects::EffectManager::turn_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:832",
-   "role": "Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли",
+   "ours": "level::effects::EffectManager::risk_site_tick",
+   "at": "crates/kdgame/src/level/effects/mod.rs:837",
+   "role": "Тик клиньев горящей земли ≙ слот 4 `RiskSiteImp` (`sub_529760`: `--count < 0`, {ДИЗ 0x529760}) в обходе `RiskAreaImp` `sub_5302E0`, который берёт ТОЛЬКО событие `{4, 0}` — начало хода игрока ({ДИЗ 0x5302E0}: `*a4 == 4 &&",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_529760",
@@ -54643,7 +54643,7 @@
   {
    "rva_fn": "sub_52A8B0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -54654,7 +54654,7 @@
   {
    "rva_fn": "sub_52A8B0",
    "ours": "level::effects::fire_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1227",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1230",
    "role": "≙ `sub_528E70`: обход ГОТОВОГО поля диска, для каждой клетки — клинья. Слот `dir` кандидата",
    "verified": "none",
    "wired": true,
@@ -54665,7 +54665,7 @@
   {
    "rva_fn": "sub_52A8B0",
    "ours": "level::effects::sample_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1282",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1285",
    "role": "≙ `sub_529180`: выбрать из пула `budget = (int)(radius·0.8 + 1.0)` случайных клиньев без повторов.",
    "verified": "test",
    "wired": true,
@@ -54753,7 +54753,7 @@
   {
    "rva_fn": "sub_52AA30",
    "ours": "level::scene::tactical::turns::GameScene::start_ai_move",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:170",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:183",
    "role": "ИИ-тело идёт по маршруту. Мгновенность решает не маска камеры, а мувер `sub_4507D0` ({ДИЗ 0x450841..0x450872}): тело не нарисовано (не замечено отрядом) ИЛИ мир не рисуется (занавес поднят) — весь остаток пути проходится",
    "verified": "test",
    "wired": true,
@@ -55072,7 +55072,7 @@
   {
    "rva_fn": "sub_52AB50",
    "ours": "level::scene::tactical::turns::GameScene::start_ai_move",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:170",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:183",
    "role": "ИИ-тело идёт по маршруту. Мгновенность решает не маска камеры, а мувер `sub_4507D0` ({ДИЗ 0x450841..0x450872}): тело не нарисовано (не замечено отрядом) ИЛИ мир не рисуется (занавес поднят) — весь остаток пути проходится",
    "verified": "test",
    "wired": true,
@@ -56392,7 +56392,7 @@
   {
    "rva_fn": "sub_52CA00",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -56898,7 +56898,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -56909,7 +56909,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::EffectManager::restore_ground_fires",
-   "at": "crates/kdgame/src/level/effects/mod.rs:953",
+   "at": "crates/kdgame/src/level/effects/mod.rs:956",
    "role": "Загрузка куска `logic_risk_area`: прежняя горящая земля гаснет, записанная зажигается заново (`sub_52DF70` → `sub_52D1A0`: эффект `ground_flame` и поле `cell+0x2C` трёх клеток).",
    "verified": "test",
    "wired": true,
@@ -56931,7 +56931,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::wedge_centroid",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1307",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1310",
    "role": "≙ `sub_52D1A0`: точка эффекта клина. x/y — центроид `(A + B + C) * `[`CENTROID_THIRD`] (сумма,",
    "verified": "test",
    "wired": true,
@@ -57041,7 +57041,7 @@
   {
    "rva_fn": "sub_52DDE0",
    "ours": "level::effects::EffectManager::saved_ground_fires",
-   "at": "crates/kdgame/src/level/effects/mod.rs:940",
+   "at": "crates/kdgame/src/level/effects/mod.rs:943",
    "role": "Горящая земля для сейва (`logic_risk_area`, `sub_52DDE0`): по записи на клин, в порядке заведения.",
    "verified": "test",
    "wired": true,
@@ -57052,7 +57052,7 @@
   {
    "rva_fn": "sub_52DF70",
    "ours": "level::effects::EffectManager::restore_ground_fires",
-   "at": "crates/kdgame/src/level/effects/mod.rs:953",
+   "at": "crates/kdgame/src/level/effects/mod.rs:956",
    "role": "Загрузка куска `logic_risk_area`: прежняя горящая земля гаснет, записанная зажигается заново (`sub_52DF70` → `sub_52D1A0`: эффект `ground_flame` и поле `cell+0x2C` трёх клеток).",
    "verified": "test",
    "wired": true,
@@ -57305,7 +57305,7 @@
   {
    "rva_fn": "sub_52E7A0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -57333,6 +57333,17 @@
    "wired": true,
    "cited_as": "sub_52E7A0",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52E7A0",
+   "ours": "logic::turn",
+   "at": "crates/kdgame/src/logic/session/turn.rs:1",
+   "role": "Чей ход и что происходит в момент начала хода стороны: `sub_557150` (передача хода, «костыль»,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52E7A0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -57886,6 +57897,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5302E0",
+   "ours": "level::effects::EffectManager::risk_site_tick",
+   "at": "crates/kdgame/src/level/effects/mod.rs:837",
+   "role": "Тик клиньев горящей земли ≙ слот 4 `RiskSiteImp` (`sub_529760`: `--count < 0`, {ДИЗ 0x529760}) в обходе `RiskAreaImp` `sub_5302E0`, который берёт ТОЛЬКО событие `{4, 0}` — начало хода игрока ({ДИЗ 0x5302E0}: `*a4 == 4 &&",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5302E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5302E0",
+   "ours": "logic::turn",
+   "at": "crates/kdgame/src/logic/session/turn.rs:1",
+   "role": "Чей ход и что происходит в момент начала хода стороны: `sub_557150` (передача хода, «костыль»,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5302E0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5303D0",
    "ours": "level::scene::tactical::scanner",
    "at": "crates/kdgame/src/level/scene/tactical/scanner.rs:1",
@@ -58328,7 +58361,7 @@
   {
    "rva_fn": "sub_530710",
    "ours": "level::scene::tactical::turns::GameScene::begin_side_turn",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:350",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:363",
    "role": "Ведётся [`TurnEvent::Started`]: восстанавливает очки хода каждому телу стороны, чей ход",
    "verified": "test",
    "wired": true,
@@ -61256,7 +61289,7 @@
   {
    "rva_fn": "sub_53DE10",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1330",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -61344,7 +61377,7 @@
   {
    "rva_fn": "sub_53E1EC",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1330",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -61355,7 +61388,7 @@
   {
    "rva_fn": "sub_53E20E",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1330",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -62752,7 +62785,7 @@
   {
    "rva_fn": "sub_546470",
    "ours": "level::effects::EffectManager::extinguish",
-   "at": "crates/kdgame/src/level/effects/mod.rs:869",
+   "at": "crates/kdgame/src/level/effects/mod.rs:872",
    "role": "Смерть RiskSite ≙ слот 0 `sub_526480`: снять эффект группы мгновенно (`sub_546470` → `sub_4A0270`)",
    "verified": "none",
    "wired": true,
@@ -66023,7 +66056,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -66309,7 +66342,7 @@
   {
    "rva_fn": "sub_54CFC8",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -66320,7 +66353,7 @@
   {
    "rva_fn": "sub_54CFD7",
    "ours": "level::scene::tactical::turns::GameScene::refill_every_bodys_move_points",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:33",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:43",
    "role": "`sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:",
    "verified": "none",
    "wired": true,
@@ -67057,7 +67090,7 @@
   {
    "rva_fn": "sub_54F5D0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -67156,7 +67189,7 @@
   {
    "rva_fn": "sub_54F6E0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -67607,7 +67640,7 @@
   {
    "rva_fn": "sub_550490",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -67618,7 +67651,7 @@
   {
    "rva_fn": "sub_550490",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:698",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -68037,7 +68070,7 @@
   {
    "rva_fn": "sub_550B40",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:698",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -68776,7 +68809,7 @@
   {
    "rva_fn": "sub_556CA0",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -68787,7 +68820,7 @@
   {
    "rva_fn": "sub_556CA0",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:698",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -68908,7 +68941,7 @@
   {
    "rva_fn": "sub_557090",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -68919,7 +68952,7 @@
   {
    "rva_fn": "sub_557090",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:698",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -68941,7 +68974,7 @@
   {
    "rva_fn": "sub_5570A0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -68952,7 +68985,7 @@
   {
    "rva_fn": "sub_5570BE",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -68963,7 +68996,7 @@
   {
    "rva_fn": "sub_5570C7",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -68974,7 +69007,7 @@
   {
    "rva_fn": "sub_5570CC",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -68985,7 +69018,7 @@
   {
    "rva_fn": "sub_5570F1",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:698",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -68996,7 +69029,7 @@
   {
    "rva_fn": "sub_5570FF",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69007,7 +69040,7 @@
   {
    "rva_fn": "sub_55712E",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:698",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -69018,7 +69051,7 @@
   {
    "rva_fn": "sub_557133",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69029,7 +69062,7 @@
   {
    "rva_fn": "sub_557138",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69040,7 +69073,7 @@
   {
    "rva_fn": "sub_557142",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69051,7 +69084,7 @@
   {
    "rva_fn": "sub_55714C",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69172,7 +69205,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "logic::turn::REGISTERED_SIDES",
-   "at": "crates/kdgame/src/logic/session/turn.rs:152",
+   "at": "crates/kdgame/src/logic/session/turn.rs:153",
    "role": "Порядок регистрации `sub_557150` при входе на уровень.",
    "verified": "none",
    "wired": true,
@@ -69183,7 +69216,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "logic::turn::SIDE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/turn.rs:115",
+   "at": "crates/kdgame/src/logic/session/turn.rs:116",
    "role": "Число слотов контейнера порядка ходов `sub_557150` (модульный док); [`TurnManager::new`]",
    "verified": "none",
    "wired": true,
@@ -69194,7 +69227,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "logic::turn::Side",
-   "at": "crates/kdgame/src/logic/session/turn.rs:120",
+   "at": "crates/kdgame/src/logic/session/turn.rs:121",
    "role": "Зарегистрированная сторона и её код фракции (литералы `sub_557150`, подтверждены строками",
    "verified": "test",
    "wired": true,
@@ -69205,7 +69238,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "logic::turn::Side::code",
-   "at": "crates/kdgame/src/logic/session/turn.rs:129",
+   "at": "crates/kdgame/src/logic/session/turn.rs:130",
    "role": "Код фракции, под которым `sub_557150` регистрирует сторону.",
    "verified": "test",
    "wired": true,
@@ -69216,7 +69249,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "logic::turn::TurnManager",
-   "at": "crates/kdgame/src/logic/session/turn.rs:170",
+   "at": "crates/kdgame/src/logic/session/turn.rs:171",
    "role": "Контейнер `sub_557150` `{ current: u32; slots: [BasePlayer*; 7] }`; единственный",
    "verified": "test",
    "wired": false,
@@ -69294,7 +69327,7 @@
   {
    "rva_fn": "sub_5573C0",
    "ours": "level::scene::tactical::turns::GameScene::begin_side_turn",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:350",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:363",
    "role": "Ведётся [`TurnEvent::Started`]: восстанавливает очки хода каждому телу стороны, чей ход",
    "verified": "test",
    "wired": true,
@@ -69305,7 +69338,7 @@
   {
    "rva_fn": "sub_5573C0",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -69316,7 +69349,7 @@
   {
    "rva_fn": "sub_5573C0",
    "ours": "logic::turn::mp_restore",
-   "at": "crates/kdgame/src/logic/session/turn.rs:270",
+   "at": "crates/kdgame/src/logic/session/turn.rs:271",
    "role": "Пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода реестра**; отбора",
    "verified": "test",
    "wired": true,
@@ -69327,7 +69360,7 @@
   {
    "rva_fn": "sub_5573E1",
    "ours": "logic::turn::mp_restore",
-   "at": "crates/kdgame/src/logic/session/turn.rs:270",
+   "at": "crates/kdgame/src/logic/session/turn.rs:271",
    "role": "Пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода реестра**; отбора",
    "verified": "test",
    "wired": true,
@@ -69338,7 +69371,7 @@
   {
    "rva_fn": "sub_5573EF",
    "ours": "logic::turn::mp_restore",
-   "at": "crates/kdgame/src/logic/session/turn.rs:270",
+   "at": "crates/kdgame/src/logic/session/turn.rs:271",
    "role": "Пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода реестра**; отбора",
    "verified": "test",
    "wired": true,
@@ -69349,7 +69382,7 @@
   {
    "rva_fn": "sub_55743E",
    "ours": "level::scene::tactical::turns::GameScene::begin_side_turn",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:350",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:363",
    "role": "Ведётся [`TurnEvent::Started`]: восстанавливает очки хода каждому телу стороны, чей ход",
    "verified": "test",
    "wired": true,
@@ -69360,7 +69393,7 @@
   {
    "rva_fn": "sub_55744B",
    "ours": "level::scene::tactical::turns::GameScene::begin_side_turn",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:350",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:363",
    "role": "Ведётся [`TurnEvent::Started`]: восстанавливает очки хода каждому телу стороны, чей ход",
    "verified": "test",
    "wired": true,
@@ -69370,9 +69403,9 @@
   },
   {
    "rva_fn": "sub_557510",
-   "ours": "level::effects::EffectManager::turn_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:832",
-   "role": "Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли",
+   "ours": "level::effects::EffectManager::risk_site_tick",
+   "at": "crates/kdgame/src/level/effects/mod.rs:837",
+   "role": "Тик клиньев горящей земли ≙ слот 4 `RiskSiteImp` (`sub_529760`: `--count < 0`, {ДИЗ 0x529760}) в обходе `RiskAreaImp` `sub_5302E0`, который берёт ТОЛЬКО событие `{4, 0}` — начало хода игрока ({ДИЗ 0x5302E0}: `*a4 == 4 &&",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_557510",
@@ -69393,7 +69426,7 @@
   {
    "rva_fn": "sub_557510",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -69415,7 +69448,7 @@
   {
    "rva_fn": "sub_557524",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -69426,7 +69459,7 @@
   {
    "rva_fn": "sub_557555",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -69437,7 +69470,7 @@
   {
    "rva_fn": "sub_55755A",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -69448,7 +69481,7 @@
   {
    "rva_fn": "sub_55755D",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -69459,7 +69492,7 @@
   {
    "rva_fn": "sub_55756D",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -69470,7 +69503,7 @@
   {
    "rva_fn": "sub_557576",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -69481,7 +69514,7 @@
   {
    "rva_fn": "sub_55758E",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:646",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -70042,7 +70075,7 @@
   {
    "rva_fn": "sub_559D30",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1163",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1166",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -70450,7 +70483,7 @@
   {
    "rva_fn": "sub_55AB90",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:902",
+   "at": "crates/kdgame/src/level/effects/mod.rs:905",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -70461,7 +70494,7 @@
   {
    "rva_fn": "sub_55AB90",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1163",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1166",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -70472,7 +70505,7 @@
   {
    "rva_fn": "sub_55AC74",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1163",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1166",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -70780,7 +70813,7 @@
   {
    "rva_fn": "sub_55C020",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1163",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1166",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -70901,7 +70934,7 @@
   {
    "rva_fn": "sub_55C1F0",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1163",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1166",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -92512,7 +92545,7 @@
   {
    "rva_fn": "sub_59CEB0",
    "ours": "level::scene::tactical::turns::GameScene::start_ai_turn",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:177",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:190",
    "role": "Ставит `RotateActivity` — повернуть `body` на месте к `target`. `thinkAttack` делает это вместо выстрела, пока тело не нацелено (`sub_59CEB0`: `sub_5B81F0(&v53, this+60, 0x87)` в `else` проверки `AIM_EPSILON`) — поэтому ",
    "verified": "none",
    "wired": true,
@@ -92688,7 +92721,7 @@
   {
    "rva_fn": "sub_59E110",
    "ours": "level::scene::tactical::turns::GameScene::start_sweep_leg",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:272",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:285",
    "role": "Один отрезок обзорного разворота — `RotateActivity` `thinkLookRound` (`sub_59E110`, маска",
    "verified": "test",
    "wired": true,
@@ -94668,7 +94701,7 @@
   {
    "rva_fn": "sub_5ACFE0",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:698",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -94690,7 +94723,7 @@
   {
    "rva_fn": "sub_5AD010",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -94701,7 +94734,7 @@
   {
    "rva_fn": "sub_5AD010",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:698",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -94822,7 +94855,7 @@
   {
    "rva_fn": "sub_5AD060",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:698",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -95851,7 +95884,7 @@
   {
    "rva_fn": "sub_5ADFC0",
    "ours": "level::scene::tactical::turns::GameScene::queue_rotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:187",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:200",
    "role": "`sub_5AE170` целиком: оценить поворот через [`movepoints::turn_cost`] (`sub_527830`), затем построить `RotateActivity` вокруг цены (`sub_5ADFC0` → `sub_5BC980`).",
    "verified": "test",
    "wired": true,
@@ -95928,7 +95961,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "level::scene::tactical::turns::GameScene::queue_rotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:187",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:200",
    "role": "`sub_5AE170` целиком: оценить поворот через [`movepoints::turn_cost`] (`sub_527830`), затем построить `RotateActivity` вокруг цены (`sub_5ADFC0` → `sub_5BC980`).",
    "verified": "test",
    "wired": true,
@@ -101224,7 +101257,7 @@
   {
    "rva_fn": "sub_5B81F0",
    "ours": "level::scene::tactical::turns::GameScene::start_ai_turn",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:177",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:190",
    "role": "Ставит `RotateActivity` — повернуть `body` на месте к `target`. `thinkAttack` делает это вместо выстрела, пока тело не нацелено (`sub_59CEB0`: `sub_5B81F0(&v53, this+60, 0x87)` в `else` проверки `AIM_EPSILON`) — поэтому ",
    "verified": "none",
    "wired": true,
@@ -101984,7 +102017,7 @@
   {
    "rva_fn": "sub_5B9D60",
    "ours": "level::effects::OUTCOME_HIT_SHIELD",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1351",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1354",
    "role": "Код исхода «пуля упёрлась в силовой экран»: `sub_5208F0` пишет `5` в `rec+80`, `sub_5B9D60` отвечает зашитым `\"hit_shield\"`.",
    "verified": "none",
    "wired": true,
@@ -101995,7 +102028,7 @@
   {
    "rva_fn": "sub_5B9D60",
    "ours": "level::effects::ShotEffects::name_for",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1336",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1339",
    "role": "`sub_5B9D60` — слот 1: код исхода `rec+80` в имя системы. `2/3/4` → эффект попадания",
    "verified": "test",
    "wired": true,
@@ -102502,7 +102535,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::effects::OUTCOME_HIT_ENTITY",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1348",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1351",
    "role": "Код исхода «пуля дошла до СУЩНОСТИ». У порта поля `rec+80` нет ([`crate::logic::attack`] отдаёт",
    "verified": "test",
    "wired": true,
@@ -102909,7 +102942,7 @@
   {
    "rva_fn": "sub_5BA9C0",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1330",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -104286,7 +104319,7 @@
   {
    "rva_fn": "sub_5BC980",
    "ours": "level::scene::tactical::turns::GameScene::queue_rotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:187",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:200",
    "role": "`sub_5AE170` целиком: оценить поворот через [`movepoints::turn_cost`] (`sub_527830`), затем построить `RotateActivity` вокруг цены (`sub_5ADFC0` → `sub_5BC980`).",
    "verified": "test",
    "wired": true,
@@ -104297,7 +104330,7 @@
   {
    "rva_fn": "sub_5BCB50",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:747",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:839",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -104308,7 +104341,7 @@
   {
    "rva_fn": "sub_5BCB50",
    "ours": "level::scene::tactical::turns::GameScene::advance_active_rotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:287",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:300",
    "role": "Один кадр [`TurnState::active_rotation`] — тик `RotateActivity` (`sub_5BCBC0`, vtable `0x697F50` слот 1). Поворот идёт тем же [`crate::logic::movement::step_turn`], что у отрезка поворота на месте при ходьбе, ИИ-тело пов",
    "verified": "test",
    "wired": true,
@@ -104319,7 +104352,7 @@
   {
    "rva_fn": "sub_5BCBC0",
    "ours": "level::scene::tactical::turns::ActiveRotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:720",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:812",
    "role": "Тело, поворачивающее НА МЕСТЕ — `RotateActivity` порта (vtable `0x697F50`, тик `sub_5BCBC0`). `thinkAttack` ставит её ВМЕСТО выстрела, пока тело не повернуто на цель ([`crate::logic::activity::is_turned_onto`], порог `AI",
    "verified": "test",
    "wired": true,
@@ -104330,7 +104363,7 @@
   {
    "rva_fn": "sub_5BCBC0",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:747",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:839",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -104341,7 +104374,7 @@
   {
    "rva_fn": "sub_5BCBC0",
    "ours": "level::scene::tactical::turns::GameScene::advance_active_rotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:287",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:300",
    "role": "Один кадр [`TurnState::active_rotation`] — тик `RotateActivity` (`sub_5BCBC0`, vtable `0x697F50` слот 1). Поворот идёт тем же [`crate::logic::movement::step_turn`], что у отрезка поворота на месте при ходьбе, ИИ-тело пов",
    "verified": "test",
    "wired": true,
@@ -105003,7 +105036,7 @@
   {
    "rva_fn": "sub_5BF2B0",
    "ours": "level::effects::EffectManager::fire_amount_at",
-   "at": "crates/kdgame/src/level/effects/mod.rs:852",
+   "at": "crates/kdgame/src/level/effects/mod.rs:855",
    "role": "Урон, который ждёт тело на этой клетке, — чтение `cell+0x2C` ≙ {ДИЗ} `sub_5BF2B0`",
    "verified": "test",
    "wired": true,
@@ -105168,7 +105201,7 @@
   {
    "rva_fn": "sub_5BF9F0",
    "ours": "level::scene::tactical::turns::GameScene::advance_active_rotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:287",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:300",
    "role": "Один кадр [`TurnState::active_rotation`] — тик `RotateActivity` (`sub_5BCBC0`, vtable `0x697F50` слот 1). Поворот идёт тем же [`crate::logic::movement::step_turn`], что у отрезка поворота на месте при ходьбе, ИИ-тело пов",
    "verified": "test",
    "wired": true,
@@ -106490,7 +106523,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::tactical::turns::GameScene::advance_active_rotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:287",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:300",
    "role": "Один кадр [`TurnState::active_rotation`] — тик `RotateActivity` (`sub_5BCBC0`, vtable `0x697F50` слот 1). Поворот идёт тем же [`crate::logic::movement::step_turn`], что у отрезка поворота на месте при ходьбе, ИИ-тело пов",
    "verified": "test",
    "wired": true,
@@ -106778,7 +106811,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::turn::TurnManager::advance_turn",
-   "at": "crates/kdgame/src/logic/session/turn.rs:211",
+   "at": "crates/kdgame/src/logic/session/turn.rs:212",
    "role": "Передаёт ход: от часового самозапуск в слот `0` ([`Side::Player`]); иначе передача",
    "verified": "test",
    "wired": false,
@@ -106790,7 +106823,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::turn::mp_restore",
-   "at": "crates/kdgame/src/logic/session/turn.rs:270",
+   "at": "crates/kdgame/src/logic/session/turn.rs:271",
    "role": "Пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода реестра**; отбора",
    "verified": "test",
    "wired": true,
@@ -106999,7 +107032,7 @@
   {
    "rva_fn": "sub_5C39D0",
    "ours": "logic::turn::mp_restore",
-   "at": "crates/kdgame/src/logic/session/turn.rs:270",
+   "at": "crates/kdgame/src/logic/session/turn.rs:271",
    "role": "Пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода реестра**; отбора",
    "verified": "test",
    "wired": true,
@@ -121630,7 +121663,7 @@
   {
    "rva_fn": "sub_693164",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:668",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -122334,7 +122367,7 @@
   {
    "rva_fn": "sub_69609C",
    "ours": "level::scene::tactical::turns::GameScene::start_sweep_leg",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:272",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:285",
    "role": "Один отрезок обзорного разворота — `RotateActivity` `thinkLookRound` (`sub_59E110`, маска",
    "verified": "test",
    "wired": true,
@@ -122710,7 +122743,7 @@
   {
    "rva_fn": "sub_697DB8",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1330",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -122831,7 +122864,7 @@
   {
    "rva_fn": "sub_697F50",
    "ours": "level::scene::tactical::turns::ActiveRotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:720",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:812",
    "role": "Тело, поворачивающее НА МЕСТЕ — `RotateActivity` порта (vtable `0x697F50`, тик `sub_5BCBC0`). `thinkAttack` ставит её ВМЕСТО выстрела, пока тело не повернуто на цель ([`crate::logic::activity::is_turned_onto`], порог `AI",
    "verified": "test",
    "wired": true,
@@ -122842,7 +122875,7 @@
   {
    "rva_fn": "sub_697F50",
    "ours": "level::scene::tactical::turns::GameScene::advance_active_rotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:287",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:300",
    "role": "Один кадр [`TurnState::active_rotation`] — тик `RotateActivity` (`sub_5BCBC0`, vtable `0x697F50` слот 1). Поворот идёт тем же [`crate::logic::movement::step_turn`], что у отрезка поворота на месте при ходьбе, ИИ-тело пов",
    "verified": "test",
    "wired": true,
@@ -124239,7 +124272,7 @@
   {
    "rva_fn": "sub_704204",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1330",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -124250,7 +124283,7 @@
   {
    "rva_fn": "sub_70420C",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1330",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
