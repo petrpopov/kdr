@@ -37,7 +37,11 @@ impl Registry {
     /// Реестр со встроенными командами.
     pub(in crate::level::scene) fn builtin() -> Self {
         let mut registry = Self::empty();
-        for command in BUILTIN {
+        for command in BUILTIN
+            .iter()
+            .chain(super::npc_commands::COMMANDS)
+            .chain(super::item_commands::COMMANDS)
+        {
             registry.register(*command);
         }
         registry
@@ -123,8 +127,8 @@ const BUILTIN: &[Command] = &[
     },
     Command {
         name: "give",
-        usage: "give <набор|предмет>... | give list [часть имени]",
-        help: "выдать в рюкзак: набор из item_sets.txt (notebook, money500) или одиночный предмет (amc4); list показывает имена",
+        usage: "give <набор|предмет>... [to <id>] | give list [часть имени]",
+        help: "выдать в рюкзак: набор из item_sets.txt (notebook, money500) или одиночный предмет (amc4); to <id> — кому; list показывает имена",
         run: give,
     },
     Command {
@@ -132,12 +136,6 @@ const BUILTIN: &[Command] = &[
         usage: "level",
         help: "имя уровня, фаза, число тел, выбранный боец",
         run: level,
-    },
-    Command {
-        name: "pos",
-        usage: "pos [номер тела]",
-        help: "где стоит боец: гекс, координаты сетки, центр гекса",
-        run: pos,
     },
     Command {
         name: "get",
@@ -162,18 +160,6 @@ const BUILTIN: &[Command] = &[
         usage: "god [on|off]",
         help: "неуязвимость отряда (пули не опускают ниже 1 ОЗ); без аргумента переключает",
         run: god,
-    },
-    Command {
-        name: "hp",
-        usage: "hp",
-        help: "здоровье живых бойцов отряда 999",
-        run: hp,
-    },
-    Command {
-        name: "mp",
-        usage: "mp",
-        help: "очки действия живых бойцов отряда 999 до конца хода",
-        run: mp,
     },
     Command {
         name: "possess",
@@ -205,7 +191,7 @@ fn help(scene: &mut GameScene, args: &[&str]) -> Reply {
             let mut lines =
                 vec!["команды (help <команда> — подробнее; Tab дополняет имя):".to_owned()];
             for command in registry.all() {
-                lines.push(format!("  {:<10} {}", command.name, command.help));
+                lines.push(format!("  {:<13} {}", command.name, command.help));
             }
             Ok(lines)
         }
@@ -229,7 +215,23 @@ fn give(scene: &mut GameScene, args: &[&str]) -> Reply {
     match args.first() {
         None => Err("give <набор|предмет>... ; give list [часть имени] покажет имена".to_owned()),
         Some(&"list") => give_list(scene, args.get(1).copied().unwrap_or("")),
-        Some(_) => Ok(scene.cheat_give(args)),
+        Some(_) => {
+            // Хвост `to <id>` называет получателя; без него — выбранный боец или первый живой отряда.
+            let (names, target) = match args {
+                [names @ .., "to", who] => (names, Some(scene.resolve_body(who)?)),
+                _ => (args, None),
+            };
+            if names.is_empty() {
+                return Err("give <набор|предмет>... [to <id>]".to_owned());
+            }
+            let target = target.or_else(|| {
+                scene
+                    .world
+                    .selected
+                    .filter(|&number| scene.try_body(number).is_some())
+            });
+            Ok(scene.cheat_give(target, names))
+        }
     }
 }
 
@@ -279,40 +281,6 @@ fn level(scene: &mut GameScene, _args: &[&str]) -> Reply {
         format!("тел в реестре {bodies}"),
         format!("выбран {selected}"),
     ])
-}
-
-fn pos(scene: &mut GameScene, args: &[&str]) -> Reply {
-    let number = match args.first() {
-        Some(word) => word
-            .trim_start_matches('#')
-            .parse::<usize>()
-            .map_err(|_| format!("«{word}» — не номер тела"))?,
-        None => scene
-            .world
-            .selected
-            .or_else(|| scene.cheat_target())
-            .ok_or_else(|| "некого показывать: никто не выбран".to_owned())?,
-    };
-    let body = scene
-        .try_body(number)
-        .ok_or_else(|| format!("тела #{number} нет"))?;
-    let hex = body.hex;
-    let mut lines = vec![format!(
-        "#{number} {} (команда {}) гекс {hex}",
-        body.sys_name, body.team
-    )];
-    if let Some(grid) = scene.world.sealed_grid.as_ref() {
-        if let Some((x, y)) = grid.coords(hex) {
-            lines.push(format!("сетка ({x},{y})"));
-        }
-        if let Some(cell) = grid.hexes.get(hex) {
-            lines.push(format!(
-                "центр ({:.2}, {:.2}, {:.2})",
-                cell.center[0], cell.center[1], cell.center[2]
-            ));
-        }
-    }
-    Ok(lines)
 }
 
 /// Значение ключа в реестре процесса одной строкой; `None` — ключ неизвестен.
@@ -411,7 +379,7 @@ fn find(_scene: &mut GameScene, args: &[&str]) -> Reply {
 }
 
 /// `on`/`off`/пусто → новое состояние переключателя.
-fn switch_arg(args: &[&str], current: bool) -> Result<bool, String> {
+pub(super) fn switch_arg(args: &[&str], current: bool) -> Result<bool, String> {
     match args {
         [] => Ok(!current),
         ["on" | "1"] => Ok(true),
@@ -431,20 +399,6 @@ fn god(scene: &mut GameScene, args: &[&str]) -> Reply {
         } else {
             "выкл"
         }
-    )])
-}
-
-fn hp(scene: &mut GameScene, _args: &[&str]) -> Reply {
-    let touched = scene.debug_cheat_squad_health(CHEAT_HP);
-    Ok(vec![format!(
-        "здоровье отряда = {CHEAT_HP} у {touched} бойца(ов) (до первой раны; мёртвые не тронуты)"
-    )])
-}
-
-fn mp(scene: &mut GameScene, _args: &[&str]) -> Reply {
-    let touched = scene.debug_cheat_squad_mp(CHEAT_MP);
-    Ok(vec![format!(
-        "очки действия = {CHEAT_MP} у {touched} бойца(ов) (до конца хода)"
     )])
 }
 
@@ -485,7 +439,8 @@ mod tests {
         let mut registry = Registry::builtin();
         assert!(registry.find("HELP").is_some(), "имя без учёта регистра");
         assert!(registry.find("no_such").is_none());
-        assert_eq!(registry.names_with_prefix("g"), ["get", "give", "god"]);
+        assert_eq!(registry.names_with_prefix("g"),
+            ["get", "give", "give_ammo", "give_gun", "give_implant", "god", "guns"]);
         let before = registry.all().len();
         registry.register(Command {
             name: "echo",

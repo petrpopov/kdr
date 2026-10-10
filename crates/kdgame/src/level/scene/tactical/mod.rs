@@ -31,6 +31,7 @@ pub(in crate::level::scene) use self::body_transforms::CharacterPushes;
 pub(in crate::level::scene) use self::combat_mode::*;
 pub use self::hidden_movement::*;
 pub(in crate::level::scene) use self::hostility::*;
+pub(in crate::level::scene) use self::level_up::apply_trait_gains;
 pub use self::item_actions::*;
 pub(in crate::level::scene) use self::movement::*;
 pub(in crate::level::scene) use self::stall_watch::*;
