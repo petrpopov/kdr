@@ -11681,7 +11681,7 @@
   {
    "rva_fn": "sub_44E1C0",
    "ours": "level::scene::tactical::click::GameScene::start_move_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:159",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:161",
    "role": "Начинает ходьбу [`World::selected`] по маршруту, который слой `path` в [`Self::grid_overlay_layers`] уже превьюит, к [`Self::cursor_target_hex`] — построение ходока `sub_44E1C0`, воспроизведённое [`crate::logic::movement",
    "verified": "test",
    "wired": true,
@@ -42809,7 +42809,7 @@
   {
    "rva_fn": "sub_515EE0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -42919,7 +42919,7 @@
   {
    "rva_fn": "sub_515EF0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -43051,7 +43051,7 @@
   {
    "rva_fn": "sub_516360",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -43062,7 +43062,7 @@
   {
    "rva_fn": "sub_516362",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -43073,7 +43073,7 @@
   {
    "rva_fn": "sub_51636E",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -44650,7 +44650,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::tactical::click::GameScene::announce_attack_order",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:332",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:334",
    "role": "Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и ",
    "verified": "none",
    "wired": true,
@@ -46313,7 +46313,7 @@
   {
    "rva_fn": "sub_517300",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -46412,7 +46412,7 @@
   {
    "rva_fn": "sub_517340",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -46489,7 +46489,7 @@
   {
    "rva_fn": "sub_518BA0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -53081,7 +53081,7 @@
   {
    "rva_fn": "sub_527760",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:116",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:118",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -57053,7 +57053,7 @@
   {
    "rva_fn": "sub_52CBC0",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:325",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -73628,7 +73628,7 @@
   {
    "rva_fn": "sub_563D70",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:116",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:118",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -74940,7 +74940,7 @@
   {
    "rva_fn": "sub_568070",
    "ours": "level::scene::tactical::click::GameScene::order_player_move",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:212",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:214",
    "role": "Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из т",
    "verified": "none",
    "wired": true,
@@ -75094,7 +75094,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:325",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -75226,7 +75226,7 @@
   {
    "rva_fn": "sub_568480",
    "ours": "level::scene::tactical::click::GameScene::order_player_move",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:212",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:214",
    "role": "Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из т",
    "verified": "none",
    "wired": true,
@@ -75402,7 +75402,7 @@
   {
    "rva_fn": "sub_568800",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:116",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:118",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -75435,7 +75435,7 @@
   {
    "rva_fn": "sub_568852",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:116",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:118",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -75567,7 +75567,7 @@
   {
    "rva_fn": "sub_568EB0",
    "ours": "level::scene::tactical::click::GameScene::announce_attack_order",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:332",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:334",
    "role": "Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и ",
    "verified": "none",
    "wired": true,
@@ -75666,7 +75666,7 @@
   {
    "rva_fn": "sub_569120",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -75677,7 +75677,7 @@
   {
    "rva_fn": "sub_569139",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -75688,7 +75688,7 @@
   {
    "rva_fn": "sub_569166",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -75699,7 +75699,7 @@
   {
    "rva_fn": "sub_56916B",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -75710,7 +75710,7 @@
   {
    "rva_fn": "sub_5691D0",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:116",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:118",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -75787,7 +75787,7 @@
   {
    "rva_fn": "sub_569380",
    "ours": "level::scene::tactical::click::GameScene::body_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:286",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:288",
    "role": "ТЕЛО под курсором, если оно есть: половина `sub_569380`, отвечающая на «а это вообще сущность?». Проверки «торговец ли» здесь нет, и это не упрощение: у оригинала клик наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем",
    "verified": "none",
    "wired": true,
@@ -75798,7 +75798,7 @@
   {
    "rva_fn": "sub_569380",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:325",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -76569,7 +76569,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::tactical::click::GameScene::body_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:286",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:288",
    "role": "ТЕЛО под курсором, если оно есть: половина `sub_569380`, отвечающая на «а это вообще сущность?». Проверки «торговец ли» здесь нет, и это не упрощение: у оригинала клик наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем",
    "verified": "none",
    "wired": true,
@@ -76580,7 +76580,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:116",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:118",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -76591,7 +76591,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:325",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -77152,7 +77152,7 @@
   {
    "rva_fn": "sub_56BB00",
    "ours": "level::scene::tactical::click::GameScene::order_player_move",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:212",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:214",
    "role": "Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из т",
    "verified": "none",
    "wired": true,
@@ -77163,7 +77163,7 @@
   {
    "rva_fn": "sub_56BB00",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77229,7 +77229,7 @@
   {
    "rva_fn": "sub_56BB6D",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77240,7 +77240,7 @@
   {
    "rva_fn": "sub_56BB83",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77262,7 +77262,7 @@
   {
    "rva_fn": "sub_56BBD5",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77284,7 +77284,7 @@
   {
    "rva_fn": "sub_56BBEB",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77295,7 +77295,7 @@
   {
    "rva_fn": "sub_56BBF8",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77306,7 +77306,7 @@
   {
    "rva_fn": "sub_56BC44",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77317,7 +77317,7 @@
   {
    "rva_fn": "sub_56BC4F",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77328,7 +77328,7 @@
   {
    "rva_fn": "sub_56BC72",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77361,7 +77361,7 @@
   {
    "rva_fn": "sub_56BC79",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77394,7 +77394,7 @@
   {
    "rva_fn": "sub_56BD21",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -77405,7 +77405,7 @@
   {
    "rva_fn": "sub_56BD50",
    "ours": "level::scene::tactical::click::GameScene::announce_attack_order",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:332",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:334",
    "role": "Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и ",
    "verified": "none",
    "wired": true,
@@ -77438,7 +77438,7 @@
   {
    "rva_fn": "sub_56BDF0",
    "ours": "level::scene::tactical::click::GameScene::announce_attack_order",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:332",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:334",
    "role": "Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и ",
    "verified": "none",
    "wired": true,
@@ -77968,7 +77968,7 @@
   {
    "rva_fn": "sub_56DAC0",
    "ours": "level::scene::tactical::click::GameScene::order_player_move",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:212",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:214",
    "role": "Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из т",
    "verified": "none",
    "wired": true,
@@ -79069,7 +79069,7 @@
   {
    "rva_fn": "sub_56FD70",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:325",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -79939,7 +79939,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::tactical::click::GameScene::body_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:286",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:288",
    "role": "ТЕЛО под курсором, если оно есть: половина `sub_569380`, отвечающая на «а это вообще сущность?». Проверки «торговец ли» здесь нет, и это не упрощение: у оригинала клик наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем",
    "verified": "none",
    "wired": true,
@@ -79950,7 +79950,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:325",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -80137,7 +80137,7 @@
   {
    "rva_fn": "sub_5723F0",
    "ours": "level::scene::tactical::click::GameScene::body_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:286",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:288",
    "role": "ТЕЛО под курсором, если оно есть: половина `sub_569380`, отвечающая на «а это вообще сущность?». Проверки «торговец ли» здесь нет, и это не упрощение: у оригинала клик наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем",
    "verified": "none",
    "wired": true,
@@ -80148,7 +80148,7 @@
   {
    "rva_fn": "sub_5723F0",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:325",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -81614,7 +81614,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:325",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -85752,7 +85752,7 @@
   {
    "rva_fn": "sub_5816E0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -85917,7 +85917,7 @@
   {
    "rva_fn": "sub_581A90",
    "ours": "level::scene::tactical::click::GameScene::order_player_move",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:212",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:214",
    "role": "Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из т",
    "verified": "none",
    "wired": true,
@@ -93141,7 +93141,7 @@
   {
    "rva_fn": "sub_59C750",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -96233,7 +96233,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:325",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -96733,7 +96733,7 @@
   {
    "rva_fn": "sub_5ADFC0",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:116",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:118",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -96931,7 +96931,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "level::scene::tactical::click::GameScene::announce_attack_order",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:332",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:334",
    "role": "Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и ",
    "verified": "none",
    "wired": true,
@@ -104188,7 +104188,7 @@
   {
    "rva_fn": "sub_5BB8B0",
    "ours": "level::scene::tactical::click::GameScene::start_move_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:159",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:161",
    "role": "Начинает ходьбу [`World::selected`] по маршруту, который слой `path` в [`Self::grid_overlay_layers`] уже превьюит, к [`Self::cursor_target_hex`] — построение ходока `sub_44E1C0`, воспроизведённое [`crate::logic::movement",
    "verified": "test",
    "wired": true,
@@ -106777,7 +106777,7 @@
   {
    "rva_fn": "sub_5C2060",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:325",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -107350,7 +107350,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:116",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:118",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -122689,7 +122689,7 @@
   {
    "rva_fn": "sub_693CA0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -122711,7 +122711,7 @@
   {
    "rva_fn": "sub_693CBC",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -126818,7 +126818,7 @@
   {
    "rva_fn": "sub_710D8C",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:371",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:373",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,

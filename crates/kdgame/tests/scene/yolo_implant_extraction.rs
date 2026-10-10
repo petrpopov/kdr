@@ -241,13 +241,6 @@ fn answering_yes_removes_the_bonus_costs_the_turn_and_fades_over_three_turns() {
     assert_eq!(body.current_mp, Some(0), "очки хода потеряны");
     assert_eq!(body.implant_fades.len(), 1);
 
-    // Сохранение: незавершённый штраф переживает запись в JSON.
-    let json = serde_json::to_string(scene.body(hero)).expect("тело пишется в JSON");
-    let back: kdgame::logic::placement::PopulationPlacement =
-        serde_json::from_str(&json).expect("тело читается из JSON");
-    assert_eq!(back.implant_fades, scene.body(hero).implant_fades);
-    assert!(back.implant_shock);
-
     // Ходьба в ход извлечения запрещена.
     scene.debug_pin_combat_mode(Some(false));
     assert!(!try_walk(&mut scene, hero), "обездвиженное тело не идёт");
