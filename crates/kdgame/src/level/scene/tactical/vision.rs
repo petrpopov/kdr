@@ -422,6 +422,10 @@ impl GameScene {
             pose.position[1],
             vision::eye_height(pose.position[2], observer.stance.is_crouching()),
         ];
+        // YOLO «сканер как в доремастере»: активный предмет-сканер у наблюдателя снимает стены для людей и торговцев в его обычном конусе ([`vision::body_in_cone`]). Спрашивается один раз на вызов.
+        let scanner_xray = crate::core::yolo_gear::scanner_mode()
+            == crate::core::yolo_gear::ScannerMode::PreRemaster
+            && Self::active_item_slot_of(observer, carried::class::SCANNER).is_some();
         Some(
             self.bodies()
                 .filter(move |&(other_index, _)| other_index != index && keep(other_index))
@@ -432,6 +436,13 @@ impl GameScene {
                         hex: target.hex,
                         facing_degrees: target.facing_degrees,
                     });
+                    if scanner_xray && target.section != Section::Vehicles {
+                        return vision::body_in_cone(
+                            &spectator,
+                            target_pose.position,
+                            target.stance.is_crouching(),
+                        );
+                    }
                     vision::body_visible_occluders(
                         &spectator,
                         observer_eye,

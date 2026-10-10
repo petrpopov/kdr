@@ -356,6 +356,21 @@ pub fn body_visible_occluders(
     }
 }
 
+/// Видимость цели ТОЛЬКО по конусу, без трассы окклюзии: ответ доремастерного сканера (YOLO `port.yolo.scanner_mode` = «как в доремастере»).
+///
+/// {ПСК game.exe доремастера} `sub_58F1F0` обходит выборочные точки цели и для каждой требует (1) попадания в конус зрения `sub_58F590` (радиус/внутренний радиус/угол, та же формула, что [`Spectator::point_in_cone`]) и (2) ответа трассы, слот 10 `sub_58F930`. Когда у наблюдателя активный предмет класса сканера (`sub_53DFC0(инвентарь, 1024)` кладётся в `this+40` в `sub_58F7D0`), `sub_58F930` отвечает «видно» без луча для целей, у которых `(слово вида & 0x500) != 0` — люди (0x100) и торговцы (0x400); техника (0x200) идёт обычной трассой.
+/// Итог: цель из `0x500` видна, если хоть одна её точка попала в конус; стены не мешают. Сам конус сканер не меняет.
+#[must_use]
+pub fn body_in_cone(
+    spectator: &Spectator,
+    target_position: [f32; 3],
+    target_crouching: bool,
+) -> bool {
+    sample_points(target_position, target_crouching)
+        .into_iter()
+        .any(|point| spectator.point_in_cone([point[0], point[1]]))
+}
+
 /// Строит [`Spectator`] прямо по строке `people.txt`/`tech.txt` размещённого тела — единственное
 /// место модуля, разрешающее `sys_name` в [`PeopleTables`] (как
 /// [`crate::logic::movepoints::character_movement`]). `None` для [`Section::Traders`]

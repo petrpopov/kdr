@@ -188,6 +188,111 @@ fn a_left_click_on_a_quick_access_scanner_pulses_instead_of_describing_it() {
     assert_eq!(scene.body(body).current_mp, Some(9));
 }
 
+/// YOLO «сканер как в доремастере» (`port.yolo.scanner_mode`): пока сканер — активный предмет, человек в обычном конусе зрения виден сквозь стены; без сканера, без YOLO mode, вне конуса и в режиме «импульс 1.64» стены работают как раньше. ЛКМ по иконке в этом режиме импульса не даёт и очков не тратит.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_pre_remaster_scanner_sees_people_through_walls_inside_the_cone_only() {
+    use crate::core::yolo;
+    use crate::core::yolo_gear::{self, ScannerMode};
+
+    quiet_after_load();
+    let mut scene = real_h_house();
+    let body = a_body_with_a_gappy_storage(&mut scene);
+    scene.body_mut(body).inventory.take(26);
+    scene
+        .body_mut(body)
+        .inventory
+        .place(26, carried::Carried::Scanner("termoscanner".to_owned()));
+    scene.body_mut(body).fast_access = true;
+    scene.body_mut(body).fast_access_slot = Some(26);
+    let centre = scene.body(body).position;
+    let probe = scene
+        .bodies()
+        .find(|(index, placement)| {
+            *index != body
+                && placement.team != squad::PLAYER_TEAM
+                && placement.section == Section::People
+        })
+        .map(|(index, _)| index)
+        .expect("на h_house есть чужой человек");
+
+    // Видит ли `body` пробу там, где она стоит сейчас.
+    let sees = |scene: &GameScene| -> bool {
+        scene
+            .visible_bodies(body)
+            .is_some_and(|seen| seen.contains(&probe))
+    };
+
+    // Ищем точку, где стены прячут человека от обычного зрения, а конус сканера его накрывает.
+    yolo::set_thread_override(Some(true));
+    let mut found = None;
+    'sweep: for radius in [5.0_f32, 6.5, 8.0, 10.0, 12.0] {
+        for step in 0..72 {
+            let angle = (step as f32) * 5.0_f32.to_radians();
+            let spot = [
+                centre[0] + radius * angle.cos(),
+                centre[1] + radius * angle.sin(),
+                centre[2],
+            ];
+            scene.body_mut(probe).position = spot;
+            yolo_gear::set_scanner_mode_override(Some(ScannerMode::Pulse164));
+            let plain = sees(&scene);
+            yolo_gear::set_scanner_mode_override(Some(ScannerMode::PreRemaster));
+            let xray = sees(&scene);
+            if !plain && xray {
+                found = Some(spot);
+                break 'sweep;
+            }
+        }
+    }
+    let spot = found.expect("на h_house есть точка, где стена прячет человека в конусе сканера");
+    scene.body_mut(probe).position = spot;
+
+    // Режим «как в доремастере» + сканер активен: виден.
+    yolo_gear::set_scanner_mode_override(Some(ScannerMode::PreRemaster));
+    assert!(sees(&scene), "сканер снимает стену в конусе");
+    // Режим «импульс 1.64»: стена прячет, как в оригинале.
+    yolo_gear::set_scanner_mode_override(Some(ScannerMode::Pulse164));
+    assert!(!sees(&scene), "в режиме импульса зрение прежнее");
+    // YOLO mode выключен: режим доремастера не действует.
+    yolo_gear::set_scanner_mode_override(Some(ScannerMode::PreRemaster));
+    yolo::set_thread_override(Some(false));
+    assert!(!sees(&scene), "без YOLO mode - как в оригинале");
+    yolo::set_thread_override(Some(true));
+    // Сканер не активный предмет (быстрый доступ опущен, он лежит в рюкзаке): зрение прежнее.
+    scene.body_mut(body).fast_access = false;
+    assert!(!sees(&scene), "сканер в рюкзаке не активен");
+    scene.body_mut(body).fast_access = true;
+    assert!(sees(&scene), "снова активен - снова виден");
+
+    // Вне конуса сканер не помогает: радиус дальше внешнего радиуса зрения.
+    scene.body_mut(probe).position = [centre[0] + 200.0, centre[1], centre[2]];
+    assert!(!sees(&scene), "далеко за радиусом зрения - не виден");
+
+    // ЛКМ по иконке в режиме доремастера: ни импульса, ни трат очков.
+    scene.body_mut(probe).position = spot;
+    scene.world.combat.current = true;
+    scene.body_mut(body).current_mp = Some(30);
+    scene.sighting.drawn_marks.remove(&probe);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    scene.rig.tactical_cursor = true;
+    let (x, y) = point_over_the_weapon_icon(&mut scene);
+    scene.on_event(at(x, y), &mut ctx);
+    scene.on_event(mouse_event(true), &mut ctx);
+    scene.on_event(at(x + 1, y), &mut ctx);
+    scene.on_event(mouse_event(false), &mut ctx);
+    assert_eq!(
+        scene.body(body).current_mp,
+        Some(30),
+        "в режиме доремастера иконка очков не тратит"
+    );
+    yolo::set_thread_override(None);
+    yolo_gear::set_scanner_mode_override(None);
+}
+
 /// ПКМ в открытом инвентаре (режим 4 `SESlotView`, `0x4859EE`) показывает описание предмета под курсором; раньше правая кнопка глоталась целиком при любом открытом экране.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
