@@ -473,49 +473,49 @@ fn footprint_hexes(grid: &Grid, hex: usize, rings: usize) -> Vec<usize> {
         .collect()
 }
 
-/// Сложность, которой `sub_50D980` масштабирует `quantity` — конфиг `game.type`; это ЕДИНСТВЕННОЕ,
+/// Сложность, которой `sub_50D980` масштабирует `quantity` — `game.type` КАМПАНИИ; это ЕДИНСТВЕННОЕ,
 /// чего касается настройка «сложность»: у `dword_70FD70` два читателя — геттер `sub_549F10`
 /// (потребитель `sub_50D980`) и `UsualSpawner::Serialize` (`sub_54AE70`); урон, точность и ИИ в
 /// стоковой 1.64 от неё не зависят (счёт перекрёстных ссылок). Значение целое: умолчание
-/// `sub_48FC80("game.type", 2)` в `sub_4908A0`, на старте `sub_50E530` кладёт
-/// `sub_48F550("game.type")` в спавнер слотом 6 (`sub_54BF90`). UI даёт `0`/`1`/`2`
-/// (`pages.cpp:175` бывшей C++-реконструкции Options), так что [`Self::Full`] **недостижим из UI**: карта
-/// всегда несёт МЕНЬШЕ тел, чем `quantity`.
+/// `sub_48FC80("game.type", 2)` в `sub_4908A0`; на новой игре `sub_50E530(0)` кладёт
+/// `sub_48F550("game.type")` в спавнер слотом 6 (`sub_54BF90`), загрузка берёт число из сейва
+/// (`sub_54AE70`). Имена — подписи экрана опций (`game.type`, четыре пункта `0..3`); все четыре
+/// пункта доступны из Options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Difficulty {
-    /// `game.type == 0`, «Лёгкая»: 40 % `quantity`, убитые не возвращаются.
-    Easy,
-    /// `game.type == 1`, «Нормальная»: 60 % `quantity`.
-    Normal,
-    /// `game.type == 2`, «Сложная»: 80 % `quantity`.
+    /// `game.type == 0`, «Розовый мир (наилегчайший)»: 40 % `quantity`, убитые не возвращаются.
+    Pink,
+    /// `game.type == 1`, «Жизнь в раю (лёгкий)»: 60 % `quantity`.
+    Paradise,
+    /// `game.type == 2`, «Реальность (нормальный)»: 80 % `quantity`.
     /// **Умолчание**: зарегистрированное умолчание `game.type` — `2` (`sub_48FC80("game.type",
     /// 2)`), в `system.cfg` кампании ключа нет, так играет нетронутая установка.
     #[default]
-    Hard,
-    /// `game.type >= 3`: полное `quantity` и вечно полная карта (`frac == 1.0`).
-    /// Через UI недостижимо; смоделировано, потому что цепочка ветвей оригинала (`sub eax, 0` /
-    /// `dec` / `dec`, провал) шлёт сюда ВСЕ остальные целые, и отрицательные тоже — **доказано
-    /// дизассемблером** `0x50D980..0x50D9DC` (линейная цепочка сравнений).
-    Full,
+    Reality,
+    /// `game.type >= 3`, «Герои умирают первыми (тяжелый)»: полное `quantity` и вечно полная карта
+    /// (`frac == 1.0`). Цепочка ветвей оригинала (`sub eax, 0` / `dec` / `dec`, провал) шлёт сюда
+    /// ВСЕ остальные целые, и отрицательные тоже — **доказано дизассемблером**
+    /// `0x50D980..0x50D9DC` (линейная цепочка сравнений).
+    HeroesFirst,
 }
 
 /// `game.type` нетронутой установки: `sub_4908A0` регистрирует `sub_48FC80("game.type", 2)`, в
 /// `system.cfg` ключа нет.
 /// [`populate_into`] прогоняет [`Difficulty::from_config_int`] по ЭТОМУ, а не называет
-/// [`Difficulty::Hard`], чтобы вызывающему, прочитавшему `system.cfg`, оставалось подставить целое.
+/// [`Difficulty::Reality`], чтобы вызывающему, прочитавшему `system.cfg`, оставалось подставить целое.
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const DEFAULT_GAME_TYPE: i64 = 2;
 
 impl Difficulty {
     /// Какая [`Difficulty`] у сырого `game.type` (`sub_54BF90` хранит, `sub_549F10` отдаёт `sub_50D980`).
-    /// Всё вне `0..=2`, в том числе отрицательные, — [`Self::Full`] (провал ветки оригинала).
+    /// Всё вне `0..=2`, в том числе отрицательные, — [`Self::HeroesFirst`] (провал ветки оригинала).
     #[must_use]
     pub fn from_config_int(value: i64) -> Self {
         match value {
-            0 => Self::Easy,
-            1 => Self::Normal,
-            2 => Self::Hard,
-            _ => Self::Full,
+            0 => Self::Pink,
+            1 => Self::Paradise,
+            2 => Self::Reality,
+            _ => Self::HeroesFirst,
         }
     }
 
@@ -532,10 +532,10 @@ impl Difficulty {
     #[must_use]
     pub fn spawn_scale_and_floor(self) -> (f32, f32) {
         match self {
-            Self::Easy => (0.4, 0.0),
-            Self::Normal => (0.6, 0.3),
-            Self::Hard => (0.8, 0.5),
-            Self::Full => (1.0, 1.0),
+            Self::Pink => (0.4, 0.0),
+            Self::Paradise => (0.6, 0.3),
+            Self::Reality => (0.8, 0.5),
+            Self::HeroesFirst => (1.0, 1.0),
         }
     }
 }
@@ -789,7 +789,7 @@ pub fn populate_into(
 
 /// [`populate_into`] с заданной сложностью: `quantity` каждой записи проходит
 /// [`difficulty_respawner_adjust`] (`sub_50D980`, ко ВСЕМ записям). [`populate_into`] передаёт
-/// `Difficulty::from_config_int(`[`DEFAULT_GAME_TYPE`]`)` = [`Difficulty::Hard`] — как играет
+/// `Difficulty::from_config_int(`[`DEFAULT_GAME_TYPE`]`)` = [`Difficulty::Reality`] — как играет
 /// установка без `game.type`; прочитавший `game.type` зовёт ЭТО с [`Difficulty::from_config_int`].
 /// **`kills` — весь синглтон [`crate::logic::kills`]**: формула читает killed (слот 4 Count), вето
 /// героев и торговцев (правила 2 и 3 `sub_50C4C0`) — поимённые множества; сцена передаёт живой

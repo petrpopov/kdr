@@ -332,23 +332,23 @@ fn parse_direction_arcs_reads_the_shipped_clock_face_shape() {
 
 #[test]
 fn game_type_maps_onto_the_four_branches_of_the_compare_chain() {
-    assert_eq!(Difficulty::from_config_int(0), Difficulty::Easy);
-    assert_eq!(Difficulty::from_config_int(1), Difficulty::Normal);
-    assert_eq!(Difficulty::from_config_int(2), Difficulty::Hard);
-    assert_eq!(Difficulty::from_config_int(3), Difficulty::Full);
+    assert_eq!(Difficulty::from_config_int(0), Difficulty::Pink);
+    assert_eq!(Difficulty::from_config_int(1), Difficulty::Paradise);
+    assert_eq!(Difficulty::from_config_int(2), Difficulty::Reality);
+    assert_eq!(Difficulty::from_config_int(3), Difficulty::HeroesFirst);
     assert_eq!(
         Difficulty::from_config_int(99),
-        Difficulty::Full,
+        Difficulty::HeroesFirst,
         "the original's chain falls through for every integer past 2"
     );
     assert_eq!(
         Difficulty::from_config_int(-1),
-        Difficulty::Full,
+        Difficulty::HeroesFirst,
         "`sub eax, 0` / `dec` / `dec` sends a negative game.type down the same fall-through"
     );
     assert_eq!(
         Difficulty::from_config_int(DEFAULT_GAME_TYPE),
-        Difficulty::Hard,
+        Difficulty::Reality,
         "`sub_48FC80(\"game.type\", 2)` -- an untouched install plays at 2"
     );
     assert_eq!(
@@ -362,10 +362,10 @@ fn game_type_maps_onto_the_four_branches_of_the_compare_chain() {
 /// `0x682AB4`) — защита от описки, которую тест формулы поймал бы лишь косвенно.
 #[test]
 fn the_scale_and_floor_pairs_are_the_constants_the_image_loads() {
-    assert_eq!(Difficulty::Easy.spawn_scale_and_floor(), (0.4, 0.0));
-    assert_eq!(Difficulty::Normal.spawn_scale_and_floor(), (0.6, 0.3));
-    assert_eq!(Difficulty::Hard.spawn_scale_and_floor(), (0.8, 0.5));
-    assert_eq!(Difficulty::Full.spawn_scale_and_floor(), (1.0, 1.0));
+    assert_eq!(Difficulty::Pink.spawn_scale_and_floor(), (0.4, 0.0));
+    assert_eq!(Difficulty::Paradise.spawn_scale_and_floor(), (0.6, 0.3));
+    assert_eq!(Difficulty::Reality.spawn_scale_and_floor(), (0.8, 0.5));
+    assert_eq!(Difficulty::HeroesFirst.spawn_scale_and_floor(), (1.0, 1.0));
 }
 
 /// Весь наблюдаемый эффект среза 1: пока никто не убит, правило — `ceil(quantity * scale)`; таблица
@@ -385,10 +385,10 @@ fn with_nobody_dead_the_rule_is_the_ceiling_of_the_scaled_column() {
         (13, [6, 8, 11, 13]),
     ];
     let levels = [
-        Difficulty::Easy,
-        Difficulty::Normal,
-        Difficulty::Hard,
-        Difficulty::Full,
+        Difficulty::Pink,
+        Difficulty::Paradise,
+        Difficulty::Reality,
+        Difficulty::HeroesFirst,
     ];
     for (quantity, expected) in table {
         for (level, want) in levels.into_iter().zip(expected) {
@@ -406,10 +406,10 @@ fn with_nobody_dead_the_rule_is_the_ceiling_of_the_scaled_column() {
 #[test]
 fn a_single_body_survives_every_difficulty() {
     for level in [
-        Difficulty::Easy,
-        Difficulty::Normal,
-        Difficulty::Hard,
-        Difficulty::Full,
+        Difficulty::Pink,
+        Difficulty::Paradise,
+        Difficulty::Reality,
+        Difficulty::HeroesFirst,
     ] {
         assert_eq!(difficulty_respawner_adjust(level, 0, 1), 1, "{level:?}");
     }
@@ -424,14 +424,17 @@ fn a_single_body_survives_every_difficulty() {
 ///   «просто десятичные константы» оригинал не воспроизводят.
 #[test]
 fn the_multiply_rounds_to_f32_before_the_ceiling() {
-    assert_eq!(difficulty_respawner_adjust(Difficulty::Hard, 0, 5), 4);
+    assert_eq!(difficulty_respawner_adjust(Difficulty::Reality, 0, 5), 4);
     assert_ne!(
         (5.0_f64 * f64::from(0.8_f32)).ceil() as u32,
         4,
         "the all-f64 route must actually differ here, or this test proves nothing"
     );
 
-    assert_eq!(difficulty_respawner_adjust(Difficulty::Normal, 0, 100), 61);
+    assert_eq!(
+        difficulty_respawner_adjust(Difficulty::Paradise, 0, 100),
+        61
+    );
     assert_eq!(
         (100.0_f64 * 0.6_f64).ceil() as u32,
         60,
@@ -444,28 +447,31 @@ fn the_multiply_rounds_to_f32_before_the_ceiling() {
 /// погибло.
 #[test]
 fn the_floor_bounds_how_far_deaths_can_thin_a_record() {
-    // Hard: total = ceil(10*0.8f) = 8, floor = floor(8*0.5) = 4.
-    assert_eq!(difficulty_respawner_adjust(Difficulty::Hard, 0, 10), 8);
-    assert_eq!(difficulty_respawner_adjust(Difficulty::Hard, 2, 10), 6);
-    assert_eq!(difficulty_respawner_adjust(Difficulty::Hard, 4, 10), 4);
+    // Reality: total = ceil(10*0.8f) = 8, floor = floor(8*0.5) = 4.
+    assert_eq!(difficulty_respawner_adjust(Difficulty::Reality, 0, 10), 8);
+    assert_eq!(difficulty_respawner_adjust(Difficulty::Reality, 2, 10), 6);
+    assert_eq!(difficulty_respawner_adjust(Difficulty::Reality, 4, 10), 4);
     assert_eq!(
-        difficulty_respawner_adjust(Difficulty::Hard, 8, 10),
+        difficulty_respawner_adjust(Difficulty::Reality, 8, 10),
         4,
         "the floor holds even when every body of the record is dead"
     );
     assert_eq!(
-        difficulty_respawner_adjust(Difficulty::Hard, 99, 10),
+        difficulty_respawner_adjust(Difficulty::Reality, 99, 10),
         4,
         "more deaths than bodies must not underflow the unsigned result"
     );
 
-    // Easy: frac 0.0, смерти постоянны — карта действительно пустеет.
-    assert_eq!(difficulty_respawner_adjust(Difficulty::Easy, 0, 10), 4);
-    assert_eq!(difficulty_respawner_adjust(Difficulty::Easy, 4, 10), 0);
+    // Pink: frac 0.0, смерти постоянны — карта действительно пустеет.
+    assert_eq!(difficulty_respawner_adjust(Difficulty::Pink, 0, 10), 4);
+    assert_eq!(difficulty_respawner_adjust(Difficulty::Pink, 4, 10), 0);
 
-    // Full (game.type >= 3): frac 1.0, нижняя граница = итогу — вечно полная карта (ветка,
+    // HeroesFirst (game.type >= 3): frac 1.0, нижняя граница = итогу — вечно полная карта (ветка,
     // недостижимая из экрана настроек).
-    assert_eq!(difficulty_respawner_adjust(Difficulty::Full, 7, 10), 10);
+    assert_eq!(
+        difficulty_respawner_adjust(Difficulty::HeroesFirst, 7, 10),
+        10
+    );
 }
 
 /// Регрессия, ради которой задача: порт раскрывал `quantity` дословно.
@@ -477,10 +483,10 @@ fn populate_places_the_difficulty_adjusted_count_and_not_the_raw_column() {
     let grid = grid_with_zone_of(40);
     let table = table_of(vec![entry(|entry| entry.quantity = 10)]);
     for (level, expected) in [
-        (Difficulty::Easy, 4),
-        (Difficulty::Normal, 6),
-        (Difficulty::Hard, 8),
-        (Difficulty::Full, 10),
+        (Difficulty::Pink, 4),
+        (Difficulty::Paradise, 6),
+        (Difficulty::Reality, 8),
+        (Difficulty::HeroesFirst, 10),
     ] {
         let mut rng = Lehmer::new(11);
         let mut occupied = Occupancy::new(grid.hexes.len());
@@ -516,7 +522,7 @@ fn the_default_populate_path_already_applies_the_hard_difficulty_scale() {
     assert_eq!(
         population.placed.len(),
         8,
-        "`populate` must default to Difficulty::Hard (game.type 2), not to the raw quantity"
+        "`populate` must default to Difficulty::Reality (game.type 2), not to the raw quantity"
     );
 }
 
@@ -535,14 +541,14 @@ fn the_no_space_diagnostic_counts_against_the_adjusted_quantity() {
         -1,
         &mut rng,
         &mut occupied,
-        Difficulty::Easy,
+        Difficulty::Pink,
         &[],
         &mut crate::logic::kills::Kills::new(),
     );
     assert_eq!(easy.placed.len(), 4);
     assert!(
         easy.problems.is_empty(),
-        "4 free hexes fully satisfy a 10-column record on Easy: {:?}",
+        "4 free hexes fully satisfy a 10-column record on Pink: {:?}",
         easy.problems
     );
 
@@ -555,7 +561,7 @@ fn the_no_space_diagnostic_counts_against_the_adjusted_quantity() {
         -1,
         &mut rng,
         &mut occupied,
-        Difficulty::Hard,
+        Difficulty::Reality,
         &[],
         &mut crate::logic::kills::Kills::new(),
     );
@@ -1224,7 +1230,7 @@ fn a_death_between_loads_is_subtracted_by_the_formula() {
         0,
         &mut rng,
         &mut occupied,
-        Difficulty::Hard,
+        Difficulty::Reality,
         &[],
         &mut kills,
     );
@@ -1242,7 +1248,7 @@ fn a_death_between_loads_is_subtracted_by_the_formula() {
         0,
         &mut rng,
         &mut occupied,
-        Difficulty::Hard,
+        Difficulty::Reality,
         &[],
         &mut kills,
     );
@@ -1271,7 +1277,7 @@ fn the_dead_heroes_veto_claims_a_people_record() {
         0,
         &mut rng,
         &mut occupied,
-        Difficulty::Hard,
+        Difficulty::Reality,
         &[],
         &mut kills,
     );
@@ -1322,7 +1328,7 @@ fn the_dead_traders_veto_claims_the_whole_record_even_where_the_tail_would_give_
         0,
         &mut rng,
         &mut occupied,
-        Difficulty::Hard,
+        Difficulty::Reality,
         &[],
         &mut counter_only,
     );
@@ -1340,7 +1346,7 @@ fn the_dead_traders_veto_claims_the_whole_record_even_where_the_tail_would_give_
         0,
         &mut rng,
         &mut occupied,
-        Difficulty::Hard,
+        Difficulty::Reality,
         &[],
         &mut vetoed,
     );
@@ -1402,7 +1408,7 @@ fn spawn_by_sys_id_takes_the_named_empty_phase_rows_and_nothing_else() {
 
 /// **Скриптовый спавн НЕ масштабируется сложностью**: пяти постоянных правил в однозначном списке
 /// `PoL::SpawnAct` нет.
-/// Строка `quantity 10` даёт здесь 10 тел, а загрузка уровня при умолчании (`Hard`) дала бы 8.
+/// Строка `quantity 10` даёт здесь 10 тел, а загрузка уровня при умолчании (`Reality`) дала бы 8.
 #[test]
 fn spawn_by_sys_id_uses_the_column_verbatim_and_never_the_difficulty() {
     let grid = grid_with_zone_of(40);

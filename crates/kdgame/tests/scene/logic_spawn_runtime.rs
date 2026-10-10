@@ -74,13 +74,13 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
             .sum::<u32>();
         // Что `populate` реально попытается посадить: `sub_50D980` сначала масштабирует колонку
         // каждой записи по сложности, `populate` идёт при умолчании `game.type` = 2 («Сложная»,
-        // `Difficulty::Hard`), так что корпус просит МЕНЬШЕ тел, чем суммы `quantity`
+        // `Difficulty::Reality`), так что корпус просит МЕНЬШЕ тел, чем суммы `quantity`
         // (`logic::spawn_runtime::difficulty_respawner_adjust`).
         total_after_difficulty += table
             .entries
             .iter()
             .filter(|entry| entry.phase.is_empty())
-            .map(|entry| difficulty_respawner_adjust(Difficulty::Hard, 0, entry.quantity))
+            .map(|entry| difficulty_respawner_adjust(Difficulty::Reality, 0, entry.quantity))
             .sum::<u32>();
 
         // Seeded from the level name's own bytes so the run is reproducible across test

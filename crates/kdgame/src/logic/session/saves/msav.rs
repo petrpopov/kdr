@@ -223,7 +223,7 @@ pub fn import_partial(bytes: &[u8]) -> Result<(SaveData, ImportReport), SaveErro
     }
     if let Some(chunk) = archive.chunk("logic_spawner") {
         // `sub_54AE70`: эпизод, фаза, уровень, с которого пришли (`unk_70FD8C`), восемь ячеек
-        // `exit_N` строки `levels.txt` текущего уровня, число и имена запрещённых уровней.
+        // `exit_N` строки `levels.txt` текущего уровня, сложность (i32), число и имена запрещённых уровней.
         // Сверено с файлами: у сейва на `h_house` выходы ровно `china_town freezone redhot none×5`.
         let mut fields = Fields::new(chunk, "logic_spawner");
         let episode = fields.i32()?;
@@ -233,6 +233,8 @@ pub fn import_partial(bytes: &[u8]) -> Result<(SaveData, ImportReport), SaveErro
         for exit in &mut exits {
             *exit = fields.string()?;
         }
+        // `{ДИЗ 0x54AE70}`: между выходами и числом запретов — `dword_70FD70`, i32 сложности.
+        let difficulty = fields.i32()?;
         let blocked_count = fields.u32()? as usize;
         let blocked = (0..blocked_count)
             .map(|_| fields.string())
@@ -246,6 +248,7 @@ pub fn import_partial(bytes: &[u8]) -> Result<(SaveData, ImportReport), SaveErro
             exits,
             blocked,
             pending_entry: (!pending.is_empty()).then_some(pending),
+            difficulty: Some(difficulty),
             // Отношения и обиды фракций живут в `logic_enemy_detector` и кампании скриптов — пока не переводятся.
             alignment_overrides: Vec::new(),
             enemy_detector: SaveEnemyDetector::default(),

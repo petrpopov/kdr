@@ -99,6 +99,9 @@ fn simple_chunks_of_an_original_save_become_the_port_model() {
     );
     assert_eq!(campaign.pending_entry.as_deref(), Some("china_town"));
     assert!(campaign.blocked.is_empty());
+    // `{ДИЗ 0x54AE70}`: i32 сложности стоит ПЕРЕД числом запретов; без его чтения число запретов брало бы сложность.
+    // {ДАН} фикстуры сняты при `game.type 0`.
+    assert_eq!(campaign.difficulty, Some(0));
     assert_eq!(
         data.door_phases,
         Some(vec![("door05".to_owned(), 1), ("door4".to_owned(), 1)]),

@@ -527,7 +527,11 @@ pub(in crate::level::scene) fn load_population(
     // `sub_549F10` читает `game.type` и отдаёт `sub_50D980`, который масштабирует `quantity` каждой записи спавна ДО расстановки.
     // Читается здесь, чтобы комбо сложности экрана опций доходило до уровня; в поставочном `system.cfg` ключа нет, и стоковые данные дают `DEFAULT_GAME_TYPE` (2 = Hard), как регистрирует оригинал.
     // `SystemConfig::int` (а не `get_int().unwrap_or(...)`) падает в зарегистрированный дефолт `sub_4908A0`; `system_config` — параметр, не чтение с диска посреди загрузки ([`GameScene::load_from_bytes_with_trace_and_phase_and_incoming`]).
-    let difficulty = Difficulty::from_config_int(system_config.int("game.type"));
+    // Сложность — поле КАМПАНИИ (`sub_549F10` = `return dword_70FD70`): новая игра взяла её из `game.type`, загрузка — из сейва; смена `game.type` посреди партии на расстановку не влияет. Кампании нет только у сцен без входа в игру (тесты, стенды) — тогда конфиг.
+    let difficulty = Difficulty::from_config_int(
+        crate::logic::campaign::peek(crate::logic::campaign::Campaign::difficulty)
+            .map_or_else(|| system_config.int("game.type"), i64::from),
+    );
     // ≙ `game.world.anispeed` (`0x441FE4`): скорость корневого движения ниже = `длина клипа / anispeed`, число обязано совпадать с `GameScene::anispeed` у рендерера.
     let anispeed = system_config.float("game.anispeed");
     let landed = land_arrived_squad(grid, incoming, &mut occupied, rng, diagnostics);
