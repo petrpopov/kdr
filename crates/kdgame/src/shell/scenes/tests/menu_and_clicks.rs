@@ -887,6 +887,32 @@ fn the_shipped_credits_screen_has_no_buttons_at_all() {
     assert_eq!(video.hotspots.len(), 1);
 }
 
+/// Ползунок яркости фона (`port.menu.blur_brightness`) доходит до способа вывода меню; без ключа — прежние 60; значение вне диапазона из рукотворного файла зажимается.
+#[test]
+fn the_blur_brightness_slider_reaches_the_menu_view() {
+    use skin_ui::scene::CanvasPresentation as P;
+    assert_eq!(
+        menu_presentation(&SystemConfig::parse("port.menu.blur_brightness \"85\"\r\n")),
+        P::BlurredBackdrop(85)
+    );
+    assert_eq!(
+        menu_presentation(&SystemConfig::parse(
+            "port.menu.blur_brightness \"90\"\r\nport.menu.native_size \"1\"\r\n"
+        )),
+        P::NativeBlurred(90)
+    );
+    assert_eq!(
+        menu_presentation(&SystemConfig::parse("port.menu.blur_brightness \"0\"\r\n")),
+        P::BlurredBackdrop(20)
+    );
+    assert_eq!(
+        menu_presentation(&SystemConfig::parse(
+            "port.menu.blur_brightness \"500\"\r\n"
+        )),
+        P::BlurredBackdrop(100)
+    );
+}
+
 /// Вид меню читается из настоящего текста `system.cfg`: без ключей — как до C1 (размытые поля, целый множитель), `port.menu.native_size "1"` — родной размер 100% (мышь, вьюпорт и фон берут способ вывода отсюда же).
 #[test]
 fn the_menu_view_follows_the_port_keys_of_system_cfg() {

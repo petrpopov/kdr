@@ -441,7 +441,7 @@ pub(crate) fn menu_presentation(
 ) -> skin_ui::scene::CanvasPresentation {
     use crate::core::config::{MENU_BLUR_KEY, MENU_NATIVE_KEY};
     use skin_ui::scene::CanvasPresentation as P;
-    let brightness = skin_ui::backdrop::DEFAULT_BRIGHTNESS_PERCENT;
+    let brightness = crate::core::config::blur_brightness(config);
     match (config.flag(MENU_NATIVE_KEY), config.flag(MENU_BLUR_KEY)) {
         (false, false) => P::Letterbox,
         (false, true) => P::BlurredBackdrop(brightness),

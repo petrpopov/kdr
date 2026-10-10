@@ -147,6 +147,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`UI_SCALE_KEY`] — масштаб интерфейса УРОВНЯ: `0` авто (по размеру окна и масштабу ОС), `1`..`4` ровно ×1..×4, `5` как у ОС ([`crate::logic::ui_scale`]);
 /// * [`MENU_BLUR_KEY`] — размытый фон по краям меню (`1`), иначе чёрные поля;
 /// * [`MENU_NATIVE_KEY`] — главное меню в родном размере 100% по центру окна (`1`), иначе целым множителем на всё окно (`0`, как раньше);
+/// * [`BLUR_BRIGHTNESS_KEY`] — яркость размытого фона по краям меню (и экрана загрузки), в процентах от яркости картинки;
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
 /// * [`LOADING_NATIVE_KEY`] — экран загрузки в родном размере по центру (`1`), иначе целым множителем, как до коммита `bad0311b`.
@@ -162,6 +163,10 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (WINDOW_REMEMBER_KEY, Setting::Int(1)),
     (MENU_BLUR_KEY, Setting::Int(1)),
     (MENU_NATIVE_KEY, Setting::Int(0)),
+    (
+        BLUR_BRIGHTNESS_KEY,
+        Setting::Int(BLUR_BRIGHTNESS_DEFAULT as i64),
+    ),
     (LOADING_NATIVE_KEY, Setting::Int(1)),
     (LOG_ENABLED_KEY, Setting::Int(1)),
     (DEBUG_ENABLED_KEY, Setting::Int(0)),
@@ -216,6 +221,19 @@ pub const UI_SCALE_KEY: &str = "port.ui.scale";
 pub const MENU_BLUR_KEY: &str = "port.menu.blur_background";
 /// Ключ порта: главное меню в родном размере (100%), см. [`PORT_DEFAULTS`]. Поля вокруг заполняет размытый фон при [`MENU_BLUR_KEY`], иначе чёрные.
 pub const MENU_NATIVE_KEY: &str = "port.menu.native_size";
+/// Ключ порта: яркость размытого фона по краям, в процентах (`BLUR_BRIGHTNESS_MIN..=100`), см. [`PORT_DEFAULTS`].
+pub const BLUR_BRIGHTNESS_KEY: &str = "port.menu.blur_brightness";
+/// Умолчание яркости размытого фона: то, что было до появления ползунка ({ДАН} `skin_ui::backdrop::DEFAULT_BRIGHTNESS_PERCENT`).
+pub const BLUR_BRIGHTNESS_DEFAULT: u8 = skin_ui::backdrop::DEFAULT_BRIGHTNESS_PERCENT;
+/// Нижняя граница ползунка: темнее почти чёрные поля, ради которых ползунок и нужен.
+pub const BLUR_BRIGHTNESS_MIN: u8 = 20;
+/// Яркость размытого фона из конфига, зажатая в допустимые пределы (рукой из файла можно вписать что угодно).
+#[must_use]
+pub fn blur_brightness(config: &SystemConfig) -> u8 {
+    config
+        .int(BLUR_BRIGHTNESS_KEY)
+        .clamp(i64::from(BLUR_BRIGHTNESS_MIN), 100) as u8
+}
 /// Ключ порта: писать ли лог запуска в `logs/kdr_<дата>_<время>.log` (`1`), иначе запуск без файла ([`crate::core::logging`]); читает ещё РОДИТЕЛЬСКИЙ процесс до игры, см. [`PORT_DEFAULTS`].
 pub const LOG_ENABLED_KEY: &str = "port.log.enabled";
 /// Ключ порта: экран загрузки в родном размере, см. [`PORT_DEFAULTS`].

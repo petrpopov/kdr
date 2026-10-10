@@ -67,6 +67,7 @@
 | `port.ui.scale` | `logic/ui/ui_scale.rs` (масштаб интерфейса уровня, курсор `input/cursor.rs`) | OK (по коммиту `bcb89a90` и его тестам) |
 | `port.menu.blur_background` | `shell/scenes/menu.rs` | OK |
 | `port.menu.native_size` | `shell/scenes/menu.rs` (`menu_presentation`) | OK (тест `the_menu_view_follows_the_port_keys_of_system_cfg`) |
+| `port.menu.blur_brightness` | `shell/scenes/menu.rs` (`menu_presentation` → `config::blur_brightness`) | OK (тест `the_blur_brightness_slider_reaches_the_menu_view`) |
 | `port.loading.native_size` | `shell/loading_screen/mod.rs` | OK |
 | `port.log.enabled` | `core/logging.rs` (в работе у другой задачи) | не проверялся: код ещё не закоммичен |
 
