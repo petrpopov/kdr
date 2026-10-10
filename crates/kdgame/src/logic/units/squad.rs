@@ -329,6 +329,24 @@ impl HeroRoster {
         Self::default()
     }
 
+    /// Состав для сейва: пары «`sys_id`, счётчик» ≙ запись `sub_5CAE80`.
+    #[must_use]
+    pub fn saved(&self) -> Vec<(String, i32)> {
+        self.counts
+            .iter()
+            .map(|(name, count)| (name.clone(), *count))
+            .collect()
+    }
+
+    /// Загрузка сейва: состав заменяется записанным (нулевые счётчики выбрасываются, как везде в типе).
+    pub fn restore(&mut self, saved: &[(String, i32)]) {
+        self.counts = saved
+            .iter()
+            .filter(|(_, count)| *count != 0)
+            .cloned()
+            .collect();
+    }
+
     /// ≙ `sub_5C9640` — счётчик `sys_id` растёт на один.
     /// Отвечает, сделало ли это имя допущенным (переход `0 → 1`), чтобы вызывающий отличал «вновь
     /// допущен» от «уже был».

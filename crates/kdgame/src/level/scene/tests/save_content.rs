@@ -269,3 +269,62 @@ fn every_legacy_kdr_save_of_the_owner_opens_with_its_squad() {
         );
     }
 }
+
+/// Герой ушёл (`disappear`), мир сохранён и загружен в свежем процессе, герой вернулся (`spawnz`): вещи, опыт и уровень на месте. Запись героя ({ДИЗ sub_57C640}/`sub_57C3E0`) едет в сейве (`SaveData::hero_records`), иначе вернулся бы голый новичок.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_hero_who_left_returns_after_save_and_load_with_gear_and_experience() {
+    fresh_process();
+    probe_campaign();
+    let mut prison = real_level("prison");
+    let named = |scene: &GameScene| {
+        scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "job" && !placement.is_gone())
+            .map(|(number, _)| number)
+    };
+    assert_eq!(prison.spawn_by_sys_id("job"), 1);
+    let armor = crate::logic::carried::Carried::Armor("kerk_suit12".to_owned());
+    let job = named(&prison).expect("Джоб");
+    {
+        let placement = prison.body_mut(job);
+        placement
+            .inventory
+            .insert(crate::logic::death::Group::Body, armor.clone())
+            .expect("броня");
+        if let Some(experience) = placement.experience.as_mut() {
+            experience.level = 6;
+            experience.exp = 3000;
+        }
+    }
+    prison.roster_set("job", true);
+    assert_eq!(prison.disappear("job"), 1);
+    assert_eq!(named(&prison), None, "герой ушёл с карты");
+    let save = prison.snapshot().expect("сейв снимается");
+    assert!(
+        save.hero_records
+            .as_ref()
+            .is_some_and(|records| records.iter().any(|(name, _)| name == "job")),
+        "запись героя лежит в сейве"
+    );
+    drop(prison);
+
+    let mut restored = reopen_through_json(&save);
+    assert_eq!(named(&restored), None, "после загрузки героя на карте нет");
+    assert!(
+        crate::logic::squad::roster::peek(|roster| roster.allows("job")),
+        "список допущенных героев пережил загрузку"
+    );
+    assert_eq!(restored.spawn_by_sys_id("job"), 1, "spawnz");
+    let job = named(&restored).expect("Джоб вернулся");
+    let placement = restored.body(job);
+    assert!(
+        placement
+            .inventory
+            .iter_group(crate::logic::death::Group::Body)
+            .any(|(_, item)| *item == armor),
+        "броня вернулась"
+    );
+    let experience = placement.experience.expect("у героя есть опыт");
+    assert_eq!((experience.level, experience.exp), (6, 3000));
+}

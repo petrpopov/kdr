@@ -210,6 +210,20 @@ impl GameScene {
             spectator: Some(self.saved_spectator()),
             corpses: Some(self.saved_corpses()),
             helper: crate::logic::helper::saved(),
+            hero_roster: Some(crate::logic::squad::roster::peek(|roster| roster.saved())),
+            // YOLO: незавершённые штрафы вынутых имплантов (в `SaveBody` их нет — общая раскладка со старыми `.kdr`).
+            implant_penalties: {
+                let penalties: Vec<_> = self
+                    .bodies()
+                    .filter(|(_, body)| body.implant_shock || !body.implant_fades.is_empty())
+                    .map(|(number, body)| crate::logic::saves::SaveImplantPenalty {
+                        number,
+                        shock: body.implant_shock,
+                        fades: body.implant_fades.clone(),
+                    })
+                    .collect();
+                (!penalties.is_empty()).then_some(penalties)
+            },
         })
     }
 
@@ -354,6 +368,15 @@ impl GameScene {
             for &(number, ammo) in saved {
                 if self.machine_ammo_of(number).is_some() {
                     self.inflight.machine_ammo.insert(number, ammo.max(0));
+                }
+            }
+        }
+        // YOLO: штрафы вынутых имплантов встают на тела по номеру (прибавки каналов уже в записи тела — `entities`; здесь только обездвиживание и расписание восстановления). Номер без тела отбрасывается.
+        if let Some(saved) = &save.implant_penalties {
+            for penalty in saved {
+                if let Some(body) = self.try_body_mut(penalty.number) {
+                    body.implant_shock = penalty.shock;
+                    body.implant_fades.clone_from(&penalty.fades);
                 }
             }
         }
