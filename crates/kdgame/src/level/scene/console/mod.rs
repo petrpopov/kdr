@@ -220,6 +220,7 @@ impl GameScene {
                 } if self.input.keymap.is(*code, "console_toggle") => {
                     self.debug.console.open = true;
                     self.debug.console.scroll = 0;
+                    self.ensure_font(draw::FONT);
                     Some(SceneCmd::Redraw)
                 }
                 _ => None,

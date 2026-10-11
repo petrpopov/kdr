@@ -3,8 +3,10 @@ use crate::level::scene::*;
 
 /// Доля высоты кадра под панель.
 const PANEL_FRACTION: f32 = 0.5;
-/// Непрозрачность фона панели.
-const PANEL_ALPHA: f32 = 0.78;
+/// Непрозрачность фона панели (просьба владельца 2026-10-11: плотнее, было 0.78).
+const PANEL_ALPHA: f32 = 0.9;
+/// Гарнитура консоли: `msg_b` (высота строки 18) крупнее `tip`; догружается при открытии консоли, без неё — `tip`.
+pub(super) const FONT: &str = "msg_b";
 /// Поля панели, логические пиксели.
 const MARGIN: i32 = 6;
 
@@ -38,8 +40,12 @@ impl GameScene {
         if !console.open || width <= 0 || height <= 0 || !crate::core::dev_mode::console_allowed() {
             return;
         }
-        let Some(face) = self.ui.resources.font(banners::FONT) else {
-            return;
+        let (font_name, face) = match self.ui.resources.font(FONT) {
+            Some(face) => (FONT, face),
+            None => match self.ui.resources.font(banners::FONT) {
+                Some(face) => (banners::FONT, face),
+                None => return,
+            },
         };
         let panel_height = ((height as f32 * PANEL_FRACTION) as i32).max(80);
         builder.fill(
@@ -71,7 +77,7 @@ impl GameScene {
             shown = &shown[cut..];
         }
         builder.line(
-            banners::FONT,
+            font_name,
             shown,
             MARGIN,
             input_y,
@@ -92,14 +98,7 @@ impl GameScene {
         rows.truncate(rows_fit);
         for (index, row) in rows.iter().enumerate() {
             let y = input_y - line_height * (index as i32 + 1);
-            builder.line(
-                banners::FONT,
-                row,
-                MARGIN,
-                y,
-                ui::text_color(0x00FF_FFFF),
-                clip,
-            );
+            builder.line(font_name, row, MARGIN, y, ui::text_color(0x00FF_FFFF), clip);
         }
         if console.scroll > 0 {
             let marker = format!(
@@ -108,7 +107,7 @@ impl GameScene {
             );
             let marker_x = (width - MARGIN - measure(&marker)).max(MARGIN);
             builder.line(
-                banners::FONT,
+                font_name,
                 &marker,
                 marker_x,
                 MARGIN,
