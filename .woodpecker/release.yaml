@@ -1,4 +1,5 @@
-# Выпуск по метке v*: Linux x86_64 и Windows x86_64 собираются на main и выкладываются в GitHub Releases (черновиком).
+# Выпуск по метке v*: Linux x86_64 (KDRPort-<метка>-linux-x86_64.tar.gz) и Windows x86_64 (KDRPort-<метка>-windows-x86_64.zip)
+# собираются на main и выкладываются в GitHub Releases (черновиком).
 when:
   - event: tag
     ref: refs/tags/v*
@@ -33,6 +34,6 @@ steps:
     commands:
       - cargo build --release --locked -p kdr-game -p options_ui
       - cargo build --release --locked --target x86_64-pc-windows-gnu -p kdr-game -p options_ui
-      - ci/package.sh "kdr-$CI_COMMIT_TAG-linux-x86_64" target/release
-      - ci/package.sh "kdr-$CI_COMMIT_TAG-windows-x86_64" target/x86_64-pc-windows-gnu/release .exe
-      - ci/upload-release.sh dist/*.zip
+      - ci/package.sh linux "$CI_COMMIT_TAG" target/release
+      - ci/package.sh windows "$CI_COMMIT_TAG" target/x86_64-pc-windows-gnu/release
+      - ci/upload-release.sh dist/KDRPort-*.tar.gz dist/KDRPort-*.zip

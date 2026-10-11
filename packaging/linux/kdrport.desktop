@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Код Доступа: Рай
-Name[en]=Paradise Cracked (KDR)
+Name=KDRPort
+Name[ru]=KDRPort — Код Доступа: Рай
 Comment=Порт игры «Код Доступа: Рай»
-Exec=kdr
-Icon=kdr
+Exec=kdrport
+Icon=kdrport
 Terminal=false
 Categories=Game;StrategyGame;
-StartupWMClass=kdr
+StartupWMClass=kdrport

@@ -6,6 +6,6 @@
 
 Остальное — производные: 16/32/48 — уменьшение (Lanczos), 128/256/512 — **увеличение** (Lanczos),
 потому что в оригинале иконки крупнее 64 нет. `kdr.ico` (16…256) встраивается в Windows-бинари
-(`build.rs`), `kdr.icns` — для macOS `.app` (`tools/make_macos_app.sh`), PNG — окна winit/egui
+(`build.rs`), `.icns` для macOS `.app` собирается из PNG при упаковке (`tools/make_macos_app.sh`, sips + iconutil), PNG — окна winit/egui
 и Linux (`packaging/linux/`). Для более чёткой иконки на больших размерах нужен заранее
-увеличенный (нейросетью) вариант — заменить `kdr-*.png`, `kdr.ico`, `kdr.icns`.
+увеличенный (нейросетью) вариант — заменить `kdr-*.png` и `kdr.ico`.

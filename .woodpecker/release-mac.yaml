@@ -1,4 +1,5 @@
-# Выпуск по метке v*: универсальная программа под Mac (x86_64 + arm, lipo), собирается на mbp15.
+# Выпуск по метке v*: универсальная программа под Mac (x86_64 + arm, lipo), собирается на mbp15;
+# KDRPort-<метка>-macos.dmg с KDRPort.app, KDRPort Options.app и ярлыком на /Applications (hdiutil).
 # Ждёт release.yaml, чтобы черновик выпуска создавал один из двух.
 when:
   - event: tag
@@ -32,6 +33,6 @@ steps:
       - cargo build --release --locked --target x86_64-apple-darwin -p kdr-game -p options_ui
       - cargo build --release --locked --target aarch64-apple-darwin -p kdr-game -p options_ui
       - mkdir -p target/universal
-      - for b in kdr kdr-options; do lipo -create -output target/universal/$b target/x86_64-apple-darwin/release/$b target/aarch64-apple-darwin/release/$b; done
-      - ci/package.sh "kdr-$CI_COMMIT_TAG-macos-universal" target/universal
-      - ci/upload-release.sh dist/*.zip
+      - for b in kdrport kdrport-options; do lipo -create -output target/universal/$b target/x86_64-apple-darwin/release/$b target/aarch64-apple-darwin/release/$b; done
+      - ci/package.sh macos "$CI_COMMIT_TAG" target/universal
+      - ci/upload-release.sh dist/KDRPort-*.dmg
