@@ -1,0 +1,17 @@
+# Проверки на Mac (mbp15, Intel, без Docker): clippy и тесты x86_64, плюс сборка под arm (без запуска).
+when:
+  - event: push
+    branch: master
+  - event: [pull_request, manual]
+
+labels:
+  platform: darwin/amd64
+
+steps:
+  - name: clippy + test (mac x86_64), build (mac arm)
+    image: bash
+    commands:
+      - mkdir -p "$HOME/kdr-ci/cache/target" && ln -sfn "$HOME/kdr-ci/cache/target" target
+      - cargo clippy --workspace --all-targets --locked -- -D warnings
+      - cargo test --workspace --locked --no-fail-fast
+      - cargo build --locked --target aarch64-apple-darwin -p kdr-game -p options_ui

@@ -1,0 +1,33 @@
+# Проверки на Linux (сервер main): форматирование, проводка модулей, clippy, тесты без данных игры;
+# плюс сборка под Windows (mingw). Слои kdgame scene/corpus/gpu здесь не включаются — им нужна игра.
+when:
+  - event: push
+    branch: master
+  - event: [pull_request, manual]
+
+labels:
+  platform: linux/amd64
+
+steps:
+  - name: fmt + check_wiring
+    image: kdr-ci-linux:1
+    commands:
+      - cargo fmt --all --check
+      - python3 tools/check_wiring.py
+
+  - name: clippy + test (linux)
+    image: kdr-ci-linux:1
+    volumes:
+      - /var/lib/kdr-ci/cargo-registry:/usr/local/cargo/registry
+      - /var/lib/kdr-ci/target-linux:/woodpecker/src/github.com/petrpopov/kdr/target
+    commands:
+      - cargo clippy --workspace --all-targets --locked -- -D warnings
+      - cargo test --workspace --locked --no-fail-fast
+
+  - name: build (windows)
+    image: kdr-ci-linux:1
+    volumes:
+      - /var/lib/kdr-ci/cargo-registry:/usr/local/cargo/registry
+      - /var/lib/kdr-ci/target-linux:/woodpecker/src/github.com/petrpopov/kdr/target
+    commands:
+      - cargo build --locked --target x86_64-pc-windows-gnu -p kdr-game -p options_ui

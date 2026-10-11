@@ -1,0 +1,23 @@
+# Выпуск по метке v*: Linux x86_64 и Windows x86_64 собираются на main и выкладываются в GitHub Releases (черновиком).
+when:
+  - event: tag
+    ref: refs/tags/v*
+
+labels:
+  platform: linux/amd64
+
+steps:
+  - name: release linux + windows
+    image: kdr-ci-linux:1
+    volumes:
+      - /var/lib/kdr-ci/cargo-registry:/usr/local/cargo/registry
+      - /var/lib/kdr-ci/target-linux:/woodpecker/src/github.com/petrpopov/kdr/target
+    environment:
+      GH_TOKEN:
+        from_secret: github_token
+    commands:
+      - cargo build --release --locked -p kdr-game -p options_ui
+      - cargo build --release --locked --target x86_64-pc-windows-gnu -p kdr-game -p options_ui
+      - ci/package.sh "kdr-$CI_COMMIT_TAG-linux-x86_64" target/release
+      - ci/package.sh "kdr-$CI_COMMIT_TAG-windows-x86_64" target/x86_64-pc-windows-gnu/release .exe
+      - ci/upload-release.sh dist/*.zip
