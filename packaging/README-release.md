@@ -26,3 +26,11 @@
 * `.kdrport_cache/` — служебный кэш.
 
 Сейвы лежат в `saves/`, как у оригинала.
+
+## Ссылки
+
+* Страница проекта: https://github.com/petrpopov/kdr (там же описание, что умеет порт).
+* Новые версии: https://github.com/petrpopov/kdr/releases
+* Справка по настройкам: https://github.com/petrpopov/kdr/blob/master/docs/wiki/README.md
+
+Ролики игры записаны в формате Bink; порт показывает их после разовой перекодировки в H.264 скриптом `tools/transcode_videos.sh` из репозитория (нужен ffmpeg). Без неё на месте ролика будет карточка с именем недостающего файла.
