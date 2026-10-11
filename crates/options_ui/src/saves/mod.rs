@@ -23,7 +23,7 @@ pub fn saves_dir(game_root: &Path) -> PathBuf {
     game_root.join("saves")
 }
 
-/// Сейвы порта (`*.json`) каталога `saves`, по имени. Старые `.kdr`, `.sav` оригинала и копии `.bak`
+/// Сейвы порта (`*.json`) каталога `saves`, по имени. `.sav` оригинала и копии `.bak`
 /// не редактируются; служебные файлы macOS (`._*`) пропускаются.
 #[must_use]
 pub fn list_saves(game_root: &Path) -> Vec<PathBuf> {

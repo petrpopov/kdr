@@ -1,6 +1,5 @@
 //! Содержание сейва как у оригинала (`docs/saves-original-format.md` §3) и загрузка без повторной
-//! расстановки: трупы, вещи на полу, разрушенное, двери, деньги, записи героев, память «видели»;
-//! старые `.kdr` владельца открываются.
+//! расстановки: трупы, вещи на полу, разрушенное, двери, деньги, записи героев, память «видели».
 
 use super::*;
 
@@ -195,79 +194,6 @@ fn a_saved_prison_comes_back_with_corpses_floor_items_destruction_doors_money_an
         save.entities.as_ref().map(Vec::len),
         "тел столько же"
     );
-}
-
-/// Настоящие старые сейвы владельца (`<игра>/saves/*.kdr`, только чтение; каталог —
-/// `KDR_LEGACY_SAVES`) открываются этой сборкой: карта строится из файла, у каждого бойца отряда
-/// есть фигура и место на панели, фигур без хозяина нет.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn every_legacy_kdr_save_of_the_owner_opens_with_its_squad() {
-    let dir = std::env::var_os("KDR_LEGACY_SAVES")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| game_dir().join("saves"));
-    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| path.extension().is_some_and(|ext| ext == "kdr"))
-                .filter(|path| {
-                    !path
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().starts_with("._"))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    files.sort();
-    if files.is_empty() {
-        eprintln!(
-            "нет ни одного .kdr в {} — проверка пропущена",
-            dir.display()
-        );
-        return;
-    }
-    for path in files {
-        let save = crate::logic::saves::load_from_file(&path)
-            .unwrap_or_else(|error| panic!("{}: не читается: {error}", path.display()));
-        fresh_process();
-        let assets = Rc::new(Assets::new(game_dir()));
-        // Настоящая кампания: поиндексные куски сейва сходятся только с ней.
-        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::load(&assets));
-        let scene = GameScene::open(
-            assets,
-            LoadRequest::new(LevelSource::Save(&save))
-                .config(&SystemConfig::default())
-                .progress(&mut ignore_load_progress),
-        )
-        .unwrap_or_else(|error| panic!("{}: не открывается: {error}", path.display()));
-        let panel = scene.squad_panel_order();
-        assert!(!panel.is_empty(), "{}: отряд пуст", path.display());
-        for member in &scene.world.squad.members {
-            let Some(number) = member.body else {
-                continue;
-            };
-            assert!(
-                scene.drawn_body(number).is_some(),
-                "{}: боец {} #{number} без фигуры",
-                path.display(),
-                member.person
-            );
-            assert!(
-                panel.contains(&number),
-                "{}: боец {} #{number} не на панели {panel:?}",
-                path.display(),
-                member.person
-            );
-        }
-        assert_eq!(
-            scene.world.prepared.characters.len(),
-            owned_figures(&scene),
-            "{}: фигуры без хозяина",
-            path.display()
-        );
-    }
 }
 
 /// Герой ушёл (`disappear`), мир сохранён и загружен в свежем процессе, герой вернулся (`spawnz`): вещи, опыт и уровень на месте. Запись героя ({ДИЗ sub_57C640}/`sub_57C3E0`) едет в сейве (`SaveData::hero_records`), иначе вернулся бы голый новичок.

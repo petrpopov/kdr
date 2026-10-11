@@ -47,7 +47,7 @@ fn listing_shows_json_saves_only() {
     fixture_in(&dir, "save1.json");
     fixture_in(&dir, "save0.json");
     std::fs::write(dir.join("saves/save0.json.bak"), "x").unwrap();
-    std::fs::write(dir.join("saves/save2.kdr"), "x").unwrap();
+    std::fs::write(dir.join("saves/save2.sav"), "x").unwrap();
     std::fs::write(dir.join("saves/._save0.json"), "x").unwrap();
     let names: Vec<String> = list_saves(&dir)
         .iter()

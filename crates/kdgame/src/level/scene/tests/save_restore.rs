@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Диагностика сейва владельца (не в наборе): `KDR_SAVE=/tmp/x.kdr cargo test ... -- --ignored --nocapture`.
+/// Диагностика сейва владельца (не в наборе): `KDR_SAVE=/tmp/x.json cargo test ... -- --ignored --nocapture`.
 #[test]
 #[ignore = "диагностика живого сейва владельца"]
 fn dump_owner_save() {
