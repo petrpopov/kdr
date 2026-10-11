@@ -14,8 +14,15 @@
 //!
 //! Что не переведено и почему — [`ImportReport::skipped`] и `docs/saves-original-format.md` §9.
 
+pub mod alignment;
 pub mod chunks;
+pub mod display;
+pub mod entities;
 pub mod fields;
+pub mod logic_frame;
+pub mod players;
+pub mod scripts;
+pub mod things;
 
 use super::{
     SaveAlignment, SaveCampaign, SaveData, SaveEnemyDetector, SaveError, SaveHandbook, SaveLevels,
@@ -203,7 +210,7 @@ fn import_world(
 /// Половина «логика»: простые куски.
 fn import_logic(
     archive: &MsavArchive<'_>,
-    _assets: &Assets,
+    assets: &Assets,
     data: &mut SaveData,
     report: &mut ImportReport,
 ) -> Result<(), SaveError> {
@@ -236,6 +243,27 @@ fn import_logic(
         enemy_detector: SaveEnemyDetector::default(),
     });
     report.done("logic_spawner");
+
+    // Отношения фракций: из числового графа оригинала — переопределения поверх `alignment.txt`.
+    let detector = chunks::enemy_detector(archive.required("logic_enemy_detector")?)?;
+    match std::fs::read(assets.asset("Scripts/Logic/alignment.txt"))
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| {
+            crate::logic::alignment::Alignment::parse(&bytes).map_err(|error| error.to_string())
+        }) {
+        Ok(base) => {
+            let converted = alignment::convert(&detector, &base);
+            if let Some(campaign) = data.campaign.as_mut() {
+                campaign.alignment_overrides = converted.overrides;
+                campaign.enemy_detector = converted.runtime;
+            }
+            report.notes.extend(converted.notes);
+        }
+        Err(error) => report.notes.push(format!(
+            "alignment.txt не прочитан ({error}): отношения фракций не переведены"
+        )),
+    }
+    report.done("logic_enemy_detector");
 
     // Справочник: три архива (силы появились с версии 4).
     let handbook = SaveHandbook {

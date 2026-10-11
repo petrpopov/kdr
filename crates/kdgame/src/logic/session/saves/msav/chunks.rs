@@ -140,8 +140,10 @@ pub struct DeadRecord {
     pub generation: u32,
     /// `people` — `sys_id` строки.
     pub people: String,
-    pub zone: String,
+    /// `+0x10`: метка строки расстановки (`SpawnEntry::label`, у порта `label`).
     pub label: String,
+    /// `+0x1c`: регион строки (`SpawnEntry::zone`).
+    pub zone: String,
     /// `+0`: 256 люди, 512 техника, 1024 торговцы.
     pub kind: u32,
 }
@@ -159,8 +161,8 @@ pub fn dead_records(bytes: &[u8]) -> Result<Vec<DeadRecord>, SaveError> {
             counter: fields.u32()?,
             generation: fields.u32()?,
             people: fields.string()?,
-            zone: fields.string()?,
             label: fields.string()?,
+            zone: fields.string()?,
             kind: fields.u32()?,
         });
     }
@@ -187,6 +189,73 @@ pub fn handbook(bytes: &[u8], chunk: &'static str) -> Result<Vec<Node>, SaveErro
     }
     fields.finish()?;
     Ok(nodes)
+}
+
+/// Кусок `logic_enemy_detector` (`sub_5744A0`): менеджер фракций `EnemyDetector`. Фракции в нём
+/// числа; имена — в первой таблице.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EnemyDetector {
+    /// `this+28`: имя подкоманды и её номер (номера с единицы, `player` = 1).
+    pub names: Vec<(String, u32)>,
+    /// `this+40`: враги — фракция → множество фракций (`sub_5767A0` читает его).
+    pub enemies: Vec<(u32, Vec<u32>)>,
+    /// `this+52`: друзья.
+    pub friends: Vec<(u32, Vec<u32>)>,
+    /// `this+64`: слово между таблицами (во всех сейвах 15), смысл не снят.
+    pub word: u32,
+    /// `this+68`: «имя → подкоманды, объявленные врагами» (рост от убийств).
+    pub name_to_subteams: Vec<(u32, Vec<u32>)>,
+    /// `this+80`: обратное направление того же факта.
+    pub subteam_to_names: Vec<(u32, Vec<u32>)>,
+    /// `this+92`: подкоманда ↔ подкоманда.
+    pub subteam_to_subteams: Vec<(u32, Vec<u32>)>,
+    /// `this+104`: подкоманда и её показное имя (`alignment.<подкоманда>.name`).
+    pub display: Vec<(String, String)>,
+}
+
+fn int_map(fields: &mut Fields<'_>) -> Result<Vec<(u32, Vec<u32>)>, SaveError> {
+    let count = fields.u32()? as usize;
+    let mut map = Vec::with_capacity(count);
+    for _ in 0..count {
+        let key = fields.u32()?;
+        let size = fields.u32()? as usize;
+        let set = (0..size)
+            .map(|_| fields.u32())
+            .collect::<Result<Vec<_>, _>>()?;
+        map.push((key, set));
+    }
+    Ok(map)
+}
+
+/// # Errors
+/// Раскладка не сошлась.
+pub fn enemy_detector(bytes: &[u8]) -> Result<EnemyDetector, SaveError> {
+    let mut fields = Fields::new(bytes, "logic_enemy_detector");
+    let count = fields.u32()? as usize;
+    let names = (0..count)
+        .map(|_| Ok((fields.string()?, fields.u32()?)))
+        .collect::<Result<Vec<_>, SaveError>>()?;
+    let enemies = int_map(&mut fields)?;
+    let friends = int_map(&mut fields)?;
+    let word = fields.u32()?;
+    let name_to_subteams = int_map(&mut fields)?;
+    let subteam_to_names = int_map(&mut fields)?;
+    let subteam_to_subteams = int_map(&mut fields)?;
+    let count = fields.u32()? as usize;
+    let display = (0..count)
+        .map(|_| Ok((fields.string()?, fields.string()?)))
+        .collect::<Result<Vec<_>, SaveError>>()?;
+    fields.finish()?;
+    Ok(EnemyDetector {
+        names,
+        enemies,
+        friends,
+        word,
+        name_to_subteams,
+        subteam_to_names,
+        subteam_to_subteams,
+        display,
+    })
 }
 
 /// `logic_news` — имена выданных новостей (`sub_52DC30`).

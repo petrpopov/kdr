@@ -230,6 +230,73 @@ fn a_port_save_carries_the_helper_field_and_an_old_one_without_it_loads() {
     assert!(loaded.helper.is_none());
 }
 
+/// Каждый тяжёлый кусок каждого из пяти настоящих сейвов разбирается строго до последнего байта своей раскладкой; число тел, ячеек и узлов сходится с ожидаемым.
+#[test]
+fn every_heavy_chunk_of_every_real_save_decodes_to_the_last_byte() {
+    use kdgame::logic::saves::msav::{display, entities, logic_frame, players, scripts};
+    for name in [
+        "save2.sav",
+        "save3.sav",
+        "save4.sav",
+        "save5.sav",
+        "save6.sav",
+    ] {
+        let bytes = fixture(name);
+        let archive = msav::parse(&bytes).expect("контейнер");
+        let chunk = |chunk: &str| {
+            archive
+                .chunk(chunk)
+                .unwrap_or_else(|| panic!("{name}: нет {chunk}"))
+        };
+        let bodies = entities::decode(chunk("logic_entities"))
+            .unwrap_or_else(|error| panic!("{name}: logic_entities: {error}"));
+        let cells = display::decode_cells(chunk("CPOOL"))
+            .unwrap_or_else(|error| panic!("{name}: CPOOL: {error}"));
+        // Каждое тело с объектом показа ссылается на существующую ячейку.
+        for body in &bodies {
+            if let Some(graph) = &body.graph {
+                assert!(
+                    !matches!(
+                        cells.get(graph.cell as usize),
+                        None | Some(display::Cell::Hole)
+                    ),
+                    "{name}: тело {} без ячейки показа {}",
+                    body.number,
+                    graph.cell
+                );
+            }
+        }
+        display::decode_floor(chunk("items"))
+            .unwrap_or_else(|error| panic!("{name}: items: {error}"));
+        display::decode_depot(chunk("logic_depot"))
+            .unwrap_or_else(|error| panic!("{name}: logic_depot: {error}"));
+        display::decode_bureau(chunk("logic_bureau"), "logic_bureau")
+            .unwrap_or_else(|error| panic!("{name}: logic_bureau: {error}"));
+        players::decode(chunk("logic_players"))
+            .unwrap_or_else(|error| panic!("{name}: logic_players: {error}"));
+        logic_frame::decode_heroes(chunk("game_logic"))
+            .unwrap_or_else(|error| panic!("{name}: game_logic: {error}"));
+        let level = logic_frame::decode_level(chunk("Lvdta"))
+            .unwrap_or_else(|error| panic!("{name}: Lvdta: {error}"));
+        assert!(!level.objects.is_empty(), "{name}");
+        let campaign = scripts::decode(chunk("logic_scr_scenes"))
+            .unwrap_or_else(|error| panic!("{name}: logic_scr_scenes: {error}"));
+        assert_eq!(campaign.nodes.len(), 3176, "{name}: узлов кампании");
+        scripts::decode_stashes(&campaign)
+            .unwrap_or_else(|error| panic!("{name}: хвост кампании: {error}"));
+        // Блоки памяти карт внутри образа levels.dat разбираются теми же раскладками.
+        let image = msav::chunks::level_image(chunk("logic_level_data")).expect("образ");
+        for (_, block) in &image.blocks {
+            let inner = msav::parse(block).expect("блок");
+            display::decode_bureau(
+                inner.chunk("level_bureau_data").expect("ящики блока"),
+                "level_bureau_data",
+            )
+            .unwrap_or_else(|error| panic!("{name}: level_bureau_data: {error}"));
+        }
+    }
+}
+
 /// Все пять настоящих сейвов (`save2..save6`, h_house и другие карты) проходят простые куски без остатка: каждый разбор обязан дойти ровно до конца куска.
 #[test]
 fn every_real_original_save_decodes_its_simple_chunks_to_the_last_byte() {
