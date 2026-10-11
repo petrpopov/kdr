@@ -1,4 +1,4 @@
-//! `kdr-options` — окно настроек порта (замена `Options.exe`).
+//! `kdrport-options` — окно настроек порта (замена `Options.exe`).
 //!
 //! Флаги: `--game-dir <путь>` (по умолчанию `KDR_GAME_DIR`, затем поиск как у игры), `--all` (сразу
 //! «Показать все опции»), `--tab <видео|звук|управление|игра|камера|интерфейс|диагностика|yolo|моды|сейвы|запуск|устаревшее>`,
@@ -10,6 +10,7 @@ mod saves;
 mod theme;
 
 use app::{OptionsApp, Plan, Tab};
+use gamepick::Picker;
 use options::catalog::Group;
 use std::path::PathBuf;
 
@@ -61,6 +62,83 @@ fn window_icon() -> Option<eframe::egui::IconData> {
     )
 }
 
+/// С чего начинает окно.
+enum Start {
+    Options(PathBuf),
+    Pick(Picker),
+}
+
+/// Окно-хозяин: либо выбор папки игры (если её не нашли), либо настройки. «Сменить папку игры…» в
+/// настройках пересобирает их по новой папке.
+struct Host {
+    state: HostState,
+    show_all: bool,
+    tab: Option<Tab>,
+    /// Снимок окна просят один раз, на первую сборку настроек.
+    plan: Option<Plan>,
+}
+
+enum HostState {
+    Pick(Picker),
+    Options(Box<OptionsApp>),
+}
+
+impl Host {
+    fn new(start: Start, show_all: bool, tab: Option<Tab>, plan: Plan) -> Self {
+        let mut host = Self {
+            state: HostState::Pick(Picker::new(options::game_dir::Lookup::NotFound)),
+            show_all,
+            tab,
+            plan: Some(plan),
+        };
+        host.state = match start {
+            Start::Options(root) => host.options_for(root),
+            Start::Pick(picker) => HostState::Pick(picker),
+        };
+        host
+    }
+
+    fn options_for(&mut self, root: PathBuf) -> HostState {
+        let plan = self.plan.take().unwrap_or_default();
+        HostState::Options(Box::new(OptionsApp::new(
+            root,
+            self.show_all,
+            self.tab,
+            plan,
+        )))
+    }
+}
+
+impl eframe::App for Host {
+    fn ui(&mut self, ui: &mut eframe::egui::Ui, frame: &mut eframe::Frame) {
+        match &mut self.state {
+            HostState::Pick(picker) => {
+                let mut action = None;
+                eframe::egui::CentralPanel::default().show(ui, |ui| {
+                    action = picker.show(ui);
+                });
+                if let Some(action) = action {
+                    picker.apply(action, &mut |path| options::game_dir::remember(path));
+                }
+                if picker.exit {
+                    ui.ctx()
+                        .send_viewport_cmd(eframe::egui::ViewportCommand::Close);
+                } else if let Some(root) = picker.chosen.clone() {
+                    options::migrate_legacy_layout(&root);
+                    self.state = self.options_for(root);
+                }
+            }
+            HostState::Options(app) => {
+                eframe::App::ui(app.as_mut(), ui, frame);
+                if let Some(root) = app.take_new_root() {
+                    options::migrate_legacy_layout(&root);
+                    self.state = self.options_for(root);
+                }
+            }
+        }
+    }
+}
+
 fn main() -> eframe::Result {
     let mut args = std::env::args().skip(1);
     let mut game_dir: Option<PathBuf> = None;
@@ -83,11 +161,19 @@ fn main() -> eframe::Result {
             _ => {}
         }
     }
-    let root = game_dir
-        .or_else(options::discover_game_root)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-    let mut viewport =
-        eframe::egui::ViewportBuilder::default().with_title("Код Доступа: Рай — настройки порта");
+    // Корень: `--game-dir` и `KDR_GAME_DIR` берутся как заданы; иначе общий поиск (запомненный путь, папка
+    // программы, текущая папка); не нашли — окно выбора папки прямо в этом окне.
+    let start = match game_dir.or_else(options::discover_game_root) {
+        Some(root) => Start::Options(root),
+        None => match options::game_dir::lookup() {
+            options::game_dir::Lookup::Found(root) => Start::Options(root),
+            lookup => Start::Pick(Picker::new(lookup)),
+        },
+    };
+    if let Start::Options(root) = &start {
+        options::migrate_legacy_layout(root);
+    }
+    let mut viewport = eframe::egui::ViewportBuilder::default().with_title("KDRPort — настройки");
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(icon);
     }
@@ -98,11 +184,11 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "kdr-options",
+        "kdrport-options",
         native,
         Box::new(move |cc| {
             app::setup_style(&cc.egui_ctx);
-            Ok(Box::new(OptionsApp::new(root, show_all, tab, plan)))
+            Ok(Box::new(Host::new(start, show_all, tab, plan)))
         }),
     )
 }

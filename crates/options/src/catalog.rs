@@ -398,7 +398,7 @@ pub const OPTIONS: &[OptionDef] = &[
         "Экран загрузки в родном размере", "Картинка загрузки 1:1 по центру окна, без ступенек от увеличения. Выключено — целым множителем на всё окно, как раньше.",
         "Ключ порта: у оригинала экрана 800×600 в окне нет."),
     p("port.log.enabled", G::Yolo, Basic, K::Bool, D::Int(1),
-        "Записывать лог запуска", "Каждый запуск пишет файл logs/kdr_ДАТА_ВРЕМЯ.log рядом с игрой: при ошибке пришлите папку logs. Выключено — запуск без файла (то же даёт флаг -nolog).",
+        "Записывать лог запуска", "Каждый запуск пишет файл kdrport_logs/kdr_ДАТА_ВРЕМЯ.log рядом с игрой: при ошибке пришлите папку kdrport_logs. Выключено — запуск без файла (то же даёт флаг -nolog).",
         "Ключ порта: у оригинала лога в файл нет."),
     p("port.menu.blur_background", G::Yolo, Basic, K::Bool, D::Int(1),
         "Размытый фон меню", "Поля вокруг главного меню заполняет размытая копия самого меню. Выключено — чёрные поля.",
@@ -700,7 +700,7 @@ pub fn render_markdown() -> String {
     let mut out = String::new();
     out.push_str("# Настройки порта (`system.cfg`): все ключи\n\n");
     out.push_str(
-        "Файл порта: `<каталог игры>/kdr_config/system.cfg` (общий для игры и `kdr-options`). ",
+        "Файл порта: `<каталог игры>/kdrport_config/system.cfg` (общий для игры и `kdrport-options`). ",
     );
     out.push_str("Документ создаёт `options::catalog::render_markdown` (`cargo run -p options_ui -- --keys-md`); ");
     out.push_str("тест `catalog_doc_is_in_sync` следит, чтобы он не разошёлся с каталогом.\n\n");
@@ -755,7 +755,7 @@ pub fn render_markdown() -> String {
         );
     }
     out.push_str("\n## Параметры запуска порта (не ключи `system.cfg`)\n\n");
-    out.push_str("У оригинала флаги командной строки мертвы (`sub_43D2D0`), эти добавлены портом; `kdr-options` хранит выбор в `kdr_config/launcher.cfg` и передаёт при «Запуск игры». ");
+    out.push_str("У оригинала флаги командной строки мертвы (`sub_43D2D0`), эти добавлены портом; `kdrport-options` хранит выбор в `kdrport_config/launcher.cfg` и передаёт при «Запуск игры». ");
     out.push_str("Прочие флаги (`-level`, `-load`, `-config`, `-pose`, `-entry`, `-phase`, `-give`, `-rngseed`, `-seedanger`, `-scenario`, `-headless`, `-debugport`, `-fs`/`-windowed`) — только для разработчиков, см. `crates/kdgame/src/core/cli.rs`; `-fs`/`-windowed` перекрывают `port.window.mode` на один запуск.\n\n");
     out.push_str("| Флаг | Название | Происхождение |\n|---|---|---|\n");
     for flag in LAUNCH_FLAGS {

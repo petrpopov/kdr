@@ -628,7 +628,7 @@ else
 
 Прогоны — по `bugs/agent-rules.md` (`--lib`, `--features scene --test scene --test unit`,
 `check_wiring.py`, `portmap_gen.py`); живой прогон владельца:
-`KDR_GAME_DIR=… cargo run -p kdr-game --bin kdr --release -- -nointro -nofilms -windowed -level china_town`,
+`KDR_GAME_DIR=… cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed -level china_town`,
 сдать ход: занавес с полосой, ход за секунды, камера к дронам не летает, выстрел по отряду
 показывается с камерой на бойце, мерцания нет.
 

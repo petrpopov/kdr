@@ -35,7 +35,7 @@ png.workspace = true
 # Имя файла лога несёт МЕСТНОЕ время запуска (`core::logging`); сам крейт без unsafe, смещение пояса узнаёт `time`.
 time = { version = "0.3", default-features = false, features = ["std", "local-offset", "formatting", "macros"] }
 
-# Путь `system.cfg` (kdr_config/ в каталоге игры) общий с `Options`: одно место определения.
+# Путь `system.cfg` (kdrport_config/ в каталоге игры) общий с `Options`: одно место определения.
 options = { path = "../options" }
 
 [dev-dependencies]

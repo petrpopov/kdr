@@ -202,7 +202,7 @@ fn the_interface_frame_draws_the_same_pictures_at_any_scale() {
 /// Ключ порта `port.ui.scale` (режим «авто» по умолчанию): масштаб интерфейса уровня берётся не только у ОС, но и по размеру окна — 2K остаётся ×1 (вид, которым владелец доволен), 4K без масштаба ОС даёт ×2, ретина с масштабом ОС 2 — ×2. Живой путь: событие `ScaleFactorChanged` после `Resized`, как их шлёт драйвер окна.
 #[test]
 fn the_auto_ui_scale_follows_the_window_size_and_the_os_factor() {
-    // Реестр процесса читает настоящий `kdr_config/system.cfg`: пин умолчаний, чтобы ручная настройка владельца (`port.ui.scale`) не меняла тест.
+    // Реестр процесса читает настоящий `kdrport_config/system.cfg`: пин умолчаний, чтобы ручная настройка владельца (`port.ui.scale`) не меняла тест.
     kdgame::core::config::init_registry(SystemConfig::default());
     let mut scene = load_scaled(1280, 800, 1);
     for (physical, os_factor, expected, what) in [

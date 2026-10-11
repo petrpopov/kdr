@@ -86,7 +86,7 @@ pub fn should_close(a: &ActionFlags) -> bool {
 mod tests {
     use super::*;
     fn aliases() -> HashMap<String, String> {
-        HashMap::from([("kdgame.exe".into(), "kdr".into())])
+        HashMap::from([("kdgame.exe".into(), "kdrport".into())])
     }
 
     /// Раскладка поставки в миниатюре: `StartUp.exe`/`Options.exe`/`kdgame.exe` в корне,
@@ -143,7 +143,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The alias target (kdgame.exe → kdr) is NOT silently substituted when the binary is
+    /// The alias target (kdgame.exe → kdrport) is NOT silently substituted when the binary is
     /// absent: resolve keeps the honest path, a missing file stays a visible launch error.
     #[test]
     fn alias_target_is_not_substituted_when_missing() {
@@ -154,8 +154,8 @@ mod tests {
         };
         match resolve(&e, &game_root(&root.join("Launcher")), &aliases()) {
             Resolved::Spawn { program, .. } => {
-                assert_eq!(program, root.join("kdr"));
-                assert!(!program.exists(), "fixture never provides kdr");
+                assert_eq!(program, root.join("kdrport"));
+                assert!(!program.exists(), "fixture never provides kdrport");
             }
             other => panic!("{other:?}"),
         }
@@ -183,7 +183,7 @@ mod tests {
             Resolved::Spawn {
                 program, workdir, ..
             } => {
-                assert_eq!(program, Path::new("/game/kdr"));
+                assert_eq!(program, Path::new("/game/kdrport"));
                 assert_eq!(workdir, Path::new("/game"));
             }
             other => panic!("{other:?}"),

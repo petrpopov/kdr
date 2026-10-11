@@ -1,0 +1,17 @@
+[package]
+name = "gamepick"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Окно выбора папки с установленной игрой (общее для kdrport и kdrport-options), egui + стандартный выбор папки ОС"
+
+[dependencies]
+options = { path = "../options" }
+# Тот же eframe, что у окна настроек. Шрифт по умолчанию (Ubuntu-Light) содержит кириллицу.
+eframe = { version = "0.36", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+# Стандартный выбор папки ОС (macOS — NSOpenPanel, Windows — IFileDialog, Linux — портал xdg/zenity).
+rfd = "0.15"
+
+[lints]
+workspace = true

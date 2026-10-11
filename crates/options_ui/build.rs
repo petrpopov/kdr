@@ -1,4 +1,4 @@
-//! Windows: вшить иконку и сведения о продукте в `kdr-options.exe` (как у оригинального `Options.exe`).
+//! Windows: вшить иконку и сведения о продукте в `kdrport-options.exe` (как у оригинального `Options.exe`).
 //! На других платформах ничего не делает. Нет `windres` — предупреждение, сборка не падает.
 
 fn main() {
@@ -8,10 +8,10 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon("../../assets/icons/kdr.ico")
-        .set("ProductName", "Код Доступа: Рай")
-        .set("FileDescription", "Настройки порта KDR (Options)")
-        .set("OriginalFilename", "kdr-options.exe");
+        .set("ProductName", "KDRPort")
+        .set("FileDescription", "KDRPort Options — настройки порта")
+        .set("OriginalFilename", "kdrport-options.exe");
     if let Err(error) = res.compile() {
-        println!("cargo:warning=иконка не вшита в kdr-options.exe: {error}");
+        println!("cargo:warning=иконка не вшита в kdrport-options.exe: {error}");
     }
 }

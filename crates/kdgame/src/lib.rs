@@ -48,7 +48,7 @@ mod shell;
 pub fn run() -> i32 {
     // Отсчёт меток лога идёт от этого места.
     let _ = core::log::seconds_since_start();
-    // Лог запуска в `<каталог игры>/logs/kdr_<дата>_<время>.log`: родитель запускает этого же `kdr` ребёнком и копирует его вывод в файл (`core::logging`); `-nolog` и `port.log.enabled "0"` идут без файла.
+    // Лог запуска в `<каталог игры>/kdrport_logs/kdr_<дата>_<время>.log`: родитель запускает этого же `kdrport` ребёнком и копирует его вывод в файл (`core::logging`); `-nolog` и `port.log.enabled "0"` идут без файла.
     if let Some(code) = core::logging::run_logged_parent() {
         return code;
     }

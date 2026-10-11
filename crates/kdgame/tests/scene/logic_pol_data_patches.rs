@@ -1,4 +1,4 @@
-//! Исправления данных КДР во внешнем слое `kdr_update/Scripts/acts/` на НАСТОЯЩИХ паках:
+//! Исправления данных КДР во внешнем слое `kdrport_update/Scripts/acts/` на НАСТОЯЩИХ паках:
 //! `__sys.act` (полная замена) и добавочный `zzz_kdr_patches.act`. Итоговые байты сверены с
 //! золотом (хеш FNV-1a 64), снятым с прежних вшитых правок до их удаления; кампания грузится без
 //! висячих ссылок, а старые сейвы читаются (форма реестра без добавочного файла прежняя).
@@ -21,10 +21,10 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 fn repo_update_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../kdr_update")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../kdrport_update")
 }
 
-/// Игра без `kdr_update` (оригинал из паков) и с ним (как у игрока).
+/// Игра без `kdrport_update` (оригинал из паков) и с ним (как у игрока).
 fn assets_pair() -> (Assets, Assets) {
     let base = game_dir();
     let without = Assets::with_mod(base.clone(), "");
@@ -34,15 +34,15 @@ fn assets_pair() -> (Assets, Assets) {
 
 #[test]
 fn external_layer_gives_the_golden_bytes_of_the_old_embedded_patches() {
-    if game_dir().join("kdr_update").is_dir() {
-        eprintln!("в каталоге игры стоит свой kdr_update, пропуск");
+    if game_dir().join("kdrport_update").is_dir() {
+        eprintln!("в каталоге игры стоит свой kdrport_update, пропуск");
         return;
     }
     let (without, with) = assets_pair();
     let original = without.read_bytes(SYS_ACT).expect("__sys.act в паках");
     let patched = with
         .read_bytes(SYS_ACT)
-        .expect("__sys.act через kdr_update");
+        .expect("__sys.act через kdrport_update");
     assert_ne!(original, patched);
     let text = String::from_utf8_lossy(&patched);
     for hero in ["jerom", "tony", "job"] {
@@ -65,8 +65,8 @@ fn external_layer_gives_the_golden_bytes_of_the_old_embedded_patches() {
 
 #[test]
 fn campaign_loads_with_the_external_patches_and_without_them() {
-    if game_dir().join("kdr_update").is_dir() {
-        eprintln!("в каталоге игры стоит свой kdr_update, пропуск");
+    if game_dir().join("kdrport_update").is_dir() {
+        eprintln!("в каталоге игры стоит свой kdrport_update, пропуск");
         return;
     }
     let (without, with) = assets_pair();

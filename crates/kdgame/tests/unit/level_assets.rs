@@ -134,7 +134,7 @@ fn indexed_names_normalize_and_the_working_directory_serves() {
 }
 
 /// The original's whole mount ladder, exercised through the level loader's own read path:
-/// `Data` paks < `polmis` paks < a working-directory file < `kdr_update/` < the active mod.
+/// `Data` paks < `polmis` paks < a working-directory file < `kdrport_update/` < the active mod.
 #[test]
 fn the_documented_priority_is_mod_disk_polmis_data() {
     // One fixture per rung: a materialized pack entry is cached under the game root, and the

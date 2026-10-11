@@ -29,7 +29,7 @@ fn snapshot_dir() -> std::path::PathBuf {
         return dir.into();
     }
     if let Some(root) = std::env::var_os("KDR_GAME_DIR") {
-        return std::path::PathBuf::from(root).join("logs");
+        return std::path::PathBuf::from(root).join("kdrport_logs");
     }
     std::path::PathBuf::from(".")
 }

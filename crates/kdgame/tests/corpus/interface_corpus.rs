@@ -1107,7 +1107,7 @@ fn screen_file_resolves_both_interface_overlays_including_the_datavz_only_ones()
     // Разрешение идёт через VFS (паки), а не через `Data_unpacked`: путь записи пака — в кэше
     // материализации под корнем игры, имя в нижнем регистре (индекс VFS регистронезависим).
     let assets = kdgame::data::vfs::Assets::with_mod(base.clone(), "");
-    let cache = base.join(".kdr_vfs_cache");
+    let cache = base.join(".kdrport_cache");
 
     // Имя из `kdr_scripts.pak` ...
     let game_screen = assets.screen_file("GameScreen");

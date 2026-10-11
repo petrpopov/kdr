@@ -50,7 +50,8 @@ impl GameScene {
             }
             Command::Dump => {
                 self.request_scene_dump(false);
-                "снимок сцены запрошен (как F11): блок `kdr DUMP` в лог, PNG в logs/".to_owned()
+                "снимок сцены запрошен (как F11): блок `kdr DUMP` в лог, PNG в kdrport_logs/"
+                    .to_owned()
             }
         }
     }

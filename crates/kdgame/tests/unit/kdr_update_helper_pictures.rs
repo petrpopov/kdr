@@ -1,10 +1,10 @@
-//! Слой `kdr_update/` из репозитория: картинки «Помощника» лежат в исходном дереве, копируются рядом с игрой и читаются обычным VFS (приоритет — `docs/data-priority.md`). Корень игры здесь — временный каталог с копией настоящего `kdr_update/` из репозитория, а не каталог владельца.
+//! Слой `kdrport_update/` из репозитория: картинки «Помощника» лежат в исходном дереве, копируются рядом с игрой и читаются обычным VFS (приоритет — `docs/data-priority.md`). Корень игры здесь — временный каталог с копией настоящего `kdrport_update/` из репозитория, а не каталог владельца.
 
 use kdgame::data::Assets;
 use std::path::{Path, PathBuf};
 
 fn repo_update_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../kdr_update")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../kdrport_update")
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -24,7 +24,7 @@ fn the_helper_pictures_shipped_in_kdr_update_resolve_through_the_vfs() {
     let root = std::env::temp_dir().join(format!("kdr-update-pics-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("Data")).unwrap();
-    copy_dir(&repo_update_dir(), &root.join("kdr_update"));
+    copy_dir(&repo_update_dir(), &root.join("kdrport_update"));
     let assets = Assets::with_mod(root.clone(), "");
     let mut wanted: Vec<String> = (0..=6)
         .map(|n| format!("Pictures/Interface/HelperScreen/Images/help_{n}.tga"))

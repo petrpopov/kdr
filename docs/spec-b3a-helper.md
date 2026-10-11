@@ -13,14 +13,14 @@
 
 ## Данные (всё уже в паках KDR, кроме картинок)
 
-`Scripts/Logic/helper.txt` (тексты KDR, «Власть Закона»), `Scripts/interface/HelperScreen.txt` (раскладка 480×320), `str_res.txt:dsh_*`, `help_main/check_*/help_ok_s` — в `kdr_scripts`/`kdr_pictures`. **Нет** в паках: `Images/help_0..6.tga` и `help_ok_n/p.tga` — они лежат в `kdr_update/` (исходники из доремастера; установка — `docs/data-priority.md`).
+`Scripts/Logic/helper.txt` (тексты KDR, «Власть Закона»), `Scripts/interface/HelperScreen.txt` (раскладка 480×320), `str_res.txt:dsh_*`, `help_main/check_*/help_ok_s` — в `kdr_scripts`/`kdr_pictures`. **Нет** в паках: `Images/help_0..6.tga` и `help_ok_n/p.tga` — они лежат в `kdrport_update/` (исходники из доремастера; установка — `docs/data-priority.md`).
 
 ## Решения владельца (2026-10-10)
 
 1. События — прямыми вызовами из мест игры, но через ОДНУ точку `logic::helper::event(HelperEvent)`; шесть шин оригинала не воспроизводятся.
 2. Состояние помощников — поле `helper` сейва порта (`SaveData::helper`, аналог куска `logic_helper`); сейв порта — JSON, оригинал 1.64 его не читает; MSAV-импорт лишний кусок `logic_helper` терпит (тест `parity_msav`).
 3. `game.helper` — живой: убран из `RETIRED_KEYS`, есть в каталоге настроек, читается перед показом, пишется новой игрой.
-4. Файлы обновления — `kdr_update/` рядом с игрой, приоритет `docs/data-priority.md`.
+4. Файлы обновления — `kdrport_update/` рядом с игрой, приоритет `docs/data-priority.md`.
 
 ## Что сделано и чего нет
 

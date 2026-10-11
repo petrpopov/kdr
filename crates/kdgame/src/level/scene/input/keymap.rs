@@ -1,6 +1,6 @@
 //! Раскладка клавиш уровня: имена действий реестра ([`options::keymap`]) → коды winit.
 //!
-//! Реестр и файл `kdr_config/keys.cfg` живут в крейте `options` (их читает и окно `kdr-options`);
+//! Реестр и файл `kdrport_config/keys.cfg` живут в крейте `options` (их читает и окно `kdrport-options`);
 //! здесь они один раз при сборке сцены превращаются в таблицу «код клавиши → действия». Умолчания
 //! реестра дают прежнюю, зашитую в код раскладку; нет файла — они и действуют. Новая раскладка
 //! подхватывается со следующей загрузки уровня.
@@ -20,7 +20,7 @@ impl Default for SceneKeymap {
 }
 
 impl SceneKeymap {
-    /// Читает `kdr_config/keys.cfg`; нет файла — умолчания реестра.
+    /// Читает `kdrport_config/keys.cfg`; нет файла — умолчания реестра.
     pub(in crate::level::scene) fn load() -> Self {
         let path = options::keymap::keys_path(&crate::core::config::config_dir());
         Self::from_keymap(&options::Keymap::load(&path))

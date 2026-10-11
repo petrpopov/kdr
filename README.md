@@ -17,7 +17,7 @@ Cargo.toml            # workspace / parent pom
 crates/
   mll_fs/             # engine module: VFS / .pak reader   (child pom)
   mll_core/  storage/  mutual/  muffle/  vis/  vis_mesh/   # (added as ported)
-  game/               # final binary: links every module crate into one exe (`kdr`)
+  game/               # final binary: links every module crate into one exe (`kdrport`)
 docs/  tools/         # 00-canonical-module-flow.md (playbook+правила); остальное в docs/archive/ и docs/archive.tar.xz
 ```
 
@@ -34,9 +34,15 @@ cargo fmt && cargo clippy -- -D warnings
 Requires the Rust toolchain (`rustup`). Pure-Rust dependencies; the logic crates are
 pure **safe** Rust and build/test natively on macOS/Linux/Windows — no VM, no C toolchain.
 
+## KDRPort: game folder and release packages
+
+The port is called **KDRPort** (binaries `kdrport` and `kdrport-options`, folders `kdrport_config/`, `kdrport_update/`, `kdrport_logs/`, `.kdrport_cache/` in the game folder; saves stay in the shared `saves/`). The game data is not shipped: the port looks for an installed game (`kdgame.exe` + `Data/`) in this order — the path remembered in `game_dir.txt` (macOS `~/Library/Application Support/KDRPort/`, Windows `%APPDATA%\KDRPort\`, Linux `~/.config/kdrport/`), `KDR_GAME_DIR`, the program folder (on macOS also the folder holding the `.app`), the current folder — and otherwise shows a folder-picker window. Logic: `crates/options/src/game_dir.rs`, window: `crates/gamepick`. Old folder names (`kdr_config`, `kdr_update`, `logs`) are renamed at start.
+
+Release packages (`ci/package.sh windows|linux|macos <tag> <bin dir>`): `KDRPort-<tag>-windows-x86_64.zip`, `KDRPort-<tag>-linux-x86_64.tar.gz`, `KDRPort-<tag>-macos.dmg` (`KDRPort.app` + `KDRPort Options.app`, `tools/make_macos_app.sh`).
+
 ## Logs (beta testing)
 
-Every run of `kdr` writes its own log: `<game dir>/logs/kdr_YYYY-MM-DD_HH-MM-SS.log` (local time; the last 20 are kept). The header names the port version, OS, game/config paths and arguments; the GPU adapter line follows at window start; a crash shows up as a final `process finished: killed by signal …` line. **If something breaks, send the whole `logs/` folder.** Turn it off with the `-nolog` flag or with *Diagnostics → Write a launch log* in `kdr-options` (`port.log.enabled "0"` in `kdr_config/system.cfg`). Mechanism: `kdr` starts itself as a child process and copies its stdout/stderr into the file and the console (`crates/kdgame/src/core/logging.rs`).
+Every run of `kdrport` writes its own log: `<game dir>/kdrport_logs/kdr_YYYY-MM-DD_HH-MM-SS.log` (local time; the last 20 are kept). The header names the port version, OS, game/config paths and arguments; the GPU adapter line follows at window start; a crash shows up as a final `process finished: killed by signal …` line. **If something breaks, send the whole `kdrport_logs/` folder.** Turn it off with the `-nolog` flag or with *Diagnostics → Write a launch log* in `kdrport-options` (`port.log.enabled "0"` in `kdrport_config/system.cfg`). Mechanism: `kdrport` starts itself as a child process and copies its stdout/stderr into the file and the console (`crates/kdgame/src/core/logging.rs`).
 
 ## Status
 - **`mll_fs`** — engine VFS / `.pak` reader. Read path + `fs_path` + `mask` ported and

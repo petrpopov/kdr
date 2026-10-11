@@ -72,7 +72,7 @@ python3 tools/arena.py --filter spider  # часть стрелков
 нет; код — `crates/kdgame/src/core/debug_port.rs`, команды — `level/scene/debug/port.rs`):
 
 ```sh
-KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game --bin kdr --release -- -windowed -debugport 7777
+KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game --bin kdrport --release -- -windowed -debugport 7777
 python3 tools/kdr_debug.py ai          # одна команда
 python3 tools/kdr_debug.py             # интерактивно, help — список
 ```

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=KDRPort Options
+Name[ru]=KDRPort — настройки
+Comment=Настройки порта KDRPort
+Exec=kdrport-options
+Icon=kdrport
+Terminal=false
+Categories=Settings;Game;
+StartupWMClass=kdrport-options

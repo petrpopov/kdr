@@ -52,6 +52,6 @@ export PATH="$HOME/.cargo/bin:$PATH"
 export KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster
 export KDR_MAPS=/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps
 cargo test --workspace && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings
-cargo run -p kdr-game --bin kdr -- -nointro -nofilms -windowed -level h_house   # visual gate
+cargo run -p kdr-game --bin kdrport -- -nointro -nofilms -windowed -level h_house   # visual gate
 ```
 Next milestone after M2.1 = **M2.2** (alpha/blend/depth/cull/z-bias/`trans`/`nonsolid`).
