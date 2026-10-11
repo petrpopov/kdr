@@ -577,6 +577,8 @@ struct Gfx {
     /// Whether the presentation texture is an sRGB format, i.e. whether `textureSample` hands the
     /// shader a linear value. See [`SHADER`]'s own doc for why the ramp needs to know.
     srgb_source: bool,
+    /// Снимки показанных кадров для разработчика (`KDR_FRAME_SHOTS`, [`crate::frame_shots`]).
+    shots: Option<crate::frame_shots::FrameShots>,
 }
 
 /// Текстура размытого фона и её привязки; размер — [`crate::backdrop::backdrop_size`] окна.
@@ -813,6 +815,8 @@ fn create_gfx(
         &uniform_buffer,
     );
 
+    let shots = crate::frame_shots::FrameShots::from_env()
+        .filter(|_| config.usage.contains(wgpu::TextureUsages::COPY_SRC));
     Ok(Gfx {
         window,
         surface,
@@ -828,6 +832,7 @@ fn create_gfx(
         sampler,
         uniform_buffer,
         premultiply,
+        shots,
         srgb_source: tex_format.is_srgb(),
     })
 }
@@ -908,8 +913,16 @@ fn configure_surface(
         caps.alpha_modes
     );
     let (sw, sh) = clamp_surface_size(device, sw, sh);
+    // Снимки кадров (`KDR_FRAME_SHOTS`) читают поверхность обратно: только по просьбе разработчика и если ОС это позволяет.
+    let usage = if std::env::var_os(crate::frame_shots::DIR_VAR).is_some()
+        && caps.usages.contains(wgpu::TextureUsages::COPY_SRC)
+    {
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
+    } else {
+        wgpu::TextureUsages::RENDER_ATTACHMENT
+    };
     let config = wgpu::SurfaceConfiguration {
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage,
         format,
         width: sw,
         height: sh,
@@ -1275,7 +1288,17 @@ fn present_canvas(
             rpass.draw(0..3, 0..1);
         }
     }
+    let shot = g
+        .shots
+        .as_mut()
+        .and_then(crate::frame_shots::FrameShots::due)
+        .and_then(|path| {
+            crate::frame_shots::copy_frame(&g.device, &mut encoder, &output.texture, path)
+        });
     g.queue.submit(std::iter::once(encoder.finish()));
+    if let Some(shot) = shot {
+        shot.finish(&g.device);
+    }
     output.present();
     None
 }
@@ -1836,7 +1859,22 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                 if let Some(offscreen) = offscreen {
                     stretch_frame(&mut encoder, &surface_view, gfx, offscreen);
                 }
+                let shot = gfx
+                    .shots
+                    .as_mut()
+                    .and_then(crate::frame_shots::FrameShots::due)
+                    .and_then(|path| {
+                        crate::frame_shots::copy_frame(
+                            &gfx.device,
+                            &mut encoder,
+                            &output.texture,
+                            path,
+                        )
+                    });
                 gfx.queue.submit(std::iter::once(encoder.finish()));
+                if let Some(shot) = shot {
+                    shot.finish(&gfx.device);
+                }
                 output.present();
             }
         }
