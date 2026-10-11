@@ -91,3 +91,4 @@ node_modules/
 
 # --- Release packaging (ci/package.sh) ---
 dist/
+2.1.md
