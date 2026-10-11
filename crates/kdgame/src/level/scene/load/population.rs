@@ -4,6 +4,8 @@ use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 use crate::logic::placement::PopulationPlacement;
 
+pub(super) mod msav_import;
+
 /// Результат [`load_population`]: наборы скин+материал, расставленные тела, строка отчёта загрузки и отряд, с которым кончается эта загрузка (как он решается — в доке поля `squad` у [`GameScene`]).
 pub(in crate::level::scene) struct PopulationAssembly {
     pub(in crate::level::scene) kinds: Vec<CharacterKindInput>,

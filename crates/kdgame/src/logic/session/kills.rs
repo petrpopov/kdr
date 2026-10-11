@@ -185,6 +185,18 @@ impl KillCounters {
         });
     }
 
+    /// Метка и регион записи списка по имени тела (запись с ненулевым счётчиком предпочтительнее): труп из сейва оригинала хранит только имя, а метку и регион узнаёт отсюда.
+    #[must_use]
+    pub fn imported_key_for(&self, people: &str) -> Option<(String, String)> {
+        let mut matching = self.records.iter().filter(|record| record.people == people);
+        let first = matching.next()?;
+        let best = std::iter::once(first)
+            .chain(matching)
+            .find(|record| record.counter > 0)
+            .unwrap_or(first);
+        Some((best.label.clone(), best.zone.clone()))
+    }
+
     /// Поколение синглтона берётся у записей, перенесённых из `.sav`: оригинал после загрузки видит его нулём (поле не сериализуется), и записи позднего поколения перестают совпадать с запросами — счётчики убитых сбросились бы. Порт сохраняет счёт игрока.
     pub fn adopt_generation(&mut self) {
         let mut generations = self.records.iter().map(|record| record.generation);

@@ -32,6 +32,7 @@ use crate::data::Assets;
 use crate::logic::destroyed_memory::Memory as DestroyedMemory;
 use crate::logic::door_memory::Memory as DoorMemory;
 use crate::logic::kills::Kills;
+use crate::logic::pol::runtime::PolRuntime;
 use fields::format_error;
 use mll_core::text::decode_cp1251;
 
@@ -289,7 +290,72 @@ fn import_logic(
         report.done(name);
     }
 
-    import_memory(archive, &level, data, report)
+    import_memory(archive, &level, data, report)?;
+    import_scripts(archive, assets, data, report)
+}
+
+/// Скриптовая кампания, журнал, новости, список допущенных героев.
+fn import_scripts(
+    archive: &MsavArchive<'_>,
+    assets: &Assets,
+    data: &mut SaveData,
+    report: &mut ImportReport,
+) -> Result<(), SaveError> {
+    let campaign = scripts::decode(archive.required("logic_scr_scenes")?)?;
+    let (last_id, records) = chunks::diary(archive.required("logic_diary")?)?;
+    let news = chunks::news(archive.required("logic_news")?)?;
+    // Бойцы отряда: люди стороны игрока (младший байт слова вида = 4).
+    let squad: Vec<String> = entities::decode(archive.required("logic_entities")?)?
+        .into_iter()
+        .filter(|body| body.class == entities::BodyClass::Human && body.word & 0xFF == 4)
+        .map(|body| body.name)
+        .collect();
+    data.hero_roster = Some(
+        campaign
+            .roster
+            .iter()
+            .map(|(name, count)| (name.clone(), *count))
+            .collect(),
+    );
+    let mut runtime = PolRuntime::load(assets);
+    match runtime.apply_original(&campaign) {
+        Ok(applied) => {
+            report.notes.push(format!(
+                "кампания: счётчиков {}, триггеров {}, условий {}, квестов {}, задач {}; без пары в сейве {}, без пары в порте {} {:?}",
+                applied.counters,
+                applied.triggers,
+                applied.conditions,
+                applied.quests,
+                applied.tasks,
+                applied.fresh,
+                applied.unmatched.len(),
+                &applied.unmatched[..applied.unmatched.len().min(80)]
+            ));
+            runtime.apply_original_journal(last_id, records, &campaign);
+            if let Err(error) = runtime.apply_original_news(&news) {
+                report.notes.push(format!("новости не перенесены: {error}"));
+            }
+            let corpses = campaign.groups[0]
+                .iter()
+                .filter(|(_, count)| *count > 0)
+                .map(|(name, _)| name.clone());
+            runtime.apply_original_world(
+                &data.header.level,
+                data.header.phase,
+                data.header.episode,
+                corpses,
+                squad,
+            );
+            data.pol = Some(runtime.snapshot());
+            for name in ["logic_scr_scenes", "logic_diary", "logic_news"] {
+                report.done(name);
+            }
+        }
+        Err(reason) => report.notes.push(format!(
+            "кампания скриптов не перенесена ({reason}); журнал и новости остаются как после новой игры"
+        )),
+    }
+    Ok(())
 }
 
 /// Память партии: убитые, употреблённые и разрушенные объекты, открытые двери.

@@ -655,6 +655,15 @@ impl<T> WorldDrops<T> {
         }
     }
 
+    /// Положить предмет в запись с заданным индексом (перенос из сейва оригинала: ячейки склада
+    /// идут с дырками, индексы обязаны совпасть). Занятая запись заменяется.
+    pub fn place_at(&mut self, index: usize, item: T, position: [f32; 3]) {
+        while self.entries.len() <= index {
+            self.entries.push(None);
+        }
+        self.entries[index] = Some(GroundItem { item, position });
+    }
+
     /// Положить предмет на землю; вернуть индекс записи: самой ранней свободной или новой в конце.
     pub fn add(&mut self, item: T, position: [f32; 3]) -> usize {
         let ground = GroundItem { item, position };
