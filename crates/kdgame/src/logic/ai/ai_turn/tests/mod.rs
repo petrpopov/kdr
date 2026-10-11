@@ -6,6 +6,7 @@ mod frame_and_shots;
 mod mixed_sides;
 mod patrol_and_civilian;
 mod peaceful_bodies;
+mod rearm_gate;
 mod stance_and_kit;
 
 /// Мир из простых чисел: что чувствует каждое тело и журнал того, что с ним сделали.
@@ -151,6 +152,18 @@ struct FakeWorld {
     activity_owner: Option<usize>,
     /// Каждый вопрос `sense` по порядку: проба «курсор не откатывается за сыгравших детей»: тело позади курсора не спрашивается вовсе. `RefCell`, потому что шов `sense(&self)`.
     sense_asked: std::cell::RefCell<Vec<usize>>,
+    /// Моделирует ли мир склад (`equip_best_weapon`/`switch_to_grenade` отвечают `Some`). По умолчанию нет: тесты, написанные до гейта вооружения, спрашивают то же, что и раньше.
+    models_inventory: bool,
+    /// Тела, чей ствол лежит в рюкзаке: `sub_5B77E0` берёт его в руки, и следующий `sense` читает «вооружён».
+    stowed_gun: BTreeSet<usize>,
+    /// Тела с гранатой: `sub_5B7900` кладёт её в руки.
+    grenade_carriers: BTreeSet<usize>,
+    /// Что у тела в руках после последней перекладки: `"gun"`, `"grenade"`.
+    hands: BTreeMap<usize, &'static str>,
+    /// Каждый выстрел/бросок с тем, что было в руках.
+    fired_with: Vec<(usize, &'static str)>,
+    /// Бросок не встаёт (`sub_5B5E50` «небезопасно» и т. п.): `fire` с гранатой в руках отказывает.
+    refuse_throw: bool,
 }
 
 /// Гекс, на котором стоит фейковое тело, пока тест не скажет иное.
@@ -313,10 +326,43 @@ impl AiWorld for FakeWorld {
         self.health_stanced.push(body);
         true
     }
+    fn equip_best_weapon(
+        &mut self,
+        body: usize,
+        _comparator: crate::logic::ai_inv::WeaponComparator,
+    ) -> Option<bool> {
+        if !self.models_inventory {
+            return None;
+        }
+        let has_gun = self.stowed_gun.remove(&body)
+            || self.sensed.get(&body).is_some_and(|s| s.has_usable_weapon);
+        if has_gun {
+            self.hands.insert(body, "gun");
+            if let Some(s) = self.sensed.get_mut(&body) {
+                s.has_usable_weapon = true;
+            }
+        }
+        Some(has_gun)
+    }
+    fn switch_to_grenade(&mut self, body: usize) -> Option<bool> {
+        if !self.models_inventory {
+            return None;
+        }
+        let has = self.grenade_carriers.contains(&body);
+        if has {
+            self.hands.insert(body, "grenade");
+        }
+        Some(has)
+    }
     fn fire(&mut self, body: usize, target: usize) -> bool {
         if self.refuse_fire.contains(&body) {
             return false;
         }
+        let held = self.hands.get(&body).copied().unwrap_or("gun");
+        if held == "grenade" && self.refuse_throw {
+            return false;
+        }
+        self.fired_with.push((body, held));
         self.fired.push((body, target));
         if self.fire_ends_turn {
             // Хвост диспетчера кончает ход на `MP == 0`, а выстрел в реальной сцене списывает цену: мини-модель для пробы «полный ход».

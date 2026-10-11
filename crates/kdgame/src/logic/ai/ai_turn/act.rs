@@ -64,7 +64,26 @@ impl AiSide {
         if sensed.aimed_at_target && !sensed.assault && !sensed.patrols && !sensed.tech {
             let _ = world.sit_down(body);
         }
-        if sensed.aimed_at_target && world.fire(body, target) {
+        // `Patrol::thinkAttack` (`sub_5A00D0`) после доворота: граната ПЕРВОЙ и без гейта «зацепит ли кучу» (у штурмовика он есть): `sub_5B7900` → `sub_5B71A0`; бросок не встал — ствол `sub_5B77E0(PatrolWeaponComparator)` → `sub_5B6CA0` (в `fire`) → `sub_5B71A0`; ствола нет — `*(this+12) = 3`, ход сдан.
+        // Руки перекладываются здесь, поэтому «прицелен» переспрашивается у мира уже со стволом в руках: `sense` снимал руки гейта верха, где у патруля граната.
+        let mut aimed = sensed.aimed_at_target;
+        if sensed.patrols && !sensed.tech {
+            if world.switch_to_grenade(body) == Some(true) && world.fire(body, target) {
+                return Some(Act::Fire { body, target });
+            }
+            match world.equip_best_weapon(body, crate::logic::ai_inv::WeaponComparator::Patrol) {
+                Some(false) => {
+                    eprintln!(
+                        "kdr ai: body #{body} gives up its turn: no grenade throw at #{target} and no gun to fire (sub_5A00D0, phase 3)"
+                    );
+                    self.spent.insert(body);
+                    return Some(Act::GaveUp { body });
+                }
+                Some(true) => aimed = world.aimed_at(body, target),
+                None => {}
+            }
+        }
+        if aimed && world.fire(body, target) {
             return Some(Act::Fire { body, target });
         }
         // Машина повёрнута на цель, но не достаёт (`sub_5283B0`, код `4`). У всех трёх классов техники фабрика `sub_5B7360` отказывает синхронно, и узел ставит фазу `3`: ход сдан
@@ -78,7 +97,7 @@ impl AiSide {
         }
         // Отказ ВЫСТРЕЛА: у оригинала доживший до фабрики выстрел не отказывает ([`Sensed::aimed_at_target`]), а здесь мир ещё может (чужое не-враждебное тело на линии, соревновавшийся расход очков). Падение к `None` крутило кадр впустую до сторожа бюджета и ход за ходом складывалось в цикл «отход — подход — отход»:
         // первый отказ — падение к «подойдем поближе» ниже; повторный В ТОМ ЖЕ ХОДУ — ход сдан.
-        if sensed.aimed_at_target && !self.fire_refused.insert(body) {
+        if aimed && !self.fire_refused.insert(body) {
             self.spent.insert(body);
             // Диагностика (владелец: «стоит напротив и ничего не делает»): почему тело сдало ход, одной строкой на ход.
             eprintln!(
@@ -95,7 +114,7 @@ impl AiSide {
         }
         // «нет линии огня - добавляем врага в список игнорирования»: здесь цель попадает в список игнорирования узла: `sub_576700` движка пушит СУЩНОСТЬ, и числом её знает только эта функция, а прерывание `1` в `tick_attack` уже подтвердило наличие следующей цели (`Inputs::next_target`).
         // Кадр сообщает ПЕРЕНАЦЕЛИВАНИЕ, а не сдачу: узел остаётся в `Attack` и стреляет в перефокусированную цель в одном из следующих кадров.
-        if !sensed.aimed_at_target && sensed.turned_onto_target && sensed.next_target.is_some() {
+        if !aimed && sensed.turned_onto_target && sensed.next_target.is_some() {
             match self.nodes.get_mut(&body) {
                 Some(Node::Fixed(node)) => node.push_ignored(target),
                 Some(Node::Assault(node)) => node.push_ignored(target),
@@ -118,7 +137,7 @@ impl AiSide {
         // Подход недоступен (маршрут пуст или тело уже вплотную), ретаргета нет: прежний `None` держал `phase = Working` до сторожа бюджета кадра и складывал ход за ходом в цикл «топчется туда-сюда». Честный конец: узел переиграет попытку со свежего хода.
         eprintln!(
             "kdr ai: body #{body} gives up its turn: target #{target} seen, aimed={}, turned={}, route_to_target={}, assault={}, patrols={}, next_target={:?} -- no shot, no approach, no retarget",
-            sensed.aimed_at_target,
+            aimed,
             sensed.turned_onto_target,
             sensed.route_to_target,
             sensed.assault,

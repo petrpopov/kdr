@@ -90,7 +90,12 @@ impl AiWorld for GameScene {
             next_target: None,
             shot_fired_nearby: placement.shot_at_from.is_some(),
             // `sub_5B8840(this+64)` — «нести меньше двух аптечек И есть лежащая на земле» (`sub_5B5740(body, 32) < 2 && sub_5B57C0(body, &cell, 32)`).
-            kit_site: self.ai_kit_site(placement),
+            // У техники вопроса нет: `sub_5B8840` зовут только `sub_59D950` (`FixedEnemyNode::thinkBase`) и `sub_5A6650` (`AssaultEnemyNode::thinkFixed`) — ни одного обработчика `PatrolTech`/`FixedTech`/`AssaultTech` среди вызывающих (граф вызовов корпуса). Дрон шёл за аптечкой и тратил ход.
+            kit_site: if placement.is_vehicle {
+                None
+            } else {
+                self.ai_kit_site(placement)
+            },
             // `sub_5B59A0(body, &cell)` — ближайший лежащий предмет классов 1|2|4, без ограничения радиуса.
             weapon_site: self.ai_nearest_ground_hex(placement, ai::GROUND_CLASS_WEAPONISH),
             // Входы патрульного класса: граната/аптечка в запасе, раненый союзник, ближайший предмет классов 35 (`sub_5B57C0(me, 35)`).
@@ -315,6 +320,20 @@ impl AiWorld for GameScene {
             return false;
         };
         self.start_ai_move(body, &path)
+    }
+
+    /// `sub_5B77E0` — лучший ствол склада в руки (`Self::ai_equip_best_weapon`).
+    fn equip_best_weapon(
+        &mut self,
+        body: usize,
+        comparator: crate::logic::ai_inv::WeaponComparator,
+    ) -> Option<bool> {
+        self.ai_equip_best_weapon(body, comparator)
+    }
+
+    /// `sub_5B7900` — граната в руки (`Self::ai_switch_to_grenade`).
+    fn switch_to_grenade(&mut self, body: usize) -> Option<bool> {
+        self.ai_switch_to_grenade(body)
     }
 
     /// `sub_5B64B0` — подбор аптечек в радиусе 1.5 на клетке прибытия (`Self::ai_pick_up_ground`, маска 32, в РЮКЗАК с ценой ОД за предмет).

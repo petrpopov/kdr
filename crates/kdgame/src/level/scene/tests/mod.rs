@@ -19,6 +19,7 @@ use vis_mesh::RenderPiece;
 mod active_item;
 mod ai_behaviour_a;
 mod ai_behaviour_b;
+mod ai_rearm;
 mod blast_objects;
 mod blast_report;
 mod bodies;

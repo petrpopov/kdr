@@ -255,6 +255,18 @@ pub trait AiWorld {
     fn self_heal(&mut self, _body: usize) -> bool {
         false
     }
+    /// `sub_5B77E0(me, &<класс>WeaponComparator)`: лучший ствол ВСЕГО склада — в руки, магазин дозаряжен ([`crate::logic::ai_inv::equip_best`]). `None` — мир склада не моделирует (тестовые таблицы): вызывающий оставляет [`Sensed::has_usable_weapon`] как есть.
+    fn equip_best_weapon(
+        &mut self,
+        _body: usize,
+        _comparator: crate::logic::ai_inv::WeaponComparator,
+    ) -> Option<bool> {
+        None
+    }
+    /// `sub_5B7900`: граната — в руки ([`crate::logic::ai_inv::switch_to_grenade`]); `false` — гранат нет. `None` — как у [`Self::equip_best_weapon`].
+    fn switch_to_grenade(&mut self, _body: usize) -> Option<bool> {
+        None
+    }
     /// Спавн-клетка тела: дом `thinkReturn2Base` (`+44/+48` узла, пишет конструктор класса из клетки старта; у порта `PopulationPlacement::spawn_hex`). `None` — «дома нет», и состояние отвечает «доигран», а не ходит вечно в никуда.
     fn spawn_hex(&self, _body: usize) -> Option<usize> {
         None

@@ -334,7 +334,7 @@ impl AiSide {
         // Где стоит тело, для теста «дошел до заданной точки» в `thinkPursuit`; преследуемая клетка живёт на УЗЛЕ (`+72/+76`), в `sense` сравнение не сделать.
         let here = world.body_hex(body);
         let assault = sensed.assault;
-        let entry = self.nodes.entry(body).or_insert_with(|| {
+        let gate = think_top_gate(self.nodes.entry(body).or_insert_with(|| {
             if assault {
                 Node::Assault(AssaultNode::new())
             } else if sensed.patrols && !sensed.tech {
@@ -343,8 +343,22 @@ impl AiSide {
             } else {
                 Node::Fixed(LeafNode::new())
             }
-        }); // re-focus the node through its own ignore list -- the engine's
-            // Разность `sub_5B7F10(visible, ignore, &rest)` по набору УЗЛА. Первая уцелевшая цель становится фокусом кадра; вторая — `next_target`, что прерывание `1` («нет линии огня») отдаёт узлу, когда он бросает текущую. С пустым списком ничего не перезапрашивается.
+        }));
+        // Верх обработчика: `sub_5B77E0 || sub_5B7900` перекладывает руки ДО любого решения, поэтому вопросы мира переснимаются уже с новыми руками. Обработчик бежит только в бою и когда активность тела не играет (контракт драйвера, `ai_node`).
+        if in_combat && !sensed.previous_action_busy && !sensed.tech {
+            if let Some(comparator) = gate {
+                if let Some(armed) = arm_at_think_top(world, body, comparator) {
+                    sensed = world.sense(body);
+                    // «Вооружён» — ответ ГЕЙТА: граната в руках тоже оружие (`sub_5B7900` ответил да), а `sense` смотрит только ствол рук.
+                    sensed.has_usable_weapon = armed;
+                }
+            }
+        }
+        let entry = self
+            .nodes
+            .get_mut(&body)
+            .expect("the node was inserted just above"); // re-focus the node through its own ignore list -- the engine's
+                                                         // Разность `sub_5B7F10(visible, ignore, &rest)` по набору УЗЛА. Первая уцелевшая цель становится фокусом кадра; вторая — `next_target`, что прерывание `1` («нет линии огня») отдаёт узлу, когда он бросает текущую. С пустым списком ничего не перезапрашивается.
         let ignored: &[usize] = match entry {
             Node::Fixed(node) => node.ignored_targets(),
             Node::Assault(node) => node.ignored_targets(),
@@ -511,8 +525,9 @@ fn tick_fixed_node(
         ins.route_available = ins.can_act && world.spawn_hex(body).is_some();
     }
     // `sub_59D950`/`sub_5A13D0` зовут `sub_5B85B0` в самом верху thinkBase/thinkPatrol: вопрос мира должен звучать ДО решения обработчика, поэтому он здесь, в тике, а не в `act`. Один раз на кадр МЫШЛЕНИЯ: пока играет активность, обработчик не запускается вовсе.
-    if node.state() == State::Base && !sensed.previous_action_busy {
-        world.self_heal(body);
+    if node.state() == State::Base && !sensed.previous_action_busy && world.self_heal(body) {
+        // Аптечка осталась в руках (`sub_5B85B0` назад не перекладывает); у движка ствол вернёт гейт верха СЛЕДУЮЩЕГО прохода, а порт играет решение этого прохода в том же кадре — гейт повторяется здесь {ВЫВ}.
+        let _ = arm_at_think_top(world, body, crate::logic::ai_inv::WeaponComparator::Fixed);
     }
     if ins.interrupt == Interrupt::NoLineOfFire
         && first_pass
@@ -569,8 +584,10 @@ fn tick_assault_node(
     // Событие 3 (смерть), assault-половина `sub_5A4650`: репортёр доклада умер → доклад снят целиком, «сообщили» больше не открывает погоню.
     world.forget_dead_report(body);
     // `sub_5A6650` (thinkFixed) зовёт `sub_5B85B0` в своём верху: та же проводка, что у стационарного листа выше.
-    if node.state() == AssaultState::Fixed && !sensed.previous_action_busy {
-        world.self_heal(body);
+    if node.state() == AssaultState::Fixed && !sensed.previous_action_busy && world.self_heal(body)
+    {
+        // Как у стационарного листа: гейт верха следующего прохода, сжатый в этот кадр {ВЫВ}.
+        let _ = arm_at_think_top(world, body, crate::logic::ai_inv::WeaponComparator::Assault);
     }
     // Охота за оружием штурмового класса живёт на chase-паре (`+72/+76`, порт-сжатие, [`AssaultNode::tick_weapon_search`]). В `WeaponSearch` клетка перечитывается из мира КАЖДЫЙ кадр (тело `sub_5A7480` зовёт `sub_5B59A0` на каждом проходе);
     // безоружность — достаточное условие, чтобы вопрос мира опередил вход в состояние. У техники (`assaulttech`) оружейных состояний нет вовсе.
@@ -650,8 +667,11 @@ fn tick_patrol_node(
             | PatrolState::ThingTake
             | PatrolState::Cure
     ) && !sensed.previous_action_busy
+        && world.self_heal(body)
+        && node.state() == PatrolState::Patrol
     {
-        world.self_heal(body);
+        // Как у стационарного листа: гейт верха следующего прохода `thinkPatrol`, сжатый в этот кадр {ВЫВ}. Поиск, сбор и лечение гейта не делают — у них аптечка остаётся в руках до возврата в `thinkPatrol`.
+        let _ = arm_at_think_top(world, body, crate::logic::ai_inv::WeaponComparator::Patrol);
     }
     // Охота за оружием живёт на ТОЙ ЖЕ паре `+80/+84`, что и точка патруля: `sub_5B59A0(me, this+20)` пишет клетку предмета прямо в неё.
     if node.state() == PatrolState::WeaponSearch
@@ -753,4 +773,30 @@ fn finish_combat_child(
     if frame.actor.is_none() && !sensed.previous_action_busy {
         frame.actor = Some((body, state_now, sensed, left_base));
     }
+}
+
+/// Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEnemyNode` — `thinkFixed` `0x5A669B` и `thinkAttack` `0x5A5B5A` (`AssaultWeaponComparator`);
+/// `PatrolEnemyNode` — `thinkPatrol` `0x5A1429` и `thinkAttack` `0x5A012D` (`PatrolWeaponComparator`). Остальные состояния (поиск/подбор оружия, обзор, возврат, лечение, погоня) гейта не делают. Техника гейт не проходит вовсе (её орудие — `tech.txt`): вызывающий отсекает её по [`Sensed::tech`].
+fn think_top_gate(node: &Node) -> Option<crate::logic::ai_inv::WeaponComparator> {
+    use crate::logic::ai_inv::WeaponComparator;
+    match node {
+        Node::Fixed(node) => {
+            matches!(node.state(), State::Base | State::Attack).then_some(WeaponComparator::Fixed)
+        }
+        Node::Assault(node) => matches!(node.state(), AssaultState::Fixed | AssaultState::Attack)
+            .then_some(WeaponComparator::Assault),
+        Node::Patrol(node) => matches!(node.state(), PatrolState::Patrol | PatrolState::Attack)
+            .then_some(WeaponComparator::Patrol),
+        Node::Civilian(_) | Node::Bot(_) | Node::Bus(_) | Node::Alarmist(_) => None,
+    }
+}
+
+/// Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали — обработчик пишет `state = 2` (поиск оружия), это решит узел по `has_usable_weapon == false`.
+/// У патрульного движок зовёт их НАОБОРОТ — граната `0x5A140F`/`0x5A010F`, ствол `0x5A1429`/`0x5A012D` — и граната оказывается в руках к выбору клетки обстрела, которая тогда мерится дальностью броска. Порт патрулю тоже ставит ствол первым {ВЫВ}: выбор клетки у порта приближённый, и с гранатой в руках он уводил тело туда, откуда цели не видно (`loris_patrol_walk_interrupted_by_a_sighting_fires_within_the_same_turn`); граната первой остаётся там, где движок ею бросает, — в ветке атаки после доворота ([`AiSide::attack_chain`]). Ответ «вооружён» от порядка не зависит. `None` — мир склада не моделирует.
+fn arm_at_think_top(
+    world: &mut dyn AiWorld,
+    body: usize,
+    comparator: crate::logic::ai_inv::WeaponComparator,
+) -> Option<bool> {
+    Some(world.equip_best_weapon(body, comparator)? || world.switch_to_grenade(body)?)
 }

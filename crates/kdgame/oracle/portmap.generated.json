@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11597,
-  "distinct_addresses": 4940,
-  "distinct_symbols": 3400,
+  "entries": 11615,
+  "distinct_addresses": 4948,
+  "distinct_symbols": 3408,
   "wired_false": 175,
   "verified_gold": 545,
-  "verified_test": 5352,
-  "verified_none": 5700,
+  "verified_test": 5363,
+  "verified_none": 5707,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -397,7 +397,7 @@
   {
    "rva_fn": "sub_402650",
    "ours": "shell::app::start_audio",
-   "at": "crates/kdgame/src/shell/app.rs:184",
+   "at": "crates/kdgame/src/shell/app.rs:132",
    "role": "Поднимает `muffle` и грузит поставочные звуковые скрипты — `Muffle::ISound::initInstance`, который `kdgame.exe` зовёт один раз на старте (один из четырёх символов, импортируемых из `muffle.dll`, `imports.tsv`).",
    "verified": "none",
    "wired": true,
@@ -1080,7 +1080,7 @@
   {
    "rva_fn": "sub_4037C0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:960",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:957",
    "role": "`sub_5BA800` — ОДНА пуля покидает ствол. Всё, от чего зависит исход, решается ЗДЕСЬ, при спуске: трасса, бросок точности, бросок зоны, блок урона — через [`attack::resolve_pull`] со счётом ровно один; применение ждёт ([`",
    "verified": "none",
    "wired": true,
@@ -1212,7 +1212,7 @@
   {
    "rva_fn": "sub_403D20",
    "ours": "level::scene::level_exit::GameScene::serve_pending_shell_menu",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:717",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:720",
    "role": "Исполнить отложенную смену сцены на форму меню ([`ShellState::pending_menu`]), если запрошена: `{ДИЗ}` такт 2 `WinGameAct` делает `sub_47B240(sub_403D20(), off_6F28AC)` — снос уровня уходом на `CreditsMenu`. `None` — зап",
    "verified": "none",
    "wired": true,
@@ -1223,7 +1223,7 @@
   {
    "rva_fn": "sub_403D20",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1213",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1221",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -1830,7 +1830,7 @@
   {
    "rva_fn": "sub_409FC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:622",
+   "at": "crates/kdgame/src/core/config.rs:624",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -1973,7 +1973,7 @@
   {
    "rva_fn": "sub_40C790",
    "ours": "logic::movies::watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:196",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:210",
    "role": "≙ `sub_40C790`: индексы записей [`MOVIES`] со взведённым битом маски, в порядке таблицы.",
    "verified": "test",
    "wired": true,
@@ -2006,7 +2006,7 @@
   {
    "rva_fn": "sub_40C880",
    "ours": "logic::movies::index_of",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:142",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:156",
    "role": "≙ поиск внутри `sub_40C880` (`0x40C880`): номер записи по имени файла. `[ВЫВ по псевдокоду",
    "verified": "test",
    "wired": true,
@@ -2017,7 +2017,7 @@
   {
    "rva_fn": "sub_40C880",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -2028,7 +2028,7 @@
   {
    "rva_fn": "sub_40C880",
    "ours": "logic::movies::mark_watched_in",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:150",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:164",
    "role": "≙ `sub_40C880` целиком по переданному снимку настроек: read-modify-write маски.",
    "verified": "test",
    "wired": true,
@@ -2039,7 +2039,7 @@
   {
    "rva_fn": "sub_40C880",
    "ours": "shell::app::boot_playlist",
-   "at": "crates/kdgame/src/shell/app.rs:221",
+   "at": "crates/kdgame/src/shell/app.rs:169",
    "role": "Плейлист стартовых заставок в том виде, в каком его получает проигрыватель оригинала: имена ФАЙЛОВ, а не логические имена плана.",
    "verified": "test",
    "wired": true,
@@ -2689,7 +2689,7 @@
   {
    "rva_fn": "sub_40F1A0",
    "ours": "level::scene::load::options::enter_load_stage",
-   "at": "crates/kdgame/src/level/scene/load/options.rs:207",
+   "at": "crates/kdgame/src/level/scene/load/options.rs:241",
    "role": "Объявляет начало фазы загрузки: ОДНА запись в [`LevelTrace`] плюс толчок полосы на её левый край. ≙ плита `sub_41EF70`, ставящая диапазон фазы вызовом `sub_40F1A0` ПЕРЕД работой шага. Трасса и полоса — два РАЗНЫХ канала:",
    "verified": "none",
    "wired": true,
@@ -3659,7 +3659,7 @@
   {
    "rva_fn": "sub_41E330",
    "ours": "level::scene::ai_world::GameScene::bus_drop_passengers",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:591",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:610",
    "role": "Шов автобуса заполнен настоящей высадкой (`Self::drop_all_passengers` = `sub_598770` целиком; `N2.3`).",
    "verified": "none",
    "wired": true,
@@ -3759,7 +3759,7 @@
   {
    "rva_fn": "sub_41EF70",
    "ours": "level::scene::load::options::enter_load_stage",
-   "at": "crates/kdgame/src/level/scene/load/options.rs:207",
+   "at": "crates/kdgame/src/level/scene/load/options.rs:241",
    "role": "Объявляет начало фазы загрузки: ОДНА запись в [`LevelTrace`] плюс толчок полосы на её левый край. ≙ плита `sub_41EF70`, ставящая диапазон фазы вызовом `sub_40F1A0` ПЕРЕД работой шага. Трасса и полоса — два РАЗНЫХ канала:",
    "verified": "none",
    "wired": true,
@@ -6041,7 +6041,7 @@
   {
    "rva_fn": "sub_4315D0",
    "ours": "level::scene::script_world::GameScene::object_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1413",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1421",
    "role": "≙ `sub_4315D0(objects, name)` → `+372/+376/+380` записи.",
    "verified": "test",
    "wired": true,
@@ -10467,7 +10467,7 @@
   {
    "rva_fn": "sub_448EA0",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1247",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1255",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -13015,7 +13015,7 @@
   {
    "rva_fn": "sub_456734",
    "ours": "level::scene::settings::GameScene::rescale_walk_speeds",
-   "at": "crates/kdgame/src/level/scene/settings.rs:108",
+   "at": "crates/kdgame/src/level/scene/settings.rs:112",
    "role": "Половина `anispeed` в [`Self::refresh_live_settings`]: скорости корневого движения тел ИЗМЕРЕНЫ при загрузке (`movement::walking_speed(clip, anispeed)`), и одно живое поле оставило бы ноги тела крутиться со скоростью, ко",
    "verified": "none",
    "wired": true,
@@ -16452,7 +16452,7 @@
   {
    "rva_fn": "sub_46AF10",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -16540,7 +16540,7 @@
   {
    "rva_fn": "sub_46B020",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -16684,7 +16684,7 @@
   {
    "rva_fn": "sub_46B900",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1213",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1221",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -16772,7 +16772,7 @@
   {
    "rva_fn": "sub_46BB21",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1213",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1221",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -16828,9 +16828,9 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "level::scene::script_world::GameScene::movie_playing",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1199",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1207",
    "role": "Вопрос акта «плёнка ещё идёт?» — порт вложенного цикла `sub_46BCE0`. `ShellState::movie` снимает сам тик кадра, когда плёнка доиграла или пропущена (Space/Esc; мышь цикл оригинала не читает; политика — внутри [`FilmScene",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_46BCE0",
    "kind": "fn",
@@ -16872,7 +16872,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -16896,7 +16896,7 @@
    "ours": "logic::pol::world::movie_playing",
    "at": "crates/kdgame/src/logic/pol/world.rs:151",
    "role": "≙ вложенный цикл воспроизведения `sub_46BCE0`: `true`, пока фильм, поднятый",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_46BCE0",
    "kind": "fn",
@@ -16905,7 +16905,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::app::WINDOW_ICON_PNG",
-   "at": "crates/kdgame/src/shell/app.rs:70",
+   "at": "crates/kdgame/src/shell/app.rs:18",
    "role": "Размер окна порта берётся из `system.cfg` порта ([`SystemConfig::window`], ключи `port.window.*`, {ОТСТ решение владельца}): оригинал размера окна не знал (`sub_46BCE0` закрепляет цель рендера 800×600, `system.video.widt",
    "verified": "test",
    "wired": true,
@@ -16916,7 +16916,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::app::boot_film_scene",
-   "at": "crates/kdgame/src/shell/app.rs:231",
+   "at": "crates/kdgame/src/shell/app.rs:179",
    "role": "Бут-ролики играют ДО маршрута — ЛЮБОГО, не только `-level`. У оригинала `sub_46BCE0` крутится синхронно в конструкторе Shell, а сцена маршрута строится лениво из главного цикла ПОСЛЕ роликов (MenuMgr/`External` и единств",
    "verified": "test",
    "wired": true,
@@ -16972,7 +16972,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::menu::MenuScene::presentation",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:455",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:468",
    "role": "Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный ([`crate::core::config::MENU_BLUR_KEY`], `0` — чёрные поля). Второй выбор владельца: показывать меню в родном размере ",
    "verified": "none",
    "wired": true,
@@ -16994,7 +16994,7 @@
   {
    "rva_fn": "sub_46BD9E",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -17005,7 +17005,7 @@
   {
    "rva_fn": "sub_46BDE0",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -17379,7 +17379,7 @@
   {
    "rva_fn": "sub_4714D0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:648",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:645",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -19018,7 +19018,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:679",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:712",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -19040,7 +19040,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:679",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:712",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -19249,7 +19249,7 @@
   {
    "rva_fn": "sub_477050",
    "ours": "shell::scenes::CREDITS_THEME",
-   "at": "crates/kdgame/src/shell/scenes/mod.rs:46",
+   "at": "crates/kdgame/src/shell/scenes/mod.rs:47",
    "role": "Имя блока `interface.seng` с темой титров — `\"CREDITS\"` (`sounds/themes/title01.ogg`, `repeat`). Играется на показе `CreditsMenu` ≙ `sub_477050(1)`.",
    "verified": "none",
    "wired": true,
@@ -19744,7 +19744,7 @@
   {
    "rva_fn": "sub_477A90",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -19755,7 +19755,7 @@
   {
    "rva_fn": "sub_477A90",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:131",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:145",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -19777,7 +19777,7 @@
   {
    "rva_fn": "sub_477B4C",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:131",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:145",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -19799,7 +19799,7 @@
   {
    "rva_fn": "sub_477B86",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:131",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:145",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -19810,7 +19810,7 @@
   {
    "rva_fn": "sub_477BA7",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:131",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:145",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -19854,7 +19854,7 @@
   {
    "rva_fn": "sub_477BBB",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:131",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:145",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -19975,7 +19975,7 @@
   {
    "rva_fn": "sub_478300",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:131",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:145",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -20130,7 +20130,7 @@
   {
    "rva_fn": "sub_4799F0",
    "ours": "shell::scenes::MENU_EXIT_QUESTION_KEY",
-   "at": "crates/kdgame/src/shell/scenes/mod.rs:49",
+   "at": "crates/kdgame/src/shell/scenes/mod.rs:50",
    "role": "Ключ вопроса выхода главного меню — `sub_4799F0` читает именно `mm_quit` (а НЕ `mm_exitfromgame`, который несёт вопрос выхода игрового `OptionsDlg`, [`crate::shell::options_screen::EXIT_QUESTION_KEY`]): два разных вопрос",
    "verified": "none",
    "wired": true,
@@ -20174,7 +20174,7 @@
   {
    "rva_fn": "sub_479E10",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:292",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:295",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -20372,7 +20372,7 @@
   {
    "rva_fn": "sub_47A8D0",
    "ours": "shell::app::boot_film_scene",
-   "at": "crates/kdgame/src/shell/app.rs:231",
+   "at": "crates/kdgame/src/shell/app.rs:179",
    "role": "Бут-ролики играют ДО маршрута — ЛЮБОГО, не только `-level`. У оригинала `sub_46BCE0` крутится синхронно в конструкторе Shell, а сцена маршрута строится лениво из главного цикла ПОСЛЕ роликов (MenuMgr/`External` и единств",
    "verified": "test",
    "wired": true,
@@ -20383,7 +20383,7 @@
   {
    "rva_fn": "sub_47A8D0",
    "ours": "shell::scenes::MENU_THEME",
-   "at": "crates/kdgame/src/shell/scenes/mod.rs:43",
+   "at": "crates/kdgame/src/shell/scenes/mod.rs:44",
    "role": "Имя блока `interface.seng` с темой ГЛАВНОГО МЕНЮ — `\"MAINMENU\"` (`sounds/themes/nightcity.ogg`, `repeat`). Играется из [`MenuScene::open`] ≙ `sub_47A8D0` (`{ДАН}` файл, `{ПСК 0x47A8D0}` вызов).",
    "verified": "none",
    "wired": true,
@@ -20669,7 +20669,7 @@
   {
    "rva_fn": "sub_47B240",
    "ours": "level::scene::level_exit::GameScene::serve_pending_shell_menu",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:717",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:720",
    "role": "Исполнить отложенную смену сцены на форму меню ([`ShellState::pending_menu`]), если запрошена: `{ДИЗ}` такт 2 `WinGameAct` делает `sub_47B240(sub_403D20(), off_6F28AC)` — снос уровня уходом на `CreditsMenu`. `None` — зап",
    "verified": "none",
    "wired": true,
@@ -20680,7 +20680,7 @@
   {
    "rva_fn": "sub_47B240",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1213",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1221",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -21648,7 +21648,7 @@
   {
    "rva_fn": "sub_47FDB0",
    "ours": "level::scene::settings::GameScene::follow_registry_changes",
-   "at": "crates/kdgame/src/level/scene/settings.rs:83",
+   "at": "crates/kdgame/src/level/scene/settings.rs:87",
    "role": "Правки реестра (`ok`/`cancel` внутриигрового меню) переносятся в настройки уровня",
    "verified": "none",
    "wired": true,
@@ -21890,7 +21890,7 @@
   {
    "rva_fn": "sub_480740",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:622",
+   "at": "crates/kdgame/src/core/config.rs:624",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -22308,7 +22308,7 @@
   {
    "rva_fn": "sub_4811A0",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -23992,7 +23992,7 @@
   {
    "rva_fn": "sub_48A730",
    "ours": "data::vfs::Assets::screen_file",
-   "at": "crates/kdgame/src/data/vfs.rs:190",
+   "at": "crates/kdgame/src/data/vfs.rs:196",
    "role": "Определение экрана `scripts/interface/<Name>.txt` — путь, который `sub_48A730` строит из собственного префикса `\"scripts/interface/\"` фабрики и суффикса `\".txt\"`. Разрешается через VFS-индекс, а не прямым соединением кат",
    "verified": "test",
    "wired": true,
@@ -24974,7 +24974,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:708",
+   "at": "crates/kdgame/src/core/config.rs:710",
    "role": "`sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, \"wt\")`, затем ВСЕ",
    "verified": "test",
    "wired": true,
@@ -24985,7 +24985,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:771",
+   "at": "crates/kdgame/src/core/config.rs:812",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -24996,7 +24996,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -25106,7 +25106,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:803",
+   "at": "crates/kdgame/src/core/config.rs:844",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -25117,7 +25117,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "level::scene::settings::GameScene::follow_registry_changes",
-   "at": "crates/kdgame/src/level/scene/settings.rs:83",
+   "at": "crates/kdgame/src/level/scene/settings.rs:87",
    "role": "Правки реестра (`ok`/`cancel` внутриигрового меню) переносятся в настройки уровня",
    "verified": "none",
    "wired": true,
@@ -25161,7 +25161,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "logic::movies::mark_watched_in",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:150",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:164",
    "role": "≙ `sub_40C880` целиком по переданному снимку настроек: read-modify-write маски.",
    "verified": "test",
    "wired": true,
@@ -25216,7 +25216,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:661",
+   "at": "crates/kdgame/src/core/config.rs:663",
    "role": "Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа",
    "verified": "gold",
    "wired": true,
@@ -25315,7 +25315,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:779",
+   "at": "crates/kdgame/src/core/config.rs:820",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -25326,7 +25326,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:762",
+   "at": "crates/kdgame/src/core/config.rs:803",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -25337,7 +25337,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -25348,7 +25348,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "logic::movies::mark_watched_in",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:150",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:164",
    "role": "≙ `sub_40C880` целиком по переданному снимку настроек: read-modify-write маски.",
    "verified": "test",
    "wired": true,
@@ -25436,7 +25436,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:622",
+   "at": "crates/kdgame/src/core/config.rs:624",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -25469,7 +25469,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:779",
+   "at": "crates/kdgame/src/core/config.rs:820",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -25480,7 +25480,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:771",
+   "at": "crates/kdgame/src/core/config.rs:812",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -25612,7 +25612,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:803",
+   "at": "crates/kdgame/src/core/config.rs:844",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -25623,7 +25623,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:762",
+   "at": "crates/kdgame/src/core/config.rs:803",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -26208,7 +26208,7 @@
   {
    "rva_fn": "sub_4939E0",
    "ours": "level::scene::script_world::GameScene::camera_move_to",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1426",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1434",
    "role": "≙ `sub_494300(cameraman, point, seconds)` — `Cameraman::MoveTo` через `Self::center_camera_on_over`, то есть через тот же поиск [`crate::logic::camera_focus::choose_focus_direction`] (`sub_4939E0`), что и любой другой фо",
    "verified": "test",
    "wired": true,
@@ -26572,7 +26572,7 @@
   {
    "rva_fn": "sub_494300",
    "ours": "level::scene::script_world::GameScene::camera_move_to",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1426",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1434",
    "role": "≙ `sub_494300(cameraman, point, seconds)` — `Cameraman::MoveTo` через `Self::center_camera_on_over`, то есть через тот же поиск [`crate::logic::camera_focus::choose_focus_direction`] (`sub_4939E0`), что и любой другой фо",
    "verified": "test",
    "wired": true,
@@ -28245,7 +28245,7 @@
   {
    "rva_fn": "sub_4AB4C0",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:503",
+   "at": "crates/kdgame/src/data/vfs.rs:518",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -28267,7 +28267,7 @@
   {
    "rva_fn": "sub_4AB920",
    "ours": "data::vfs::Assets::list_directory",
-   "at": "crates/kdgame/src/data/vfs.rs:289",
+   "at": "crates/kdgame/src/data/vfs.rs:295",
    "role": "≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не",
    "verified": "test",
    "wired": true,
@@ -28278,7 +28278,7 @@
   {
    "rva_fn": "sub_4AC820",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:503",
+   "at": "crates/kdgame/src/data/vfs.rs:518",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -28289,7 +28289,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:622",
+   "at": "crates/kdgame/src/core/config.rs:624",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -28311,7 +28311,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:633",
+   "at": "crates/kdgame/src/core/config.rs:635",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -28377,7 +28377,7 @@
   {
    "rva_fn": "sub_4ACDB5",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:633",
+   "at": "crates/kdgame/src/core/config.rs:635",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -28388,7 +28388,7 @@
   {
    "rva_fn": "sub_4ACDCE",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:633",
+   "at": "crates/kdgame/src/core/config.rs:635",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -29004,7 +29004,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:622",
+   "at": "crates/kdgame/src/core/config.rs:624",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -29059,7 +29059,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "shell::app::start_audio",
-   "at": "crates/kdgame/src/shell/app.rs:184",
+   "at": "crates/kdgame/src/shell/app.rs:132",
    "role": "Поднимает `muffle` и грузит поставочные звуковые скрипты — `Muffle::ISound::initInstance`, который `kdgame.exe` зовёт один раз на старте (один из четырёх символов, импортируемых из `muffle.dll`, `imports.tsv`).",
    "verified": "none",
    "wired": true,
@@ -29070,7 +29070,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:742",
+   "at": "crates/kdgame/src/core/config.rs:744",
    "role": "Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)",
    "verified": "test",
    "wired": true,
@@ -29081,7 +29081,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:185",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:199",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -30489,7 +30489,7 @@
   {
    "rva_fn": "sub_4B89E0",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:200",
+   "at": "crates/kdgame/src/data/vfs.rs:206",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -30544,7 +30544,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:200",
+   "at": "crates/kdgame/src/data/vfs.rs:206",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -31545,7 +31545,7 @@
   {
    "rva_fn": "sub_4BCA70",
    "ours": "shell::scenes::menu::load_tga",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:713",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:746",
    "role": "Картинки меню — 2D-картинки движка, грузятся С КЛЮЧОМ ПРОЗРАЧНОСТИ ([`skin_ui::tga::SOURCE_COLOR_KEY`]): оригинал вешает `DDCKEY_SRCBLT` с голубым из масок формата экрана (`0x4BCA70`); без него «ВИДЕО» — сплошной голубой",
    "verified": "none",
    "wired": true,
@@ -35610,7 +35610,7 @@
   {
    "rva_fn": "sub_4F21C0",
    "ours": "data::vfs::Assets::sound_scripts",
-   "at": "crates/kdgame/src/data/vfs.rs:269",
+   "at": "crates/kdgame/src/data/vfs.rs:275",
    "role": "Все скрипты звука `.seng` из VFS как `(логический путь, текст)` по порядку путей. Оригинал скрипты звука по имени не называет: `sub_4F21C0` обходит список каталога и берёт каждую запись с расширением `\".seng\"`. Здесь — п",
    "verified": "test",
    "wired": true,
@@ -35962,7 +35962,7 @@
   {
    "rva_fn": "sub_4FB390",
    "ours": "level::scene::ai::GameScene::ai_grenade_hits_group",
-   "at": "crates/kdgame/src/level/scene/ai.rs:313",
+   "at": "crates/kdgame/src/level/scene/ai.rs:337",
    "role": "`sub_5B4310(me, target, видимые враги)` — «зацепит ли граната, брошенная в эту цель, ещё хотя бы одного врага» (recon-assault-node-round2 §4, {HEXRAYS}): предмет в РУКАХ инициатора класса 4 (`sub_4FB390 == 1` — не гранат",
    "verified": "none",
    "wired": true,
@@ -37129,7 +37129,7 @@
   {
    "rva_fn": "sub_50C595",
    "ours": "level::scene::load::options::ProgressTick",
-   "at": "crates/kdgame/src/level/scene/load/options.rs:196",
+   "at": "crates/kdgame/src/level/scene/load/options.rs:230",
    "role": "Один тик загрузочной полосы: первая половина идёт фазами загрузчика ([`LoadStage`], диапазоны из `Scripts/loadprogress.txt`), вторая — шагами свежего уровня ([`LogicStage`], диапазон `[0.5, 1.0]` константой в коде, {ДИЗ ",
    "verified": "test",
    "wired": true,
@@ -37470,7 +37470,7 @@
   {
    "rva_fn": "sub_50DC20",
    "ours": "level::scene::settings::GameScene::follow_registry_changes",
-   "at": "crates/kdgame/src/level/scene/settings.rs:83",
+   "at": "crates/kdgame/src/level/scene/settings.rs:87",
    "role": "Правки реестра (`ok`/`cancel` внутриигрового меню) переносятся в настройки уровня",
    "verified": "none",
    "wired": true,
@@ -38946,7 +38946,7 @@
   {
    "rva_fn": "sub_510280",
    "ours": "logic::music::MusicDirector",
-   "at": "crates/kdgame/src/logic/audio/music.rs:241",
+   "at": "crates/kdgame/src/logic/audio/music.rs:252",
    "role": "Плеер ≙ `sub_557700` + тик `sub_510280`.",
    "verified": "test",
    "wired": true,
@@ -38957,7 +38957,7 @@
   {
    "rva_fn": "sub_510280",
    "ours": "logic::music::MusicDirector::tick",
-   "at": "crates/kdgame/src/logic/audio/music.rs:327",
+   "at": "crates/kdgame/src/logic/audio/music.rs:357",
    "role": "Кадр плеера ≙ `sub_510280`.",
    "verified": "test",
    "wired": true,
@@ -39013,7 +39013,7 @@
   {
    "rva_fn": "sub_5102B0",
    "ours": "logic::music::MusicDirector::notice_danger_change",
-   "at": "crates/kdgame/src/logic/audio/music.rs:297",
+   "at": "crates/kdgame/src/logic/audio/music.rs:327",
    "role": "Взвести пересчёт опасности ≙ оповещение spectator'а (`sub_510340`) или событие 23/24 смены",
    "verified": "test",
    "wired": true,
@@ -39123,7 +39123,7 @@
   {
    "rva_fn": "sub_510340",
    "ours": "logic::music::MusicDirector::notice_danger_change",
-   "at": "crates/kdgame/src/logic/audio/music.rs:297",
+   "at": "crates/kdgame/src/logic/audio/music.rs:327",
    "role": "Взвести пересчёт опасности ≙ оповещение spectator'а (`sub_510340`) или событие 23/24 смены",
    "verified": "test",
    "wired": true,
@@ -39387,7 +39387,7 @@
   {
    "rva_fn": "sub_5107C0",
    "ours": "logic::pol::runtime::global::refresh_news_if_loaded",
-   "at": "crates/kdgame/src/logic/pol/runtime/global.rs:58",
+   "at": "crates/kdgame/src/logic/pol/runtime/global.rs:72",
    "role": "Перечитать пул новостей по (episode, phase), если кампания УЖЕ загружена. ≙ нотификация",
    "verified": "test",
    "wired": true,
@@ -39684,7 +39684,7 @@
   {
    "rva_fn": "sub_510BE0",
    "ours": "level::scene::ai_world::GameScene::stance_by_health",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:290",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:295",
    "role": "Осанка штурмовика по здоровью (`sub_5A5B10`, `{ДИЗ 0x5A627F}`): `sub_510BE0` — доля здоровья 0..1 (`current/max`); `>= 0.6` → `sub_5B6D80` (встать), иначе `sub_5B6D30` (сесть). Обе обёртки сами гейтят «уже в нужной стойк",
    "verified": "test",
    "wired": true,
@@ -39739,7 +39739,7 @@
   {
    "rva_fn": "sub_510BE0",
    "ours": "logic::ai_turn::world::stance_by_health",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:376",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:388",
    "role": "Осанка штурмовика по ЗДОРОВЬЮ: `sub_5A5B10`, `{ДИЗ 0x5A627F}`: `comiss 0.6` против результата `sub_510BE0` (доля здоровья 0..1), не RNG-ролл. Здоров (`>= 0.6`) → `sub_5B6D80` (встать, если сидит), ранен → `sub_5B6D30` (с",
    "verified": "test",
    "wired": true,
@@ -39871,7 +39871,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::scene::ai::GameScene::ai_scatter_pursuit_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:428",
+   "at": "crates/kdgame/src/level/scene/ai.rs:452",
    "role": "Рассыпка клетки триггера погони — хвост `sub_5A5230`/`sub_5A5000` между записью chase-полей и маршрутом. Тело обеих одинаково: диск `sub_5B47D0(клетка_триггера, radius, …)` вокруг КЛЕТКИ ТРИГГЕРА (не тела), редукция до д",
    "verified": "none",
    "wired": true,
@@ -40729,7 +40729,7 @@
   {
    "rva_fn": "sub_512240",
    "ours": "level::scene::combat::shots::GameScene::machine_ammo_of",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1678",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1675",
    "role": "Остаток патронов машины `index` — `VehicleContext+0x44` оригинала: записанный стрельбой ([`CombatInFlight::machine_ammo`]) либо начальный, колонка `shots` строки `tech.txt` ({ДИЗ sub_512240}: `this[17] = tech[+0x68]`). `",
    "verified": "none",
    "wired": true,
@@ -43161,7 +43161,7 @@
   {
    "rva_fn": "sub_516350",
    "ours": "level::scene::combat::shots::GameScene::tech_shell_radius",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1655",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1652",
    "role": "Радиус взрыва снаряда машины — колонка `radius` её строки `tech.txt` ({ДИЗ sub_5BABF0}: `this+28` записи выстрела = `sub_516350(tech)`). Таблица читается один раз на сцену; нет строки или таблица не прочиталась — `0.0` (",
    "verified": "none",
    "wired": true,
@@ -43260,7 +43260,7 @@
   {
    "rva_fn": "sub_5164E0",
    "ours": "level::scene::script_world::GameScene::entity_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1397",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1405",
    "role": "≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС:",
    "verified": "test",
    "wired": true,
@@ -44055,7 +44055,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1238",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1235",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -44429,7 +44429,7 @@
   {
    "rva_fn": "sub_516680",
    "ours": "level::scene::ai_world::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:423",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:442",
    "role": "⚠️ То же решение для `sub_5B23E0(sub_516680(character))` — ДРУГОЙ акцессор другого объекта, сравнивается с `3`.",
    "verified": "test",
    "wired": true,
@@ -44539,7 +44539,7 @@
   {
    "rva_fn": "sub_516690",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:619",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:616",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -44693,7 +44693,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::ai_world::GameScene::civilian_has_weapon",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:442",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:461",
    "role": "`sub_516A10(character, 1)` без уточнения — оружие в руках, заряженное или нет.",
    "verified": "test",
    "wired": true,
@@ -44704,7 +44704,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::ai_world::GameScene::civilian_loaded_weapon",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:435",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:454",
    "role": "`sub_516A10(character, 1)` **с непустым магазином** — оружие, которое реально выстрелит. Сужено: пока отвечало «есть ли в руках оружие вообще» ([`Self::civilian_has_weapon`]), не бывало `true` и `false` одновременно с со",
    "verified": "test",
    "wired": true,
@@ -45266,7 +45266,7 @@
   {
    "rva_fn": "sub_516AC0",
    "ours": "level::scene::ai_world::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:498",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:517",
    "role": "`sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)`. Фильтр — ВИД ЧЕЛОВЕК, `sub_516AC0(entity) & 256` ([`registry::EntityWord::kind`] & [`registry::KIND_PEOPLE`]), а НЕ враждебность: подстановка `Self::hostile_betwee",
    "verified": "test",
    "wired": true,
@@ -45453,7 +45453,7 @@
   {
    "rva_fn": "sub_516C60",
    "ours": "level::scene::combat::shots::GameScene::loaded_rounds_of",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1705",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1702",
    "role": "Сколько патронов у ствола тела `index` — то, что `sub_5BABF0`/`sub_5283B0` читают как `sub_516C60`: у человека счёт магазина активного оружия ([`Self::active_weapon_slot_of`]), у машины — её остаток ([`Self::machine_ammo",
    "verified": "none",
    "wired": true,
@@ -45475,7 +45475,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "level::scene::ui::inventory_clicks::GameScene::apply_implant_writer",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:346",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:347",
    "role": "≙ `sub_516F50(H, group, item)` — писатель имплантов: предмет kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6 (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` ",
    "verified": "none",
    "wired": true,
@@ -45532,7 +45532,7 @@
    "ours": "logic::implants::EffectChannel",
    "at": "crates/kdgame/src/logic/units/implants.rs:45",
    "role": "**≙ переключатель `sub_516CD0`** (`0x516CD0`): живой канал `A` персонажа (`H[19]`, действующие параметры), в который пишет тип эффекта импланта. Соответствие «написание `equipment.txt::basic_effect_type` → тип → канал» с",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_516CD0",
    "kind": "enum",
@@ -46047,7 +46047,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::ai_world::GameScene::civilian_take_ground_weapon",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:154",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:159",
    "role": "Охота state `9` мирного (`sub_599EA0`, else-ветка, {СЕГ}) — первый ДОСТИЖИМЫЙ лежащий ствол В РУКИ (`sub_516F50(container, 3, item)`). Скан — волна-A `sub_5B57C0` (ближайший по плоской дистанции), достижимость — `sub_527",
    "verified": "test",
    "wired": true,
@@ -46126,7 +46126,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::ui::inventory_clicks::GameScene::apply_implant_writer",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:346",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:347",
    "role": "≙ `sub_516F50(H, group, item)` — писатель имплантов: предмет kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6 (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` ",
    "verified": "none",
    "wired": true,
@@ -46326,7 +46326,7 @@
    "ours": "logic::implants::EffectChannel",
    "at": "crates/kdgame/src/logic/units/implants.rs:45",
    "role": "**≙ переключатель `sub_516CD0`** (`0x516CD0`): живой канал `A` персонажа (`H[19]`, действующие параметры), в который пишет тип эффекта импланта. Соответствие «написание `equipment.txt::basic_effect_type` → тип → канал» с",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x51706B",
    "kind": "enum",
@@ -46337,7 +46337,7 @@
    "ours": "logic::implants::EffectChannel",
    "at": "crates/kdgame/src/logic/units/implants.rs:45",
    "role": "**≙ переключатель `sub_516CD0`** (`0x516CD0`): живой канал `A` персонажа (`H[19]`, действующие параметры), в который пишет тип эффекта импланта. Соответствие «написание `equipment.txt::basic_effect_type` → тип → канал» с",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x51709E",
    "kind": "enum",
@@ -46852,7 +46852,7 @@
   {
    "rva_fn": "sub_518BC0",
    "ours": "level::scene::ai_world::GameScene::body_gone",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:761",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:780",
    "role": "«Выбыла ли эта сущность» — опрос-замена события 3 (`sub_518BC0` рассылает смерть `{жертва, убийца, 0}` подписчикам кода 3, то есть Patrol/Assault; [`crate::logic::ai_turn::AiWorld`]). Тела нет в реестре — тоже «выбыл»: у",
    "verified": "test",
    "wired": true,
@@ -46874,7 +46874,7 @@
   {
    "rva_fn": "sub_518BC0",
    "ours": "level::scene::script_world::GameScene::script_kill_by",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1378",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1386",
    "role": "kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170`: безусловная гибель с полным здоровьем. [`Self::debug_kill_body`] стоит на этом пути (`retire_dead_body` называет его скриптовой дверью `sub_631170`):",
    "verified": "none",
    "wired": true,
@@ -46918,7 +46918,7 @@
   {
    "rva_fn": "sub_518BC0",
    "ours": "logic::ai_turn::world::body_gone",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:313",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:325",
    "role": "Событие 3 шины группового менеджера (`sub_52B9D0`): «тело умерло», payload `{жертва, убийца,",
    "verified": "test",
    "wired": true,
@@ -48337,7 +48337,7 @@
   {
    "rva_fn": "sub_51F590",
    "ours": "level::scene::settings::GameScene::rescale_walk_speeds",
-   "at": "crates/kdgame/src/level/scene/settings.rs:108",
+   "at": "crates/kdgame/src/level/scene/settings.rs:112",
    "role": "Половина `anispeed` в [`Self::refresh_live_settings`]: скорости корневого движения тел ИЗМЕРЕНЫ при загрузке (`movement::walking_speed(clip, anispeed)`), и одно живое поле оставило бы ноги тела крутиться со скоростью, ко",
    "verified": "none",
    "wired": true,
@@ -49932,7 +49932,7 @@
   {
    "rva_fn": "sub_5205F0",
    "ours": "level::scene::script_world::GameScene::entity_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1397",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1405",
    "role": "≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС:",
    "verified": "test",
    "wired": true,
@@ -51089,7 +51089,7 @@
   {
    "rva_fn": "sub_5228E0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1453",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1450",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -51111,7 +51111,7 @@
   {
    "rva_fn": "sub_522910",
    "ours": "level::scene::settings::GameScene::follow_registry_changes",
-   "at": "crates/kdgame/src/level/scene/settings.rs:83",
+   "at": "crates/kdgame/src/level/scene/settings.rs:87",
    "role": "Правки реестра (`ok`/`cancel` внутриигрового меню) переносятся в настройки уровня",
    "verified": "none",
    "wired": true,
@@ -52718,7 +52718,7 @@
   {
    "rva_fn": "sub_527130",
    "ours": "level::scene::ai::GameScene::ai_position_suitable",
-   "at": "crates/kdgame/src/level/scene/ai.rs:351",
+   "at": "crates/kdgame/src/level/scene/ai.rs:375",
    "role": "Полный гейт годности позиции `sub_5B6130(враг, я)` ({СЕГ}; аргументы — `sub_59D950:204`).",
    "verified": "test",
    "wired": true,
@@ -53444,7 +53444,7 @@
   {
    "rva_fn": "sub_527830",
    "ours": "logic::ai_turn::world::turn_to_heading",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:358",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:370",
    "role": "`sub_5AE170(entity, heading, 0x87)`: доворот на заданный курс (маска AIM `0x87`, биллинг по `sub_527830`); `false` — поворот не состоялся.",
    "verified": "test",
    "wired": true,
@@ -53532,7 +53532,7 @@
   {
    "rva_fn": "sub_527930",
    "ours": "level::scene::ai::GameScene::ai_position_suitable",
-   "at": "crates/kdgame/src/level/scene/ai.rs:351",
+   "at": "crates/kdgame/src/level/scene/ai.rs:375",
    "role": "Полный гейт годности позиции `sub_5B6130(враг, я)` ({СЕГ}; аргументы — `sub_59D950:204`).",
    "verified": "test",
    "wired": true,
@@ -53995,7 +53995,7 @@
   {
    "rva_fn": "sub_527F80",
    "ours": "level::scene::ai_world::GameScene::civilian_take_ground_weapon",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:154",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:159",
    "role": "Охота state `9` мирного (`sub_599EA0`, else-ветка, {СЕГ}) — первый ДОСТИЖИМЫЙ лежащий ствол В РУКИ (`sub_516F50(container, 3, item)`). Скан — волна-A `sub_5B57C0` (ближайший по плоской дистанции), достижимость — `sub_527",
    "verified": "test",
    "wired": true,
@@ -54336,7 +54336,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:619",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:616",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -54435,7 +54435,7 @@
   {
    "rva_fn": "sub_5283B0",
    "ours": "level::scene::combat::shots::GameScene::loaded_rounds_of",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1705",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1702",
    "role": "Сколько патронов у ствола тела `index` — то, что `sub_5BABF0`/`sub_5283B0` читают как `sub_516C60`: у человека счёт магазина активного оружия ([`Self::active_weapon_slot_of`]), у машины — её остаток ([`Self::machine_ammo",
    "verified": "none",
    "wired": true,
@@ -54446,7 +54446,7 @@
   {
    "rva_fn": "sub_5283B0",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:619",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:616",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -54457,7 +54457,7 @@
   {
    "rva_fn": "sub_5283B0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:648",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:645",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -54809,7 +54809,7 @@
   {
    "rva_fn": "sub_5287F0",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1547",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1555",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -55271,7 +55271,7 @@
   {
    "rva_fn": "sub_528D50",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1547",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1555",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -56503,7 +56503,7 @@
   {
    "rva_fn": "sub_52B5B0",
    "ours": "level::scene::ai_world::GameScene::refresh_panic",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:630",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:649",
    "role": "≙ первая половина `sub_5AD060` (`sub_5AD200`): оценить селектор паники тела — мораль против `panic.txt`, флаг `+36` съедается первым — и вернуть состояние, которым синглтон парковал тело. Единственный вызывающий — `AiSid",
    "verified": "test",
    "wired": true,
@@ -56525,7 +56525,7 @@
   {
    "rva_fn": "sub_52B5B0",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1238",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1235",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -56800,7 +56800,7 @@
   {
    "rva_fn": "sub_52B9D0",
    "ours": "logic::ai_turn::world::body_gone",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:313",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:325",
    "role": "Событие 3 шины группового менеджера (`sub_52B9D0`): «тело умерло», payload `{жертва, убийца,",
    "verified": "test",
    "wired": true,
@@ -57152,7 +57152,7 @@
   {
    "rva_fn": "sub_52C360",
    "ours": "level::scene::ui::inventory_clicks::GameScene::take_corpse_shelf_item",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:770",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:771",
    "role": "Хвост взятия с полки трупа — общий для клика по слоту `S_GROUND` ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]). Деньги (kind 64) — в кошелёк отряда (`sub_52C360`, тот же исход, что ",
    "verified": "none",
    "wired": true,
@@ -57163,7 +57163,7 @@
   {
    "rva_fn": "sub_52C360",
    "ours": "level::scene::ui::inventory_clicks::GameScene::take_from_box",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:803",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:804",
    "role": "Забрать из активного окна-хранилища ПРЯМО В РЮКЗАК бойца — общая цепочка [`Self::pick_up_from_ground`] (`facts_for` → `can_take` → `mp_cost` → `insert`, группа «рюкзак»); деньги — в кошелёк отряда (`sub_52C360`). Клик по",
    "verified": "none",
    "wired": true,
@@ -58384,7 +58384,7 @@
   {
    "rva_fn": "sub_52E960",
    "ours": "logic::pol::runtime::global::refresh_news_if_loaded",
-   "at": "crates/kdgame/src/logic/pol/runtime/global.rs:58",
+   "at": "crates/kdgame/src/logic/pol/runtime/global.rs:72",
    "role": "Перечитать пул новостей по (episode, phase), если кампания УЖЕ загружена. ≙ нотификация",
    "verified": "test",
    "wired": true,
@@ -59420,7 +59420,7 @@
    "ours": "logic::implants::EffectChannel",
    "at": "crates/kdgame/src/logic/units/implants.rs:45",
    "role": "**≙ переключатель `sub_516CD0`** (`0x516CD0`): живой канал `A` персонажа (`H[19]`, действующие параметры), в который пишет тип эффекта импланта. Соответствие «написание `equipment.txt::basic_effect_type` → тип → канал» с",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_530710",
    "kind": "enum",
@@ -59583,7 +59583,7 @@
   {
    "rva_fn": "sub_530F60",
    "ours": "level::scene::ai::GameScene::ai_position_suitable",
-   "at": "crates/kdgame/src/level/scene/ai.rs:351",
+   "at": "crates/kdgame/src/level/scene/ai.rs:375",
    "role": "Полный гейт годности позиции `sub_5B6130(враг, я)` ({СЕГ}; аргументы — `sub_59D950:204`).",
    "verified": "test",
    "wired": true,
@@ -60518,7 +60518,7 @@
   {
    "rva_fn": "sub_537850",
    "ours": "level::scene::ai::GameScene::ai_grenade_hits_group",
-   "at": "crates/kdgame/src/level/scene/ai.rs:313",
+   "at": "crates/kdgame/src/level/scene/ai.rs:337",
    "role": "`sub_5B4310(me, target, видимые враги)` — «зацепит ли граната, брошенная в эту цель, ещё хотя бы одного врага» (recon-assault-node-round2 §4, {HEXRAYS}): предмет в РУКАХ инициатора класса 4 (`sub_4FB390 == 1` — не гранат",
    "verified": "none",
    "wired": true,
@@ -61389,7 +61389,7 @@
   {
    "rva_fn": "sub_538050",
    "ours": "level::scene::ai::GameScene::ai_position_suitable",
-   "at": "crates/kdgame/src/level/scene/ai.rs:351",
+   "at": "crates/kdgame/src/level/scene/ai.rs:375",
    "role": "Полный гейт годности позиции `sub_5B6130(враг, я)` ({СЕГ}; аргументы — `sub_59D950:204`).",
    "verified": "test",
    "wired": true,
@@ -63315,7 +63315,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "level::scene::ai_world::GameScene::civilian_set_gait",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:454",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:473",
    "role": "`sub_545F70(entity->graphHuman(), 1 | 2)` — испуганный гражданский бежит и перестаёт, когда испуг прошёл. Тот же [`Self::set_gait`], что у кнопок позы: смена походки переоценивает `mp_per_hex` и сбрасывает оверлей дально",
    "verified": "test",
    "wired": true,
@@ -63326,7 +63326,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "level::scene::script_world::GameScene::script_move_finish",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1348",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1356",
    "role": "≙ половина восстановления `PoL::MovePersonAct::update` (`0x633AB0`): `sub_545F70`/`sub_545FC0`/`sub_5460C0` со своими сохранёнными `+52/+56/+60`, затем активность освобождается.",
    "verified": "test",
    "wired": true,
@@ -63513,7 +63513,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "level::scene::script_world::GameScene::script_move_finish",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1348",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1356",
    "role": "≙ половина восстановления `PoL::MovePersonAct::update` (`0x633AB0`): `sub_545F70`/`sub_545FC0`/`sub_5460C0` со своими сохранёнными `+52/+56/+60`, затем активность освобождается.",
    "verified": "test",
    "wired": true,
@@ -63623,7 +63623,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "logic::ai_turn::world::sit_down",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:370",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:382",
    "role": "«Сесть»: `sub_5B6D30`, гейт-обёртка над `sub_545FC0(…, 1)`: действие только если тело ещё НЕ сидит (`GraphHuman+48 != 1`), иначе no-op без цены. Два места вызова у движка, оба в `Fixed::thinkAttack` (`sub_59CEB0`):",
    "verified": "test",
    "wired": true,
@@ -63744,7 +63744,7 @@
   {
    "rva_fn": "sub_5460C0",
    "ours": "level::scene::script_world::GameScene::script_move_finish",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1348",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1356",
    "role": "≙ половина восстановления `PoL::MovePersonAct::update` (`0x633AB0`): `sub_545F70`/`sub_545FC0`/`sub_5460C0` со своими сохранёнными `+52/+56/+60`, затем активность освобождается.",
    "verified": "test",
    "wired": true,
@@ -64273,7 +64273,7 @@
   {
    "rva_fn": "sub_546990",
    "ours": "level::scene::script_world::GameScene::entity_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1397",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1405",
    "role": "≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС:",
    "verified": "test",
    "wired": true,
@@ -64868,7 +64868,7 @@
   {
    "rva_fn": "sub_5475E0",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:788",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:785",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -65000,7 +65000,7 @@
   {
    "rva_fn": "sub_547870",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:788",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:785",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -66399,7 +66399,7 @@
   {
    "rva_fn": "sub_549ED0",
    "ours": "level::scene::level_exit::GameScene::arrive_at_named_level",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:747",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:750",
    "role": "Строит сцену уровня, названного `level(X)` — двойник [`Self::arrive_through_exit`], но по ИМЕНИ, а не по номеру зоны выхода.",
    "verified": "test",
    "wired": true,
@@ -67191,7 +67191,7 @@
   {
    "rva_fn": "sub_54BFD0",
    "ours": "logic::pol::runtime::global::refresh_news_if_loaded",
-   "at": "crates/kdgame/src/logic/pol/runtime/global.rs:58",
+   "at": "crates/kdgame/src/logic/pol/runtime/global.rs:72",
    "role": "Перечитать пул новостей по (episode, phase), если кампания УЖЕ загружена. ≙ нотификация",
    "verified": "test",
    "wired": true,
@@ -69051,7 +69051,7 @@
   {
    "rva_fn": "sub_550A90",
    "ours": "level::scene::level_exit::DismissQuestion",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:852",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:855",
    "role": "Окно «Вы действительно хотите уволить %s?» — экран героя, кнопка `dismiss` (`InventoryScreen.txt`, `is_tip_dismiss`) → команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).",
    "verified": "none",
    "wired": true,
@@ -69227,7 +69227,7 @@
   {
    "rva_fn": "sub_550B40",
    "ours": "level::scene::ai_world::GameScene::refresh_panic",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:630",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:649",
    "role": "≙ первая половина `sub_5AD060` (`sub_5AD200`): оценить селектор паники тела — мораль против `panic.txt`, флаг `+36` съедается первым — и вернуть состояние, которым синглтон парковал тело. Единственный вызывающий — `AiSid",
    "verified": "test",
    "wired": true,
@@ -69371,7 +69371,7 @@
   {
    "rva_fn": "sub_550FB0",
    "ours": "level::scene::script_world::GameScene::say_show",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1475",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1483",
    "role": "Вся первая половина `sub_62FCD0`/`sub_550FB0` — в `GameScene::show_say_window`, здесь шов.",
    "verified": "test",
    "wired": true,
@@ -70373,7 +70373,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "logic::music::MusicDirector::on_player_turn_start",
-   "at": "crates/kdgame/src/logic/audio/music.rs:302",
+   "at": "crates/kdgame/src/logic/audio/music.rs:332",
    "role": "Старт хода игрока ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150`): спад пика и взвод пересчёта.",
    "verified": "test",
    "wired": true,
@@ -70737,7 +70737,7 @@
   {
    "rva_fn": "sub_557700",
    "ours": "logic::music::MusicDirector",
-   "at": "crates/kdgame/src/logic/audio/music.rs:241",
+   "at": "crates/kdgame/src/logic/audio/music.rs:252",
    "role": "Плеер ≙ `sub_557700` + тик `sub_510280`.",
    "verified": "test",
    "wired": true,
@@ -71023,7 +71023,7 @@
   {
    "rva_fn": "sub_5589E0",
    "ours": "logic::music::MusicDirector::enter_level",
-   "at": "crates/kdgame/src/logic/audio/music.rs:276",
+   "at": "crates/kdgame/src/logic/audio/music.rs:287",
    "role": "Загрузить таблицу и уровень.",
    "verified": "gold",
    "wired": true,
@@ -71056,7 +71056,7 @@
   {
    "rva_fn": "sub_558AE0",
    "ours": "logic::music::MusicDirector::enter_level",
-   "at": "crates/kdgame/src/logic/audio/music.rs:276",
+   "at": "crates/kdgame/src/logic/audio/music.rs:287",
    "role": "Загрузить таблицу и уровень.",
    "verified": "gold",
    "wired": true,
@@ -71243,7 +71243,7 @@
   {
    "rva_fn": "sub_558C60",
    "ours": "logic::music::MusicDirector::enter_level",
-   "at": "crates/kdgame/src/logic/audio/music.rs:276",
+   "at": "crates/kdgame/src/logic/audio/music.rs:287",
    "role": "Загрузить таблицу и уровень.",
    "verified": "gold",
    "wired": true,
@@ -71254,7 +71254,7 @@
   {
    "rva_fn": "sub_558C60",
    "ours": "logic::music::MusicDirector::switch_to",
-   "at": "crates/kdgame/src/logic/audio/music.rs:353",
+   "at": "crates/kdgame/src/logic/audio/music.rs:383",
    "role": "≙ `sub_558C60`: выбрать путь индекса и, если он отличается от играющего, начать играть.",
    "verified": "none",
    "wired": true,
@@ -71298,7 +71298,7 @@
   {
    "rva_fn": "sub_55A080",
    "ours": "level::scene::ai_world::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:563",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:582",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` — куда идти, чтобы дойти до цели: ПОДХОДНАЯ клетка, а не клетка цели.",
    "verified": "test",
    "wired": true,
@@ -71761,7 +71761,7 @@
   {
    "rva_fn": "sub_55AC80",
    "ours": "level::scene::ai_world::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:563",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:582",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` — куда идти, чтобы дойти до цели: ПОДХОДНАЯ клетка, а не клетка цели.",
    "verified": "test",
    "wired": true,
@@ -71871,7 +71871,7 @@
   {
    "rva_fn": "sub_55AD0B",
    "ours": "level::scene::ai_world::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:563",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:582",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` — куда идти, чтобы дойти до цели: ПОДХОДНАЯ клетка, а не клетка цели.",
    "verified": "test",
    "wired": true,
@@ -71882,7 +71882,7 @@
   {
    "rva_fn": "sub_55AD12",
    "ours": "level::scene::ai_world::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:563",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:582",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` — куда идти, чтобы дойти до цели: ПОДХОДНАЯ клетка, а не клетка цели.",
    "verified": "test",
    "wired": true,
@@ -72179,7 +72179,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::ai::GameScene::ai_scatter_pursuit_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:428",
+   "at": "crates/kdgame/src/level/scene/ai.rs:452",
    "role": "Рассыпка клетки триггера погони — хвост `sub_5A5230`/`sub_5A5000` между записью chase-полей и маршрутом. Тело обеих одинаково: диск `sub_5B47D0(клетка_триггера, radius, …)` вокруг КЛЕТКИ ТРИГГЕРА (не тела), редукция до д",
    "verified": "none",
    "wired": true,
@@ -72212,7 +72212,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::ai_world::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:524",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:543",
    "role": "`sub_55C270(entity, 0, &out, 4)`, пересечённая с зоной, когда у класса она есть. Волна — `Self::ai_patrol_draw`: `PassField`, ограниченный очками хода (`MPLimitDrv` для режима `4` движка). Пересечение — [`crate::logic::a",
    "verified": "test",
    "wired": true,
@@ -72388,7 +72388,7 @@
   {
    "rva_fn": "sub_55C2E0",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1247",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1255",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -72842,7 +72842,7 @@
   {
    "rva_fn": "sub_55CAA0",
    "ours": "level::scene::ai_world::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:563",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:582",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` — куда идти, чтобы дойти до цели: ПОДХОДНАЯ клетка, а не клетка цели.",
    "verified": "test",
    "wired": true,
@@ -72974,7 +72974,7 @@
   {
    "rva_fn": "sub_55CC20",
    "ours": "level::scene::ai_world::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:563",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:582",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` — куда идти, чтобы дойти до цели: ПОДХОДНАЯ клетка, а не клетка цели.",
    "verified": "test",
    "wired": true,
@@ -74266,7 +74266,7 @@
   {
    "rva_fn": "sub_566740",
    "ours": "level::scene::level_exit::GameScene::arrive_at_named_level",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:747",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:750",
    "role": "Строит сцену уровня, названного `level(X)` — двойник [`Self::arrive_through_exit`], но по ИМЕНИ, а не по номеру зоны выхода.",
    "verified": "test",
    "wired": true,
@@ -74728,7 +74728,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "level::scene::ai_world::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:449",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:468",
    "role": "Перезарядка собственного контейнера `sub_599EA0` — тот же `Self::reload_body`, что у клавиши игрока: гражданский платит (`mp2reload`) и получает отказ (`sub_566AD0`) как тело игрока.",
    "verified": "test",
    "wired": true,
@@ -76514,7 +76514,7 @@
   {
    "rva_fn": "sub_569F30",
    "ours": "level::scene::level_exit::EXIT_LEVEL_QUESTION_KEY",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:831",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:834",
    "role": "{ДАН} `Scripts/Logic/str_res.txt:105` — «Вы действительно хотите выйти на уровень %s?».",
    "verified": "none",
    "wired": true,
@@ -76525,7 +76525,7 @@
   {
    "rva_fn": "sub_569F30",
    "ours": "level::scene::level_exit::GameScene::arrive_at_named_level",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:747",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:750",
    "role": "Строит сцену уровня, названного `level(X)` — двойник [`Self::arrive_through_exit`], но по ИМЕНИ, а не по номеру зоны выхода.",
    "verified": "test",
    "wired": true,
@@ -78859,7 +78859,7 @@
   {
    "rva_fn": "sub_56E350",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1238",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1235",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -80214,7 +80214,7 @@
   {
    "rva_fn": "sub_571990",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:619",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:616",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -88175,7 +88175,7 @@
   {
    "rva_fn": "sub_5834E0",
    "ours": "level::scene::ai_world::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:604",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:623",
    "role": "`*(byte)(entity->slot5() + 36) = 1` — принудить селектор паники тела в `shock`. Запись и чтение — две половины одного механизма, которых у порта не было связать: [`crate::logic::panic::PanicSelector::evaluate`] принимает",
    "verified": "test",
    "wired": true,
@@ -90280,7 +90280,7 @@
   {
    "rva_fn": "sub_589E10",
    "ours": "level::scene::level_exit::DismissQuestion",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:852",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:855",
    "role": "Окно «Вы действительно хотите уволить %s?» — экран героя, кнопка `dismiss` (`InventoryScreen.txt`, `is_tip_dismiss`) → команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).",
    "verified": "none",
    "wired": true,
@@ -90313,7 +90313,7 @@
   {
    "rva_fn": "sub_589E10",
    "ours": "level::scene::script_world::GameScene::rejoin_offer",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1492",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1500",
    "role": "≙ `sub_5C6BF0` — предложение вступить, которое `sub_5D04B0` делает ПОСЛЕ сигнала `on_talk`: кто числится в ростере (счётчик `add_hero` положителен), но не в команде 4, при месте в отряде и достаточном звании получает «Вз",
    "verified": "test",
    "wired": true,
@@ -90324,7 +90324,7 @@
   {
    "rva_fn": "sub_589E10",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1547",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1555",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -90445,7 +90445,7 @@
   {
    "rva_fn": "sub_589FA2",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1547",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1555",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -90467,7 +90467,7 @@
   {
    "rva_fn": "sub_589FE9",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1547",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1555",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -90500,7 +90500,7 @@
   {
    "rva_fn": "sub_58A560",
    "ours": "level::scene::level_exit::DismissQuestion",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:852",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:855",
    "role": "Окно «Вы действительно хотите уволить %s?» — экран героя, кнопка `dismiss` (`InventoryScreen.txt`, `is_tip_dismiss`) → команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).",
    "verified": "none",
    "wired": true,
@@ -91655,7 +91655,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::ai_world::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:679",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:698",
    "role": "`sub_596A40(group, self, 0, &target, range)` — рассылка, поднимающая `enemy_reported` у союзников, которые врага сами не видели. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ для радиуса (`0x5a67da movss xmm0, [0x697c3c]`; `0x697c3c` = `00 00",
    "verified": "test",
    "wired": true,
@@ -91666,7 +91666,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::ai_world::distance3",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:809",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:828",
    "role": "Обычная 3-D дистанция между мировыми точками — в ней меряются оба радиуса (`sub_596A40` и `sub_5A44A0` квадрируют три разности и берут один `sqrt`).",
    "verified": "test",
    "wired": true,
@@ -91722,7 +91722,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "logic::ai_turn::world::alert_allies",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:293",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:305",
    "role": "`sub_596A40(group, self, 0, &target, 22.0)`: сообщить каждому СОЮЗНИКУ в радиусе `22.0`, что это тело заметило `target`.",
    "verified": "test",
    "wired": true,
@@ -91777,7 +91777,7 @@
   {
    "rva_fn": "sub_597BA0",
    "ours": "level::scene::ai_world::GameScene::civilian_weapon_nearby",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:429",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:448",
    "role": "`sub_597BA0` — «есть ли предмет типа 8 (режим 1) в доступности».",
    "verified": "test",
    "wired": true,
@@ -91966,7 +91966,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "level::scene::ai_world::GameScene::bot_home_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:596",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:615",
    "role": "Домашняя клетка `sub_598390` — где поставили торгового бота. Движок читает её из потока сейва, у порта его нет — hex размещения (на свежезагруженном уровне — та же клетка, а другого порт не порождает).",
    "verified": "test",
    "wired": true,
@@ -92087,7 +92087,7 @@
   {
    "rva_fn": "sub_598770",
    "ours": "level::scene::ai_world::GameScene::bus_drop_passengers",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:591",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:610",
    "role": "Шов автобуса заполнен настоящей высадкой (`Self::drop_all_passengers` = `sub_598770` целиком; `N2.3`).",
    "verified": "none",
    "wired": true,
@@ -92845,7 +92845,7 @@
   {
    "rva_fn": "sub_599EA0",
    "ours": "level::scene::ai_world::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:449",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:468",
    "role": "Перезарядка собственного контейнера `sub_599EA0` — тот же `Self::reload_body`, что у клавиши игрока: гражданский платит (`mp2reload`) и получает отказ (`sub_566AD0`) как тело игрока.",
    "verified": "test",
    "wired": true,
@@ -92856,7 +92856,7 @@
   {
    "rva_fn": "sub_599EA0",
    "ours": "level::scene::ai_world::GameScene::civilian_take_ground_weapon",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:154",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:159",
    "role": "Охота state `9` мирного (`sub_599EA0`, else-ветка, {СЕГ}) — первый ДОСТИЖИМЫЙ лежащий ствол В РУКИ (`sub_516F50(container, 3, item)`). Скан — волна-A `sub_5B57C0` (ближайший по плоской дистанции), достижимость — `sub_527",
    "verified": "test",
    "wired": true,
@@ -93545,7 +93545,7 @@
   {
    "rva_fn": "sub_59B03B",
    "ours": "level::scene::ai_world::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:563",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:582",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` — куда идти, чтобы дойти до цели: ПОДХОДНАЯ клетка, а не клетка цели.",
    "verified": "test",
    "wired": true,
@@ -93556,7 +93556,7 @@
   {
    "rva_fn": "sub_59B200",
    "ours": "level::scene::ai_world::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:578",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:597",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` — «починка» бота-ремонтника. Стреляет: раньше отвечал `false` безусловно (читали, что выстрелу нужна цель-тело), но `sub_5B71F0` по байтам цели не имеет — дескри",
    "verified": "test",
    "wired": true,
@@ -93589,7 +93589,7 @@
   {
    "rva_fn": "sub_59B328",
    "ours": "level::scene::ai_world::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:578",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:597",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` — «починка» бота-ремонтника. Стреляет: раньше отвечал `false` безусловно (читали, что выстрелу нужна цель-тело), но `sub_5B71F0` по байтам цели не имеет — дескри",
    "verified": "test",
    "wired": true,
@@ -93713,7 +93713,7 @@
   {
    "rva_fn": "sub_59C6C0",
    "ours": "level::scene::ai_world::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:604",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:623",
    "role": "`*(byte)(entity->slot5() + 36) = 1` — принудить селектор паники тела в `shock`. Запись и чтение — две половины одного механизма, которых у порта не было связать: [`crate::logic::panic::PanicSelector::evaluate`] принимает",
    "verified": "test",
    "wired": true,
@@ -94131,11 +94131,22 @@
   {
    "rva_fn": "sub_59CEB0",
    "ours": "logic::ai_turn::world::sit_down",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:370",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:382",
    "role": "«Сесть»: `sub_5B6D30`, гейт-обёртка над `sub_545FC0(…, 1)`: действие только если тело ещё НЕ сидит (`GraphHuman+48 != 1`), иначе no-op без цены. Два места вызова у движка, оба в `Fixed::thinkAttack` (`sub_59CEB0`):",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_59CEB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_59CEFA",
+   "ours": "logic::ai_turn::tick::think_top_gate",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:780",
+   "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x59CEFA",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -94153,7 +94164,7 @@
   {
    "rva_fn": "sub_59D950",
    "ours": "level::scene::ai::GameScene::ai_position_suitable",
-   "at": "crates/kdgame/src/level/scene/ai.rs:351",
+   "at": "crates/kdgame/src/level/scene/ai.rs:375",
    "role": "Полный гейт годности позиции `sub_5B6130(враг, я)` ({СЕГ}; аргументы — `sub_59D950:204`).",
    "verified": "test",
    "wired": true,
@@ -94206,6 +94217,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_59D99B",
+   "ours": "logic::ai_turn::tick::think_top_gate",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:780",
+   "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x59D99B",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_59DFCB",
    "ours": "logic::ai_node::RETRY_LIMIT",
    "at": "crates/kdgame/src/logic/ai/ai_node/mod.rs:101",
@@ -94230,7 +94252,7 @@
   {
    "rva_fn": "sub_59E110",
    "ours": "logic::ai_turn::world::sweep_turn",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:285",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:297",
    "role": "Повернуть `body` на одно ПЛЕЧО обзора: `RotateActivity` `thinkLookRound` (`sub_59E110`, маска `0x187`).",
    "verified": "test",
    "wired": true,
@@ -94340,7 +94362,7 @@
   {
    "rva_fn": "sub_59FD00",
    "ours": "level::scene::ai::GameScene::ai_firing_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:528",
+   "at": "crates/kdgame/src/level/scene/ai.rs:552",
    "role": "Центр `sub_5A5730`/`sub_59FD00` — клетка обстрела. Резерв очков хода с лестницей {0→2→1} ([`ai_node::walk_candidate_radius`], он же `ai_walk_radius`), диск вокруг СЕБЯ этим радиусом (`sub_5B47D0`), достижимые (`sub_5B54F",
    "verified": "none",
    "wired": true,
@@ -94525,9 +94547,42 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5A010F",
+   "ours": "logic::ai_turn::tick::arm_at_think_top",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:796",
+   "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5A010F",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5A012D",
+   "ours": "logic::ai_turn::tick::arm_at_think_top",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:796",
+   "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5A012D",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5A012D",
+   "ours": "logic::ai_turn::tick::think_top_gate",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:780",
+   "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5A012D",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5A0BB0",
    "ours": "level::scene::ai::GameScene::ai_cure_ally",
-   "at": "crates/kdgame/src/level/scene/ai.rs:644",
+   "at": "crates/kdgame/src/level/scene/ai.rs:668",
    "role": "`sub_5B4490(healer, patient)` в обрамлении ≤1.5-ветки `sub_5A0BB0`: `sub_5B79E0` (аптечку хиллера в руки), лечение ПАЦИЕНТА, списание МП хиллера, опустевшая аптечка долой (`TreatmentManager` slot 6), возврат к оружию — `",
    "verified": "none",
    "wired": true,
@@ -94538,7 +94593,7 @@
   {
    "rva_fn": "sub_5A0BB0",
    "ours": "level::scene::ai_world::GameScene::cure_ally",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:347",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:366",
    "role": "`sub_5B4490(healer, patient)` в обрамлении `sub_5A0BB0` (`Self::ai_cure_ally`).",
    "verified": "test",
    "wired": true,
@@ -94593,7 +94648,7 @@
   {
    "rva_fn": "sub_5A0BB0",
    "ours": "logic::ai_turn::world::cure_ally",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:346",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:358",
    "role": "`sub_5B4490(healer, patient)` в полном обрамлении ≤1.5-ветки `sub_5A0BB0`: `sub_5B79E0` (аптечку в руки), лечение, `sub_5B7900`/`sub_5B77E0` (вернуться к оружию). `false` — лечение не состоялось.",
    "verified": "test",
    "wired": true,
@@ -94712,6 +94767,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5A140F",
+   "ours": "logic::ai_turn::tick::arm_at_think_top",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:796",
+   "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5A140F",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5A1429",
+   "ours": "logic::ai_turn::tick::arm_at_think_top",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:796",
+   "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5A1429",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5A1429",
+   "ours": "logic::ai_turn::tick::think_top_gate",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:780",
+   "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5A1429",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5A1E80",
    "ours": "logic::ai_node::patrol::PatrolNode",
    "at": "crates/kdgame/src/logic/ai/ai_node/patrol.rs:56",
@@ -94747,7 +94835,7 @@
   {
    "rva_fn": "sub_5A2330",
    "ours": "level::scene::ai::GameScene::ai_take_things_at",
-   "at": "crates/kdgame/src/level/scene/ai.rs:614",
+   "at": "crates/kdgame/src/level/scene/ai.rs:638",
    "role": "Хвост `sub_5A2330` НА точке сбора: «тройня» подбора в радиусе 1.5 (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый предмет со своей ценой MP) и нормализация ≤2 стволов с выбросом лишних НА ",
    "verified": "none",
    "wired": true,
@@ -94791,7 +94879,7 @@
   {
    "rva_fn": "sub_5A2330",
    "ours": "logic::ai_turn::world::take_things_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:342",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:354",
    "role": "Хвост `sub_5A2330` НА ТОЧКЕ СБОРА: тройня подбора в радиусе 1.5 (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый с ценой MP) и нормализация до ≤2 стволов (`sub_5B4510`, лишние на землю).",
    "verified": "test",
    "wired": true,
@@ -94857,7 +94945,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::ai_world::GameScene::forget_being_shot_at",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:754",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:773",
    "role": "Состояние-гейт `sub_5A44A0`: движок не ПОДНИМАЕТ флаг «в меня стреляли», пока узел в состоянии `2`, `3` или `4`; порт поднимает его на теле при уроне и снимает здесь на кадрах, когда движок отказал бы.",
    "verified": "test",
    "wired": true,
@@ -94868,7 +94956,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::ai_world::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:806",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:825",
    "role": "Насколько близко должен лечь выстрел, чтобы заметило тело, не бывшее его целью. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `sub_5A44A0` сравнивает дистанцию с `[0x697c18]` (`0x5a4511 movss xmm0, dword ptr [0x697c18]`, `0x5a451c comiss xmm",
    "verified": "test",
    "wired": true,
@@ -94879,7 +94967,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::ai_world::distance3",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:809",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:828",
    "role": "Обычная 3-D дистанция между мировыми точками — в ней меряются оба радиуса (`sub_596A40` и `sub_5A44A0` квадрируют три разности и берут один `sqrt`).",
    "verified": "test",
    "wired": true,
@@ -94890,7 +94978,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "logic::ai_turn::world::forget_being_shot_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:303",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:315",
    "role": "Собственный гейт `sub_5A44A0`, применённый там, где порт видит состояние узла: движок отказывается ПОДНЯТЬ флаг «в меня стреляли», пока узел в состоянии `2`, `3` или `4` (`0x5a44b7 cmp eax, 2 / 0x5a44bc cmp eax, 4 / jle`",
    "verified": "test",
    "wired": true,
@@ -94901,7 +94989,7 @@
   {
    "rva_fn": "sub_5A44B7",
    "ours": "logic::ai_turn::world::forget_being_shot_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:303",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:315",
    "role": "Собственный гейт `sub_5A44A0`, применённый там, где порт видит состояние узла: движок отказывается ПОДНЯТЬ флаг «в меня стреляли», пока узел в состоянии `2`, `3` или `4` (`0x5a44b7 cmp eax, 2 / 0x5a44bc cmp eax, 4 / jle`",
    "verified": "test",
    "wired": true,
@@ -94912,7 +95000,7 @@
   {
    "rva_fn": "sub_5A44BC",
    "ours": "logic::ai_turn::world::forget_being_shot_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:303",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:315",
    "role": "Собственный гейт `sub_5A44A0`, применённый там, где порт видит состояние узла: движок отказывается ПОДНЯТЬ флаг «в меня стреляли», пока узел в состоянии `2`, `3` или `4` (`0x5a44b7 cmp eax, 2 / 0x5a44bc cmp eax, 4 / jle`",
    "verified": "test",
    "wired": true,
@@ -94923,7 +95011,7 @@
   {
    "rva_fn": "sub_5A4511",
    "ours": "level::scene::ai_world::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:806",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:825",
    "role": "Насколько близко должен лечь выстрел, чтобы заметило тело, не бывшее его целью. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `sub_5A44A0` сравнивает дистанцию с `[0x697c18]` (`0x5a4511 movss xmm0, dword ptr [0x697c18]`, `0x5a451c comiss xmm",
    "verified": "test",
    "wired": true,
@@ -94934,7 +95022,7 @@
   {
    "rva_fn": "sub_5A451C",
    "ours": "level::scene::ai_world::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:806",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:825",
    "role": "Насколько близко должен лечь выстрел, чтобы заметило тело, не бывшее его целью. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `sub_5A44A0` сравнивает дистанцию с `[0x697c18]` (`0x5a4511 movss xmm0, dword ptr [0x697c18]`, `0x5a451c comiss xmm",
    "verified": "test",
    "wired": true,
@@ -94945,7 +95033,7 @@
   {
    "rva_fn": "sub_5A451F",
    "ours": "level::scene::ai_world::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:806",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:825",
    "role": "Насколько близко должен лечь выстрел, чтобы заметило тело, не бывшее его целью. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `sub_5A44A0` сравнивает дистанцию с `[0x697c18]` (`0x5a4511 movss xmm0, dword ptr [0x697c18]`, `0x5a451c comiss xmm",
    "verified": "test",
    "wired": true,
@@ -94978,7 +95066,7 @@
   {
    "rva_fn": "sub_5A4650",
    "ours": "level::scene::ai_world::GameScene::forget_dead_report",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:767",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:786",
    "role": "Assault-половина события 3 (`sub_5A4650`): репортёр доклада умер, доклад снят целиком (`+48 = 0`): «сообщили» больше не открывает погоню.",
    "verified": "test",
    "wired": true,
@@ -95066,7 +95154,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "level::scene::ai::GameScene::ai_scatter_pursuit_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:428",
+   "at": "crates/kdgame/src/level/scene/ai.rs:452",
    "role": "Рассыпка клетки триггера погони — хвост `sub_5A5230`/`sub_5A5000` между записью chase-полей и маршрутом. Тело обеих одинаково: диск `sub_5B47D0(клетка_триггера, radius, …)` вокруг КЛЕТКИ ТРИГГЕРА (не тела), редукция до д",
    "verified": "none",
    "wired": true,
@@ -95077,7 +95165,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "level::scene::ai_world::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:731",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:750",
    "role": "Хвост `sub_5A5230` (`ShotAt`) и `sub_5A5000` (`Reported`): отдать узлу клетку погони и снять флаг, который её предложил (`*(this+68) = 0` / `*(this+12) = 0`): один выстрел не запускает ту же погоню на каждом следующем хо",
    "verified": "test",
    "wired": true,
@@ -95176,7 +95264,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "logic::ai_turn::world::take_pursuit_trigger",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:297",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:309",
    "role": "Хвост `sub_5A5230`/`sub_5A5000`: забрать клетку погони и СНЯТЬ флаг, который её предложил (один выстрел не запускает одну погоню дважды). `which` называет потребляемый флаг: поля раздельные",
    "verified": "test",
    "wired": true,
@@ -95187,7 +95275,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "level::scene::ai::GameScene::ai_scatter_pursuit_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:428",
+   "at": "crates/kdgame/src/level/scene/ai.rs:452",
    "role": "Рассыпка клетки триггера погони — хвост `sub_5A5230`/`sub_5A5000` между записью chase-полей и маршрутом. Тело обеих одинаково: диск `sub_5B47D0(клетка_триггера, radius, …)` вокруг КЛЕТКИ ТРИГГЕРА (не тела), редукция до д",
    "verified": "none",
    "wired": true,
@@ -95198,7 +95286,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "level::scene::ai_world::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:731",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:750",
    "role": "Хвост `sub_5A5230` (`ShotAt`) и `sub_5A5000` (`Reported`): отдать узлу клетку погони и снять флаг, который её предложил (`*(this+68) = 0` / `*(this+12) = 0`): один выстрел не запускает ту же погоню на каждом следующем хо",
    "verified": "test",
    "wired": true,
@@ -95286,7 +95374,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "logic::ai_turn::world::take_pursuit_trigger",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:297",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:309",
    "role": "Хвост `sub_5A5230`/`sub_5A5000`: забрать клетку погони и СНЯТЬ флаг, который её предложил (один выстрел не запускает одну погоню дважды). `which` называет потребляемый флаг: поля раздельные",
    "verified": "test",
    "wired": true,
@@ -95297,7 +95385,7 @@
   {
    "rva_fn": "sub_5A5460",
    "ours": "level::scene::ai_world::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:679",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:698",
    "role": "`sub_596A40(group, self, 0, &target, range)` — рассылка, поднимающая `enemy_reported` у союзников, которые врага сами не видели. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ для радиуса (`0x5a67da movss xmm0, [0x697c3c]`; `0x697c3c` = `00 00",
    "verified": "test",
    "wired": true,
@@ -95308,7 +95396,7 @@
   {
    "rva_fn": "sub_5A5460",
    "ours": "logic::ai_turn::world::alert_allies",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:293",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:305",
    "role": "`sub_596A40(group, self, 0, &target, 22.0)`: сообщить каждому СОЮЗНИКУ в радиусе `22.0`, что это тело заметило `target`.",
    "verified": "test",
    "wired": true,
@@ -95330,7 +95418,7 @@
   {
    "rva_fn": "sub_5A5730",
    "ours": "level::scene::ai::GameScene::ai_firing_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:528",
+   "at": "crates/kdgame/src/level/scene/ai.rs:552",
    "role": "Центр `sub_5A5730`/`sub_59FD00` — клетка обстрела. Резерв очков хода с лестницей {0→2→1} ([`ai_node::walk_candidate_radius`], он же `ai_walk_radius`), диск вокруг СЕБЯ этим радиусом (`sub_5B47D0`), достижимые (`sub_5B54F",
    "verified": "none",
    "wired": true,
@@ -95341,7 +95429,7 @@
   {
    "rva_fn": "sub_5A5730",
    "ours": "level::scene::ai_world::GameScene::firing_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:370",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:389",
    "role": "Центр `sub_5A5730` — клетка обстрела штурмового класса (`Self::ai_firing_cell`; победителя пишет вызывающий в chase-пару узла).",
    "verified": "test",
    "wired": true,
@@ -95385,7 +95473,7 @@
   {
    "rva_fn": "sub_5A5730",
    "ours": "logic::ai_turn::world::firing_cell",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:276",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:288",
    "role": "Центр `sub_5A5730`: выбрать клетку обстрела: резерв очков хода под выстрел/полный поворот (лестница режимов `sub_5B55B0` {0→2→1}, [`crate::logic::ai_node::walk_candidate_radius`]), диск вокруг СЕБЯ этим радиусом",
    "verified": "test",
    "wired": true,
@@ -95407,7 +95495,7 @@
   {
    "rva_fn": "sub_5A5B10",
    "ours": "level::scene::ai_world::GameScene::stance_by_health",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:290",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:295",
    "role": "Осанка штурмовика по здоровью (`sub_5A5B10`, `{ДИЗ 0x5A627F}`): `sub_510BE0` — доля здоровья 0..1 (`current/max`); `>= 0.6` → `sub_5B6D80` (встать), иначе `sub_5B6D30` (сесть). Обе обёртки сами гейтят «уже в нужной стойк",
    "verified": "test",
    "wired": true,
@@ -95473,7 +95561,7 @@
   {
    "rva_fn": "sub_5A5B10",
    "ours": "logic::ai_turn::world::stance_by_health",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:376",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:388",
    "role": "Осанка штурмовика по ЗДОРОВЬЮ: `sub_5A5B10`, `{ДИЗ 0x5A627F}`: `comiss 0.6` против результата `sub_510BE0` (доля здоровья 0..1), не RNG-ролл. Здоров (`>= 0.6`) → `sub_5B6D80` (встать, если сидит), ранен → `sub_5B6D30` (с",
    "verified": "test",
    "wired": true,
@@ -95482,9 +95570,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5A5B5A",
+   "ours": "logic::ai_turn::tick::think_top_gate",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:780",
+   "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5A5B5A",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5A627F",
    "ours": "level::scene::ai_world::GameScene::stance_by_health",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:290",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:295",
    "role": "Осанка штурмовика по здоровью (`sub_5A5B10`, `{ДИЗ 0x5A627F}`): `sub_510BE0` — доля здоровья 0..1 (`current/max`); `>= 0.6` → `sub_5B6D80` (встать), иначе `sub_5B6D30` (сесть). Обе обёртки сами гейтят «уже в нужной стойк",
    "verified": "test",
    "wired": true,
@@ -95506,7 +95605,7 @@
   {
    "rva_fn": "sub_5A627F",
    "ours": "logic::ai_turn::world::stance_by_health",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:376",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:388",
    "role": "Осанка штурмовика по ЗДОРОВЬЮ: `sub_5A5B10`, `{ДИЗ 0x5A627F}`: `comiss 0.6` против результата `sub_510BE0` (доля здоровья 0..1), не RNG-ролл. Здоров (`>= 0.6`) → `sub_5B6D80` (встать, если сидит), ранен → `sub_5B6D30` (с",
    "verified": "test",
    "wired": true,
@@ -95559,9 +95658,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5A669B",
+   "ours": "logic::ai_turn::tick::think_top_gate",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:780",
+   "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5A669B",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::ai_world::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:679",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:698",
    "role": "`sub_596A40(group, self, 0, &target, range)` — рассылка, поднимающая `enemy_reported` у союзников, которые врага сами не видели. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ для радиуса (`0x5a67da movss xmm0, [0x697c3c]`; `0x697c3c` = `00 00",
    "verified": "test",
    "wired": true,
@@ -95572,7 +95682,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "logic::ai_turn::world::alert_allies",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:293",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:305",
    "role": "`sub_596A40(group, self, 0, &target, 22.0)`: сообщить каждому СОЮЗНИКУ в радиусе `22.0`, что это тело заметило `target`.",
    "verified": "test",
    "wired": true,
@@ -95792,7 +95902,7 @@
   {
    "rva_fn": "sub_5A8910",
    "ours": "logic::ai_turn::world::spawn_facing",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:354",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:366",
    "role": "Курс расстановки тела (`+40` из `sub_5A8910`, у порта [`crate::level::PopulationPlacement::spawn_facing_degrees`](crate::logic::units::placement::PopulationPlacement::spawn_facing_degrees)) в радианах; `None` — «домашнег",
    "verified": "test",
    "wired": true,
@@ -96408,7 +96518,7 @@
   {
    "rva_fn": "sub_5AD060",
    "ours": "level::scene::ai_world::GameScene::refresh_panic",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:630",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:649",
    "role": "≙ первая половина `sub_5AD060` (`sub_5AD200`): оценить селектор паники тела — мораль против `panic.txt`, флаг `+36` съедается первым — и вернуть состояние, которым синглтон парковал тело. Единственный вызывающий — `AiSid",
    "verified": "test",
    "wired": true,
@@ -96661,7 +96771,7 @@
   {
    "rva_fn": "sub_5AD200",
    "ours": "level::scene::ai_world::GameScene::refresh_panic",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:630",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:649",
    "role": "≙ первая половина `sub_5AD060` (`sub_5AD200`): оценить селектор паники тела — мораль против `panic.txt`, флаг `+36` съедается первым — и вернуть состояние, которым синглтон парковал тело. Единственный вызывающий — `AiSid",
    "verified": "test",
    "wired": true,
@@ -96915,7 +97025,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1247",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1255",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -97492,7 +97602,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "level::scene::ai_world::GameScene::civilian_turn",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:413",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:432",
    "role": "`sub_5AE170(body, facing, 3)` — маска `3`: бит `0` взведён, поворот ПЛАТИТСЯ (в отличие от обзорного `0x187`).",
    "verified": "test",
    "wired": true,
@@ -97503,7 +97613,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "level::scene::ai_world::GameScene::turn_to_heading",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:365",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:384",
    "role": "`sub_5AE170(entity, heading, 0x87)` — та же дверь поворота, что у прицельного доворота (`Self::queue_rotation` с [`activity::MASK_ROTATE_AIM`]).",
    "verified": "test",
    "wired": true,
@@ -97569,7 +97679,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "logic::ai_turn::world::turn_to_heading",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:358",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:370",
    "role": "`sub_5AE170(entity, heading, 0x87)`: доворот на заданный курс (маска AIM `0x87`, биллинг по `sub_527830`); `false` — поворот не состоялся.",
    "verified": "test",
    "wired": true,
@@ -97624,7 +97734,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:648",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:645",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -97989,7 +98099,7 @@
   {
    "rva_fn": "sub_5AEB10",
    "ours": "level::scene::ai_world::GameScene::take_walk_interrupt",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:781",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:800",
    "role": "Замечание, остановившее ходьбу `body` — `{ДИЗ sub_5C0F20` → `sub_5AEB10(5, &enemy)}`. Снял — доставил: [`crate::logic::ai_turn::AiSide`] снимает телу «отходивший» и подаёт узлу `Interrupt::NewEnemy` (коды 4/5 → фаза 1, х",
    "verified": "test",
    "wired": true,
@@ -98000,7 +98110,7 @@
   {
    "rva_fn": "sub_5AEB10",
    "ours": "logic::ai_turn::world::take_walk_interrupt",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:322",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:334",
    "role": "Забрать ОДНО прерывание ходьбы `body` по замеченному: половина `OpponentViewDrv` пер-гексовой цепочки (`sub_5C0F20`: для каждого нового враждебного `sub_5AEB10(5, &enemy)`, код прерывания 5, активность закрывается;",
    "verified": "test",
    "wired": true,
@@ -98649,7 +98759,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::ai::GameScene::ai_position_suitable",
-   "at": "crates/kdgame/src/level/scene/ai.rs:351",
+   "at": "crates/kdgame/src/level/scene/ai.rs:375",
    "role": "Полный гейт годности позиции `sub_5B6130(враг, я)` ({СЕГ}; аргументы — `sub_59D950:204`).",
    "verified": "test",
    "wired": true,
@@ -98671,7 +98781,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::ai_world::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:423",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:442",
    "role": "⚠️ То же решение для `sub_5B23E0(sub_516680(character))` — ДРУГОЙ акцессор другого объекта, сравнивается с `3`.",
    "verified": "test",
    "wired": true,
@@ -99122,7 +99232,7 @@
   {
    "rva_fn": "sub_5B30D0",
    "ours": "level::scene::ai::GameScene::ai_firing_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:528",
+   "at": "crates/kdgame/src/level/scene/ai.rs:552",
    "role": "Центр `sub_5A5730`/`sub_59FD00` — клетка обстрела. Резерв очков хода с лестницей {0→2→1} ([`ai_node::walk_candidate_radius`], он же `ai_walk_radius`), диск вокруг СЕБЯ этим радиусом (`sub_5B47D0`), достижимые (`sub_5B54F",
    "verified": "none",
    "wired": true,
@@ -99738,7 +99848,7 @@
   {
    "rva_fn": "sub_5B4310",
    "ours": "level::scene::ai::GameScene::ai_grenade_hits_group",
-   "at": "crates/kdgame/src/level/scene/ai.rs:313",
+   "at": "crates/kdgame/src/level/scene/ai.rs:337",
    "role": "`sub_5B4310(me, target, видимые враги)` — «зацепит ли граната, брошенная в эту цель, ещё хотя бы одного врага» (recon-assault-node-round2 §4, {HEXRAYS}): предмет в РУКАХ инициатора класса 4 (`sub_4FB390 == 1` — не гранат",
    "verified": "none",
    "wired": true,
@@ -99749,7 +99859,7 @@
   {
    "rva_fn": "sub_5B4310",
    "ours": "level::scene::ai_world::GameScene::arm_grenade",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:265",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:270",
    "role": "Гранатная ветка `thinkAttack` штурмовика (`5A5B10:375-381`, {HEXRAYS}):",
    "verified": "test",
    "wired": true,
@@ -99782,7 +99892,7 @@
   {
    "rva_fn": "sub_5B4490",
    "ours": "level::scene::ai::GameScene::ai_cure_ally",
-   "at": "crates/kdgame/src/level/scene/ai.rs:644",
+   "at": "crates/kdgame/src/level/scene/ai.rs:668",
    "role": "`sub_5B4490(healer, patient)` в обрамлении ≤1.5-ветки `sub_5A0BB0`: `sub_5B79E0` (аптечку хиллера в руки), лечение ПАЦИЕНТА, списание МП хиллера, опустевшая аптечка долой (`TreatmentManager` slot 6), возврат к оружию — `",
    "verified": "none",
    "wired": true,
@@ -99793,7 +99903,7 @@
   {
    "rva_fn": "sub_5B4490",
    "ours": "level::scene::ai::GameScene::ai_self_heal",
-   "at": "crates/kdgame/src/level/scene/ai.rs:253",
+   "at": "crates/kdgame/src/level/scene/ai.rs:277",
    "role": "`sub_5B85B0` — самолечение раненого узла активной аптечкой. Порядок тела: `sub_5B5100 >= 100.0` → 0 (НЕ таймер регенерации `A[19]`); запас аптечек с удалением пустышек (`sub_5B5B70`); переключение активного предмета на а",
    "verified": "none",
    "wired": true,
@@ -99804,7 +99914,7 @@
   {
    "rva_fn": "sub_5B4490",
    "ours": "level::scene::ai_world::GameScene::cure_ally",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:347",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:366",
    "role": "`sub_5B4490(healer, patient)` в обрамлении `sub_5A0BB0` (`Self::ai_cure_ally`).",
    "verified": "test",
    "wired": true,
@@ -99837,7 +99947,7 @@
   {
    "rva_fn": "sub_5B4490",
    "ours": "logic::ai_turn::world::cure_ally",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:346",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:358",
    "role": "`sub_5B4490(healer, patient)` в полном обрамлении ≤1.5-ветки `sub_5A0BB0`: `sub_5B79E0` (аптечку в руки), лечение, `sub_5B7900`/`sub_5B77E0` (вернуться к оружию). `false` — лечение не состоялось.",
    "verified": "test",
    "wired": true,
@@ -99882,7 +99992,7 @@
   {
    "rva_fn": "sub_5B4510",
    "ours": "level::scene::ai::GameScene::ai_take_things_at",
-   "at": "crates/kdgame/src/level/scene/ai.rs:614",
+   "at": "crates/kdgame/src/level/scene/ai.rs:638",
    "role": "Хвост `sub_5A2330` НА точке сбора: «тройня» подбора в радиусе 1.5 (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый предмет со своей ценой MP) и нормализация ≤2 стволов с выбросом лишних НА ",
    "verified": "none",
    "wired": true,
@@ -99937,7 +100047,7 @@
   {
    "rva_fn": "sub_5B4510",
    "ours": "logic::ai_turn::world::take_things_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:342",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:354",
    "role": "Хвост `sub_5A2330` НА ТОЧКЕ СБОРА: тройня подбора в радиусе 1.5 (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый с ценой MP) и нормализация до ≤2 стволов (`sub_5B4510`, лишние на землю).",
    "verified": "test",
    "wired": true,
@@ -99948,7 +100058,7 @@
   {
    "rva_fn": "sub_5B4510",
    "ours": "logic::ai_turn::world::take_weapon_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:270",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:282",
    "role": "`sub_5B8460(&cell, &comparator)`: хвост `thinkWeaponTake` НА КЛЕТКЕ: подбор в радиусе 1.5 (`sub_5B6320`), граната/экипировка компаратором (`sub_5B7900`/`sub_5B77E0`), догоняющий подбор с земли (`sub_5B67D0`)",
    "verified": "test",
    "wired": true,
@@ -99959,7 +100069,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "level::scene::ai::GameScene::ai_firing_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:528",
+   "at": "crates/kdgame/src/level/scene/ai.rs:552",
    "role": "Центр `sub_5A5730`/`sub_59FD00` — клетка обстрела. Резерв очков хода с лестницей {0→2→1} ([`ai_node::walk_candidate_radius`], он же `ai_walk_radius`), диск вокруг СЕБЯ этим радиусом (`sub_5B47D0`), достижимые (`sub_5B54F",
    "verified": "none",
    "wired": true,
@@ -99970,7 +100080,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "level::scene::ai::GameScene::ai_scatter_pursuit_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:428",
+   "at": "crates/kdgame/src/level/scene/ai.rs:452",
    "role": "Рассыпка клетки триггера погони — хвост `sub_5A5230`/`sub_5A5000` между записью chase-полей и маршрутом. Тело обеих одинаково: диск `sub_5B47D0(клетка_триггера, radius, …)` вокруг КЛЕТКИ ТРИГГЕРА (не тела), редукция до д",
    "verified": "none",
    "wired": true,
@@ -100058,7 +100168,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "logic::ai_turn::world::firing_cell",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:276",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:288",
    "role": "Центр `sub_5A5730`: выбрать клетку обстрела: резерв очков хода под выстрел/полный поворот (лестница режимов `sub_5B55B0` {0→2→1}, [`crate::logic::ai_node::walk_candidate_radius`]), диск вокруг СЕБЯ этим радиусом",
    "verified": "test",
    "wired": true,
@@ -100080,7 +100190,7 @@
   {
    "rva_fn": "sub_5B48A0",
    "ours": "level::scene::ai::GameScene::ai_firing_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:528",
+   "at": "crates/kdgame/src/level/scene/ai.rs:552",
    "role": "Центр `sub_5A5730`/`sub_59FD00` — клетка обстрела. Резерв очков хода с лестницей {0→2→1} ([`ai_node::walk_candidate_radius`], он же `ai_walk_radius`), диск вокруг СЕБЯ этим радиусом (`sub_5B47D0`), достижимые (`sub_5B54F",
    "verified": "none",
    "wired": true,
@@ -100135,7 +100245,7 @@
   {
    "rva_fn": "sub_5B48A0",
    "ours": "logic::ai_turn::world::firing_cell",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:276",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:288",
    "role": "Центр `sub_5A5730`: выбрать клетку обстрела: резерв очков хода под выстрел/полный поворот (лестница режимов `sub_5B55B0` {0→2→1}, [`crate::logic::ai_node::walk_candidate_radius`]), диск вокруг СЕБЯ этим радиусом",
    "verified": "test",
    "wired": true,
@@ -100179,7 +100289,7 @@
   {
    "rva_fn": "sub_5B4950",
    "ours": "level::scene::ai::GameScene::ai_grenade_hits_group",
-   "at": "crates/kdgame/src/level/scene/ai.rs:313",
+   "at": "crates/kdgame/src/level/scene/ai.rs:337",
    "role": "`sub_5B4310(me, target, видимые враги)` — «зацепит ли граната, брошенная в эту цель, ещё хотя бы одного врага» (recon-assault-node-round2 §4, {HEXRAYS}): предмет в РУКАХ инициатора класса 4 (`sub_4FB390 == 1` — не гранат",
    "verified": "none",
    "wired": true,
@@ -100190,7 +100300,7 @@
   {
    "rva_fn": "sub_5B4950",
    "ours": "level::scene::ai_world::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:498",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:517",
    "role": "`sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)`. Фильтр — ВИД ЧЕЛОВЕК, `sub_516AC0(entity) & 256` ([`registry::EntityWord::kind`] & [`registry::KIND_PEOPLE`]), а НЕ враждебность: подстановка `Self::hostile_betwee",
    "verified": "test",
    "wired": true,
@@ -100311,7 +100421,7 @@
   {
    "rva_fn": "sub_5B4CB0",
    "ours": "level::scene::ai_world::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:498",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:517",
    "role": "`sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)`. Фильтр — ВИД ЧЕЛОВЕК, `sub_516AC0(entity) & 256` ([`registry::EntityWord::kind`] & [`registry::KIND_PEOPLE`]), а НЕ враждебность: подстановка `Self::hostile_betwee",
    "verified": "test",
    "wired": true,
@@ -100355,7 +100465,7 @@
   {
    "rva_fn": "sub_5B4E00",
    "ours": "level::scene::ai_world::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:498",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:517",
    "role": "`sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)`. Фильтр — ВИД ЧЕЛОВЕК, `sub_516AC0(entity) & 256` ([`registry::EntityWord::kind`] & [`registry::KIND_PEOPLE`]), а НЕ враждебность: подстановка `Self::hostile_betwee",
    "verified": "test",
    "wired": true,
@@ -100388,7 +100498,7 @@
   {
    "rva_fn": "sub_5B5100",
    "ours": "level::scene::ai::GameScene::ai_self_heal",
-   "at": "crates/kdgame/src/level/scene/ai.rs:253",
+   "at": "crates/kdgame/src/level/scene/ai.rs:277",
    "role": "`sub_5B85B0` — самолечение раненого узла активной аптечкой. Порядок тела: `sub_5B5100 >= 100.0` → 0 (НЕ таймер регенерации `A[19]`); запас аптечек с удалением пустышек (`sub_5B5B70`); переключение активного предмета на а",
    "verified": "none",
    "wired": true,
@@ -100399,7 +100509,7 @@
   {
    "rva_fn": "sub_5B5100",
    "ours": "level::scene::ai::GameScene::ai_wounded_ally",
-   "at": "crates/kdgame/src/level/scene/ai.rs:585",
+   "at": "crates/kdgame/src/level/scene/ai.rs:609",
    "role": "Раненый союзник для «нужно лечить» — `sub_5B5100 < 50.0`: ближайший по планарной дистанции, той же стороны, живой, НЕ сам проситель. Писателя поля-пациента `+56` узла в корпусе не прочитано (ветка thinkPatrol известна по",
    "verified": "none",
    "wired": true,
@@ -100531,7 +100641,7 @@
   {
    "rva_fn": "sub_5B54A0",
    "ours": "level::scene::ai::GameScene::ai_scatter_pursuit_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:428",
+   "at": "crates/kdgame/src/level/scene/ai.rs:452",
    "role": "Рассыпка клетки триггера погони — хвост `sub_5A5230`/`sub_5A5000` между записью chase-полей и маршрутом. Тело обеих одинаково: диск `sub_5B47D0(клетка_триггера, radius, …)` вокруг КЛЕТКИ ТРИГГЕРА (не тела), редукция до д",
    "verified": "none",
    "wired": true,
@@ -100608,7 +100718,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::ai::GameScene::ai_firing_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:528",
+   "at": "crates/kdgame/src/level/scene/ai.rs:552",
    "role": "Центр `sub_5A5730`/`sub_59FD00` — клетка обстрела. Резерв очков хода с лестницей {0→2→1} ([`ai_node::walk_candidate_radius`], он же `ai_walk_radius`), диск вокруг СЕБЯ этим радиусом (`sub_5B47D0`), достижимые (`sub_5B54F",
    "verified": "none",
    "wired": true,
@@ -100630,7 +100740,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::ai::GameScene::ai_scatter_pursuit_cell",
-   "at": "crates/kdgame/src/level/scene/ai.rs:428",
+   "at": "crates/kdgame/src/level/scene/ai.rs:452",
    "role": "Рассыпка клетки триггера погони — хвост `sub_5A5230`/`sub_5A5000` между записью chase-полей и маршрутом. Тело обеих одинаково: диск `sub_5B47D0(клетка_триггера, radius, …)` вокруг КЛЕТКИ ТРИГГЕРА (не тела), редукция до д",
    "verified": "none",
    "wired": true,
@@ -100652,7 +100762,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::ai_world::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:524",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:543",
    "role": "`sub_55C270(entity, 0, &out, 4)`, пересечённая с зоной, когда у класса она есть. Волна — `Self::ai_patrol_draw`: `PassField`, ограниченный очками хода (`MPLimitDrv` для режима `4` движка). Пересечение — [`crate::logic::a",
    "verified": "test",
    "wired": true,
@@ -100696,7 +100806,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "logic::ai_turn::world::firing_cell",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:276",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:288",
    "role": "Центр `sub_5A5730`: выбрать клетку обстрела: резерв очков хода под выстрел/полный поворот (лестница режимов `sub_5B55B0` {0→2→1}, [`crate::logic::ai_node::walk_candidate_radius`]), диск вокруг СЕБЯ этим радиусом",
    "verified": "test",
    "wired": true,
@@ -100751,7 +100861,7 @@
   {
    "rva_fn": "sub_5B55B0",
    "ours": "logic::ai_turn::world::firing_cell",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:276",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:288",
    "role": "Центр `sub_5A5730`: выбрать клетку обстрела: резерв очков хода под выстрел/полный поворот (лестница режимов `sub_5B55B0` {0→2→1}, [`crate::logic::ai_node::walk_candidate_radius`]), диск вокруг СЕБЯ этим радиусом",
    "verified": "test",
    "wired": true,
@@ -100861,7 +100971,7 @@
   {
    "rva_fn": "sub_5B57C0",
    "ours": "level::scene::ai_world::GameScene::civilian_take_ground_weapon",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:154",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:159",
    "role": "Охота state `9` мирного (`sub_599EA0`, else-ветка, {СЕГ}) — первый ДОСТИЖИМЫЙ лежащий ствол В РУКИ (`sub_516F50(container, 3, item)`). Скан — волна-A `sub_5B57C0` (ближайший по плоской дистанции), достижимость — `sub_527",
    "verified": "test",
    "wired": true,
@@ -100916,7 +101026,7 @@
   {
    "rva_fn": "sub_5B59A0",
    "ours": "level::scene::ai_world::GameScene::civilian_interest_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:478",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:497",
    "role": "`sub_5B59A0` — ближайший объект типа `7`.",
    "verified": "test",
    "wired": true,
@@ -100927,7 +101037,7 @@
   {
    "rva_fn": "sub_5B59A0",
    "ours": "level::scene::ai_world::GameScene::weapon_site",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:331",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:350",
    "role": "`sub_5B59A0(body, &cell)` — клетка ближайшего лежащего предмета классов 1|2|4 (`Self::ai_nearest_ground_hex`, без ограничения радиуса).",
    "verified": "test",
    "wired": true,
@@ -100993,7 +101103,7 @@
   {
    "rva_fn": "sub_5B59A0",
    "ours": "logic::ai_turn::world::weapon_site",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:265",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:277",
    "role": "`sub_5B59A0(body, &cell)`: «предмет рядом»: клетка ближайшего лежащего предмета классов 1|2|4 (оружие/патроны/граната) БЕЗ ограничения радиуса, тело идёт к нему, пока хватает очков хода. Питает `weapon_site_known`",
    "verified": "test",
    "wired": true,
@@ -101004,7 +101114,7 @@
   {
    "rva_fn": "sub_5B5B70",
    "ours": "level::scene::ai::GameScene::ai_self_heal",
-   "at": "crates/kdgame/src/level/scene/ai.rs:253",
+   "at": "crates/kdgame/src/level/scene/ai.rs:277",
    "role": "`sub_5B85B0` — самолечение раненого узла активной аптечкой. Порядок тела: `sub_5B5100 >= 100.0` → 0 (НЕ таймер регенерации `A[19]`); запас аптечек с удалением пустышек (`sub_5B5B70`); переключение активного предмета на а",
    "verified": "none",
    "wired": true,
@@ -101048,7 +101158,7 @@
   {
    "rva_fn": "sub_5B5C70",
    "ours": "level::scene::ai_world::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:498",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:517",
    "role": "`sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)`. Фильтр — ВИД ЧЕЛОВЕК, `sub_516AC0(entity) & 256` ([`registry::EntityWord::kind`] & [`registry::KIND_PEOPLE`]), а НЕ враждебность: подстановка `Self::hostile_betwee",
    "verified": "test",
    "wired": true,
@@ -101114,7 +101224,7 @@
   {
    "rva_fn": "sub_5B5D60",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:648",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:645",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -101136,7 +101246,7 @@
   {
    "rva_fn": "sub_5B5E50",
    "ours": "level::scene::ai::GameScene::ai_grenade_hits_group",
-   "at": "crates/kdgame/src/level/scene/ai.rs:313",
+   "at": "crates/kdgame/src/level/scene/ai.rs:337",
    "role": "`sub_5B4310(me, target, видимые враги)` — «зацепит ли граната, брошенная в эту цель, ещё хотя бы одного врага» (recon-assault-node-round2 §4, {HEXRAYS}): предмет в РУКАХ инициатора класса 4 (`sub_4FB390 == 1` — не гранат",
    "verified": "none",
    "wired": true,
@@ -101356,7 +101466,7 @@
   {
    "rva_fn": "sub_5B60F0",
    "ours": "level::scene::ai_world::GameScene::stand_up",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:279",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:284",
    "role": "`sub_5B6D80` — «встать», да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после исчерпания ignore-набора. Тот же [`Self::set_stance`], что у кнопки позы: SimpleStand, цена по `unit_inv`, отказ при нехватке ОД. `true` — стойк",
    "verified": "test",
    "wired": true,
@@ -101378,7 +101488,7 @@
   {
    "rva_fn": "sub_5B60F0",
    "ours": "logic::ai_turn::world::sit_down",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:370",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:382",
    "role": "«Сесть»: `sub_5B6D30`, гейт-обёртка над `sub_545FC0(…, 1)`: действие только если тело ещё НЕ сидит (`GraphHuman+48 != 1`), иначе no-op без цены. Два места вызова у движка, оба в `Fixed::thinkAttack` (`sub_59CEB0`):",
    "verified": "test",
    "wired": true,
@@ -101389,7 +101499,7 @@
   {
    "rva_fn": "sub_5B60F0",
    "ours": "logic::ai_turn::world::stand_up",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:363",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:375",
    "role": "«Встать»: `sub_5B6D80`, да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после исчерпания ignore-набора. Тело должно сменить стойку на стоячую (`GraphHuman+48` из `1` наружу); `false` — мир не смог (нет тела/таблиц, отказ це",
    "verified": "test",
    "wired": true,
@@ -101400,7 +101510,7 @@
   {
    "rva_fn": "sub_5B6130",
    "ours": "level::scene::ai::GameScene::ai_position_suitable",
-   "at": "crates/kdgame/src/level/scene/ai.rs:351",
+   "at": "crates/kdgame/src/level/scene/ai.rs:375",
    "role": "Полный гейт годности позиции `sub_5B6130(враг, я)` ({СЕГ}; аргументы — `sub_59D950:204`).",
    "verified": "test",
    "wired": true,
@@ -101466,7 +101576,7 @@
   {
    "rva_fn": "sub_5B6320",
    "ours": "level::scene::ai::GameScene::ai_take_things_at",
-   "at": "crates/kdgame/src/level/scene/ai.rs:614",
+   "at": "crates/kdgame/src/level/scene/ai.rs:638",
    "role": "Хвост `sub_5A2330` НА точке сбора: «тройня» подбора в радиусе 1.5 (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый предмет со своей ценой MP) и нормализация ≤2 стволов с выбросом лишних НА ",
    "verified": "none",
    "wired": true,
@@ -101488,7 +101598,7 @@
   {
    "rva_fn": "sub_5B6320",
    "ours": "logic::ai_turn::world::take_things_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:342",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:354",
    "role": "Хвост `sub_5A2330` НА ТОЧКЕ СБОРА: тройня подбора в радиусе 1.5 (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый с ценой MP) и нормализация до ≤2 стволов (`sub_5B4510`, лишние на землю).",
    "verified": "test",
    "wired": true,
@@ -101499,7 +101609,7 @@
   {
    "rva_fn": "sub_5B6320",
    "ours": "logic::ai_turn::world::take_weapon_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:270",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:282",
    "role": "`sub_5B8460(&cell, &comparator)`: хвост `thinkWeaponTake` НА КЛЕТКЕ: подбор в радиусе 1.5 (`sub_5B6320`), граната/экипировка компаратором (`sub_5B7900`/`sub_5B77E0`), догоняющий подбор с земли (`sub_5B67D0`)",
    "verified": "test",
    "wired": true,
@@ -101532,7 +101642,7 @@
   {
    "rva_fn": "sub_5B64B0",
    "ours": "level::scene::ai::GameScene::ai_take_things_at",
-   "at": "crates/kdgame/src/level/scene/ai.rs:614",
+   "at": "crates/kdgame/src/level/scene/ai.rs:638",
    "role": "Хвост `sub_5A2330` НА точке сбора: «тройня» подбора в радиусе 1.5 (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый предмет со своей ценой MP) и нормализация ≤2 стволов с выбросом лишних НА ",
    "verified": "none",
    "wired": true,
@@ -101543,7 +101653,7 @@
   {
    "rva_fn": "sub_5B64B0",
    "ours": "level::scene::ai_world::GameScene::take_kit",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:321",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:340",
    "role": "`sub_5B64B0` — подбор аптечек в радиусе 1.5 на клетке прибытия (`Self::ai_pick_up_ground`, маска 32, в РЮКЗАК с ценой ОД за предмет).",
    "verified": "test",
    "wired": true,
@@ -101565,7 +101675,7 @@
   {
    "rva_fn": "sub_5B64B0",
    "ours": "logic::ai_turn::world::take_things_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:342",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:354",
    "role": "Хвост `sub_5A2330` НА ТОЧКЕ СБОРА: тройня подбора в радиусе 1.5 (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый с ценой MP) и нормализация до ≤2 стволов (`sub_5B4510`, лишние на землю).",
    "verified": "test",
    "wired": true,
@@ -101609,7 +101719,7 @@
   {
    "rva_fn": "sub_5B6640",
    "ours": "level::scene::ai::GameScene::ai_take_things_at",
-   "at": "crates/kdgame/src/level/scene/ai.rs:614",
+   "at": "crates/kdgame/src/level/scene/ai.rs:638",
    "role": "Хвост `sub_5A2330` НА точке сбора: «тройня» подбора в радиусе 1.5 (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый предмет со своей ценой MP) и нормализация ≤2 стволов с выбросом лишних НА ",
    "verified": "none",
    "wired": true,
@@ -101620,7 +101730,7 @@
   {
    "rva_fn": "sub_5B6640",
    "ours": "logic::ai_turn::world::take_things_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:342",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:354",
    "role": "Хвост `sub_5A2330` НА ТОЧКЕ СБОРА: тройня подбора в радиусе 1.5 (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый с ценой MP) и нормализация до ≤2 стволов (`sub_5B4510`, лишние на землю).",
    "verified": "test",
    "wired": true,
@@ -101675,7 +101785,7 @@
   {
    "rva_fn": "sub_5B67D0",
    "ours": "logic::ai_turn::world::take_weapon_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:270",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:282",
    "role": "`sub_5B8460(&cell, &comparator)`: хвост `thinkWeaponTake` НА КЛЕТКЕ: подбор в радиусе 1.5 (`sub_5B6320`), граната/экипировка компаратором (`sub_5B7900`/`sub_5B77E0`), догоняющий подбор с земли (`sub_5B67D0`)",
    "verified": "test",
    "wired": true,
@@ -101730,7 +101840,7 @@
   {
    "rva_fn": "sub_5B6CA0",
    "ours": "logic::ai_turn::world::sit_down",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:370",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:382",
    "role": "«Сесть»: `sub_5B6D30`, гейт-обёртка над `sub_545FC0(…, 1)`: действие только если тело ещё НЕ сидит (`GraphHuman+48 != 1`), иначе no-op без цены. Два места вызова у движка, оба в `Fixed::thinkAttack` (`sub_59CEB0`):",
    "verified": "test",
    "wired": true,
@@ -101752,7 +101862,7 @@
   {
    "rva_fn": "sub_5B6D30",
    "ours": "level::scene::ai_world::GameScene::sit_down",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:285",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:290",
    "role": "`sub_5B6D30` — «сесть», если ещё не сидит. Тот же [`Self::set_stance`], что у кнопки позы и [`Self::stand_up`]: Crouch, цена по `unit_inv` (7 ОД), отказ при нехватке ОД/невозможности приседа (вид `can_crouch`, в скафандр",
    "verified": "test",
    "wired": true,
@@ -101763,7 +101873,7 @@
   {
    "rva_fn": "sub_5B6D30",
    "ours": "level::scene::ai_world::GameScene::stance_by_health",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:290",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:295",
    "role": "Осанка штурмовика по здоровью (`sub_5A5B10`, `{ДИЗ 0x5A627F}`): `sub_510BE0` — доля здоровья 0..1 (`current/max`); `>= 0.6` → `sub_5B6D80` (встать), иначе `sub_5B6D30` (сесть). Обе обёртки сами гейтят «уже в нужной стойк",
    "verified": "test",
    "wired": true,
@@ -101796,7 +101906,7 @@
   {
    "rva_fn": "sub_5B6D30",
    "ours": "logic::ai_turn::world::sit_down",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:370",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:382",
    "role": "«Сесть»: `sub_5B6D30`, гейт-обёртка над `sub_545FC0(…, 1)`: действие только если тело ещё НЕ сидит (`GraphHuman+48 != 1`), иначе no-op без цены. Два места вызова у движка, оба в `Fixed::thinkAttack` (`sub_59CEB0`):",
    "verified": "test",
    "wired": true,
@@ -101807,7 +101917,7 @@
   {
    "rva_fn": "sub_5B6D30",
    "ours": "logic::ai_turn::world::stance_by_health",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:376",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:388",
    "role": "Осанка штурмовика по ЗДОРОВЬЮ: `sub_5A5B10`, `{ДИЗ 0x5A627F}`: `comiss 0.6` против результата `sub_510BE0` (доля здоровья 0..1), не RNG-ролл. Здоров (`>= 0.6`) → `sub_5B6D80` (встать, если сидит), ранен → `sub_5B6D30` (с",
    "verified": "test",
    "wired": true,
@@ -101829,7 +101939,7 @@
   {
    "rva_fn": "sub_5B6D80",
    "ours": "level::scene::ai_world::GameScene::stance_by_health",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:290",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:295",
    "role": "Осанка штурмовика по здоровью (`sub_5A5B10`, `{ДИЗ 0x5A627F}`): `sub_510BE0` — доля здоровья 0..1 (`current/max`); `>= 0.6` → `sub_5B6D80` (встать), иначе `sub_5B6D30` (сесть). Обе обёртки сами гейтят «уже в нужной стойк",
    "verified": "test",
    "wired": true,
@@ -101840,7 +101950,7 @@
   {
    "rva_fn": "sub_5B6D80",
    "ours": "level::scene::ai_world::GameScene::stand_up",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:279",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:284",
    "role": "`sub_5B6D80` — «встать», да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после исчерпания ignore-набора. Тот же [`Self::set_stance`], что у кнопки позы: SimpleStand, цена по `unit_inv`, отказ при нехватке ОД. `true` — стойк",
    "verified": "test",
    "wired": true,
@@ -101884,7 +101994,7 @@
   {
    "rva_fn": "sub_5B6D80",
    "ours": "logic::ai_turn::world::stance_by_health",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:376",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:388",
    "role": "Осанка штурмовика по ЗДОРОВЬЮ: `sub_5A5B10`, `{ДИЗ 0x5A627F}`: `comiss 0.6` против результата `sub_510BE0` (доля здоровья 0..1), не RNG-ролл. Здоров (`>= 0.6`) → `sub_5B6D80` (встать, если сидит), ранен → `sub_5B6D30` (с",
    "verified": "test",
    "wired": true,
@@ -101895,7 +102005,7 @@
   {
    "rva_fn": "sub_5B6D80",
    "ours": "logic::ai_turn::world::stand_up",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:363",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:375",
    "role": "«Встать»: `sub_5B6D80`, да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после исчерпания ignore-набора. Тело должно сменить стойку на стоячую (`GraphHuman+48` из `1` наружу); `false` — мир не смог (нет тела/таблиц, отказ це",
    "verified": "test",
    "wired": true,
@@ -102005,7 +102115,7 @@
   {
    "rva_fn": "sub_5B71A0",
    "ours": "level::scene::ai_world::GameScene::arm_grenade",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:265",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:270",
    "role": "Гранатная ветка `thinkAttack` штурмовика (`5A5B10:375-381`, {HEXRAYS}):",
    "verified": "test",
    "wired": true,
@@ -102027,7 +102137,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::ai_world::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:578",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:597",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` — «починка» бота-ремонтника. Стреляет: раньше отвечал `false` безусловно (читали, что выстрелу нужна цель-тело), но `sub_5B71F0` по байтам цели не имеет — дескри",
    "verified": "test",
    "wired": true,
@@ -102038,7 +102148,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:619",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:616",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -102049,7 +102159,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:648",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:645",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -102183,7 +102293,7 @@
   {
    "rva_fn": "sub_5B72F0",
    "ours": "level::scene::ai_world::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:578",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:597",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` — «починка» бота-ремонтника. Стреляет: раньше отвечал `false` безусловно (читали, что выстрелу нужна цель-тело), но `sub_5B71F0` по байтам цели не имеет — дескри",
    "verified": "test",
    "wired": true,
@@ -102260,7 +102370,7 @@
   {
    "rva_fn": "sub_5B7360",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:619",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:616",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -102271,7 +102381,7 @@
   {
    "rva_fn": "sub_5B7360",
    "ours": "level::scene::combat::shots::ShotProbe",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1914",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1911",
    "role": "Факты одного прицелившегося выстрела — что показывает курсор `Attack` и чем гейтится клик ([`GameScene::fire_between`] ≙ `sub_5B7360`).",
    "verified": "none",
    "wired": true,
@@ -102370,8 +102480,19 @@
   {
    "rva_fn": "sub_5B77E0",
    "ours": "level::scene::ai::GameScene::ai_cure_ally",
-   "at": "crates/kdgame/src/level/scene/ai.rs:644",
+   "at": "crates/kdgame/src/level/scene/ai.rs:668",
    "role": "`sub_5B4490(healer, patient)` в обрамлении ≤1.5-ветки `sub_5A0BB0`: `sub_5B79E0` (аптечку хиллера в руки), лечение ПАЦИЕНТА, списание МП хиллера, опустевшая аптечка долой (`TreatmentManager` slot 6), возврат к оружию — `",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B77E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B77E0",
+   "ours": "level::scene::ai::GameScene::ai_equip_best_weapon",
+   "at": "crates/kdgame/src/level/scene/ai.rs:253",
+   "role": "`sub_5B77E0(me, &comparator)` — лучший ствол ВСЕГО склада в руки, магазин дозаряжен ([`ai_inv::equip_best`]). Машина ствола в складе не носит (её орудие — строка `tech.txt`): `None`.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5B77E0",
@@ -102392,8 +102513,19 @@
   {
    "rva_fn": "sub_5B77E0",
    "ours": "level::scene::ai_world::GameScene::arm_grenade",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:265",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:270",
    "role": "Гранатная ветка `thinkAttack` штурмовика (`5A5B10:375-381`, {HEXRAYS}):",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B77E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B77E0",
+   "ours": "level::scene::ai_world::GameScene::equip_best_weapon",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:326",
+   "role": "`sub_5B77E0` — лучший ствол склада в руки (`Self::ai_equip_best_weapon`).",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5B77E0",
@@ -102468,6 +102600,17 @@
   },
   {
    "rva_fn": "sub_5B77E0",
+   "ours": "logic::ai_turn::tick::arm_at_think_top",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:796",
+   "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B77E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B77E0",
    "ours": "logic::ai_turn::world::arm_grenade",
    "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:41",
    "role": "Гранатная ветка `thinkAttack` штурмовика (`5A5B10:375-381`). Шов меняет РУКИ и отвечает, пора ли бросать: `true` — граната уже в руках и гейт прошёл (`sub_5B7900` &&",
@@ -102480,7 +102623,7 @@
   {
    "rva_fn": "sub_5B77E0",
    "ours": "logic::ai_turn::world::cure_ally",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:346",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:358",
    "role": "`sub_5B4490(healer, patient)` в полном обрамлении ≤1.5-ветки `sub_5A0BB0`: `sub_5B79E0` (аптечку в руки), лечение, `sub_5B7900`/`sub_5B77E0` (вернуться к оружию). `false` — лечение не состоялось.",
    "verified": "test",
    "wired": true,
@@ -102490,8 +102633,19 @@
   },
   {
    "rva_fn": "sub_5B77E0",
+   "ours": "logic::ai_turn::world::equip_best_weapon",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:259",
+   "role": "`sub_5B77E0(me, &<класс>WeaponComparator)`: лучший ствол ВСЕГО склада — в руки, магазин дозаряжен ([`crate::logic::ai_inv::equip_best`]). `None` — мир склада не моделирует (тестовые таблицы): вызывающий оставляет [`Sense",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B77E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B77E0",
    "ours": "logic::ai_turn::world::take_weapon_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:270",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:282",
    "role": "`sub_5B8460(&cell, &comparator)`: хвост `thinkWeaponTake` НА КЛЕТКЕ: подбор в радиусе 1.5 (`sub_5B6320`), граната/экипировка компаратором (`sub_5B7900`/`sub_5B77E0`), догоняющий подбор с земли (`sub_5B67D0`)",
    "verified": "test",
    "wired": true,
@@ -102502,8 +102656,19 @@
   {
    "rva_fn": "sub_5B7900",
    "ours": "level::scene::ai::GameScene::ai_cure_ally",
-   "at": "crates/kdgame/src/level/scene/ai.rs:644",
+   "at": "crates/kdgame/src/level/scene/ai.rs:668",
    "role": "`sub_5B4490(healer, patient)` в обрамлении ≤1.5-ветки `sub_5A0BB0`: `sub_5B79E0` (аптечку хиллера в руки), лечение ПАЦИЕНТА, списание МП хиллера, опустевшая аптечка долой (`TreatmentManager` slot 6), возврат к оружию — `",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B7900",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B7900",
+   "ours": "level::scene::ai::GameScene::ai_switch_to_grenade",
+   "at": "crates/kdgame/src/level/scene/ai.rs:269",
+   "role": "`sub_5B7900` — граната в руки ([`ai_inv::switch_to_grenade`]); у машины склада нет: `None`.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5B7900",
@@ -102524,8 +102689,19 @@
   {
    "rva_fn": "sub_5B7900",
    "ours": "level::scene::ai_world::GameScene::arm_grenade",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:265",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:270",
    "role": "Гранатная ветка `thinkAttack` штурмовика (`5A5B10:375-381`, {HEXRAYS}):",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B7900",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B7900",
+   "ours": "level::scene::ai_world::GameScene::switch_to_grenade",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:335",
+   "role": "`sub_5B7900` — граната в руки (`Self::ai_switch_to_grenade`).",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5B7900",
@@ -102589,6 +102765,17 @@
   },
   {
    "rva_fn": "sub_5B7900",
+   "ours": "logic::ai_turn::tick::arm_at_think_top",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:796",
+   "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B7900",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B7900",
    "ours": "logic::ai_turn::world::arm_grenade",
    "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:41",
    "role": "Гранатная ветка `thinkAttack` штурмовика (`5A5B10:375-381`). Шов меняет РУКИ и отвечает, пора ли бросать: `true` — граната уже в руках и гейт прошёл (`sub_5B7900` &&",
@@ -102601,7 +102788,7 @@
   {
    "rva_fn": "sub_5B7900",
    "ours": "logic::ai_turn::world::cure_ally",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:346",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:358",
    "role": "`sub_5B4490(healer, patient)` в полном обрамлении ≤1.5-ветки `sub_5A0BB0`: `sub_5B79E0` (аптечку в руки), лечение, `sub_5B7900`/`sub_5B77E0` (вернуться к оружию). `false` — лечение не состоялось.",
    "verified": "test",
    "wired": true,
@@ -102611,8 +102798,19 @@
   },
   {
    "rva_fn": "sub_5B7900",
+   "ours": "logic::ai_turn::world::switch_to_grenade",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:267",
+   "role": "`sub_5B7900`: граната — в руки ([`crate::logic::ai_inv::switch_to_grenade`]); `false` — гранат нет. `None` — как у [`Self::equip_best_weapon`].",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B7900",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B7900",
    "ours": "logic::ai_turn::world::take_weapon_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:270",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:282",
    "role": "`sub_5B8460(&cell, &comparator)`: хвост `thinkWeaponTake` НА КЛЕТКЕ: подбор в радиусе 1.5 (`sub_5B6320`), граната/экипировка компаратором (`sub_5B7900`/`sub_5B77E0`), догоняющий подбор с земли (`sub_5B67D0`)",
    "verified": "test",
    "wired": true,
@@ -102623,7 +102821,7 @@
   {
    "rva_fn": "sub_5B79E0",
    "ours": "level::scene::ai::GameScene::ai_cure_ally",
-   "at": "crates/kdgame/src/level/scene/ai.rs:644",
+   "at": "crates/kdgame/src/level/scene/ai.rs:668",
    "role": "`sub_5B4490(healer, patient)` в обрамлении ≤1.5-ветки `sub_5A0BB0`: `sub_5B79E0` (аптечку хиллера в руки), лечение ПАЦИЕНТА, списание МП хиллера, опустевшая аптечка долой (`TreatmentManager` slot 6), возврат к оружию — `",
    "verified": "none",
    "wired": true,
@@ -102634,7 +102832,7 @@
   {
    "rva_fn": "sub_5B79E0",
    "ours": "level::scene::ai::GameScene::ai_self_heal",
-   "at": "crates/kdgame/src/level/scene/ai.rs:253",
+   "at": "crates/kdgame/src/level/scene/ai.rs:277",
    "role": "`sub_5B85B0` — самолечение раненого узла активной аптечкой. Порядок тела: `sub_5B5100 >= 100.0` → 0 (НЕ таймер регенерации `A[19]`); запас аптечек с удалением пустышек (`sub_5B5B70`); переключение активного предмета на а",
    "verified": "none",
    "wired": true,
@@ -102667,7 +102865,7 @@
   {
    "rva_fn": "sub_5B79E0",
    "ours": "logic::ai_turn::world::cure_ally",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:346",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:358",
    "role": "`sub_5B4490(healer, patient)` в полном обрамлении ≤1.5-ветки `sub_5A0BB0`: `sub_5B79E0` (аптечку в руки), лечение, `sub_5B7900`/`sub_5B77E0` (вернуться к оружию). `false` — лечение не состоялось.",
    "verified": "test",
    "wired": true,
@@ -102777,7 +102975,7 @@
   {
    "rva_fn": "sub_5B8160",
    "ours": "logic::ai_turn::world::take_move_points_interrupt",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:336",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:348",
    "role": "Забрать ОДНО событие «кончились мувпоинты» тела: код `7`, `5AD6D0(this+8, 7)` (тот же механизм подписки, что у кода `5` в [`Self::take_walk_interrupt`]). ПИСАТЕЛЬ — мир: движение, доигравшее на последнем очке, сообщает",
    "verified": "test",
    "wired": true,
@@ -102821,7 +103019,7 @@
   {
    "rva_fn": "sub_5B81B0",
    "ours": "logic::ai_turn::world::firing_cell",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:276",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:288",
    "role": "Центр `sub_5A5730`: выбрать клетку обстрела: резерв очков хода под выстрел/полный поворот (лестница режимов `sub_5B55B0` {0→2→1}, [`crate::logic::ai_node::walk_candidate_radius`]), диск вокруг СЕБЯ этим радиусом",
    "verified": "test",
    "wired": true,
@@ -102887,7 +103085,7 @@
   {
    "rva_fn": "sub_5B8460",
    "ours": "level::scene::ai_world::GameScene::take_weapon_at",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:337",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:356",
    "role": "`sub_5B8460(&cell, &comparator)` — хвост WeaponTake на клетке.",
    "verified": "test",
    "wired": true,
@@ -102931,7 +103129,7 @@
   {
    "rva_fn": "sub_5B8460",
    "ours": "logic::ai_turn::world::take_weapon_at",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:270",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:282",
    "role": "`sub_5B8460(&cell, &comparator)`: хвост `thinkWeaponTake` НА КЛЕТКЕ: подбор в радиусе 1.5 (`sub_5B6320`), граната/экипировка компаратором (`sub_5B7900`/`sub_5B77E0`), догоняющий подбор с земли (`sub_5B67D0`)",
    "verified": "test",
    "wired": true,
@@ -102953,7 +103151,7 @@
   {
    "rva_fn": "sub_5B85B0",
    "ours": "level::scene::ai::GameScene::ai_self_heal",
-   "at": "crates/kdgame/src/level/scene/ai.rs:253",
+   "at": "crates/kdgame/src/level/scene/ai.rs:277",
    "role": "`sub_5B85B0` — самолечение раненого узла активной аптечкой. Порядок тела: `sub_5B5100 >= 100.0` → 0 (НЕ таймер регенерации `A[19]`); запас аптечек с удалением пустышек (`sub_5B5B70`); переключение активного предмета на а",
    "verified": "none",
    "wired": true,
@@ -102964,7 +103162,7 @@
   {
    "rva_fn": "sub_5B85B0",
    "ours": "level::scene::ai_world::GameScene::self_heal",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:375",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:394",
    "role": "`sub_5B85B0` — самолечение раненого узла (`Self::ai_self_heal`; верх thinkBase/thinkPatrol).",
    "verified": "test",
    "wired": true,
@@ -103185,7 +103383,7 @@
   {
    "rva_fn": "sub_5B8750",
    "ours": "logic::ai_turn::world::activity_owner",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:329",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:341",
    "role": "ЧЬЁ тело сейчас играет активностью: `MoveActivity`/`RotateActivity`/`ShootActivity` сидят в слоте `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает его, а не «какую-то активность мира»). Потребители: завершение курсорного",
    "verified": "test",
    "wired": true,
@@ -103526,7 +103724,7 @@
   {
    "rva_fn": "sub_5B9760",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1238",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1235",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -103570,7 +103768,7 @@
   {
    "rva_fn": "sub_5B9AA0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1453",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1450",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -103581,7 +103779,7 @@
   {
    "rva_fn": "sub_5B9AA0",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1289",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -103658,7 +103856,7 @@
   {
    "rva_fn": "sub_5BA040",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1238",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1235",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -103724,7 +103922,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:788",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:785",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -103735,7 +103933,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1453",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1450",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -103834,7 +104032,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1453",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1450",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -103856,7 +104054,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1289",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -103867,7 +104065,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1238",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1235",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -104154,7 +104352,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:788",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:785",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -104253,7 +104451,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:788",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:785",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -104275,7 +104473,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:960",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:957",
    "role": "`sub_5BA800` — ОДНА пуля покидает ствол. Всё, от чего зависит исход, решается ЗДЕСЬ, при спуске: трасса, бросок точности, бросок зоны, блок урона — через [`attack::resolve_pull`] со счётом ровно один; применение ждёт ([`",
    "verified": "none",
    "wired": true,
@@ -104286,7 +104484,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1453",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1450",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -104308,7 +104506,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1289",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -104319,7 +104517,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1238",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1235",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -104649,7 +104847,7 @@
   {
    "rva_fn": "sub_5BABF0",
    "ours": "level::scene::combat::shots::GameScene::loaded_rounds_of",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1705",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1702",
    "role": "Сколько патронов у ствола тела `index` — то, что `sub_5BABF0`/`sub_5283B0` читают как `sub_516C60`: у человека счёт магазина активного оружия ([`Self::active_weapon_slot_of`]), у машины — её остаток ([`Self::machine_ammo",
    "verified": "none",
    "wired": true,
@@ -104660,7 +104858,7 @@
   {
    "rva_fn": "sub_5BABF0",
    "ours": "level::scene::combat::shots::GameScene::tech_shell_radius",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1655",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1652",
    "role": "Радиус взрыва снаряда машины — колонка `radius` её строки `tech.txt` ({ДИЗ sub_5BABF0}: `this+28` записи выстрела = `sub_516350(tech)`). Таблица читается один раз на сцену; нет строки или таблица не прочиталась — `0.0` (",
    "verified": "none",
    "wired": true,
@@ -105223,7 +105421,7 @@
   {
    "rva_fn": "sub_5BBE30",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:788",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:785",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -105234,7 +105432,7 @@
   {
    "rva_fn": "sub_5BBE30",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1238",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1235",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -106081,7 +106279,7 @@
   {
    "rva_fn": "sub_5BDCA0",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1289",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -106092,7 +106290,7 @@
   {
    "rva_fn": "sub_5BDCA0",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1238",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1235",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -106103,7 +106301,7 @@
   {
    "rva_fn": "sub_5BDCA0",
    "ours": "level::scene::combat::shots::scatter_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1812",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1809",
    "role": "Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).",
    "verified": "test",
    "wired": true,
@@ -106125,7 +106323,7 @@
   {
    "rva_fn": "sub_5BDE90",
    "ours": "level::scene::combat::shots::scatter_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1812",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1809",
    "role": "Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).",
    "verified": "test",
    "wired": true,
@@ -106170,7 +106368,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1453",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1450",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -106181,7 +106379,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1289",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -106192,7 +106390,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::MissScatter",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1803",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1800",
    "role": "Итог `sub_5BDF90` для промаха: кого задел принятый кандидат и КУДА он отклонил направление.",
    "verified": "none",
    "wired": true,
@@ -106203,7 +106401,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::scatter_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1812",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1809",
    "role": "Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).",
    "verified": "test",
    "wired": true,
@@ -106886,7 +107084,7 @@
   {
    "rva_fn": "sub_5BFE50",
    "ours": "logic::ai_turn::world::take_walk_interrupt",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:322",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:334",
    "role": "Забрать ОДНО прерывание ходьбы `body` по замеченному: половина `OpponentViewDrv` пер-гексовой цепочки (`sub_5C0F20`: для каждого нового враждебного `sub_5AEB10(5, &enemy)`, код прерывания 5, активность закрывается;",
    "verified": "test",
    "wired": true,
@@ -106897,7 +107095,7 @@
   {
    "rva_fn": "sub_5C0030",
    "ours": "logic::ai_turn::world::take_walk_interrupt",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:322",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:334",
    "role": "Забрать ОДНО прерывание ходьбы `body` по замеченному: половина `OpponentViewDrv` пер-гексовой цепочки (`sub_5C0F20`: для каждого нового враждебного `sub_5AEB10(5, &enemy)`, код прерывания 5, активность закрывается;",
    "verified": "test",
    "wired": true,
@@ -107249,7 +107447,7 @@
   {
    "rva_fn": "sub_5C0F20",
    "ours": "level::scene::ai_world::GameScene::take_walk_interrupt",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:781",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:800",
    "role": "Замечание, остановившее ходьбу `body` — `{ДИЗ sub_5C0F20` → `sub_5AEB10(5, &enemy)}`. Снял — доставил: [`crate::logic::ai_turn::AiSide`] снимает телу «отходивший» и подаёт узлу `Interrupt::NewEnemy` (коды 4/5 → фаза 1, х",
    "verified": "test",
    "wired": true,
@@ -107293,7 +107491,7 @@
   {
    "rva_fn": "sub_5C0F20",
    "ours": "logic::ai_turn::world::take_walk_interrupt",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:322",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:334",
    "role": "Забрать ОДНО прерывание ходьбы `body` по замеченному: половина `OpponentViewDrv` пер-гексовой цепочки (`sub_5C0F20`: для каждого нового враждебного `sub_5AEB10(5, &enemy)`, код прерывания 5, активность закрывается;",
    "verified": "test",
    "wired": true,
@@ -108519,7 +108717,7 @@
   {
    "rva_fn": "sub_5C3960",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1213",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1221",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -109674,7 +109872,7 @@
   {
    "rva_fn": "sub_5C62E0",
    "ours": "level::scene::level_exit::RECRUIT_QUESTION_KEY",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:834",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:837",
    "role": "Ключ подписи окна вербовки — `{ПСК}` `sub_5C62E0`: `msg = format(str_res[\"gqs_add_hero\"], имя)`, один `%s`.",
    "verified": "none",
    "wired": true,
@@ -110136,7 +110334,7 @@
   {
    "rva_fn": "sub_5C6960",
    "ours": "level::scene::settings::GameScene::rescale_walk_speeds",
-   "at": "crates/kdgame/src/level/scene/settings.rs:108",
+   "at": "crates/kdgame/src/level/scene/settings.rs:112",
    "role": "Половина `anispeed` в [`Self::refresh_live_settings`]: скорости корневого движения тел ИЗМЕРЕНЫ при загрузке (`movement::walking_speed(clip, anispeed)`), и одно живое поле оставило бы ноги тела крутиться со скоростью, ко",
    "verified": "none",
    "wired": true,
@@ -110301,7 +110499,7 @@
   {
    "rva_fn": "sub_5C6A50",
    "ours": "level::scene::script_world::GameScene::entity_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1397",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1405",
    "role": "≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС:",
    "verified": "test",
    "wired": true,
@@ -110312,7 +110510,7 @@
   {
    "rva_fn": "sub_5C6A50",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1247",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1255",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -110499,7 +110697,7 @@
   {
    "rva_fn": "sub_5C6BF0",
    "ours": "level::scene::script_world::GameScene::rejoin_offer",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1492",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1500",
    "role": "≙ `sub_5C6BF0` — предложение вступить, которое `sub_5D04B0` делает ПОСЛЕ сигнала `on_talk`: кто числится в ростере (счётчик `add_hero` положителен), но не в команде 4, при месте в отряде и достаточном звании получает «Вз",
    "verified": "test",
    "wired": true,
@@ -110588,7 +110786,7 @@
   {
    "rva_fn": "sub_5C71A0",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1547",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1555",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -112859,7 +113057,7 @@
   {
    "rva_fn": "sub_5D0020",
    "ours": "level::scene::script_world::GameScene::entity_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1397",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1405",
    "role": "≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС:",
    "verified": "test",
    "wired": true,
@@ -113167,7 +113365,7 @@
   {
    "rva_fn": "sub_5D04B0",
    "ours": "level::scene::script_world::GameScene::rejoin_offer",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1492",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1500",
    "role": "≙ `sub_5C6BF0` — предложение вступить, которое `sub_5D04B0` делает ПОСЛЕ сигнала `on_talk`: кто числится в ростере (счётчик `add_hero` положителен), но не в команде 4, при месте в отряде и достаточном звании получает «Вз",
    "verified": "test",
    "wired": true,
@@ -115917,7 +116115,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "level::scene::level_exit::BRING_QUESTION_KEY",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:837",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:840",
    "role": "Ключ вопроса выдачи «принеси предмет» — `{ПСК}` `sub_629330`: строка `\"qqs_want_give_item\"` зашита в обработчик задачи и подстановок не несёт; `{ДАН}` `str_res.txt:195` = «Вы желаете отдать предметы?».",
    "verified": "none",
    "wired": true,
@@ -116821,7 +117019,7 @@
   {
    "rva_fn": "sub_62FCD0",
    "ours": "level::scene::script_world::GameScene::say_show",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1475",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1483",
    "role": "Вся первая половина `sub_62FCD0`/`sub_550FB0` — в `GameScene::show_say_window`, здесь шов.",
    "verified": "test",
    "wired": true,
@@ -117098,7 +117296,7 @@
    "ours": "logic::pol::world::movie_playing",
    "at": "crates/kdgame/src/logic/pol/world.rs:151",
    "role": "≙ вложенный цикл воспроизведения `sub_46BCE0`: `true`, пока фильм, поднятый",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x630350",
    "kind": "fn",
@@ -117492,7 +117690,7 @@
   {
    "rva_fn": "sub_630B80",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:292",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:295",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -117525,7 +117723,7 @@
   {
    "rva_fn": "sub_630BA0",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1213",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1221",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -117647,7 +117845,7 @@
   {
    "rva_fn": "sub_630F10",
    "ours": "level::scene::script_world::GameScene::script_shoot",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1360",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1368",
    "role": "≙ `sub_630F10`: настоящий выстрел `shooter → target` — тот же полный путь, что у игрока и ИИ (`Self::fire_between`, слот 7): камера выстрела, трассер, время полёта, урон, расход патронов.",
    "verified": "none",
    "wired": true,
@@ -117691,7 +117889,7 @@
   {
    "rva_fn": "sub_631170",
    "ours": "level::scene::script_world::GameScene::script_kill_by",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1378",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1386",
    "role": "kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170`: безусловная гибель с полным здоровьем. [`Self::debug_kill_body`] стоит на этом пути (`retire_dead_body` называет его скриптовой дверью `sub_631170`):",
    "verified": "none",
    "wired": true,
@@ -117702,7 +117900,7 @@
   {
    "rva_fn": "sub_631170",
    "ours": "level::scene::script_world::GameScene::script_shot_running",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1372",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1380",
    "role": "≙ `sub_631170`: активность выстрела ещё жива. Стрельба у сцены одна (`CombatInFlight::shot`) — её наличие и есть «ещё идёт».",
    "verified": "none",
    "wired": true,
@@ -118164,7 +118362,7 @@
   {
    "rva_fn": "sub_6332F0",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1213",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1221",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -118296,7 +118494,7 @@
   {
    "rva_fn": "sub_6336F0",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1247",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1255",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -118307,7 +118505,7 @@
   {
    "rva_fn": "sub_633720",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1247",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1255",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -118362,7 +118560,7 @@
   {
    "rva_fn": "sub_633810",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1247",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1255",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -118505,7 +118703,7 @@
   {
    "rva_fn": "sub_633AB0",
    "ours": "level::scene::script_world::GameScene::script_move_finish",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1348",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1356",
    "role": "≙ половина восстановления `PoL::MovePersonAct::update` (`0x633AB0`): `sub_545F70`/`sub_545FC0`/`sub_5460C0` со своими сохранёнными `+52/+56/+60`, затем активность освобождается.",
    "verified": "test",
    "wired": true,
@@ -118516,7 +118714,7 @@
   {
    "rva_fn": "sub_633AB0",
    "ours": "level::scene::script_world::GameScene::script_move_running",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1339",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1347",
    "role": "≙ `activity->isRunning()` в `PoL::MovePersonAct::update` (`0x633AB0`). Пер-тельный слот `MovementState::active` стоит за актом `+64`: «идёт» = «у ЭТОГО тела есть живая ходьба».",
    "verified": "test",
    "wired": true,
@@ -119000,7 +119198,7 @@
   {
    "rva_fn": "sub_6341B0",
    "ours": "level::scene::script_world::GameScene::scene_gate_open",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1431",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1439",
    "role": "≙ `sub_6341B0` (`0x6341B0`): сцена ждёт ухода виджета `\"LoadingScreen\"`. Чтение функции целиком (и почему уровень порта отвечает «открыто») — [`crate::logic::script_scene::ScriptSceneMode::gate_open`].",
    "verified": "test",
    "wired": true,
@@ -119187,7 +119385,7 @@
   {
    "rva_fn": "sub_634B80",
    "ours": "level::scene::script_world::GameScene::enter_scene_mode",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1436",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1444",
    "role": "≙ `SceneLock::SceneLock` (`sub_634B80`): запущена ещё одна `sscene`. `game.world.anispeed`, которого просит режим, возвращается наружу и ставится через `Self::set_anispeed`: живая смена перемасштабирует ЗАМЕРЕННЫЕ скорос",
    "verified": "test",
    "wired": true,
@@ -119253,7 +119451,7 @@
   {
    "rva_fn": "sub_634BB0",
    "ours": "level::scene::script_world::GameScene::leave_scene_mode",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1457",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1465",
    "role": "≙ `SceneLock::~SceneLock` (`sub_634BB0`).",
    "verified": "test",
    "wired": true,
@@ -119363,7 +119561,7 @@
   {
    "rva_fn": "sub_634CFC",
    "ours": "level::scene::settings::GameScene::set_anispeed",
-   "at": "crates/kdgame/src/level/scene/settings.rs:97",
+   "at": "crates/kdgame/src/level/scene/settings.rs:101",
    "role": "≙ пара записей `PoL::ScriptSceneAct` в `dword_70C378` / `dword_6F1EAC` (`0x634CFC`, `0x634D06` на входе; `0x635380`, `0x63538D` на выходе). Те же две строки, что [`Self::refresh_live_settings`] выполняет при движении ПОЛ",
    "verified": "test",
    "wired": true,
@@ -119385,7 +119583,7 @@
   {
    "rva_fn": "sub_634D06",
    "ours": "level::scene::settings::GameScene::set_anispeed",
-   "at": "crates/kdgame/src/level/scene/settings.rs:97",
+   "at": "crates/kdgame/src/level/scene/settings.rs:101",
    "role": "≙ пара записей `PoL::ScriptSceneAct` в `dword_70C378` / `dword_6F1EAC` (`0x634CFC`, `0x634D06` на входе; `0x635380`, `0x63538D` на выходе). Те же две строки, что [`Self::refresh_live_settings`] выполняет при движении ПОЛ",
    "verified": "test",
    "wired": true,
@@ -119506,7 +119704,7 @@
   {
    "rva_fn": "sub_635380",
    "ours": "level::scene::settings::GameScene::set_anispeed",
-   "at": "crates/kdgame/src/level/scene/settings.rs:97",
+   "at": "crates/kdgame/src/level/scene/settings.rs:101",
    "role": "≙ пара записей `PoL::ScriptSceneAct` в `dword_70C378` / `dword_6F1EAC` (`0x634CFC`, `0x634D06` на входе; `0x635380`, `0x63538D` на выходе). Те же две строки, что [`Self::refresh_live_settings`] выполняет при движении ПОЛ",
    "verified": "test",
    "wired": true,
@@ -119517,7 +119715,7 @@
   {
    "rva_fn": "sub_63538D",
    "ours": "level::scene::settings::GameScene::set_anispeed",
-   "at": "crates/kdgame/src/level/scene/settings.rs:97",
+   "at": "crates/kdgame/src/level/scene/settings.rs:101",
    "role": "≙ пара записей `PoL::ScriptSceneAct` в `dword_70C378` / `dword_6F1EAC` (`0x634CFC`, `0x634D06` на входе; `0x635380`, `0x63538D` на выходе). Те же две строки, что [`Self::refresh_live_settings`] выполняет при движении ПОЛ",
    "verified": "test",
    "wired": true,
@@ -120135,7 +120333,7 @@
   {
    "rva_fn": "sub_681258",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:131",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:145",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -120366,7 +120564,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "level::scene::ai_world::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:578",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:597",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` — «починка» бота-ремонтника. Стреляет: раньше отвечал `false` безусловно (читали, что выстрелу нужна цель-тело), но `sub_5B71F0` по байтам цели не имеет — дескри",
    "verified": "test",
    "wired": true,
@@ -122381,7 +122579,7 @@
   {
    "rva_fn": "sub_688344",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:292",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:295",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -123570,7 +123768,7 @@
   {
    "rva_fn": "sub_69425C",
    "ours": "level::scene::level_exit::EXIT_LEVEL_QUESTION_KEY",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:831",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:834",
    "role": "{ДАН} `Scripts/Logic/str_res.txt:105` — «Вы действительно хотите выйти на уровень %s?».",
    "verified": "none",
    "wired": true,
@@ -123900,7 +124098,7 @@
   {
    "rva_fn": "sub_6956B0",
    "ours": "level::scene::ai_world::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:563",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:582",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` — куда идти, чтобы дойти до цели: ПОДХОДНАЯ клетка, а не клетка цели.",
    "verified": "test",
    "wired": true,
@@ -124263,7 +124461,7 @@
   {
    "rva_fn": "sub_697C18",
    "ours": "level::scene::ai_world::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:806",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:825",
    "role": "Насколько близко должен лечь выстрел, чтобы заметило тело, не бывшее его целью. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `sub_5A44A0` сравнивает дистанцию с `[0x697c18]` (`0x5a4511 movss xmm0, dword ptr [0x697c18]`, `0x5a451c comiss xmm",
    "verified": "test",
    "wired": true,
@@ -124285,7 +124483,7 @@
   {
    "rva_fn": "sub_697C20",
    "ours": "level::scene::ai_world::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:679",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:698",
    "role": "`sub_596A40(group, self, 0, &target, range)` — рассылка, поднимающая `enemy_reported` у союзников, которые врага сами не видели. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ для радиуса (`0x5a67da movss xmm0, [0x697c3c]`; `0x697c3c` = `00 00",
    "verified": "test",
    "wired": true,
@@ -124375,7 +124573,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::ai_world::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene/ai_world.rs:679",
+   "at": "crates/kdgame/src/level/scene/ai_world.rs:698",
    "role": "`sub_596A40(group, self, 0, &target, range)` — рассылка, поднимающая `enemy_reported` у союзников, которые врага сами не видели. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ для радиуса (`0x5a67da movss xmm0, [0x697c3c]`; `0x697c3c` = `00 00",
    "verified": "test",
    "wired": true,
@@ -124397,7 +124595,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "logic::ai_turn::world::alert_allies",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:293",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/world.rs:305",
    "role": "`sub_596A40(group, self, 0, &target, 22.0)`: сообщить каждому СОЮЗНИКУ в радиусе `22.0`, что это тело заметило `target`.",
    "verified": "test",
    "wired": true,
@@ -124496,7 +124694,7 @@
   {
    "rva_fn": "sub_697ED4",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:788",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:785",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -125255,7 +125453,7 @@
   {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:622",
+   "at": "crates/kdgame/src/core/config.rs:624",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -126322,7 +126520,7 @@
   {
    "rva_fn": "sub_70BD08",
    "ours": "shell::app::boot_playlist",
-   "at": "crates/kdgame/src/shell/app.rs:221",
+   "at": "crates/kdgame/src/shell/app.rs:169",
    "role": "Плейлист стартовых заставок в том виде, в каком его получает проигрыватель оригинала: имена ФАЙЛОВ, а не логические имена плана.",
    "verified": "test",
    "wired": true,
@@ -126344,7 +126542,7 @@
   {
    "rva_fn": "sub_70BD14",
    "ours": "logic::movies::index_of",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:142",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:156",
    "role": "≙ поиск внутри `sub_40C880` (`0x40C880`): номер записи по имени файла. `[ВЫВ по псевдокоду",
    "verified": "test",
    "wired": true,
@@ -126509,7 +126707,7 @@
   {
    "rva_fn": "sub_70D3F8",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:131",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:145",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -126520,7 +126718,7 @@
   {
    "rva_fn": "sub_70D404",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:131",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:145",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -127787,7 +127985,7 @@
   {
    "rva_fn": "sub_711244",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1289",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,

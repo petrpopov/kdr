@@ -249,6 +249,30 @@ impl GameScene {
         true
     }
 
+    /// `sub_5B77E0(me, &comparator)` — лучший ствол ВСЕГО склада в руки, магазин дозаряжен ([`ai_inv::equip_best`]). Машина ствола в складе не носит (её орудие — строка `tech.txt`): `None`.
+    pub(super) fn ai_equip_best_weapon(
+        &mut self,
+        body: usize,
+        comparator: ai_inv::WeaponComparator,
+    ) -> Option<bool> {
+        let placement = self.try_body(body)?;
+        if placement.is_vehicle {
+            return None;
+        }
+        let mut inventory = placement.inventory.clone();
+        let armed = ai_inv::equip_best(&mut inventory, &self.level.item_tables, comparator);
+        self.try_body_mut(body)?.inventory = inventory;
+        Some(armed)
+    }
+
+    /// `sub_5B7900` — граната в руки ([`ai_inv::switch_to_grenade`]); у машины склада нет: `None`.
+    pub(super) fn ai_switch_to_grenade(&mut self, body: usize) -> Option<bool> {
+        if self.try_body(body)?.is_vehicle {
+            return None;
+        }
+        self.with_cloned_inventory(body, ai_inv::switch_to_grenade)
+    }
+
     /// `sub_5B85B0` — самолечение раненого узла активной аптечкой. Порядок тела: `sub_5B5100 >= 100.0` → 0 (НЕ таймер регенерации `A[19]`); запас аптечек с удалением пустышек (`sub_5B5B70`); переключение активного предмета на аптечку (`sub_5B79E0`); лечение себя (`sub_5B4490(body, body)`).
     pub(super) fn ai_self_heal(&mut self, body: usize) -> bool {
         let wounded = self
