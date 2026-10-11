@@ -1111,11 +1111,27 @@ fn screen_file_resolves_both_interface_overlays_including_the_datavz_only_ones()
 
     // Имя из `kdr_scripts.pak` ...
     let game_screen = assets.screen_file("GameScreen");
-    assert_eq!(game_screen, cache.join("scripts/interface/gamescreen.txt"));
+    // Кэш разложен по пакам: `<кэш>/pak-<имя>-<отпечаток>/<имя записи>`.
+    let in_cache = |path: &std::path::Path, tail: &str| {
+        path.starts_with(&cache)
+            && path.ends_with(tail)
+            && path
+                .strip_prefix(&cache)
+                .ok()
+                .and_then(|rest| rest.iter().next())
+                .is_some_and(|tag| tag.to_string_lossy().starts_with("pak-"))
+    };
+    assert!(
+        in_cache(&game_screen, "scripts/interface/gamescreen.txt"),
+        "{game_screen:?}"
+    );
     assert!(game_screen.is_file(), "{game_screen:?}");
     // ... и имя, которое есть только в `datavz.pak`, разрешается так же, в любом написании.
     let panic = assets.screen_file("PanicScreen");
-    assert_eq!(panic, cache.join("scripts/interface/panicscreen.txt"));
+    assert!(
+        in_cache(&panic, "scripts/interface/panicscreen.txt"),
+        "{panic:?}"
+    );
     // Файл кэша — ровно байты записи пака.
     assert_eq!(
         std::fs::read(&panic).expect("readable"),

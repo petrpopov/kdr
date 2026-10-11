@@ -48,7 +48,8 @@ pub struct Assets {
 #[derive(Clone)]
 enum Source {
     Disk(PathBuf),
-    Vfs,
+    /// Запись пака; строка — каталог кэша ПОБЕДИВШЕГО пака ([`pak_cache_tag`]).
+    Vfs(Arc<str>),
 }
 
 /// Альтернативные расширения текстур, пробуемые по приоритету, когда точного логического пути из шейдера нет в индексе: текст шейдера называет исходный формат материала, а шипнутый оверлей иногда несёт лишь пересохранённого соседа с другим расширением в том же каталоге.
@@ -85,32 +86,34 @@ impl Assets {
                 .and_then(Path::file_name)
                 .is_some_and(|parent| parent.eq_ignore_ascii_case("mods"))
         };
-        let mount_dir =
-            |dir: &Path, system: &mut mll_fs::System, index: &mut HashMap<String, Source>| {
-                for pak_path in paks_in(dir) {
-                    let Some(pak_path_str) = pak_path.to_str() else {
-                        continue;
-                    };
-                    match mll_fs::PakReader::open_lazy(pak_path_str, &password) {
-                        Ok(pak) => {
-                            for entry in pak.entries() {
-                                if entry.is_dir() {
-                                    continue;
-                                }
-                                index.insert(normalize_logical(&entry.name), Source::Vfs);
+        let mount_dir = |dir: &Path,
+                         system: &mut mll_fs::System,
+                         index: &mut HashMap<String, Source>| {
+            for pak_path in paks_in(dir) {
+                let Some(pak_path_str) = pak_path.to_str() else {
+                    continue;
+                };
+                match mll_fs::PakReader::open_lazy(pak_path_str, &password) {
+                    Ok(pak) => {
+                        let tag: Arc<str> = pak_cache_tag(&pak_path).into();
+                        for entry in pak.entries() {
+                            if entry.is_dir() {
+                                continue;
                             }
-                            system.mount(Arc::new(pak));
+                            index.insert(normalize_logical(&entry.name), Source::Vfs(tag.clone()));
                         }
-                        Err(error) => {
-                            eprintln!(
-                                "kdr assets: cannot mount {} ({error}) -- its files are \
+                        system.mount(Arc::new(pak));
+                    }
+                    Err(error) => {
+                        eprintln!(
+                            "kdr assets: cannot mount {} ({error}) -- its files are \
                              unreachable through the VFS",
-                                pak_path.display()
-                            );
-                        }
+                            pak_path.display()
+                        );
                     }
                 }
-            };
+            }
+        };
         for dir in dirs.iter().filter(|dir| !is_mod_dir(dir)) {
             mount_dir(dir, &mut system, &mut index);
         }
@@ -159,8 +162,10 @@ impl Assets {
     }
 
     /// Материализует запись пака в каталог кэша и возвращает путь. Идемпотентно и безопасно при конкуренции (запись рядом + rename); `None` только когда запись не прочитать вовсе.
-    fn materialize(&self, normalized: &str) -> Option<PathBuf> {
-        let target = self.cache_dir.join(normalized);
+    ///
+    /// Кэш раскладывается по пакам (`<кэш>/<метка пака>/<имя>`): одно логическое имя из разных паков (Data и мод) — разные файлы, и включение/выключение мода не подсовывает чужую копию.
+    fn materialize(&self, normalized: &str, tag: &str) -> Option<PathBuf> {
+        let target = self.cache_dir.join(tag).join(normalized);
         if target.is_file() {
             return Some(target);
         }
@@ -213,8 +218,8 @@ impl Assets {
     fn path_of(&self, normalized: &str, source: Source) -> PathBuf {
         match source {
             Source::Disk(path) => path,
-            Source::Vfs => self
-                .materialize(normalized)
+            Source::Vfs(tag) => self
+                .materialize(normalized, &tag)
                 .unwrap_or_else(|| self.base.join(normalized)),
         }
     }
@@ -245,7 +250,7 @@ impl Assets {
         let normalized = normalize_logical(logical);
         match self.index.get(&normalized)?.clone() {
             Source::Disk(path) => Some(path),
-            Source::Vfs => self.materialize(&normalized),
+            Source::Vfs(tag) => self.materialize(&normalized, &tag),
         }
     }
 
@@ -424,7 +429,7 @@ fn find_ignoring_case(base: &Path, normalized: &str) -> Option<PathBuf> {
 fn read_indexed_disk(index: &HashMap<String, Source>, normalized: &str) -> Option<Vec<u8>> {
     match index.get(normalized)? {
         Source::Disk(path) => fs::read(path).ok(),
-        Source::Vfs => None,
+        Source::Vfs(_) => None,
     }
 }
 
@@ -530,10 +535,80 @@ fn paks_in(dir: &Path) -> Vec<PathBuf> {
     order_paks(paks)
 }
 
+/// Каталог кэша одного пака: `pak-<имя>-<отпечаток>`, отпечаток — FNV-1a от пути, размера и времени изменения пака. Обновлённый пак получает новый каталог, старые копии не всплывают.
+fn pak_cache_tag(pak: &Path) -> String {
+    let meta = fs::metadata(pak).ok();
+    let size = meta.as_ref().map_or(0, fs::Metadata::len);
+    let modified = meta
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let key = format!("{}|{size}|{modified}", pak.display());
+    for byte in key.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let stem: String = pak
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("{PAK_TAG_PREFIX}{stem}-{hash:016x}")
+}
+
+/// Префикс каталогов кэша по пакам; всё остальное в корне кэша — плоский кэш прежних версий порта.
+const PAK_TAG_PREFIX: &str = "pak-";
+
+/// Удаляет плоский кэш прежних версий (каталоги `animations/`, `maps/`… прямо в корне кэша): он отдавал запись по одному имени, без учёта пака.
+fn drop_legacy_flat_cache(cache: &Path) {
+    let Ok(entries) = fs::read_dir(cache) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(PAK_TAG_PREFIX)
+        {
+            continue;
+        }
+        remove_tree_tolerant(&entry.path());
+    }
+}
+
+/// Рекурсивное удаление, которое не обрывается на уже исчезнувшем файле: на exFAT macOS сама убирает двойник `._имя` вместе с файлом, и `fs::remove_dir_all` падает на нём с `NotFound`, оставляя дерево недоудалённым.
+fn remove_tree_tolerant(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.is_dir() {
+        // Список читается целиком до удаления и перечитывается: на exFAT обход, идущий одновременно с удалением, пропускает записи.
+        for _ in 0..4 {
+            let Ok(entries) = fs::read_dir(path) else {
+                break;
+            };
+            let children: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
+            if children.is_empty() {
+                break;
+            }
+            for child in &children {
+                remove_tree_tolerant(child);
+            }
+        }
+        let _ = fs::remove_dir(path);
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}
+
 /// Корень кэша материализации: `<base>/.kdr_vfs_cache`, когда корень игры доступен для записи, иначе временный каталог машины (установка только для чтения всё равно получает работающий VFS).
 fn cache_root_for(base: &Path) -> PathBuf {
     let preferred = base.join(CACHE_DIR_NAME);
     if fs::create_dir_all(&preferred).is_ok() {
+        drop_legacy_flat_cache(&preferred);
         return preferred;
     }
     let fallback = std::env::temp_dir().join("kdr-vfs-cache");
@@ -794,6 +869,26 @@ mod vfs_order_tests {
         root.file("Mods/vz_grenades/info.txt", b"name=\"x\"\n");
         let a = Assets::with_mod(root.0.clone(), "vz_grenades");
         assert_eq!(a.read_bytes("scripts/grenade.txt").unwrap(), b"vz\n");
+    }
+
+    /// Кэш распакованных записей помнит, из КАКОГО пака запись: файл, извлечённый из `Data` без мода, не подменяет запись мода после его включения (и обратно). Прежде кэш шёл по одному имени: `unit_inv.txt` из `Data` (`grenade_max_bounce 1`) жил в кэше, и мод `vz_grenades` (`0`) не действовал на путях через файл.
+    #[test]
+    fn the_cache_does_not_serve_a_data_copy_after_the_mod_is_enabled() {
+        let root = TempRoot::new("vzcache");
+        root.pak("Data", "d.pak", &[("scripts/pol/unit_inv.txt", b"data\n")]);
+        root.pak(
+            "Mods/vz_grenades",
+            "mod.pak",
+            &[("scripts/pol/unit_inv.txt", b"vz\n")],
+        );
+        root.file("Mods/vz_grenades/info.txt", b"name=\"x\"\n");
+        let read = |game_mod: &str| {
+            let a = Assets::with_mod(root.0.clone(), game_mod);
+            fs::read(a.indexed_path("scripts/pol/unit_inv.txt").unwrap()).unwrap()
+        };
+        assert_eq!(read(""), b"data\n");
+        assert_eq!(read("vz_grenades"), b"vz\n");
+        assert_eq!(read(""), b"data\n");
     }
 
     /// Приоритет данных целиком (от сильного к слабому): мод (пак, затем его файлы на диске) > `kdr_update/` > файлы рабочего каталога > `polmis` > `Data`.
