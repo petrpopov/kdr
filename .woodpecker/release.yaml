@@ -6,6 +6,21 @@ when:
 labels:
   platform: linux/amd64
 
+# С main скачивание репозитория с GitHub по git режется почти до нуля, поэтому код берётся из копии
+# /var/lib/kdr-ci/mirror.git на самом сервере: `git push` отправляет коммиты сначала туда, потом на GitHub
+# (второй push-адрес у origin). Если коммита в копии нет — шаг падает с подсказкой.
+clone:
+  - name: clone (из копии на сервере)
+    image: kdr-ci-linux:1
+    volumes:
+      - /var/lib/kdr-ci/mirror.git:/mirror.git:ro
+    commands:
+      - git config --global --add safe.directory '*'
+      - git init -q .
+      - git fetch -q --depth=1 file:///mirror.git "$CI_COMMIT_SHA" || { echo "коммита $CI_COMMIT_SHA нет в копии на main: отправьте git push с машины, где у origin два push-адреса"; exit 1; }
+      - git checkout -q -f FETCH_HEAD
+      - git log --oneline -1
+
 steps:
   - name: release linux + windows
     image: kdr-ci-linux:1
