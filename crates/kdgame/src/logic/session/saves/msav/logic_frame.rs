@@ -29,8 +29,23 @@ pub struct HeroEntry {
 /// # Errors
 /// Раскладка не сошлась.
 pub fn decode_heroes(bytes: &[u8]) -> Result<(String, Vec<HeroEntry>), SaveError> {
-    let mut fields = Fields::new(bytes, "game_logic");
+    decode_heroes_versioned(bytes, super::fields::CURRENT_VERSION)
+}
+
+/// То же для архива версии `version`: записи героев есть с версии 0x10 (`sub_50E9C0`).
+///
+/// # Errors
+/// Раскладка не сошлась.
+pub fn decode_heroes_versioned(
+    bytes: &[u8],
+    version: u32,
+) -> Result<(String, Vec<HeroEntry>), SaveError> {
+    let mut fields = Fields::new(bytes, "game_logic").with_version(version);
     let class = fields.string()?;
+    if version < 0x10 {
+        fields.finish()?;
+        return Ok((class, Vec::new()));
+    }
     let count = fields.u32()? as usize;
     let mut heroes = Vec::with_capacity(count);
     for _ in 0..count {
@@ -102,8 +117,26 @@ pub struct LevelState {
 /// # Errors
 /// Раскладка не сошлась.
 pub fn decode_level(bytes: &[u8]) -> Result<LevelState, SaveError> {
-    let mut fields = Fields::new(bytes, "Lvdta");
+    decode_level_versioned(bytes, super::fields::CURRENT_VERSION)
+}
+
+/// То же для архива версии `version`. У версии 4 и ниже кусок хранит не состояния объектов, а
+/// их описание целиком (`sub_432D20`, читатель старого вида), флагов «разрушен» в нём нет:
+/// возвращается только имя уровня, а разрушенное берётся из `logic_objects_mgr`.
+///
+/// # Errors
+/// Раскладка не сошлась.
+pub fn decode_level_versioned(bytes: &[u8], version: u32) -> Result<LevelState, SaveError> {
+    let mut fields = Fields::new(bytes, "Lvdta").with_version(version);
     let level = fields.string()?;
+    if version <= super::fields::GAME_2002_VERSION {
+        return Ok(LevelState {
+            level,
+            roofs: 0,
+            objects: Vec::new(),
+            parts: 0,
+        });
+    }
     let roofs = fields.u8()?;
     let _versions = (fields.u32()?, fields.u32()?);
     let _gamedata = fields.string()?;

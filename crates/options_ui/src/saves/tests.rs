@@ -437,3 +437,55 @@ fn converting_a_real_original_save_writes_json_the_game_reads_and_keeps_a_backup
     assert_eq!(std::fs::read(backup_path(&target)).unwrap(), before);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Личные сейвы игры 2002 года (MSAV версии 4, 41 кусок) лежат вне репозитория: каталог берётся
+/// из `KDR_EXTRA_SAVES_DIR` (по умолчанию `/tmp/kdr-saves-user/Saves`), нет файлов — проверка
+/// пропускается.
+#[test]
+fn converting_saves_of_the_2002_game_writes_json_the_game_and_editor_read() {
+    use kdgame::data::Assets;
+    let game = real_game_root();
+    if !game.join("Data_unpacked").is_dir() && !game.join("Data").is_dir() {
+        eprintln!("данных игры нет — проверка пропущена");
+        return;
+    }
+    let extra = std::env::var_os("KDR_EXTRA_SAVES_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp/kdr-saves-user/Saves"));
+    let assets = Assets::new(game);
+    let dir = scratch("convert-2002");
+    let mut converted = 0;
+    for index in 0..8 {
+        let original = extra.join(format!("save{index}.sav"));
+        if !original.is_file() {
+            continue;
+        }
+        let source = dir.join("saves").join(format!("save{index}.sav"));
+        std::fs::copy(&original, &source).unwrap();
+        let target = super::convert::target_for(&source);
+        let report = super::convert::convert_into(&assets, &source, &target)
+            .unwrap_or_else(|error| panic!("save{index}: {error}"));
+        assert!(
+            report.imported >= 20,
+            "save{index}: переведено кусков {}",
+            report.imported
+        );
+        let data = saves::load_from_file(&target).expect("игра читает JSON");
+        assert_eq!(data.header.level, report.level);
+        assert!(
+            data.entities
+                .as_ref()
+                .is_some_and(|bodies| !bodies.is_empty()),
+            "save{index}: тела есть"
+        );
+        SaveDoc::open(&target).expect("редактор открывает перевод");
+        converted += 1;
+    }
+    if converted == 0 {
+        eprintln!(
+            "сейвов игры 2002 года в {} нет — проверка пропущена",
+            extra.display()
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -315,3 +315,115 @@ fn every_real_original_save_decodes_its_simple_chunks_to_the_last_byte() {
         assert!(report.imported.len() >= 10, "{name}: {:?}", report.imported);
     }
 }
+
+// --- Сейвы игры 2002 года (MSAV версии 4, 41 кусок) -------------------------------------------
+// Личные файлы владельца, в репозиторий не кладутся: каталог из `KDR_EXTRA_SAVES_DIR`
+// (по умолчанию `/tmp/kdr-saves-user/Saves`); нет файлов — тесты ничего не проверяют и пишут
+// причину в stderr.
+
+fn extra_saves() -> Vec<(String, Vec<u8>)> {
+    let dir = std::env::var_os("KDR_EXTRA_SAVES_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp/kdr-saves-user/Saves"));
+    let found: Vec<(String, Vec<u8>)> = (0..8)
+        .filter_map(|index| {
+            let name = format!("save{index}.sav");
+            std::fs::read(dir.join(&name))
+                .ok()
+                .map(|bytes| (name, bytes))
+        })
+        .collect();
+    if found.is_empty() {
+        eprintln!(
+            "сейвов игры 2002 года в {} нет: проверка пропущена",
+            dir.display()
+        );
+    }
+    found
+}
+
+#[test]
+fn the_container_reads_saves_of_the_2002_game_with_forty_one_chunks() {
+    for (name, bytes) in extra_saves() {
+        let archive = msav::parse(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(archive.version, 4, "{name}: версия игры 2002 года");
+        assert_eq!(archive.chunks.len(), 41, "{name}");
+        for new in ["logic_quests", "logic_helper", "logic_first_phrase"] {
+            assert!(archive.chunk(new).is_some(), "{name}: нет {new}");
+        }
+        assert!(
+            archive.chunk("uc_leveldescs").is_none(),
+            "{name}: кусков uc_* у версии 4 нет"
+        );
+    }
+}
+
+#[test]
+fn every_chunk_of_the_2002_saves_decodes_to_the_last_byte() {
+    use kdgame::logic::saves::msav::{chunks, display, entities, logic_frame, players};
+    for (name, bytes) in extra_saves() {
+        let archive = msav::parse(&bytes).expect("контейнер");
+        let version = archive.version;
+        let chunk = |chunk: &str| {
+            archive
+                .chunk(chunk)
+                .unwrap_or_else(|| panic!("{name}: нет {chunk}"))
+        };
+        let bodies = entities::decode_versioned(chunk("logic_entities"), version)
+            .unwrap_or_else(|error| panic!("{name}: logic_entities: {error}"));
+        assert!(!bodies.is_empty(), "{name}");
+        let cells = display::decode_cells_versioned(chunk("CPOOL"), version)
+            .unwrap_or_else(|error| panic!("{name}: CPOOL: {error}"));
+        for body in &bodies {
+            if let Some(graph) = &body.graph {
+                assert!(
+                    !matches!(
+                        cells.get(graph.cell as usize),
+                        None | Some(display::Cell::Hole)
+                    ),
+                    "{name}: тело {} без ячейки показа {}",
+                    body.number,
+                    graph.cell
+                );
+            }
+        }
+        display::decode_floor(chunk("items"))
+            .unwrap_or_else(|error| panic!("{name}: items: {error}"));
+        display::decode_depot(chunk("logic_depot"))
+            .unwrap_or_else(|error| panic!("{name}: logic_depot: {error}"));
+        display::decode_bureau(chunk("logic_bureau"), "logic_bureau")
+            .unwrap_or_else(|error| panic!("{name}: logic_bureau: {error}"));
+        let ring = players::decode_versioned(chunk("logic_players"), version)
+            .unwrap_or_else(|error| panic!("{name}: logic_players: {error}"));
+        assert_eq!(ring.slots.len(), 3, "{name}: у игры 2002 года три игрока");
+        let (class, heroes) = logic_frame::decode_heroes_versioned(chunk("game_logic"), version)
+            .unwrap_or_else(|error| panic!("{name}: game_logic: {error}"));
+        assert_eq!(class, "UsualLogicFrame", "{name}");
+        assert!(heroes.is_empty(), "{name}: записей героев до версии 16 нет");
+        chunks::spectator_legacy(chunk("logic_player_spectator"))
+            .unwrap_or_else(|error| panic!("{name}: logic_player_spectator: {error}"));
+        for simple in ["logic_diary", "logic_news"] {
+            assert!(!chunk(simple).is_empty(), "{name}: {simple}");
+        }
+    }
+}
+
+/// Обрезанный или битый файл даёт ошибку, а не панику: проверка на каждой границе куска.
+#[test]
+fn a_truncated_or_corrupted_save_is_an_error_not_a_panic() {
+    let mut files = vec![("fixture".to_owned(), fixture("save2.sav"))];
+    files.extend(extra_saves().into_iter().take(1));
+    for (name, bytes) in files {
+        for cut in [0, 4, 11, 35, 36, 1000, bytes.len() / 2, bytes.len() - 1] {
+            let _ = msav::parse(&bytes[..cut]);
+            let _ = msav::peek(&bytes[..cut]);
+        }
+        // Испорченное оглавление и число кусков.
+        let mut broken = bytes.clone();
+        broken[12..16].copy_from_slice(&0x7FFF_FFFF_u32.to_le_bytes());
+        assert!(msav::parse(&broken).is_err(), "{name}: число кусков");
+        let mut broken = bytes.clone();
+        broken[16..20].copy_from_slice(&0xFFFF_FFF0_u32.to_le_bytes());
+        assert!(msav::parse(&broken).is_err(), "{name}: смещение оглавления");
+    }
+}

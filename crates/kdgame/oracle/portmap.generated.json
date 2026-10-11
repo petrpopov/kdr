@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11592,
-  "distinct_addresses": 4937,
-  "distinct_symbols": 3396,
+  "entries": 11597,
+  "distinct_addresses": 4940,
+  "distinct_symbols": 3400,
   "wired_false": 175,
   "verified_gold": 545,
-  "verified_test": 5349,
-  "verified_none": 5698,
+  "verified_test": 5352,
+  "verified_none": 5700,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -6105,6 +6105,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_432D20",
+   "ours": "logic::saves::msav::logic_frame::decode_level_versioned",
+   "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:129",
+   "role": "То же для архива версии `version`. У версии 4 и ниже кусок хранит не состояния объектов, а",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_432D20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4337D0",
    "ours": "logic::saves::msav::logic_frame",
    "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:1",
@@ -6718,7 +6729,7 @@
   {
    "rva_fn": "sub_436F60",
    "ours": "logic::saves::msav::logic_frame::LevelObject",
-   "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:79",
+   "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:94",
    "role": "Состояние одного динамического объекта уровня (`sub_436F60`).",
    "verified": "test",
    "wired": true,
@@ -9755,6 +9766,17 @@
    "wired": true,
    "cited_as": "sub_446980",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_446980",
+   "ours": "logic::saves::msav::display::read_attachments",
+   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:71",
+   "role": "Навески (строки облика) в ячейке: у игры 2002 года счётчика нет, у машин — с версии 9",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_446980",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -36115,6 +36137,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_501860",
+   "ours": "logic::saves::msav::chunks::spectator_legacy",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:296",
+   "role": "`logic_player_spectator` до версии 6 (`sub_585980`, игра 2002 года `sub_501860`): слово (у",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_501860",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_508CC0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
@@ -37940,6 +37973,17 @@
    "wired": true,
    "cited_as": "sub_50E9C0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50E9C0",
+   "ours": "logic::saves::msav::logic_frame::decode_heroes_versioned",
+   "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:39",
+   "role": "То же для архива версии `version`: записи героев есть с версии 0x10 (`sub_50E9C0`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_50E9C0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -46577,7 +46621,7 @@
   {
    "rva_fn": "sub_517720",
    "ours": "logic::saves::msav::entities::read_strategies",
-   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:196",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:202",
    "role": "Общая часть всех контекстов (`sub_517720`): профиль, четыре стратегии, две строки.",
    "verified": "none",
    "wired": true,
@@ -46621,7 +46665,7 @@
   {
    "rva_fn": "sub_518140",
    "ours": "level::scene::load::population::msav_import::block_b_stats",
-   "at": "crates/kdgame/src/level/scene/load/population/msav_import.rs:122",
+   "at": "crates/kdgame/src/level/scene/load/population/msav_import.rs:205",
    "role": "Блок B контекста человека (`sub_518140`): десять слов.",
    "verified": "none",
    "wired": true,
@@ -50736,7 +50780,7 @@
   {
    "rva_fn": "sub_5216C0",
    "ours": "logic::saves::msav::chunks::LevelImage",
-   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:295",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:316",
    "role": "Образ `levels.dat` внутри сейва (`logic_level_data`): файловая куча блоков карт",
    "verified": "none",
    "wired": true,
@@ -50747,7 +50791,7 @@
   {
    "rva_fn": "sub_521900",
    "ours": "logic::saves::msav::chunks::LevelImage",
-   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:295",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:316",
    "role": "Образ `levels.dat` внутри сейва (`logic_level_data`): файловая куча блоков карт",
    "verified": "none",
    "wired": true,
@@ -51673,7 +51717,7 @@
   {
    "rva_fn": "sub_524090",
    "ours": "logic::saves::msav::chunks::level_image",
-   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:313",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:334",
    "role": "Разобрать образ.",
    "verified": "test",
    "wired": true,
@@ -51717,7 +51761,7 @@
   {
    "rva_fn": "sub_524390",
    "ours": "logic::saves::msav::chunks::level_image",
-   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:313",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:334",
    "role": "Разобрать образ.",
    "verified": "test",
    "wired": true,
@@ -82902,7 +82946,7 @@
   {
    "rva_fn": "sub_578240",
    "ours": "logic::saves::msav::display::decode_bureau",
-   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:194",
+   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:214",
    "role": "Разобрать `logic_bureau` / `level_bureau_data` (`sub_578240`): ящики карты.",
    "verified": "test",
    "wired": true,
@@ -84101,7 +84145,7 @@
   {
    "rva_fn": "sub_57C640",
    "ours": "level::scene::load::population::msav_import::group_of",
-   "at": "crates/kdgame/src/level/scene/load/population/msav_import.rs:76",
+   "at": "crates/kdgame/src/level/scene/load/population/msav_import.rs:77",
    "role": "Группа склада по номеру группы оригинала (`sub_57C640`: 1, 2, 3, 4, 5, 7).",
    "verified": "gold",
    "wired": true,
@@ -89480,6 +89524,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_585900",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_585980",
+   "ours": "logic::saves::msav::chunks::spectator_legacy",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:296",
+   "role": "`logic_player_spectator` до версии 6 (`sub_585980`, игра 2002 года `sub_501860`): слово (у",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_585980",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -98022,7 +98077,7 @@
   {
    "rva_fn": "sub_5B0050",
    "ours": "logic::saves::msav::display::StoreBox",
-   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:184",
+   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:204",
    "role": "Ящик со своим содержимым (`StoreBox`, `sub_5B0050`): имя объекта уровня и предметы.",
    "verified": "none",
    "wired": true,

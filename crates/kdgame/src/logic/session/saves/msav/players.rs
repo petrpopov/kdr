@@ -191,7 +191,12 @@ fn read_node(fields: &mut Fields<'_>, class: &str) -> Result<Node, SaveError> {
         "TradingBotNode" => Node::TradingBot {
             words: words(fields, 11)?,
         },
-        other => return Err(format_error(format!("узел ИИ {other} неизвестен (на {:#x})", fields.position()))),
+        other => {
+            return Err(format_error(format!(
+                "узел ИИ {other} неизвестен (на {:#x})",
+                fields.position()
+            )))
+        }
     })
 }
 
@@ -210,7 +215,11 @@ pub fn decode(bytes: &[u8]) -> Result<Players, SaveError> {
 pub fn decode_versioned(bytes: &[u8], version: u32) -> Result<Players, SaveError> {
     let mut fields = Fields::new(bytes, "logic_players").with_version(version);
     let top = fields.u32()?;
-    let count = if version > super::fields::GAME_2002_VERSION { 7 } else { 3 }; // игра 2002: три игрока (`sub_578EB0`)
+    let count = if version > super::fields::GAME_2002_VERSION {
+        7
+    } else {
+        3
+    }; // игра 2002: три игрока (`sub_578EB0`)
     let mut slots = Vec::with_capacity(count);
     for _ in 0..count {
         if !fields.flag()? {

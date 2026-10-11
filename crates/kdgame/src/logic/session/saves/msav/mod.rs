@@ -111,6 +111,13 @@ pub fn parse(bytes: &[u8]) -> Result<MsavArchive<'_>, SaveError> {
     let version = read_u32(bytes, 8)?;
     let count = read_u32(bytes, 12)? as usize;
     let toc = read_u32(bytes, 16)? as usize;
+    // В оглавлении на кусок не меньше пяти байт (имя с нулём и смещение): больше кусков, чем
+    // файл вмещает, — битый заголовок, а не повод просить память.
+    if count > bytes.len() / 5 {
+        return Err(format_error(format!(
+            "MSAV: число кусков {count} не по размеру файла"
+        )));
+    }
     let mut chunks = Vec::with_capacity(count);
     let mut at = toc;
     for _ in 0..count {
@@ -153,7 +160,19 @@ impl ImportReport {
 }
 
 /// Куски, которые оригинал пишет, а порту не нужны, и почему.
-const NOT_NEEDED: [(&str, &str); 12] = [
+const NOT_NEEDED: [(&str, &str); 15] = [
+    (
+        "logic_quests",
+        "сервер заданий игры 2002 года: имена заданий (syndicate_03, quest_hacker_01_00) не совпадают с заданиями скриптов ремастера, пары нет",
+    ),
+    (
+        "logic_helper",
+        "подсказки-помощники игры 2002 года: в ремастере такого механизма нет",
+    ),
+    (
+        "logic_first_phrase",
+        "кто из героев уже сказал первую реплику (игра 2002 года); в ремастере такого списка нет",
+    ),
     (
         "uc_leveldescs",
         "порт не выдаёт уникальных имён вида основа:номер",
@@ -212,7 +231,19 @@ pub fn finish_report(archive: &MsavArchive<'_>, report: &mut ImportReport) {
         let reason = NOT_NEEDED
             .iter()
             .find(|(name, _)| *name == chunk.name)
-            .map_or("ещё не переведён", |(_, reason)| reason);
+            .map_or_else(
+                || {
+                    if chunk.name == "logic_scr_scenes" && archive.version <= fields::GAME_2002_VERSION
+                    {
+                        "сцены игры 2002 года (UsualSceneFactory): другой механизм, чем у скриптов ремастера, пары нет"
+                    } else if chunk.name == "Lvdta" && archive.version <= fields::GAME_2002_VERSION {
+                        "описание объектов карты в старом виде (без флагов «разрушен»); разрушенное берётся из logic_objects_mgr"
+                    } else {
+                        "ещё не переведён"
+                    }
+                },
+                |(_, reason)| *reason,
+            );
         report
             .skipped
             .push((chunk.name.clone(), chunk.data.len(), reason));
@@ -324,15 +355,28 @@ fn import_scripts(
     data: &mut SaveData,
     report: &mut ImportReport,
 ) -> Result<(), SaveError> {
-    let campaign = scripts::decode(archive.required("logic_scr_scenes")?)?;
     let (last_id, records) = chunks::diary(archive.required("logic_diary")?)?;
     let news = chunks::news(archive.required("logic_news")?)?;
     // Бойцы отряда: люди стороны игрока (младший байт слова вида = 4).
-    let squad: Vec<String> = entities::decode(archive.required("logic_entities")?)?
-        .into_iter()
-        .filter(|body| body.class == entities::BodyClass::Human && body.word & 0xFF == 4)
-        .map(|body| body.name)
-        .collect();
+    let squad: Vec<String> =
+        entities::decode_versioned(archive.required("logic_entities")?, archive.version)?
+            .into_iter()
+            .filter(|body| body.class == entities::BodyClass::Human && body.word & 0xFF == 4)
+            .map(|body| body.name)
+            .collect();
+    if archive.version <= fields::GAME_2002_VERSION {
+        import_scripts_2002(
+            archive,
+            assets,
+            data,
+            report,
+            (last_id, records),
+            &news,
+            squad,
+        );
+        return Ok(());
+    }
+    let campaign = scripts::decode(archive.required("logic_scr_scenes")?)?;
     data.hero_roster = Some(
         campaign
             .roster
@@ -379,6 +423,68 @@ fn import_scripts(
         )),
     }
     Ok(())
+}
+
+/// Сейв игры 2002 года (`MSAV` версии 4): сценарное состояние (`logic_scr_scenes`, `logic_quests`,
+/// `logic_helper`, `logic_first_phrase`) — другой механизм, чем у скриптов ремастера, и пары в
+/// порте не имеет; переносятся журнал, новости и зеркала мира.
+fn import_scripts_2002(
+    archive: &MsavArchive<'_>,
+    assets: &Assets,
+    data: &mut SaveData,
+    report: &mut ImportReport,
+    diary: (i32, Vec<crate::logic::pol::journal::Record>),
+    news: &[String],
+    squad: Vec<String>,
+) {
+    let (last_id, records) = diary;
+    let mut runtime = PolRuntime::load(assets);
+    let empty = scripts::Campaign {
+        keys: Vec::new(),
+        groups: Default::default(),
+        roster: Vec::new(),
+        nodes: Vec::new(),
+        tail_count: 0,
+        tail_bytes: &[],
+    };
+    runtime.apply_original_journal(last_id, records, &empty);
+    // Новости: берутся те, что есть в таблице порта; чужие имена (в сейве 2002 года первым
+    // лежит заголовок таблицы `sys_name`) называются в замечании.
+    let (known, unknown): (Vec<String>, Vec<String>) = news.iter().cloned().partition(|name| {
+        runtime
+            .apply_original_news(std::slice::from_ref(name))
+            .is_ok()
+    });
+    if let Err(error) = runtime.apply_original_news(&known) {
+        report.notes.push(format!("новости не перенесены: {error}"));
+    }
+    if !unknown.is_empty() {
+        report.notes.push(format!(
+            "новости без пары в таблице порта (не перенесены): {unknown:?}"
+        ));
+    }
+    // Мёртвые по имени: герои из списка убитых героев сейва (у игры 2002 года куска с
+    // кампанией, где оригинал держит этот список, нет).
+    let dead = chunks::name_set(
+        archive.chunk("level_heroes_dead_list").unwrap_or_default(),
+        "level_heroes_dead_list",
+    )
+    .unwrap_or_default();
+    runtime.apply_original_world(
+        &data.header.level,
+        data.header.phase,
+        data.header.episode,
+        dead,
+        squad,
+    );
+    data.pol = Some(runtime.snapshot());
+    for name in ["logic_diary", "logic_news"] {
+        report.done(name);
+    }
+    report.notes.push(
+        "сейв игры 2002 года (MSAV версии 4): сценарное состояние (logic_scr_scenes, logic_quests, logic_helper, logic_first_phrase) не перенесено, скрипты ремастера начинаются с начала; список допущенных героев не заполнен"
+            .to_owned(),
+    );
 }
 
 /// Память партии: убитые, употреблённые и разрушенные объекты, открытые двери.

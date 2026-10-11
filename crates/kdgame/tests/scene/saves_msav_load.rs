@@ -18,7 +18,7 @@ fn fixture_path(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn assets() -> Rc<Assets> {
+pub(crate) fn assets() -> Rc<Assets> {
     Rc::new(Assets::new(game_dir()))
 }
 
@@ -34,9 +34,8 @@ fn fresh_process() {
 }
 
 /// `.sav` -> перевод -> JSON на диске -> чтение JSON: ровно то, что делает конвертер.
-fn convert_to_json(name: &str, assets: &Assets) -> (SaveData, SaveData) {
-    let bytes = std::fs::read(fixture_path(name)).expect("фикстура");
-    let imported = import_original_save(&bytes, assets).expect("перевод").data;
+fn convert_to_json(name: &str, bytes: &[u8], assets: &Assets) -> (SaveData, SaveData) {
+    let imported = import_original_save(bytes, assets).expect("перевод").data;
     let path = std::env::temp_dir().join(format!(
         "kdr-msav-{}-{}.json",
         std::process::id(),
@@ -48,7 +47,7 @@ fn convert_to_json(name: &str, assets: &Assets) -> (SaveData, SaveData) {
     (imported, again)
 }
 
-fn open(assets: &Rc<Assets>, data: &SaveData) -> GameScene {
+pub(crate) fn open(assets: &Rc<Assets>, data: &SaveData) -> GameScene {
     fresh_process();
     GameScene::open(
         Rc::clone(assets),
@@ -57,6 +56,122 @@ fn open(assets: &Rc<Assets>, data: &SaveData) -> GameScene {
             .progress(&mut |_tick| {}),
     )
     .expect("сейв открывается")
+}
+
+/// Весь путь сейва оригинала: `.sav` -> JSON -> `GameScene::open` -> то же состояние (карта,
+/// деньги, тела, отряд и его вещи, двери, трупы, убитые герои). Общий для сейвов ремастера и
+/// игры 2002 года.
+pub(crate) fn check_original_save(name: &str, bytes: &[u8], assets: &Rc<Assets>) -> GameScene {
+    let (imported, json) = convert_to_json(name, bytes, assets);
+    assert_eq!(json, imported, "{name}: JSON не теряет ни одного куска");
+    let scene = open(assets, &json);
+    let snapshot = scene.snapshot().expect("сейв снимается");
+    assert_eq!(
+        snapshot.header.level, imported.header.level,
+        "{name}: карта"
+    );
+    assert_eq!(
+        scene.debug_money(),
+        imported.purse.as_ref().map_or(0, |purse| purse.amount),
+        "{name}: деньги"
+    );
+    let bodies = imported.entities.as_ref().expect("тела");
+    assert!(!bodies.is_empty(), "{name}: тела есть");
+    let on_map: Vec<usize> = scene.debug_body_numbers();
+    for body in bodies {
+        assert!(
+            on_map.contains(&body.number),
+            "{name}: тело #{} на карте",
+            body.number
+        );
+        assert_eq!(
+            scene.debug_body_sys_name(body.number).as_deref(),
+            Some(body.placement.sys_name.as_str()),
+            "{name}: тело #{} то же",
+            body.number
+        );
+    }
+    let squad: Vec<&str> = imported
+        .squad
+        .as_ref()
+        .expect("отряд")
+        .members
+        .iter()
+        .map(|member| member.person.as_str())
+        .collect();
+    assert!(!squad.is_empty(), "{name}: отряд не пуст");
+    let snap_squad: Vec<&str> = snapshot
+        .squad
+        .as_ref()
+        .expect("отряд в снимке")
+        .members
+        .iter()
+        .map(|member| member.person.as_str())
+        .collect();
+    assert_eq!(snap_squad, squad, "{name}: отряд после загрузки");
+    let items = |data: &SaveData| {
+        data.squad.as_ref().map(|squad| {
+            squad
+                .members
+                .iter()
+                .map(|member| member.items.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(items(&snapshot), items(&imported), "{name}: вещи отряда");
+    // Открытые двери: все записанные на месте. Вход на карту восстанавливает разрушенную дверь
+    // или окно вместе с «употреблён», поэтому снимок может добавить только разрушенные объекты.
+    let before = imported.door_phases.clone().unwrap_or_default();
+    let after = snapshot.door_phases.clone().unwrap_or_default();
+    let level = imported.header.level.to_lowercase();
+    let destroyed_here = |door: &str| {
+        imported.destroyed.as_ref().is_some_and(|memory| {
+            memory
+                .destroyed
+                .get(&level)
+                .is_some_and(|names| names.contains(&door.to_lowercase()))
+        })
+    };
+    for phase in &before {
+        assert!(after.contains(phase), "{name}: дверь {phase:?} потеряна");
+    }
+    // Употреблённый, но закрытый объект (байт «открыто» = 0) порт после загрузки показывает с
+    // фазой 1: закрытость он не помнит. Такой объект в сейве `used` помечен.
+    let used_here = |door: &str| {
+        imported.doors.as_ref().is_some_and(|doors| {
+            doors
+                .used
+                .contains(&format!("{level}:{}", door.to_lowercase()))
+        })
+    };
+    for phase in after.iter().filter(|phase| !before.contains(phase)) {
+        assert!(
+            destroyed_here(&phase.0) || used_here(&phase.0),
+            "{name}: лишняя открытая дверь {phase:?}, не разрушенная и не употреблённая"
+        );
+    }
+    assert_eq!(
+        snapshot.corpses.as_ref().map_or(0, Vec::len),
+        imported.corpses.as_ref().map_or(0, Vec::len),
+        "{name}: трупы"
+    );
+    assert_eq!(
+        snapshot
+            .kills
+            .as_ref()
+            .map(|kills| kills.dead_heroes.clone()),
+        imported
+            .kills
+            .as_ref()
+            .map(|kills| kills.dead_heroes.clone()),
+        "{name}: убитые герои"
+    );
+    // Журнал и новости: то, что записал перевод, после загрузки уровня на месте.
+    let journal = |data: &SaveData| data.pol.as_ref().map(|pol| pol.journal.clone());
+    assert_eq!(journal(&snapshot), journal(&imported), "{name}: журнал");
+    let news = |data: &SaveData| data.pol.as_ref().map(|pol| pol.news.clone());
+    assert_eq!(news(&snapshot), news(&imported), "{name}: новости");
+    scene
 }
 
 #[test]
@@ -69,84 +184,8 @@ fn both_original_saves_become_json_and_load_into_a_scene_with_their_state() {
         "save5.sav",
         "save6.sav",
     ] {
-        let (imported, json) = convert_to_json(name, &assets);
-        assert_eq!(json, imported, "{name}: JSON не теряет ни одного куска");
-        let scene = open(&assets, &json);
-        let snapshot = scene.snapshot().expect("сейв снимается");
-        assert_eq!(
-            snapshot.header.level, imported.header.level,
-            "{name}: карта"
-        );
-        assert_eq!(
-            scene.debug_money(),
-            imported.purse.as_ref().map_or(0, |purse| purse.amount),
-            "{name}: деньги"
-        );
-        let bodies = imported.entities.as_ref().expect("тела");
-        assert!(!bodies.is_empty(), "{name}: тела есть");
-        let on_map: Vec<usize> = scene.debug_body_numbers();
-        for body in bodies {
-            assert!(
-                on_map.contains(&body.number),
-                "{name}: тело #{} на карте",
-                body.number
-            );
-            assert_eq!(
-                scene.debug_body_sys_name(body.number).as_deref(),
-                Some(body.placement.sys_name.as_str()),
-                "{name}: тело #{} то же",
-                body.number
-            );
-        }
-        let squad: Vec<&str> = imported
-            .squad
-            .as_ref()
-            .expect("отряд")
-            .members
-            .iter()
-            .map(|member| member.person.as_str())
-            .collect();
-        assert!(!squad.is_empty(), "{name}: отряд не пуст");
-        let snap_squad: Vec<&str> = snapshot
-            .squad
-            .as_ref()
-            .expect("отряд в снимке")
-            .members
-            .iter()
-            .map(|member| member.person.as_str())
-            .collect();
-        assert_eq!(snap_squad, squad, "{name}: отряд после загрузки");
-        let items = |data: &SaveData| {
-            data.squad.as_ref().map(|squad| {
-                squad
-                    .members
-                    .iter()
-                    .map(|member| member.items.clone())
-                    .collect::<Vec<_>>()
-            })
-        };
-        assert_eq!(items(&snapshot), items(&imported), "{name}: вещи отряда");
-        assert_eq!(
-            snapshot.door_phases.clone().unwrap_or_default(),
-            imported.door_phases.clone().unwrap_or_default(),
-            "{name}: открытые двери"
-        );
-        assert_eq!(
-            snapshot.corpses.as_ref().map_or(0, Vec::len),
-            imported.corpses.as_ref().map_or(0, Vec::len),
-            "{name}: трупы"
-        );
-        assert_eq!(
-            snapshot
-                .kills
-                .as_ref()
-                .map(|kills| kills.dead_heroes.clone()),
-            imported
-                .kills
-                .as_ref()
-                .map(|kills| kills.dead_heroes.clone()),
-            "{name}: убитые герои"
-        );
+        let bytes = std::fs::read(fixture_path(name)).expect("фикстура");
+        check_original_save(name, &bytes, &assets);
     }
 }
 
