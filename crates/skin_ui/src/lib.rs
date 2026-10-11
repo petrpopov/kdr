@@ -10,6 +10,7 @@ pub mod app;
 pub mod audio;
 pub mod backdrop;
 pub mod frame_limiter;
+pub mod frame_target;
 pub mod raster;
 pub mod scene;
 pub mod shape;

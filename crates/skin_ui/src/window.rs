@@ -1346,12 +1346,13 @@ use crate::scene::{
 /// intended ON-SCREEN size); `logical_canvas` is the fixed Canvas the menu scenes render at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowPolicy {
+    /// Оконный режим: размер окна в логических точках. Полноэкранный: РАЗРЕШЕНИЕ КАДРА GPU-сцены ([`crate::frame_target`]); кадр рисуется в этом размере и растягивается на экран, режим монитора не меняется.
     pub initial_size: (u32, u32),
     pub logical_canvas: (u32, u32),
     pub resizable: bool,
     pub transparent: bool,
     pub fullscreen: bool,
-    /// Эксклюзивный полный экран (только при `fullscreen`): `initial_size` читается как ФИЗИЧЕСКИЙ размер режима монитора; режима с таким размером нет — окно без рамки на весь рабочий стол.
+    /// Эксклюзивный полный экран (только при `fullscreen`): монитор переключается, только если у него есть режим ТОЧНО `initial_size` (физические пиксели; кадр равен режиму). Иначе в журнал идёт строка о причине, и игра выводится как «без рамки»: кадр `initial_size` растягивается на экран.
     pub exclusive: bool,
     /// Открыть оконное приложение развёрнутым (не при `fullscreen`).
     pub maximized: bool,
@@ -1405,6 +1406,10 @@ pub fn run_scenes<S: SoundPlayer>(
         on_shutdown: Some(Box::new(on_shutdown)),
         cursor_grabbed: false,
         error: None,
+        requested_frame: None,
+        offscreen: None,
+        video_kind: crate::frame_target::VideoKind::Windowed,
+        last_video_log: None,
     };
     event_loop.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
@@ -1457,6 +1462,64 @@ impl crate::scene::Presenter for LivePresenter<'_> {
     }
 }
 
+/// Внеэкранный кадр GPU-сцены и всё для его растягивания на поверхность. Проход растягивания — тот же шейдер, что у холста, но с единичной гаммой и без премультипликации: сцена уже вывела пиксели в окончательном виде, повторять рампу нельзя.
+struct Offscreen {
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
+    view: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
+    // Привязки ссылаются на текстуру и буфер внутри; держим их живыми.
+    _texture: wgpu::Texture,
+    _uniform: wgpu::Buffer,
+}
+
+impl Offscreen {
+    fn new(gfx: &Gfx, size: (u32, u32)) -> Self {
+        let format = gfx.config.format;
+        let texture = gfx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("kdr frame"),
+            size: wgpu::Extent3d {
+                width: size.0.max(1),
+                height: size.1.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        // premultiply = 0, гамма = 1 (точное тождество в шейдере), sRGB ли источник.
+        let mut bytes = [0u8; 16];
+        bytes[4..8].copy_from_slice(&1.0f32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&f32::from(u8::from(format.is_srgb())).to_le_bytes());
+        let uniform = gfx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("kdr frame blit"),
+                contents: &bytes,
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        let bind_group = blit_bind_group(
+            &gfx.device,
+            &gfx.pipeline,
+            &view,
+            &gfx.linear_sampler,
+            &uniform,
+        );
+        Self {
+            size,
+            format,
+            view,
+            bind_group,
+            _texture: texture,
+            _uniform: uniform,
+        }
+    }
+}
+
 struct SceneRuntime<S> {
     driver: SceneDriver,
     text: TextRenderer,
@@ -1479,6 +1542,14 @@ struct SceneRuntime<S> {
     cursor_grabbed: bool,
     /// Ошибка, на которой `resumed` остановил цикл; `run_scenes` вернёт её вызывающему.
     error: Option<WindowError>,
+    /// Разрешение кадра, выбранное игроком, если GPU-сцена рисует не прямо в поверхность (полный экран без смены режима монитора); `None` — кадр равен поверхности.
+    requested_frame: Option<(u32, u32)>,
+    /// Внеэкранная цель кадра GPU-сцены и растягивание её на поверхность; живёт, пока `requested_frame` даёт размер, отличный от поверхности.
+    offscreen: Option<Offscreen>,
+    /// Как порт выводит картинку: для строки журнала.
+    video_kind: crate::frame_target::VideoKind,
+    /// Последняя записанная строка о видеорежиме (повторять её при каждом событии не нужно).
+    last_video_log: Option<String>,
 }
 
 impl<S: SoundPlayer> SceneRuntime<S> {
@@ -1567,7 +1638,48 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         body(driver.scene_mut(), &mut ctx)
     }
 
+    /// Размер кадра GPU-сцены, если она рисует во внеэкранную цель: выбранное разрешение, зажатое по поверхности и пределу текстуры ([`crate::frame_target::choose_frame_size`]). `None` — кадр равен поверхности, обычный путь без лишнего прохода.
+    fn offscreen_frame_size(&self) -> Option<(u32, u32)> {
+        let requested = self.requested_frame?;
+        let gfx = self.gfx.as_ref()?;
+        let surface = (gfx.config.width, gfx.config.height);
+        let max = gfx.device.limits().max_texture_dimension_2d;
+        let frame = crate::frame_target::choose_frame_size(requested, surface, max);
+        crate::frame_target::needs_offscreen(frame, surface).then_some(frame)
+    }
+
+    /// Строка журнала о видеорежиме: режим, размер экрана, размер кадра. Пишется при старте и когда размеры поменялись (окно в оконном режиме не в счёт: его тянет рука).
+    fn log_video(&mut self) {
+        if self.video_kind == crate::frame_target::VideoKind::Windowed {
+            return;
+        }
+        let Some(gfx) = &self.gfx else { return };
+        let surface = (gfx.config.width, gfx.config.height);
+        if surface.0 == 0 || surface.1 == 0 {
+            return;
+        }
+        let frame = self.offscreen_frame_size().unwrap_or(surface);
+        let line = crate::frame_target::video_log_line(self.video_kind, surface, frame);
+        if self.last_video_log.as_deref() != Some(line.as_str()) {
+            eprintln!("{line}");
+            self.last_video_log = Some(line);
+        }
+    }
+
+    /// Событие глазами активной сцены: GPU-сцене при внеэкранном кадре курсор и размеры отдаются в пикселях КАДРА ([`crate::frame_target::retarget_event`]); холст-сцены масштабируются своим путём и видят событие как есть.
+    fn scene_event(&self, event: UiEvent) -> UiEvent {
+        match (self.driver.scene(), self.offscreen_frame_size(), &self.gfx) {
+            (SceneNode::Gpu(_), Some(frame), Some(gfx)) => crate::frame_target::retarget_event(
+                event,
+                (gfx.config.width, gfx.config.height),
+                frame,
+            ),
+            _ => event,
+        }
+    }
+
     fn dispatch(&mut self, event: UiEvent, el: &ActiveEventLoop) {
+        let event = self.scene_event(event);
         let cmd = self.with_scene(|scene, ctx| match scene {
             SceneNode::Canvas(scene) => scene.on_event(event, ctx),
             SceneNode::Gpu(scene) => scene.on_event(event, ctx),
@@ -1601,13 +1713,33 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             gfx.config.height = height;
             gfx.surface.configure(&gfx.device, &gfx.config);
         }
+        self.log_video();
     }
 
     fn present(&mut self, el: &ActiveEventLoop) {
         if !self.surface_state.drawable() {
             return;
         }
+        let frame_size = if matches!(self.driver.scene(), SceneNode::Gpu(_)) {
+            self.offscreen_frame_size()
+        } else {
+            None
+        };
         let Some(gfx) = self.gfx.as_mut() else { return };
+        // Внеэкранная цель по размеру кадра; пересоздаётся при смене размера или формата, не нужна — освобождается.
+        match frame_size {
+            Some(size) => {
+                if self
+                    .offscreen
+                    .as_ref()
+                    .is_none_or(|o| o.size != size || o.format != gfx.config.format)
+                {
+                    self.offscreen = Some(Offscreen::new(gfx, size));
+                }
+            }
+            None => self.offscreen = None,
+        }
+        let offscreen = self.offscreen.as_ref();
         match self.driver.scene_mut() {
             SceneNode::Canvas(scene) => {
                 let frame = {
@@ -1655,9 +1787,13 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                         }
                     },
                 };
-                let color = output
+                let surface_view = output
                     .texture
                     .create_view(&wgpu::TextureViewDescriptor::default());
+                // Сцена рисует либо прямо в поверхность, либо в внеэкранный кадр выбранного размера.
+                let color = offscreen.map_or(&surface_view, |o| &o.view);
+                let (frame_width, frame_height) =
+                    offscreen.map_or((gfx.config.width, gfx.config.height), |o| o.size);
                 let mut encoder =
                     gfx.device
                         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1673,15 +1809,23 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                         device: &gfx.device,
                         queue: &gfx.queue,
                         encoder: &mut encoder,
-                        color: &color,
+                        color,
                         format: gfx.config.format,
                         // Physical surface pixels; `scale_factor` is what tells a HiDPI scene how
-                        // these relate to the window's logical points.
-                        width: gfx.config.width,
-                        height: gfx.config.height,
-                        scale_factor: gfx.window.scale_factor() as f32,
+                        // these relate to the window's logical points. Внеэкранный кадр — пиксели
+                        // кадра, не экрана: масштаб ОС к ним не относится (1.0).
+                        width: frame_width,
+                        height: frame_height,
+                        scale_factor: if offscreen.is_some() {
+                            1.0
+                        } else {
+                            gfx.window.scale_factor() as f32
+                        },
                     };
                     scene.render(&mut ctx, &mut frame);
+                }
+                if let Some(offscreen) = offscreen {
+                    stretch_frame(&mut encoder, &surface_view, gfx, offscreen);
                 }
                 gfx.queue.submit(std::iter::once(encoder.finish()));
                 output.present();
@@ -1690,26 +1834,75 @@ impl<S: SoundPlayer> SceneRuntime<S> {
     }
 }
 
-/// Какой полноэкранный режим просить у ОС: эксклюзивный с режимом монитора `initial_size` (лучшая частота обновления), если политика его просит и такой режим есть; иначе окно без рамки на весь рабочий стол.
-fn fullscreen_for(el: &ActiveEventLoop, policy: &WindowPolicy) -> Fullscreen {
+/// Растягивает внеэкранный кадр на поверхность: чёрный фон, затем билинейно в прямоугольник с сохранением пропорций ([`crate::frame_target::fit_rect`]).
+fn stretch_frame(
+    encoder: &mut wgpu::CommandEncoder,
+    surface_view: &wgpu::TextureView,
+    gfx: &Gfx,
+    offscreen: &Offscreen,
+) {
+    let rect = crate::frame_target::fit_rect((gfx.config.width, gfx.config.height), offscreen.size);
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("kdr frame stretch"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: surface_view,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+    });
+    if rect.width == 0 || rect.height == 0 {
+        return;
+    }
+    pass.set_viewport(
+        rect.x as f32,
+        rect.y as f32,
+        rect.width as f32,
+        rect.height as f32,
+        0.0,
+        1.0,
+    );
+    pass.set_pipeline(&gfx.pipeline);
+    pass.set_bind_group(0, &offscreen.bind_group, &[]);
+    pass.draw(0..3, 0..1);
+}
+
+/// Какой полноэкранный режим просить у ОС. Режим монитора порт меняет только эксклюзивным режимом и только при ТОЧНОМ совпадении `initial_size` с режимом монитора (лучшая частота обновления): тогда кадр равен режиму. Нет такого режима — окно без рамки на весь рабочий стол, `initial_size` становится разрешением кадра, а причина идёт в журнал.
+fn fullscreen_for(
+    el: &ActiveEventLoop,
+    policy: &WindowPolicy,
+) -> (Fullscreen, crate::frame_target::VideoKind) {
+    use crate::frame_target::VideoKind;
     if !policy.exclusive {
-        return Fullscreen::Borderless(None);
+        return (Fullscreen::Borderless(None), VideoKind::Borderless);
     }
     let monitor = el
         .primary_monitor()
         .or_else(|| el.available_monitors().next());
     let wanted = policy.initial_size;
-    monitor
-        .and_then(|monitor| {
-            monitor
-                .video_modes()
-                .filter(|mode| {
-                    let size = mode.size();
-                    (size.width, size.height) == wanted
-                })
-                .max_by_key(|mode| (mode.bit_depth(), mode.refresh_rate_millihertz()))
-        })
-        .map_or(Fullscreen::Borderless(None), Fullscreen::Exclusive)
+    let mode = monitor.and_then(|monitor| {
+        monitor
+            .video_modes()
+            .filter(|mode| {
+                let size = mode.size();
+                (size.width, size.height) == wanted
+            })
+            .max_by_key(|mode| (mode.bit_depth(), mode.refresh_rate_millihertz()))
+    });
+    if let Some(mode) = mode {
+        (Fullscreen::Exclusive(mode), VideoKind::Exclusive)
+    } else {
+        eprintln!(
+            "kdr video: у монитора нет режима {}x{}; без смены режима монитора игра выводится на весь экран без рамки",
+            wanted.0, wanted.1
+        );
+        (Fullscreen::Borderless(None), VideoKind::Borderless)
+    }
 }
 
 /// Последнее известное состояние оконного режима: логический размер и признак «развёрнуто». Обновляется событиями окна, читается при выходе ([`last_window_state`]), чтобы порт мог запомнить размер, который игрок задал рукой.
@@ -1755,10 +1948,16 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
         // (`Fullscreen::Borderless`) остаётся без декораций. HiDPI: размер просится в ЛОГИЧЕСКИХ
         // точках, не физических пикселях — `with_inner_size` хранит значение как есть, и физические
         // пиксели на дисплее с фактором 2 открывали окно вдвое меньше задуманного.
-        let fullscreen = self
-            .policy
-            .fullscreen
-            .then(|| fullscreen_for(el, &self.policy));
+        let (fullscreen, kind) = if self.policy.fullscreen {
+            let (fullscreen, kind) = fullscreen_for(el, &self.policy);
+            (Some(fullscreen), kind)
+        } else {
+            (None, crate::frame_target::VideoKind::Windowed)
+        };
+        self.video_kind = kind;
+        // Размер ширина×высота в полноэкранном режиме без смены режима монитора — разрешение кадра.
+        self.requested_frame = (kind == crate::frame_target::VideoKind::Borderless)
+            .then_some(self.policy.initial_size);
         let attrs = Window::default_attributes()
             .with_decorations(!self.policy.fullscreen)
             .with_transparent(self.policy.transparent)
@@ -1807,6 +2006,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             self.surface_state.resize(physical_size);
             self.input.resize(physical_size);
         }
+        self.log_video();
         self.apply_cursor();
         el.set_control_flow(winit::event_loop::ControlFlow::Poll);
     }
