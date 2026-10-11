@@ -7,6 +7,7 @@ pub mod config;
 pub mod config_sync;
 pub mod debug_port;
 pub mod dev_mode;
+pub mod game_dir;
 pub mod log;
 pub mod logging;
 pub mod yolo;

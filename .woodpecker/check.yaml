@@ -24,11 +24,12 @@ clone:
       - git log --oneline -1
 
 steps:
-  - name: fmt + check_wiring
+  - name: fmt + check_wiring + check_layers
     image: kdr-ci-linux:1
     commands:
       - cargo fmt --all --check
       - python3 tools/check_wiring.py
+      - python3 tools/check_layers.py
 
   - name: clippy + test (linux)
     image: kdr-ci-linux:1

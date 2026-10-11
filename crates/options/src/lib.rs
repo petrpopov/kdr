@@ -17,11 +17,13 @@
 
 pub mod catalog;
 pub mod config;
+pub mod help_data;
 pub mod keymap;
 pub mod mod_scan;
 pub mod paths;
 pub mod settings;
 pub mod video_modes;
+pub mod wiki;
 
 pub use config::Config;
 pub use paths::{config_path, discover_game_root, resolve_config_dir, CONFIG_SUBDIR};

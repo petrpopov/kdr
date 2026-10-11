@@ -1,0 +1,120 @@
+# Справка по KDRPort
+
+Что значит каждая настройка, какие значения допустимы, когда правка подействует и с чем она связана. Страницы построены из каталога настроек порта (`crates/options/src/catalog.rs`) и сверяются с ним тестом, поэтому справка не расходится с игрой. Таблица всех ключей с техническими подробностями — [`docs/options-keys.md`](../options-keys.md).
+
+## Как устроены настройки
+
+- Настройки лежат в файле `kdr_config/system.cfg` рядом с игрой. Меняются в окне `kdrport-options`, во внутриигровом окне настроек (часть ключей) или правкой файла; консоль игры (`set <ключ> <значение>`) работает только в режиме разработчика.
+- Если правка сделана, пока игра идёт, игра подхватывает её сама (файл проверяется раз в секунду). Когда именно подействует каждый ключ, сказано в его разделе: сразу, со следующей карты, только в новой игре или после перезапуска.
+- Ключи с приставкой `port.` добавлены портом, их нет в оригинале. Остальные есть и у оригинала.
+- Клавиши лежат в отдельном файле и описаны на странице «Управление».
+
+## Настройки по группам
+
+### [Видео](video.md)
+
+Окно, картинка, тени и освещение.
+
+- [`port.window.mode`](video.md#portwindowmode) — Режим окна
+- [`port.window.width`](video.md#portwindowwidth) — Ширина окна
+- [`port.window.height`](video.md#portwindowheight) — Высота окна
+- [`system.video.gamma`](video.md#systemvideogamma) — Гамма
+- [`system.video.lightmaps`](video.md#systemvideolightmaps) — Карты освещения
+- [`system.video.shadowquality`](video.md#systemvideoshadowquality) — Качество теней
+- [`system.video.effectsquality`](video.md#systemvideoeffectsquality) — Качество эффектов
+- [`game.animaquality`](video.md#gameanimaquality) — Качество анимации
+- [`port.window.maximized`](video.md#portwindowmaximized) — Открывать окно развёрнутым
+- [`port.window.remember_size`](video.md#portwindowremember_size) — Запоминать размер окна
+- [`system.video.reflection`](video.md#systemvideoreflection) — Отражения
+- [`system.video.shadowrate`](video.md#systemvideoshadowrate) — Период обновления теней, с
+
+### [Звук](sound.md)
+
+Громкости и музыка.
+
+- [`game.sound.musicvol`](sound.md#gamesoundmusicvol) — Громкость музыки
+- [`game.sound.effectsvol`](sound.md#gamesoundeffectsvol) — Громкость эффектов
+- [`game.sound.ambientvol`](sound.md#gamesoundambientvol) — Громкость окружения
+- [`game.sound.voicesvol`](sound.md#gamesoundvoicesvol) — Громкость голосов
+- [`system.sound.themes`](sound.md#systemsoundthemes) — Музыкальные темы
+
+### [Управление](input.md)
+
+Мышь и клавиши. Клавиши хранятся в отдельном файле, их список ниже.
+
+- [`system.input.sensitivity`](input.md#systeminputsensitivity) — Чувствительность мыши
+
+### [Игровой процесс](gameplay.md)
+
+Скорость, сложность и следы на карте.
+
+- [`game.type`](gameplay.md#gametype) — Сложность игры
+- [`game.anispeed`](gameplay.md#gameanispeed) — Скорость анимации
+- [`game.environment`](gameplay.md#gameenvironment) — Фон на локациях
+- [`game.helper`](gameplay.md#gamehelper) — Подсказки помощника
+- [`game.dynamic_lights`](gameplay.md#gamedynamic_lights) — Динамическое освещение
+- [`game.marks_on_walls`](gameplay.md#gamemarks_on_walls) — Следы на стенах
+
+### [Камера](camera.md)
+
+За кем следит камера и как быстро едет.
+
+- [`game.camera_speed`](camera.md#gamecamera_speed) — Скорость камеры
+- [`game.hidden_movement.enemy_related.move`](camera.md#gamehidden_movementenemy_relatedmove) — Следить за движением: враги
+- [`game.hidden_movement.enemy_related.shoot`](camera.md#gamehidden_movementenemy_relatedshoot) — Следить за стрельбой: враги
+- [`game.hidden_movement.friend_related.move`](camera.md#gamehidden_movementfriend_relatedmove) — Следить за движением: союзники
+- [`game.hidden_movement.friend_related.shoot`](camera.md#gamehidden_movementfriend_relatedshoot) — Следить за стрельбой: союзники
+- [`game.hidden_movement.neutral_related.move`](camera.md#gamehidden_movementneutral_relatedmove) — Следить за движением: нейтральные
+- [`game.hidden_movement.neutral_related.shoot`](camera.md#gamehidden_movementneutral_relatedshoot) — Следить за стрельбой: нейтральные
+- [`game.hidden_movement.civilian_humans_traders.move`](camera.md#gamehidden_movementcivilian_humans_tradersmove) — Следить за движением: гражданские и торговцы
+- [`game.hidden_movement.civilian_humans_traders.shoot`](camera.md#gamehidden_movementcivilian_humans_tradersshoot) — Следить за стрельбой: гражданские и торговцы
+- [`game.hidden_movement.civilian_vehicles.move`](camera.md#gamehidden_movementcivilian_vehiclesmove) — Следить за движением: гражданская техника
+- [`game.hidden_movement.civilian_vehicles.shoot`](camera.md#gamehidden_movementcivilian_vehiclesshoot) — Следить за стрельбой: гражданская техника
+
+### [Интерфейс](interface.md)
+
+Подсветки на карте и размер интерфейса.
+
+- [`game.mark_path`](interface.md#gamemark_path) — Показывать путь перемещения
+- [`game.mark_wave_front`](interface.md#gamemark_wave_front) — Показывать доступную область перемещений
+- [`port.ui.scale`](interface.md#portuiscale) — Масштаб интерфейса в уровне
+
+### [YOLO](yolo.md)
+
+Всё, что порт добавил от себя: вид меню и загрузки, звук, журнал, консоль и «затеи», которых нет в оригинале. Затеи работают только при включённом `port.yolo.enabled`.
+
+- [`port.console.enabled`](yolo.md#portconsoleenabled) — Консоль на тильде
+- [`port.debug.enabled`](yolo.md#portdebugenabled) — Режим разработчика
+- [`port.loading.blur_background`](yolo.md#portloadingblur_background) — Размытый фон экрана загрузки
+- [`port.loading.native_size`](yolo.md#portloadingnative_size) — Экран загрузки в родном размере
+- [`port.log.enabled`](yolo.md#portlogenabled) — Записывать лог запуска
+- [`port.menu.blur_background`](yolo.md#portmenublur_background) — Размытый фон меню
+- [`port.menu.blur_brightness`](yolo.md#portmenublur_brightness) — Яркость размытого фона
+- [`port.menu.native_size`](yolo.md#portmenunative_size) — Главное меню в родном размере
+- [`port.sound.hover_fallback`](yolo.md#portsoundhover_fallback) — Звук при наведении на кнопки
+- [`port.yolo.big_squad`](yolo.md#portyolobig_squad) — Отряд больше шести
+- [`port.yolo.carry_transport`](yolo.md#portyolocarry_transport) — Транспорт едет с отрядом
+- [`port.yolo.enabled`](yolo.md#portyoloenabled) — YOLO mode
+- [`port.yolo.implant_extraction`](yolo.md#portyoloimplant_extraction) — Извлечение имплантов с последствиями
+- [`port.yolo.music_no_heavy`](yolo.md#portyolomusic_no_heavy) — Не включать тяжёлую тему боя
+- [`port.yolo.music_peace_only`](yolo.md#portyolomusic_peace_only) — Всегда мирная музыка
+- [`port.yolo.pathfinding`](yolo.md#portyolopathfinding) — Поиск пути
+- [`port.yolo.push_ally`](yolo.md#portyolopush_ally) — Подвинуть союзника
+- [`port.yolo.scanner_mode`](yolo.md#portyoloscanner_mode) — Сканер
+- [`port.yolo.undo_move`](yolo.md#portyoloundo_move) — Отмена хода
+- [`port.yolo.voice_command_chance`](yolo.md#portyolovoice_command_chance) — Реплики при команде, % от обычного
+- [`port.yolo.voice_lazy_npc_chance`](yolo.md#portyolovoice_lazy_npc_chance) — Болтовня от безделья у NPC, % от обычного
+- [`port.yolo.voice_lazy_player_chance`](yolo.md#portyolovoice_lazy_player_chance) — Болтовня от безделья у отряда, % от обычного
+- [`port.yolo.voice_miss_chance`](yolo.md#portyolovoice_miss_chance) — Реплика после промахов, % от обычного
+- [`port.yolo.voice_one_at_a_time`](yolo.md#portyolovoice_one_at_a_time) — Одна фоновая фраза за раз
+
+### [Служебное и устаревшее](legacy.md)
+
+Служебные ключи: обычно их не правят руками.
+
+- [`game.mod`](legacy.md#gamemod) — Модификация
+- [`game.movies`](legacy.md#gamemovies) — Просмотренные ролики (маска)
+
+## Флаги запуска
+
+[Флаги запуска](launch-flags.md): флаги командной строки игры и галки окна запуска.

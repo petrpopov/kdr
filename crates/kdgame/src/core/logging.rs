@@ -211,7 +211,7 @@ pub fn run_logged_parent() -> Option<i32> {
     if options.no_log {
         return None;
     }
-    let root = crate::shell::app::base_dir();
+    let root = crate::core::game_dir::base_dir();
     config::set_game_root(&root);
     // Читается ТОЛЬКО файл, без `SystemConfig::load`: миграция профиля и прочие побочные действия — дело настоящего запуска.
     let config_text = std::fs::read_to_string(config::file_path()).ok();

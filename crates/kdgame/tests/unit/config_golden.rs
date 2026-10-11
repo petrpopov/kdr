@@ -114,3 +114,28 @@ fn hidden_movement_checkboxes_round_trip_between_options_window_and_game() {
         assert!(reread.flag(key), "{key}: окно видит правку меню игры");
     }
 }
+
+/// Каждый флаг справки (`docs/wiki/launch-flags.md`) разбирается игрой: он меняет `LaunchOptions`.
+#[test]
+fn launch_flag_catalog_matches_cli() {
+    use kdgame::core::cli::LaunchOptions;
+    for flag in options::wiki::CLI_FLAGS {
+        let sample = match flag.arg {
+            "-pose" => "1,2,3,4,5",
+            "-entry" => "2",
+            "-phase" | "-seedanger" | "-rngseed" | "-debugport" => "7",
+            _ => "x",
+        };
+        let args: Vec<String> = if flag.value.is_empty() {
+            vec![flag.arg.to_owned()]
+        } else {
+            vec![flag.arg.to_owned(), sample.to_owned()]
+        };
+        assert_ne!(
+            LaunchOptions::from_args(args),
+            LaunchOptions::default(),
+            "{}: игра не узнаёт флаг из справки",
+            flag.arg
+        );
+    }
+}
