@@ -73,7 +73,7 @@ impl MenuScene {
     /// Загрузить выбранный слот: файл читается ЗДЕСЬ, чтобы отказ (`Wrong save version`-класс, мусор, пустой слот) остался СООБЩЕНИЕМ на экране загрузки — процесс жив, менеджер «различает результат/возврат» (`47A4F0`). Успех — смена сцены на [`LoadingScene`].
     pub(super) fn load_from_slot(&mut self, slot: saves::SaveSlot) -> SceneCmd {
         let path = saves::slot_read_path(&self.saves_dir, slot);
-        match saves::load_from_file(&path) {
+        match crate::level::scene::load_save_file(&path, &self.assets) {
             Ok(data) => {
                 self.saveload = None;
                 SceneCmd::Switch(LoadingScene::saved_node(

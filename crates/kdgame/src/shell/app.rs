@@ -157,7 +157,7 @@ pub fn deferred_load_node_from(
 ) -> SceneNode {
     match crate::logic::saves::slot_by_name(save)
         .map(|slot| crate::logic::saves::slot_read_path(saves_dir, slot))
-        .map(|path| crate::logic::saves::load_from_file(&path))
+        .map(|path| crate::level::scene::load_save_file(&path, &assets))
     {
         Some(Ok(data)) => {
             LoadingScene::saved_node(assets, data, options.clone(), system_config.clone())

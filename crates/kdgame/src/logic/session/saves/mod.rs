@@ -609,10 +609,19 @@ pub fn slot_path(saves_dir: &Path, slot: SaveSlot) -> PathBuf {
     saves_dir.join(slot.file_name())
 }
 
-/// Путь ЧТЕНИЯ слота — тот же JSON, что и записи (нет файла — чтение даст [`SaveError::Io`]).
+/// Путь ЧТЕНИЯ слота: JSON порта (`<слот>.json`); если его нет, а рядом лежит сейв оригинала
+/// (`<слот>.sav`, имена оригинала `save0`…`save7`) — он. Нет ни того, ни другого — путь JSON
+/// (чтение даст [`SaveError::Io`]).
 #[must_use]
 pub fn slot_read_path(saves_dir: &Path, slot: SaveSlot) -> PathBuf {
-    slot_path(saves_dir, slot)
+    let json = slot_path(saves_dir, slot);
+    if !json.is_file() && slot != SaveSlot::Quick {
+        let original = saves_dir.join(format!("{}.sav", slot.original_name()));
+        if original.is_file() {
+            return original;
+        }
+    }
+    json
 }
 
 /// Занят ли слот (есть JSON).
@@ -975,7 +984,20 @@ pub fn slot_rows(saves_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
             let modified = std::fs::metadata(&path)
                 .and_then(|meta| meta.modified())
                 .ok();
-            match load_from_file(&path) {
+            let peeked = std::fs::read(&path).map_err(SaveError::Io).and_then(|bytes| {
+                if msav::looks_like_msav(&bytes) {
+                    // Строка слота читает только имя и уровень: полный перевод ей не нужен.
+                    msav::peek(&bytes).map(|(description, level)| {
+                        let mut data = SaveData::empty_body();
+                        data.header.description = description;
+                        data.header.level = level;
+                        data
+                    })
+                } else {
+                    from_json_bytes(&bytes)
+                }
+            });
+            match peeked {
                 Ok(data) => {
                     let named = data.header.description.trim();
                     let caption = if named.is_empty() {

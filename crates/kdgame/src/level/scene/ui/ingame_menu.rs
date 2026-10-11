@@ -198,7 +198,7 @@ impl GameScene {
         slot: crate::logic::saves::SaveSlot,
     ) -> SceneCmd {
         let path = crate::logic::saves::slot_read_path(&self.shell.saves_dir, slot);
-        match crate::logic::saves::load_from_file(path) {
+        match super::super::load_save_file(path, &self.level.assets) {
             Ok(data) => {
                 self.close_ingame_menu();
                 self.input.captured = false;
@@ -229,7 +229,7 @@ impl GameScene {
     pub(in crate::level::scene) fn quickload(&mut self) -> SceneCmd {
         let slot = crate::logic::saves::quick_load_source(&self.shell.saves_dir);
         let path = crate::logic::saves::slot_read_path(&self.shell.saves_dir, slot);
-        match crate::logic::saves::load_from_file(path) {
+        match super::super::load_save_file(path, &self.level.assets) {
             Ok(data) => {
                 self.input.captured = false;
                 self.input.pressed.clear();

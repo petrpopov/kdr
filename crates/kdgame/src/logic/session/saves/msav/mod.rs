@@ -48,6 +48,18 @@ pub fn looks_like_msav(bytes: &[u8]) -> bool {
     bytes.starts_with(&MSAV_MAGIC)
 }
 
+/// Имя слота и уровень сейва — всё, что нужно строке списка слотов (без полного перевода).
+///
+/// # Errors
+/// [`SaveError::BadMagic`]/[`SaveError::Format`] — контейнер или оба куска не разбираются.
+pub fn peek(bytes: &[u8]) -> Result<(String, String), SaveError> {
+    let archive = parse(bytes)?;
+    Ok((
+        chunks::description(archive.required("description")?)?,
+        chunks::level_name(archive.required("Lvdta")?)?,
+    ))
+}
+
 /// Один кусок архива: имя из оглавления, смещение тела и сами байты (без поля длины).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MsavChunk<'a> {

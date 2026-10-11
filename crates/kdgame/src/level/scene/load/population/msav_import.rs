@@ -544,3 +544,29 @@ pub fn import_original_save(bytes: &[u8], assets: &Assets) -> Result<Imported, S
     report.notes.extend(notes);
     Ok(Imported { data, report })
 }
+
+/// Прочитать сейв любого формата: JSON порта или `.sav` оригинала (переводится целиком, с
+/// настоящими таблицами игры). Время записи `.sav` берётся из времени изменения файла.
+///
+/// # Errors
+/// [`SaveError::Io`] — файла нет; [`SaveError::Format`]/[`SaveError::BadMagic`]/
+/// [`SaveError::WrongVersion`] — как у [`crate::logic::saves::load_from_file`].
+pub fn load_save_file(
+    path: impl AsRef<std::path::Path>,
+    assets: &Assets,
+) -> Result<SaveData, SaveError> {
+    let path = path.as_ref();
+    let bytes = std::fs::read(path).map_err(SaveError::Io)?;
+    if !msav::looks_like_msav(&bytes) {
+        return crate::logic::saves::load_from_file(path);
+    }
+    let mut data = import_original_save(&bytes, assets)?.data;
+    if data.header.unix_time == 0 {
+        data.header.unix_time = std::fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|moment| moment.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |elapsed| elapsed.as_secs());
+    }
+    Ok(data)
+}
