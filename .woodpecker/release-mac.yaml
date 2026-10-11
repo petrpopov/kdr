@@ -10,6 +10,13 @@ depends_on:
 labels:
   platform: darwin/amd64
 
+# На Mac нет git-lfs, а LFS в репозитории не используется.
+clone:
+  - name: clone
+    image: woodpeckerci/plugin-git
+    settings:
+      lfs: false
+
 steps:
   - name: release mac (universal)
     image: bash

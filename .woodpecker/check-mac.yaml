@@ -7,6 +7,13 @@ when:
 labels:
   platform: darwin/amd64
 
+# На Mac нет git-lfs, а LFS в репозитории не используется.
+clone:
+  - name: clone
+    image: woodpeckerci/plugin-git
+    settings:
+      lfs: false
+
 steps:
   - name: clippy + test (mac x86_64), build (mac arm)
     image: bash
