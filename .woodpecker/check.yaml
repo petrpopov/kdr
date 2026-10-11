@@ -19,7 +19,7 @@ clone:
     commands:
       - git config --global --add safe.directory '*'
       - git init -q .
-      - git fetch -q --depth=1 file:///mirror.git "$CI_COMMIT_SHA" || { echo "коммита $CI_COMMIT_SHA нет в копии на main: отправьте git push с машины, где у origin два push-адреса"; exit 1; }
+      - 'git fetch -q --depth=1 file:///mirror.git "$CI_COMMIT_SHA" || { echo "коммита $CI_COMMIT_SHA нет в копии на main, отправьте git push с машины, где у origin два push-адреса"; exit 1; }'
       - git checkout -q -f FETCH_HEAD
       - git log --oneline -1
 
