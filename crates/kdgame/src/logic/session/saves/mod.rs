@@ -690,8 +690,44 @@ pub fn to_json(data: &SaveData) -> Result<Vec<u8>, SaveError> {
 /// Как у [`load_from_file`].
 pub fn from_bytes(bytes: &[u8]) -> Result<SaveData, SaveError> {
     if msav::looks_like_msav(bytes) {
-        return msav::import(bytes);
+        return Err(SaveError::Format(
+            "это сейв оригинала (.sav): его переводят с каталогом игры, см. from_bytes_with"
+                .to_owned(),
+        ));
     }
+    from_json_bytes(bytes)
+}
+
+/// То же, что [`from_bytes`], но `.sav` оригинала переводится в модель порта (нужен каталог игры).
+///
+/// # Errors
+/// Как у [`load_from_file`], плюс отказы перевода `.sav` ([`msav::import`]).
+pub fn from_bytes_with(bytes: &[u8], assets: &Assets) -> Result<SaveData, SaveError> {
+    if msav::looks_like_msav(bytes) {
+        return msav::import(bytes, assets).map(|(data, _)| data);
+    }
+    from_json_bytes(bytes)
+}
+
+/// Прочитать сейв с проверкой, `.sav` оригинала переводится (нужен каталог игры).
+///
+/// # Errors
+/// Как у [`load_from_file`], плюс отказы перевода `.sav`.
+pub fn load_from_file_with(path: impl AsRef<Path>, assets: &Assets) -> Result<SaveData, SaveError> {
+    let path = path.as_ref();
+    let bytes = std::fs::read(path).map_err(SaveError::Io)?;
+    let mut data = from_bytes_with(&bytes, assets)?;
+    if data.header.unix_time == 0 {
+        data.header.unix_time = std::fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|moment| moment.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |elapsed| elapsed.as_secs());
+    }
+    Ok(data)
+}
+
+fn from_json_bytes(bytes: &[u8]) -> Result<SaveData, SaveError> {
     let first = bytes.iter().find(|byte| !byte.is_ascii_whitespace());
     if first != Some(&b'{') {
         return Err(SaveError::BadMagic);

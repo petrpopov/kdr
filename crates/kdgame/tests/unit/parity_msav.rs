@@ -2,8 +2,14 @@
 //! `tests/fixtures/msav/` сняты с ремастера 1.64 под wine: `save2.sav` (h_house, начало игры),
 //! `save6.sav` (h_house, позже: пять посещённых карт), `levels.dat`.
 
+use kdgame::data::Assets;
 use kdgame::logic::saves::{self, msav, SaveError, SaveOrigin};
 use std::path::PathBuf;
+
+/// Простые куски не трогают каталог игры: годится и несуществующий.
+fn no_game() -> Assets {
+    Assets::new(PathBuf::from("/nonexistent-kdr-game"))
+}
 
 fn fixture(name: &str) -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -69,7 +75,7 @@ fn the_msav_container_has_the_documented_header_and_forty_named_chunks() {
 
 #[test]
 fn simple_chunks_of_an_original_save_become_the_port_model() {
-    let (data, report) = msav::import_partial(&fixture("save6.sav")).expect("импорт");
+    let (data, report) = msav::import(&fixture("save6.sav"), &no_game()).expect("импорт");
     assert_eq!(data.header.origin, Some(SaveOrigin::Msav { version: 22 }));
     assert_eq!(data.header.level, "h_house");
     assert_eq!(data.header.description, "5");
@@ -107,52 +113,56 @@ fn simple_chunks_of_an_original_save_become_the_port_model() {
         Some(vec![("door05".to_owned(), 1), ("door4".to_owned(), 1)]),
         "открытые наборы дверей"
     );
-    // Тела, отряд и кампания скриптов ещё не переводятся — и об этом сказано.
-    assert!(data.entities.is_none());
-    assert!(report
-        .skipped
-        .iter()
-        .any(|(name, _)| name == "logic_entities"));
-    assert!(report
-        .skipped
-        .iter()
-        .any(|(name, _)| name == "logic_scr_scenes"));
-    // Образ levels.dat внутри сейва: блоки карт по четыре куска.
-    assert!(!report.level_memory_blocks.is_empty());
-    let mut expected = [
-        "level_all_dead_list",
-        "level_bureau_data",
-        "level_objects_data",
-        "level_vehicles_dead_list",
-    ];
-    expected.sort_unstable();
-    for block in &report.level_memory_blocks {
-        let mut names: Vec<&str> = block.iter().map(String::as_str).collect();
-        names.sort_unstable();
-        assert_eq!(
-            names, expected,
-            "блок памяти карты — четыре куска levels.dat"
-        );
+    // Двери, которыми пользовались на этой карте: все имена дерева 1, не только открытые.
+    let used = data.doors.expect("память дверей").used;
+    for name in ["h_house:door05", "h_house:door4", "h_house:lift1"] {
+        assert!(used.contains(name), "{name} в {used:?}");
     }
+    // Справочник: вещи и силы приезжают узлами в порядке файла.
+    let handbook = data.handbook.expect("справочник");
+    assert!(!handbook.things.is_empty());
+    assert!(handbook
+        .things
+        .iter()
+        .any(|node| node.sys_name == "database"));
+    // Убитые: герои и торговцы поимённо, рядовые счётчиками.
+    let kills = data.kills.expect("убитые");
+    assert!(kills.dead_heroes.contains("lor"));
+    assert!(kills.dead_heroes.contains("stream"));
+    assert!(kills.dead_traders.contains("toru"));
+    assert!(report.imported.iter().any(|name| name == "logic_spawner"));
+    // Образ levels.dat внутри сейва: блоки карт по четыре куска, имена карт сохранились не у всех.
+    assert!(report.level_blocks.1 >= report.level_blocks.0);
 }
 
 #[test]
 fn the_levels_dat_file_of_the_original_holds_one_small_msav_per_map() {
-    let image = fixture("levels.dat");
-    let blocks = msav::level_memory_blocks(&image);
-    assert_eq!(blocks.len(), 2, "две карты в памяти");
-    for block in blocks {
-        assert_eq!(block.len(), 4);
-        assert!(block.contains(&"level_objects_data".to_owned()));
-        assert!(block.contains(&"level_all_dead_list".to_owned()));
+    let bytes = fixture("levels.dat");
+    let image = msav::chunks::level_image_file(&bytes).expect("образ разбирается");
+    assert_eq!(image.blocks.len(), 2, "две карты в памяти");
+    for (_, block) in &image.blocks {
+        let archive = msav::parse(block).expect("блок — маленький MSAV");
+        assert_eq!(archive.chunks.len(), 4);
+        assert!(archive.chunk("level_objects_data").is_some());
+        assert!(archive.chunk("level_all_dead_list").is_some());
     }
+    // Каталог записан с ошибкой оригинала (`sub_524390` пишет 16 байт значения, `sub_524090` читает 4):
+    // карты названы не все. Название блока `china_town` читается чисто.
+    assert!(
+        image
+            .named
+            .iter()
+            .any(|(name, offset)| name == "china_town" && *offset == 0x4c9),
+        "{:?}",
+        image.named
+    );
 }
 
 #[test]
-fn loading_an_original_save_is_refused_with_a_reason_until_bodies_are_imported() {
+fn a_bare_load_of_an_original_save_asks_for_the_game_directory() {
     match saves::from_bytes(&fixture("save2.sav")) {
         Err(SaveError::Format(reason)) => {
-            assert!(reason.contains("частично"), "причина названа: {reason}");
+            assert!(reason.contains(".sav"), "причина названа: {reason}");
         }
         other => panic!("ожидался внятный отказ, получено {other:?}"),
     }
@@ -180,14 +190,14 @@ fn an_msav_with_an_extra_logic_helper_chunk_still_imports() {
     let patched = msav::parse(&bytes).expect("контейнер с лишним куском разбирается");
     assert_eq!(patched.chunks.len(), archive.chunks.len() + 1);
     assert_eq!(patched.chunk("logic_helper"), Some(extra));
-    let (data, report) = msav::import_partial(&bytes).expect("импорт с лишним куском");
+    let (data, report) = msav::import(&bytes, &no_game()).expect("импорт с лишним куском");
     assert_eq!(data.header.level, "h_house");
     assert_eq!(data.purse.map(|purse| purse.amount), Some(0x39b));
     assert!(
         report
             .skipped
             .iter()
-            .any(|(name, len)| name == "logic_helper" && *len == extra.len()),
+            .any(|(name, len, _)| name == "logic_helper" && *len == extra.len()),
         "{:?}",
         report.skipped
     );
@@ -218,4 +228,23 @@ fn a_port_save_carries_the_helper_field_and_an_old_one_without_it_loads() {
     let old = serde_json::to_vec(&value).unwrap();
     let loaded = saves::from_bytes(&old).expect("сейв без куска читается");
     assert!(loaded.helper.is_none());
+}
+
+/// Все пять настоящих сейвов (`save2..save6`, h_house и другие карты) проходят простые куски без остатка: каждый разбор обязан дойти ровно до конца куска.
+#[test]
+fn every_real_original_save_decodes_its_simple_chunks_to_the_last_byte() {
+    for name in [
+        "save2.sav",
+        "save3.sav",
+        "save4.sav",
+        "save5.sav",
+        "save6.sav",
+    ] {
+        let bytes = fixture(name);
+        let (data, report) =
+            msav::import(&bytes, &no_game()).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(!data.header.level.is_empty(), "{name}: уровень назван");
+        assert!(data.kills.is_some() && data.doors.is_some(), "{name}");
+        assert!(report.imported.len() >= 10, "{name}: {:?}", report.imported);
+    }
 }

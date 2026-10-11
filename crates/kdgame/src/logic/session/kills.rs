@@ -165,6 +165,36 @@ impl KillCounters {
         }
     }
 
+    /// Перенос записи из сейва оригинала (`level_all_dead_list`, `sub_579AB0`): запись кладётся как есть, без поиска. Поколение синглтона у оригинала в файл не пишется; порт принимает поколение записей ([`Self::adopt_generation`]).
+    pub fn push_imported(
+        &mut self,
+        kind: i32,
+        people: &str,
+        label: &str,
+        zone: &str,
+        counter: u32,
+        generation: i32,
+    ) {
+        self.records.push(CounterRecord {
+            kind,
+            people: people.to_owned(),
+            label: label.to_owned(),
+            zone: zone.to_owned(),
+            counter,
+            generation,
+        });
+    }
+
+    /// Поколение синглтона берётся у записей, перенесённых из `.sav`: оригинал после загрузки видит его нулём (поле не сериализуется), и записи позднего поколения перестают совпадать с запросами — счётчики убитых сбросились бы. Порт сохраняет счёт игрока.
+    pub fn adopt_generation(&mut self) {
+        let mut generations = self.records.iter().map(|record| record.generation);
+        if let Some(first) = generations.next() {
+            if generations.all(|generation| generation == first) {
+                self.generation = first;
+            }
+        }
+    }
+
     /// Сколько записей сейчас в списке: тестовый шов.
     #[doc(hidden)]
     #[must_use]
