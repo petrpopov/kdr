@@ -367,27 +367,10 @@ fn set(_scene: &mut GameScene, args: &[&str]) -> Reply {
 /// Когда правка ключа реестра доходит до игры: консольная `set` отвечает честно, а не «сразу» про всё.
 /// Гамма, громкости и музыкальные темы подхватываются раз в кадр ([`crate::shell::live_settings`], `GameScene::refresh_live_settings`).
 fn when_applied(key: &str) -> &'static str {
-    match key {
-        "port.window.mode"
-        | "port.window.width"
-        | "port.window.height"
-        | "port.window.maximized"
-        | "game.mod"
-        | "port.log.enabled" => "действует после перезапуска игры",
-        "system.video.lightmaps"
-        | "system.video.shadowquality"
-        | "system.video.effectsquality"
-        | "system.video.reflection"
-        | "system.video.shadowrate"
-        | "game.animaquality"
-        | "game.environment" => "действует со следующей карты",
-        "port.loading.native_size" | "port.loading.blur_background" => {
-            "действует со следующей загрузки"
-        }
-        "port.yolo.carry_transport" => "действует со следующего перехода на карту",
-        "game.type" => "действует только в новой игре",
-        _ => "действует сразу",
-    }
+    // Сроки живут в справке каталога (`docs/wiki/`): одно место на консоль и на документ.
+    options::help_data::help(key).map_or("действует сразу", |help| {
+        help.apply.console_text()
+    })
 }
 
 /// Сколько ключей показывает `find`.
