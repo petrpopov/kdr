@@ -23,6 +23,7 @@ fill_folder() { # папка расширение-программ
   cp "$bindir/kdrport$2" "$bindir/kdrport-options$2" "$1/"
   cp -R kdrport_update "$1/"
   cp packaging/README-release.md "$1/README.md"
+  cp LICENSE "$1/LICENSE"
 }
 
 case $os in
@@ -47,6 +48,7 @@ case $os in
     tools/make_macos_app.sh "$version" "$bindir" "$stage/dmg"
     ln -s /Applications "$stage/dmg/Applications"
     cp packaging/README-release.md "$stage/dmg/README.md"
+    cp LICENSE "$stage/dmg/LICENSE"
     rm -f "$out"
     hdiutil create -quiet -volname "KDRPort" -srcfolder "$stage/dmg" -ov -format UDZO "$out"
     ;;
