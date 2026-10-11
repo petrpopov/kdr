@@ -9,18 +9,17 @@
 
 use super::*;
 use crate::logic::death::{DeathStrategy, Group, Inventory, WorldDrops, GROUPS};
-use crate::logic::people::{PersonInfo, PersonRole};
 use crate::logic::experience::Experience;
 use crate::logic::health::Health;
 use crate::logic::hero_records::HeroRecord;
 use crate::logic::levelup;
 use crate::logic::movepoints::{Gait, Stance};
+use crate::logic::people::{PersonInfo, PersonRole};
 use crate::logic::saves::msav::{
     self, display, entities, logic_frame, players, scripts, things::Thing,
 };
 use crate::logic::saves::{
-    SaveBody, SaveCorpse, SaveData, SaveDepot, SaveError, SaveSpectator, SaveSquad,
-    SaveSquadMember,
+    SaveBody, SaveCorpse, SaveData, SaveDepot, SaveError, SaveSpectator, SaveSquad, SaveSquadMember,
 };
 
 /// Итог перевода: модель порта и отчёт.
@@ -92,7 +91,10 @@ fn inventory_of(items: &[(u32, Thing)], notes: &mut Vec<String>) -> Inventory<ca
     let mut inventory = Inventory::new();
     for (slot, thing) in items {
         let Some(item) = thing.to_carried() else {
-            notes.push(format!("предмет {} класса {} не перенесён", thing.name, thing.class));
+            notes.push(format!(
+                "предмет {} класса {} не перенесён",
+                thing.name, thing.class
+            ));
             continue;
         };
         inventory.grow_to(*slot as usize + 1);
@@ -230,7 +232,8 @@ pub fn import_original_save(bytes: &[u8], assets: &Assets) -> Result<Imported, S
     // Квестовые склады и ящики карты: полки по ключу `<карта>:<имя>`.
     let mut shelves = BTreeMap::new();
     for stash in &stashes {
-        let items: Vec<carried::Carried> = stash.items.iter().filter_map(Thing::to_carried).collect();
+        let items: Vec<carried::Carried> =
+            stash.items.iter().filter_map(Thing::to_carried).collect();
         shelves.insert(stash.key.to_lowercase(), items);
     }
     for stored in &boxes {
@@ -305,9 +308,7 @@ pub fn import_original_save(bytes: &[u8], assets: &Assets) -> Result<Imported, S
                 items: hero
                     .items
                     .iter()
-                    .filter_map(|(group, thing)| {
-                        Some((group_of(*group)?, thing.to_carried()?))
-                    })
+                    .filter_map(|(group, thing)| Some((group_of(*group)?, thing.to_carried()?)))
                     .collect(),
                 levelup,
                 health_max: Some(hero.stats[0]),
@@ -350,7 +351,10 @@ pub fn import_original_save(bytes: &[u8], assets: &Assets) -> Result<Imported, S
             Some(display::Cell::Person(cell)) => (cell.position, cell.heading),
             Some(display::Cell::Vehicle(cell)) => (cell.position, cell.heading),
             _ => {
-                notes.push(format!("тело {} ссылается на пустую ячейку {}", body.number, graph.cell));
+                notes.push(format!(
+                    "тело {} ссылается на пустую ячейку {}",
+                    body.number, graph.cell
+                ));
                 continue;
             }
         };
@@ -468,9 +472,10 @@ pub fn import_original_save(bytes: &[u8], assets: &Assets) -> Result<Imported, S
         }
         let info = tables.people.people.get(&person.name);
         // Метка и регион — по записи списка убитых этого имени (счётчик больше нуля).
-        let record = data.kills.as_ref().and_then(|kills| {
-            kills.counters.imported_key_for(&person.name)
-        });
+        let record = data
+            .kills
+            .as_ref()
+            .and_then(|kills| kills.counters.imported_key_for(&person.name));
         let (label, zone) = record.unwrap_or_default();
         corpses.push(SaveCorpse {
             was_number: 0,

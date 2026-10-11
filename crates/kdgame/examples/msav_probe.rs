@@ -22,7 +22,10 @@ fn main() {
                 println!("== {path}");
                 println!(
                     "level {} episode {} phase {} description {:?}",
-                    data.header.level, data.header.episode, data.header.phase, data.header.description
+                    data.header.level,
+                    data.header.episode,
+                    data.header.phase,
+                    data.header.description
                 );
                 println!("imported {}", report.imported.len());
                 for (name, len, why) in &report.skipped {

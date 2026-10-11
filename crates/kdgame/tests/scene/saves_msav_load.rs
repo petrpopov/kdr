@@ -67,7 +67,10 @@ fn both_original_saves_become_json_and_load_into_a_scene_with_their_state() {
         assert_eq!(json, imported, "{name}: JSON не теряет ни одного куска");
         let scene = open(&assets, &json);
         let snapshot = scene.snapshot().expect("сейв снимается");
-        assert_eq!(snapshot.header.level, imported.header.level, "{name}: карта");
+        assert_eq!(
+            snapshot.header.level, imported.header.level,
+            "{name}: карта"
+        );
         assert_eq!(
             scene.debug_money(),
             imported.purse.as_ref().map_or(0, |purse| purse.amount),
@@ -128,8 +131,14 @@ fn both_original_saves_become_json_and_load_into_a_scene_with_their_state() {
             "{name}: трупы"
         );
         assert_eq!(
-            snapshot.kills.as_ref().map(|kills| kills.dead_heroes.clone()),
-            imported.kills.as_ref().map(|kills| kills.dead_heroes.clone()),
+            snapshot
+                .kills
+                .as_ref()
+                .map(|kills| kills.dead_heroes.clone()),
+            imported
+                .kills
+                .as_ref()
+                .map(|kills| kills.dead_heroes.clone()),
             "{name}: убитые герои"
         );
     }
@@ -150,7 +159,11 @@ fn an_original_sav_in_the_saves_folder_loads_as_a_slot_like_json() {
         .iter()
         .find(|row| row.slot == slot)
         .expect("строка слота");
-    assert!(row.occupied && row.readable, "слот читается: {}", row.caption);
+    assert!(
+        row.occupied && row.readable,
+        "слот читается: {}",
+        row.caption
+    );
     assert_eq!(row.caption, "5", "имя слота из файла оригинала");
     let data = load_save_file(&path, &assets).expect(".sav читается как слот");
     assert_eq!(data.header.level, "h_house");

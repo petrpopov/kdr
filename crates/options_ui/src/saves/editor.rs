@@ -94,6 +94,12 @@ impl Editor {
         editor
     }
 
+    /// Корень установки игры.
+    #[must_use]
+    pub fn game_root(&self) -> &Path {
+        &self.game_root
+    }
+
     /// Путь для показа: относительно каталога игры, без абсолютных путей машины.
     #[must_use]
     pub fn shown(&self, path: &Path) -> String {

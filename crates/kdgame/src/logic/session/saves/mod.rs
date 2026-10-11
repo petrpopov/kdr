@@ -984,19 +984,21 @@ pub fn slot_rows(saves_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
             let modified = std::fs::metadata(&path)
                 .and_then(|meta| meta.modified())
                 .ok();
-            let peeked = std::fs::read(&path).map_err(SaveError::Io).and_then(|bytes| {
-                if msav::looks_like_msav(&bytes) {
-                    // Строка слота читает только имя и уровень: полный перевод ей не нужен.
-                    msav::peek(&bytes).map(|(description, level)| {
-                        let mut data = SaveData::empty_body();
-                        data.header.description = description;
-                        data.header.level = level;
-                        data
-                    })
-                } else {
-                    from_json_bytes(&bytes)
-                }
-            });
+            let peeked = std::fs::read(&path)
+                .map_err(SaveError::Io)
+                .and_then(|bytes| {
+                    if msav::looks_like_msav(&bytes) {
+                        // Строка слота читает только имя и уровень: полный перевод ей не нужен.
+                        msav::peek(&bytes).map(|(description, level)| {
+                            let mut data = SaveData::empty_body();
+                            data.header.description = description;
+                            data.header.level = level;
+                            data
+                        })
+                    } else {
+                        from_json_bytes(&bytes)
+                    }
+                });
             match peeked {
                 Ok(data) => {
                     let named = data.header.description.trim();

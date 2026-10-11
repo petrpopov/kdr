@@ -130,7 +130,11 @@ impl PolRuntime {
     }
 
     fn name_condition(&self, id: CondId, name: String, names: &mut Names) {
-        if names.conditions.iter().any(|(index, _)| *index == id.index()) {
+        if names
+            .conditions
+            .iter()
+            .any(|(index, _)| *index == id.index())
+        {
             return;
         }
         names.conditions.push((id.index(), name.clone()));
@@ -152,7 +156,9 @@ impl PolRuntime {
         match &self.registry.task_nodes[id.index()].kind {
             TaskKind::List(members) => {
                 for (position, member) in members.iter().enumerate() {
-                    names.tasks.push((member.index(), format!("{base}:{position}")));
+                    names
+                        .tasks
+                        .push((member.index(), format!("{base}:{position}")));
                 }
             }
             _ => names.tasks.push((id.index(), format!("{base}:0"))),
@@ -352,10 +358,7 @@ impl PolRuntime {
             .into_iter()
             .map(|name| name.to_lowercase())
             .collect();
-        self.registry.heroes = heroes
-            .into_iter()
-            .map(|name| name.to_lowercase())
-            .collect();
+        self.registry.heroes = heroes.into_iter().map(|name| name.to_lowercase()).collect();
         self.level = (!level.is_empty()).then(|| level.to_owned());
     }
 }

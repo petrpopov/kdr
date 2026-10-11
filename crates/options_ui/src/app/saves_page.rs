@@ -1,6 +1,7 @@
 //! Вкладка «Сейвы»: слева JSON выбранной секции (с подсветкой и показом ошибок разбора), справа та
 //! же секция формой с подсказками под полями. Всё состояние и правила — в [`crate::saves`], здесь
 //! только рисование.
+use crate::saves::convert::{self, ConvertReport};
 use crate::saves::editor::{CatalogState, Editor, TextError};
 use crate::saves::highlight::{self, Kind};
 use crate::saves::hints;
@@ -48,8 +49,23 @@ impl Default for AddItem {
     }
 }
 
+/// Состояние конвертера «.sav ремастера -> JSON».
+#[derive(Default)]
+pub struct ConvertState {
+    /// Сейвы оригинала каталога `saves`.
+    pub files: Vec<PathBuf>,
+    pub selected: Option<usize>,
+    /// Перевод идёт в фоне: окно не ждёт.
+    pub running: Option<std::sync::mpsc::Receiver<Result<ConvertReport, String>>>,
+    /// Итог последнего перевода.
+    pub last: Option<Result<ConvertReport, String>>,
+    /// Список уже читался.
+    pub listed: bool,
+}
+
 pub struct SavesPage {
     pub editor: Editor,
+    pub convert: ConvertState,
     add: AddItem,
     /// Первый показ вкладки уже открыл сейв из списка.
     auto_opened: bool,
@@ -62,6 +78,7 @@ impl SavesPage {
     pub fn new(game_root: PathBuf) -> Self {
         Self {
             editor: Editor::new(game_root),
+            convert: ConvertState::default(),
             add: AddItem::default(),
             auto_opened: false,
             job_cache: None,
@@ -90,6 +107,7 @@ impl SavesPage {
             .weak()
             .small(),
         );
+        self.convert_block(ui);
         self.file_row(ui);
         if self.editor.doc.is_none() {
             self.status_line(ui);
@@ -105,6 +123,196 @@ impl SavesPage {
             self.json_pane(&mut columns[0], height);
             self.form_pane(&mut columns[1], height);
         });
+    }
+
+    /// Перечитать список сейвов оригинала.
+    fn refresh_originals(&mut self) {
+        let current = self
+            .convert
+            .selected
+            .and_then(|i| self.convert.files.get(i))
+            .cloned();
+        self.convert.files = convert::list_originals(self.editor.game_root());
+        self.convert.selected = current
+            .and_then(|path| self.convert.files.iter().position(|p| *p == path))
+            .or_else(|| (!self.convert.files.is_empty()).then_some(0));
+        self.convert.listed = true;
+    }
+
+    /// Забрать итог фонового перевода, если он готов.
+    fn poll_convert(&mut self, ui: &egui::Ui) {
+        let Some(receiver) = &self.convert.running else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(result) => {
+                self.convert.running = None;
+                if result.is_ok() {
+                    self.editor.refresh_files();
+                }
+                self.convert.last = Some(result);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.convert.running = None;
+                self.convert.last = Some(Err("перевод оборвался без ответа".to_owned()));
+            }
+        }
+    }
+
+    /// Блок конвертера: выбрать `.sav`, перевести в `saveN.json`, показать итог и то, что не переведено.
+    fn convert_block(&mut self, ui: &mut egui::Ui) {
+        if !self.convert.listed {
+            self.refresh_originals();
+        }
+        self.poll_convert(ui);
+        egui::CollapsingHeader::new(RichText::new("Перевести сейв ремастера (.sav) в JSON порта").strong())
+            .id_salt("convert_sav")
+            .default_open(self.editor.files.is_empty())
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new(
+                        "Берёт .sav оригинала из saves/ и записывает рядом saveN.json, который игра грузит как свой. Если такой JSON уже есть, прежний сохраняется копией «.json.bak».",
+                    )
+                    .weak()
+                    .small(),
+                );
+                ui.horizontal(|ui| {
+                    ui.label(".sav:");
+                    let shown = |editor: &Editor, path: &PathBuf| editor.shown(path);
+                    let selected_text = self
+                        .convert
+                        .selected
+                        .and_then(|i| self.convert.files.get(i))
+                        .map_or_else(|| "— нет .sav —".to_owned(), |p| shown(&self.editor, p));
+                    let mut picked = None;
+                    egui::ComboBox::from_id_salt("convert_file")
+                        .selected_text(selected_text)
+                        .width(300.0)
+                        .show_ui(ui, |ui| {
+                            for (index, path) in self.convert.files.iter().enumerate() {
+                                if ui
+                                    .selectable_label(
+                                        self.convert.selected == Some(index),
+                                        shown(&self.editor, path),
+                                    )
+                                    .clicked()
+                                {
+                                    picked = Some(index);
+                                }
+                            }
+                        });
+                    if picked.is_some() {
+                        self.convert.selected = picked;
+                    }
+                    if ui.button("Обновить").clicked() {
+                        self.refresh_originals();
+                    }
+                });
+                let source = self
+                    .convert
+                    .selected
+                    .and_then(|i| self.convert.files.get(i))
+                    .cloned();
+                if let Some(source) = &source {
+                    let target = convert::target_for(source);
+                    let overwrite = target.is_file();
+                    ui.label(
+                        RichText::new(format!(
+                            "Будет записан {}{}",
+                            self.editor.shown(&target),
+                            if overwrite {
+                                " (такой файл есть: прежний уйдёт в копию .bak)"
+                            } else {
+                                ""
+                            }
+                        ))
+                        .small(),
+                    );
+                } else {
+                    ui.label(
+                        RichText::new("В saves/ нет сейвов оригинала (*.sav).")
+                            .color(theme::WARN)
+                            .small(),
+                    );
+                }
+                let busy = self.convert.running.is_some();
+                let button = ui.add_enabled(
+                    source.is_some() && !busy,
+                    egui::Button::new(if busy { "Перевожу…" } else { "Перевести в JSON" }),
+                );
+                if button.clicked() {
+                    if let Some(source) = source {
+                        let root = self.editor.game_root().to_path_buf();
+                        let (sender, receiver) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let _ = sender.send(convert::convert(&root, &source));
+                        });
+                        self.convert.running = Some(receiver);
+                        self.convert.last = None;
+                    }
+                }
+                self.convert_result(ui);
+            });
+    }
+
+    /// Итог последнего перевода: что записано и честный список того, что не переведено.
+    fn convert_result(&self, ui: &mut egui::Ui) {
+        match &self.convert.last {
+            None => {}
+            Some(Err(error)) => {
+                ui.label(
+                    RichText::new(self.editor.clean(&format!("Не получилось: {error}")))
+                        .color(Color32::LIGHT_RED)
+                        .small(),
+                );
+            }
+            Some(Ok(report)) => {
+                ui.label(
+                    RichText::new(format!(
+                        "Готово: {} -> {} (карта {}, имя слота «{}», переведено кусков: {}).",
+                        self.editor.shown(&report.source),
+                        self.editor.shown(&report.target),
+                        report.level,
+                        report.description,
+                        report.imported
+                    ))
+                    .color(Color32::from_rgb(120, 200, 120))
+                    .small(),
+                );
+                if let Some(backup) = &report.backup {
+                    ui.label(
+                        RichText::new(format!(
+                            "Прежний JSON сохранён: {}",
+                            self.editor.shown(backup)
+                        ))
+                        .small(),
+                    );
+                }
+                if !report.skipped.is_empty() || !report.notes.is_empty() {
+                    egui::CollapsingHeader::new(
+                        RichText::new(format!(
+                            "Не переведено кусков: {}; замечаний: {}",
+                            report.skipped.len(),
+                            report.notes.len()
+                        ))
+                        .small(),
+                    )
+                    .id_salt("convert_skipped")
+                    .show(ui, |ui| {
+                        for (name, reason) in &report.skipped {
+                            ui.label(RichText::new(format!("{name}: {reason}")).weak().small());
+                        }
+                        for note in &report.notes {
+                            ui.label(RichText::new(self.editor.clean(note)).weak().small());
+                        }
+                    });
+                }
+            }
+        }
     }
 
     fn file_row(&mut self, ui: &mut egui::Ui) {
