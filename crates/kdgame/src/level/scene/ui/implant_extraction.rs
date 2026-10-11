@@ -96,7 +96,7 @@ impl GameScene {
             .is_some_and(|view| view.strategy.kind == crate::logic::slots::StrategyKind::Implant)
     }
 
-    /// «Да»: имплант на курсор, прибавка снята, тело обездвижено, штраф записан. Раскладка берётся свежая (вопрос модален, ничего не сдвинулось).
+    /// «Да»: имплант уничтожается (не на курсор и не на пол, просьба владельца 2026-10-11), прибавка снята, в бою тело обездвижено, штраф записан. Раскладка берётся свежая (вопрос модален, ничего не сдвинулось).
     fn extract_implant_confirmed(&mut self, index: usize, at: (i32, i32)) {
         use crate::logic::slot_view::SlotHit;
 
@@ -116,12 +116,7 @@ impl GameScene {
         else {
             return;
         };
-        let (slot, footprint, icon, rect) = (
-            slot_item.inventory_slot,
-            slot_item.footprint,
-            slot_item.icon.clone(),
-            slot_item.rect,
-        );
+        let slot = slot_item.inventory_slot;
         let Some(placement) = self.try_body_mut(index) else {
             return;
         };
@@ -130,38 +125,39 @@ impl GameScene {
         };
         self.inventory.cells.forget(group, slot);
         let effect = self.implant_effect_of(&carried);
-        self.inventory.held = Some(crate::logic::slot_drag::Held {
-            item: carried,
-            from_group: group,
-            from_slot: slot,
-            footprint,
-            icon,
-            grab: (at.0 - rect[0], at.1 - rect[1]),
-        });
+        // Вынутый имплант уничтожается: `carried` просто выпадает из области видимости.
         self.apply_implant_extraction(index, effect);
     }
 
-    /// Последствия извлечения для тела `index` ({ДИЗ решение порта}): прибавка снята, тело без хода, штраф записан. Зовут «да» вопроса и вытеснение импланта при обмене.
+    /// Последствия извлечения для тела `index` ({ДИЗ решение порта}): прибавка снята, штраф записан; обездвиживание до конца хода — ТОЛЬКО в пошаговом (боевом) режиме: в мирном ходов нет, и флаг держал бы бойца на месте навсегда. Зовут «да» вопроса и вытеснение импланта при обмене.
     pub(in crate::level::scene) fn apply_implant_extraction(
         &mut self,
         index: usize,
         effect: Option<(crate::logic::implants::EffectChannel, i32)>,
     ) {
+        let in_combat = self.combat_mode();
         let Some(placement) = self.try_body_mut(index) else {
             return;
         };
-        match effect {
-            Some((channel, amount)) => placement.extract_implant(channel, amount),
-            None => placement.implant_shock = true,
+        if let Some((channel, amount)) = effect {
+            placement.extract_implant(channel, amount);
         }
-        // «Потерять очки действия до конца хода»: баланс в ноль; в мирное время учёта очков нет, там держит флаг `implant_shock`.
-        if placement.current_mp.is_some() {
+        placement.implant_shock = in_combat;
+        // «Потерять очки действия до конца хода» — только в бою: баланс в ноль.
+        if in_combat && placement.current_mp.is_some() {
             placement.current_mp = Some(0);
         }
-        self.post_message(
-            "Имплант удалён: персонаж без сил до конца хода, характеристики восстановятся за три хода.",
-        );
-        self.tech_note("имплант извлечён (YOLO): прибавка снята, ход потерян, штраф на три хода");
+        self.post_message(if in_combat {
+            "Имплант удалён: персонаж без сил до конца хода, характеристики восстановятся за три хода."
+        } else {
+            "Имплант удалён: характеристики восстановятся за три хода."
+        });
+        self.tech_note("имплант извлечён (YOLO): уничтожен, прибавка снята, штраф на три хода");
+    }
+
+    /// Обездвижен ли боец извлечением импланта: флаг действует только в бою (бой мог кончиться раньше, чем начался следующий ход бойца).
+    pub(in crate::level::scene) fn implant_immobilized(&self, index: usize) -> bool {
+        self.combat_mode() && self.try_body(index).is_some_and(|body| body.implant_shock)
     }
 
     /// Один ввод, пока висит «удалить имплант?» — форма [`Self::pump_dismiss_question`].

@@ -258,8 +258,9 @@ impl GameScene {
         if drop.is_implant_group(group) {
             // YOLO «извлечение имплантов»: вытесненный имплант — тоже извлечённый, те же последствия (вопроса нет: обмен игрок сделал сам).
             if crate::core::yolo_gear::implant_extraction() {
-                if let Some(evicted) = self.inventory.held.as_ref().map(|held| held.item.clone()) {
-                    let effect = self.implant_effect_of(&evicted);
+                // Вытесненный имплант уничтожается, как и вынутый вручную: на курсор он не попадает.
+                if let Some(evicted) = self.inventory.held.take() {
+                    let effect = self.implant_effect_of(&evicted.item);
                     self.apply_implant_extraction(drop.index, effect);
                 }
             }

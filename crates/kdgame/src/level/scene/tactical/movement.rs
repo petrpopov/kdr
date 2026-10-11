@@ -55,7 +55,7 @@ impl GameScene {
             return false;
         }
         // YOLO «извлечение имплантов»: тело, у которого только что вынули имплант, без хода до начала своего следующего хода ([`PopulationPlacement::implant_shock`]); у оригинала поля нет.
-        if self.try_body(index).is_some_and(|body| body.implant_shock) {
+        if self.implant_immobilized(index) {
             eprintln!(
                 "kdr level {}: body {index} is recovering from an implant extraction and cannot move",
                 self.level.name

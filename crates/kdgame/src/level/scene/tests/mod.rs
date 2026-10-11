@@ -40,6 +40,7 @@ mod grid_overlay;
 mod hero_return;
 mod hex_inspector;
 mod hidden_turn;
+mod implant_extraction;
 mod input;
 mod items_and_stance;
 mod keymap;
