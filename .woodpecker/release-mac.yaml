@@ -21,11 +21,14 @@ steps:
   - name: release mac (universal)
     image: bash
     environment:
+      # Сборщик local подменяет HOME на временный каталог: rustup и cargo ищем по абсолютным путям.
+      RUSTUP_HOME: /Users/devtest/.rustup
+      CARGO_HOME: /Users/devtest/.cargo
       GH_TOKEN:
         from_secret: github_token
     commands:
-      - mkdir -p "$HOME/kdr-ci/cache/target" && ln -sfn "$HOME/kdr-ci/cache/target" target
-      - export PATH="$HOME/kdr-ci/bin:$PATH" MACOSX_DEPLOYMENT_TARGET=11.0
+      - mkdir -p "/Users/devtest/kdr-ci/cache/target" && ln -sfn "/Users/devtest/kdr-ci/cache/target" target
+      - export PATH="/Users/devtest/kdr-ci/bin:$PATH" MACOSX_DEPLOYMENT_TARGET=11.0
       - cargo build --release --locked --target x86_64-apple-darwin -p kdr-game -p options_ui
       - cargo build --release --locked --target aarch64-apple-darwin -p kdr-game -p options_ui
       - mkdir -p target/universal
