@@ -525,7 +525,51 @@ pub fn import_original_save(bytes: &[u8], assets: &Assets) -> Result<Imported, S
         .filter(|body| body.class == entities::BodyClass::Vehicle && body.word & 0xFF == 4)
         .map(|body| body.number as usize)
         .collect();
-    let _ = ring;
+    // Чья очередь: первое слово кольца — номер ходящего слота (`sub_556E90`: `*this`, затем семь
+    // ячеек); сами стороны пересобирает вход на карту.
+    data.turn_current = Some(ring.top as usize);
+    // Пулы брошенных камер и щитов, горящая земля: у образцов все три пусты. Непустые раскладки
+    // не снимались ни с одного настоящего файла: не выдумываем, а честно говорим.
+    for (name, empty) in [
+        (
+            "logic_camera_pool",
+            archive.chunk("logic_camera_pool").map(|bytes| bytes == [0]),
+        ),
+        (
+            "logic_shield_pool",
+            archive.chunk("logic_shield_pool").map(|bytes| bytes == [0]),
+        ),
+        (
+            "logic_risk_area",
+            archive
+                .chunk("logic_risk_area")
+                .map(|bytes| bytes == [0xFF; 4]),
+        ),
+    ] {
+        match empty {
+            Some(true) => {
+                report.imported.push(name.to_owned());
+                match name {
+                    "logic_camera_pool" => data.thrown_cameras = Some(Vec::new()),
+                    "logic_shield_pool" => data.shields = Some(Vec::new()),
+                    _ => data.ground_fires = Some(Vec::new()),
+                }
+            }
+            Some(false) => report.notes.push(format!(
+                "{name}: не пуст, а раскладка непустого куска не снималась ни с одного настоящего файла, поэтому не перенесён"
+            )),
+            None => {}
+        }
+    }
+    // Наблюдатель команды игрока: пустой кусок (0 байт) означает «никого не видели» (так у всех образцов).
+    match archive.chunk("logic_player_spectator") {
+        Some([]) => report.imported.push("logic_player_spectator".to_owned()),
+        Some(_) => report.notes.push(
+            "logic_player_spectator: не пуст, раскладка непустого куска не снималась, поэтому не перенесён"
+                .to_owned(),
+        ),
+        None => {}
+    }
     data.spectator = Some(SaveSpectator {
         ever_seen: Vec::new(),
         drawn,
@@ -542,6 +586,7 @@ pub fn import_original_save(bytes: &[u8], assets: &Assets) -> Result<Imported, S
         report.imported.push(name.to_owned());
     }
     report.notes.extend(notes);
+    msav::finish_report(&archive, &mut report);
     Ok(Imported { data, report })
 }
 

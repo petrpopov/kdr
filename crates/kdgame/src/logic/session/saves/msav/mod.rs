@@ -193,8 +193,20 @@ pub fn import(bytes: &[u8], assets: &Assets) -> Result<(SaveData, ImportReport),
     });
     import_world(&archive, &mut data, &mut report)?;
     import_logic(&archive, assets, &mut data, &mut report)?;
+    finish_report(&archive, &mut report);
+    Ok((data, report))
+}
+
+/// Пересчитать список «не переведено» по тому, что уже отмечено переведённым. Зовётся в конце
+/// перевода (и логическим слоем, и сборщиком тел сцены): отметки второго ложатся позже первого.
+pub fn finish_report(archive: &MsavArchive<'_>, report: &mut ImportReport) {
+    report.skipped.clear();
     for chunk in &archive.chunks {
-        if report.imported.contains(&chunk.name) {
+        if report
+            .imported
+            .iter()
+            .any(|name| name.starts_with(&chunk.name))
+        {
             continue;
         }
         let reason = NOT_NEEDED
@@ -205,7 +217,6 @@ pub fn import(bytes: &[u8], assets: &Assets) -> Result<(SaveData, ImportReport),
             .skipped
             .push((chunk.name.clone(), chunk.data.len(), reason));
     }
-    Ok((data, report))
 }
 
 /// Половина «мир»: имя слота, уровень.
