@@ -287,6 +287,27 @@ pub fn diary(bytes: &[u8]) -> Result<(i32, Vec<Record>), SaveError> {
     Ok((last_id, records))
 }
 
+/// `logic_player_spectator` до версии 6 (`sub_585980`, игра 2002 года `sub_501860`): слово (у
+/// образцов 1) и номера тел, помеченных «нарисован для стороны игрока», до нуля. С версии 6 метка
+/// лежит в самом теле (`Marker::flags`), а кусок пуст.
+///
+/// # Errors
+/// Раскладка не сошлась.
+pub fn spectator_legacy(bytes: &[u8]) -> Result<(u32, Vec<u32>), SaveError> {
+    let mut fields = Fields::new(bytes, "logic_player_spectator");
+    let word = fields.u32()?;
+    let mut drawn = Vec::new();
+    loop {
+        let number = fields.u32()?;
+        if number == 0 {
+            break;
+        }
+        drawn.push(number);
+    }
+    fields.finish()?;
+    Ok((word, drawn))
+}
+
 /// Образ `levels.dat` внутри сейва (`logic_level_data`): файловая куча блоков карт
 /// (`sub_5216C0`/`sub_521900`). Вид: `u32` смещение каталога, `u32` размер файла, затем с байта 8
 /// блоки `[u32 длина вместе с полем][MSAV из четырёх кусков]`, в конце каталог

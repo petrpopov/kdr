@@ -28,6 +28,18 @@ pub enum Node {
         flag: u8,
         tail: Vec<u32>,
     },
+    /// `AssaultTechEnemyNode`: раскладка та же, что у `PatrolTechEnemyNode` (`sub_5AABF0`).
+    AssaultTech {
+        words: Vec<u32>,
+        flag: u8,
+        tail: Vec<u32>,
+    },
+    /// `BusNode` (`sub_597E60`): три слова и вложенный маршрут (`SimpleBusRoute` — одна строка).
+    Bus {
+        words: [u32; 3],
+        route_class: String,
+        route: String,
+    },
     /// `FixedEnemyNode`: 13 слов.
     Fixed { words: Vec<u32> },
     /// `AssaultEnemyNode`: 11 слов, байт, 6 слов, строка, пары слов.
@@ -103,6 +115,25 @@ fn read_node(fields: &mut Fields<'_>, class: &str) -> Result<Node, SaveError> {
             flag: fields.u8()?,
             tail: words(fields, 5)?,
         },
+        "AssaultTechEnemyNode" => Node::AssaultTech {
+            words: words(fields, 9)?,
+            flag: fields.u8()?,
+            tail: words(fields, 5)?,
+        },
+        "BusNode" => {
+            let words = [fields.u32()?, fields.u32()?, fields.u32()?];
+            let route_class = fields.string()?;
+            if route_class != "SimpleBusRoute" {
+                return Err(format_error(format!(
+                    "у BusNode ожидался SimpleBusRoute, а не {route_class}"
+                )));
+            }
+            Node::Bus {
+                words,
+                route_class,
+                route: fields.string()?,
+            }
+        }
         "FixedEnemyNode" => Node::Fixed {
             words: words(fields, 13)?,
         },
@@ -110,12 +141,18 @@ fn read_node(fields: &mut Fields<'_>, class: &str) -> Result<Node, SaveError> {
             let w = words(fields, 11)?;
             let flag = fields.u8()?;
             let tail = words(fields, 6)?;
-            let text = fields.string()?;
-            let count = fields.u32()? as usize;
-            let mut pairs = Vec::with_capacity(count);
-            for _ in 0..count {
-                pairs.push((fields.u32()?, fields.u32()?));
-            }
+            // Игра 2002 года (`sub_527840`) строку и пары не пишет: они появились позже.
+            let (text, pairs) = if fields.version() > super::fields::GAME_2002_VERSION {
+                let text = fields.string()?;
+                let count = fields.u32()? as usize;
+                let mut pairs = Vec::with_capacity(count);
+                for _ in 0..count {
+                    pairs.push((fields.u32()?, fields.u32()?));
+                }
+                (text, pairs)
+            } else {
+                (String::new(), Vec::new())
+            };
             Node::Assault {
                 words: w,
                 flag,
@@ -154,7 +191,12 @@ fn read_node(fields: &mut Fields<'_>, class: &str) -> Result<Node, SaveError> {
         "TradingBotNode" => Node::TradingBot {
             words: words(fields, 11)?,
         },
-        other => return Err(format_error(format!("узел ИИ {other} неизвестен"))),
+        other => {
+            return Err(format_error(format!(
+                "узел ИИ {other} неизвестен (на {:#x})",
+                fields.position()
+            )))
+        }
     })
 }
 
@@ -163,10 +205,23 @@ fn read_node(fields: &mut Fields<'_>, class: &str) -> Result<Node, SaveError> {
 /// # Errors
 /// Раскладка не сошлась.
 pub fn decode(bytes: &[u8]) -> Result<Players, SaveError> {
-    let mut fields = Fields::new(bytes, "logic_players");
+    decode_versioned(bytes, super::fields::CURRENT_VERSION)
+}
+
+/// То же для архива версии `version`.
+///
+/// # Errors
+/// Раскладка не сошлась.
+pub fn decode_versioned(bytes: &[u8], version: u32) -> Result<Players, SaveError> {
+    let mut fields = Fields::new(bytes, "logic_players").with_version(version);
     let top = fields.u32()?;
-    let mut slots = Vec::with_capacity(7);
-    for _ in 0..7 {
+    let count = if version > super::fields::GAME_2002_VERSION {
+        7
+    } else {
+        3
+    }; // игра 2002: три игрока (`sub_578EB0`)
+    let mut slots = Vec::with_capacity(count);
+    for _ in 0..count {
         if !fields.flag()? {
             slots.push(None);
             continue;

@@ -163,9 +163,15 @@ pub struct Entity {
 }
 
 fn read_marker(fields: &mut Fields<'_>, class: String) -> Result<Marker, SaveError> {
-    let words = [fields.u32()?, fields.u32()?];
-    let mut flags = [0_u8; 5];
-    flags.copy_from_slice(fields.take(5)?);
+    // До версии 6 база метки (`sub_5ACD10`) не читает ничего: слова и флаги остаются нулями.
+    let (words, flags) = if fields.version() >= 6 {
+        let words = [fields.u32()?, fields.u32()?];
+        let mut flags = [0_u8; 5];
+        flags.copy_from_slice(fields.take(5)?);
+        (words, flags)
+    } else {
+        ([0; 2], [0_u8; 5])
+    };
     Ok(Marker {
         class,
         words,
@@ -303,9 +309,26 @@ fn read_human(fields: &mut Fields<'_>) -> Result<HumanContext, SaveError> {
         inventory.push((slot, things::read_classed(fields)?));
     }
     let selected = fields.u32()?;
-    let queue84 = read_words::<21>(fields)?;
-    let queue60 = read_words::<15>(fields)?;
-    let tail_a = read_words::<5>(fields)?;
+    // Очереди восстановления (`sub_517B20`, ветка чтения): с версии 14 — 84+60+20 байт, с 13 —
+    // 84+48+16, раньше — три блока по 12 байт (девять слов), из которых оригинал выводит
+    // остальное. Порту очереди не нужны: у старых версий остаются нулями.
+    let version = fields.version();
+    let mut queue84 = [0_u32; 21];
+    let mut queue60 = [0_u32; 15];
+    let mut tail_a = [0_u32; 5];
+    if version >= 0xE {
+        queue84 = read_words::<21>(fields)?;
+        queue60 = read_words::<15>(fields)?;
+        tail_a = read_words::<5>(fields)?;
+    } else if version >= 0xD {
+        queue84 = read_words::<21>(fields)?;
+        let short = read_words::<12>(fields)?;
+        queue60[..12].copy_from_slice(&short);
+        let short = read_words::<4>(fields)?;
+        tail_a[..4].copy_from_slice(&short);
+    } else {
+        let _legacy = read_words::<9>(fields)?;
+    }
     let tail_b = read_words::<5>(fields)?;
     let panic = if fields.flag()? {
         let class = fields.string()?;
@@ -356,9 +379,10 @@ fn read_vehicle(fields: &mut Fields<'_>) -> Result<VehicleContext, SaveError> {
     let words = read_words::<3>(fields)?;
     let crew = if fields.flag()? {
         let class = fields.string()?;
-        if class != "UsualCrewStrategy" {
+        // `BusCrewStrategy` (автобус) пишет те же два слова (`sub_5826D0`).
+        if class != "UsualCrewStrategy" && class != "BusCrewStrategy" {
             return Err(format_error(format!(
-                "ожидался UsualCrewStrategy, а не {class}"
+                "ожидался UsualCrewStrategy или BusCrewStrategy, а не {class}"
             )));
         }
         Some((fields.u32()?, fields.u32()?))
@@ -478,7 +502,15 @@ fn read_entity(
 /// # Errors
 /// Раскладка не сошлась.
 pub fn decode(bytes: &[u8]) -> Result<Vec<Entity>, SaveError> {
-    let mut fields = Fields::new(bytes, "logic_entities");
+    decode_versioned(bytes, super::fields::CURRENT_VERSION)
+}
+
+/// То же для архива версии `version` (читатели оригинала ветвятся по ней).
+///
+/// # Errors
+/// Раскладка не сошлась.
+pub fn decode_versioned(bytes: &[u8], version: u32) -> Result<Vec<Entity>, SaveError> {
+    let mut fields = Fields::new(bytes, "logic_entities").with_version(version);
     let mut index = Vec::new();
     loop {
         let number = fields.u32()?;

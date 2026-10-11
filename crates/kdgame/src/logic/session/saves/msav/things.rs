@@ -11,8 +11,8 @@ use super::super::SaveError;
 use super::fields::{format_error, Fields};
 use crate::logic::carried::Carried;
 
-/// Метка версии 1 предмета (`-65535`).
-const THING_MARKER: u32 = 0xFFFF_0001;
+/// Старшие 16 бит метки версии потока предмета (`-65535` = версия 1).
+const THING_MARKER_MASK: u32 = 0xFFFF_0000;
 
 /// Один предмет сейва.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,18 +62,24 @@ pub fn read(fields: &mut Fields<'_>, class: &str) -> Result<Thing, SaveError> {
     }
     let words = [fields.u32()?, fields.u32()?, fields.u32()?];
     let name = fields.string()?;
-    let marker = fields.u32()?;
-    if marker != THING_MARKER {
-        return Err(format_error(format!(
-            "предмет {name}: метка {marker:#x}, ожидалась {THING_MARKER:#x}"
-        )));
-    }
-    let kind = fields.u32()?;
+    // Метка версии необязательна (`sub_53BDB0`, ветка чтения): если старшие 16 бит слова
+    // `0xFFFF`, это версия потока и вид идёт следом; иначе слово и есть вид, версия 0
+    // (так пишет игра 2002 года, MSAV версии 4).
+    let first = fields.u32()?;
+    let (version, kind) = if first & 0xFFFF_0000 == THING_MARKER_MASK {
+        (first & 0xFFFF, fields.u32()?)
+    } else {
+        (0, first)
+    };
     let holder = if fields.flag()? {
         Some(fields.u32()?)
     } else {
         None
     };
+    if version < 1 && fields.flag()? {
+        // Устаревшая строка версии 0: читается и отбрасывается.
+        fields.string()?;
+    }
     let mut thing = Thing {
         class: class.to_owned(),
         words,

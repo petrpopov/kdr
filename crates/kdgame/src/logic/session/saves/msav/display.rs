@@ -66,6 +66,16 @@ fn read_strings<const N: usize>(fields: &mut Fields<'_>) -> Result<[String; N], 
     Ok(out)
 }
 
+/// Навески (строки облика) в ячейке: у игры 2002 года счётчика нет, у машин — с версии 9
+/// (`sub_446980`: `версия >= 9`).
+fn read_attachments(fields: &mut Fields<'_>, since: u32) -> Result<Vec<String>, SaveError> {
+    if fields.version() < since {
+        return Ok(Vec::new());
+    }
+    let count = fields.u32()? as usize;
+    (0..count).map(|_| fields.string()).collect()
+}
+
 fn read_person(fields: &mut Fields<'_>) -> Result<PersonCell, SaveError> {
     let species = fields.string()?;
     let name = fields.string()?;
@@ -80,10 +90,8 @@ fn read_person(fields: &mut Fields<'_>) -> Result<PersonCell, SaveError> {
     let words8 = [fields.u32()?, fields.u32()?, fields.u32()?];
     let mut bytes32 = [0_u8; 4];
     bytes32.copy_from_slice(fields.take(4)?);
-    let count = fields.u32()? as usize;
-    let attachments = (0..count)
-        .map(|_| fields.string())
-        .collect::<Result<Vec<_>, _>>()?;
+    // Игра 2002 года (`sub_5C4840`) счётчика навесок не пишет.
+    let attachments = read_attachments(fields, super::fields::GAME_2002_VERSION + 1)?;
     Ok(PersonCell {
         species,
         name,
@@ -106,15 +114,19 @@ fn read_vehicle(fields: &mut Fields<'_>) -> Result<VehicleCell, SaveError> {
     let position = fields.vec3()?;
     let heading = fields.f32()?;
     let motion_mask = fields.u32()?;
-    let sounds = read_strings::<6>(fields)?;
+    // Игра 2002 года (`sub_5C4CB0`) пишет пять строк звуков, ремастер — шесть.
+    let sounds = if fields.version() > super::fields::GAME_2002_VERSION {
+        read_strings::<6>(fields)?
+    } else {
+        let five = read_strings::<5>(fields)?;
+        let [a, b, c, d, e] = five;
+        [a, b, c, d, e, String::new()]
+    };
     let bytes = [fields.u8()?, fields.u8()?];
     let words = [fields.u32()?, fields.u32()?, fields.u32()?];
     let mut bytes32 = [0_u8; 4];
     bytes32.copy_from_slice(fields.take(4)?);
-    let count = fields.u32()? as usize;
-    let attachments = (0..count)
-        .map(|_| fields.string())
-        .collect::<Result<Vec<_>, _>>()?;
+    let attachments = read_attachments(fields, 9)?;
     Ok(VehicleCell {
         skin,
         position,
@@ -133,7 +145,15 @@ fn read_vehicle(fields: &mut Fields<'_>) -> Result<VehicleCell, SaveError> {
 /// # Errors
 /// Раскладка не сошлась.
 pub fn decode_cells(bytes: &[u8]) -> Result<Vec<Cell>, SaveError> {
-    let mut fields = Fields::new(bytes, "CPOOL");
+    decode_cells_versioned(bytes, super::fields::CURRENT_VERSION)
+}
+
+/// То же для архива версии `version`.
+///
+/// # Errors
+/// Раскладка не сошлась.
+pub fn decode_cells_versioned(bytes: &[u8], version: u32) -> Result<Vec<Cell>, SaveError> {
+    let mut fields = Fields::new(bytes, "CPOOL").with_version(version);
     let count = fields.u32()? as usize;
     let mut cells = Vec::with_capacity(count);
     for _ in 0..count {
