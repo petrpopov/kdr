@@ -4,6 +4,8 @@ use crate::logic::carried::Carried;
 
 /// Выполнить строку консоли и вернуть всё, что она напечатала.
 fn run(scene: &mut GameScene, line: &str) -> String {
+    // Читерские команды требуют режима разработчика (`console::commands::needs_developer_mode`).
+    crate::core::dev_mode::set_thread_override(Some(true));
     scene.debug.console.lines.clear();
     scene.console_execute(line);
     scene.debug.console.lines.join("\n")

@@ -669,6 +669,8 @@ impl GameScene {
                 self.stow_entities_for_arrival();
                 let assets = self.level.assets.clone();
                 let system_config = self.level.system_config.clone();
+                // Отладочные флаги запуска переживают переход на другую карту.
+                let session_flags = DebugOptions::session();
                 let (opened, last_frame) = crate::shell::loading_screen::with_loading_screen_held(
                     &assets,
                     &destination,
@@ -678,6 +680,7 @@ impl GameScene {
                             assets.clone(),
                             LoadRequest::new(LevelSource::Name(&destination))
                                 .incoming(incoming)
+                                .debug(&session_flags)
                                 .config(&system_config)
                                 .progress(progress),
                         )

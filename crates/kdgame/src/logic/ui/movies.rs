@@ -109,6 +109,20 @@ pub const MOVIES_KEY: &str = "game.movies";
 /// Запись `MOVIES[3]`, бит 3 маски. Условие входа — [`plays_on_entering`].
 pub const NEW_GAME_FILM: &str = MOVIES[3].file;
 
+/// `-nofilms` ({ОТСТ решение владельца}, окно запуска «Пропускать ролики в игре»): сюжетные ролики не играются. Касается ролика входа в новую игру и `movie()` сценария; видеотека меню («Ролики») — выбор игрока, она играет всегда. Стартовые заставки гасит и `-nointro` ([`crate::core::boot::BootPlan`]).
+static SKIP_STORY_FILMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Задать пропуск сюжетных роликов на сеанс (запуск зовёт один раз).
+pub fn set_skip_story_films(skip: bool) {
+    SKIP_STORY_FILMS.store(skip, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Пропускать ли сюжетные ролики ([`set_skip_story_films`]).
+#[must_use]
+pub fn skip_story_films() -> bool {
+    SKIP_STORY_FILMS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// ≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень
 /// совпал со стартовым. `{ДИЗ 0x477B4C..0x477BA7}`, три проверки подряд:
 ///

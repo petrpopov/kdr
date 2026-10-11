@@ -79,7 +79,7 @@ impl MenuScene {
                 SceneCmd::Switch(LoadingScene::saved_node(
                     self.assets.clone(),
                     data,
-                    DebugOptions::default(),
+                    DebugOptions::session(),
                     registry_snapshot(),
                 ))
             }

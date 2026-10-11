@@ -425,6 +425,15 @@ pub fn set_present_gamma(gamma: f32) {
     PRESENT_GAMMA.store(gamma.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Хук «раз в кадр» хоста: зовётся из главного цикла перед тиком сцены (меню, загрузка и уровень — одно
+/// место). Хост сам ограничивает частоту работы (проверка `system.cfg` раз в секунду).
+static FRAME_HOOK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Поставить хук кадра (повторный вызов ничего не меняет).
+pub fn install_frame_hook(hook: fn()) {
+    let _ = FRAME_HOOK.set(hook);
+}
+
 /// The current screen-wide tone curve exponent.
 #[must_use]
 pub fn present_gamma() -> f32 {
@@ -2120,6 +2129,9 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
         let dt = self.last.elapsed();
         self.last = Instant::now();
         self.logic_stamp = Some(self.epoch.elapsed().as_secs_f64());
+        if let Some(hook) = FRAME_HOOK.get() {
+            hook();
+        }
         self.tick(dt, el);
         self.request_redraw();
     }

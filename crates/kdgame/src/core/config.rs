@@ -482,7 +482,7 @@ pub fn enable_writes() {
     WRITES_ENABLED.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-fn writes_enabled() -> bool {
+pub(crate) fn writes_enabled() -> bool {
     WRITES_ENABLED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
@@ -547,6 +547,8 @@ pub fn registry() -> &'static Mutex<SystemConfig> {
 /// Явно засевает [`registry`] ≙ `sub_4908A0` + наложение файла до любого чтения; вызывается один раз из
 /// [`crate::shell::app::run`] и фиксирует реестр в тестах.
 pub fn init_registry(config: SystemConfig) {
+    // Снимок «что сейчас в файле» для слияния правок ([`super::config_sync`]).
+    super::config_sync::begin(&config);
     match REGISTRY.get() {
         Some(lock) => *lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = config,
         None => {
@@ -749,6 +751,45 @@ impl SystemConfig {
         let dir = config_dir();
         std::fs::create_dir_all(&dir)?;
         std::fs::write(dir.join("system.cfg"), text)
+    }
+
+    /// Тестовый шов: записать сериализацию по явному пути, минуя каталог игры.
+    #[cfg(test)]
+    pub(crate) fn save_to_for_test(&self, path: &std::path::Path) {
+        std::fs::write(path, self.serialize()).unwrap();
+    }
+
+    /// Значение ключа в том виде, в каком его пишет [`Self::serialize`]: по нему сравниваются снимки.
+    /// Сырые строки сравнивать нельзя: файл несёт `1.500000`, реестр после `set_float` — `1.5`.
+    fn canonical(&self, key: &str) -> String {
+        match registered_default(key) {
+            Some(Setting::Int(_)) => self.int(key).to_string(),
+            Some(Setting::Float(_)) => format!("{:.6}", self.float(key)),
+            Some(Setting::Str(_)) => self.text(key).to_owned(),
+            None => self.get_str(key).unwrap_or("").to_owned(),
+        }
+    }
+
+    /// Ключи, значения которых у `self` и `other` различаются (по [`Self::canonical`]); снятые с поддержки не считаются.
+    #[must_use]
+    pub(crate) fn differing_keys(&self, other: &SystemConfig) -> Vec<String> {
+        let mut keys: Vec<&String> = self.kv.keys().chain(other.kv.keys()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        keys.into_iter()
+            .filter(|key| !RETIRED_KEYS.contains(&key.as_str()))
+            .filter(|key| self.canonical(key) != other.canonical(key))
+            .cloned()
+            .collect()
+    }
+
+    /// Переносит из `source` в `self` сырые значения перечисленных ключей (те, что в `source` есть).
+    pub(crate) fn take_keys_from(&mut self, source: &SystemConfig, keys: &[String]) {
+        for key in keys {
+            if let Some(value) = source.kv.get(key) {
+                self.kv.insert(key.clone(), value.clone());
+            }
+        }
     }
 
     /// `sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые

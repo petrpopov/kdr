@@ -106,6 +106,21 @@ pub(in crate::level::scene) fn split_words(line: &str) -> Vec<String> {
     words
 }
 
+/// Команды, безопасные без режима разработчика: справка, чтение и перечни, показывающие то же, что игрок видит сам. Всё остальное, включая любую будущую команду, — читерское: оно меняет игру или показывает скрытое.
+const SAFE_WITHOUT_DEVELOPER_MODE: &[&str] = &[
+    "help", "clear", "echo", "level", "get", "find", "team", "npcs", "enemies", "factions", "guns",
+    "ammo", "implants",
+];
+
+/// Строка отказа читерской команды без режима разработчика.
+pub(in crate::level::scene) const NEEDS_DEVELOPER_MODE: &str =
+    "нужен режим разработчика (port.debug.enabled = 1 в system.cfg или окне настроек, вкладка «Отладка»)";
+
+/// Команда меняет игру не как обычный игрок или показывает скрытое: без режима разработчика отказ.
+pub(in crate::level::scene) fn needs_developer_mode(name: &str) -> bool {
+    !SAFE_WITHOUT_DEVELOPER_MODE.contains(&name.to_lowercase().as_str())
+}
+
 const BUILTIN: &[Command] = &[
     Command {
         name: "help",
@@ -146,7 +161,7 @@ const BUILTIN: &[Command] = &[
     Command {
         name: "set",
         usage: "set <ключ> <значение>",
-        help: "изменить числовой ключ system.cfg; действует сразу, в файл запишется при выходе",
+        help: "изменить числовой ключ system.cfg (нужен режим разработчика); ответ говорит, когда он подействует; в файл запишется при выходе",
         run: set,
     },
     Command {
@@ -342,8 +357,37 @@ fn set(_scene: &mut GameScene, args: &[&str]) -> Reply {
     let after = show_key(key).unwrap_or_default();
     Ok(vec![
         format!("{key} = {after}; было {before}"),
-        "действует сразу; в system.cfg запишется при выходе из игры".to_owned(),
+        format!(
+            "{}; в system.cfg запишется при выходе из игры",
+            when_applied(key)
+        ),
     ])
+}
+
+/// Когда правка ключа реестра доходит до игры: консольная `set` отвечает честно, а не «сразу» про всё.
+/// Гамма, громкости и музыкальные темы подхватываются раз в кадр ([`crate::shell::live_settings`], `GameScene::refresh_live_settings`).
+fn when_applied(key: &str) -> &'static str {
+    match key {
+        "port.window.mode"
+        | "port.window.width"
+        | "port.window.height"
+        | "port.window.maximized"
+        | "game.mod"
+        | "port.log.enabled" => "действует после перезапуска игры",
+        "system.video.lightmaps"
+        | "system.video.shadowquality"
+        | "system.video.effectsquality"
+        | "system.video.reflection"
+        | "system.video.shadowrate"
+        | "game.animaquality"
+        | "game.environment" => "действует со следующей карты",
+        "port.loading.native_size" | "port.loading.blur_background" => {
+            "действует со следующей загрузки"
+        }
+        "port.yolo.carry_transport" => "действует со следующего перехода на карту",
+        "game.type" => "действует только в новой игре",
+        _ => "действует сразу",
+    }
 }
 
 /// Сколько ключей показывает `find`.
@@ -464,6 +508,55 @@ mod tests {
             "одноимённая команда заменяет, а не дублирует"
         );
         assert_eq!(registry.find("echo").unwrap().help, "заменённая");
+    }
+
+    #[test]
+    fn only_reading_commands_are_safe_without_developer_mode() {
+        let registry = Registry::builtin();
+        for name in ["help", "get", "find", "team", "guns", "factions", "HELP"] {
+            assert!(!needs_developer_mode(name), "{name}");
+        }
+        for name in [
+            "god",
+            "possess",
+            "give",
+            "give_gun",
+            "set",
+            "heal",
+            "kill",
+            "life",
+            "ap",
+            "peace",
+            "war",
+            "set_stat",
+            "all_npcs",
+            "pos",
+            "stats",
+            "inspector",
+            "никогда_не_слышали",
+        ] {
+            assert!(needs_developer_mode(name), "{name}");
+        }
+        // Каждая безопасная команда существует: опечатка в списке молча отказала бы справке.
+        for name in SAFE_WITHOUT_DEVELOPER_MODE {
+            assert!(registry.find(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn set_tells_when_a_key_takes_effect() {
+        assert_eq!(when_applied("system.video.gamma"), "действует сразу");
+        assert_eq!(when_applied("game.sound.musicvol"), "действует сразу");
+        assert_eq!(when_applied("system.sound.themes"), "действует сразу");
+        assert_eq!(
+            when_applied("game.animaquality"),
+            "действует со следующей карты"
+        );
+        assert_eq!(
+            when_applied("port.window.mode"),
+            "действует после перезапуска игры"
+        );
+        assert_eq!(when_applied("game.type"), "действует только в новой игре");
     }
 
     #[test]

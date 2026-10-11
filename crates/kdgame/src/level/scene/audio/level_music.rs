@@ -47,6 +47,17 @@ impl GameScene {
         crate::logic::sound::apply_registry_volumes(&self.level.system_config);
     }
 
+    /// Выключатель `system.sound.themes` сменился посреди уровня: погасить играющую тему или запустить тему текущей ступени.
+    pub(in crate::level::scene) fn apply_themes_switch(&mut self, disabled: bool) {
+        match self.audio.music.set_disabled(disabled) {
+            crate::logic::music::ThemeSwitch::Unchanged => {}
+            crate::logic::music::ThemeSwitch::Stop => {
+                let _ = crate::sound_with(|sound| sound.stop_theme());
+            }
+            crate::logic::music::ThemeSwitch::Start(cue) => self.play_theme_cue(&cue),
+        }
+    }
+
     /// Отдать запрос темы звуковому движку. Без устройства `Sound::with` = `None` — тихий пропуск, как у остальных мостов сцены.
     pub(in crate::level::scene) fn play_theme_cue(&mut self, cue: &crate::logic::music::ThemeCue) {
         // Одна строка на фактическую смену темы: сеанс меряет решение плеера (ступень, суммарная опасность видимых врагов, боевой режим), а не ухо.

@@ -390,7 +390,7 @@ impl MenuScene {
                         let loading = LoadingScene::node(
                             self.assets.clone(),
                             &level,
-                            DebugOptions::default(),
+                            DebugOptions::session(),
                             system_config,
                         );
                         SceneCmd::Switch(self.entry_film(&level, loading))

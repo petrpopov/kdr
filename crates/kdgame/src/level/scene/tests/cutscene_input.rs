@@ -133,3 +133,19 @@ fn a_busy_act_queue_without_a_cutscene_still_holds_the_keys_but_keeps_the_cursor
     scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
     assert_eq!(scene.ui.screens.current(), GameScreenState::Inventory);
 }
+
+/// `-nofilms` гасит и сюжетные ролики: `movie()` сценария не поднимает плёнку и не вешает очередь актов (без флага плёнка поднимается либо ошибкой «нет .h264»).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn nofilms_skips_the_story_movie_without_holding_the_queue() {
+    use crate::logic::pol::world::ScriptWorld;
+    let mut scene = real_h_house();
+    crate::logic::movies::set_skip_story_films(true);
+    ScriptWorld::play_movie(&mut scene, "episode2");
+    crate::logic::movies::set_skip_story_films(false);
+    assert!(!ScriptWorld::movie_playing(&scene), "плёнка не поднята");
+    assert!(
+        scene.world.gpu_error.is_none(),
+        "и ошибки нет: ролик пропущен"
+    );
+}

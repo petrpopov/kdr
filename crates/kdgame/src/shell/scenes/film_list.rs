@@ -125,6 +125,10 @@ impl MenuScene {
         if !crate::logic::movies::plays_on_entering(requested_level, &start_level) {
             return target;
         }
+        // `-nofilms`: ролик входа в новую игру пропущен (и непросмотренным остаётся: плеер не звали).
+        if crate::logic::movies::skip_story_films() {
+            return target;
+        }
         // ≙ `sub_46AF10(имя)` -> `sub_46BCE0`: сперва пометка, потом открытие файла. Порядок важен — см. [`crate::logic::movies::mark_watched`], следствие 2.
         crate::logic::movies::mark_watched([crate::logic::movies::NEW_GAME_FILM]);
         let stem = crate::logic::movies::NEW_GAME_FILM

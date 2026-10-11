@@ -70,6 +70,10 @@ impl GameScene {
         if live.camera_speed != self.debug.live_settings.camera_speed {
             self.rig.camera.set_camera_speed(live.camera_speed);
         }
+        // {ОТСТ решение владельца} «Музыкальные темы» действуют сразу, как громкости и гамма: выключение гасит тему, включение запускает тему текущей ступени.
+        if live.themes_off != self.debug.live_settings.themes_off {
+            self.apply_themes_switch(live.themes_off);
+        }
         self.debug.live_settings = live;
     }
 
@@ -171,6 +175,8 @@ pub(in crate::level::scene) struct LiveSettings {
     pub(in crate::level::scene) sensitivity: f32,
     /// `game.camera_speed` — применитель `sub_409DD0` пишет движковые ячейки сразу.
     pub(in crate::level::scene) camera_speed: f32,
+    /// `system.sound.themes == 0` — музыка карты выключена (`ThemesManager+8`).
+    pub(in crate::level::scene) themes_off: bool,
 }
 
 impl LiveSettings {
@@ -187,6 +193,7 @@ impl LiveSettings {
             marks_wave_front: config.flag("game.mark_wave_front"),
             sensitivity: config.float("system.input.sensitivity"),
             camera_speed: config.float("game.camera_speed"),
+            themes_off: config.int("system.sound.themes") == 0,
         }
     }
 }

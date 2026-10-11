@@ -261,6 +261,17 @@ pub fn run() -> i32 {
         }
     };
 
+    // Поведенческие флаги окна запуска (`-freelook`, `-sandbox`, …) действуют и в новой игре из меню, и после загрузки, и при переходе по карте.
+    DebugOptions::set_session(&options);
+
+    // `-nofilms`: заодно сюжетные ролики (вход в новую игру, `movie()` сценария), не только стартовые заставки.
+    crate::logic::movies::set_skip_story_films(options.no_films);
+
+    // `-console` (окно запуска, «Консоль на тильде на этот запуск»): консоль открывается без ключа в `system.cfg`; читы остаются за режимом разработчика.
+    if options.console {
+        crate::core::dev_mode::mark_console_session();
+    }
+
     // Отладочный флаг запуска делает сеанс сеансом разработчика (отладочные клавиши уровня без ключа `port.debug.enabled`).
     if options.is_debug_session() {
         crate::core::dev_mode::mark_session();
@@ -288,7 +299,11 @@ pub fn run() -> i32 {
     // ≙ загрузка скриптов в конструкторе `Shell` (`sub_5C8420`, из `sub_4AE070`): `Scripts/acts/` читается ОДИН раз за запуск, здесь — не на уровень и не на «новую игру».
     //
     // Позиция этой строки важна. `PoL::Condition` уведомляет триггер только при ИЗМЕНЕНИИ, а проход сборки графа успокаивает все узлы молча: условие, уже истинное при сборке графа, ребра больше не даст, и триггер НЕ сработает никогда. `strigger start_game = context(h_house,0) & hero(player) : …` — ровно такой случай: перенеси строку ниже `route_scene`, и вступительная сцена кампании тихо умрёт при зелёных тестах (см. `crate::logic::pol::runtime`).
-    crate::logic::pol::runtime::init(&assets);
+    if options.no_triggers {
+        crate::logic::pol::runtime::init_empty(&assets);
+    } else {
+        crate::logic::pol::runtime::init(&assets);
+    }
     // `system.cfg` читается ОДИН раз в процессный реестр (≙ `dword_70D90C`); локальный `config` ниже — лишь снимок для решений загрузки. Всё, что МЕНЯЕТ настройки (экран опций), идёт через реестр, как и запись при выходе, иначе `ok` затёрлась бы устаревшим клоном.
     //
     // Читается ДО `start_audio`: подъём аудио применяет громкости реестра тем же хвостом, что Shell-ctor оригинала (`sub_402650` ← `sub_4AE070`), ДО меню.
@@ -300,6 +315,8 @@ pub fn run() -> i32 {
     // ≙ собственный вызов гаммы `sub_4AE070`: Shell-ctor читает `system.video.gamma` и отдаёт в `sub_4ACDA0` БЕЗ масштабирования (в отличие от двух мест экрана настроек, умножающих ползунок `0..1` на `3.0`), то есть сохранённое значение уже в единицах движка. Дальше картинку ведёт ячейка движка, а не реестр; почему это не одно значение — `core::config::ENGINE_GAMMA`.
     crate::core::config::install_gamma_sink(skin_ui::window::set_present_gamma);
     crate::core::config::set_engine_gamma(config.video().gamma);
+    // Раз в кадр: внешние правки `system.cfg` и применение гаммы/громкостей, сменившихся в реестре (меню и уровень).
+    skin_ui::window::install_frame_hook(crate::shell::live_settings::on_frame);
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
     // ≙ верхний цикл `sub_46BCE0`: проигрыватель помечает КАЖДОЕ имя плейлиста просмотренным ДО открытия хоть одного файла, и стартовые заставки идут туда же (`sub_46B020` -> `sub_46BCE0`). Без этого маска `game.movies` не растёт и меню «Ролики» остаётся пустым.
@@ -351,7 +368,8 @@ pub fn run() -> i32 {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         remember_window_state(&mut registry, skin_ui::window::last_window_state());
-        if let Err(error) = registry.save() {
+        // Со слиянием: правки `system.cfg` извне за время сеанса не затираются, пишутся ключи, которые менял сам игрок.
+        if let Err(error) = crate::core::config_sync::save_registry(&mut registry) {
             eprintln!("kdr: could not write system.cfg on exit ({error})");
         }
     };

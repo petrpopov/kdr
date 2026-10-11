@@ -202,6 +202,54 @@ impl Settings {
         out
     }
 
+    /// Имена ключей, значение которых у `self` отличается от `baseline` (добавленные, изменённые и убранные чужие ключи тоже).
+    #[must_use]
+    pub fn changed_keys(&self, baseline: &Self) -> Vec<String> {
+        let mut keys: Vec<String> = self
+            .values
+            .iter()
+            .filter(|(key, value)| baseline.values.get(*key) != Some(*value))
+            .map(|(key, _)| (*key).to_owned())
+            .collect();
+        for (key, raw) in &self.extras {
+            if baseline.extras.get(key) != Some(raw) {
+                keys.push(key.clone());
+            }
+        }
+        keys.sort();
+        keys
+    }
+
+    /// Слияние для записи: `current` (свежее содержимое файла) плюс ТОЛЬКО ключи, которые окно изменило
+    /// относительно `baseline` (то, что оно прочитало или записало в прошлый раз). Остальное
+    /// остаётся таким, каким его оставил кто-то другой (игра при выходе, ручная правка): окно,
+    /// открытое давно, не затирает чужие свежие значения своими устаревшими.
+    #[must_use]
+    pub fn merged_onto(&self, baseline: &Self, current: &Self) -> Self {
+        let mut out = current.clone();
+        for key in self.changed_keys(baseline) {
+            match catalog::find(&key) {
+                Some(def) => {
+                    out.values.insert(def.key, self.values[def.key].clone());
+                }
+                None => {
+                    out.extras.insert(key.clone(), self.extras[&key].clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Пишет файл слиянием ([`Self::merged_onto`]) и возвращает то, что теперь лежит на диске.
+    ///
+    /// # Errors
+    /// Ошибка ввода-вывода.
+    pub fn save_merged(&self, path: &Path, baseline: &Self) -> std::io::Result<Self> {
+        let merged = self.merged_onto(baseline, &Self::load(path));
+        merged.save(path)?;
+        Ok(merged)
+    }
+
     /// Пишет файл, создавая каталог.
     ///
     /// # Errors
@@ -289,5 +337,52 @@ mod tests {
         assert!(!settings.is_default("game.type"));
         settings.reset("game.type");
         assert!(settings.is_default("game.type"));
+    }
+
+    #[test]
+    fn a_save_keeps_what_the_game_wrote_while_the_window_was_open() {
+        let dir = std::env::temp_dir().join(format!("opt-merge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("system.cfg");
+        // Окно открылось: игра ещё не писала.
+        Settings::parse("game.movies \"1\"\r\ngame.type \"1\"\r\n")
+            .save(&path)
+            .unwrap();
+        let baseline = Settings::load(&path);
+        let mut window = baseline.clone();
+        window.set("game.type", Value::Int(3));
+        // Пока окно открыто, игра при выходе записала маску роликов и своё чужое ключ-значение.
+        Settings::parse("game.movies \"7\"\r\ngame.type \"1\"\r\nfuture.key \"x\"\r\n")
+            .save(&path)
+            .unwrap();
+        let written = window.save_merged(&path, &baseline).unwrap();
+        let on_disk = Settings::load(&path);
+        assert_eq!(on_disk, written);
+        assert_eq!(on_disk.int("game.type"), 3, "правка окна легла");
+        assert_eq!(on_disk.int("game.movies"), 7, "запись игры не затёрта");
+        assert_eq!(
+            on_disk.extras().get("future.key").map(String::as_str),
+            Some("x")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_window_wins_only_on_keys_it_changed() {
+        let baseline = Settings::parse("game.type \"1\"\r\ngame.mod \"a\"\r\n");
+        let mut window = baseline.clone();
+        window.set("game.mod", Value::Text("b".into()));
+        let current = Settings::parse("game.type \"2\"\r\ngame.mod \"c\"\r\n");
+        let merged = window.merged_onto(&baseline, &current);
+        assert_eq!(merged.int("game.type"), 2, "чужое осталось");
+        assert_eq!(merged.text("game.mod"), "b", "изменённое окном победило");
+        assert_eq!(window.changed_keys(&baseline), vec!["game.mod".to_owned()]);
+    }
+
+    #[test]
+    fn an_untouched_window_changes_nothing() {
+        let baseline = Settings::parse("game.type \"1\"\r\n");
+        let current = Settings::parse("game.type \"2\"\r\n");
+        assert_eq!(baseline.merged_onto(&baseline, &current), current);
     }
 }
