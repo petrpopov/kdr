@@ -186,6 +186,11 @@ impl GameScene {
             self.console_say(format!("неизвестная команда «{name}»; список команд: help"));
             return;
         };
+        // Без режима разработчика (консоль открыта ключом `port.console.enabled`) читерские команды отказывают.
+        if commands::needs_developer_mode(command.name) && !crate::core::dev_mode::enabled() {
+            self.console_say(format!("ошибка: {}", commands::NEEDS_DEVELOPER_MODE));
+            return;
+        }
         match (command.run)(self, &args) {
             Ok(lines) => {
                 for text in lines {

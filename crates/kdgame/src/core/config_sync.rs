@@ -1,0 +1,297 @@
+//! Согласование реестра настроек с `system.cfg` на диске: файл правят и другие (окно `kdr-options`,
+//! рука), а игра раньше читала его ОДИН раз и при выходе переписывала целиком, затирая чужие правки.
+//!
+//! {ОТСТ решение владельца} Игра помнит СНИМОК файла (`baseline`: что в нём было при последнем чтении
+//! или записи) и по нему отличает «кто что менял»:
+//!
+//! - **чтение** ([`FileSync::poll`], раз в секунду по времени изменения файла): в реестр вливаются
+//!   ТОЛЬКО ключи, которые файл поменял относительно снимка; остальные (игрой же и изменённые) стоят;
+//! - **запись** ([`FileSync::write`]): свежий файл читается заново, ключи, которые поменял КТО-ТО ДРУГОЙ
+//!   (файл против снимка), а игра не трогала (реестр против снимка), вливаются в реестр, и пишется
+//!   реестр. Итог: файл = свежий файл + собственные правки игры; на спорном ключе побеждает игра.
+//!
+//! Влитые из файла значения доходят до потребителей так же, как правки внутриигрового окна:
+//! читатели «по месту» смотрят реестр сами, а гамма, громкости и музыкальные темы — через
+//! [`crate::shell::live_settings`] (раз в кадр).
+use super::config::{self, SystemConfig};
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
+
+/// Как часто смотреть на время изменения файла.
+pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Признак «файл тот же»: время изменения и длина (на грубых часах правка в ту же долю секунды
+/// меняет хотя бы длину).
+type Stamp = (SystemTime, u64);
+
+fn stamp_of(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+fn read_config(path: &Path) -> Option<SystemConfig> {
+    let bytes = std::fs::read(path).ok()?;
+    Some(SystemConfig::parse(&String::from_utf8_lossy(&bytes)))
+}
+
+/// Снимок файла и признак его состояния; сам реестр передаётся в вызовы.
+#[derive(Debug)]
+pub struct FileSync {
+    baseline: SystemConfig,
+    stamp: Option<Stamp>,
+    checked: Option<Instant>,
+}
+
+impl FileSync {
+    /// `baseline` — то, что игра прочитала из файла; признак берётся с `path` сейчас.
+    #[must_use]
+    pub fn new(baseline: SystemConfig, path: &Path) -> Self {
+        Self {
+            baseline,
+            stamp: stamp_of(path),
+            checked: None,
+        }
+    }
+
+    /// Раз в [`POLL_INTERVAL`]: если файл изменился, вливает в `registry` ключи, которые он поменял
+    /// относительно снимка. Возвращает ключи, значение которых в реестре действительно сменилось.
+    pub fn poll(&mut self, registry: &mut SystemConfig, path: &Path, now: Instant) -> Vec<String> {
+        if self
+            .checked
+            .is_some_and(|last| now.duration_since(last) < POLL_INTERVAL)
+        {
+            return Vec::new();
+        }
+        self.checked = Some(now);
+        let stamp = stamp_of(path);
+        if stamp == self.stamp {
+            return Vec::new();
+        }
+        self.stamp = stamp;
+        // Файл не читается (стёрт, занят): снимок остаётся, при выходе файл будет записан заново.
+        let Some(file) = read_config(path) else {
+            return Vec::new();
+        };
+        let external = file.differing_keys(&self.baseline);
+        let before = registry.clone();
+        registry.take_keys_from(&file, &external);
+        self.baseline = file;
+        registry.differing_keys(&before)
+    }
+
+    /// Пишет файл: свежее содержимое + собственные правки игры (см. модуль). Новые чужие правки
+    /// попадают и в `registry`. Снимок и признак обновляются.
+    ///
+    /// # Errors
+    /// Ошибка ввода-вывода.
+    pub fn write(&mut self, registry: &mut SystemConfig, path: &Path) -> std::io::Result<()> {
+        if let Some(fresh) = read_config(path) {
+            let foreign = fresh.differing_keys(&self.baseline);
+            let own = registry.differing_keys(&self.baseline);
+            let take: Vec<String> = foreign.into_iter().filter(|k| !own.contains(k)).collect();
+            registry.take_keys_from(&fresh, &take);
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let bytes = registry.serialize();
+        std::fs::write(path, &bytes)?;
+        self.baseline = SystemConfig::parse(&String::from_utf8_lossy(&bytes));
+        self.stamp = stamp_of(path);
+        Ok(())
+    }
+}
+
+/// Процессное состояние. Порядок замков везде один: сначала реестр, потом это.
+static SYNC: Mutex<Option<FileSync>> = Mutex::new(None);
+
+/// Запоминает, что игра прочитала из файла (зовёт [`config::init_registry`]).
+pub(crate) fn begin(baseline: &SystemConfig) {
+    // Без записи на диск (тесты, стенд) файл не наблюдается: не трогаем даже `config_dir`.
+    if !config::writes_enabled() {
+        *SYNC.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return;
+    }
+    let path = config::file_path();
+    *SYNC.lock().unwrap_or_else(|e| e.into_inner()) = Some(FileSync::new(baseline.clone(), &path));
+}
+
+/// Кадровая проверка файла: ключи, сменившиеся в реестре из-за внешней правки. Запись на диск
+/// выключена (тесты, стенд) — пусто.
+pub fn poll_registry() -> Vec<String> {
+    if !config::writes_enabled() {
+        return Vec::new();
+    }
+    let mut registry = config::registry()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut guard = SYNC.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(sync) = guard.as_mut() else {
+        return Vec::new();
+    };
+    sync.poll(&mut registry, &config::file_path(), Instant::now())
+}
+
+/// Запись реестра в `system.cfg` со слиянием чужих правок; `registry` уже взят вызывающим. Запись на
+/// диск выключена — как прежний [`SystemConfig::save`] (память).
+///
+/// # Errors
+/// Ошибка ввода-вывода.
+pub fn save_registry(registry: &mut SystemConfig) -> std::io::Result<()> {
+    if !config::writes_enabled() {
+        return registry.save();
+    }
+    let mut guard = SYNC.lock().unwrap_or_else(|e| e.into_inner());
+    match guard.as_mut() {
+        Some(sync) => sync.write(registry, &config::file_path()),
+        None => registry.save(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(label: &str) -> std::path::PathBuf {
+        let dir = config::testing::unique_scratch_dir(label);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn put(path: &Path, text: &str) {
+        std::fs::write(path, text).unwrap();
+        // Грубые часы файловой системы: разводим время изменения явно.
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(SystemTime::now() + Duration::from_secs(5))
+            .unwrap();
+    }
+
+    #[test]
+    fn poll_takes_only_keys_the_file_changed() {
+        let d = dir("poll");
+        let path = d.join("system.cfg");
+        std::fs::write(&path, "game.type \"1\"\r\ngame.anispeed \"1.500000\"\r\n").unwrap();
+        let mut registry = SystemConfig::parse(&std::fs::read_to_string(&path).unwrap());
+        let mut sync = FileSync::new(registry.clone(), &path);
+        // Игра меняет свой ключ, внешний файл — другой.
+        registry.set_float("game.anispeed", 2.0);
+        put(&path, "game.type \"3\"\r\ngame.anispeed \"1.500000\"\r\n");
+        let changed = sync.poll(&mut registry, &path, Instant::now());
+        assert_eq!(changed, vec!["game.type".to_owned()]);
+        assert_eq!(registry.int("game.type"), 3);
+        assert_eq!(
+            registry.float("game.anispeed"),
+            2.0,
+            "собственную правку игры файл не стирает"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn poll_is_quiet_without_a_change_and_throttled() {
+        let d = dir("quiet");
+        let path = d.join("system.cfg");
+        std::fs::write(&path, "game.type \"1\"\r\n").unwrap();
+        let mut registry = SystemConfig::parse("game.type \"1\"\r\n");
+        let mut sync = FileSync::new(registry.clone(), &path);
+        let t0 = Instant::now();
+        assert!(sync.poll(&mut registry, &path, t0).is_empty());
+        put(&path, "game.type \"2\"\r\n");
+        assert!(
+            sync.poll(&mut registry, &path, t0 + Duration::from_millis(300))
+                .is_empty(),
+            "чаще раза в секунду файл не смотрится"
+        );
+        assert_eq!(
+            sync.poll(&mut registry, &path, t0 + Duration::from_secs(2)),
+            vec!["game.type".to_owned()]
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_float_spelling_of_the_file_is_not_a_change() {
+        let d = dir("float");
+        let path = d.join("system.cfg");
+        std::fs::write(&path, "game.anispeed \"1.500000\"\r\n").unwrap();
+        let mut registry = SystemConfig::parse("game.anispeed \"1.500000\"\r\n");
+        let mut sync = FileSync::new(registry.clone(), &path);
+        // Реестр пишет число иначе, чем файл (`1.5` против `1.500000`), но это то же значение.
+        registry.set_float("game.anispeed", 1.5);
+        put(&path, "game.anispeed \"1.500000\"\r\ngame.type \"3\"\r\n");
+        let changed = sync.poll(&mut registry, &path, Instant::now());
+        assert_eq!(changed, vec!["game.type".to_owned()]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Выход игры: внешнее окно правило файл, пока игра шла, — правка остаётся, а собственные правки игры ложатся поверх.
+    #[test]
+    fn exit_write_keeps_external_edits_and_adds_the_games_own() {
+        let d = dir("exit");
+        let path = d.join("system.cfg");
+        SystemConfig::default().save_to_for_test(&path);
+        let mut registry = SystemConfig::parse(&std::fs::read_to_string(&path).unwrap());
+        let mut sync = FileSync::new(registry.clone(), &path);
+        // Игра: маска роликов. Окно: YOLO и громкость музыки, плюс чужой ключ.
+        registry.set_int("game.movies", 7);
+        put(
+            &path,
+            &(std::fs::read_to_string(&path).unwrap()
+                + "future.key \"x\"\r\n"
+                + "port.yolo.enabled \"1\"\r\n"
+                + "game.sound.musicvol \"20\"\r\n"),
+        );
+        sync.write(&mut registry, &path).unwrap();
+        let on_disk = SystemConfig::parse(&std::fs::read_to_string(&path).unwrap());
+        assert_eq!(on_disk.int("game.movies"), 7, "правка игры записана");
+        assert_eq!(
+            on_disk.int("port.yolo.enabled"),
+            1,
+            "правка окна не затёрта"
+        );
+        assert_eq!(on_disk.int("game.sound.musicvol"), 20);
+        assert_eq!(on_disk.get_str("future.key"), Some("x"));
+        assert_eq!(
+            registry.int("game.sound.musicvol"),
+            20,
+            "реестр узнал о ней"
+        );
+        // Повторная запись без правок ничего не меняет.
+        let text = std::fs::read_to_string(&path).unwrap();
+        sync.write(&mut registry, &path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Спор за один ключ: игра правила его сама, значит побеждает она.
+    #[test]
+    fn on_a_contested_key_the_game_wins_at_exit() {
+        let d = dir("contest");
+        let path = d.join("system.cfg");
+        std::fs::write(&path, "game.type \"1\"\r\n").unwrap();
+        let mut registry = SystemConfig::parse("game.type \"1\"\r\n");
+        let mut sync = FileSync::new(registry.clone(), &path);
+        registry.set_int("game.type", 2);
+        put(&path, "game.type \"3\"\r\n");
+        sync.write(&mut registry, &path).unwrap();
+        let on_disk = SystemConfig::parse(&std::fs::read_to_string(&path).unwrap());
+        assert_eq!(on_disk.int("game.type"), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Собственная запись игры не выглядит потом как внешняя правка.
+    #[test]
+    fn the_games_own_write_is_not_seen_as_external() {
+        let d = dir("own");
+        let path = d.join("system.cfg");
+        std::fs::write(&path, "game.type \"1\"\r\n").unwrap();
+        let mut registry = SystemConfig::parse("game.type \"1\"\r\n");
+        let mut sync = FileSync::new(registry.clone(), &path);
+        registry.set_int("game.type", 2);
+        sync.write(&mut registry, &path).unwrap();
+        assert!(sync.poll(&mut registry, &path, Instant::now()).is_empty());
+        assert_eq!(registry.int("game.type"), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

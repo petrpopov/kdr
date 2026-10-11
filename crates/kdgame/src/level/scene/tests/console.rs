@@ -185,6 +185,8 @@ fn the_tilde_does_nothing_outside_developer_mode_and_the_console_closes_itself()
     let mut ctx = silent_ctx(&sound, &text);
     scene.input.frame_size = (800, 600);
 
+    // Изоляция: ключ консоли иначе читается из настоящего `system.cfg` машины (у владельца он включён).
+    crate::core::dev_mode::set_console_thread_override(Some(false));
     crate::core::dev_mode::set_thread_override(Some(false));
     scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
     assert!(
@@ -204,6 +206,61 @@ fn the_tilde_does_nothing_outside_developer_mode_and_the_console_closes_itself()
     crate::core::dev_mode::set_thread_override(Some(false));
     scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
     assert!(!scene.console_open());
+    crate::core::dev_mode::set_console_thread_override(None);
+    crate::core::dev_mode::set_thread_override(None);
+}
+
+/// Консоль открыта ключом `port.console.enabled` без режима разработчика: читерские команды отказывают понятной строкой и ничего не меняют, безопасные работают.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn cheat_commands_refuse_without_developer_mode_and_safe_ones_work() {
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    crate::core::dev_mode::set_thread_override(Some(false));
+    crate::core::dev_mode::set_console_thread_override(Some(true));
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(scene.console_open());
+    let backpack_before = backpack_things(&scene, fighter).len();
+
+    scene.debug.console.lines.clear();
+    for line in [
+        "god on",
+        "possess on",
+        "give notebook",
+        "set port.debug.enabled 1",
+        "kill 1",
+    ] {
+        enter_line(&mut scene, &mut ctx, line);
+    }
+    let output = scene.debug.console.lines.join("\n");
+    assert_eq!(
+        output.matches("нужен режим разработчика").count(),
+        5,
+        "{output}"
+    );
+    assert!(!scene.debug.god_teams.contains(squad::PLAYER_TEAM));
+    assert!(!scene.debug.possess_any);
+    assert_eq!(backpack_things(&scene, fighter).len(), backpack_before);
+    assert!(
+        !crate::core::dev_mode::enabled(),
+        "режим разработчика не включился через set"
+    );
+
+    scene.debug.console.lines.clear();
+    enter_line(&mut scene, &mut ctx, "help give");
+    enter_line(&mut scene, &mut ctx, "level");
+    enter_line(&mut scene, &mut ctx, "get port.debug.enabled");
+    let output = scene.debug.console.lines.join("\n");
+    assert!(output.contains("give <набор|предмет>"), "{output}");
+    assert!(output.contains("уровень h_sandbox"), "{output}");
+    assert!(!output.contains("нужен режим разработчика"), "{output}");
+    crate::core::dev_mode::set_console_thread_override(None);
+    crate::core::dev_mode::set_thread_override(None);
 }
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]

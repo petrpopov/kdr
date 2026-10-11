@@ -155,9 +155,14 @@ impl OptionsApp {
 
     fn save(&mut self) -> bool {
         // Файл раскладки пишется только при изменении: у кого клавиши по умолчанию, лишнего файла не появляется.
+        // Слияние: пишутся только ключи, изменённые в окне; запись игры за время, пока окно было открыто, не затирается.
         let result = self
             .settings
-            .save(&self.cfg_path)
+            .save_merged(&self.cfg_path, &self.saved)
+            .map(|merged| {
+                self.settings = merged.clone();
+                self.saved = merged;
+            })
             .and_then(|()| {
                 if self.keymap == self.saved_keymap {
                     Ok(())
@@ -168,7 +173,6 @@ impl OptionsApp {
             .and_then(|()| self.prefs.save(&self.launcher_path));
         match result {
             Ok(()) => {
-                self.saved = self.settings.clone();
                 self.saved_keymap = self.keymap.clone();
                 self.saved_prefs = self.prefs.clone();
                 self.message = Some((format!("Сохранено: {}", self.shown(&self.cfg_path)), false));

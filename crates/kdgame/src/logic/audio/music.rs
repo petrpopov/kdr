@@ -234,6 +234,17 @@ const fn cap_index(index: usize, peace: bool, no_heavy: bool) -> usize {
     }
 }
 
+/// Итог [`MusicDirector::set_disabled`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum ThemeSwitch {
+    /// Выключатель не сменился или играть нечего.
+    Unchanged,
+    /// Тему погасить.
+    Stop,
+    /// Тему запустить.
+    Start(ThemeCue),
+}
+
 /// Плеер ≙ `sub_557700` + тик `sub_510280`.
 /// Живёт на [`crate::level::scene::GameScene`] и тикается из кадра рядом с насосом кольца ходов (у
 /// оригинала оба в одном `sub_510280` — слоте 3 кадра логики).
@@ -289,6 +300,25 @@ impl MusicDirector {
         self.deadline = None;
         self.danger = DangerCounter::default();
         self.switch_to(1)
+    }
+
+    /// Выключатель `system.sound.themes` посреди уровня ({ОТСТ решение владельца}: правка файла или консоли
+    /// действует сразу; оригинал читает байт `ThemesManager+8` один раз при входе). Выключение стирает
+    /// играющий путь и отложенную смену; включение запускает тему текущей ступени.
+    pub fn set_disabled(&mut self, disabled: bool) -> ThemeSwitch {
+        if disabled == self.disabled {
+            return ThemeSwitch::Unchanged;
+        }
+        self.disabled = disabled;
+        if disabled {
+            self.current_file.clear();
+            self.film_cut = None;
+            self.deadline = None;
+            return ThemeSwitch::Stop;
+        }
+        self.next_poll = 0.0;
+        self.switch_to(self.current_index)
+            .map_or(ThemeSwitch::Unchanged, ThemeSwitch::Start)
     }
 
     /// Взвести пересчёт опасности ≙ оповещение spectator'а (`sub_510340`) или событие 23/24 смены
@@ -417,6 +447,24 @@ mod tests {
         let mut director = MusicDirector::new();
         director.enter_level(table, level, 0, false);
         director
+    }
+
+    #[test]
+    fn the_themes_switch_works_in_the_middle_of_a_level() {
+        let mut player = director(table(), "h_house");
+        assert_eq!(
+            player.debug_theme().map(|(_, file)| file),
+            Some("sounds/themes/h_house_a.ogg")
+        );
+        assert_eq!(player.set_disabled(false), ThemeSwitch::Unchanged);
+        assert_eq!(player.set_disabled(true), ThemeSwitch::Stop);
+        assert_eq!(player.debug_theme(), None, "музыка выключена целиком");
+        assert_eq!(player.tick(100.0, false, 0), None);
+        // Включение возвращает тему текущей ступени с начала.
+        match player.set_disabled(false) {
+            ThemeSwitch::Start(cue) => assert_eq!(cue.file, "sounds/themes/h_house_a.ogg"),
+            other => panic!("ждали запуск темы, пришло {other:?}"),
+        }
     }
 
     #[test]

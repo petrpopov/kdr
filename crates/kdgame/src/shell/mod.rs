@@ -3,6 +3,7 @@ pub mod app;
 pub mod credits_roll;
 pub mod double_click;
 pub mod instance;
+pub mod live_settings;
 pub mod loading_screen;
 pub mod menu;
 pub mod options_screen;

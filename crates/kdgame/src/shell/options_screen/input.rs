@@ -182,7 +182,7 @@ impl OptionsScreenView {
             "ok" => {
                 // Режим 2 сюда не доходит: его активная панель — всегда `SaveLoad`, и `ok` уходит в первый рычаг этого match (выбор слота → [`OptionsOutcome::LoadSlot`]): «ok режима 2 грузит». Реестр настроек на панели сейвов не применяется и не пишется.
                 self.wrapper.apply(config);
-                if let Err(error) = config.save() {
+                if let Err(error) = crate::core::config_sync::save_registry(config) {
                     eprintln!("kdr: could not write system.cfg ({error})");
                 }
                 match self.mode {

@@ -300,6 +300,8 @@ pub fn run() -> i32 {
     // ≙ собственный вызов гаммы `sub_4AE070`: Shell-ctor читает `system.video.gamma` и отдаёт в `sub_4ACDA0` БЕЗ масштабирования (в отличие от двух мест экрана настроек, умножающих ползунок `0..1` на `3.0`), то есть сохранённое значение уже в единицах движка. Дальше картинку ведёт ячейка движка, а не реестр; почему это не одно значение — `core::config::ENGINE_GAMMA`.
     crate::core::config::install_gamma_sink(skin_ui::window::set_present_gamma);
     crate::core::config::set_engine_gamma(config.video().gamma);
+    // Раз в кадр: внешние правки `system.cfg` и применение гаммы/громкостей, сменившихся в реестре (меню и уровень).
+    skin_ui::window::install_frame_hook(crate::shell::live_settings::on_frame);
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
     // ≙ верхний цикл `sub_46BCE0`: проигрыватель помечает КАЖДОЕ имя плейлиста просмотренным ДО открытия хоть одного файла, и стартовые заставки идут туда же (`sub_46B020` -> `sub_46BCE0`). Без этого маска `game.movies` не растёт и меню «Ролики» остаётся пустым.
@@ -351,7 +353,8 @@ pub fn run() -> i32 {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         remember_window_state(&mut registry, skin_ui::window::last_window_state());
-        if let Err(error) = registry.save() {
+        // Со слиянием: правки `system.cfg` извне за время сеанса не затираются, пишутся ключи, которые менял сам игрок.
+        if let Err(error) = crate::core::config_sync::save_registry(&mut registry) {
             eprintln!("kdr: could not write system.cfg on exit ({error})");
         }
     };
