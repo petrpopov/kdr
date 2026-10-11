@@ -436,7 +436,7 @@ content itself.** Three independent checks, all outside this port's own renderer
    `left`'s left edge — none connect; even the ground-to-sky horizon sits at a different image row in
    each face). The SAME non-continuity is present in the untouched, binary-identical stock ВЗ:ПИ 1.64
    engine's own equivalent asset (`Textures.sys/Environment/high_city/*.DDS`, extracted from
-   `/Volumes/T7/Games/PowerOfLawMissions/Data/Res.pak`, password `[removed]*******************` —
+   `/Volumes/T7/Games/PowerOfLawMissions/Data/Res.pak`, password `<пароль ВЗ, см. kdr-recon/PASSWORDS.md>` —
    the ORIGINAL password, not KDR's patched one) — so each face was always an independently rendered
    per-direction establishing shot, never a sliced continuous cubemap, in the original game too.
    Recon Q4 above already established there is no dedicated sky-rendering code in `kdgame.exe` — a

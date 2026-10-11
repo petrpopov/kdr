@@ -135,6 +135,15 @@ fn env_or(key: &str, dflt: &str) -> String {
         .unwrap_or_else(|| dflt.to_string())
 }
 
+/// Пароль паков ремастера: из окружения, иначе из `Data/password.txt` самой игры (установка несёт его открытым текстом).
+fn recon_password() -> String {
+    let game = std::env::var("KDR_GAME_DIR")
+        .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned());
+    std::fs::read_to_string(format!("{game}/Data/password.txt"))
+        .map(|text| text.trim().to_owned())
+        .unwrap_or_default()
+}
+
 // Наш zip_sub_fs (PakReader как SubFs) обязан воспроизвести file_exists / file_size / is_dir
 // ОРИГИНАЛА на каждом золотом пути (с настоящего kdr_scripts.pak); привязано к наличию pak. `date`
 // отдельно: оригинал трактует DOS-дату/время записи как ЛОКАЛЬНОЕ, поэтому его значение = наше
@@ -147,7 +156,7 @@ fn zip_metadata_matches_original_dll() {
         "KDR_PAK_DIR",
         "/Volumes/T7/Games/ParadiseCrackedRemaster/Data",
     );
-    let pw = env_or("KDR_PAK_PASSWORD", "[removed]*******************");
+    let pw = env_or("KDR_PAK_PASSWORD", &recon_password());
     let pak_path = std::path::Path::new(&pak_dir).join("kdr_scripts.pak");
     if !pak_path.exists() {
         eprintln!("skipped: pak unavailable ({})", pak_path.display());

@@ -23893,7 +23893,7 @@
   {
    "rva_fn": "sub_48A730",
    "ours": "data::vfs::Assets::screen_file",
-   "at": "crates/kdgame/src/data/vfs.rs:184",
+   "at": "crates/kdgame/src/data/vfs.rs:190",
    "role": "Определение экрана `scripts/interface/<Name>.txt` — путь, который `sub_48A730` строит из собственного префикса `\"scripts/interface/\"` фабрики и суффикса `\".txt\"`. Разрешается через VFS-индекс, а не прямым соединением кат",
    "verified": "test",
    "wired": true,
@@ -28146,7 +28146,7 @@
   {
    "rva_fn": "sub_4AB4C0",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:497",
+   "at": "crates/kdgame/src/data/vfs.rs:503",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -28168,7 +28168,7 @@
   {
    "rva_fn": "sub_4AB920",
    "ours": "data::vfs::Assets::list_directory",
-   "at": "crates/kdgame/src/data/vfs.rs:283",
+   "at": "crates/kdgame/src/data/vfs.rs:289",
    "role": "≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не",
    "verified": "test",
    "wired": true,
@@ -28179,7 +28179,7 @@
   {
    "rva_fn": "sub_4AC820",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:497",
+   "at": "crates/kdgame/src/data/vfs.rs:503",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -30390,7 +30390,7 @@
   {
    "rva_fn": "sub_4B89E0",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:194",
+   "at": "crates/kdgame/src/data/vfs.rs:200",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -30445,7 +30445,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:194",
+   "at": "crates/kdgame/src/data/vfs.rs:200",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -35511,7 +35511,7 @@
   {
    "rva_fn": "sub_4F21C0",
    "ours": "data::vfs::Assets::sound_scripts",
-   "at": "crates/kdgame/src/data/vfs.rs:263",
+   "at": "crates/kdgame/src/data/vfs.rs:269",
    "role": "Все скрипты звука `.seng` из VFS как `(логический путь, текст)` по порядку путей. Оригинал скрипты звука по имени не называет: `sub_4F21C0` обходит список каталога и берёт каждую запись с расширением `\".seng\"`. Здесь — п",
    "verified": "test",
    "wired": true,

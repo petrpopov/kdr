@@ -21,5 +21,5 @@
 
 ## Данные
 - Сток для сравнения: `/Volumes/T7/Games/PowerOfLawMissions/`.
-- Пароль паков (один на все): `[removed]*******************`, `unzip -P '<pw>' file.pak -d out/`.
+- Пароль паков (один на все): `<пароль ремастера, см. kdr-recon/PASSWORDS.md>`, `unzip -P '<pw>' file.pak -d out/`.
 - Память: engram (проект `kdr`) + `~/.claude/projects/-Users-petrpopov-Developer-projects-main-kdr/memory/`.

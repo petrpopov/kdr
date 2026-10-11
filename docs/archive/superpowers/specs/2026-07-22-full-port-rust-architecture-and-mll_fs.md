@@ -250,7 +250,7 @@ Expect `20 passed; 0 failed`:
 ```bash
 KDR_PAK_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster/Data \
 KDR_UNPACKED_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked \
-KDR_PAK_PASSWORD='[removed]*******************' \
+KDR_PAK_PASSWORD='<пароль ремастера, см. kdr-recon/PASSWORDS.md>' \
 cargo test -p mll_fs
 ```
 Add `--test direct_call_replay -- --nocapture` to see the oracle lines

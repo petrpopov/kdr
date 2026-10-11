@@ -13,7 +13,8 @@ set -euo pipefail
 RUNDIR="${1:-/tmp/dcall}"
 GAME="${KDR_GAME_DIR:-/Volumes/T7/Games/ParadiseCrackedRemaster}"
 PAK="${KDR_PAK_NAME:-kdr_scripts.pak}"
-PW="${KDR_PAK_PASSWORD:-[removed]*******************}"
+PW="${KDR_PAK_PASSWORD:-$(tr -d '
+' < "$GAME/Data/password.txt")}"
 WINE="${WINE:-/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine}"
 export WINEDEBUG=-all
 
