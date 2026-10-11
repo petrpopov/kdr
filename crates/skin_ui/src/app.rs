@@ -18,6 +18,8 @@ pub struct SkinnedWindow<A> {
     pub start_sound: Option<std::path::PathBuf>,
     pub slideshow: Option<SlideShow>,
     pub tips: Option<TextPanel>,
+    /// Добавочные строки текста поверх скина (например, ссылка порта в окне запуска); рисуются после подсказки.
+    pub labels: Vec<TextPanel>,
     pub hotspots: Vec<Hotspot<A>>,
     /// Raw PNG bytes for the app/window icon. Generic: window.rs applies whatever it's given
     /// (winit window/taskbar icon on Windows + Linux/X11, and the macOS Dock icon). `None`
@@ -41,7 +43,7 @@ impl<A: Clone> SkinnedWindow<A> {
                 c.blit_alpha(img, h.rect.l, h.rect.t);
             }
         }
-        if let Some(tp) = &self.tips {
+        for tp in self.tips.iter().chain(&self.labels) {
             let mut y = tp.rect.t;
             for line in &tp.lines {
                 if y + tp.px as i32 > tp.rect.b {
@@ -82,6 +84,7 @@ mod tests {
             start_sound: None,
             slideshow: None,
             tips: None,
+            labels: vec![],
             hotspots: vec![],
             icon_png: None,
         };

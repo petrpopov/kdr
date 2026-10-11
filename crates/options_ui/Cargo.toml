@@ -16,6 +16,8 @@ gamepick = { path = "../gamepick" }
 # Сейвы порта: редактор открывает и пишет их теми же загрузчиками, что игра (`kdgame::logic::saves`), и берёт названия предметов из данных игры.
 kdgame = { path = "../kdgame" }
 serde_json.workspace = true
+# Ссылки на справку и GitHub открываются в браузере системы.
+open.workspace = true
 png.workspace = true
 # Чистый Rust, без платформенных вызовов в нашем коде: окно и отрисовка — winit + glow (OpenGL),
 # та же версия winit, что у игры. Шрифт по умолчанию (Ubuntu-Light) содержит кириллицу.

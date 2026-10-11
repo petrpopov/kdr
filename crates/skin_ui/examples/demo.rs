@@ -45,6 +45,7 @@ fn main() {
         start_sound: None,
         slideshow: None,
         tips: None,
+        labels: vec![],
         hotspots: vec![hotspot],
         icon_png: None,
     };

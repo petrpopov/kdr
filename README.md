@@ -1,58 +1,145 @@
-# KDR — cross-platform Rust port of the «Код Доступа: Рай» (ВЗ:ПИ 1.64) engine
+# KDRPort — «Код Доступа: Рай» на Windows, macOS и Linux
 
-A complete, modern, **cross-platform reimplementation** of the stock engine (à la
-DevilutionX) — verified against the original by a differential oracle, **not** an
-ABI-compatible drop-in. Architecture spec:
-`docs/archive/superpowers/specs/2026-07-22-full-port-rust-architecture-and-mll_fs.md`.
+KDRPort — новый движок для игры «Код Доступа: Рай» (Paradise Cracked, MiST land South, 2002) в её
+ремастере от Paradise team (2019–2023), который работает на движке «Власть Закона» 1.64. Порт
+написан заново на Rust и запускается на современных Windows, macOS (Intel и Apple Silicon) и Linux,
+без эмуляторов и Wine.
 
-## Umbrella project = one cargo workspace (like a Maven parent pom)
+Это **порт, а не ремастер**: сама игра — уровни, модели, тексты, звук, сценарий — берётся из вашей
+установленной копии. Задача порта — вести себя как оригинал: те же правила боя, те же скрипты, та
+же картинка, но в окне любого размера и на любой системе. Исходного кода оригинала нет; поведение
+восстановлено по исполняемым файлам и данным и сверено с оригинальной игрой.
 
-This repo is a single **cargo workspace**. The root `Cargo.toml` (`[workspace]`) is the
-"parent pom": it lists members, shares metadata (`[workspace.package]`) and dependency
-versions (`[workspace.dependencies]`). Each engine module is a **child crate** under
-`crates/<module>/` with its own `Cargo.toml` (child pom), sources, tests, and oracle.
+**Игровых данных в поставке нет.** Нужна установленная игра (ремастер «Код Доступа: Рай», папка с
+`kdgame.exe` и `Data/`). Порт её только читает и ничего в ней не меняет, кроме своих папок
+настроек и журналов.
 
-```
-Cargo.toml            # workspace / parent pom
-crates/
-  mll_fs/             # engine module: VFS / .pak reader   (child pom)
-  mll_core/  storage/  mutual/  muffle/  vis/  vis_mesh/   # (added as ported)
-  game/               # final binary: links every module crate into one exe (`kdrport`)
-docs/  tools/         # 00-canonical-module-flow.md (playbook+правила); остальное в docs/archive/ и docs/archive.tar.xz
-```
+![Главное меню](docs/images/main-menu.png)
 
-### Build & test — everything at once, or one submodule
-```bash
-cargo build                 # build ALL crates (whole project, from this dir)
-cargo test                  # test ALL crates
-cargo run -p kdr-game       # run the final aggregated binary (stub for now)
+| | |
+|---|---|
+| ![Уровень china_town](docs/images/level-china-town.png) | ![Торговля](docs/images/trade-screen.png) |
+| Ночной квартал china_town | Торговля и инвентарь |
+| ![Сценарная сцена](docs/images/scripted-scene-h-house.png) | ![Окно настроек](docs/images/options-window.png) |
+| Начало игры: штурм на h_house | Окно настроек `kdrport-options` |
 
-cargo build -p mll_fs       # build just one submodule
-cargo test  -p mll_fs       # test just one submodule
-cargo fmt && cargo clippy -- -D warnings
-```
-Requires the Rust toolchain (`rustup`). Pure-Rust dependencies; the logic crates are
-pure **safe** Rust and build/test natively on macOS/Linux/Windows — no VM, no C toolchain.
+Все картинки сняты с порта (подробнее, как — в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
 
-## KDRPort: game folder and release packages
+## Установка
 
-The port is called **KDRPort** (binaries `kdrport` and `kdrport-options`, folders `kdrport_config/`, `kdrport_update/`, `kdrport_logs/`, `.kdrport_cache/` in the game folder; saves stay in the shared `saves/`). The game data is not shipped: the port looks for an installed game (`kdgame.exe` + `Data/`) in this order — the path remembered in `game_dir.txt` (macOS `~/Library/Application Support/KDRPort/`, Windows `%APPDATA%\KDRPort\`, Linux `~/.config/kdrport/`), `KDR_GAME_DIR`, the program folder (on macOS also the folder holding the `.app`), the current folder — and otherwise shows a folder-picker window. Logic: `crates/options/src/game_dir.rs`, window: `crates/gamepick`. Old folder names (`kdr_config`, `kdr_update`, `logs`) are renamed at start.
+1. Скачайте выпуск для своей системы со страницы [Releases](https://github.com/petrpopov/kdr/releases):
+   - Windows — `KDRPort-<версия>-windows-x86_64.zip`;
+   - Linux — `KDRPort-<версия>-linux-x86_64.tar.gz`;
+   - macOS — `KDRPort-<версия>-macos.dmg` (внутри `KDRPort.app` и `KDRPort Options.app`).
+2. Распакуйте куда угодно — в папку с игрой или отдельно.
+3. Запустите `kdrport` (на macOS — `KDRPort.app`). Если игра не найдена сама, откроется окно
+   «Укажите папку с установленной игрой»: выберите папку, где лежат `kdgame.exe` и `Data`.
+4. Настройки — программа `kdrport-options` (на macOS — `KDRPort Options.app`).
 
-Release packages (`ci/package.sh windows|linux|macos <tag> <bin dir>`): `KDRPort-<tag>-windows-x86_64.zip`, `KDRPort-<tag>-linux-x86_64.tar.gz`, `KDRPort-<tag>-macos.dmg` (`KDRPort.app` + `KDRPort Options.app`, `tools/make_macos_app.sh`).
+Где порт ищет игру: запомненная папка, переменная окружения `KDR_GAME_DIR`, папка рядом с программой
+(на macOS ещё папка, где лежит `.app`), текущая папка. Выбранная папка запоминается в файле
+`game_dir.txt`:
 
-## Logs (beta testing)
+- macOS: `~/Library/Application Support/KDRPort/`
+- Windows: `%APPDATA%\KDRPort\`
+- Linux: `~/.config/kdrport/`
 
-Every run of `kdrport` writes its own log: `<game dir>/kdrport_logs/kdr_YYYY-MM-DD_HH-MM-SS.log` (local time; the last 20 are kept). The header names the port version, OS, game/config paths and arguments; the GPU adapter line follows at window start; a crash shows up as a final `process finished: killed by signal …` line. **If something breaks, send the whole `kdrport_logs/` folder.** Turn it off with the `-nolog` flag or with *Diagnostics → Write a launch log* in `kdrport-options` (`port.log.enabled "0"` in `kdrport_config/system.cfg`). Mechanism: `kdrport` starts itself as a child process and copies its stdout/stderr into the file and the console (`crates/kdgame/src/core/logging.rs`).
+Сменить её можно в `kdrport-options`, вкладка «Запуск», кнопка «Сменить папку игры…».
 
-## Status
-- **`mll_fs`** — engine VFS / `.pak` reader. Read path + `fs_path` + `mask` ported and
-  oracle-green (byte-exact vs `Data_unpacked/`). Full-class coverage in progress. See
-  `crates/mll_fs/README.md` and its `oracle/portmap.json` (the port ledger / completeness
-  checklist).
-- Other engine modules + the `game` binary: forthcoming (bottom-up order).
+**Программы не подписаны**, поэтому система при первом запуске предупредит:
 
-## Method
-Per module: idalib recon → reimplement faithfully in Rust → verify by oracle (byte-exact
-where ground truth exists; direct-call to the original DLL for behavioral edges). The
-**port ledger** in each crate maps every original mangled export → our Rust symbol →
-oracle → status, which doubles as the Rosetta Stone for porting `kdgame.exe` later.
+- **macOS:** щёлкните по `KDRPort.app` правой кнопкой → «Открыть» → «Открыть». На новых версиях
+  macOS, если такой кнопки нет: «Системные настройки» → «Конфиденциальность и безопасность» →
+  «Всё равно открыть».
+- **Windows:** в окне SmartScreen нажмите «Подробнее» → «Выполнить в любом случае».
+- **Linux:** если файл не запускается, дайте ему право на запуск: `chmod +x kdrport kdrport-options`.
+  Нужен видеодрайвер с поддержкой Vulkan.
+
+**Ролики.** Видео оригинала записаны в формате Bink, который порт не читает. Их нужно один раз
+перевести в H.264 скриптом [`tools/transcode_videos.sh`](tools/transcode_videos.sh) (нужен ffmpeg);
+без этого на месте ролика показывается карточка с именем недостающего файла, а игра идёт дальше.
+
+**Что порт создаёт в папке игры:** `kdrport_config/` (настройки), `kdrport_logs/` (журналы
+запусков — при ошибке пришлите эту папку целиком), `kdrport_update/` (исправления данных, лежит
+рядом с программой в поставке), `.kdrport_cache/` (служебный кэш). Сохранения лежат в `saves/`,
+как у оригинала.
+
+## Что воссоздано из оригинала
+
+- **Уровни** — все карты кампании: геометрия, карты освещения, небо, отражения, тени персонажей,
+  ореолы фонарей, частицы, огонь, следы от пуль и взрывов, двери, ящики, разрушаемые предметы.
+- **Персонажи** — модели со скелетной анимацией: ходьба, бег, стойки, приседание, стрельба,
+  смерть; техника и роботы, посадка в машины.
+- **Пошаговый бой** — очки хода, шестиугольная сетка, поиск пути, стрельба прицельно, навскидку и
+  очередью с расчётом точности, попадания по частям тела, урон с учётом стойкости к огню,
+  электричеству и шоку, броня и щиты, гранаты с полётом и отскоками, взрывы, оглушение, лечение,
+  взлом роботов.
+- **Противники** — поведение ИИ по таблицам игры: патрули, штурмовики, техника, мирные жители,
+  паника, общее зрение группы, «скрытые перемещения» во время чужого хода.
+- **Сценарий** — движок скриптов оригинала: триггеры, квесты, счётчики, сценки на движке игры,
+  реплики персонажей, появление отрядов, смена отношений фракций, конец игры.
+- **Диалоги, торговля, инвентарь, журнал** — окна реплик, прилавки торговцев, рюкзак и раскладка
+  снаряжения, импланты, журнал квестов с базой знаний и картой.
+- **Отряд и герои** — набор героев в отряд, опыт и повышение уровня, переход отряда между картами
+  с сохранением состояния каждой карты.
+- **Сохранение и загрузка** — свои сохранения порта и чтение сохранений оригинала.
+- **Интерфейс** — главное меню, настройки внутри игры, экраны загрузки, видеотека, титры,
+  подсказки и курсоры, панель отряда и оружия.
+- **Звук и музыка** — эффекты, голоса с затуханием по расстоянию, фоновые звуки, музыка
+  меню и тем боя, которая меняется от опасности на экране.
+- **Ролики** — вступительные и сюжетные (после перекодировки, см. выше).
+- **Моды** — модификации из папки `Mods/`, как в оригинале.
+
+Что ещё не сверено глазами и какие задачи открыты — в [notebook-todo.md](notebook-todo.md).
+
+## Что добавлено сверх оригинала
+
+- **Любая система и любое окно**: Windows, macOS, Linux; окно любого размера, «без рамки» на весь
+  экран или эксклюзивный режим; масштаб интерфейса для больших экранов.
+- **Окно настроек `kdrport-options`** вместо `Options.exe`: все настройки по вкладкам, у каждой —
+  пояснение и значок «?» со ссылкой на [справку](docs/wiki/README.md); переназначение клавиш;
+  выбор модификации; галки запуска. Правки подхватываются игрой на лету.
+- **Вкладка YOLO** — необязательные затеи, по умолчанию выключены:
+  - без тяжёлой третьей темы боя или всегда мирная музыка;
+  - ползунки, как часто персонажи говорят фразы (бездействие, приказ, промах), и «одна фраза за раз»;
+  - отмена последнего шага с возвратом очков хода;
+  - «подвинуть союзника», который загородил проход (как в Fallout 2);
+  - другие способы поиска пути (A*, «меньше поворотов»);
+  - отряд больше шести бойцов;
+  - перенос техники отряда между картами;
+  - извлечение имплантов с последствиями;
+  - сканер, как в первом издании игры: постоянное видение сквозь стены, пока он в руке.
+  - Там же вид меню и экрана загрузки (родной размер, размытый фон), звук при наведении на кнопки.
+- **Консоль** на клавише «~» (включается в настройках): команды движка и, в режиме разработчика,
+  читы — выдать предмет, вылечить, убить, помирить фракции, поменять характеристики. Команда `about`
+  показывает версию и ссылки на эту страницу.
+- **Сохранения в JSON** с **редактором** (вкладка «Сейвы»: характеристики, места, предметы и
+  сам JSON с описанием каждого ключа) и **импортом** сохранений `.sav` ремастера и игры 2002 года.
+- **«Помощник»** из первого издания игры: подсказки при первом знакомстве с экранами.
+- **Исправления ошибок в данных** игры (например, в сценарии штурма тюрьмы) — отдельными файлами
+  в `kdrport_update/`, оригинальные файлы не трогаются.
+- **Журнал каждого запуска** в `kdrport_logs/` — для отчётов об ошибках.
+
+## Как сделан
+
+- Язык — **Rust**, весь код свой, без кода оригинала.
+- Отрисовка — **wgpu** (Metal на macOS, Vulkan на Linux, DirectX 12 или Vulkan на Windows), окна и
+  ввод — **winit**.
+- Окна настроек и выбора папки — **egui** (eframe), системный диалог выбора папки — **rfd**.
+- Звук — **cpal** (вывод) и **symphonia** (OGG и WAV).
+- Видео — **openh264**.
+- Свой разбор форматов оригинала: архивы `.pak` (zip с паролем, распаковка через **miniz_oxide**),
+  уровни `.mllev`, модели и скелеты, анимации, текстуры TGA и DDS, шрифты `.mlf`, таблицы и
+  скрипты игры, сохранения `.sav`; свои сохранения — **serde** / **serde_json**.
+
+## Справка и разработка
+
+- [Справка по настройкам и флагам запуска](docs/wiki/README.md).
+- [Для разработчика](docs/DEVELOPMENT.md): сборка, тесты, устройство проекта.
+- Страница проекта: <https://github.com/petrpopov/kdr>, выпуски: <https://github.com/petrpopov/kdr/releases>.
+
+## Права
+
+«Код Доступа: Рай» и все её данные принадлежат правообладателям (MiST land South; ремастер —
+Paradise team). Порт не содержит и не распространяет игровых данных — для игры нужна своя
+установленная копия. Код порта — по лицензии MIT (указана в `Cargo.toml`).

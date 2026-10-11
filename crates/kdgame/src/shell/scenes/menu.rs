@@ -57,6 +57,8 @@ pub struct MenuScene {
     pub(super) screen_notes: Vec<String>,
     /// ≙ два амбиент-члена оболочки меню (`External+0x0C` noise.txt, `External+0x28` thunder.txt) и тикер — слот 2 `External` (`sub_47A7A0` → `sub_47B430` на обоих). Грузится в [`MenuScene::open`] рядом с темой `MAINMENU` (первые строки ctor'а `sub_477860`), тикает в [`MenuScene::tick`]; без данных — тишина.
     pub(super) ambient: MenuAmbient,
+    /// Строка-ссылка порта на GitHub внизу `MainMenu` ({ОТСТ добавка порта}, [`super::port_link`]).
+    pub(super) port_link: super::port_link::PortLink,
 }
 
 /// Диагностика нечитаемой формы: `eprintln!` и заметка в `MenuScene::screen_notes`.
@@ -127,6 +129,7 @@ impl MenuScene {
             saveload: None,
             screen_notes: Vec::new(),
             ambient: MenuAmbient::silent(),
+            port_link: Default::default(),
         };
         // ≙ два `sub_478110` из ctor'а оболочки (`sub_477860`): noise.txt, затем thunder.txt {ДИЗ 0x477893..0x4778b9}. Нечитаемый файл — пустой пул (тишина). Сид — время: CRT `rand()` оригинала глобален и засеян при старте {ВЫВ}, порт сводит РАСПРЕДЕЛЕНИЕ, не поток.
         scene.ambient = MenuAmbient::new(
@@ -406,6 +409,16 @@ impl MenuScene {
         }
     }
 
+    /// Видна ли и живая ли ссылка порта: открыта голая форма `MainMenu` — без диалогов, вопроса и ролика поверх.
+    pub(super) fn port_link_live(&self) -> bool {
+        self.active == "MainMenu"
+            && self.film.is_none()
+            && self.question.is_none()
+            && self.options.is_none()
+            && self.video.is_none()
+            && self.saveload.is_none()
+    }
+
     /// Шов headless-прогона: имя активной формы (`Self::active` ≙ активный ребёнок `MenuMgr`); `SceneNode` из [`SceneCmd::Switch`] тип не раскрывает.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -529,6 +542,23 @@ impl Scene for MenuScene {
                 return cmd;
             }
         }
+        // Ссылка порта внизу главного меню: только на голой форме `MainMenu` (диалоги и ролик выше её закрывают). Нажатие на ней форме не достаётся.
+        if self.port_link_live() {
+            let rect = super::port_link::rect(ctx.text);
+            match &event {
+                UiEvent::MouseMove { x, y } => {
+                    self.port_link.on_move(rect, (*x, *y));
+                }
+                UiEvent::MouseDown if self.port_link.on_down(rect, self.mouse) => {
+                    return SceneCmd::Redraw;
+                }
+                UiEvent::MouseUp if self.port_link.on_up(rect, self.mouse) => {
+                    super::port_link::PortLink::open();
+                    return SceneCmd::Redraw;
+                }
+                _ => {}
+            }
+        }
         match event {
             UiEvent::MouseMove { x, y } => {
                 self.mouse = (x, y);
@@ -640,6 +670,9 @@ impl Scene for MenuScene {
             if let Some(image) = hotspot.image() {
                 canvas.blit_alpha(image, hotspot.rect.l, hotspot.rect.t);
             }
+        }
+        if self.port_link_live() {
+            self.port_link.draw(&mut canvas, ctx.text);
         }
         // Дочерний диалог — последним, поверх подложки родителя.
         if let Some(options) = &self.options {

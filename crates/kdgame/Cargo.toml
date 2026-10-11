@@ -32,6 +32,8 @@ winit.workspace = true
 pollster.workspace = true
 # Снимок сцены (`F11`) пишет PNG кадра в обычном запуске.
 png.workspace = true
+# Ссылки порта на GitHub (главное меню, консоль `about`) открываются в браузере системы.
+open.workspace = true
 # Имя файла лога несёт МЕСТНОЕ время запуска (`core::logging`); сам крейт без unsafe, смещение пояса узнаёт `time`.
 time = { version = "0.3", default-features = false, features = ["std", "local-offset", "formatting", "macros"] }
 

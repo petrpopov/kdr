@@ -243,6 +243,9 @@ impl OptionsApp {
                 .on_hover_text(
                     "Редкие, служебные и устаревшие опции — с именем ключа и пояснением.",
                 );
+            ui.add_space(12.0);
+            link(ui, "GitHub", options::links::GITHUB_URL);
+            ui.label(RichText::new(options::links::version_line()).weak().small());
             if let Some((text, is_error)) = &self.message {
                 let color = if *is_error {
                     Color32::LIGHT_RED
@@ -329,6 +332,9 @@ impl OptionsApp {
                     .clicked()
             {
                 self.settings.reset(def.key);
+            }
+            if let Some(url) = catalog::help_url(def.key) {
+                help_link(ui, &url, def.key);
             }
         });
         if let Some((_, reason)) = blocked {
@@ -567,6 +573,25 @@ impl OptionsApp {
     }
 
     fn launch_page(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("О программе");
+            ui.add_space(6.0);
+            ui.label(RichText::new(options::links::version_line()).weak());
+        });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            link(ui, "Страница проекта на GitHub", options::links::GITHUB_URL);
+            ui.add_space(12.0);
+            link(
+                ui,
+                "Выпуски (скачать новую версию)",
+                options::links::RELEASES_URL,
+            );
+            ui.add_space(12.0);
+            link(ui, "Справка по настройкам", &wiki_page_url("README.md"));
+        });
+        ui.add_space(10.0);
+        ui.separator();
         ui.heading("Папка игры");
         ui.add_space(4.0);
         ui.label(RichText::new(self.root.display().to_string()).small());
@@ -577,7 +602,10 @@ impl OptionsApp {
         }
         ui.add_space(10.0);
         ui.separator();
-        ui.heading("Запуск игры");
+        ui.horizontal(|ui| {
+            ui.heading("Запуск игры");
+            help_link(ui, &wiki_page_url("launch-flags.md"), "флаги запуска");
+        });
         ui.add_space(6.0);
         ui.label(
             RichText::new("Параметры командной строки порта. У оригинала их нет (в 1.64 все флаги мертвы); добавлены портом.")
@@ -636,6 +664,36 @@ impl OptionsApp {
         } else {
             ctx.request_repaint();
         }
+    }
+}
+
+/// Открыть адрес в браузере системы. Ошибка (нет браузера) — строка в консоль, окно продолжает работать.
+pub(crate) fn open_url(url: &str) {
+    if let Err(error) = open::that_detached(url) {
+        eprintln!("kdrport-options: не открылся браузер для {url}: {error}");
+    }
+}
+
+/// Адрес страницы справки `docs/wiki/<page>` на GitHub.
+pub(crate) fn wiki_page_url(page: &str) -> String {
+    format!("{}{page}", options::wiki::WIKI_BASE_URL)
+}
+
+/// Ссылка-текст: щелчок открывает адрес в браузере, подсказка показывает сам адрес.
+pub(crate) fn link(ui: &mut egui::Ui, text: &str, url: &str) {
+    if ui.link(text).on_hover_text(url).clicked() {
+        open_url(url);
+    }
+}
+
+/// Значок «?» рядом с настройкой (как в Orca Slicer): раздел справки по ней в браузере.
+pub(crate) fn help_link(ui: &mut egui::Ui, url: &str, what: &str) {
+    if ui
+        .small_button("?")
+        .on_hover_text(format!("Справка: {what}"))
+        .clicked()
+    {
+        open_url(url);
     }
 }
 
@@ -867,6 +925,60 @@ mod tests {
         });
         assert!(keys_page::key_tabs(false).contains(&app.keys_tab));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Каталог справки в репозитории (`docs/wiki/`).
+    fn wiki_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/wiki")
+    }
+
+    /// У каждой настройки, которую окно может показать (все вкладки, «Показать все опции»), есть ссылка «?» на раздел справки, и этот раздел есть в `docs/wiki/`.
+    #[test]
+    fn every_shown_option_has_a_help_link_to_an_existing_section() {
+        let mut checked = 0;
+        for tab in Tab::all(true) {
+            let Tab::Group(group) = tab else { continue };
+            for def in catalog::group_options(group) {
+                let url = catalog::help_url(def.key)
+                    .unwrap_or_else(|| panic!("{}: нет ссылки на справку", def.key));
+                let rest = url
+                    .strip_prefix(options::wiki::WIKI_BASE_URL)
+                    .unwrap_or_else(|| panic!("{url}: не на справку"));
+                let (page, anchor) = rest.split_once('#').expect("ссылка с якорем");
+                assert_eq!(anchor, options::wiki::help_anchor(def.key));
+                let text = std::fs::read_to_string(wiki_dir().join(page))
+                    .unwrap_or_else(|e| panic!("{page}: {e}"));
+                assert!(
+                    text.contains(&format!("\n### {}\n", def.key)),
+                    "{page}: нет раздела {}",
+                    def.key
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 50, "проверено ключей: {checked}");
+    }
+
+    /// Ссылки окна без ключа: раздел клавиш, флаги запуска, оглавление справки — файлы и заголовки на месте; GitHub и выпуски — адреса проекта.
+    #[test]
+    fn the_fixed_links_point_to_existing_pages() {
+        let keys = keys_page::keys_help_url();
+        let (page, anchor) = keys
+            .strip_prefix(options::wiki::WIKI_BASE_URL)
+            .and_then(|rest| rest.split_once('#'))
+            .expect("ссылка на раздел клавиш");
+        let text = std::fs::read_to_string(wiki_dir().join(page)).unwrap();
+        assert!(text.contains("\n## Клавиши\n") && anchor == "клавиши");
+        for page in ["launch-flags.md", "README.md"] {
+            let url = wiki_page_url(page);
+            assert!(url.ends_with(page));
+            assert!(wiki_dir().join(page).is_file(), "{page}");
+        }
+        assert_eq!(
+            options::links::GITHUB_URL,
+            "https://github.com/petrpopov/kdr"
+        );
+        assert!(options::links::RELEASES_URL.ends_with("/releases"));
     }
 
     #[test]
