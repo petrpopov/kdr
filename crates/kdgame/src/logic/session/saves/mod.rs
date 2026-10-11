@@ -447,7 +447,7 @@ pub struct SaveData {
     pub hero_roster: Option<Vec<(String, i32)>>,
 }
 
-/// Незавершённые последствия извлечения импланта у одного тела ([`crate::logic::units::implant_fade`]).
+/// Незавершённые последствия извлечения импланта у одного тела ([`crate::logic::implant_fade`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveImplantPenalty {
     /// Номер тела (слот реестра, как `SaveBody::number`).
@@ -455,7 +455,7 @@ pub struct SaveImplantPenalty {
     /// Тело ещё обездвижено до начала своего хода.
     pub shock: bool,
     /// Незавершённые штрафы по каналам.
-    pub fades: Vec<crate::logic::units::implant_fade::ImplantFade>,
+    pub fades: Vec<crate::logic::implant_fade::ImplantFade>,
 }
 
 impl SaveData {

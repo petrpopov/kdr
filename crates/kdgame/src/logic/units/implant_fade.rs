@@ -18,6 +18,9 @@ use serde::{Deserialize, Serialize};
 /// Сколько ходов владельца держится штраф после хода извлечения.
 pub const FADE_TURNS: u8 = 3;
 
+/// Вне боя ходов может не быть: штраф спадает на ступень каждые столько игровых секунд (решение владельца 2026-10-11).
+pub const PEACE_STEP_SECONDS: f32 = 10.0;
+
 /// Незавершённый штраф одного вынутого импланта; едет в JSON-сейв вместе с телом.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImplantFade {

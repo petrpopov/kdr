@@ -150,9 +150,33 @@ impl GameScene {
         self.post_message(if in_combat {
             "Имплант удалён: персонаж без сил до конца хода, характеристики восстановятся за три хода."
         } else {
-            "Имплант удалён: характеристики восстановятся за три хода."
+            "Имплант удалён: характеристики восстановятся примерно за полминуты."
         });
         self.tech_note("имплант извлечён (YOLO): уничтожен, прибавка снята, штраф на три хода");
+    }
+
+    /// Вне боя штрафы вынутых имплантов спадают по времени: ступень каждые [`crate::logic::implant_fade::PEACE_STEP_SECONDS`] игровых секунд, всем телам со штрафом сразу. В бою время не считается — там штраф двигают ходы владельца.
+    pub(in crate::level::scene) fn advance_implant_fades_in_peace(&mut self, dt: f32) {
+        use crate::logic::implant_fade::PEACE_STEP_SECONDS;
+        if self.combat_mode() {
+            self.world.implant_peace_clock = 0.0;
+            return;
+        }
+        self.world.implant_peace_clock += dt;
+        while self.world.implant_peace_clock >= PEACE_STEP_SECONDS {
+            self.world.implant_peace_clock -= PEACE_STEP_SECONDS;
+            let fading: Vec<usize> = self
+                .bodies()
+                .filter(|(_, body)| !body.implant_fades.is_empty())
+                .map(|(index, _)| index)
+                .collect();
+            for index in fading {
+                if let Some(body) = self.try_body_mut(index) {
+                    body.implant_shock = false;
+                    body.advance_implant_fades();
+                }
+            }
+        }
     }
 
     /// Обездвижен ли боец извлечением импланта: флаг действует только в бою (бой мог кончиться раньше, чем начался следующий ход бойца).

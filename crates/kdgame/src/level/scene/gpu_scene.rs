@@ -296,6 +296,7 @@ impl GameScene {
     /// драйвер ходов, кампания, окно реплики и звуковой кадр.
     fn advance_level_frame(&mut self, dt: Duration) {
         self.world.clock_seconds += dt.as_secs_f32();
+        self.advance_implant_fades_in_peace(dt.as_secs_f32());
         // Лифты везут пассажиров сразу за часами, на той же оси, что фаза платформы (`doors::Door::phase_at`).
         self.carry_lift_riders();
         // ≙ `EffectManager::tick` (`0x4A2490`) из кадрового `sub_403810` (рядом

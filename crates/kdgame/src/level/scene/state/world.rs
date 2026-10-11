@@ -18,6 +18,8 @@ pub(in crate::level::scene) struct World {
     pub(in crate::level::scene) talk_hold: bool,
     /// Игровой момент, до которого игрок занят использованием двери: дедлайн `UseActivity` ({ДИЗ `sub_5BB470`: пока `deadline > game_time` активность жива, форма игрока не тикает}); `0.0` — не занят.
     pub(in crate::level::scene) use_busy_until: f32,
+    /// YOLO «извлечение имплантов»: накопленное вне боя время до следующей ступени штрафа ([`crate::logic::implant_fade::PEACE_STEP_SECONDS`]).
+    pub(in crate::level::scene) implant_peace_clock: f32,
     /// `.grid` уровня, разобранный один раз при загрузке (для `-entry N`); `None` — файла нет или не разобрался (причина в `grid_diagnostic`).
     pub(in crate::level::scene) grid: Option<Grid>,
     /// [`Self::grid`] в запечатанном виде ([`SealedGrid::seal`]); печать один раз, потому что клон ~390 КБ на `h_house` недёшев.
