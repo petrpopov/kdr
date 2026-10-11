@@ -10,7 +10,7 @@
 //! фронт и её акт встаёт в очередь за актом Джерома; ни сцена, ни `strigger` другие триггеры не
 //! блокируют (планировщик `sub_5C27D0` гоняет лишь голову очереди, постановку не фильтрует).
 //! Тест `unpatched_*` фиксирует это поведение оригинала. Данные КДР исправлены
-//! (`kdr_update/Scripts/acts/__sys.act`: `inc` ПЕРЕД актом), на исправленных играет ровно одна сцена.
+//! (`kdrport_update/Scripts/acts/__sys.act`: `inc` ПЕРЕД актом), на исправленных играет ровно одна сцена.
 
 use kdgame::logic::pol::runtime::PolRuntime;
 use kdgame::logic::pol::world::NoWorld;
@@ -34,7 +34,7 @@ prison_job_act_a = sscene(remove_hero(job) & wait(3) & force_add_hero(job) & wai
 fn played(squad: &[&str], patched: bool) -> Vec<String> {
     let mut text = PRISON.to_owned();
     if patched {
-        // Та же правка, что во внешнем `kdr_update/Scripts/acts/__sys.act`, на выжимке.
+        // Та же правка, что во внешнем `kdrport_update/Scripts/acts/__sys.act`, на выжимке.
         text = text
             .replace(
                 "counter prison_storm_started;",

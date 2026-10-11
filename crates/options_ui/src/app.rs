@@ -87,6 +87,8 @@ pub struct OptionsApp {
     frames: u32,
     /// Редактор сейвов (вкладка «Сейвы»).
     saves: saves_page::SavesPage,
+    /// Новая папка игры, выбранная кнопкой «Сменить папку игры…»: окно-хозяин пересоберёт настройки по ней.
+    pending_root: Option<PathBuf>,
 }
 
 impl OptionsApp {
@@ -140,6 +142,7 @@ impl OptionsApp {
             tab: tab.unwrap_or(Tab::Group(catalog::Group::Video)),
             show_all,
             message: None,
+            pending_root: None,
             logo: None,
             plan,
             frames: 0,
@@ -534,7 +537,46 @@ impl OptionsApp {
         }
     }
 
+    /// Папка игры, выбранная в окне («Сменить папку игры…»), проверенная и запомненная; забирается один раз.
+    pub fn take_new_root(&mut self) -> Option<PathBuf> {
+        self.pending_root.take()
+    }
+
+    /// Применяет выбор папки игры: негодная — отказ с причиной в строке сообщений, годная — запоминается в файле пользователя и уходит окну-хозяину.
+    pub(super) fn change_game_dir(&mut self, path: PathBuf) {
+        self.change_game_dir_with(path, &mut |chosen| options::game_dir::remember(chosen));
+    }
+
+    /// [`Self::change_game_dir`] с подменяемым запоминанием (тесты не трогают настоящий файл пользователя).
+    fn change_game_dir_with(
+        &mut self,
+        path: PathBuf,
+        remember: &mut dyn FnMut(&std::path::Path) -> std::io::Result<()>,
+    ) {
+        match options::game_dir::validate_game_dir(&path) {
+            Err(reason) => {
+                self.message = Some((format!("{}: {reason}", path.display()), true));
+            }
+            Ok(()) => {
+                if let Err(error) = remember(&path) {
+                    self.message = Some((format!("Папка принята, но не запомнена: {error}"), true));
+                }
+                self.pending_root = Some(path);
+            }
+        }
+    }
+
     fn launch_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Папка игры");
+        ui.add_space(4.0);
+        ui.label(RichText::new(self.root.display().to_string()).small());
+        if ui.button("Сменить папку игры…").clicked() {
+            if let Some(path) = gamepick::pick_folder_dialog() {
+                self.change_game_dir(path);
+            }
+        }
+        ui.add_space(10.0);
+        ui.separator();
         ui.heading("Запуск игры");
         ui.add_space(6.0);
         ui.label(
@@ -659,7 +701,8 @@ mod tests {
     use super::*;
 
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("kdr-options-ui-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("kdrport-options-ui-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -667,7 +710,7 @@ mod tests {
 
     fn app(tag: &str, show_all: bool) -> (OptionsApp, PathBuf) {
         let dir = scratch(tag);
-        let cfg = dir.join("kdr_config").join("system.cfg");
+        let cfg = dir.join("kdrport_config").join("system.cfg");
         (
             OptionsApp::with_config_path(dir.clone(), cfg, show_all, None, Plan::default()),
             dir,
@@ -683,6 +726,35 @@ mod tests {
         assert!(app.settings.is_default(YOLO_KEY));
         app.settings.set(YOLO_KEY, Value::Int(1));
         assert!(!app.settings.is_default(YOLO_KEY));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// «Сменить папку игры…»: негодная папка отклоняется с причиной и ничего не запоминает, годная запоминается и отдаётся окну-хозяину один раз.
+    #[test]
+    fn changing_the_game_dir_validates_remembers_and_hands_over_once() {
+        let (mut app, dir) = app("change-dir", false);
+        let mut remembered = Vec::new();
+        let bad = dir.join("not-a-game");
+        std::fs::create_dir_all(&bad).unwrap();
+        app.change_game_dir_with(bad, &mut |p| {
+            remembered.push(p.to_path_buf());
+            Ok(())
+        });
+        assert!(remembered.is_empty());
+        assert!(app.take_new_root().is_none());
+        let (text, is_error) = app.message.clone().unwrap();
+        assert!(is_error && text.contains("kdgame.exe"), "{text}");
+
+        let good = dir.join("game");
+        std::fs::create_dir_all(good.join("Data")).unwrap();
+        std::fs::write(good.join("kdgame.exe"), b"").unwrap();
+        app.change_game_dir_with(good.clone(), &mut |p| {
+            remembered.push(p.to_path_buf());
+            Ok(())
+        });
+        assert_eq!(remembered, vec![good.clone()]);
+        assert_eq!(app.take_new_root(), Some(good));
+        assert!(app.take_new_root().is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 

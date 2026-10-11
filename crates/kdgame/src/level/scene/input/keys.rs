@@ -55,7 +55,7 @@ impl PressedKeys {
         if matches!(code, KeyCode::ShiftLeft | KeyCode::ShiftRight) {
             self.shift = pressed;
         }
-        // Клавиши-состояния: что на какой клавише, решает раскладка (`kdr_config/keys.cfg`, умолчания — клавиши оригинала). Проверок `repeat` нет.
+        // Клавиши-состояния: что на какой клавише, решает раскладка (`kdrport_config/keys.cfg`, умолчания — клавиши оригинала). Проверок `repeat` нет.
         for id in keymap.ids_for(code) {
             match *id {
                 "camera_up" => self.forward = pressed,

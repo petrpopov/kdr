@@ -107,7 +107,7 @@ port's diagnostic checkerboard.
 ## Native launch evidence (macOS)
 
 All three launches used `KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p
-kdr-game --bin kdr -- -nointro -nofilms -windowed -level <name>` and were bounded background runs,
+kdr-game --bin kdrport -- -nointro -nofilms -windowed -level <name>` and were bounded background runs,
 then terminated cleanly. Their screenshots are outside the repo:
 
 | level | screenshot | log | observation |

@@ -4,14 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "kdr-options: кроссплатформенное окно настроек порта (замена Options.exe), egui"
+description = "kdrport-options: кроссплатформенное окно настроек порта (замена Options.exe), egui"
 
 [[bin]]
-name = "kdr-options"
+name = "kdrport-options"
 path = "src/main.rs"
 
 [dependencies]
 options = { path = "../options" }
+gamepick = { path = "../gamepick" }
 # Сейвы порта: редактор открывает и пишет их теми же загрузчиками, что игра (`kdgame::logic::saves`), и берёт названия предметов из данных игры.
 kdgame = { path = "../kdgame" }
 serde_json.workspace = true

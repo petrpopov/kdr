@@ -1,6 +1,6 @@
 //! Источник данных игры: VFS движка над шипнутым набором `.pak` с приоритетами монтирования оригинала плюс дисковый оверлей рабочего каталога сверху.
 //!
-//! **Приоритет данных порта (решение владельца 2026-10-10, `docs/data-priority.md`):** мод > `kdr_update/` > файлы рабочего каталога > паки `polmis` > паки `Data`. Ниже — исходное описание оригинала (там диск бьёт всё).
+//! **Приоритет данных порта (решение владельца 2026-10-10, `docs/data-priority.md`):** мод > `kdrport_update/` > файлы рабочего каталога > паки `polmis` > паки `Data`. Ниже — исходное описание оригинала (там диск бьёт всё).
 //!
 //! Файловая система оригинала (скомпилирована в kdgame.exe, `mll_fs.dll` kdgame не импортирует) разрешает логическое имя по приоритету: обычный файл в рабочем каталоге побеждает, затем наборы паков по возрастанию приоритета монтирования — `mods/<game.mod>/*.pak` (0) перекрывает `polmis/*.pak` (1), тот — `Data/*.pak` (2), имена сравниваются в нижнем регистре. Порт монтирует тот же порядок через [`mll_fs::System`] (поздние монтирования перекрывают ранние): паки `Data`, затем `polmis`, затем мода и последним дисковый оверлей ([`mll_fs::HddSubFs`]), то есть диск побеждает все паки, как у оригинала.
 //!
@@ -9,6 +9,7 @@
 //! Два вида чтения рядом:
 //! * байтовые ([`Assets::read_bytes`], [`Assets::file_source`], [`Assets::sound_scripts`]) идут прямо в VFS: байты пака расшифровываются/распаковываются в памяти и диска не касаются;
 //! * прежний путевой API ([`Assets::asset`], [`Assets::screen_file`], …) при первом обращении материализует запись пака в каталог кэша под корнем игры и отдаёт этот путь, чтобы сотни путевых читателей порта работали как были, а байты шли из паков. Кэш контентно-стабилен (извлечь, если нет); это артефакт порта.
+use options::paths::remove_tree_tolerant;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,14 +23,14 @@ fn pak_password(base: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Куда под корнем игры материализуются записи паков: точечный каталог рядом с `logs/`/`saves/` движка — не индексируется и не перечисляется.
-const CACHE_DIR_NAME: &str = ".kdr_vfs_cache";
+/// Куда под корнем игры материализуются записи паков: точечный каталог рядом с `kdrport_logs/`/`saves/` движка — не индексируется и не перечисляется.
+const CACHE_DIR_NAME: &str = ".kdrport_cache";
 
 /// Девелоперская распаковка паков ремастера. Не источник VFS оригинала (в стоковой установке её нет) и здесь тоже намеренно не источник.
 const UNPACKED_DIR_NAME: &str = "Data_unpacked";
 
 /// Каталог добавочных файлов КДР рядом с игрой: пути внутри — как в игре (`Pictures/...`, `Scripts/...`). Приоритет — выше обычных файлов рабочего каталога, паков `polmis` и `Data`, ниже файлов и паков активного мода (раздел «Приоритет данных» в `docs/data-priority.md`). {ВЫВ ПОРТА}: в оригинале слоя нет, это способ поставлять «файлы обновления поверх ремастера».
-pub const UPDATE_DIR_NAME: &str = "kdr_update";
+pub const UPDATE_DIR_NAME: &str = options::paths::UPDATE_SUBDIR;
 
 /// Шипнутая раскладка данных игры под установкой ParadiseCrackedRemaster.
 pub struct Assets {
@@ -71,14 +72,14 @@ impl Assets {
         Self::with_update_dirs(base, game_mod, &[])
     }
 
-    /// [`Assets::with_mod`] плюс дополнительные каталоги `kdr_update` (рядом с исполняемым файлом, корень репозитория при `cargo run`): они НИЖЕ `<игра>/kdr_update` и выше обычных файлов каталога игры.
+    /// [`Assets::with_mod`] плюс дополнительные каталоги `kdrport_update` (рядом с исполняемым файлом, корень репозитория при `cargo run`): они НИЖЕ `<игра>/kdrport_update` и выше обычных файлов каталога игры.
     #[must_use]
     pub fn with_update_dirs(base: PathBuf, game_mod: &str, extra_update: &[PathBuf]) -> Self {
         let mut system = mll_fs::System::new();
         let mut index = HashMap::new();
         let password = pak_password(&base);
         // Порядок ВОЗРАСТАНИЯ приоритета (поздние вставки в индекс и монтирования побеждают):
-        // `Data` < `polmis` < файлы рабочего каталога < `kdr_update/` < мод (паки, затем его файлы на диске).
+        // `Data` < `polmis` < файлы рабочего каталога < `kdrport_update/` < мод (паки, затем его файлы на диске).
         // Решение владельца 2026-10-10, `docs/data-priority.md`.
         let dirs = pack_dirs(&base, game_mod);
         let is_mod_dir = |dir: &Path| {
@@ -122,7 +123,7 @@ impl Assets {
         if let Some(base_str) = base.to_str() {
             system.mount(Arc::new(mll_fs::HddSubFs::new(base_str)));
         }
-        // Добавочные файлы `kdr_update/`: бьют рабочий каталог, уступают моду.
+        // Добавочные файлы `kdrport_update/`: бьют рабочий каталог, уступают моду.
         for dir in extra_update
             .iter()
             .cloned()
@@ -433,20 +434,29 @@ fn read_indexed_disk(index: &HashMap<String, Source>, normalized: &str) -> Optio
     }
 }
 
-/// `kdr_update` рядом с исполняемым файлом и выше по дереву (до трёх уровней: `target/release` → корень репозитория при `cargo run`), от дальнего к ближнему. Дубликаты и сам `<игра>/kdr_update` отбрасывает вызывающий порядком.
+/// `kdrport_update` рядом с исполняемым файлом и выше по дереву (до трёх уровней: `target/release` → корень репозитория при `cargo run`), от дальнего к ближнему. Дубликаты и сам `<игра>/kdrport_update` отбрасывает вызывающий порядком.
 fn exe_update_dirs() -> Vec<PathBuf> {
     let Ok(exe) = std::env::current_exe() else {
         return Vec::new();
     };
-    let mut dirs: Vec<PathBuf> = exe
-        .ancestors()
-        .skip(1)
-        .take(4)
-        .map(|dir| dir.join(UPDATE_DIR_NAME))
+    let mut dirs: Vec<PathBuf> = update_dir_candidates(&exe)
+        .into_iter()
         .filter(|dir| dir.is_dir())
         .collect();
     dirs.reverse();
     dirs
+}
+
+/// Где искать `kdrport_update` для программы `exe`, от ближнего к дальнему: рядом с ней и на три уровня выше, а внутри пакета macOS (`X.app/Contents/MacOS/prog`) ещё `Contents/Resources/kdrport_update` — туда его кладёт упаковка. Существование не проверяется.
+fn update_dir_candidates(exe: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for dir in exe.ancestors().skip(1).take(4) {
+        if dir.file_name().is_some_and(|name| name == "Contents") {
+            out.push(dir.join("Resources").join(UPDATE_DIR_NAME));
+        }
+        out.push(dir.join(UPDATE_DIR_NAME));
+    }
+    out
 }
 
 /// Каталоги паков `base` по ВОЗРАСТАНИЮ приоритета монтирования: `Data`, затем `polmis` (оверлей миссионных паков стоковой установки), затем каталог активного мода под `mods/`. Отсутствующий каталог ничего не даёт. Регистры — как шипнуты: `Data`, `polmis`/`PoLmis`, `mods`/`Mods`.
@@ -579,32 +589,7 @@ fn drop_legacy_flat_cache(cache: &Path) {
     }
 }
 
-/// Рекурсивное удаление, которое не обрывается на уже исчезнувшем файле: на exFAT macOS сама убирает двойник `._имя` вместе с файлом, и `fs::remove_dir_all` падает на нём с `NotFound`, оставляя дерево недоудалённым.
-fn remove_tree_tolerant(path: &Path) {
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return;
-    };
-    if meta.is_dir() {
-        // Список читается целиком до удаления и перечитывается: на exFAT обход, идущий одновременно с удалением, пропускает записи.
-        for _ in 0..4 {
-            let Ok(entries) = fs::read_dir(path) else {
-                break;
-            };
-            let children: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
-            if children.is_empty() {
-                break;
-            }
-            for child in &children {
-                remove_tree_tolerant(child);
-            }
-        }
-        let _ = fs::remove_dir(path);
-    } else {
-        let _ = fs::remove_file(path);
-    }
-}
-
-/// Корень кэша материализации: `<base>/.kdr_vfs_cache`, когда корень игры доступен для записи, иначе временный каталог машины (установка только для чтения всё равно получает работающий VFS).
+/// Корень кэша материализации: `<base>/.kdrport_cache`, когда корень игры доступен для записи, иначе временный каталог машины (установка только для чтения всё равно получает работающий VFS).
 fn cache_root_for(base: &Path) -> PathBuf {
     let preferred = base.join(CACHE_DIR_NAME);
     if fs::create_dir_all(&preferred).is_ok() {
@@ -891,7 +876,7 @@ mod vfs_order_tests {
         assert_eq!(read(""), b"data\n");
     }
 
-    /// Приоритет данных целиком (от сильного к слабому): мод (пак, затем его файлы на диске) > `kdr_update/` > файлы рабочего каталога > `polmis` > `Data`.
+    /// Приоритет данных целиком (от сильного к слабому): мод (пак, затем его файлы на диске) > `kdrport_update/` > файлы рабочего каталога > `polmis` > `Data`.
     #[test]
     fn the_data_priority_mod_update_disk_polmis_data() {
         let root = TempRoot::new("prio5");
@@ -919,28 +904,32 @@ mod vfs_order_tests {
         root.file("x/c.txt", b"disk\n");
         root.file("x/d.txt", b"disk\n");
         root.file("x/e.txt", b"disk\n");
-        root.file("kdr_update/X/D.txt", b"update\n");
-        root.file("kdr_update/x/e.txt", b"update\n");
+        root.file("kdrport_update/X/D.txt", b"update\n");
+        root.file("kdrport_update/x/e.txt", b"update\n");
         root.pak("Mods/mymod", "mod.pak", &[("x/e.txt", b"modpak\n")]);
         root.file("Mods/mymod/info.txt", b"name=\"x\"\n");
         root.file("Mods/mymod/x/f.txt", b"modfile\n");
-        root.file("kdr_update/x/f.txt", b"update\n");
-        root.file("kdr_update/x/g.txt", b"update-only\n");
+        root.file("kdrport_update/x/f.txt", b"update\n");
+        root.file("kdrport_update/x/g.txt", b"update-only\n");
         let a = Assets::with_mod(root.0.clone(), "mymod");
         let read = |name: &str| String::from_utf8(a.read_bytes(name).unwrap()).unwrap();
         assert_eq!(read("x/a.txt"), "data\n");
         assert_eq!(read("x/b.txt"), "polmis\n", "polmis > Data");
         assert_eq!(read("x/c.txt"), "disk\n", "disk > polmis");
-        assert_eq!(read("x/d.txt"), "update\n", "kdr_update > disk");
-        assert_eq!(read("x/e.txt"), "modpak\n", "mod pak > kdr_update");
-        assert_eq!(read("x/f.txt"), "modfile\n", "mod loose file > kdr_update");
+        assert_eq!(read("x/d.txt"), "update\n", "kdrport_update > disk");
+        assert_eq!(read("x/e.txt"), "modpak\n", "mod pak > kdrport_update");
+        assert_eq!(
+            read("x/f.txt"),
+            "modfile\n",
+            "mod loose file > kdrport_update"
+        );
         assert_eq!(read("x/g.txt"), "update-only\n");
-        // Без мода: kdr_update остаётся выше диска.
+        // Без мода: kdrport_update остаётся выше диска.
         let plain = Assets::with_mod(root.0.clone(), "");
         assert_eq!(plain.read_bytes("x/e.txt").unwrap(), b"update\n");
     }
 
-    /// Дополнительный `kdr_update` (рядом с exe) ниже `<игра>/kdr_update`, но выше файлов каталога; мод по-прежнему выше всех.
+    /// Дополнительный `kdrport_update` (рядом с exe) ниже `<игра>/kdrport_update`, но выше файлов каталога; мод по-прежнему выше всех.
     #[test]
     fn an_extra_update_dir_sits_between_the_game_update_dir_and_the_disk() {
         let root = TempRoot::new("extra");
@@ -949,10 +938,46 @@ mod vfs_order_tests {
         root.file("x/b.txt", b"disk\n");
         extra.file("x/a.txt", b"extra\n");
         extra.file("x/b.txt", b"extra\n");
-        root.file("kdr_update/x/b.txt", b"game-update\n");
+        root.file("kdrport_update/x/b.txt", b"game-update\n");
         let a = Assets::with_update_dirs(root.0.clone(), "", std::slice::from_ref(&extra.0));
         assert_eq!(a.read_bytes("x/a.txt").unwrap(), b"extra\n");
         assert_eq!(a.read_bytes("x/b.txt").unwrap(), b"game-update\n");
+    }
+
+    /// После переноса папок прежних версий (`options::migrate_legacy_layout`, его зовёт запуск игры) слой `kdrport_update` работает, а старый кэш удалён.
+    #[test]
+    fn migrated_legacy_update_dir_keeps_working_and_the_old_cache_is_gone() {
+        let root = TempRoot::new("migrate");
+        root.file("kdr_update/x/m.txt", b"moved\n");
+        root.file(".kdr_vfs_cache/pak-old/a.bin", b"stale");
+        root.pak("Data", "d.pak", &[("maps/house.mllev", b"L")]);
+        options::migrate_legacy_layout(&root.0);
+        let a = Assets::with_mod(root.0.clone(), "");
+        assert!(!root.0.join("kdr_update").exists());
+        assert!(!root.0.join(".kdr_vfs_cache").exists());
+        assert_eq!(a.read_bytes("x/m.txt").unwrap(), b"moved\n");
+    }
+
+    /// Внутри пакета macOS добавочные файлы лежат в `Contents/Resources/kdrport_update`; рядом с программой и выше — как раньше.
+    #[test]
+    fn update_dirs_include_the_mac_bundle_resources() {
+        let exe = Path::new("/Apps/KDRPort.app/Contents/MacOS/kdrport");
+        let found = update_dir_candidates(exe);
+        assert_eq!(
+            found,
+            vec![
+                PathBuf::from("/Apps/KDRPort.app/Contents/MacOS/kdrport_update"),
+                PathBuf::from("/Apps/KDRPort.app/Contents/Resources/kdrport_update"),
+                PathBuf::from("/Apps/KDRPort.app/Contents/kdrport_update"),
+                PathBuf::from("/Apps/KDRPort.app/kdrport_update"),
+                PathBuf::from("/Apps/kdrport_update"),
+            ]
+        );
+        let plain = update_dir_candidates(Path::new("/g/KDRPort/kdrport"));
+        assert_eq!(plain[0], PathBuf::from("/g/KDRPort/kdrport_update"));
+        assert!(!plain
+            .iter()
+            .any(|dir| dir.ends_with("Resources/kdrport_update")));
     }
 
     /// Путевой API обслуживает байты ПАКА: проиндексированная запись материализуется в кэш один раз, все следующие вызывающие читают тот же файл.

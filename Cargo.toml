@@ -104,7 +104,7 @@ opt-level = 3
 opt-level = 1
 
 # Режим для пошаговой отладки в lldb: всё без оптимизации, полная отладочная информация.
-#   cargo run --profile debugging -p kdr-game --bin kdr -- ...
+#   cargo run --profile debugging -p kdr-game --bin kdrport -- ...
 [profile.debugging]
 inherits = "dev"
 debug = true

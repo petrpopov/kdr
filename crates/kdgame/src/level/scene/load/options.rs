@@ -205,7 +205,7 @@ impl DebugOptions {
         }
     }
 
-    /// Запоминает флаги сеанса: запуск зовёт один раз. Новая игра и загрузка из главного меню, загрузка из игрового меню и переход на другую карту берут их через [`Self::session`] — иначе флаги окна запуска `kdr-options` действовали бы только при `-level`/`-load`.
+    /// Запоминает флаги сеанса: запуск зовёт один раз. Новая игра и загрузка из главного меню, загрузка из игрового меню и переход на другую карту берут их через [`Self::session`] — иначе флаги окна запуска `kdrport-options` действовали бы только при `-level`/`-load`.
     pub fn set_session(options: &crate::core::cli::LaunchOptions) {
         *SESSION_FLAGS.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(Self::session_flags_of(options));

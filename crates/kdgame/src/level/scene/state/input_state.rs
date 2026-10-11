@@ -2,7 +2,7 @@ use crate::level::scene::*;
 
 /// Ввод: нажатые клавиши и кнопки мыши, смещение курсора, захват, двойной щелчок, размер кадра и масштаб интерфейса.
 pub(in crate::level::scene) struct InputState {
-    /// Раскладка клавиш из `kdr_config/keys.cfg` (умолчания — клавиши оригинала и добавки порта); читается при сборке сцены.
+    /// Раскладка клавиш из `kdrport_config/keys.cfg` (умолчания — клавиши оригинала и добавки порта); читается при сборке сцены.
     pub(in crate::level::scene) keymap: SceneKeymap,
     pub(in crate::level::scene) pressed: PressedKeys,
     pub(in crate::level::scene) captured: bool,

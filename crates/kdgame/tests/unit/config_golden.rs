@@ -17,7 +17,7 @@ fn representative_video_block_matches_boot_defaults_and_overrides() {
 }
 
 /// The port's settings file lives in the same place for the game and for the port's `Options`:
-/// one subdirectory name, one path shape (`<game>/kdr_config/system.cfg`).
+/// one subdirectory name, one path shape (`<game>/kdrport_config/system.cfg`).
 #[test]
 fn game_and_options_agree_on_the_port_config_path() {
     assert_eq!(options::CONFIG_SUBDIR, kdgame::core::config::CONFIG_SUBDIR);

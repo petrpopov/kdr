@@ -1,4 +1,4 @@
-//! Windows: вшить иконку и сведения о продукте в `kdr.exe` (как у оригинального `kdgame.exe`).
+//! Windows: вшить иконку и сведения о продукте в `kdrport.exe` (как у оригинального `kdgame.exe`).
 //! На других платформах ничего не делает. Нет `windres` — предупреждение, сборка не падает.
 
 fn main() {
@@ -8,10 +8,10 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon("../../assets/icons/kdr.ico")
-        .set("ProductName", "Код Доступа: Рай")
-        .set("FileDescription", "Код Доступа: Рай (порт KDR)")
-        .set("OriginalFilename", "kdr.exe");
+        .set("ProductName", "KDRPort")
+        .set("FileDescription", "KDRPort — порт игры «Код Доступа: Рай»")
+        .set("OriginalFilename", "kdrport.exe");
     if let Err(error) = res.compile() {
-        println!("cargo:warning=иконка не вшита в kdr.exe: {error}");
+        println!("cargo:warning=иконка не вшита в kdrport.exe: {error}");
     }
 }

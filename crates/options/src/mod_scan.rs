@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn scan_of_a_missing_directory_still_yields_the_leading_entry() {
-        let mods = scan_mods("/nonexistent/kdr-options-test-path");
+        let mods = scan_mods("/nonexistent/kdrport-options-test-path");
         assert_eq!(mods.len(), 1);
         assert!(mods[0].dir.is_empty());
         // {ДИЗ} the original's leading label is `<нет>` (@0x40d758, xref @0x408449).

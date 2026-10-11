@@ -11,7 +11,7 @@ pub struct LaunchOptions {
     pub load: Option<String>,
     pub config: Option<String>,
     pub console: bool,
-    /// `-nolog` — не писать лог в файл `logs/kdr_<дата>_<время>.log` ([`crate::core::logging`]). НЕ флаг оригинала; то же делает `port.log.enabled "0"` в `system.cfg`.
+    /// `-nolog` — не писать лог в файл `kdrport_logs/kdr_<дата>_<время>.log` ([`crate::core::logging`]). НЕ флаг оригинала; то же делает `port.log.enabled "0"` в `system.cfg`.
     pub no_log: bool,
     /// `-pose x,y,z,yawDeg,pitchDeg` — фиксирует камеру уровня в точной позе. НЕ флаг оригинала: нужен, чтобы кадр порта воспроизводился точно (сравнение со скриншотом оригинала): без него совместить два кадра можно только летая свободной камерой «примерно туда же», и целый раунд анализа яркости окна ушёл на измерение РАЗНЫХ поверхностей. Сырые числа, а не `level::camera::CameraPose`, чтобы `core` не зависел от `level`; градусы — потому что их набирает человек.
     pub pose: Option<[f32; 5]>,

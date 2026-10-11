@@ -1973,7 +1973,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             .with_resizable(self.policy.resizable)
             .with_maximized(self.policy.maximized && !self.policy.fullscreen)
             .with_fullscreen(fullscreen)
-            .with_title("kdr")
+            .with_title("KDRPort")
             .with_window_icon(self.policy.icon_png.and_then(decode_icon))
             .with_inner_size(winit::dpi::LogicalSize::new(w, h))
             // Окно меньше холста меню (800×600) не растягивают: ниже него целого масштаба нет.

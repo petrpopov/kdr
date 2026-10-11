@@ -17,7 +17,7 @@
 ## Тулчейн
 - IDA Pro 9.4 headless (idalib): venv `.venv-ida`, шаблон `tools/ida_headless_test.py`, декомпиляция `tools/ida_dump.py`. Только по копии в /tmp; не запускать два idalib-процесса на один бинарник. Recon kdgame через граф/корпус (`docs/archive/RECON-CHEATSHEET.md`), не grep. Корпус (`~/.cache/kdr-recon`) — отдельный приватный репозиторий `github.com/petrpopov/kdr-recon` (база IDA там сжатая, `kdgame.exe.i64.zst`); в этот репозиторий не коммитить.
 - Windows-кросс: mingw-w64 (`i686-w64-mingw32-*`). Оракл модуля: `<модуль>/faithful/oracle/` (DLL под wine direct-call, exe через Frida).
-- Запуск: `KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game --bin kdr --release -- -nointro -nofilms -windowed -level h_house`
+- Запуск: `KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed -level h_house`
 
 ## Данные
 - Сток для сравнения: `/Volumes/T7/Games/PowerOfLawMissions/`.

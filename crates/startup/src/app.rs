@@ -183,7 +183,7 @@ pub fn build(
 
 /// Default alias map: original exe names → our binaries (extend as they land).
 pub fn default_aliases() -> HashMap<String, String> {
-    HashMap::from([("kdgame.exe".into(), "kdr".into())])
+    HashMap::from([("kdgame.exe".into(), "kdrport".into())])
 }
 
 /// The action callback used by the event loop. `base` = the Launcher folder (profile.lsf

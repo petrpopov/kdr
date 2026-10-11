@@ -297,7 +297,7 @@ fn entering_china_town_queues_its_hint_after_the_new_game_one() {
     assert_eq!(window_name(&scene), Some("china_town_load"));
 }
 
-/// С `kdr_update/` из репозитория (картинки Помощника) окно открывается, и его картинка и кнопка ОК читаются через VFS; без этого каталога (все тесты выше) окно открывается без картинки, игра не падает.
+/// С `kdrport_update/` из репозитория (картинки Помощника) окно открывается, и его картинка и кнопка ОК читаются через VFS; без этого каталога (все тесты выше) окно открывается без картинки, игра не падает.
 #[test]
 fn with_kdr_update_present_the_window_picture_resolves() {
     let base = game_dir();
@@ -305,7 +305,7 @@ fn with_kdr_update_present_the_window_picture_resolves() {
     campaign::reset();
     helper::reset_for_tests();
     helper::force_for_tests(true);
-    let update = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../kdr_update");
+    let update = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../kdrport_update");
     let assets = Rc::new(Assets::with_update_dirs(base, "", &[update]));
     runtime::install(runtime::PolRuntime::load(&assets));
     let mut scene = GameScene::load(assets.clone(), "h_house").expect("уровень");

@@ -77,30 +77,62 @@ impl LaunchPrefs {
 #[must_use]
 pub fn game_binary_name() -> &'static str {
     if cfg!(windows) {
-        "kdr.exe"
+        "kdrport.exe"
     } else {
-        "kdr"
+        "kdrport"
     }
 }
 
-/// Где искать игру: `KDR_GAME_BIN`, затем рядом с `kdr-options`, затем в `target/release` и
-/// `target/debug` рядом с каталогом игры (рабочее дерево разработчика). `None` — не нашли.
+/// Пакет игры на macOS и его исполняемый файл внутри.
+const MAC_GAME_BUNDLE: &str = "KDRPort.app";
+
+/// Кандидаты исполняемого файла игры по порядку: рядом с `kdrport-options`; если окно настроек само
+/// внутри `.app` (`KDRPort Options.app/Contents/MacOS/…`) — `KDRPort.app` в той же папке, затем в
+/// `/Applications` и `~/Applications`; затем каталог игры. Существование не проверяется.
+#[must_use]
+pub fn game_binary_candidates(
+    exe: Option<&Path>,
+    game_root: &Path,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    let name = game_binary_name();
+    let mut out: Vec<PathBuf> = Vec::new();
+    if let Some(exe) = exe {
+        if let Some(dir) = exe.parent() {
+            out.push(dir.join(name));
+        }
+        let bundle = exe
+            .ancestors()
+            .skip(1)
+            .find(|path| path.extension().is_some_and(|ext| ext == "app"));
+        let inner = |apps: &Path| apps.join(MAC_GAME_BUNDLE).join("Contents/MacOS").join(name);
+        if let Some(apps) = bundle.and_then(Path::parent) {
+            out.push(inner(apps));
+        }
+        out.push(inner(Path::new("/Applications")));
+        if let Some(home) = home {
+            out.push(inner(&home.join("Applications")));
+        }
+    }
+    out.push(game_root.join(name));
+    out
+}
+
+/// Где искать игру: `KDR_GAME_BIN`, затем [`game_binary_candidates`]. `None` — не нашли.
 #[must_use]
 pub fn find_game_binary(game_root: &Path) -> Option<PathBuf> {
     if let Some(explicit) = std::env::var_os("KDR_GAME_BIN") {
         let path = PathBuf::from(explicit);
         return path.is_file().then_some(path);
     }
-    let name = game_binary_name();
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-    {
-        candidates.push(dir.join(name));
-    }
-    candidates.push(game_root.join(name));
-    candidates.into_iter().find(|path| path.is_file())
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    game_binary_candidates(
+        std::env::current_exe().ok().as_deref(),
+        game_root,
+        home.as_deref(),
+    )
+    .into_iter()
+    .find(|path| path.is_file())
 }
 
 /// Запускает игру: рабочий каталог — каталог игры, `KDR_GAME_DIR` задан явно.
@@ -110,7 +142,7 @@ pub fn find_game_binary(game_root: &Path) -> Option<PathBuf> {
 pub fn launch(game_root: &Path, prefs: &LaunchPrefs) -> Result<(), String> {
     let binary = find_game_binary(game_root).ok_or_else(|| {
         format!(
-            "Не найден исполняемый файл игры ({}). Положите его рядом с kdr-options или задайте KDR_GAME_BIN.",
+            "Не найден исполняемый файл игры ({}). Положите его рядом с kdrport-options или задайте KDR_GAME_BIN.",
             game_binary_name()
         )
     })?;
@@ -131,6 +163,38 @@ pub fn launch(game_root: &Path, prefs: &LaunchPrefs) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_game_binary_is_looked_for_beside_the_options_and_in_the_neighbour_app() {
+        let name = game_binary_name();
+        let root = Path::new("/games/Paradise");
+        // Обычная поставка: рядом с программой настроек, затем каталог игры.
+        let plain =
+            game_binary_candidates(Some(Path::new("/opt/KDRPort/kdrport-options")), root, None);
+        assert_eq!(plain[0], Path::new("/opt/KDRPort").join(name));
+        assert_eq!(plain.last(), Some(&root.join(name)));
+        // Внутри `KDRPort Options.app`: соседний `KDRPort.app`, затем /Applications и ~/Applications.
+        let exe = Path::new("/Volumes/KDRPort/KDRPort Options.app/Contents/MacOS/kdrport-options");
+        let mac = game_binary_candidates(Some(exe), root, Some(Path::new("/Users/u")));
+        let inner = |apps: &str| {
+            Path::new(apps)
+                .join("KDRPort.app")
+                .join("Contents/MacOS")
+                .join(name)
+        };
+        assert!(mac.contains(&inner("/Volumes/KDRPort")));
+        assert!(mac.contains(&inner("/Applications")));
+        assert!(mac.contains(&inner("/Users/u/Applications")));
+        let beside = mac
+            .iter()
+            .position(|p| *p == inner("/Volumes/KDRPort"))
+            .unwrap();
+        let global = mac
+            .iter()
+            .position(|p| *p == inner("/Applications"))
+            .unwrap();
+        assert!(beside < global, "соседний пакет ближе общей папки программ");
+    }
 
     #[test]
     fn flags_round_trip_through_the_file_and_become_arguments() {

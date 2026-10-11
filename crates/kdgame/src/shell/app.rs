@@ -7,62 +7,30 @@ use crate::level::scene::{DebugOptions, GameScene};
 use crate::shell::instance::InstanceGuard;
 use crate::shell::loading_screen::LoadingScene;
 use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
+use options::game_dir::{find_game_root_in, SearchInputs};
 use skin_ui::scene::SceneNode;
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use skin_ui::window::WindowPolicy;
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use video::Openh264Source;
 
-fn resolve_base_dir(
-    configured: Option<OsString>,
-    current: PathBuf,
-    executable_parent: Option<PathBuf>,
-    mounted_game: PathBuf,
-) -> PathBuf {
-    if let Some(configured) = configured {
-        return configured.into();
-    }
-
-    if is_game_root(&current) {
-        return current;
-    }
-    if let Some(executable_parent) = executable_parent.filter(|path| is_game_root(path)) {
-        return executable_parent;
-    }
-    if is_game_root(&mounted_game) {
-        return mounted_game;
-    }
-
-    current
-}
-
-fn is_game_root(path: &Path) -> bool {
-    // VFS монтирует паки из `Data/`; без неё игровых данных нет вовсе (`Data_unpacked` — dev-выгрузка ремастера, движок её не читает).
-    path.join("kdgame.exe").is_file() && path.join("Data").is_dir()
-}
-
-fn known_macos_game_dir() -> PathBuf {
-    #[cfg(target_os = "macos")]
-    {
-        PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        PathBuf::new()
-    }
+/// Корень игры по найденному окружению: первый годный кандидат (`options::game_dir`: запомненный путь,
+/// `KDR_GAME_DIR`, папка программы, текущая папка). Годного нет — `KDR_GAME_DIR` как задан (разработчик
+/// знает, что делает), иначе текущая папка: дальше игра сама скажет, чего не хватает. Окно выбора
+/// папки показывает до этого точка входа `kdrport`.
+fn resolve_base_dir(inputs: &SearchInputs) -> PathBuf {
+    find_game_root_in(inputs)
+        .or_else(|| inputs.env_dir.clone())
+        .or_else(|| inputs.cwd.clone())
+        .unwrap_or_default()
 }
 
 pub(crate) fn base_dir() -> PathBuf {
-    resolve_base_dir(
-        std::env::var_os("KDR_GAME_DIR"),
-        std::env::current_dir().unwrap_or_default(),
-        std::env::current_exe()
-            .ok()
-            .and_then(|path| path.parent().map(Path::to_path_buf)),
-        known_macos_game_dir(),
-    )
+    let base = resolve_base_dir(&SearchInputs::from_process());
+    // Папки прежних версий порта (`kdr_config`, `kdr_update`, `logs`) переезжают на имена KDRPort до первого чтения.
+    options::paths::migrate_legacy_layout(&base);
+    base
 }
 
 /// Размер окна порта берётся из `system.cfg` порта ([`SystemConfig::window`], ключи `port.window.*`, {ОТСТ решение владельца}): оригинал размера окна не знал (`sub_46BCE0` закрепляет цель рендера 800×600, `system.video.width`/`height` не читал никто). Умолчание `1600×1200` — ровно `2 ×` холст 800×600: меню выводится через [`skin_ui::window::letterbox`], который округляет масштаб до целого, и при `1280×720` вышло бы `k = 1` с чёрными полями.
@@ -452,67 +420,51 @@ mod tests {
     }
 
     #[test]
-    fn explicit_game_dir_wins_over_current_directory() {
-        let root = test_dir("explicit");
-        assert_eq!(
-            resolve_base_dir(
-                Some(root.clone().into_os_string()),
-                test_dir("cwd"),
-                Some(test_dir("executable")),
-                test_dir("mounted"),
-            ),
-            root
-        );
-    }
-
-    #[test]
-    fn discovers_current_game_root_before_other_candidates() {
-        let current = game_root("current");
-        let executable = game_root("executable");
-        let mounted = game_root("mounted");
-
-        assert_eq!(
-            resolve_base_dir(None, current.clone(), Some(executable), mounted),
-            current
-        );
+    fn a_valid_env_dir_wins_over_current_directory() {
+        let env_dir = game_root("explicit");
+        let inputs = SearchInputs {
+            env_dir: Some(env_dir.clone()),
+            cwd: Some(game_root("cwd")),
+            ..SearchInputs::default()
+        };
+        assert_eq!(resolve_base_dir(&inputs), env_dir);
     }
 
     #[test]
     fn discovers_executable_parent_when_current_directory_is_not_game_root() {
-        let current = test_dir("cwd");
         let executable = game_root("executable");
-        let mounted = game_root("mounted");
-
-        assert_eq!(
-            resolve_base_dir(None, current, Some(executable.clone()), mounted),
-            executable
-        );
+        let inputs = SearchInputs {
+            exe: Some(executable.join("kdrport")),
+            cwd: Some(test_dir("cwd")),
+            ..SearchInputs::default()
+        };
+        assert_eq!(resolve_base_dir(&inputs), executable);
     }
 
     #[test]
-    fn discovers_mounted_game_root_after_current_and_executable() {
-        let current = test_dir("cwd");
-        let executable = test_dir("executable");
+    fn discovers_the_dev_mounted_root_last() {
         let mounted = game_root("mounted");
-
-        assert_eq!(
-            resolve_base_dir(None, current, Some(executable), mounted.clone()),
-            mounted
-        );
+        let inputs = SearchInputs {
+            exe: Some(test_dir("executable").join("kdrport")),
+            cwd: Some(test_dir("cwd")),
+            dev_mounted: Some(mounted.clone()),
+            ..SearchInputs::default()
+        };
+        assert_eq!(resolve_base_dir(&inputs), mounted);
     }
 
     #[test]
-    fn falls_back_to_current_directory_when_no_candidate_is_game_root() {
-        let current = test_dir("cwd");
-        assert_eq!(
-            resolve_base_dir(
-                None,
-                current.clone(),
-                Some(test_dir("executable")),
-                test_dir("mounted"),
-            ),
-            current
-        );
+    fn falls_back_to_the_env_dir_then_current_directory_when_nothing_is_a_game_root() {
+        let cwd = test_dir("cwd");
+        let env_dir = test_dir("env");
+        let mut inputs = SearchInputs {
+            env_dir: Some(env_dir.clone()),
+            cwd: Some(cwd.clone()),
+            ..SearchInputs::default()
+        };
+        assert_eq!(resolve_base_dir(&inputs), env_dir);
+        inputs.env_dir = None;
+        assert_eq!(resolve_base_dir(&inputs), cwd);
     }
 
     #[test]
@@ -522,7 +474,7 @@ mod tests {
         std::fs::write(root.join("kdgame.exe"), []).unwrap();
         std::fs::create_dir(root.join("Data_unpacked")).unwrap();
 
-        assert!(!is_game_root(&root));
+        assert!(!options::game_dir::is_game_root(&root));
     }
 
     fn game_root(label: &str) -> PathBuf {

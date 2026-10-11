@@ -2,7 +2,7 @@
 """Клиент отладочного порта игры (`-debugport N`, crates/kdgame/src/core/debug_port.rs).
 
 Запуск игры:
-    KDR_GAME_DIR=... cargo run -p kdr-game --bin kdr --release -- -windowed -debugport 7777
+    KDR_GAME_DIR=... cargo run -p kdr-game --bin kdrport --release -- -windowed -debugport 7777
 
 Клиент:
     python3 tools/kdr_debug.py ai                # одна команда

@@ -3,7 +3,7 @@
 //! скан `<base>/Mods/*/info.txt` (CP1251) [`mod_scan`], сортировка и дедупликация видеорежимов
 //! [`video_modes`]; [`config`] — 34 ключа старого `Options.exe` ([`Config`]): его писатель, сохранён
 //! как эталон оракула (голдены, снятые с оригинала, см. `oracle/`). Окно — крейт `options_ui`
-//! (`kdr-options`); C++-реконструкция `Options/faithful` удалена.
+//! (`kdrport-options`); C++-реконструкция `Options/faithful` удалена.
 //!
 //! # Это НЕ реестр настроек `crates/kdgame`
 //!
@@ -17,6 +17,7 @@
 
 pub mod catalog;
 pub mod config;
+pub mod game_dir;
 pub mod keymap;
 pub mod mod_scan;
 pub mod paths;
@@ -24,7 +25,9 @@ pub mod settings;
 pub mod video_modes;
 
 pub use config::Config;
-pub use paths::{config_path, discover_game_root, resolve_config_dir, CONFIG_SUBDIR};
+pub use paths::{
+    config_path, discover_game_root, migrate_legacy_layout, resolve_config_dir, CONFIG_SUBDIR,
+};
 
 pub use keymap::Keymap;
 pub use mod_scan::{scan_mods, ModInfo};

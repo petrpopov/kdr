@@ -28,7 +28,7 @@ impl PolRuntime {
                 Err(error) => eprintln!("kdr pol: {logical} could not be read ({error})"),
             }
         }
-        // Исправления данных КДР лежат во внешних файлах слоя `kdr_update/Scripts/acts/` (полная
+        // Исправления данных КДР лежат во внешних файлах слоя `kdrport_update/Scripts/acts/` (полная
         // замена `__sys.act` и добавочный `zzz_kdr_patches.act`, `docs/data-priority.md`). Добавочный
         // файл сортируется последним: его узлы — хвост реестра. Форма реестра БЕЗ него запоминается,
         // чтобы сейв, записанный до правки, ложился на прежние номера ([`PolRuntime::apply_save`]).

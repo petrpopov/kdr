@@ -1,0 +1,304 @@
+//! Окно выбора папки с установленной игрой: одно на `kdrport` и `kdrport-options`.
+//!
+//! Логика ([`Picker`]: проверка выбранной папки, «Повторить», запоминание) не знает про окно и
+//! проверяется тестами; рисует её [`Picker::show`] (egui), а [`run_window`] — отдельное маленькое
+//! окно для игры. Окно настроек встраивает тот же [`Picker`] в своё окно.
+//!
+//! Два вида окна ([`options::game_dir::Lookup`]):
+//! * игра не найдена — «Укажите папку с установленной игрой…», кнопки «Выбрать…» и «Выход»;
+//! * путь в `game_dir.txt` есть, но папка недоступна (внешний диск не подключён) — «Папка игры …
+//!   недоступна», кнопки «Повторить», «Выбрать другую…», «Выход». Файл при этом НЕ затирается: он
+//!   меняется только после удачного нового выбора.
+#![forbid(unsafe_code)]
+
+use options::game_dir::{validate_game_dir, Lookup};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+pub use eframe::egui;
+
+/// Что нажал пользователь.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Выбрана папка (ответ системного диалога).
+    Choose(PathBuf),
+    /// «Повторить»: проверить тот же запомненный путь заново.
+    Retry,
+    /// «Выход».
+    Exit,
+}
+
+/// Состояние окна выбора.
+#[derive(Debug, Clone)]
+pub struct Picker {
+    /// Запомненный, но недоступный путь (`None` — просто «укажите папку»).
+    pub unavailable: Option<PathBuf>,
+    /// Последний отказ или предупреждение, показывается красным под текстом.
+    pub message: Option<String>,
+    /// Выбранная и проверенная папка игры: окно можно закрывать.
+    pub chosen: Option<PathBuf>,
+    /// Нажат «Выход».
+    pub exit: bool,
+}
+
+impl Picker {
+    /// Окно по итогу поиска. `Found` окно не нужно, но тогда оно сразу «выбрано».
+    #[must_use]
+    pub fn new(lookup: Lookup) -> Self {
+        let mut picker = Self {
+            unavailable: None,
+            message: None,
+            chosen: None,
+            exit: false,
+        };
+        match lookup {
+            Lookup::Found(path) => picker.chosen = Some(path),
+            Lookup::SavedUnavailable(path) => picker.unavailable = Some(path),
+            Lookup::NotFound => {}
+        }
+        picker
+    }
+
+    /// Применяет действие. `remember` запоминает удачный выбор (в игре — `options::game_dir::remember`,
+    /// в тестах подменяется).
+    pub fn apply(
+        &mut self,
+        action: Action,
+        remember: &mut dyn FnMut(&Path) -> std::io::Result<()>,
+    ) {
+        match action {
+            Action::Exit => self.exit = true,
+            Action::Choose(path) => match validate_game_dir(&path) {
+                Ok(()) => {
+                    self.message = remember(&path)
+                        .err()
+                        .map(|error| format!("Выбор принят, но не сохранён: {error}"));
+                    self.unavailable = None;
+                    self.chosen = Some(path);
+                }
+                Err(reason) => {
+                    self.message = Some(format!("{} {reason}", path.display()));
+                }
+            },
+            Action::Retry => {
+                let Some(path) = self.unavailable.clone() else {
+                    return;
+                };
+                match validate_game_dir(&path) {
+                    // Путь тот же и уже записан в файле: перезаписывать нечего.
+                    Ok(()) => {
+                        self.message = None;
+                        self.unavailable = None;
+                        self.chosen = Some(path);
+                    }
+                    Err(reason) => {
+                        self.message = Some(format!("Папка игры по-прежнему недоступна. {reason}"));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Заголовок окна.
+    #[must_use]
+    pub fn heading(&self) -> String {
+        match &self.unavailable {
+            Some(path) => format!(
+                "Папка игры {} недоступна (диск не подключён?)",
+                path.display()
+            ),
+            None => "Укажите папку с установленной игрой «Код Доступа: Рай»".to_owned(),
+        }
+    }
+
+    /// Рисует окно и возвращает нажатое действие (системный диалог папки открывается здесь же).
+    pub fn show(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let mut action = None;
+        ui.add_space(12.0);
+        ui.heading(self.heading());
+        ui.add_space(8.0);
+        ui.label("В ней должны лежать kdgame.exe и папка Data.");
+        if let Some(message) = &self.message {
+            ui.add_space(8.0);
+            ui.colored_label(egui::Color32::from_rgb(220, 80, 80), message);
+        }
+        ui.add_space(16.0);
+        ui.horizontal(|ui| {
+            if self.unavailable.is_some() && ui.button("Повторить").clicked() {
+                action = Some(Action::Retry);
+            }
+            let label = if self.unavailable.is_some() {
+                "Выбрать другую…"
+            } else {
+                "Выбрать…"
+            };
+            if ui.button(label).clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Папка с игрой «Код Доступа: Рай»")
+                    .pick_folder()
+                {
+                    action = Some(Action::Choose(path));
+                }
+            }
+            if ui.button("Выход").clicked() {
+                action = Some(Action::Exit);
+            }
+        });
+        action
+    }
+}
+
+/// Диалог выбора папки без окна приложения (для кнопки «Сменить папку игры…»): `None` — отмена.
+#[must_use]
+pub fn pick_folder_dialog() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title("Папка с игрой «Код Доступа: Рай»")
+        .pick_folder()
+}
+
+struct WindowApp {
+    picker: Picker,
+    result: Arc<Mutex<Option<PathBuf>>>,
+}
+
+impl eframe::App for WindowApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let mut action = None;
+        egui::CentralPanel::default().show(ui, |ui| {
+            action = self.picker.show(ui);
+        });
+        if let Some(action) = action {
+            self.picker
+                .apply(action, &mut |path| options::game_dir::remember(path));
+        }
+        if self.picker.exit || self.picker.chosen.is_some() {
+            if let Ok(mut slot) = self.result.lock() {
+                slot.clone_from(&self.picker.chosen);
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+}
+
+/// Показывает отдельное окно выбора и ждёт его закрытия. `Some(папка)` — выбрана и запомнена,
+/// `None` — «Выход» или окно закрыто / не открылось.
+#[must_use]
+pub fn run_window(lookup: Lookup) -> Option<PathBuf> {
+    let result = Arc::new(Mutex::new(None));
+    let app = WindowApp {
+        picker: Picker::new(lookup),
+        result: Arc::clone(&result),
+    };
+    let native = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("KDRPort")
+            .with_inner_size([620.0, 220.0])
+            .with_min_inner_size([480.0, 200.0]),
+        centered: true,
+        ..Default::default()
+    };
+    let outcome = eframe::run_native("kdrport", native, Box::new(move |_cc| Ok(Box::new(app))));
+    if let Err(error) = outcome {
+        eprintln!("kdrport: окно выбора папки игры не открылось: {error}");
+    }
+    result.lock().ok().and_then(|slot| slot.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kdrport-pick-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn make_game(dir: &Path) {
+        std::fs::create_dir_all(dir.join("Data")).unwrap();
+        std::fs::write(dir.join("kdgame.exe"), b"").unwrap();
+    }
+
+    #[test]
+    fn a_bad_folder_is_refused_with_the_reason_and_nothing_is_saved() {
+        let empty = scratch("bad");
+        let mut saved = Vec::new();
+        let mut picker = Picker::new(Lookup::NotFound);
+        picker.apply(Action::Choose(empty.clone()), &mut |p| {
+            saved.push(p.to_path_buf());
+            Ok(())
+        });
+        assert!(picker.chosen.is_none());
+        assert!(saved.is_empty());
+        assert!(picker.message.as_deref().unwrap().contains("kdgame.exe"));
+        std::fs::write(empty.join("kdgame.exe"), b"").unwrap();
+        picker.apply(Action::Choose(empty), &mut |_| Ok(()));
+        assert!(picker.message.as_deref().unwrap().contains("Data"));
+    }
+
+    #[test]
+    fn a_good_folder_is_chosen_and_remembered() {
+        let game = scratch("good");
+        make_game(&game);
+        let mut saved = Vec::new();
+        let mut picker = Picker::new(Lookup::NotFound);
+        picker.apply(Action::Choose(game.clone()), &mut |p| {
+            saved.push(p.to_path_buf());
+            Ok(())
+        });
+        assert_eq!(picker.chosen, Some(game.clone()));
+        assert_eq!(saved, vec![game]);
+        assert!(picker.message.is_none());
+    }
+
+    #[test]
+    fn a_failed_save_still_accepts_the_choice_with_a_warning() {
+        let game = scratch("nosave");
+        make_game(&game);
+        let mut picker = Picker::new(Lookup::NotFound);
+        picker.apply(Action::Choose(game.clone()), &mut |_| {
+            Err(std::io::Error::other("диск только для чтения"))
+        });
+        assert_eq!(picker.chosen, Some(game));
+        assert!(picker.message.unwrap().contains("не сохранён"));
+    }
+
+    #[test]
+    fn unavailable_saved_path_offers_retry_and_keeps_the_file_untouched() {
+        let disk = scratch("disk").join("T7");
+        let mut saved = 0;
+        let mut picker = Picker::new(Lookup::SavedUnavailable(disk.clone()));
+        assert!(picker.heading().contains("недоступна"));
+        assert!(picker.heading().contains(&disk.display().to_string()));
+        // Диск всё ещё не подключён.
+        picker.apply(Action::Retry, &mut |_| {
+            saved += 1;
+            Ok(())
+        });
+        assert!(picker.chosen.is_none());
+        assert_eq!(picker.unavailable, Some(disk.clone()));
+        assert!(picker.message.is_some());
+        // Подключили: «Повторить» принимает тот же путь, файл не переписывается.
+        make_game(&disk);
+        picker.apply(Action::Retry, &mut |_| {
+            saved += 1;
+            Ok(())
+        });
+        assert_eq!(picker.chosen, Some(disk));
+        assert_eq!(saved, 0, "тот же путь уже записан, переписывать нечего");
+    }
+
+    #[test]
+    fn exit_and_found_lookup() {
+        let mut picker = Picker::new(Lookup::NotFound);
+        picker.apply(Action::Exit, &mut |_| Ok(()));
+        assert!(picker.exit && picker.chosen.is_none());
+        let found = Picker::new(Lookup::Found(PathBuf::from("/g")));
+        assert_eq!(found.chosen, Some(PathBuf::from("/g")));
+        assert!(Picker::new(Lookup::NotFound)
+            .heading()
+            .contains("Укажите папку с установленной игрой"));
+    }
+}

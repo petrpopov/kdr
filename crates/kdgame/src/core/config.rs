@@ -14,7 +14,7 @@
 //! Оригинал (`sub_48F270`: `SHGetSpecialFolderLocation(CSIDL_APPDATA)` + `"KDRemaster"` +
 //! `"system.cfg"`) пишет в `%APPDATA%\KDRemaster\system.cfg`, общий с `Options.exe` и с ремастером.
 //! Порт (решение владельца) держит СВОЙ файл, отдельный от ремастера, в каталоге игры:
-//! `<каталог игры>/kdr_config/system.cfg` ([`CONFIG_SUBDIR`]). Подкаталог нужен потому, что в
+//! `<каталог игры>/kdrport_config/system.cfg` ([`CONFIG_SUBDIR`]). Подкаталог нужен потому, что в
 //! каталоге игры уже лежит стоковый рукотворный `system.cfg` (47 байт), его порт не трогает.
 //! Порядок выбора каталога ([`config_dir`], общий с `Options`: `options::paths`): каталог игры
 //! (его сообщает [`set_game_root`] до первого чтения; без сообщения — поиск игры как у запуска) >
@@ -27,7 +27,7 @@
 //! [`SystemConfig::save`] пишет на диск ТОЛЬКО после [`enable_writes`] (его зовёт настоящий запуск
 //! игры). Иначе (тесты, стенд, примеры) текст запоминается в памяти ([`last_saved_text`]), а
 //! [`SystemConfig::load`] после такой «записи» читает его же: круг «ok → перечитать» проверяем, а
-//! настоящий `kdr_config/system.cfg` разработчика не меняется. Тест, которому нужно конкретное
+//! настоящий `kdrport_config/system.cfg` разработчика не меняется. Тест, которому нужно конкретное
 //! значение, задаёт его в памяти ([`init_registry`]), а не через файл.
 //!
 //! # Формат и три особенности
@@ -196,7 +196,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_SCANNER_MODE_KEY, Setting::Int(0)),
 ];
 
-/// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdr_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
+/// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdrport_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
 pub const RETIRED_KEYS: &[&str] = &[
     "game.cursor_refreshtime",
     "game.mark_exit_zone",
@@ -258,7 +258,7 @@ pub fn blur_brightness(config: &SystemConfig) -> u8 {
         .int(BLUR_BRIGHTNESS_KEY)
         .clamp(i64::from(BLUR_BRIGHTNESS_MIN), 100) as u8
 }
-/// Ключ порта: писать ли лог запуска в `logs/kdr_<дата>_<время>.log` (`1`), иначе запуск без файла ([`crate::core::logging`]); читает ещё РОДИТЕЛЬСКИЙ процесс до игры, см. [`PORT_DEFAULTS`].
+/// Ключ порта: писать ли лог запуска в `kdrport_logs/kdr_<дата>_<время>.log` (`1`), иначе запуск без файла ([`crate::core::logging`]); читает ещё РОДИТЕЛЬСКИЙ процесс до игры, см. [`PORT_DEFAULTS`].
 pub const LOG_ENABLED_KEY: &str = "port.log.enabled";
 /// Ключ порта: экран загрузки в родном размере, см. [`PORT_DEFAULTS`].
 pub const LOADING_NATIVE_KEY: &str = "port.loading.native_size";
@@ -458,7 +458,7 @@ pub fn set_game_root(root: impl Into<PathBuf>) {
     *GAME_ROOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(root.into());
 }
 
-/// Каталог `system.cfg`: основной — `<каталог игры>/kdr_config`; запасной — профиль ремастера.
+/// Каталог `system.cfg`: основной — `<каталог игры>/kdrport_config`; запасной — профиль ремастера.
 /// Корень — сообщённый [`set_game_root`] либо найденный `options::discover_game_root` (тесты).
 #[must_use]
 pub fn config_dir() -> PathBuf {
@@ -1432,7 +1432,7 @@ system.sound.volume \"100\"\r
         );
     }
 
-    /// Каталог игры известен — `system.cfg` порта в `<игра>/kdr_config/`, а настройки ремастера из
+    /// Каталог игры известен — `system.cfg` порта в `<игра>/kdrport_config/`, а настройки ремастера из
     /// профиля при первом чтении копируются туда один раз (старый файл остаётся).
     #[test]
     fn the_port_keeps_its_config_in_the_game_dir_and_migrates_the_profile_once() {
