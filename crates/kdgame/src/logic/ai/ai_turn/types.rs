@@ -234,4 +234,9 @@ pub enum Act {
     ReturnHeading {
         body: usize,
     },
+    /// Патруль дошёл до клетки погони и поворачивается к месту, где видел врага в последний раз: `sub_5A1E80` (`thinkPursuit`), `RotateActivity` с маской `0x87` к `+92/+96`. Повернувшись, тело снова смотрит туда, где враг был.
+    LookToward {
+        body: usize,
+        hex: usize,
+    },
 }

@@ -97,6 +97,12 @@ impl PatrolNode {
         self.phase
     }
 
+    /// Где врага видели в последний раз (`+92/+96`).
+    #[must_use]
+    pub fn last_enemy_seen(&self) -> Option<usize> {
+        self.last_enemy_seen
+    }
+
     /// Точка `+80/+84`: она же точка патруля, точка сбора и клетка погони (док типа).
     #[must_use]
     pub fn patrol_target(&self) -> Option<usize> {
@@ -384,6 +390,14 @@ impl PatrolNode {
         }
         if inputs.interrupt == Interrupt::OutOfMovePoints {
             self.phase = TurnPhase::Spent;
+            return false;
+        }
+        // На клетке погони движок сперва поворачивается к месту, где видел врага (`RotateActivity 0x87`, фаза 2), и в патруль уходит, только уже смотря туда; поворот ставит `act`.
+        if inputs.at_remembered_position
+            && self.last_enemy_seen.is_some()
+            && !inputs.facing_last_enemy
+        {
+            self.phase = TurnPhase::Working;
             return false;
         }
         if inputs.at_remembered_position || self.patrol_target.is_none() {

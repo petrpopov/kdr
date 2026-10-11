@@ -249,6 +249,68 @@ impl GameScene {
         true
     }
 
+    /// `sub_527160(тело, точка)` — урон, который оружие тела донесёт до цели, `{ДИЗ 0x527160}`: 3-D дистанция от тела до цели; ствол в руках (`sub_516A10(.., 1)`) — `патрон.+108 + патрон.+100 + ствол.+108 + ствол.+100` (дополнительный и основной урон), спад — `float` патрона `+0x88` (`damage_falloff`); без патрона — урон ствола без спада;
+    /// не ствол — граната (`sub_516A10(.., 4)`), её два урона без спада; машина — `+140 + +132` и спад `+0xAC` (не перенесена, ответ `0`). Итог `trunc(clamp(урон − спад·дистанция / 10, 0, 1e10))` (`0x703F0C` = `10.0`).
+    #[must_use]
+    pub(super) fn ai_damage_at(&self, body: usize, target: usize) -> i32 {
+        let (Some(shooter), Some(victim)) = (self.try_body(body), self.try_body(target)) else {
+            return 0;
+        };
+        let tables = &self.level.item_tables;
+        // Машинная ветка (`+140 + +132`, спад `+0xAC` строки машины) не перенесена: её поля в таблице порта не сопоставлены, а единственный вызывающий — лестница человеческих классов (у техники пролог без неё).
+        if shooter.is_vehicle {
+            return 0;
+        }
+        let (damage, falloff) = if let Some((weapon, ammo)) = Self::body_weapon(shooter, tables) {
+            let weapon_damage = weapon.basic_damage + weapon.additional_damage;
+            match ammo {
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "the column is an f32 in the original; this port parses it as an int"
+                )]
+                Some(ammo) => (
+                    weapon_damage + ammo.basic_damage + ammo.additional_damage,
+                    ammo.damage_falloff as f32,
+                ),
+                None => (weapon_damage, 0.0),
+            }
+        } else {
+            match shooter
+                .inventory
+                .iter_group(crate::logic::death::Group::Hands)
+                .find_map(|(_slot, item)| item.grenade(tables))
+            {
+                Some(grenade) => (grenade.basic_damage + grenade.additional_damage, 0.0),
+                None => return 0,
+            }
+        };
+        let distance = glam::Vec3::from_array(shooter.position)
+            .distance(glam::Vec3::from_array(victim.position));
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "the engine's own `cvtdq2ps` at 0x5272C9"
+        )]
+        let left = damage as f32 - falloff * distance / crate::logic::damage::FALLOFF_DIVISOR;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the engine's own `cvttss2si` at 0x5272FC"
+        )]
+        let reaches = left.clamp(0.0, crate::logic::damage::AMOUNT_CEILING) as i32;
+        reaches
+    }
+
+    /// Курс от тела на центр клетки `hex` (`atan2` `thinkPursuit` к `+92/+96`); `None` — нет сетки, клетки или тело стоит в её центре.
+    #[must_use]
+    pub(super) fn ai_facing_to_hex(&self, body: usize, hex: usize) -> Option<f32> {
+        let from = self.try_body(body)?.position;
+        let center = self.world.grid.as_ref()?.hexes.get(hex)?.center;
+        let delta = glam::Vec2::new(center[0] - from[0], center[1] - from[1]);
+        if delta.length_squared() <= f32::EPSILON {
+            return None;
+        }
+        Some(crate::logic::facing::facing_from_heading(delta))
+    }
+
     /// `sub_5B77E0(me, &comparator)` — лучший ствол ВСЕГО склада в руки, магазин дозаряжен ([`ai_inv::equip_best`]). Машина ствола в складе не носит (её орудие — строка `tech.txt`): `None`.
     pub(super) fn ai_equip_best_weapon(
         &mut self,
@@ -560,7 +622,7 @@ impl GameScene {
         )]
         let raw = ai_node::candidate_disc(
             (centre_x as i32, centre_y as i32),
-            self.ai_walk_radius(body),
+            self.ai_walk_radius_toward(body, Some(target)),
             sealed.width,
             sealed.height,
         );

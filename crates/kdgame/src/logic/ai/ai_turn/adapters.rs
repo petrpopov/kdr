@@ -224,6 +224,7 @@ pub(super) fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         shot_at: sensed.shot_at,
         enemy_reported: sensed.enemy_reported,
         at_remembered_position: false,
+        facing_last_enemy: true,
         target_hex: sensed.target_hex,
         // `sub_5A5730` не ставит ходьбу перепозиционирования в порту: компараторы гексов не портированы (`Inputs::repositioning`).
         repositioning: false,

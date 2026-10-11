@@ -2063,7 +2063,7 @@ fn the_reserve_is_what_keeps_a_patrolling_body_in_the_fight() {
     assert_eq!(naive, 23, "this is the number that walked specops away");
 
     // Режим 0 = 56, режим 2 = 56/1.5 = 37, режим 1 = 56/2.5 = 22.
-    let got = walk_candidate_radius(94, 8, 7, [56, 37, 22], 4);
+    let got = walk_candidate_radius(94, 8, 7, [56, 37, 22], 4, false);
     assert_eq!(
         got,
         WalkRadius {
@@ -2082,7 +2082,7 @@ fn the_reserve_is_what_keeps_a_patrolling_body_in_the_fight() {
 #[test]
 fn a_cheap_shot_is_reserved_at_full_price_and_the_ladder_is_skipped() {
     assert_eq!(
-        walk_candidate_radius(94, 8, 7, [4, 3, 2], 4),
+        walk_candidate_radius(94, 8, 7, [4, 3, 2], 4, false),
         WalkRadius {
             radius: 18,
             shot_reserved: true
@@ -2094,7 +2094,7 @@ fn a_cheap_shot_is_reserved_at_full_price_and_the_ladder_is_skipped() {
 #[test]
 fn an_unaffordable_shot_is_dropped_outright_after_the_third_rung() {
     // 40 MP, разворот 8, поза 7: 25 на свободу против лестницы выстрела 90/60/36.
-    let got = walk_candidate_radius(40, 8, 7, [90, 60, 36], 4);
+    let got = walk_candidate_radius(40, 8, 7, [90, 60, 36], 4, false);
     assert_eq!(
         got,
         WalkRadius {
@@ -2108,7 +2108,7 @@ fn an_unaffordable_shot_is_dropped_outright_after_the_third_rung() {
 /// Тело, слишком бедное даже для разворота, НЕ выбирает клетку: собственный `test eax, eax / je` `sub_59FD00`, а не радиус в единицу.
 #[test]
 fn a_body_with_nothing_left_gets_no_disc_at_all() {
-    let got = walk_candidate_radius(10, 8, 7, [0, 0, 0], 4);
+    let got = walk_candidate_radius(10, 8, 7, [0, 0, 0], 4, false);
     assert_eq!(got.radius, 0);
     assert!(candidate_disc((20, 20), got.radius, 57, 77).is_empty());
 }
@@ -2401,5 +2401,51 @@ fn the_patrol_stop_slot_writes_seven_not_six() {
     assert!(
         !node.is_stopped(true),
         "активность ещё играет — не «остановлен»"
+    );
+}
+
+/// `sub_5A1E80` на клетке погони: пока тело не смотрит на место, где видело врага (`+92/+96`), оно остаётся в погоне (поворот ставит `act`); смотрит — уходит в патруль.
+#[test]
+fn think_pursuit_turns_to_the_last_sighting_before_giving_up_the_chase() {
+    let mut node = PatrolNode::new();
+    node.set_state(PatrolState::Attack);
+    // Цель видна: узел запоминает её клетку (`+92/+96`).
+    node.tick(&inputs(|i| {
+        i.in_combat = true;
+        i.can_act = true;
+        i.has_usable_weapon = true;
+        i.target_found = true;
+        i.target_hex = Some(77);
+        i.aimed_at_target = true;
+    }));
+    assert_eq!(node.last_enemy_seen(), Some(77));
+    node.set_state(PatrolState::Pursuit);
+    node.set_patrol_target(Some(5));
+    let at_cell = |facing: bool| {
+        inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.at_remembered_position = true;
+            i.facing_last_enemy = facing;
+        })
+    };
+    node.tick(&at_cell(false));
+    assert_eq!(node.state(), PatrolState::Pursuit, "сперва поворот");
+    node.tick(&at_cell(true));
+    assert_eq!(node.state(), PatrolState::Patrol, "повернулся — к патрулю");
+}
+
+/// Голова лестницы `sub_59FD00` (`{ДИЗ 0x59FDAC}`): урон доходит — ступени не покупаются, радиус неположителен, тело стреляет с места. Полицейский china_town с 30 ОД (резерв 43) иначе снимал резерв выстрела и отступал на клетку из зоны своего зрения.
+#[test]
+fn a_reaching_weapon_keeps_the_body_in_place_instead_of_buying_cheaper_rungs() {
+    // 30 ОД, разворот 8, поза 7, выстрел 28/24/14, 8 ОД за клетку.
+    let stays = walk_candidate_radius(30, 8, 7, [28, 24, 14], 8, true);
+    assert!(stays.radius <= 0, "{stays:?}");
+    assert!(stays.shot_reserved);
+    let walks = walk_candidate_radius(30, 8, 7, [28, 24, 14], 8, false);
+    assert!(
+        walks.radius > 0,
+        "без урона лестница снимает резерв: {walks:?}"
     );
 }

@@ -83,6 +83,10 @@ impl AiSide {
                 None => {}
             }
         }
+        // `sub_5B6CA0` — бросок режима огня перед `sub_5B71A0` у всех трёх человеческих классов (`sub_59CEB0`, `sub_5A00D0`, `sub_5A5B10`). Гейт «хватит ли ОД» ([`Sensed::aimed_at_target`]) должен видеть уже брошенный режим: прежде бросок жил внутри выстрела, а гейт смотрел режим расстановки (прицельный) — тело, которому прицельный не по карману, не стреляло никогда.
+        if !sensed.tech && world.roll_fire_mode(body) {
+            aimed = world.aimed_at(body, target);
+        }
         if aimed && world.fire(body, target) {
             return Some(Act::Fire { body, target });
         }
@@ -561,16 +565,38 @@ impl AiSide {
                     Some(Node::Patrol(node)) => node.patrol_target(),
                     _ => None,
                 };
+                // Дошёл: поворот к месту, где видел врага (`sub_5A1E80`, ветка «стоим на клетке погони»).
+                if cell.is_some() && world.body_hex(body) == cell {
+                    let last = match self.nodes.get(&body) {
+                        Some(Node::Patrol(node)) => node.last_enemy_seen(),
+                        _ => None,
+                    };
+                    if let Some(hex) = last {
+                        if world.turn_toward_hex(body, hex) {
+                            return Some(Act::LookToward { body, hex });
+                        }
+                    }
+                }
                 match cell {
                     Some(cell) => {
                         if world.patrol_walk(body, cell) {
                             return Some(Act::Patrol { body });
                         }
-                        // Пустой маршрут: точка = своя клетка, следующий проход сдаётся.
-                        if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
-                            node.set_patrol_target(None);
+                        // Пустой маршрут (к клетке врага не пройти — на ней стоит он сам): `sub_5A1E80` пишет в `+80/+84` СВОЮ клетку и держит фазу 2; следующий проход стоит «на клетке погони» и поворачивается к `+92/+96`. Порт делает этот поворот сразу.
+                        let here = world.body_hex(body);
+                        let last = match self.nodes.get_mut(&body) {
+                            Some(Node::Patrol(node)) => {
+                                node.set_patrol_target(here);
+                                node.last_enemy_seen()
+                            }
+                            _ => None,
+                        };
+                        match last {
+                            Some(hex) if world.turn_toward_hex(body, hex) => {
+                                Some(Act::LookToward { body, hex })
+                            }
+                            _ => None,
                         }
-                        None
                     }
                     None => None,
                 }

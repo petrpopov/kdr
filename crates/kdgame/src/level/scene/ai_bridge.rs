@@ -83,8 +83,25 @@ impl GameScene {
         let Some((weapon, _ammo)) = Self::body_weapon(shooter, &self.level.item_tables) else {
             return false;
         };
-        // Цена в режиме, на котором тело РЕАЛЬНО стоит: проверка «хватает ли ОД» у ИИ и списание `Self::fire_between` не могут разойтись в цене выстрела.
-        let cost = shot::mp_cost(weapon, shooter.fire_mode);
+        // Цена выстрела. Три человеческих класса бросают режим огня ПЕРЕД фабрикой (`sub_5B6CA0` → `sub_5B71A0`), и проверки ОД до броска у оригинала нет: здесь — самый дешёвый режим, который бросок может дать (ни один не по карману — не выстрелит при любом броске). Выпал неподъёмный — откажет сам выстрел (`Self::fire_between`), как фабрика.
+        // Остальные (мирные с оружием, техника) режим не бросают: цена в режиме, на котором тело стоит.
+        let cost = if matches!(
+            shooter.behaviour,
+            ai_table::Behaviour::Fixed | ai_table::Behaviour::Patrol | ai_table::Behaviour::Assault
+        ) && !shooter.is_vehicle
+        {
+            [
+                accuracy::FireMode::Aimed,
+                accuracy::FireMode::Snapshot,
+                accuracy::FireMode::Autoshot,
+            ]
+            .into_iter()
+            .map(|mode| shot::mp_cost(weapon, mode))
+            .min()
+            .unwrap_or(i32::MAX)
+        } else {
+            shot::mp_cost(weapon, shooter.fire_mode)
+        };
         if cost > shooter.current_mp.unwrap_or(0) {
             return false;
         }
@@ -173,7 +190,7 @@ impl GameScene {
             ai_node::HexComparatorKind::Patrol | ai_node::HexComparatorKind::WalkingTech
         );
         let (centre, radius) = if walking {
-            (mover.hex, self.ai_walk_radius(body))
+            (mover.hex, self.ai_walk_radius_toward(body, Some(target)))
         } else {
             (mover.spawn_hex, ai_node::POST_CANDIDATE_RADIUS)
         };
@@ -251,6 +268,13 @@ impl GameScene {
         ai_node::HexComparator::person_range(weapon.range, ammo.map(|ammo| ammo.range))
     }
 
+    /// Радиус без цели — для тестов ([`Self::ai_walk_radius_toward`] с `None`).
+    #[must_use]
+    #[cfg_attr(not(test), expect(dead_code, reason = "для тестов: радиус без цели"))]
+    pub(in crate::level::scene) fn ai_walk_radius(&self, body: usize) -> i32 {
+        self.ai_walk_radius_toward(body, None)
+    }
+
     /// Радиус диска огневой клетки ХОДЯЩЕГО боевого класса: цепочка `sub_5B5280`/`sub_527720`/`sub_5B55B0`/
     /// `sub_5B56C0` из `sub_59FD00`, арифметика — [`crate::logic::ai_node::walk_candidate_radius`].
     /// Входы: МП тела (`sub_5B5280`) — [`PopulationPlacement::current_mp`]; полный оборот `sub_527720(2*pi)` —
@@ -258,8 +282,14 @@ impl GameScene {
     /// `sub_5B55B0` — [`shot::mp_cost`] (как `sub_537EF0` `0x537EF0`-`0x537F34`: `mp_to_shot` / `autoshot_mps_factor`
     /// для режима `2` БЕЗ гейта `qty_in_auto_shot > 1`); цена гекса `sub_516510` — `mp_per_hex` тела.
     /// Без `unit_inv.txt` резерва не вычислить — `0` («на этот ход клетку не выбирать»).
+    ///
+    /// С целью: голова лестницы `sub_527160(тело, позиция цели)` ([`Self::ai_damage_at`]) — урон доходит, ступени не покупаются и тело остаётся на месте (`{ДИЗ 0x59FDAC}`; у `sub_5A5730` тот же пролог). У техники этой проверки нет (`sub_5A9000` её не зовёт).
     #[must_use]
-    pub(in crate::level::scene) fn ai_walk_radius(&self, body: usize) -> i32 {
+    pub(in crate::level::scene) fn ai_walk_radius_toward(
+        &self,
+        body: usize,
+        target: Option<usize>,
+    ) -> i32 {
         let Some(placement) = self.try_body(body) else {
             return 0;
         };
@@ -297,6 +327,7 @@ impl GameScene {
             unit_inv.mps_for_pose_change,
             shot_mp,
             movement.mp_per_hex,
+            target.is_some_and(|target| self.ai_damage_at(body, target) != 0),
         )
         .radius
     }

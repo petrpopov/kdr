@@ -267,6 +267,18 @@ pub trait AiWorld {
     fn switch_to_grenade(&mut self, _body: usize) -> Option<bool> {
         None
     }
+    /// `sub_5B6CA0(me, a2, a3)`: бросок режима огня ПЕРЕД выстрелом (`sub_5B71A0` строит выстрел уже в нём). Пороги — класса тела; техника не бросает. `true` — режим сменился, и «прицелен» надо переспросить. По умолчанию мир режимов не держит: `false`.
+    fn roll_fire_mode(&mut self, _body: usize) -> bool {
+        false
+    }
+    /// Смотрит ли тело на клетку `hex` с точностью гейта `thinkPursuit` (6°, `dword_7088D0`). По умолчанию `true`: мир без курсов не держит погоню поворотом.
+    fn faces_hex(&self, _body: usize, _hex: usize) -> bool {
+        true
+    }
+    /// `sub_5B81F0(курс, 0x87)`: повернуть тело к клетке `hex`. `false` — поворот не поставлен.
+    fn turn_toward_hex(&mut self, _body: usize, _hex: usize) -> bool {
+        false
+    }
     /// Спавн-клетка тела: дом `thinkReturn2Base` (`+44/+48` узла, пишет конструктор класса из клетки старта; у порта `PopulationPlacement::spawn_hex`). `None` — «дома нет», и состояние отвечает «доигран», а не ходит вечно в никуда.
     fn spawn_hex(&self, _body: usize) -> Option<usize> {
         None

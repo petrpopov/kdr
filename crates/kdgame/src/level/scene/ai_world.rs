@@ -238,20 +238,7 @@ impl AiWorld for GameScene {
                 }
             }
         }
-        // `sub_5B6CA0(me, a2, a3)` — ОДИН бросок общего генератора (`sub_510BE0`) перекатывает режим огня перед выстрелом (`sub_489F90` пишет `GraphHuman+84`, `sub_5B71A0` строит выстрел уже в нём). Пороги — константы вызовов (`sub_59CEB0`: 80/15, `sub_5A00D0`: 5/10, `sub_5A5B10`: 30/15), техника режим не перекатывает.
-        // Бросок только у СТВОЛЬНОЙ ветки: граната идёт мимо (`sub_5B71A0` без `sub_5B6CA0`), поэтому проводка ПОСЛЕ ветки броска. Побочный эффект как у оригинала — поле тела меняется, следующий выстрел катит заново.
-        let band = match self.try_body(body).map(|placement| &placement.behaviour) {
-            Some(ai_table::Behaviour::Fixed) => Some(accuracy::AI_FIRE_BAND_FIXED),
-            Some(ai_table::Behaviour::Patrol) => Some(accuracy::AI_FIRE_BAND_PATROL),
-            Some(ai_table::Behaviour::Assault) => Some(accuracy::AI_FIRE_BAND_ASSAULT),
-            _ => None,
-        };
-        if let Some(band) = band {
-            let mode = accuracy::rolled_fire_mode(self.world.rng.next_f32(), band);
-            if let Some(placement) = self.try_body_mut(body) {
-                placement.fire_mode = mode;
-            }
-        }
+        // Бросок режима огня (`sub_5B6CA0`) — ДО этого шва, у вызывающего ([`Self::roll_fire_mode`]): гейт «хватит ли ОД» должен видеть уже брошенный режим.
         self.fire_between(body, target)
     }
 
@@ -334,6 +321,45 @@ impl AiWorld for GameScene {
     /// `sub_5B7900` — граната в руки (`Self::ai_switch_to_grenade`).
     fn switch_to_grenade(&mut self, body: usize) -> Option<bool> {
         self.ai_switch_to_grenade(body)
+    }
+
+    /// `sub_5B6CA0(me, a2, a3)` — ОДИН бросок общего генератора (`sub_510BE0`) перекатывает режим огня перед выстрелом (`sub_489F90` пишет `GraphHuman+84`, `sub_5B71A0` строит выстрел уже в нём). Пороги — константы вызовов (`sub_59CEB0`: 80/15, `sub_5A00D0`: 5/10, `sub_5A5B10`: 30/15), техника режим не перекатывает.
+    /// Бросок только у СТВОЛЬНОЙ ветки: граната идёт мимо (`sub_5B71A0` без `sub_5B6CA0`). Побочный эффект как у оригинала — поле тела меняется, следующий выстрел катит заново.
+    fn roll_fire_mode(&mut self, body: usize) -> bool {
+        let band = match self.try_body(body).map(|placement| &placement.behaviour) {
+            Some(ai_table::Behaviour::Fixed) => Some(accuracy::AI_FIRE_BAND_FIXED),
+            Some(ai_table::Behaviour::Patrol) => Some(accuracy::AI_FIRE_BAND_PATROL),
+            Some(ai_table::Behaviour::Assault) => Some(accuracy::AI_FIRE_BAND_ASSAULT),
+            _ => None,
+        };
+        let Some(band) = band else {
+            return false;
+        };
+        let mode = accuracy::rolled_fire_mode(self.world.rng.next_f32(), band);
+        match self.try_body_mut(body) {
+            Some(placement) if placement.fire_mode != mode => {
+                placement.fire_mode = mode;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Гейт `thinkPursuit` патруля: курс на клетку против курса тела, 6° ([`activity::is_turned_onto`]).
+    fn faces_hex(&self, body: usize, hex: usize) -> bool {
+        self.ai_facing_to_hex(body, hex).is_none_or(|wanted| {
+            self.try_body(body).is_none_or(|placement| {
+                activity::is_turned_onto(wanted, placement.facing_degrees.to_radians())
+            })
+        })
+    }
+
+    /// `sub_5B81F0(курс, 0x87)` к клетке — тот же `RotateActivity`, что доворот на цель.
+    fn turn_toward_hex(&mut self, body: usize, hex: usize) -> bool {
+        let Some(wanted) = self.ai_facing_to_hex(body, hex) else {
+            return false;
+        };
+        self.queue_rotation(body, wanted, activity::MASK_ROTATE_AIM)
     }
 
     /// `sub_5B64B0` — подбор аптечек в радиусе 1.5 на клетке прибытия (`Self::ai_pick_up_ground`, маска 32, в РЮКЗАК с ценой ОД за предмет).

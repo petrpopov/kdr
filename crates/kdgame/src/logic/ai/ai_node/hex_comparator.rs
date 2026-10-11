@@ -197,11 +197,12 @@ pub struct WalkRadius {
 /// не помогли все три, резерв выстрела снимается (`0x59FDF7`), и [`WalkRadius::shot_reserved`] это
 /// записывает (`[ebp-0x1d]`).
 ///
-/// Не воспроизведена проверка головы цикла: `sub_527160(bodyEntity, targetPoint)` (`0x59FDAC`, выход
-/// из лестницы при ненулевом ответе): `sub_527160` — предикат «расстояние против `damage_falloff`» семьи
-/// `sub_527130` (`+136` патрона, `0x5271FE`), не дочитан. Резерв порта может быть только НИЖЕ
-/// движкового, не более чем на один выстрел. `shot_mp` — цена выстрела на ступенях (`mode 0`, `mode
-/// 2`, `mode 1`).
+/// Голова каждой ступени — `sub_527160(тело, позиция цели)` (`{ДИЗ 0x59FDAC}`, `test eax, eax / jnz
+/// 0x59FDE2`): урон оружия ДОХОДИТ до цели отсюда — лестница прерывается с ПОЛНЫМ резервом, радиус
+/// остаётся неположительным, и вызывающий не идёт никуда (`0x59FE0F jz 0x5A00A9`), а стреляет с места.
+/// Ответ постоянен на всю лестницу (ни тело, ни цель не двигаются), поэтому он входит одним флагом
+/// `damage_reaches` ([`crate::logic::ai_turn::AiWorld`] считает его в сцене). `shot_mp` — цена
+/// выстрела на ступенях (`mode 0`, `mode 2`, `mode 1`).
 #[must_use]
 pub fn walk_candidate_radius(
     mp: i32,
@@ -209,12 +210,20 @@ pub fn walk_candidate_radius(
     mps_for_pose_change: i32,
     shot_mp: [i32; 3],
     mp_per_hex: i32,
+    damage_reaches: bool,
 ) -> WalkRadius {
     let mut reserve = shot_mp[0];
     let mut left = mp - full_turn_mp - (mps_for_pose_change + reserve);
     let mut radius = mp_radius_hexes(left, mp_per_hex);
     let mut rung = 0usize;
     while radius <= 0 && rung < 2 {
+        // `0x59FDAC call sub_527160` / `jnz 0x59FDE2`: урон доходит — ступени не покупаются, резерв держится.
+        if damage_reaches {
+            return WalkRadius {
+                radius,
+                shot_reserved: true,
+            };
+        }
         // `0x59FDC1 add esi, [ebp-0x24]`: резерв прежней ступени возвращается первым.
         left += reserve;
         rung += 1;

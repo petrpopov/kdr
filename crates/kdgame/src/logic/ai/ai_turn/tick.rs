@@ -699,6 +699,11 @@ fn tick_patrol_node(
     }
     // «Стоим на запомненной точке» (`+80/+84 == here`): сбор на точке, сдача погони; тот же вопрос, что у chase-пары штурмовика.
     ins.at_remembered_position = node.patrol_target().is_some() && node.patrol_target() == here;
+    if node.state() == PatrolState::Pursuit && ins.at_remembered_position {
+        ins.facing_last_enemy = node
+            .last_enemy_seen()
+            .is_none_or(|hex| world.faces_hex(body, hex));
+    }
     // Резерв `sub_59FD00` на ретейке как у штурмовой ветки: код 1 не должен списать ход до выбора клетки обстрела.
     if ins.interrupt == Interrupt::NoLineOfFire && first_pass {
         ins.interrupt = Interrupt::None;
