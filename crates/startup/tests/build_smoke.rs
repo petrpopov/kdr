@@ -24,7 +24,12 @@ fn build_wires_shipped_launcher() {
     let probe = startup::gate::AssumeInstalled { marker: None };
     let (win, _text) = startup::app::build(&profile, &dir, &probe).expect("build() returns Ok");
 
-    assert_eq!(win.hotspots.len(), 6, "6 profile hotspots wired");
+    assert_eq!(
+        win.hotspots.len(),
+        7,
+        "6 profile hotspots wired + the port's GitHub link (app::port_link)"
+    );
+    assert_eq!(win.labels.len(), 1, "port link line");
     assert_eq!(
         (win.background.w, win.background.h),
         (556, 487),

@@ -983,3 +983,36 @@ fn the_menu_view_follows_the_port_keys_of_system_cfg() {
         (400, 300, 800, 600)
     );
 }
+
+/// Ссылка порта внизу главного меню: щелчок с дрожью открывает страницу проекта и не трогает форму; на другой форме ссылки нет.
+#[test]
+fn the_port_link_on_the_main_menu_opens_the_project_page() {
+    let mut menu = menu_with_one_options_button();
+    let held = TestCtx::new();
+    let mut ctx = held.ctx();
+    let rect = super::port_link::rect(&held.text);
+    let (x, y) = (rect.l + 3, rect.t + 4);
+    let _ = crate::core::browser::take_opened();
+
+    menu.on_event(UiEvent::MouseMove { x, y }, &mut ctx);
+    menu.on_event(UiEvent::MouseDown, &mut ctx);
+    menu.on_event(UiEvent::MouseMove { x: x + 1, y }, &mut ctx);
+    menu.on_event(UiEvent::MouseUp, &mut ctx);
+    assert_eq!(
+        crate::core::browser::take_opened(),
+        [options::links::GITHUB_URL]
+    );
+    assert_eq!(menu.active, "MainMenu");
+
+    // Кнопка формы работает как прежде, а на `OptionsMenu` ссылки нет.
+    menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
+    menu.on_event(UiEvent::MouseDown, &mut ctx);
+    menu.on_event(UiEvent::MouseMove { x: 151, y: 120 }, &mut ctx);
+    menu.on_event(UiEvent::MouseUp, &mut ctx);
+    assert_eq!(menu.active, "OptionsMenu");
+    assert!(!menu.port_link_live());
+    menu.on_event(UiEvent::MouseMove { x, y }, &mut ctx);
+    menu.on_event(UiEvent::MouseDown, &mut ctx);
+    menu.on_event(UiEvent::MouseUp, &mut ctx);
+    assert!(crate::core::browser::take_opened().is_empty());
+}

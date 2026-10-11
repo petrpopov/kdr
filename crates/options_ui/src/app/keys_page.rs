@@ -169,7 +169,10 @@ impl OptionsApp {
 
     pub(super) fn keys_section(&mut self, ui: &mut egui::Ui) {
         ui.add_space(10.0);
-        ui.heading("Клавиши");
+        ui.horizontal(|ui| {
+            ui.heading("Клавиши");
+            super::help_link(ui, &keys_help_url(), "клавиши");
+        });
         ui.add_space(4.0);
         ui.label(
             RichText::new(format!(
@@ -317,6 +320,11 @@ impl OptionsApp {
             );
         }
     }
+}
+
+/// Раздел «Клавиши» справки (`docs/wiki/input.md`, заголовок `## Клавиши`).
+pub(super) fn keys_help_url() -> String {
+    format!("{}#клавиши", super::wiki_page_url("input.md"))
 }
 
 #[cfg(test)]

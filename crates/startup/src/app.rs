@@ -90,7 +90,7 @@ pub fn build(
     let mask = Mask::from_polygon(&profile.background.region, w.max(bg.w), h.max(bg.h));
     let installed = probe.is_installed();
 
-    let hotspots = profile
+    let hotspots: Vec<Hotspot<HotspotAction>> = profile
         .hotspots
         .iter()
         .map(|hd| {
@@ -133,7 +133,12 @@ pub fn build(
         ss
     });
 
+    // {ОТСТ добавка порта} Нижняя строка поля подсказки отдана ссылке на страницу порта ([`port_link`]); подсказка переносится в поле на строку короче.
+    let link = profile.tips.as_ref().map(|t| port_link(t.rect, t.font.rgb));
     let tips = profile.tips.as_ref().and_then(|t| {
+        let tip_bottom = link
+            .as_ref()
+            .map_or(t.rect.3, |(panel, _)| panel.rect.t - 2);
         let raw = std::fs::read(base.join(&t.source)).ok()?;
         let text = TextRenderer::from_bytes(skin_ui::text::BUNDLED_FONT);
         let lines_raw = tips::parse(&decode_cp1251(&raw));
@@ -148,7 +153,7 @@ pub fn build(
             text.wrap(&lines_raw[i], t.rect.2 - t.rect.0, px)
         };
         Some(TextPanel {
-            rect: Rect::new(t.rect.0, t.rect.1, t.rect.2, t.rect.3),
+            rect: Rect::new(t.rect.0, t.rect.1, t.rect.2, tip_bottom),
             lines: wrapped,
             px,
             color: t.font.rgb | 0xFF00_0000,
@@ -167,6 +172,10 @@ pub fn build(
         .unwrap_or("<str_res_not_found>")
         .to_string();
 
+    let (labels, hotspots) = match link {
+        Some((panel, hotspot)) => (vec![panel], hotspots.into_iter().chain([hotspot]).collect()),
+        None => (Vec::new(), hotspots),
+    };
     let win = SkinnedWindow {
         background: bg,
         mask,
@@ -174,11 +183,41 @@ pub fn build(
         start_sound: Some(base.join(&profile.background.sound)),
         slideshow,
         tips,
+        labels,
         hotspots,
         // Original StartUp.exe icon (blue crystal figure), extracted to assets/icon.png.
         icon_png: Some(include_bytes!("../assets/icon.png").to_vec()),
     };
     Ok((win, TextRenderer::from_bytes(skin_ui::text::BUNDLED_FONT)))
+}
+
+/// Размер шрифта ссылки порта, пиксели.
+const LINK_PX: f32 = 11.0;
+
+/// Строка «KDRPort 0.1.0 · GitHub» в нижней строке поля подсказки `tips` (прямоугольник профиля `(l, t, r, b)`) и невидимая кнопка на ней: щелчок открывает страницу проекта в браузере (тот же путь, что у ссылок-кнопок профиля, [`launch::resolve`] → `Url`). {ОТСТ добавка порта}: у оригинального `StartUp.exe` ссылки нет.
+pub fn port_link(tips: (i32, i32, i32, i32), rgb: u32) -> (TextPanel, Hotspot<HotspotAction>) {
+    let (l, _, r, b) = tips;
+    let line = (LINK_PX * 1.3).ceil() as i32;
+    let rect = Rect::new(l, b - line, r, b);
+    let panel = TextPanel {
+        rect,
+        lines: vec![format!("{} · GitHub", options::links::version_line())],
+        px: LINK_PX,
+        color: rgb | 0xFF00_0000,
+    };
+    let hotspot = Hotspot::new(
+        rect,
+        HotspotImages::default(),
+        HotspotSounds::default(),
+        HotspotAction {
+            exec: Some(crate::lsf::model::Exec {
+                path: options::links::GITHUB_URL.to_owned(),
+                ..Default::default()
+            }),
+            close: false,
+        },
+    );
+    (panel, hotspot)
 }
 
 /// Default alias map: original exe names → our binaries (extend as they land).
@@ -329,6 +368,22 @@ mod tests {
         let (win, _text) = build(&profile, &dir, &FakeProbe(true)).unwrap();
         assert_eq!(win.title, "PCR Launcher");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Ссылка порта встаёт в нижнюю строку поля подсказки, ведёт на страницу проекта и не закрывает окно.
+    #[test]
+    fn the_port_link_sits_in_the_last_tip_line_and_opens_the_project_page() {
+        let (panel, hotspot) = port_link((287, 263, 477, 434), 0x0c9e4);
+        assert_eq!(panel.rect, hotspot.rect);
+        assert_eq!((panel.rect.l, panel.rect.r, panel.rect.b), (287, 477, 434));
+        assert!(panel.rect.t > 263 && panel.rect.t < 434);
+        assert!(panel.lines[0].contains(options::links::VERSION));
+        let exec = hotspot.action.exec.clone().unwrap();
+        assert_eq!(
+            launch::resolve(&exec, Path::new("/game"), &default_aliases()),
+            launch::Resolved::Url(options::links::GITHUB_URL.to_owned())
+        );
+        assert!(!hotspot.action.close);
     }
 
     #[test]

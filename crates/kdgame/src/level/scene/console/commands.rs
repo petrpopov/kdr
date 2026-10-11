@@ -108,8 +108,8 @@ pub(in crate::level::scene) fn split_words(line: &str) -> Vec<String> {
 
 /// Команды, безопасные без режима разработчика: справка, чтение и перечни, показывающие то же, что игрок видит сам. Всё остальное, включая любую будущую команду, — читерское: оно меняет игру или показывает скрытое.
 const SAFE_WITHOUT_DEVELOPER_MODE: &[&str] = &[
-    "help", "clear", "echo", "level", "get", "find", "team", "npcs", "enemies", "factions", "guns",
-    "ammo", "implants",
+    "help", "about", "clear", "echo", "level", "get", "find", "team", "npcs", "enemies",
+    "factions", "guns", "ammo", "implants",
 ];
 
 /// Строка отказа читерской команды без режима разработчика.
@@ -127,6 +127,12 @@ const BUILTIN: &[Command] = &[
         usage: "help [команда]",
         help: "список команд или справка по одной",
         run: help,
+    },
+    Command {
+        name: "about",
+        usage: "about [github|releases]",
+        help: "версия порта и ссылки на GitHub; github или releases открывает страницу в браузере",
+        run: about,
     },
     Command {
         name: "clear",
@@ -211,6 +217,27 @@ fn help(scene: &mut GameScene, args: &[&str]) -> Reply {
             Ok(lines)
         }
     }
+}
+
+/// Версия и ссылки порта ({ОТСТ добавка порта}); с аргументом открывает страницу в браузере.
+fn about(_scene: &mut GameScene, args: &[&str]) -> Reply {
+    about_reply(args)
+}
+
+fn about_reply(args: &[&str]) -> Reply {
+    let mut lines: Vec<String> = options::links::about_text()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let url = match args.first().map(|arg| arg.to_lowercase()).as_deref() {
+        None => return Ok(lines),
+        Some("github") => options::links::GITHUB_URL,
+        Some("releases") => options::links::RELEASES_URL,
+        Some(other) => return Err(format!("about: «{other}» — нужно github или releases")),
+    };
+    crate::core::browser::open_url(url)?;
+    lines.push(format!("открыто в браузере: {url}"));
+    Ok(lines)
 }
 
 fn clear(scene: &mut GameScene, _args: &[&str]) -> Reply {
@@ -491,6 +518,25 @@ mod tests {
             "одноимённая команда заменяет, а не дублирует"
         );
         assert_eq!(registry.find("echo").unwrap().help, "заменённая");
+    }
+
+    /// `about` печатает версию и ссылки и работает без режима разработчика; `about github`/`releases` открывает страницу, неизвестное слово — отказ без браузера.
+    #[test]
+    fn about_prints_links_and_opens_the_named_page() {
+        assert!(!needs_developer_mode("about"));
+        let _ = crate::core::browser::take_opened();
+        let lines = about_reply(&[]).unwrap();
+        assert!(lines[0].contains(options::links::VERSION));
+        assert!(lines.iter().any(|l| l.contains(options::links::GITHUB_URL)));
+        assert!(crate::core::browser::take_opened().is_empty());
+        about_reply(&["GitHub"]).unwrap();
+        about_reply(&["releases"]).unwrap();
+        assert_eq!(
+            crate::core::browser::take_opened(),
+            [options::links::GITHUB_URL, options::links::RELEASES_URL]
+        );
+        assert!(about_reply(&["nope"]).is_err());
+        assert!(crate::core::browser::take_opened().is_empty());
     }
 
     #[test]

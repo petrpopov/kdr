@@ -13,6 +13,8 @@ path = "src/main.rs"
 [dependencies]
 skin_ui = { path = "../skin_ui" }
 mll_core = { path = "../mll_core" }
+# Ссылка порта на GitHub и версия (`options::links`).
+options = { path = "../options" }
 open.workspace = true
 fs2.workspace = true
 thiserror.workspace = true
