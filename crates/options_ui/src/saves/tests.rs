@@ -47,7 +47,7 @@ fn listing_shows_json_saves_only() {
     fixture_in(&dir, "save1.json");
     fixture_in(&dir, "save0.json");
     std::fs::write(dir.join("saves/save0.json.bak"), "x").unwrap();
-    std::fs::write(dir.join("saves/save2.kdr"), "x").unwrap();
+    std::fs::write(dir.join("saves/save2.sav"), "x").unwrap();
     std::fs::write(dir.join("saves/._save0.json"), "x").unwrap();
     let names: Vec<String> = list_saves(&dir)
         .iter()
@@ -330,5 +330,110 @@ fn every_real_save_of_the_owner_survives_an_edit_round_trip() {
         }
         assert_eq!(left, right, "{name}: правки задели чужое");
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// ---- конвертер .sav -> JSON ----
+
+fn msav_fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../kdgame/tests/fixtures/msav")
+        .join(name)
+}
+
+fn real_game_root() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+}
+
+#[test]
+fn slots_of_the_original_take_the_slots_of_the_port() {
+    use super::convert::target_for;
+    let dir = Path::new("/g/saves");
+    assert_eq!(target_for(&dir.join("save2.sav")), dir.join("save2.json"));
+    assert_eq!(
+        target_for(&dir.join("os_quicksave.sav")),
+        dir.join("quicksave.json")
+    );
+    assert_eq!(target_for(&dir.join("my_run.sav")), dir.join("my_run.json"));
+}
+
+#[test]
+fn only_original_saves_are_listed_for_conversion() {
+    let dir = scratch("convert-list");
+    let saves_dir = dir.join("saves");
+    for name in [
+        "save1.sav",
+        "save0.SAV",
+        "._save2.sav",
+        "save3.json",
+        "save4.json.bak",
+    ] {
+        std::fs::write(saves_dir.join(name), b"x").unwrap();
+    }
+    let listed: Vec<String> = super::convert::list_originals(&dir)
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(listed, ["save0.SAV", "save1.sav"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_foreign_file_is_refused_with_a_plain_message_and_nothing_is_written() {
+    let dir = scratch("convert-foreign");
+    let source = dir.join("saves").join("save5.sav");
+    std::fs::write(&source, b"not a save at all").unwrap();
+    let error = super::convert::convert(&dir, &source).unwrap_err();
+    assert!(error.contains("не сейв оригинала"), "{error}");
+    assert!(!dir.join("saves").join("save5.json").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn converting_a_real_original_save_writes_json_the_game_reads_and_keeps_a_backup() {
+    use kdgame::data::Assets;
+    let game = real_game_root();
+    if !game.join("Data_unpacked").is_dir() && !game.join("Data").is_dir() {
+        eprintln!("данных игры нет — проверка на настоящем .sav пропущена");
+        return;
+    }
+    let assets = Assets::new(game);
+    let dir = scratch("convert-real");
+    let source = dir.join("saves").join("save3.sav");
+    std::fs::copy(msav_fixture("save6.sav"), &source).unwrap();
+    let target = super::convert::target_for(&source);
+    assert_eq!(target, dir.join("saves").join("save3.json"));
+
+    let first = super::convert::convert_into(&assets, &source, &target).expect("перевод");
+    assert_eq!(first.backup, None, "прежнего JSON не было");
+    assert_eq!(
+        (first.level.as_str(), first.description.as_str()),
+        ("h_house", "5")
+    );
+    assert!(
+        first.imported >= 25,
+        "переведено кусков: {}",
+        first.imported
+    );
+    let data = saves::load_from_file(&target).expect("игра читает JSON");
+    assert_eq!(data.header.level, "h_house");
+    assert!(data
+        .entities
+        .as_ref()
+        .is_some_and(|bodies| !bodies.is_empty()));
+    assert!(data
+        .squad
+        .as_ref()
+        .is_some_and(|squad| !squad.members.is_empty()));
+    // Редактор открывает перевод как любой сейв порта.
+    SaveDoc::open(&target).expect("редактор открывает перевод");
+
+    // Второй раз: прежний JSON уходит в копию, содержимое прежнее.
+    let before = std::fs::read(&target).unwrap();
+    let second = super::convert::convert_into(&assets, &source, &target).expect("повтор");
+    assert_eq!(second.backup, Some(backup_path(&target)));
+    assert_eq!(std::fs::read(backup_path(&target)).unwrap(), before);
     let _ = std::fs::remove_dir_all(dir);
 }

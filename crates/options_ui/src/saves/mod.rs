@@ -7,6 +7,7 @@
 //! Правило записи: сохранять можно только то, что игра читает своим загрузчиком
 //! ([`check`]); перед записью рядом ложится копия `<имя>.bak`, после записи файл читается обратно
 //! и сверяется с тем, что записали ([`SaveDoc::save`]).
+pub mod convert;
 pub mod editor;
 pub mod highlight;
 pub mod hints;
@@ -23,7 +24,7 @@ pub fn saves_dir(game_root: &Path) -> PathBuf {
     game_root.join("saves")
 }
 
-/// Сейвы порта (`*.json`) каталога `saves`, по имени. Старые `.kdr`, `.sav` оригинала и копии `.bak`
+/// Сейвы порта (`*.json`) каталога `saves`, по имени. `.sav` оригинала и копии `.bak`
 /// не редактируются; служебные файлы macOS (`._*`) пропускаются.
 #[must_use]
 pub fn list_saves(game_root: &Path) -> Vec<PathBuf> {

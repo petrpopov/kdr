@@ -252,7 +252,7 @@ fn campaign_state_survives_save_load_reset() {
     let data = full_save_data();
     let pol_before: SavePol = data.pol.clone().expect("pol chunk saved");
     let campaign_before = data.campaign.clone().expect("campaign chunk saved");
-    let path = temp_dir().join("save0.kdr");
+    let path = temp_dir().join("save0.json");
     saves::save_to_file(&path, &data).expect("write");
 
     // -- «новый процесс»: снести оба синглтона ------------------------------
@@ -359,7 +359,7 @@ fn a_fired_one_shot_stays_fired_and_is_not_replayed() {
     );
 
     let data = saves::capture().expect("live campaign");
-    let path = temp_dir().join("strigger.kdr");
+    let path = temp_dir().join("strigger.json");
     saves::save_to_file(&path, &data).expect("write");
 
     runtime::reset();
@@ -407,7 +407,7 @@ fn a_wrong_version_file_is_refused_without_panicking() {
     // Сейв с чужой версией формата — гейт версии, ≙ `Wrong save version` (sub_427870).
     let mut data = full_save_data();
     data.header.format_version = 999;
-    let path = dir.join("future.kdr");
+    let path = dir.join("future.json");
     saves::save_to_file(&path, &data).expect("write");
     match saves::load_from_file(&path) {
         Err(SaveError::WrongVersion { found }) => assert_eq!(found, 999),
@@ -416,7 +416,7 @@ fn a_wrong_version_file_is_refused_without_panicking() {
     std::fs::remove_file(&path).ok();
 
     // Мусор вместо сейва — тоже отказ, без паники.
-    let junk = dir.join("junk.kdr");
+    let junk = dir.join("junk.json");
     std::fs::write(&junk, b"not a save at all").expect("write junk");
     assert!(matches!(
         saves::load_from_file(&junk),
@@ -426,7 +426,7 @@ fn a_wrong_version_file_is_refused_without_panicking() {
 
     // Пустой слот: отказ без паники, ≙ гейт пустого имени `sub_47E850`.
     assert!(matches!(
-        saves::load_from_file(dir.join("missing.kdr")),
+        saves::load_from_file(dir.join("missing.json")),
         Err(SaveError::Io(_))
     ));
 }
@@ -477,7 +477,6 @@ fn slot_names_inherit_the_original_strings() {
     {
         assert_eq!(slot.original_name(), format!("save{}", index + 2));
         assert_eq!(slot.file_name(), format!("save{}.json", index + 2));
-        assert_eq!(slot.legacy_file_name(), format!("save{}.kdr", index + 2));
     }
     assert_eq!(SaveSlot::Quick.original_name(), "os_quicksave");
     assert_eq!(SaveSlot::Quick.file_name(), "quicksave.json");
@@ -668,7 +667,7 @@ mod world {
         assert_eq!(before.shields.as_ref().map(Vec::len), Some(1));
         assert_eq!(before.thrown_cameras.as_ref().map(Vec::len), Some(1));
         assert!(before.ground_fires.as_ref().is_some_and(|f| !f.is_empty()));
-        let path = temp_dir().join("pools.kdr");
+        let path = temp_dir().join("pools.json");
         saves::save_to_file(&path, &before).expect("write");
 
         reset_process();
@@ -684,7 +683,7 @@ mod world {
         // Сейв прошлой версии формата не читается (решение владельца: старые не нужны).
         let mut old = before.clone();
         old.header.format_version = saves::SAVE_FORMAT_VERSION - 1;
-        let old_path = temp_dir().join("pools-old.kdr");
+        let old_path = temp_dir().join("pools-old.json");
         saves::save_to_file(&old_path, &old).expect("write old");
         assert!(matches!(
             saves::load_from_file(&old_path),
@@ -780,7 +779,7 @@ mod world {
         // -- снять и записать ---------------------------------------------------
         let before = scene.snapshot().expect("мир осел — гейт пропустил");
         assert_eq!(before.header.level, "h_house", "уровень шапки — со сцены");
-        let path = temp_dir().join("p1-world.kdr");
+        let path = temp_dir().join("p1-world.json");
         saves::save_to_file(&path, &before).expect("write");
 
         // -- «новый процесс» и загрузка из файла --------------------------------
@@ -899,7 +898,7 @@ mod world {
             .expect("вербовка держит тело в реестре");
 
         let before = scene.snapshot().expect("мир осел");
-        let path = temp_dir().join("recruit.kdr");
+        let path = temp_dir().join("recruit.json");
         saves::save_to_file(&path, &before).expect("write");
 
         reset_process();
@@ -956,7 +955,7 @@ mod world {
         let data = scene
             .snapshot()
             .expect("оригинал пишет без проверок (sub_465200)");
-        let path = temp_dir().join("alive-queue.kdr");
+        let path = temp_dir().join("alive-queue.json");
         saves::save_to_file(&path, &data).expect("write");
         let back = saves::load_from_file(&path).expect("read back");
         assert_eq!(back.pol, data.pol, "живая очередь едет в файл куском pol");
@@ -1046,7 +1045,7 @@ mod world {
             real_state,
         });
         data.turn_current = Some(2);
-        let path = temp_dir().join("world-chunks.kdr");
+        let path = temp_dir().join("world-chunks.json");
         saves::save_to_file(&path, &data).expect("write");
 
         let loaded = saves::load_from_file(&path).expect("read back");
@@ -1102,7 +1101,7 @@ mod world {
 
         let dir = temp_dir().join("roundtrip");
         std::fs::create_dir_all(&dir).expect("roundtrip dir");
-        let path_a = dir.join("roundtrip-a.kdr");
+        let path_a = dir.join("roundtrip-a.json");
         let first = scene.snapshot().expect("мир осел");
         saves::save_to_file(&path_a, &first).expect("write a");
 
@@ -1113,7 +1112,7 @@ mod world {
         let reloaded = load_saved(&assets, &loaded_file);
         // …и повторный сейв из загруженного мира.
         let second = reloaded.snapshot().expect("и после лоада осел");
-        let path_b = dir.join("roundtrip-b.kdr");
+        let path_b = dir.join("roundtrip-b.json");
         saves::save_to_file(&path_b, &second).expect("write b");
 
         // Канонизация: обнуляем время записи и СЛОВА ЗАПИСИ тел, остальное — байт-в-байт. Время

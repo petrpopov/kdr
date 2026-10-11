@@ -61,11 +61,13 @@ use std::cell::{Cell, RefCell};
 mod bring;
 mod flow;
 mod global;
+mod original;
 mod save;
 mod state;
 mod verbs;
 
 pub use self::global::*;
+pub use self::original::OriginalReport;
 use self::state::*;
 use self::verbs::*;
 

@@ -129,7 +129,7 @@ pub struct PopulationPlacement {
     /// Хвосты очередей шока и электричества ([`crate::logic::units::stun::StunQueues`]): пишут [`Self::take_shock`]/[`Self::take_electric`], читает и сдвигает начало хода.
     #[serde(default)]
     pub stun: crate::logic::units::stun::StunQueues,
-    /// YOLO «извлечение имплантов с последствиями» ([`crate::logic::units::implant_fade`]): тело обездвижено до начала своего следующего хода. В оригинале поля нет; в сейве едет НЕ полем тела (раскладка тела общая со старыми `.kdr`, bincode позиционный), а куском верхнего уровня `SaveData::implant_penalties`.
+    /// YOLO «извлечение имплантов с последствиями» ([`crate::logic::units::implant_fade`]): тело обездвижено до начала своего следующего хода. В оригинале поля нет; в сейве едет НЕ полем тела (раскладка тела общая с остальной моделью), а куском верхнего уровня `SaveData::implant_penalties`.
     #[serde(skip)]
     pub implant_shock: bool,
     /// YOLO: незавершённые штрафы вынутых имплантов (три хода восстановления). В оригинале поля нет; едет в сейве куском `SaveData::implant_penalties` (см. `implant_shock`).

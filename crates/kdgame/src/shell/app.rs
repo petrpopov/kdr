@@ -134,7 +134,7 @@ fn route_scene(
     }
 }
 
-/// Узел старта из сейва — `-load <имя слота>`. Имя — слот оригинала (`save0`…`save7`/`os_quicksave`) или порт-имя быстрого (`quicksave`); файл — `<корень>/saves/<слот>.json` (или старый `<слот>.kdr`). Незнакомое имя — диагностика с именем и списком слотов ([`crate::logic::saves::unknown_slot_message`]); нечитаемый файл — отказ с его текстом. Оба — диагностический экран.
+/// Узел старта из сейва — `-load <имя слота>`. Имя — слот оригинала (`save0`…`save7`/`os_quicksave`) или порт-имя быстрого (`quicksave`); файл — `<корень>/saves/<слот>.json`. Незнакомое имя — диагностика с именем и списком слотов ([`crate::logic::saves::unknown_slot_message`]); нечитаемый файл — отказ с его текстом. Оба — диагностический экран.
 #[must_use]
 pub fn deferred_load_node(
     assets: Rc<Assets>,
@@ -157,7 +157,7 @@ pub fn deferred_load_node_from(
 ) -> SceneNode {
     match crate::logic::saves::slot_by_name(save)
         .map(|slot| crate::logic::saves::slot_read_path(saves_dir, slot))
-        .map(|path| crate::logic::saves::load_from_file(&path))
+        .map(|path| crate::level::scene::load_save_file(&path, &assets))
     {
         Some(Ok(data)) => {
             LoadingScene::saved_node(assets, data, options.clone(), system_config.clone())
