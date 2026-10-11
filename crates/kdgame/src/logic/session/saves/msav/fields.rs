@@ -14,7 +14,16 @@ pub struct Fields<'a> {
     bytes: &'a [u8],
     at: usize,
     chunk: &'static str,
+    /// Версия архива `MSAV`, из которого взят кусок (читатели оригинала ветвятся по ней).
+    version: u32,
 }
+
+/// Версия формата, которую пишет ремастер 1.64 (`dword_6F1520`).
+pub const CURRENT_VERSION: u32 = 22;
+
+/// Версия формата игры 2002 года (`ParadiseCracked/game.exe`): раскладки некоторых кусков у неё
+/// другие, и читатель 1.64 их по версии не различает (`docs/saves-original-format.md` §10).
+pub const GAME_2002_VERSION: u32 = 4;
 
 impl<'a> Fields<'a> {
     #[must_use]
@@ -23,7 +32,21 @@ impl<'a> Fields<'a> {
             bytes,
             at: 0,
             chunk,
+            version: CURRENT_VERSION,
         }
+    }
+
+    /// Читать по раскладке версии `version` архива (по умолчанию [`CURRENT_VERSION`]).
+    #[must_use]
+    pub fn with_version(mut self, version: u32) -> Self {
+        self.version = version;
+        self
+    }
+
+    /// Версия архива, к которой относится читаемый кусок.
+    #[must_use]
+    pub fn version(&self) -> u32 {
+        self.version
     }
 
     fn overrun(&self, want: usize) -> SaveError {
