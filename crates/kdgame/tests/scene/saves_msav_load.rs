@@ -62,7 +62,13 @@ fn open(assets: &Rc<Assets>, data: &SaveData) -> GameScene {
 #[test]
 fn both_original_saves_become_json_and_load_into_a_scene_with_their_state() {
     let assets = assets();
-    for name in ["save2.sav", "save6.sav"] {
+    for name in [
+        "save2.sav",
+        "save3.sav",
+        "save4.sav",
+        "save5.sav",
+        "save6.sav",
+    ] {
         let (imported, json) = convert_to_json(name, &assets);
         assert_eq!(json, imported, "{name}: JSON не теряет ни одного куска");
         let scene = open(&assets, &json);

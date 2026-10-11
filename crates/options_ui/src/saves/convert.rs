@@ -127,7 +127,7 @@ pub fn convert_into(
         target,
         backup,
         description: data.header.description.clone(),
-        level: data.header.level.clone(),
+        level: data.header.level,
         imported: report.imported.len(),
         skipped: report
             .skipped

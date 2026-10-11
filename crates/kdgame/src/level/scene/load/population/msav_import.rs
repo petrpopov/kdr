@@ -507,10 +507,9 @@ pub fn import_original_save(bytes: &[u8], assets: &Assets) -> Result<Imported, S
         });
     }
     // Номера трупов без записи: после последнего номера тел, по порядку ячеек.
-    let mut next_number = seats.iter().map(|seat| seat.number).max().unwrap_or(0) + 1;
-    for corpse in &mut corpses {
-        corpse.was_number = next_number;
-        next_number += 1;
+    let first_number = seats.iter().map(|seat| seat.number).max().unwrap_or(0) + 1;
+    for (corpse, number) in corpses.iter_mut().zip(first_number..) {
+        corpse.was_number = number;
     }
 
     // Метки «нарисован для стороны игрока» (байт 3 пяти байт метки тела).

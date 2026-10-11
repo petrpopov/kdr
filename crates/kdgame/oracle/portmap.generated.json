@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11526,
-  "distinct_addresses": 4897,
-  "distinct_symbols": 3361,
-  "wired_false": 174,
-  "verified_gold": 543,
-  "verified_test": 5341,
-  "verified_none": 5642,
+  "entries": 11592,
+  "distinct_addresses": 4937,
+  "distinct_symbols": 3396,
+  "wired_false": 175,
+  "verified_gold": 545,
+  "verified_test": 5349,
+  "verified_none": 5698,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -348,6 +348,28 @@
    "wired": true,
    "cited_as": "sub_401950",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_401A00",
+   "ours": "logic::saves::msav::display",
+   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:1",
+   "role": "Склад объектов показа `CPOOL` (`sub_401A00`; `Person::vt[28]` = `sub_4463A0`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_401A00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_401BB0",
+   "ours": "logic::saves::msav::display",
+   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:1",
+   "role": "Склад объектов показа `CPOOL` (`sub_401A00`; `Person::vt[28]` = `sub_4463A0`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_401BB0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -3846,6 +3868,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_420940",
+   "ours": "logic::saves::msav::logic_frame",
+   "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:1",
+   "role": "Кусок `game_logic` (`sub_50E9C0`): имя класса логики и записи героев (`sub_57B220`, версия",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_420940",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_420A50",
    "ours": "data::level::document::placements::SoundPlacement::is_cycled",
    "at": "crates/kdgame/src/data/level/document/placements.rs:139",
@@ -5092,7 +5125,7 @@
   {
    "rva_fn": "sub_427870",
    "ours": "logic::saves::SaveError",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:519",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:511",
    "role": "Чем не удалось прочитать сейв.",
    "verified": "test",
    "wired": true,
@@ -6072,6 +6105,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4337D0",
+   "ours": "logic::saves::msav::logic_frame",
+   "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:1",
+   "role": "Кусок `game_logic` (`sub_50E9C0`): имя класса логики и записи героев (`sub_57B220`, версия",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4337D0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_433870",
    "ours": "logic::doors",
    "at": "crates/kdgame/src/logic/world/doors/mod.rs:1",
@@ -6669,6 +6713,17 @@
    "wired": true,
    "cited_as": "sub_436BF0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_436F60",
+   "ours": "logic::saves::msav::logic_frame::LevelObject",
+   "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:79",
+   "role": "Состояние одного динамического объекта уровня (`sub_436F60`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_436F60",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -9672,12 +9727,34 @@
   {
    "rva_fn": "sub_4463A0",
    "ours": "logic::saves::SaveCorpse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:345",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:337",
    "role": "Труп человека — объект показа куска `CPOOL` оригинала (`Person::vt[28]` = `sub_4463A0`): облик,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4463A0",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4463A0",
+   "ours": "logic::saves::msav::display",
+   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:1",
+   "role": "Склад объектов показа `CPOOL` (`sub_401A00`; `Person::vt[28]` = `sub_4463A0`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4463A0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_446980",
+   "ours": "logic::saves::msav::display",
+   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:1",
+   "role": "Склад объектов показа `CPOOL` (`sub_401A00`; `Person::vt[28]` = `sub_4463A0`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_446980",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -14734,7 +14811,7 @@
   {
    "rva_fn": "sub_4649F0",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:651",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:636",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -14866,7 +14943,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_load_source",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:675",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:660",
    "role": "Источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (`sub_465200` в направлении «load»",
    "verified": "none",
    "wired": true,
@@ -14877,7 +14954,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_save_target",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:663",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:648",
    "role": "Цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime (`sub_465200`: `mtime(save0) <=",
    "verified": "none",
    "wired": true,
@@ -14888,7 +14965,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:651",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:636",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -19601,7 +19678,7 @@
   {
    "rva_fn": "sub_477610",
    "ours": "logic::saves::slot_path",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:623",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:608",
    "role": "Путь ЗАПИСИ слота: `<каталог сейвов>/<слот>.json`; сам каталог `<корень игры>/saves`",
    "verified": "test",
    "wired": true,
@@ -20790,7 +20867,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:875",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:893",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -20801,7 +20878,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:558",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:549",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -20812,7 +20889,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::slot_rows",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:950",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:968",
    "role": "Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.",
    "verified": "test",
    "wired": true,
@@ -20977,7 +21054,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:875",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:893",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -20988,7 +21065,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:558",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:549",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -20999,7 +21076,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot::original_name",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:583",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:574",
    "role": "Имя слота, как пишет оригинал (`sub_47DEA0`: `\"save\" + номер`): что покажет панель и что",
    "verified": "test",
    "wired": true,
@@ -21010,7 +21087,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::format_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1011",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1044",
    "role": "Время записи в правой колонке строки слота: `HH:MM DD/MM/YY` ({ПСК sub_47DEA0}: `\"%0.2d:%0.2d %0.2d/%0.2d/%0.2d\"` по `localtime` файла: час, минута, день, месяц, год по модулю 100). Календарь «civil_from_days».",
    "verified": "test",
    "wired": true,
@@ -25689,7 +25766,7 @@
   {
    "rva_fn": "sub_490EF8",
    "ours": "logic::saves::msav::MSAV_HEADER_LEN",
-   "at": "crates/kdgame/src/logic/session/saves/msav.rs:31",
+   "at": "crates/kdgame/src/logic/session/saves/msav/mod.rs:43",
    "role": "Размер заголовка архива (`[ДИЗ 0x490EF8..0x490F6F]`, сверено с файлами).",
    "verified": "none",
    "wired": true,
@@ -25700,7 +25777,7 @@
   {
    "rva_fn": "sub_490F6F",
    "ours": "logic::saves::msav::MSAV_HEADER_LEN",
-   "at": "crates/kdgame/src/logic/session/saves/msav.rs:31",
+   "at": "crates/kdgame/src/logic/session/saves/msav/mod.rs:43",
    "role": "Размер заголовка архива (`[ДИЗ 0x490EF8..0x490F6F]`, сверено с файлами).",
    "verified": "none",
    "wired": true,
@@ -36964,7 +37041,7 @@
   {
    "rva_fn": "sub_50C4C0",
    "ours": "level::scene::load::population::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:203",
    "role": "Параметры СЦЕНАРНОГО прохода заселения (`spawnz(X)`) сверх загрузки уровня: превращают",
    "verified": "none",
    "wired": true,
@@ -37501,17 +37578,6 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_50E070",
-   "ours": "logic::saves::msav::level_memory_blocks",
-   "at": "crates/kdgame/src/logic/session/saves/msav.rs:295",
-   "role": "Память карт (`levels.dat`, `sub_50E070`): файловая куча, на карту — маленький `MSAV` с четырьмя",
-   "verified": "test",
-   "wired": true,
-   "cited_as": "sub_50E070",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
    "rva_fn": "sub_50E110",
    "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
    "at": "crates/kdgame/src/level/scene/debug/tactical.rs:707",
@@ -37855,6 +37921,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_50E750",
+   "ours": "logic::saves::msav::chunks::handbook",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:177",
+   "role": "Куски `logic_*_handbook` (`sub_50E750`): список от головы, на узел байт «есть», имя, флаги, маска вида.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_50E750",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50E9C0",
+   "ours": "logic::saves::msav::logic_frame",
+   "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:1",
+   "role": "Кусок `game_logic` (`sub_50E9C0`): имя класса логики и записи героев (`sub_57B220`, версия",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_50E9C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_50EC10",
    "ours": "level::load_progress::LogicStage",
    "at": "crates/kdgame/src/level/load_progress.rs:318",
@@ -37890,7 +37978,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "level::scene::load::population::restore_population",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:667",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:669",
    "role": "Загрузка из сейва — как у оригинала: реестр сносится и строится только из файла (чтение куска",
    "verified": "none",
    "wired": true,
@@ -37945,7 +38033,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveData",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:378",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:370",
    "role": "Тело сейва: шапка + куски. Порядок полей = порядок кусков `sub_50EC10`; незаполненные куски — `None`.",
    "verified": "test",
    "wired": true,
@@ -37956,7 +38044,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveEnemyDetector",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:138",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:130",
    "role": "Кусок `logic_enemy_detector` (`sub_50EC10`, кусок 235): оба контейнера",
    "verified": "none",
    "wired": true,
@@ -39189,7 +39277,7 @@
   {
    "rva_fn": "sub_5106E0",
    "ours": "logic::kills::Kills::begin_level",
-   "at": "crates/kdgame/src/logic/session/kills.rs:230",
+   "at": "crates/kdgame/src/logic/session/kills.rs:272",
    "role": "Вход в уровень: для счётчиков НЕ ДЕЛАЕТ НИЧЕГО. Единственный писатель поколений/чисток, событие 4 (`sub_579DA0`), СПИТ {ВЕЩ}, а смена эпизода у оригинала пересоздаёт пустым только ФАЙЛ `levels.dat` (`sub_5106E0`), не пам",
    "verified": "test",
    "wired": true,
@@ -39244,7 +39332,7 @@
   {
    "rva_fn": "sub_5107C0",
    "ours": "level::scene::load::population::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:203",
    "role": "Параметры СЦЕНАРНОГО прохода заселения (`spawnz(X)`) сверх загрузки уровня: превращают",
    "verified": "none",
    "wired": true,
@@ -43603,7 +43691,7 @@
   {
    "rva_fn": "sub_5165F0",
    "ours": "level::scene::load::population::build_placement",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:1244",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:1246",
    "role": "Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ, плюс запись героя ([`crate::logic::hero_records`]).",
    "verified": "none",
    "wired": true,
@@ -44264,7 +44352,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:284",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:276",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -46445,12 +46533,144 @@
   {
    "rva_fn": "sub_5174D0",
    "ours": "level::scene::load::population::restore_population",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:667",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:669",
    "role": "Загрузка из сейва — как у оригинала: реестр сносится и строится только из файла (чтение куска",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5174D0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5174D0",
+   "ours": "logic::saves::msav::entities",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:1",
+   "role": "`logic_entities` — реестр тел (`sub_517970`): 256 слотов, на тело класс (`HumanEntity`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5174D0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_517720",
+   "ours": "logic::saves::msav::entities",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:1",
+   "role": "`logic_entities` — реестр тел (`sub_517970`): 256 слотов, на тело класс (`HumanEntity`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_517720",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_517720",
+   "ours": "logic::saves::msav::entities::BaseContext",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:42",
+   "role": "Общая часть контекста (`sub_517720` + движение).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_517720",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_517720",
+   "ours": "logic::saves::msav::entities::read_strategies",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:196",
+   "role": "Общая часть всех контекстов (`sub_517720`): профиль, четыре стратегии, две строки.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_517720",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_517970",
+   "ours": "logic::saves::msav::entities",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:1",
+   "role": "`logic_entities` — реестр тел (`sub_517970`): 256 слотов, на тело класс (`HumanEntity`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_517970",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_517B20",
+   "ours": "logic::saves::msav::entities",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:1",
+   "role": "`logic_entities` — реестр тел (`sub_517970`): 256 слотов, на тело класс (`HumanEntity`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_517B20",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_517B20",
+   "ours": "logic::saves::msav::entities::HumanContext",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:60",
+   "role": "Контекст человека (`HumanContext`, `sub_517B20`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_517B20",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_518140",
+   "ours": "level::scene::load::population::msav_import::block_b_stats",
+   "at": "crates/kdgame/src/level/scene/load/population/msav_import.rs:122",
+   "role": "Блок B контекста человека (`sub_518140`): десять слов.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_518140",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5182F0",
+   "ours": "logic::saves::msav::entities",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:1",
+   "role": "`logic_entities` — реестр тел (`sub_517970`): 256 слотов, на тело класс (`HumanEntity`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5182F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5182F0",
+   "ours": "logic::saves::msav::entities::TraderContext",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:112",
+   "role": "Контекст торговца (`TraderContext`, `sub_5182F0`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5182F0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_518A20",
+   "ours": "logic::saves::msav::entities",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:1",
+   "role": "`logic_entities` — реестр тел (`sub_517970`): 256 слотов, на тело класс (`HumanEntity`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_518A20",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_518A20",
+   "ours": "logic::saves::msav::entities::VehicleContext",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:101",
+   "role": "Контекст машины (`VehicleContext`, `sub_518A20`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_518A20",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -49272,7 +49492,7 @@
   {
    "rva_fn": "sub_51FCC0",
    "ours": "level::scene::load::population::build_placement",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:1244",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:1246",
    "role": "Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ, плюс запись героя ([`crate::logic::hero_records`]).",
    "verified": "none",
    "wired": true,
@@ -50514,6 +50734,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5216C0",
+   "ours": "logic::saves::msav::chunks::LevelImage",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:295",
+   "role": "Образ `levels.dat` внутри сейва (`logic_level_data`): файловая куча блоков карт",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5216C0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_521900",
+   "ours": "logic::saves::msav::chunks::LevelImage",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:295",
+   "role": "Образ `levels.dat` внутри сейва (`logic_level_data`): файловая куча блоков карт",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_521900",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_522050",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
    "at": "crates/kdgame/src/level/scene/world/objects.rs:310",
@@ -51329,6 +51571,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_523B40",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_523B40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_523EA0",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
    "at": "crates/kdgame/src/level/camera/mod.rs:251",
@@ -51418,6 +51671,17 @@
    "unwired_reason": "no-callers"
   },
   {
+   "rva_fn": "sub_524090",
+   "ours": "logic::saves::msav::chunks::level_image",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:313",
+   "role": "Разобрать образ.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_524090",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_524280",
    "ours": "logic::door_memory",
    "at": "crates/kdgame/src/logic/world/door_memory.rs:1",
@@ -51448,6 +51712,17 @@
    "wired": true,
    "cited_as": "0x5242D0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_524390",
+   "ours": "logic::saves::msav::chunks::level_image",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:313",
+   "role": "Разобрать образ.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_524390",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -53224,7 +53499,7 @@
   {
    "rva_fn": "sub_527930",
    "ours": "level::scene::load::population::ShotFormula",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:124",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:126",
    "role": "Три данные-управляемых члена формулы выстрела, снятые с записей стрелка.",
    "verified": "none",
    "wired": true,
@@ -53401,7 +53676,7 @@
   {
    "rva_fn": "sub_527985",
    "ours": "level::scene::load::population::ShotFormula",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:124",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:126",
    "role": "Три данные-управляемых члена формулы выстрела, снятые с записей стрелка.",
    "verified": "none",
    "wired": true,
@@ -54050,7 +54325,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "level::scene::load::population::shot_formula",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:130",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:132",
    "role": "Разрешает [`ShotFormula`] по оружию и загруженному патрону. Без патрона оригинал до формулы не доходит (`sub_528330` отказывает пустому магазину): нейтральная пара (1.0 / 0.0) лишь держит формулу осмысленной, конус берёт",
    "verified": "test",
    "wired": true,
@@ -56547,12 +56822,23 @@
   {
    "rva_fn": "sub_52BAD0",
    "ours": "logic::saves::SavePurse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:147",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:139",
    "role": "Кусок `logic_money` (5) — кошелёк, ≙ `sub_52BAD0` (`dword_703F60`, `byte_703F5C`).",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_52BAD0",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52BAD0",
+   "ours": "logic::saves::msav::chunks::money",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:33",
+   "role": "`logic_money` — `i32` сумма и больше ничего (`sub_52BAD0`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_52BAD0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -57592,7 +57878,7 @@
   {
    "rva_fn": "sub_52D410",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:284",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:276",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -57656,6 +57942,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_52D560",
+   "ours": "logic::saves::msav::chunks::diary",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:273",
+   "role": "`logic_diary` — дневник (`sub_52D560`): счётчик id и записи `{id, parent, текст, флаг}`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_52D560",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52D780",
+   "ours": "logic::saves::msav::chunks::levels",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:44",
+   "role": "`logic_levels` — посещённые карты и байт «есть непоказанное» (`sub_52D780`).",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_52D780",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_52DC30",
    "ours": "logic::pol::journal::NewsPool",
    "at": "crates/kdgame/src/logic/pol/journal.rs:451",
@@ -57664,6 +57972,17 @@
    "wired": true,
    "cited_as": "sub_52DC30",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52DC30",
+   "ours": "logic::saves::msav::chunks::news",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:265",
+   "role": "`logic_news` — имена выданных новостей (`sub_52DC30`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_52DC30",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -57691,7 +58010,7 @@
   {
    "rva_fn": "sub_52DF70",
    "ours": "logic::saves::SaveGroundFire",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:299",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:291",
    "role": "Запись горящей земли (`AIUtilsDetail::RiskSiteImp`, секция `logic_risk_area`, `sub_52DF70`): сколько ходов горит (`+8`), урон за пятый шаг (`+4`), три клетки клина и центроид эффекта `ground_flame`.",
    "verified": "test",
    "wired": true,
@@ -57713,7 +58032,7 @@
   {
    "rva_fn": "sub_52E0C0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:270",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:262",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -58225,6 +58544,17 @@
    "wired": true,
    "cited_as": "sub_52F740",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52F870",
+   "ours": "logic::saves::msav::chunks::name_set",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:98",
+   "role": "Дерево имён: `u32` число и имена (`sub_52F870`, `std::set<std::string>`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52F870",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -61663,6 +61993,50 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_53BD60",
+   "ours": "logic::saves::msav::things",
+   "at": "crates/kdgame/src/logic/session/saves/msav/things.rs:1",
+   "role": "Предметы оригинала (`ArmorThing`, `WeaponThing`, `AmmoThing` …) в сейве и их перевод в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_53BD60",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_53BDB0",
+   "ours": "logic::saves::msav::things",
+   "at": "crates/kdgame/src/logic/session/saves/msav/things.rs:1",
+   "role": "Предметы оригинала (`ArmorThing`, `WeaponThing`, `AmmoThing` …) в сейве и их перевод в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_53BDB0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_53BFF0",
+   "ours": "logic::saves::msav::display",
+   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:1",
+   "role": "Склад объектов показа `CPOOL` (`sub_401A00`; `Person::vt[28]` = `sub_4463A0`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_53BFF0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_53C330",
+   "ours": "logic::saves::msav::things",
+   "at": "crates/kdgame/src/logic/session/saves/msav/things.rs:1",
+   "role": "Предметы оригинала (`ArmorThing`, `WeaponThing`, `AmmoThing` …) в сейве и их перевод в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_53C330",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_53C3B0",
    "ours": "logic::item_card::effect_type_text",
    "at": "crates/kdgame/src/logic/gear/item_card.rs:37",
@@ -61940,7 +62314,7 @@
   {
    "rva_fn": "sub_53DE10",
    "ours": "level::scene::load::population::ShotFormula",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:124",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:126",
    "role": "Три данные-управляемых члена формулы выстрела, снятые с записей стрелка.",
    "verified": "none",
    "wired": true,
@@ -64163,7 +64537,7 @@
   {
    "rva_fn": "sub_546DA0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:270",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:262",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -64847,7 +65221,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::load::population::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:203",
    "role": "Параметры СЦЕНАРНОГО прохода заселения (`spawnz(X)`) сверх загрузки уровня: превращают",
    "verified": "none",
    "wired": true,
@@ -65640,7 +66014,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "level::scene::load::population::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:203",
    "role": "Параметры СЦЕНАРНОГО прохода заселения (`spawnz(X)`) сверх загрузки уровня: превращают",
    "verified": "none",
    "wired": true,
@@ -66113,7 +66487,7 @@
   {
    "rva_fn": "sub_54A140",
    "ours": "level::scene::load::population::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:203",
    "role": "Параметры СЦЕНАРНОГО прохода заселения (`spawnz(X)`) сверх загрузки уровня: превращают",
    "verified": "none",
    "wired": true,
@@ -66322,7 +66696,7 @@
   {
    "rva_fn": "sub_54AA10",
    "ours": "level::scene::load::population::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:203",
    "role": "Параметры СЦЕНАРНОГО прохода заселения (`spawnz(X)`) сверх загрузки уровня: превращают",
    "verified": "none",
    "wired": true,
@@ -66476,8 +66850,19 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::saves::SaveCampaign",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:110",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:102",
    "role": "Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_54AE70",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AE70",
+   "ours": "logic::saves::msav::chunks::Spawner",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:57",
+   "role": "Кусок `logic_spawner` (`sub_54AE70`): кампания без отношений фракций.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_54AE70",
@@ -66586,7 +66971,7 @@
   {
    "rva_fn": "sub_54B490",
    "ours": "level::scene::load::population::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:203",
    "role": "Параметры СЦЕНАРНОГО прохода заселения (`spawnz(X)`) сверх загрузки уровня: превращают",
    "verified": "none",
    "wired": true,
@@ -66784,7 +67169,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "level::scene::load::population::build_placement",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:1244",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:1246",
    "role": "Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ, плюс запись героя ([`crate::logic::hero_records`]).",
    "verified": "none",
    "wired": true,
@@ -67345,7 +67730,7 @@
   {
    "rva_fn": "sub_54DD60",
    "ours": "level::scene::load::population::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:203",
    "role": "Параметры СЦЕНАРНОГО прохода заселения (`spawnz(X)`) сверх загрузки уровня: превращают",
    "verified": "none",
    "wired": true,
@@ -67444,7 +67829,7 @@
   {
    "rva_fn": "sub_54E267",
    "ours": "level::scene::load::population::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:203",
    "role": "Параметры СЦЕНАРНОГО прохода заселения (`spawnz(X)`) сверх загрузки уровня: превращают",
    "verified": "none",
    "wired": true,
@@ -67488,7 +67873,7 @@
   {
    "rva_fn": "sub_54E294",
    "ours": "level::scene::load::population::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:203",
    "role": "Параметры СЦЕНАРНОГО прохода заселения (`spawnz(X)`) сверх загрузки уровня: превращают",
    "verified": "none",
    "wired": true,
@@ -69447,6 +69832,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_555FE0",
+   "ours": "logic::saves::msav::scripts",
+   "at": "crates/kdgame/src/logic/session/saves/msav/scripts.rs:1",
+   "role": "`logic_scr_scenes` — вся скриптовая кампания (`QuestServer`): `SSceneMgrImp::vt[3]` →",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_555FE0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5561D0",
+   "ours": "logic::saves::msav::scripts",
+   "at": "crates/kdgame/src/logic/session/saves/msav/scripts.rs:1",
+   "role": "`logic_scr_scenes` — вся скриптовая кампания (`QuestServer`): `SSceneMgrImp::vt[3]` →",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5561D0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_556210",
    "ours": "logic::pol::runtime::flow::PolRuntime::start_turn",
    "at": "crates/kdgame/src/logic/pol/runtime/flow.rs:114",
@@ -69565,6 +69972,17 @@
    "wired": true,
    "cited_as": "sub_556CA0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_556E90",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_556E90",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -81073,8 +81491,19 @@
   {
    "rva_fn": "sub_5744A0",
    "ours": "logic::saves::SaveCampaign",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:110",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:102",
    "role": "Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5744A0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5744A0",
+   "ours": "logic::saves::msav::chunks::EnemyDetector",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:197",
+   "role": "Кусок `logic_enemy_detector` (`sub_5744A0`): менеджер фракций `EnemyDetector`. Фракции в нём",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5744A0",
@@ -82195,6 +82624,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_577D30",
+   "ours": "logic::saves::msav::alignment::saved_relation",
+   "at": "crates/kdgame/src/logic/session/saves/msav/alignment.rs:28",
+   "role": "Отношение `a → b` в сейве: друг сильнее врага (как у писателя `sub_577D30`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_577D30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_577D5B",
    "ours": "logic::alignment::Alignment::set_relation",
    "at": "crates/kdgame/src/logic/units/alignment.rs:167",
@@ -82456,6 +82896,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_578040",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_578240",
+   "ours": "logic::saves::msav::display::decode_bureau",
+   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:194",
+   "role": "Разобрать `logic_bureau` / `level_bureau_data` (`sub_578240`): ящики карты.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_578240",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -82770,7 +83221,7 @@
   {
    "rva_fn": "sub_5795E0",
    "ours": "logic::kills::DeadHeroes",
-   "at": "crates/kdgame/src/logic/session/kills.rs:178",
+   "at": "crates/kdgame/src/logic/session/kills.rs:220",
    "role": "Имена героев, убитых в этой партии: `DeadListImp1<IsHero>` (`sub_5795E0`). У оригинала второй `std::set<std::string>`; своего адреса синглтона разведка не назвала, поведению это не мешает: читает список только правило ра",
    "verified": "test",
    "wired": true,
@@ -82781,7 +83232,7 @@
   {
    "rva_fn": "sub_5795E0",
    "ours": "logic::kills::DeadHeroes::record_death",
-   "at": "crates/kdgame/src/logic/session/kills.rs:184",
+   "at": "crates/kdgame/src/logic/session/kills.rs:226",
    "role": "≙ `sub_5795E0`: сторона жертвы ∈ {1, 4, 5} (`{ДИЗ 0x579602..0x579629}`): имя в множество. Литерал `5` стороны реестра не имеет и на данных недостижим; 1 = [`crate::logic::registry::TEAM_CREATED`] («none» колонки `team`),",
    "verified": "test",
    "wired": true,
@@ -82825,7 +83276,7 @@
   {
    "rva_fn": "sub_579602",
    "ours": "logic::kills::DeadHeroes::record_death",
-   "at": "crates/kdgame/src/logic/session/kills.rs:184",
+   "at": "crates/kdgame/src/logic/session/kills.rs:226",
    "role": "≙ `sub_5795E0`: сторона жертвы ∈ {1, 4, 5} (`{ДИЗ 0x579602..0x579629}`): имя в множество. Литерал `5` стороны реестра не имеет и на данных недостижим; 1 = [`crate::logic::registry::TEAM_CREATED`] («none» колонки `team`),",
    "verified": "test",
    "wired": true,
@@ -82858,7 +83309,7 @@
   {
    "rva_fn": "sub_579629",
    "ours": "logic::kills::DeadHeroes::record_death",
-   "at": "crates/kdgame/src/logic/session/kills.rs:184",
+   "at": "crates/kdgame/src/logic/session/kills.rs:226",
    "role": "≙ `sub_5795E0`: сторона жертвы ∈ {1, 4, 5} (`{ДИЗ 0x579602..0x579629}`): имя в множество. Литерал `5` стороны реестра не имеет и на данных недостижим; 1 = [`crate::logic::registry::TEAM_CREATED`] («none» колонки `team`),",
    "verified": "test",
    "wired": true,
@@ -82955,6 +83406,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_579810",
+   "ours": "logic::saves::msav::chunks::dead_records",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:155",
+   "role": "`level_all_dead_list` (`sub_579810`, запись `sub_579AB0`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_579810",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_579AB0",
+   "ours": "logic::kills::KillCounters::push_imported",
+   "at": "crates/kdgame/src/logic/session/kills.rs:169",
+   "role": "Перенос записи из сейва оригинала (`level_all_dead_list`, `sub_579AB0`): запись кладётся как есть, без поиска. Поколение синглтона у оригинала в файл не пишется; порт принимает поколение записей ([`Self::adopt_generation",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_579AB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_579AB0",
+   "ours": "logic::saves::msav::chunks::dead_records",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:155",
+   "role": "`level_all_dead_list` (`sub_579810`, запись `sub_579AB0`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_579AB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_579D50",
    "ours": "logic::destroyed_memory::reset_for_new_game",
    "at": "crates/kdgame/src/logic/world/destroyed_memory.rs:108",
@@ -83012,7 +83496,7 @@
   {
    "rva_fn": "sub_579D50",
    "ours": "logic::kills::Kills::reset_for_new_game",
-   "at": "crates/kdgame/src/logic/session/kills.rs:235",
+   "at": "crates/kdgame/src/logic/session/kills.rs:277",
    "role": "≙ `sub_579D50` на новой игре: счётчики и ОБА поимённых списка пусты (`[ДИЗ 0x579D59: cmp eax, [edx+8]]`: чистка при пустом списке аргумента).",
    "verified": "test",
    "wired": true,
@@ -83045,7 +83529,7 @@
   {
    "rva_fn": "sub_579D59",
    "ours": "logic::kills::Kills::reset_for_new_game",
-   "at": "crates/kdgame/src/logic/session/kills.rs:235",
+   "at": "crates/kdgame/src/logic/session/kills.rs:277",
    "role": "≙ `sub_579D50` на новой игре: счётчики и ОБА поимённых списка пусты (`[ДИЗ 0x579D59: cmp eax, [edx+8]]`: чистка при пустом списке аргумента).",
    "verified": "test",
    "wired": true,
@@ -83067,7 +83551,7 @@
   {
    "rva_fn": "sub_579DA0",
    "ours": "logic::kills::Kills::begin_level",
-   "at": "crates/kdgame/src/logic/session/kills.rs:230",
+   "at": "crates/kdgame/src/logic/session/kills.rs:272",
    "role": "Вход в уровень: для счётчиков НЕ ДЕЛАЕТ НИЧЕГО. Единственный писатель поколений/чисток, событие 4 (`sub_579DA0`), СПИТ {ВЕЩ}, а смена эпизода у оригинала пересоздаёт пустым только ФАЙЛ `levels.dat` (`sub_5106E0`), не пам",
    "verified": "test",
    "wired": true,
@@ -83406,6 +83890,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_57A810",
+   "ours": "logic::saves::msav::chunks::ObjectsMgr",
+   "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:113",
+   "role": "Кусок `logic_objects_mgr` / `level_objects_data` (`sub_57A810`): два дерева имён — первое с",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57A810",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_57A960",
    "ours": "level::scene::script_world::GameScene::door",
    "at": "crates/kdgame/src/level/scene/script_world.rs:553",
@@ -83483,6 +83978,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_57B220",
+   "ours": "logic::saves::msav::logic_frame",
+   "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:1",
+   "role": "Кусок `game_logic` (`sub_50E9C0`): имя класса логики и записи героев (`sub_57B220`, версия",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57B220",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_57C070",
    "ours": "logic::hero_records",
    "at": "crates/kdgame/src/logic/units/hero_records.rs:1",
@@ -83518,7 +84024,7 @@
   {
    "rva_fn": "sub_57C2B0",
    "ours": "level::scene::load::population::build_placement",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:1244",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:1246",
    "role": "Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ, плюс запись героя ([`crate::logic::hero_records`]).",
    "verified": "none",
    "wired": true,
@@ -83594,6 +84100,17 @@
   },
   {
    "rva_fn": "sub_57C640",
+   "ours": "level::scene::load::population::msav_import::group_of",
+   "at": "crates/kdgame/src/level/scene/load/population/msav_import.rs:76",
+   "role": "Группа склада по номеру группы оригинала (`sub_57C640`: 1, 2, 3, 4, 5, 7).",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_57C640",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57C640",
    "ours": "logic::hero_records",
    "at": "crates/kdgame/src/logic/units/hero_records.rs:1",
    "role": "Записи героев: что тело героя оставляет после себя, уходя из реестра, и что получает обратно",
@@ -83623,6 +84140,17 @@
    "wired": true,
    "cited_as": "sub_57C640",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57C640",
+   "ours": "logic::saves::msav::logic_frame::HeroEntry",
+   "at": "crates/kdgame/src/logic/session/saves/msav/logic_frame.rs:10",
+   "role": "Запись героя, ушедшего с карты (`sub_57C640`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57C640",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -88099,7 +88627,7 @@
   {
    "rva_fn": "sub_584750",
    "ours": "level::scene::load::population::ShotFormula",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:124",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:126",
    "role": "Три данные-управляемых члена формулы выстрела, снятые с записей стрелка.",
    "verified": "none",
    "wired": true,
@@ -90894,6 +91422,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_596620",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_596620",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_596870",
    "ours": "logic::ai_turn",
    "at": "crates/kdgame/src/logic/ai/ai_turn/mod.rs:1",
@@ -91304,6 +91843,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_597CF0",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_597CF0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_597F40",
    "ours": "logic::ai_node::civilian::CivilianNode",
    "at": "crates/kdgame/src/logic/ai/ai_node/civilian.rs:185",
@@ -91323,6 +91873,28 @@
    "wired": true,
    "cited_as": "sub_597F40",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_597F40",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_597F40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5981F0",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5981F0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -91400,6 +91972,17 @@
    "wired": true,
    "cited_as": "sub_598390",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_598390",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_598390",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -93239,6 +93822,17 @@
   },
   {
    "rva_fn": "sub_59C750",
+   "ours": "logic::saves::msav::entities",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:1",
+   "role": "`logic_entities` — реестр тел (`sub_517970`): 256 слотов, на тело класс (`HumanEntity`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_59C750",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_59C750",
    "ours": "logic::walkers",
    "at": "crates/kdgame/src/logic/motion/walkers.rs:1",
    "role": "Недошедшие бойцы («Walkers»): таблица «тело → гекс цели», по которой игра доводит бойца, чей",
@@ -93290,6 +93884,17 @@
    "wired": true,
    "cited_as": "sub_59CAC0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_59CAC0",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_59CAC0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -93588,6 +94193,17 @@
    "cited_as": "sub_59F2A0",
    "kind": "fn",
    "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_59F5B0",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_59F5B0",
+   "kind": "module",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_59F910",
@@ -94159,6 +94775,17 @@
    "wired": true,
    "cited_as": "sub_5A30A0",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5A4100",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5A4100",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -95174,6 +95801,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5AABF0",
+   "ours": "logic::saves::msav::players",
+   "at": "crates/kdgame/src/logic/session/saves/msav/players.rs:1",
+   "role": "`logic_players` — игроки кольца ходов и деревья узлов ИИ (`sub_556E90`): семь ячеек, в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5AABF0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5AB170",
    "ours": "logic::activity::MASK_SHOOT_AI",
    "at": "crates/kdgame/src/logic/motion/activity.rs:200",
@@ -95451,7 +96089,7 @@
   {
    "rva_fn": "sub_5ACC60",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:330",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:322",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -95479,6 +96117,17 @@
    "wired": true,
    "cited_as": "sub_5ACCD0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5ACD10",
+   "ours": "logic::saves::msav::entities::Marker",
+   "at": "crates/kdgame/src/logic/session/saves/msav/entities.rs:23",
+   "role": "Метка тела и её привязка к наблюдателям (`Human/Vehicle/EntityMarker`, база `sub_5ACD10`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5ACD10",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -95528,7 +96177,7 @@
   {
    "rva_fn": "sub_5ACED0",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:330",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:322",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -97368,6 +98017,17 @@
    "wired": true,
    "cited_as": "0x5AFC70",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B0050",
+   "ours": "logic::saves::msav::display::StoreBox",
+   "at": "crates/kdgame/src/logic/session/saves/msav/display.rs:184",
+   "role": "Ящик со своим содержимым (`StoreBox`, `sub_5B0050`): имя объекта уровня и предметы.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B0050",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -107062,6 +107722,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5C2A50",
+   "ours": "logic::saves::msav::scripts",
+   "at": "crates/kdgame/src/logic/session/saves/msav/scripts.rs:1",
+   "role": "`logic_scr_scenes` — вся скриптовая кампания (`QuestServer`): `SSceneMgrImp::vt[3]` →",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C2A50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5C2B60",
    "ours": "logic::pol::quest::Registry::quest_queue_act",
    "at": "crates/kdgame/src/logic/pol/quest.rs:562",
@@ -107185,7 +107856,7 @@
   {
    "rva_fn": "sub_5C31D0",
    "ours": "logic::pol::runtime::ScriptData",
-   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:128",
+   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:130",
    "role": "Три файла данных, которые читают акты; загружаются один раз рядом с кампанией.",
    "verified": "none",
    "wired": true,
@@ -108616,6 +109287,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5C4080",
+   "ours": "logic::saves::msav::scripts::Stash",
+   "at": "crates/kdgame/src/logic/session/saves/msav/scripts.rs:159",
+   "role": "Ящик квестового склада `PoL::StoreBox2` (хвост потока, `sub_5C4080`): ключ `<карта>:<имя>`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C4080",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5C4920",
    "ours": "logic::container_shelves",
    "at": "crates/kdgame/src/logic/world/container_shelves.rs:1",
@@ -108893,7 +109575,7 @@
   {
    "rva_fn": "sub_5C6100",
    "ours": "logic::pol::runtime::ScriptData",
-   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:128",
+   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:130",
    "role": "Три файла данных, которые читают акты; загружаются один раз рядом с кампанией.",
    "verified": "none",
    "wired": true,
@@ -110972,6 +111654,17 @@
   },
   {
    "rva_fn": "sub_5CAE80",
+   "ours": "logic::saves::msav::scripts",
+   "at": "crates/kdgame/src/logic/session/saves/msav/scripts.rs:1",
+   "role": "`logic_scr_scenes` — вся скриптовая кампания (`QuestServer`): `SSceneMgrImp::vt[3]` →",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CAE80",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAE80",
    "ours": "logic::squad::HeroRoster::saved",
    "at": "crates/kdgame/src/logic/units/squad.rs:334",
    "role": "Состав для сейва: пары «`sys_id`, счётчик» ≙ запись `sub_5CAE80`.",
@@ -112491,6 +113184,17 @@
    "wired": true,
    "cited_as": "0x5D0575",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D0A80",
+   "ours": "logic::saves::msav::scripts::Counted",
+   "at": "crates/kdgame/src/logic/session/saves/msav/scripts.rs:80",
+   "role": "Одна запись «имя → число» из трёх счётчиков `TaskDatabase` (`sub_5D0A80`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5D0A80",
+   "kind": "type",
    "noisy_symbol": false
   },
   {
@@ -115081,7 +115785,7 @@
   {
    "rva_fn": "sub_629260",
    "ours": "logic::pol::runtime::BringStage",
-   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:80",
+   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:82",
    "role": "Как далеко ушла выдача `bring`: две половины `sub_629260`/`sub_629330`, которые оригинал гонит",
    "verified": "none",
    "wired": true,
@@ -115224,7 +115928,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::runtime::BringStage",
-   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:80",
+   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:82",
    "role": "Как далеко ушла выдача `bring`: две половины `sub_629260`/`sub_629330`, которые оригинал гонит",
    "verified": "none",
    "wired": true,
@@ -115806,6 +116510,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_62D070",
+   "ours": "logic::pol::runtime::original::eliminate_names",
+   "at": "crates/kdgame/src/logic/pol/runtime/original.rs:368",
+   "role": "Имена наблюдаемых тел `EliminateTask` (`sub_62D070`): `[internal, published, enabled]`, слово",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_62D070",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_62D110",
    "ours": "logic::pol::cond::Registry::set_alive",
    "at": "crates/kdgame/src/logic/pol/cond.rs:398",
@@ -116035,6 +116750,18 @@
    "cited_as": "sub_62F7C0",
    "kind": "struct",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_62F7C0",
+   "ours": "logic::saves::msav::scripts::Node::is_condition_like",
+   "at": "crates/kdgame/src/logic/session/saves/msav/scripts.rs:63",
+   "role": "Условие или сигнал: четыре слова в теле (`sub_62F7C0`): `0`, `internal`, `enabled`, `state`.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_62F7C0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_62FCD0",
@@ -121731,7 +122458,7 @@
   {
    "rva_fn": "sub_6899C8",
    "ours": "logic::saves::msav::MSAV_MAGIC",
-   "at": "crates/kdgame/src/logic/session/saves/msav.rs:28",
+   "at": "crates/kdgame/src/logic/session/saves/msav/mod.rs:40",
    "role": "Подпись архива `MSAV` (`\"MSAV\\0\"`, `[ДАН 0x6899C8]`).",
    "verified": "none",
    "wired": true,
