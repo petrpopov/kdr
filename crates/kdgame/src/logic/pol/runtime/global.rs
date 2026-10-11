@@ -23,6 +23,20 @@ pub fn init(assets: &Assets) {
     });
 }
 
+/// `-notriggers`: вместо кампании `Scripts/acts/` ставится пустая: ни триггеров, ни квестов, ни вступительных сцен, уровень живёт без сюжета. Словари (локаль, новости) читаются, как у [`init`]: журнал и подписи работают. Второй вызов ничего не делает.
+pub fn init_empty(assets: &Assets) {
+    RUNTIME.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_some() {
+            return;
+        }
+        let mut runtime = PolRuntime::from_sources(Vec::new());
+        runtime.load_data(assets);
+        eprintln!("kdr pol: -notriggers -- кампания пустая, сюжета не будет");
+        *slot = Some(runtime);
+    });
+}
+
 /// Выполнить `body` над кампанией, загрузив её при первом обращении (вторая половина гарантии
 /// порядка из дока модуля: вызов мимо `Shell` — тесты, `GameScene::load` — получает готовый
 /// реестр).
@@ -116,4 +130,43 @@ pub fn reset() {
     RUNTIME.with(|cell| {
         *cell.borrow_mut() = None;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Каталог игры с одним `.act` из счётчика: полная загрузка видит счётчик, `-notriggers` нет.
+    #[test]
+    fn the_empty_campaign_ignores_the_acts_directory() {
+        let root = std::env::temp_dir().join(format!("kdgame-notriggers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let acts = root.join("Scripts").join("acts");
+        std::fs::create_dir_all(&acts).unwrap();
+        std::fs::write(acts.join("probe.act"), b"counter nturns;").unwrap();
+        let assets = Assets::new(root.clone());
+
+        reset();
+        init(&assets);
+        let full = RUNTIME.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .map(|runtime| runtime.registry().counter_count())
+        });
+        assert!(
+            full.is_some_and(|n| n > 0),
+            "обычная загрузка читает Scripts/acts"
+        );
+
+        reset();
+        init_empty(&assets);
+        let empty = RUNTIME.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .map(|runtime| runtime.registry().counter_count())
+        });
+        assert_eq!(empty, Some(0), "-notriggers: кампания пустая");
+        reset();
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

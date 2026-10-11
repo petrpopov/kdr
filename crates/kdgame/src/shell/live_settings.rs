@@ -49,7 +49,11 @@ impl Watch {
 
     /// Сравнивает с `config`, запоминает новое и говорит, что сменилось.
     pub fn update(&mut self, config: &SystemConfig) -> Changed {
-        let now = Self::of(config);
+        self.advance(Self::of(config))
+    }
+
+    /// То же по уже снятому снимку.
+    fn advance(&mut self, now: Self) -> Changed {
         let changed = Changed {
             gamma: now.gamma.to_bits() != self.gamma.to_bits(),
             volumes: now.volumes != self.volumes,
@@ -70,16 +74,20 @@ pub fn on_frame() {
             changed_keys.join(", ")
         );
     }
-    let config = config::registry_snapshot();
+    // Раз в кадр читаются только пять значений; весь реестр копируется лишь при смене.
+    let now = config::with_registry(Watch::of);
     let mut guard = WATCH.lock().unwrap_or_else(|e| e.into_inner());
-    let watch = guard.get_or_insert_with(|| Watch::of(&config));
-    let changed = watch.update(&config);
+    let watch = guard.get_or_insert_with(|| now.clone());
+    let changed = watch.advance(now);
     drop(guard);
-    if changed.gamma {
-        config::set_engine_gamma(config.video().gamma);
-    }
-    if changed.volumes {
-        crate::logic::sound::apply_registry_volumes(&config);
+    if changed.gamma || changed.volumes {
+        let config = config::registry_snapshot();
+        if changed.gamma {
+            config::set_engine_gamma(config.video().gamma);
+        }
+        if changed.volumes {
+            crate::logic::sound::apply_registry_volumes(&config);
+        }
     }
 }
 

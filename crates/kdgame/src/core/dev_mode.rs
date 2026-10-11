@@ -5,7 +5,7 @@
 //! 1. ключ `port.debug.enabled` в `system.cfg` (`1`; окно Options, вкладка «Отладка»), либо
 //! 2. отладочный флаг командной строки (`-sandbox`, `-possess-any`, `-pose`, `-debugport` …): сам запуск с таким флагом означает «это сеанс разработчика» ([`mark_session`]).
 //!
-//! Консоль на тильде открывается ещё и отдельным ключом `port.console.enabled` ([`console_allowed`]), без остальных отладочных клавиш.
+//! Консоль на тильде открывается ещё и отдельным ключом `port.console.enabled` или флагом запуска `-console` ([`console_allowed`]), без остальных отладочных клавиш.
 //!
 //! Сами флаги командной строки работают независимо от ключа.
 use std::cell::Cell;
@@ -22,6 +22,14 @@ thread_local! {
 
     /// Подмена ключа `port.console.enabled` для тестов одного потока. В бою `None`.
     static CONSOLE_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// Запуск с `-console`: консоль на тильде открывается весь сеанс, без режима разработчика ([`mark_console_session`]).
+static CONSOLE_SESSION: AtomicBool = AtomicBool::new(false);
+
+/// Разрешить консоль на тильде на этот сеанс (флаг `-console`). Читерские команды консоли режимом разработчика по-прежнему закрыты.
+pub fn mark_console_session() {
+    CONSOLE_SESSION.store(true, Ordering::Relaxed);
 }
 
 /// Пометить сеанс сеансом разработчика (запуск с отладочным флагом).
@@ -48,7 +56,8 @@ pub fn console_allowed() -> bool {
     if let Some(forced) = CONSOLE_OVERRIDE.with(Cell::get) {
         return forced;
     }
-    crate::core::config::registry_flag(crate::core::config::CONSOLE_ENABLED_KEY)
+    CONSOLE_SESSION.load(Ordering::Relaxed)
+        || crate::core::config::registry_flag(crate::core::config::CONSOLE_ENABLED_KEY)
 }
 
 /// Шов тестов: закрепить значение ключа `port.console.enabled` для ТЕКУЩЕГО потока (`None` — снять).

@@ -206,7 +206,7 @@ impl GameScene {
                 SceneCmd::Switch(crate::shell::loading_screen::LoadingScene::saved_node(
                     self.level.assets.clone(),
                     data,
-                    DebugOptions::default(),
+                    DebugOptions::session(),
                     self.level.system_config.clone(),
                 ))
             }
@@ -236,7 +236,7 @@ impl GameScene {
                 SceneCmd::Switch(crate::shell::loading_screen::LoadingScene::saved_node(
                     self.level.assets.clone(),
                     data,
-                    DebugOptions::default(),
+                    DebugOptions::session(),
                     self.level.system_config.clone(),
                 ))
             }

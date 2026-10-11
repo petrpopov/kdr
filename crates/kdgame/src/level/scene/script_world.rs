@@ -1168,6 +1168,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// (`Self::gpu_error`). ⛔ Поднятие не меняет сцену (идёт внутри тика очереди актов) и не
     /// пересобирает уровень: плёнка замораживает.
     fn play_movie(&mut self, name: &str) {
+        // `-nofilms`: сюжетный ролик пропущен, очередь актов идёт дальше, как после доигранной плёнки.
+        if crate::logic::movies::skip_story_films() {
+            eprintln!(
+                "kdr level {}: movie({name}) пропущен (-nofilms)",
+                self.level.name
+            );
+            return;
+        }
         // ≙ верхний цикл `sub_46BCE0`: пометка просмотренности — до открытия файла, из КОПИИ имени с расширением, как в таблице роликов (`episode2.bik`).
         crate::logic::movies::mark_watched([format!("{name}.bik")]);
         let Some(source) = video::Openh264Source::open(&self.level.assets.film(name)) else {

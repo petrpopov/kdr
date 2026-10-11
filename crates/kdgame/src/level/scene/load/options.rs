@@ -188,6 +188,40 @@ impl DebugOptions {
     }
 }
 
+/// Отладочные флаги ЗАПУСКА, действующие на весь сеанс ([`DebugOptions::session`]).
+static SESSION_FLAGS: std::sync::Mutex<Option<DebugOptions>> = std::sync::Mutex::new(None);
+
+impl DebugOptions {
+    /// Только поведенческие флаги сеанса из командной строки (`-freelook`, `-sandbox`, `-possess-any`, `-autoturn`, `-path-preview`); поза камеры, слот входа, фаза и `-give` относятся к одной загрузке `-level` и сюда не входят.
+    #[must_use]
+    pub fn session_flags_of(options: &crate::core::cli::LaunchOptions) -> Self {
+        Self {
+            possess_any: options.possess_any,
+            sandbox: options.sandbox,
+            autoturn: options.autoturn,
+            free_look: options.free_look,
+            path_preview: options.path_preview,
+            ..Self::default()
+        }
+    }
+
+    /// Запоминает флаги сеанса: запуск зовёт один раз. Новая игра и загрузка из главного меню, загрузка из игрового меню и переход на другую карту берут их через [`Self::session`] — иначе флаги окна запуска `kdr-options` действовали бы только при `-level`/`-load`.
+    pub fn set_session(options: &crate::core::cli::LaunchOptions) {
+        *SESSION_FLAGS.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Self::session_flags_of(options));
+    }
+
+    /// Флаги сеанса ([`Self::set_session`]); запуск их не задавал (тесты, стенд) — «ничего не переопределено».
+    #[must_use]
+    pub fn session() -> Self {
+        SESSION_FLAGS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_default()
+    }
+}
+
 /// Приёмник прогресса загрузки: `(фаза, доля ВНУТРИ фазы)`. Доля, а не готовая позиция полосы: позицию считает `LoadProgressRanges::position` по диапазону фазы — там же, где живёт шипнутый баг «эффекты берут диапазон кэша»; загрузчик про числа `loadprogress.txt` не знает и знать не должен.
 pub type LoadProgressSink<'a> = &'a mut dyn FnMut(ProgressTick);
 
@@ -214,4 +248,51 @@ pub(in crate::level::scene) fn enter_load_stage(
         .map_err(GameLoadError::Trace)?;
     progress(ProgressTick::Stage(stage, 0.0));
     Ok(())
+}
+
+#[cfg(test)]
+mod session_flag_tests {
+    use super::*;
+    use crate::core::cli::LaunchOptions;
+
+    fn parse(args: &[&str]) -> LaunchOptions {
+        LaunchOptions::from_args(args.iter().map(|s| (*s).to_owned()))
+    }
+
+    /// Пять поведенческих флагов окна запуска доезжают до новой игры/загрузки; то, что относится к одной загрузке `-level`, — нет.
+    #[test]
+    fn session_flags_carry_the_five_launcher_flags_and_nothing_else() {
+        let flags = DebugOptions::session_flags_of(&parse(&[
+            "-freelook",
+            "-sandbox",
+            "-possess-any",
+            "-autoturn",
+            "-path-preview",
+            "-pose",
+            "1,2,3,4,5",
+            "-entry",
+            "2",
+            "-phase",
+            "3",
+            "-give",
+            "mag31",
+            "-seedanger",
+            "7",
+        ]));
+        assert_eq!(
+            flags,
+            DebugOptions {
+                possess_any: true,
+                sandbox: true,
+                autoturn: true,
+                free_look: true,
+                path_preview: true,
+                ..DebugOptions::default()
+            }
+        );
+        assert_eq!(
+            DebugOptions::session_flags_of(&parse(&["-nointro"])),
+            DebugOptions::default()
+        );
+    }
 }
