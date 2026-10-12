@@ -1,4 +1,6 @@
 *.ico binary
 *.png binary
 *.tga binary
-kdrport_update/Scripts/acts/*.act -text
+# Файлы данных игр — байт в байт (CRLF, CP1251), без нормализации концов строк.
+kdrport_update/**/*.act -text
+kdrport_update/**/*.txt -text

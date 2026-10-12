@@ -1247,7 +1247,7 @@
   `police_dept` фаза 3 убитый `rc_tank` уходит из списка рисуемых (64 → 63 инстанса).
   Причина кадра владельца не установлена.
 
-## Исправления данных (внешний слой `kdrport_update/Scripts/acts/`)
+## Исправления данных (внешний слой `kdrport_update/kdr/Scripts/acts/`)
 
 Общий механизм: исправленные файлы лежат в слое `kdrport_update/` (полная замена `__sys.act` и добавочный `zzz_kdr_patches.act`), игра берёт их по обычному приоритету данных (`docs/data-priority.md`); движок PoL не меняется. Мод, перекрывающий `__sys.act`, отключает правку штурма целиком (файл подменяется весь); слой не установлен — игра идёт на исходных данных без правок.
 
@@ -1258,4 +1258,4 @@
 
 ### Ворота тюрьмы открыты и после возврата (`_doors.act`, `prison_*_reopen`)
 - **В оригинале:** створки `door_entr_01`/`door_entrance02`/`Door_EnterBig` открывает скрипт (сцена штурма или `on_kill(gate_N)`). Скриптовый `open` в память карты не пишется (единственный писатель дерева дверей `sub_57A960` вызывается только из клика, `0x56FEBD`), `on_kill` — разовый сигнал; на возврате мишени мертвы, створки закрыты, вход заперт.
-- **У нас:** к каждому `on_kill`-триггеру добавлен парный по состоянию: `context(prison) & dead(gate_N) & (prison_storm_started = 0 | >= 2) : open(...)`. Триггеры лежат в добавочном файле `zzz_kdr_patches.act` (`kdrport_update/Scripts/acts/zzz_kdr_patches.act`), который сортируется последним: номера узлов кампании не сдвигаются, сейвы, записанные до правки, грузятся (`PolRuntime::apply_save`, форма реестра без файла — `base_shape`). Тест `prison_gates_blown_once_stay_open_when_the_squad_comes_back` (без правки красный).
+- **У нас:** к каждому `on_kill`-триггеру добавлен парный по состоянию: `context(prison) & dead(gate_N) & (prison_storm_started = 0 | >= 2) : open(...)`. Триггеры лежат в добавочном файле `zzz_kdr_patches.act` (`kdrport_update/kdr/Scripts/acts/zzz_kdr_patches.act`), который сортируется последним: номера узлов кампании не сдвигаются, сейвы, записанные до правки, грузятся (`PolRuntime::apply_save`, форма реестра без файла — `base_shape`). Тест `prison_gates_blown_once_stay_open_when_the_squad_comes_back` (без правки красный).

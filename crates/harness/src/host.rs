@@ -108,6 +108,9 @@ impl Host {
         std::env::set_var("KDR_NO_INSTANCE_LOCK", "1");
         kdgame::core::config::set_game_root(&game_dir);
         let assets = Rc::new(Assets::new(game_dir.clone()));
+        // Как `shell::app::run`: игра определяется по данным при построении VFS и становится игрой процесса.
+        eprintln!("kdr harness: {}", assets.game_detection().describe());
+        kdgame::core::game_dir::set_game_kind(assets.game());
         // Порядок как в `shell::app::run`: скрипты актов читаются ДО построения первой сцены
         // (условие, уже истинное при постройке графа, не сработает никогда). `-notriggers` ставит
         // ПУСТУЮ кампанию (`PolRuntime::from_sources(Vec::new())`): интро-цепочка h_house держит

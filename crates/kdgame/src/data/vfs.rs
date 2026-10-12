@@ -21,8 +21,22 @@ const CACHE_DIR_NAME: &str = ".kdrport_cache";
 /// Девелоперская распаковка паков ремастера. Не источник VFS оригинала (в стоковой установке её нет) и здесь тоже намеренно не источник.
 const UNPACKED_DIR_NAME: &str = "Data_unpacked";
 
-/// Каталог добавочных файлов КДР рядом с игрой: пути внутри — как в игре (`Pictures/...`, `Scripts/...`). Приоритет — выше обычных файлов рабочего каталога, паков `polmis` и `Data`, ниже файлов и паков активного мода (раздел «Приоритет данных» в `docs/data-priority.md`). {ВЫВ ПОРТА}: в оригинале слоя нет, это способ поставлять «файлы обновления поверх ремастера».
+/// Каталог добавочных файлов порта: внутри подкаталоги по играм — `common/` (всем), `kdr/`, `kdr21/`, `vz/`, `pc18/` ([`options::game_kind::GameKind::update_subdirs`]); пути в каждом — как в игре (`Pictures/...`, `Scripts/...`). Приоритет — выше обычных файлов рабочего каталога, паков `polmis` и `Data`, ниже файлов и паков активного мода (раздел «Приоритет данных» в `docs/data-priority.md`). {ВЫВ ПОРТА}: в оригинале слоя нет, это способ поставлять «файлы обновления поверх игры». Файлы прямо в корне `kdrport_update/` (раскладка до разделения по играм) не читаются: правки КДР ломали ВЗ и 1.8.
 pub const UPDATE_DIR_NAME: &str = options::paths::UPDATE_SUBDIR;
+
+/// Каталоги добавочных файлов по ВОЗРАСТАНИЮ приоритета: для каждого корня `kdrport_update` (сначала поставка — `extra_update`, от дальнего к ближнему, последним `<игра>/kdrport_update`) — его подкаталоги игры `game` в порядке [`options::game_kind::GameKind::update_subdirs`]. Существование не проверяется.
+fn update_layers(
+    extra_update: &[PathBuf],
+    base: &Path,
+    game: options::game_kind::GameKind,
+) -> Vec<PathBuf> {
+    extra_update
+        .iter()
+        .cloned()
+        .chain(std::iter::once(base.join(UPDATE_DIR_NAME)))
+        .flat_map(|root| game.update_subdirs().iter().map(move |sub| root.join(sub)))
+        .collect()
+}
 
 /// Шипнутая раскладка данных игры под установкой ParadiseCrackedRemaster.
 pub struct Assets {
@@ -66,7 +80,7 @@ impl Assets {
         Self::with_update_dirs(base, game_mod, &[])
     }
 
-    /// [`Assets::with_mod`] плюс дополнительные каталоги `kdrport_update` (рядом с исполняемым файлом, корень репозитория при `cargo run`): они НИЖЕ `<игра>/kdrport_update` и выше обычных файлов каталога игры.
+    /// [`Assets::with_mod`] плюс дополнительные корни `kdrport_update` (рядом с исполняемым файлом, корень репозитория при `cargo run`): они НИЖЕ `<игра>/kdrport_update` и выше обычных файлов каталога игры. Из каждого корня подключаются `common/` и каталог игры ([`update_layers`]).
     #[must_use]
     pub fn with_update_dirs(base: PathBuf, game_mod: &str, extra_update: &[PathBuf]) -> Self {
         let detection = options::game_kind::detect(&base);
@@ -117,12 +131,9 @@ impl Assets {
         if let Some(base_str) = base.to_str() {
             system.mount(Arc::new(mll_fs::HddSubFs::new(base_str)));
         }
-        // Добавочные файлы `kdrport_update/`: бьют рабочий каталог, уступают моду.
-        for dir in extra_update
-            .iter()
-            .cloned()
-            .chain(std::iter::once(base.join(UPDATE_DIR_NAME)))
-        {
+        // Добавочные файлы `kdrport_update/`: бьют рабочий каталог, уступают моду. Из каждого
+        // корня — только `common/` и каталог своей игры ([`update_layers`]).
+        for dir in update_layers(extra_update, &base, detection.kind) {
             walk_disk_root(&dir, &dir, &mut index);
         }
         // Мод: паки, затем его файлы на диске (`Mods/<мод>/...`, пути относительно каталога мода).
@@ -923,13 +934,13 @@ mod vfs_order_tests {
         root.file("x/c.txt", b"disk\n");
         root.file("x/d.txt", b"disk\n");
         root.file("x/e.txt", b"disk\n");
-        root.file("kdrport_update/X/D.txt", b"update\n");
-        root.file("kdrport_update/x/e.txt", b"update\n");
+        root.file("kdrport_update/common/X/D.txt", b"update\n");
+        root.file("kdrport_update/common/x/e.txt", b"update\n");
         root.pak("Mods/mymod", "mod.pak", &[("x/e.txt", b"modpak\n")]);
         root.file("Mods/mymod/info.txt", b"name=\"x\"\n");
         root.file("Mods/mymod/x/f.txt", b"modfile\n");
-        root.file("kdrport_update/x/f.txt", b"update\n");
-        root.file("kdrport_update/x/g.txt", b"update-only\n");
+        root.file("kdrport_update/common/x/f.txt", b"update\n");
+        root.file("kdrport_update/common/x/g.txt", b"update-only\n");
         let a = Assets::with_mod(root.0.clone(), "mymod");
         let read = |name: &str| String::from_utf8(a.read_bytes(name).unwrap()).unwrap();
         assert_eq!(read("x/a.txt"), "data\n");
@@ -955,26 +966,88 @@ mod vfs_order_tests {
         let extra = TempRoot::new("extra-exe");
         root.file("x/a.txt", b"disk\n");
         root.file("x/b.txt", b"disk\n");
-        extra.file("x/a.txt", b"extra\n");
-        extra.file("x/b.txt", b"extra\n");
-        root.file("kdrport_update/x/b.txt", b"game-update\n");
+        extra.file("common/x/a.txt", b"extra\n");
+        extra.file("common/x/b.txt", b"extra\n");
+        root.file("kdrport_update/common/x/b.txt", b"game-update\n");
         let a = Assets::with_update_dirs(root.0.clone(), "", std::slice::from_ref(&extra.0));
         assert_eq!(a.read_bytes("x/a.txt").unwrap(), b"extra\n");
         assert_eq!(a.read_bytes("x/b.txt").unwrap(), b"game-update\n");
     }
 
-    /// После переноса папок прежних версий (`options::migrate_legacy_layout`, его зовёт запуск игры) слой `kdrport_update` работает, а старый кэш удалён.
+    /// После переноса папок прежних версий (`options::migrate_legacy_layout`, его зовёт запуск игры) правки КДР из старого `kdr_update` лежат в `kdrport_update/kdr` и работают у КДР, а старый кэш удалён.
     #[test]
     fn migrated_legacy_update_dir_keeps_working_and_the_old_cache_is_gone() {
         let root = TempRoot::new("migrate");
         root.file("kdr_update/x/m.txt", b"moved\n");
         root.file(".kdr_vfs_cache/pak-old/a.bin", b"stale");
-        root.pak("Data", "d.pak", &[("maps/house.mllev", b"L")]);
+        root.file("Maps/h_house.mllev", b"L");
         options::migrate_legacy_layout(&root.0);
         let a = Assets::with_mod(root.0.clone(), "");
+        assert_eq!(a.game(), options::GameKind::KdrRemaster);
         assert!(!root.0.join("kdr_update").exists());
         assert!(!root.0.join(".kdr_vfs_cache").exists());
         assert_eq!(a.read_bytes("x/m.txt").unwrap(), b"moved\n");
+    }
+
+    /// Из `kdrport_update` подключаются `common/` и каталог СВОЕЙ игры; чужой каталог и файлы прямо в корне (раскладка до разделения) не видны. Своя игра сильнее `common/`.
+    #[test]
+    fn only_common_and_the_own_game_update_dirs_are_read() {
+        let kdr = TempRoot::new("upd-kdr");
+        kdr.file("Maps/h_house.mllev", b"L");
+        let vz = TempRoot::new("upd-vz");
+        vz.file("Maps/pd_5floor.mllev", b"L");
+        vz.file("PoLmis/readme.txt", b"r");
+        for root in [&kdr, &vz] {
+            root.file("kdrport_update/Scripts/acts/__sys.act", b"flat\n");
+            root.file("kdrport_update/common/x/c.txt", b"common\n");
+            root.file("kdrport_update/common/x/k.txt", b"common\n");
+            root.file("kdrport_update/kdr/x/k.txt", b"kdr\n");
+            root.file("kdrport_update/vz/x/v.txt", b"vz\n");
+        }
+        let a = Assets::with_mod(kdr.0.clone(), "");
+        assert_eq!(a.game(), options::GameKind::KdrRemaster);
+        assert_eq!(a.read_bytes("x/c.txt").unwrap(), b"common\n");
+        assert_eq!(
+            a.read_bytes("x/k.txt").unwrap(),
+            b"kdr\n",
+            "своя игра > common"
+        );
+        assert!(a.read_bytes("x/v.txt").is_none(), "каталог ВЗ не виден КДР");
+        assert!(
+            a.read_bytes("scripts/acts/__sys.act").is_none(),
+            "корень не читается"
+        );
+        let b = Assets::with_mod(vz.0.clone(), "");
+        assert_eq!(b.game(), options::GameKind::PowerOfLaw);
+        assert_eq!(
+            b.read_bytes("x/k.txt").unwrap(),
+            b"common\n",
+            "правки КДР не видны ВЗ"
+        );
+        assert_eq!(b.read_bytes("x/v.txt").unwrap(), b"vz\n");
+        assert!(b.read_bytes("scripts/acts/__sys.act").is_none());
+    }
+
+    /// Порядок слоёв: корни поставки, затем `<игра>/kdrport_update`; в каждом — `common`, затем каталоги игры (у 2.1 ещё и `kdr`).
+    #[test]
+    fn update_layers_order_roots_then_game_subdirs() {
+        let layers = update_layers(
+            &[PathBuf::from("/exe/kdrport_update")],
+            Path::new("/g"),
+            options::GameKind::KdrRemaster21,
+        );
+        assert_eq!(
+            layers,
+            [
+                "/exe/kdrport_update/common",
+                "/exe/kdrport_update/kdr",
+                "/exe/kdrport_update/kdr21",
+                "/g/kdrport_update/common",
+                "/g/kdrport_update/kdr",
+                "/g/kdrport_update/kdr21",
+            ]
+            .map(PathBuf::from)
+        );
     }
 
     /// Внутри пакета macOS добавочные файлы лежат в `Contents/Resources/kdrport_update`; рядом с программой и выше — как раньше.
