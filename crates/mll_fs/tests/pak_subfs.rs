@@ -36,15 +36,6 @@ fn env_or(key: &str, dflt: &str) -> String {
         .unwrap_or_else(|| dflt.to_string())
 }
 
-/// Пароль паков ремастера: из окружения, иначе из `Data/password.txt` самой игры (установка несёт его открытым текстом).
-fn recon_password() -> String {
-    let game = std::env::var("KDR_GAME_DIR")
-        .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned());
-    std::fs::read_to_string(format!("{game}/Data/password.txt"))
-        .map(|text| text.trim().to_owned())
-        .unwrap_or_default()
-}
-
 #[test]
 fn subfs_case_insensitive_read_on_real_pak() {
     // Real pak entries are MIXED-case ("Scripts/acts/ann.act") but fs_path lowercases —
@@ -57,14 +48,13 @@ fn subfs_case_insensitive_read_on_real_pak() {
         "KDR_UNPACKED_DIR",
         "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked",
     );
-    let pw = env_or("KDR_PAK_PASSWORD", &recon_password());
     let pak_path = std::path::Path::new(&pak_dir).join("kdr_scripts.pak");
     let want_path = std::path::Path::new(&unp_dir).join("kdr_scripts/Scripts/acts/ann.act");
     if !pak_path.exists() || !want_path.exists() {
         eprintln!("skipped: paks unavailable");
         return;
     }
-    let pak = PakReader::open_file(pak_path.to_str().unwrap(), &pw).unwrap();
+    let pak = PakReader::open_file_known(pak_path.to_str().unwrap()).unwrap();
     // query with normalized (lowercased) path — the stored name is mixed-case.
     let got = SubFs::read(&pak, &FsPath::new("Scripts/acts/ann.act")).unwrap();
     let want = std::fs::read(&want_path).unwrap();

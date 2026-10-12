@@ -35,7 +35,7 @@ bash $O/capture_mask.sh /tmp/dcall > crates/mll_fs/tests/golden/mask/match.jsonl
 bash $O/capture_zip.sh  /tmp/dcall > crates/mll_fs/tests/golden/zip/meta.jsonl   # stages the pak
 bash $O/capture_hdd.sh  /tmp/dcall > crates/mll_fs/tests/golden/hdd/meta.jsonl   # stages a tree
 ```
-Env: `KDR_GAME_DIR` (default T7), `KDR_PAK_PASSWORD`, `WINE`. wine is flaky — each capture script is
+Env: `KDR_GAME_DIR` (default T7), `KDR_PAK_PASSWORD` (default: the remaster line of the private `kdr-recon/PASSWORDS.md`), `WINE`. wine is flaky — each capture script is
 deterministic; capture twice and `diff` before committing (goldens are committed as LF). For a clean
 `zip` date capture, restart `wineserver` and use a fixed-offset (no-DST) host.
 

@@ -14,15 +14,6 @@ fn env_or(key: &str, dflt: &str) -> String {
         .unwrap_or_else(|| dflt.to_string())
 }
 
-/// Пароль паков ремастера: из окружения, иначе из `Data/password.txt` самой игры (установка несёт его открытым текстом).
-fn recon_password() -> String {
-    let game = std::env::var("KDR_GAME_DIR")
-        .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned());
-    std::fs::read_to_string(format!("{game}/Data/password.txt"))
-        .map(|text| text.trim().to_owned())
-        .unwrap_or_default()
-}
-
 /// Документированное исключение диска: `Scripts/levels.txt` в kdr_scripts.pak согласован (13206
 /// байт; CRC сверен независимой реализацией ZipCrypto+inflate), а распакованная копия на диске —
 /// 13411 байт и отличается РОВНО ОДНОЙ лишней строкой `h_sandbox` — намеренная дельта
@@ -96,7 +87,6 @@ fn kdr_scripts_byte_exact() {
         "KDR_UNPACKED_DIR",
         "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked",
     );
-    let pw = env_or("KDR_PAK_PASSWORD", &recon_password());
 
     let pak = PathBuf::from(&pak_dir).join("kdr_scripts.pak");
     let root = PathBuf::from(&unp_dir).join("kdr_scripts");
@@ -109,7 +99,7 @@ fn kdr_scripts_byte_exact() {
         return; // env-gated skip: absent game data is not a failure
     }
 
-    let reader = PakReader::open_file(pak.to_str().unwrap(), &pw).unwrap();
+    let reader = PakReader::open_file_known(pak.to_str().unwrap()).unwrap();
     let mut checked = 0usize;
     let mut fails = 0usize;
     for e in reader.entries() {

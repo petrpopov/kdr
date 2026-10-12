@@ -33,7 +33,8 @@ enum Backing {
 
 pub struct PakReader {
     backing: Backing,
-    password: String,
+    /// Ключи шифра после ввода пароля ([`ZipCrypto::keys`]); пароль как строка не хранится.
+    keys: [u32; 3],
     source: String, // pak path (for disk_path()); "" for in-memory
     entries: Vec<ZipEntry>,
     index: HashMap<String, usize>, // exact stored name -> idx (for byte-exact reads)
@@ -58,7 +59,7 @@ impl PakReader {
             .collect();
         Ok(PakReader {
             backing: Backing::Image(image),
-            password: password.into(),
+            keys: ZipCrypto::new(password.into().as_bytes()).keys(),
             source: String::new(),
             entries,
             index,
@@ -139,11 +140,55 @@ impl PakReader {
                 file: Mutex::new(file),
                 len,
             },
-            password: password.to_string(),
+            keys: ZipCrypto::new(password.as_bytes()).keys(),
             source: path.to_string(),
             entries,
             index,
             ci_index,
+        })
+    }
+
+    /// [`Self::open_file`] без пароля, ключ подбирается как в [`Self::open_lazy_known`].
+    pub fn open_file_known(path: &str) -> FsResult<Self> {
+        let mut pak = Self::open_file(path, "")?;
+        pak.detect_keys(crate::pak_keys::KNOWN_KEYS)?;
+        Ok(pak)
+    }
+
+    /// [`Self::open_lazy`] без пароля: ключ шифра подбирается из [`crate::pak_keys::KNOWN_KEYS`]
+    /// ([`Self::detect_keys`]). Так подключает паки игра — у каждой версии свой пароль, и паки
+    /// разных версий (ремастер, `polmis`, моды) могут лежать рядом.
+    pub fn open_lazy_known(path: &str) -> FsResult<Self> {
+        let mut pak = Self::open_lazy(path, "")?;
+        pak.detect_keys(crate::pak_keys::KNOWN_KEYS)?;
+        Ok(pak)
+    }
+
+    /// Подбирает ключ шифра: самая маленькая зашифрованная запись читается целиком с каждым
+    /// кандидатом по очереди, подходит тот, с которым сошлись и проверочный байт заголовка, и
+    /// CRC-32 записи (один байт ошибается в 1 случае из 256, CRC — нет). Возвращает метку
+    /// подошедшего ключа; `None` — в паке нет зашифрованных записей, ключ не нужен.
+    pub fn detect_keys(
+        &mut self,
+        candidates: &[(&'static str, [u32; 3])],
+    ) -> FsResult<Option<&'static str>> {
+        let Some(probe) = self
+            .entries
+            .iter()
+            .filter(|e| !e.is_dir() && e.encrypted())
+            .min_by_key(|e| e.comp_size)
+            .map(|e| e.name.clone())
+        else {
+            return Ok(None);
+        };
+        for &(label, keys) in candidates {
+            self.keys = keys;
+            if self.read(&probe).is_ok() {
+                return Ok(Some(label));
+            }
+        }
+        Err(FsError::PakUnknownKey {
+            path: self.source.clone(),
         })
     }
 
@@ -230,7 +275,7 @@ impl PakReader {
                     name: name.to_string(),
                 });
             }
-            let mut zc = ZipCrypto::new(self.password.as_bytes());
+            let mut zc = ZipCrypto::from_keys(self.keys);
             let mut hdr = [0u8; ENC_HEADER];
             for (i, h) in hdr.iter_mut().enumerate() {
                 *h = zc.decrypt_byte(src[i]);

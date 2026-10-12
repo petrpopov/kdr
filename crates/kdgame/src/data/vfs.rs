@@ -15,14 +15,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// Пароль паков, один на все шипнутые архивы. Порт его в коде не хранит: установка ремастера несёт пароль открытым текстом в `Data/password.txt` `{ДАН}` (у оригинала он зашит в kdgame.exe — единственная правка кода ремастера, 64-байтовый патч пароля); читается один раз при сборке файловой системы. Нет файла — пустой пароль, паки не смонтируются (в журнал идёт причина).
-fn pak_password(base: &Path) -> String {
-    fs::read_to_string(base.join("Data").join("password.txt"))
-        .or_else(|_| fs::read_to_string(base.join("data").join("password.txt")))
-        .map(|text| text.trim().to_owned())
-        .unwrap_or_default()
-}
-
 /// Куда под корнем игры материализуются записи паков: точечный каталог рядом с `kdrport_logs/`/`saves/` движка — не индексируется и не перечисляется.
 const CACHE_DIR_NAME: &str = ".kdrport_cache";
 
@@ -77,7 +69,6 @@ impl Assets {
     pub fn with_update_dirs(base: PathBuf, game_mod: &str, extra_update: &[PathBuf]) -> Self {
         let mut system = mll_fs::System::new();
         let mut index = HashMap::new();
-        let password = pak_password(&base);
         // Порядок ВОЗРАСТАНИЯ приоритета (поздние вставки в индекс и монтирования побеждают):
         // `Data` < `polmis` < файлы рабочего каталога < `kdrport_update/` < мод (паки, затем его файлы на диске).
         // Решение владельца 2026-10-10, `docs/data-priority.md`.
@@ -94,7 +85,7 @@ impl Assets {
                 let Some(pak_path_str) = pak_path.to_str() else {
                     continue;
                 };
-                match mll_fs::PakReader::open_lazy(pak_path_str, &password) {
+                match mll_fs::PakReader::open_lazy_known(pak_path_str) {
                     Ok(pak) => {
                         let tag: Arc<str> = pak_cache_tag(&pak_path).into();
                         for entry in pak.entries() {

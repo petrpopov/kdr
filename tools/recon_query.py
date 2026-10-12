@@ -5,7 +5,7 @@ Plain system python3 -- no idalib, no .venv-ida, no IDA process. That's the
 whole point: many agents can run this in parallel, instantly, without
 touching the (single-threaded, exclusive) IDA database.
 
-Corpus location: <cache-root>/<stem>/ (default cache-root: ~/.cache/kdr-recon,
+Corpus location: <cache-root>/<stem>/ (default cache-root: ~/Developer/projects/main/kdr-recon,
 override with $KDR_RECON_CACHE). <stem> is the binary's basename without
 extension, e.g. "kdgame" for kdgame.exe.
 
@@ -32,7 +32,7 @@ import os
 import re
 import sys
 
-DEFAULT_CACHE_ROOT = os.environ.get("KDR_RECON_CACHE", os.path.expanduser("~/.cache/kdr-recon"))
+DEFAULT_CACHE_ROOT = os.environ.get("KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon"))
 
 
 def find_cache_dir(target, cache_root, cache_dir_override):

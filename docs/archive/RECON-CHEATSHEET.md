@@ -7,15 +7,15 @@
 
 ## ⭐ Ноль: если вопрос про КЛАСС — открой файл класса, а не грепай
 
-`~/.cache/kdr-recon/kdgame/classes/<Класс>.c` — один читаемый файл на класс: объявление
+`~/Developer/projects/main/kdr-recon/kdgame/classes/<Класс>.c` — один читаемый файл на класс: объявление
 с базовыми классами, обращения к полям через `this`, карта слотов с пометкой
 `[OVERRIDE of …]` / `[inherited from …]` и ПОЛНЫЕ тела всех виртуальных методов вместе
 с уже вклеенными заметками корпуса.
 
 ```bash
-cat ~/.cache/kdr-recon/kdgame/classes/_INDEX.md        # 825 классов по размеру кода
-cat ~/.cache/kdr-recon/kdgame/classes/_HIERARCHY.md    # дерево наследования
-cat ~/.cache/kdr-recon/kdgame/classes/PatrolEnemyNode.c
+cat ~/Developer/projects/main/kdr-recon/kdgame/classes/_INDEX.md        # 825 классов по размеру кода
+cat ~/Developer/projects/main/kdr-recon/kdgame/classes/_HIERARCHY.md    # дерево наследования
+cat ~/Developer/projects/main/kdr-recon/kdgame/classes/PatrolEnemyNode.c
 ```
 
 Это снимает 10–15 слепых запросов на класс. Дальше — граф, и только потом IDA.
@@ -140,7 +140,7 @@ python3 tools/recon_note.py add --target kdgame --ea 0x570080 \
 
 ```bash
 python3 tools/recon_normalize.py --target kdgame
-# затем обязательно: index_repository(repo_path="/Users/petrpopov/.cache/kdr-recon/kdgame/index_src", mode="fast")
+# затем обязательно: index_repository(repo_path="/Users/petrpopov/Developer/projects/main/kdr-recon/kdgame/index_src", mode="fast")
 ```
 
 ⚠️ `recon_normalize.py` сам по себе не меняет ничего видимого: граф продолжает отдавать

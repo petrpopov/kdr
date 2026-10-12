@@ -18,3 +18,19 @@ fn wrong_password_rejected() {
     let pak = PakReader::open_file(PAK, "wrongpw").unwrap();
     assert!(pak.read("f.txt").is_err());
 }
+
+#[test]
+fn detect_keys_picks_the_fitting_candidate() {
+    use mll_fs::zipcrypto::ZipCrypto;
+    let wrong = ZipCrypto::new(b"wrongpw").keys();
+    let right = ZipCrypto::new(b"pw123").keys();
+    let mut pak = PakReader::open_file(PAK, "").unwrap();
+    assert_eq!(
+        pak.detect_keys(&[("wrong", wrong), ("right", right)])
+            .unwrap(),
+        Some("right")
+    );
+    assert_eq!(pak.read("f.txt").unwrap(), b"hello mll_fs\n");
+    let mut pak = PakReader::open_file(PAK, "").unwrap();
+    assert!(pak.detect_keys(&[("wrong", wrong)]).is_err());
+}

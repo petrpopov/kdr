@@ -118,7 +118,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", help="binary stem, e.g. kdgame")
     ap.add_argument("--cache-root", default=os.environ.get(
-        "KDR_RECON_CACHE", os.path.expanduser("~/.cache/kdr-recon")))
+        "KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon")))
     ap.add_argument("--cache-dir", help="use this corpus dir directly")
     ap.add_argument("--out", help="output dir (default <cache-dir>/classes)")
     ap.add_argument("--only", help="regex; emit only matching class names")

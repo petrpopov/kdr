@@ -41,7 +41,7 @@ from pathlib import Path
 import capstone
 import pefile
 
-DEFAULT_EXE = Path.home() / ".cache/kdr-recon/kdgame/bin/kdgame.exe"
+DEFAULT_EXE = Path.home() / "Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe"
 GOLD = Path(__file__).resolve().parent.parent / "crates/kdgame/oracle/gold"
 
 # VA источников. Все три — из `docs/audit/recon-script-01-grammar.md` §2.1.

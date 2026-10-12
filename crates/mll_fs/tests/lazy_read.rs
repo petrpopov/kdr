@@ -14,15 +14,6 @@ fn env_or(key: &str, dflt: &str) -> String {
         .unwrap_or_else(|| dflt.to_string())
 }
 
-/// Пароль паков ремастера: из окружения, иначе из `Data/password.txt` самой игры (установка несёт его открытым текстом).
-fn recon_password() -> String {
-    let game = std::env::var("KDR_GAME_DIR")
-        .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned());
-    std::fs::read_to_string(format!("{game}/Data/password.txt"))
-        .map(|text| text.trim().to_owned())
-        .unwrap_or_default()
-}
-
 fn shipped_pak_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env_or(
         "KDR_PAK_DIR",
@@ -163,8 +154,6 @@ fn lazy_reader_matches_slurping_reader_on_shipped_paks_sampled() {
         eprintln!("skip: shipped paks unavailable at {}", dir.display());
         return;
     }
-    let password = env_or("KDR_PAK_PASSWORD", &recon_password());
-    let password = password.as_str();
     let mut paks: Vec<_> = std::fs::read_dir(&dir)
         .into_iter()
         .flatten()
@@ -178,9 +167,9 @@ fn lazy_reader_matches_slurping_reader_on_shipped_paks_sampled() {
     paks.sort();
     assert!(!paks.is_empty(), "no paks under {}", dir.display());
     for pak_path in paks {
-        let slurped = PakReader::open_file(pak_path.to_str().unwrap(), password)
+        let slurped = PakReader::open_file_known(pak_path.to_str().unwrap())
             .unwrap_or_else(|e| panic!("{}: {e}", pak_path.display()));
-        let lazy = PakReader::open_lazy(pak_path.to_str().unwrap(), password)
+        let lazy = PakReader::open_lazy_known(pak_path.to_str().unwrap())
             .unwrap_or_else(|e| panic!("{}: {e}", pak_path.display()));
         let entries: Vec<_> = slurped.entries().to_vec();
         // Full pass on small archives; every 61st entry (an odd stride, so any fixed set of

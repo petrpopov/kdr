@@ -22,6 +22,16 @@ impl ZipCrypto {
         z
     }
 
+    /// Шифр, уже прошедший ввод пароля: три ключа из [`Self::keys`] (так порт хранит пароли паков).
+    pub fn from_keys([k0, k1, k2]: [u32; 3]) -> Self {
+        ZipCrypto { k0, k1, k2 }
+    }
+
+    /// Текущее состояние трёх ключей.
+    pub fn keys(&self) -> [u32; 3] {
+        [self.k0, self.k1, self.k2]
+    }
+
     fn update(&mut self, plain: u8) {
         self.k0 = crc32_byte(self.k0, plain);
         self.k1 = self.k1.wrapping_add(self.k0 & 0xff);

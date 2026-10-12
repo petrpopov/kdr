@@ -550,7 +550,7 @@ fn every_shipped_transition_lands_the_party_on_real_hexes() {
 }
 
 // Реестр проходимости — правило оригинала. Вердикт `sub_532750` (кэш
-// `~/.cache/kdr-recon/kdgame/code/00532750_sub_532750.c`, SHA-256 копии = шипнутому exe):
+// `~/Developer/projects/main/kdr-recon/kdgame/code/00532750_sub_532750.c`, SHA-256 копии = шипнутому exe):
 // `+16`/`+32` записи свойств — байты двух `DynamicManeuverability` (`istream >>` + `v != 0`), имя —
 // строка `+20`; реестр A admit-ит только `+16 != 0 && +32 == 0`. Нефлагированные блоки мебели
 // (GarbageSack01, CartonBox_08-след, TechBox_04/WoodBox_07 Freezone) оригинал не admit-ит: проходимость

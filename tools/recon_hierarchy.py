@@ -101,7 +101,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", default="kdgame")
     ap.add_argument("--cache-root", default=os.environ.get(
-        "KDR_RECON_CACHE", os.path.expanduser("~/.cache/kdr-recon")))
+        "KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon")))
     ap.add_argument("--exe", help="path to the binary (default <cache>/bin/<target>.exe)")
     args = ap.parse_args()
 

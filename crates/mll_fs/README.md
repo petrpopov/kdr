@@ -37,7 +37,7 @@ cargo fmt --check && cargo clippy -- -D warnings
 1. **Byte-exact vs `Data_unpacked/` (primary, no original DLL).** `tests/data_unpacked_oracle.rs`
    reads every entry of a real `.pak` with our `PakReader` and byte-compares to the pak's verbatim
    extraction. Currently **203/203 entries of `kdr_scripts.pak` match**. Env-gated
-   (`KDR_PAK_DIR` / `KDR_UNPACKED_DIR` / `KDR_PAK_PASSWORD`); skips cleanly when the game isn't
+   (`KDR_PAK_DIR` / `KDR_UNPACKED_DIR`; the key comes from `src/pak_keys.rs`); skips cleanly when the game isn't
    mounted, sabotage-checked (a flipped byte fails it).
 2. **Direct-call vs the original DLL** (`tests/direct_call_replay.rs`) — a mingw harness
    (`oracle/harness/direct_call/`) `LoadLibrary`s the **original** `mll_fs.dll` under wine and

@@ -15,7 +15,7 @@
   а читает `.data` по `0x684B14` — это ДОКАЗЫВАЕТ константу `0.7f` ИСПОЛНЕНИЕМ, а не чтением.
 
 ⚠️ Границы диапазонов сверены дизассемблером
-(`python3 tools/pe_disasm.py ~/.cache/kdr-recon/kdgame/bin/kdgame.exe 0x57D420 0x57D4F0`), а не
+(`python3 tools/pe_disasm.py ~/Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe 0x57D420 0x57D4F0`), а не
 псевдокодом: заглушка/вход, поставленные на соседний адрес, дают ПРАВДОПОДОБНУЮ и неверную
 таблицу.
 

@@ -1,6 +1,6 @@
 //! Помощники инвентаря с ПОБОЧНЫМИ ЭФФЕКТАМИ: тела `sub_5B6A90`, `sub_5B77E0`, `sub_5B7900`,
 //! `sub_5B5B70`, `sub_5B79E0` и `sub_5B4510` ({СЕГ} поверх {ПСК} спеки, Hex-Rays-тела из кэша
-//! `~/.cache/kdr-recon`).
+//! `~/Developer/projects/main/kdr-recon`).
 //!
 //! Не чистые предикаты: операции над складом тела, которые движок зовёт ровно в исходных местах
 //! машины (`thinkBase`/`thinkAttack`/`thinkWeaponTake`/`thinkPatrol`/`thinkThingTake`), по разу на

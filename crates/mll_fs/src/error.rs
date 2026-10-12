@@ -72,6 +72,8 @@ pub enum FsError {
     PakEncryptedTooShort { name: String },
     #[error("pak: wrong password / bad header for: {name}")]
     PakWrongPassword { name: String },
+    #[error("pak: no known key fits (unknown game version password): {path}")]
+    PakUnknownKey { path: String },
     #[error("pak: unknown compression method {method} for: {name}")]
     PakUnknownMethod { method: u16, name: String },
     #[error("pak: size mismatch for: {name}")]

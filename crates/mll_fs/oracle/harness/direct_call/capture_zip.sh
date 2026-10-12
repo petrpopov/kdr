@@ -13,8 +13,9 @@ set -euo pipefail
 RUNDIR="${1:-/tmp/dcall}"
 GAME="${KDR_GAME_DIR:-/Volumes/T7/Games/ParadiseCrackedRemaster}"
 PAK="${KDR_PAK_NAME:-kdr_scripts.pak}"
-PW="${KDR_PAK_PASSWORD:-$(tr -d '
-' < "$GAME/Data/password.txt")}"
+# Оригинальной DLL нужен сам пароль (порт хранит только ключи шифра): из приватного kdr-recon.
+RECON="${KDR_RECON_DIR:-$HOME/Developer/projects/main/kdr-recon}"
+PW="${KDR_PAK_PASSWORD:-$(sed -n 's/^- ремастер (КДР, 1\.x): `\([^`]*\)`.*/\1/p' "$RECON/PASSWORDS.md")}"
 WINE="${WINE:-/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine}"
 export WINEDEBUG=-all
 

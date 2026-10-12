@@ -13,6 +13,7 @@ pub mod hdd;
 pub mod inflate;
 pub mod mask;
 pub mod pak;
+pub mod pak_keys;
 pub mod sub_fs;
 pub mod system;
 pub mod zip_archive;

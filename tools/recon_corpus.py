@@ -10,7 +10,7 @@ import os
 from collections import namedtuple
 
 DEFAULT_CACHE_ROOT = os.environ.get(
-    "KDR_RECON_CACHE", os.path.expanduser("~/.cache/kdr-recon")
+    "KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon")
 )
 
 Func = namedtuple("Func", "ea size segment status name demangled")

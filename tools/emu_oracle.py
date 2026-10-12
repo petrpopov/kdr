@@ -71,7 +71,7 @@ from unicorn.x86_const import (
     UC_X86_REG_XMM7,
 )
 
-DEFAULT_BINARY = Path.home() / ".cache/kdr-recon/kdgame/bin/kdgame.exe"
+DEFAULT_BINARY = Path.home() / "Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe"
 
 #: Стек кладём заведомо в стороне от образа (образ живёт около 0x400000..0x720000).
 STACK_BASE = 0x0200_0000

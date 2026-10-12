@@ -81,7 +81,7 @@ import idautils
 import idc
 
 DEFAULT_CACHE_ROOT = os.environ.get(
-    "KDR_RECON_CACHE", os.path.expanduser("~/.cache/kdr-recon")
+    "KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon")
 )
 PROGRESS_EVERY = 200
 

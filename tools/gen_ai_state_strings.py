@@ -1,5 +1,5 @@
 import pefile, re
-pe = pefile.PE('/Users/petrpopov/.cache/kdr-recon/kdgame/bin/kdgame.exe', fast_load=True)
+pe = pefile.PE('/Users/petrpopov/Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe', fast_load=True)
 base = pe.OPTIONAL_HEADER.ImageBase
 rows=[]
 for sec in pe.sections:
