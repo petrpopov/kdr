@@ -17,6 +17,8 @@ path = "src/main.rs"
 kdgame = { path = "../kdgame", default-features = false }
 options = { path = "../options" }
 gamepick = { path = "../gamepick" }
+# `kdrport --unpack-installer`: данные игры из установщика (Inno Setup / PyInstaller / zip).
+unpack = { path = "../unpack" }
 
 [build-dependencies]
 winresource = "0.1"

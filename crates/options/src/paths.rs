@@ -88,14 +88,11 @@ pub fn resolve_config_dir(game_root: Option<&Path>) -> PathBuf {
 
 pub use crate::game_dir::is_game_root;
 
-/// Где искать игру, когда запуск корень не сообщил (`Options`, тесты): `KDR_GAME_DIR` (как задан, без
-/// проверки: разработчик знает, что делает) > общий поиск [`crate::game_dir::find_game_root`]
-/// (запомненный путь, папка программы, текущая папка). `None` — не нашли.
+/// Где искать игру, когда запуск корень не сообщил (`Options`, тесты): общий поиск
+/// [`crate::game_dir::find_game_root`] — `KDR_GAME_DIR`, последняя выбранная установка, папка
+/// программы, текущая папка; каждый кандидат проверяется, как при старте игры. `None` — не нашли.
 #[must_use]
 pub fn discover_game_root() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("KDR_GAME_DIR").filter(|dir| !dir.is_empty()) {
-        return Some(PathBuf::from(dir));
-    }
     crate::game_dir::find_game_root()
 }
 

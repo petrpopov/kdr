@@ -113,7 +113,7 @@ impl GameScene {
     ///
     /// ```text
     /// row  = random_phrases[sys_name]                  // sub_5CD4C0, ленивая загрузка
-    /// key  = row[эпизод][rand() % size]                // sub_5CF490
+    /// key  = row[фаза][rand() % size]                  // sub_5CF490
     /// показ = sub_550FB0(entity, sub_5CFA30(key))      // ТОТ ЖЕ DialogScreen, что и у say()
     /// ```
     ///
@@ -123,12 +123,11 @@ impl GameScene {
     /// [`crate::logic::pol::runtime::PolRuntime::talk`], третье у порта вырождено (вступление в
     /// отряд не умеет).
     pub(in crate::level::scene) fn play_random_phrase(&mut self, speaker: usize, sys_name: &str) {
-        let episode = crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode)
-            .unwrap_or(0)
-            .max(0);
-        let episode = usize::try_from(episode).unwrap_or(0);
+        // Корзина — по ФАЗЕ кампании (`sub_5C6B30` → `GetPhase`), не по эпизоду.
+        let phase =
+            crate::logic::campaign::peek(crate::logic::random_phrases::bucket_index).unwrap_or(0);
         // Кубик ОБЩИЙ — `rand()` библиотеки, а не собственный поток порта. {ДИЗ} `sub_5CF490` (`0x5CF490`), хвост выбора фразы: `v9 = (конец - начало) / 12; v10 = rand() % v9`. Никакого `Lehmer` тут нет, это тот же `rand()`, из которого тянут числа звук и экран загрузки. Жребий тратится ДАЖЕ при одном варианте: `rand()` зовётся ДО деления (прежний порт на одном варианте бросок пропускал и сдвигал всё, что читало числа следом).
-        let Some(key) = self.say.pick_chatter(sys_name, episode, &self.level.name) else {
+        let Some(key) = self.say.pick_chatter(sys_name, phase, &self.level.name) else {
             return;
         };
         self.show_say_window(

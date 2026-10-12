@@ -85,24 +85,24 @@ impl SayState {
     pub(in crate::level::scene) fn pick_chatter(
         &self,
         sys_name: &str,
-        episode: usize,
+        phase: usize,
         level_name: &str,
     ) -> Option<String> {
-        let size = self.random_phrases.bucket(sys_name, episode).len();
+        let size = self.random_phrases.bucket(sys_name, phase).len();
         if size == 0 {
             eprintln!(
                 "kdr level {level_name}: {sys_name} -- нечего сказать: в random_phrases.txt нет строки или \
-                 её корзина для эпизода {episode} пуста"
+                 её корзина для фазы {phase} пуста"
             );
             return None;
         }
         let roll = crate::logic::rng::crt_rand_below(u32::try_from(size).unwrap_or(u32::MAX));
         let key = self
             .random_phrases
-            .pick(sys_name, episode, roll)
+            .pick(sys_name, phase, roll)
             .map(str::to_owned)?;
         eprintln!(
-            "kdr level {level_name}: болтовня {sys_name} -> {key} (эпизод {episode}, sub_5D0D00)"
+            "kdr level {level_name}: болтовня {sys_name} -> {key} (фаза {phase}, sub_5D0D00)"
         );
         Some(key)
     }
