@@ -36,6 +36,31 @@ use mll_core::text::decode_cp1251;
 use std::error::Error;
 use std::fmt;
 
+/// Колонки ремастера, которых нет в таблицах доремастера: `(файл, колонка, значение)`. Значение —
+/// самое частое у ремастера (замер по его таблицам: ранги и `fall_off`/`damage_falloff` — `0`
+/// везде; кости выстрела и взгляда людей — `Bip01 Spine2,Bip01 Head` / `Bip01 Head` у 164 из 166;
+/// `can_swap`/`can_use_scuba` — `yes` у 153 и 160 из 166). Кости техники у ремастера свои для
+/// каждой машины (и скины машин он переделал), поэтому для техники колонки пустые.
+const LEGACY_COLUMNS: &[(&str, &str, &str)] = &[
+    ("people.txt", "shot_bone", "Bip01 Spine2,Bip01 Head"),
+    ("people.txt", "view_bone", "Bip01 Head"),
+    ("people.txt", "rank", "0"),
+    ("people.txt", "cannot_dismiss", ""),
+    ("people.txt", "can_swap", "yes"),
+    ("people.txt", "can_use_scuba", "yes"),
+    ("tech.txt", "fall_off", "0"),
+    ("tech.txt", "lazy_sound", ""),
+    ("tech.txt", "shot_bone", ""),
+    ("tech.txt", "view_bone", ""),
+    ("weapons.txt", "min_rank", "0"),
+    // У ремастера своё для каждого оружия; `10` — умолчание загрузчика kdgame (`sub_5401D0`).
+    ("weapons.txt", "max_scatter", "10"),
+    ("armors.txt", "min_rank", "0"),
+    ("equipment.txt", "min_rank", "0"),
+    ("grenades.txt", "min_rank", "0"),
+    ("ammunition.txt", "damage_falloff", "0"),
+];
+
 /// A parsed logic table: named columns plus records, each padded to the column count.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
@@ -119,7 +144,29 @@ impl Table {
         for (offset, fields) in records.enumerate() {
             table.push_record(offset + 1, fields)?;
         }
+        table.add_legacy_columns();
         Ok(table)
+    }
+
+    /// Таблица доремастера (1.8.0) не знает колонок, которые добавил ремастер: дописываем их со
+    /// значением, которое ремастер ставит почти каждой строке ([`LEGACY_COLUMNS`]). Таблицу ремастера
+    /// не трогает — у неё колонки есть. {ВЫВ ПОРТА}: совместимость с данными доремастера.
+    fn add_legacy_columns(&mut self) {
+        let file = self
+            .name
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&self.name)
+            .to_ascii_lowercase();
+        for (table, column, default) in LEGACY_COLUMNS {
+            if *table != file || self.columns.iter().any(|c| c == column) {
+                continue;
+            }
+            self.columns.push((*column).to_owned());
+            for record in &mut self.records {
+                record.push((*default).to_owned());
+            }
+        }
     }
 
     /// Разобрать транспонированную таблицу: первая колонка называет свойства, каждая другая — одна запись.

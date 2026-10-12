@@ -560,6 +560,11 @@ fn read<T>(
     let mut records = BTreeMap::new();
     for row in table.rows() {
         let key = row.required("sys_name")?.trim().to_owned();
+        // Строка без имени — мусор данных (доремастер 1.8.0, `people.txt`: строка из пустых ячеек и
+        // одного числа после записи `crusader`). Найти её по имени нельзя, читать незачем. {ВЫВ ПОРТА}
+        if key.is_empty() {
+            continue;
+        }
         records.insert(key, reader(&row)?);
     }
     Ok(records)
@@ -598,7 +603,9 @@ fn read_person(row: &Row<'_>) -> Result<PersonInfo, TableError> {
             row.required("Suit4")?.trim().to_owned(),
         ],
         scuba: optional_text(row, "Scuba")?,
-        danger_points: row.i32("danger_points")?,
+        // Пустая ячейка у доремастера (`people.txt` 1.8.0, запись 36) — `0`, как поток `tech.txt`
+        // ([`Row::stream_i32`]); у ремастера ячейка заполнена везде. {ВЫВ ПОРТА}
+        danger_points: row.stream_i32("danger_points")?,
         shot_bones: split_bones(row.required("shot_bone")?),
         view_bone: row.required("view_bone")?.trim().to_owned(),
         rank: row.i32("rank")?,

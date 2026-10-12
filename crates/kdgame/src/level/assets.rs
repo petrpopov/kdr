@@ -160,7 +160,7 @@ fn canvas_to_rgba(canvas: &Canvas) -> Vec<u8> {
 
 /// Чтение уровней, шейдеров и текстур поверх оверлеев [`Assets`]: расширение слоя `data` типами уровня (`AssetError`, `DecodedTexture`), поэтому лежит здесь, а не в `data::vfs`.
 pub trait LevelAssets {
-    /// Загружает `Maps/<name>.mllev` из первого подходящего оверлея.
+    /// Загружает `Maps/<name>.mllev` из первого подходящего оверлея, а без него — карту доремастера `Models/<name>.bsp`.
     fn level_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError>;
 
     /// Одна ли `Maps/<name>.mllev` из поставочных карт — отвечает по стартовому индексу, не трогая диск.
@@ -203,14 +203,27 @@ pub trait LevelAssets {
 impl LevelAssets for Assets {
     fn level_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
         let logical = level_path(name, "Maps", "mllev")?;
-        read_logical(self, &logical)
+        match read_logical(self, &logical) {
+            // Нет `.mllev` — карта доремастера `models/<карта>.bsp` (`data::level::bsp`); ошибка — о `.mllev`.
+            Err(AssetError::Missing { .. })
+                if self
+                    .indexed_path(&level_path(name, "Models", "bsp")?)
+                    .is_some() =>
+            {
+                read_logical(self, &level_path(name, "Models", "bsp")?)
+            }
+            other => other,
+        }
     }
 
     fn has_level(&self, name: &str) -> bool {
-        level_path(name, "Maps", "mllev")
-            .ok()
-            .and_then(|logical| self.indexed_path(&logical))
-            .is_some()
+        ["mllev", "bsp"].iter().any(|ext| {
+            let dir = if *ext == "mllev" { "Maps" } else { "Models" };
+            level_path(name, dir, ext)
+                .ok()
+                .and_then(|logical| self.indexed_path(&logical))
+                .is_some()
+        })
     }
 
     fn grid_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {

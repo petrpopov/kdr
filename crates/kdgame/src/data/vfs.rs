@@ -452,7 +452,13 @@ fn update_dir_candidates(exe: &Path) -> Vec<PathBuf> {
 
 /// Каталоги паков `base` по ВОЗРАСТАНИЮ приоритета монтирования: `Data`, затем `polmis` (оверлей миссионных паков стоковой установки), затем каталог активного мода под `mods/`. Отсутствующий каталог ничего не даёт. Регистры — как шипнуты: `Data`, `polmis`/`PoLmis`, `mods`/`Mods`.
 fn pack_dirs(base: &Path, game_mod: &str) -> Vec<PathBuf> {
-    let mut dirs = vec![base.join("Data")];
+    // Доремастер 1.8.0 пишет каталог строчными (`data`); на чувствительной к регистру ФС ищем оба.
+    let data = ["Data", "data"]
+        .iter()
+        .map(|name| base.join(name))
+        .find(|dir| dir.is_dir())
+        .unwrap_or_else(|| base.join("Data"));
+    let mut dirs = vec![data];
     for name in ["polmis", "PoLmis"] {
         let dir = base.join(name);
         if dir.is_dir() {

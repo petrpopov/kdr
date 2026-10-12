@@ -214,6 +214,7 @@ impl Parser {
     pub(super) fn parse_file(&mut self) -> Result<ShaderFile, ShaderError> {
         let mut definitions = Vec::new();
         self.skip_newlines();
+        self.skip_leading_junk();
         while self.current().is_some() {
             if definitions.len() == MAX_DEFINITIONS {
                 return Err(self.current_error("definition count exceeds limit"));
@@ -455,6 +456,43 @@ impl Parser {
     pub(super) fn skip_newlines(&mut self) {
         while matches!(self.current_kind(), Some(TokenKind::Newline)) {
             self.position += 1;
+        }
+    }
+
+    /// Слова в начале файла, за которыми не идёт `{`, — не заголовки материалов: доремастер 1.8.0
+    /// поставил `shaders.sys/units.shader` (`upd1_04.pak`) с вклеенным в начало текстом bat-файла,
+    /// которым его собирали (`del ..\units.shader` / `for %%a in (*.shader) do type ...`), и игра
+    /// этот файл грузит. Пропускаются только слова ДО первого заголовка; дальше разбор строгий.
+    /// {ВЫВ ПОРТА}
+    fn skip_leading_junk(&mut self) {
+        let start = self.position;
+        while matches!(self.current_kind(), Some(TokenKind::Word(_))) {
+            let mut next = self.position + 1;
+            while matches!(
+                self.tokens.get(next).map(|token| &token.kind),
+                Some(TokenKind::Newline)
+            ) {
+                next += 1;
+            }
+            if matches!(
+                self.tokens.get(next).map(|token| &token.kind),
+                Some(TokenKind::OpenBrace)
+            ) {
+                break;
+            }
+            self.position = next;
+        }
+        if self.position > start {
+            let token = &self.tokens[start];
+            let (line, column) = (token.line, token.column);
+            self.diagnostics.push(ShaderDiagnostic {
+                line,
+                column,
+                message: format!(
+                    "skipped {} stray token(s) before the first material definition",
+                    self.position - start
+                ),
+            });
         }
     }
 

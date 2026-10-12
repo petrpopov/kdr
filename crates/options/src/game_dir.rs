@@ -1,10 +1,12 @@
 //! Где лежит установленная игра: поиск каталога, проверка выбранной папки и файл пользователя
 //! `game_dir.txt` с запомненным путём — ОДИН код для игры (`kdrport`) и окна настроек (`kdrport-options`).
 //!
-//! Игра признаётся по `kdgame.exe` и каталогу `Data/` ([`validate_game_dir`]). Порядок поиска
-//! ([`find_game_root_in`]) — решение владельца:
-//! 1. сохранённый путь из файла пользователя (удачный выбор в окне запоминается);
-//! 2. переменная окружения `KDR_GAME_DIR` (для разработчика);
+//! Игра признаётся по `kdgame.exe` (ремастер) или `game.exe` (доремастер 1.8.0) и каталогу `Data/`
+//! (у доремастера `data/`) ([`validate_game_dir`]). Порядок поиска ([`find_game_root_in`]) —
+//! решение владельца:
+//! 1. переменная окружения `KDR_GAME_DIR`: её задают руками, значит хотят именно эту папку
+//!    (решение владельца 2026-10-12; раньше запомненный путь её перебивал);
+//! 2. сохранённый путь из файла пользователя (удачный выбор в окне запоминается);
 //! 3. папка программы (на macOS ещё папка, где лежит `.app`, и папки выше `Contents/MacOS`) и
 //!    текущая папка. В отладочной сборке в конце — зашитый путь машины разработчика.
 //!
@@ -38,9 +40,9 @@ const DEV_MOUNTED_DIR: Option<&str> = None;
 pub enum GameDirError {
     /// Путь не папка или её нет.
     NotADirectory,
-    /// В папке нет `kdgame.exe`.
+    /// В папке нет ни `kdgame.exe`, ни `game.exe`.
     NoGameExe,
-    /// В папке нет каталога `Data`.
+    /// В папке нет каталога `Data` (`data`).
     NoDataDir,
 }
 
@@ -48,7 +50,7 @@ impl fmt::Display for GameDirError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::NotADirectory => "Это не папка (или её нет).",
-            Self::NoGameExe => "В этой папке нет kdgame.exe.",
+            Self::NoGameExe => "В этой папке нет kdgame.exe (или game.exe).",
             Self::NoDataDir => "В этой папке нет папки Data.",
         })
     }
@@ -65,10 +67,14 @@ pub fn validate_game_dir(path: &Path) -> Result<(), GameDirError> {
     if !path.is_dir() {
         return Err(GameDirError::NotADirectory);
     }
-    if !path.join("kdgame.exe").is_file() {
+    // `game.exe` — доремастер 1.8.0; порт читает его данные (`docs/preremaster-1.8.md`).
+    if !["kdgame.exe", "game.exe"]
+        .iter()
+        .any(|exe| path.join(exe).is_file())
+    {
         return Err(GameDirError::NoGameExe);
     }
-    if !path.join("Data").is_dir() {
+    if !["Data", "data"].iter().any(|dir| path.join(dir).is_dir()) {
         return Err(GameDirError::NoDataDir);
     }
     Ok(())
@@ -239,10 +245,10 @@ pub fn candidates(inputs: &SearchInputs) -> Vec<PathBuf> {
             out.push(path);
         }
     };
-    if let Some(path) = &inputs.saved {
+    if let Some(path) = &inputs.env_dir {
         push(path.clone());
     }
-    if let Some(path) = &inputs.env_dir {
+    if let Some(path) = &inputs.saved {
         push(path.clone());
     }
     if let Some(exe) = &inputs.exe {
@@ -393,6 +399,16 @@ mod tests {
         assert!(GameDirError::NoDataDir.to_string().contains("Data"));
     }
 
+    /// Доремастер 1.8.0: `game.exe` и `data` строчными.
+    #[test]
+    fn the_preremaster_install_is_a_game_root() {
+        let root = scratch("pc18");
+        std::fs::write(root.join("game.exe"), b"").unwrap();
+        assert_eq!(validate_game_dir(&root), Err(GameDirError::NoDataDir));
+        std::fs::create_dir(root.join("data")).unwrap();
+        assert_eq!(validate_game_dir(&root), Ok(()));
+    }
+
     #[test]
     fn saved_file_round_trip_with_substituted_home() {
         let home = scratch("home");
@@ -416,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn search_order_saved_then_env_then_program_then_cwd() {
+    fn search_order_env_then_saved_then_program_then_cwd() {
         let saved = make_game(&scratch("o-saved"));
         let env_dir = make_game(&scratch("o-env"));
         let exe_dir = make_game(&scratch("o-exe"));
@@ -428,10 +444,10 @@ mod tests {
             cwd: Some(cwd.clone()),
             dev_mounted: None,
         };
-        assert_eq!(find_game_root_in(&inputs), Some(saved));
-        inputs.saved = None;
         assert_eq!(find_game_root_in(&inputs), Some(env_dir));
         inputs.env_dir = None;
+        assert_eq!(find_game_root_in(&inputs), Some(saved));
+        inputs.saved = None;
         assert_eq!(find_game_root_in(&inputs), Some(exe_dir));
         inputs.exe = None;
         assert_eq!(find_game_root_in(&inputs), Some(cwd));

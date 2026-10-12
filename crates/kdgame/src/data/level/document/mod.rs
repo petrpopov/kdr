@@ -100,7 +100,11 @@ pub struct LevelDocument {
 
 impl LevelDocument {
     /// Разбирает один полный буфер `.mllev`, включая неактивные отложенные секции архива.
+    /// Буфер с магией MSAV — карта доремастера `.bsp` ([`super::bsp`]), остальное — `.mllev`.
     pub fn parse(level: &str, bytes: &[u8]) -> Result<Self, LevelError> {
+        if super::bsp::is_bsp(bytes) {
+            return super::bsp::parse(level, bytes);
+        }
         Parser::new(level, bytes).parse()
     }
 }
