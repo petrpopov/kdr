@@ -129,6 +129,12 @@ pub enum SandboxCmd {
     /// [`kdgame::level::scene::GameScene::debug_set_wisdom`]; `n >= 100` гарантирует успех
     /// броска взлома при закреплённом зерне.
     Wisdom { name: String, value: i32 },
+    /// `sandbox add_rank <имя>` — глагол скрипта `add_rank(<имя>)` тем же входом
+    /// ([`kdgame::level::scene::GameScene::debug_add_rank`]): звание +1 до предела таблицы.
+    AddRank(String),
+    /// `sandbox counter <имя> <n>` — записать счётчик кампании тем же писателем, что акты
+    /// (`debug_set_campaign_counter`): у ВЗ так задаются «очки престижа» `rank`.
+    Counter { name: String, value: i32 },
     /// `sandbox use_object <имя>` — шов
     /// [`kdgame::level::scene::GameScene::debug_use_object`]: щелчок-«использовать» по
     /// ОБЪЕКТУ карты (дверь, банкомат, сейф) без камеры и луча; актёр — кто выделен.
@@ -276,6 +282,17 @@ pub enum Cond {
     Quest { name: String, state: String },
     /// `money <cmp> <n>` — кошелёк отряда (`debug_money`).
     Money { cmp: Cmp, value: i32 },
+    /// `rank <имя> <cmp> <n>` — звание тела (`debug_rank`, слово блока A `sub_5166A0`).
+    Rank { name: String, cmp: Cmp, value: i32 },
+    /// `counter <имя> <cmp> <n>` — счётчик кампании (`debug_campaign_counter`).
+    Counter { name: String, cmp: Cmp, value: i32 },
+    /// `widget <экран> <виджет> <подстрока>` — текст виджета игрового экрана после кадровой
+    /// подпитки (`debug_sync_screens` + `debug_screen_widget_text`); подстрока `""` — пусто.
+    Widget {
+        screen: String,
+        widget: String,
+        substring: String,
+    },
     /// `icons <cmp> <n>` — сколько значков ЗАМЕЧЕННЫХ ВРАГОВ в кадре сейчас
     /// (колонка врагов [`kdgame::level::scene::GameScene::debug_icon_frame`] — список-
     /// состояние `kdgame::level::scene::GameScene::enemy_icon_roster`, а не «видимые
@@ -1123,6 +1140,53 @@ mod tests {
     }
 
     // инварианты целостности и швы взлома ------------------------------------------
+
+    #[test]
+    fn rank_widget_conditions_and_add_rank_sandbox_parse() {
+        assert_eq!(
+            parse_one("expect rank player >= 5"),
+            Cmd::Expect(Cond::Rank {
+                name: "player".to_owned(),
+                cmp: Cmp::Ge,
+                value: 5,
+            })
+        );
+        assert_eq!(
+            parse_one("expect widget InventoryScreen hero_rank \"ст. сержант\""),
+            Cmd::Expect(Cond::Widget {
+                screen: "InventoryScreen".to_owned(),
+                widget: "hero_rank".to_owned(),
+                substring: "ст. сержант".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse_one("expect widget InventoryScreen hero_rank \"\""),
+            Cmd::Expect(Cond::Widget {
+                screen: "InventoryScreen".to_owned(),
+                widget: "hero_rank".to_owned(),
+                substring: String::new(),
+            })
+        );
+        assert_eq!(
+            parse_one("sandbox add_rank player"),
+            Cmd::Sandbox(SandboxCmd::AddRank("player".to_owned()))
+        );
+        assert_eq!(
+            parse_one("sandbox counter rank 10"),
+            Cmd::Sandbox(SandboxCmd::Counter {
+                name: "rank".to_owned(),
+                value: 10,
+            })
+        );
+        assert_eq!(
+            parse_one("expect counter rank == 0"),
+            Cmd::Expect(Cond::Counter {
+                name: "rank".to_owned(),
+                cmp: Cmp::Eq,
+                value: 0,
+            })
+        );
+    }
 
     #[test]
     fn consistency_condition_and_hack_sandbox_parse() {

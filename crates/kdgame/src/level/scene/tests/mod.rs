@@ -54,6 +54,7 @@ mod movement;
 mod pools;
 mod prison_gates;
 mod push_ally;
+mod ranks;
 mod save_content;
 mod save_restore;
 mod scene_dump;

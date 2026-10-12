@@ -40,6 +40,8 @@ pub(in crate::level::scene) struct LevelData {
     /// `vehicle.txt`, колонка `Bone two` по `sys_name` машины ([`GameScene::flash_muzzle`]): вторая из двух костей дула, на которой стоит вспышка выстрела. Лениво, один раз на сцену; в сейв не идёт (запись тела закреплена сохранёнными файлами).
     pub(in crate::level::scene) vehicle_flash_bones:
         std::cell::OnceCell<std::collections::BTreeMap<String, String>>,
+    /// `scripts/ranks.txt` ≙ ленивый синглтон `sub_5842D0` ([`crate::logic::ranks::RankTable`]): имена званий для `hero_rank` и предел `add_rank`. Лениво, один раз на сцену; `None` — файла нет (данные доремастера) или он не разобрался.
+    pub(in crate::level::scene) ranks: std::cell::OnceCell<Option<crate::logic::ranks::RankTable>>,
     /// `Scripts/Logic/item_sets.txt` этого захода, на всю карту. Потребители: хранилище контейнера (`storage items(<набор>)`,
     /// хвост [`GameScene::use_object_at_cursor`]) и имя предмета квеста `bring(...)` — это имя НАБОРА этого файла (все 28 живых `task : bring(...)`);
     /// скан носительства разрешает его при каждом разговоре ([`crate::logic::bring::resolve_set_checks`]).

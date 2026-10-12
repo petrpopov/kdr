@@ -114,6 +114,37 @@ pub(crate) fn parse_cond(tokens: &[String]) -> ParsedCond {
             Ok((Cond::Icons { cmp, value }, 3))
         }
         "consistent" => Ok((Cond::Consistent, 1)),
+        "rank" => {
+            let name = word(tokens, 1, "rank жду <имя> <оп> <n>")?;
+            let cmp = tokens
+                .get(2)
+                .and_then(|token| Cmp::parse(token))
+                .ok_or(SyntaxError::Expected("rank жду <имя> <оп> <n>"))?;
+            let value = parse_number(tokens.get(3))?;
+            Ok((Cond::Rank { name, cmp, value }, 4))
+        }
+        "counter" => {
+            let name = word(tokens, 1, "counter жду <имя> <оп> <n>")?;
+            let cmp = tokens
+                .get(2)
+                .and_then(|token| Cmp::parse(token))
+                .ok_or(SyntaxError::Expected("counter жду <имя> <оп> <n>"))?;
+            let value = parse_number(tokens.get(3))?;
+            Ok((Cond::Counter { name, cmp, value }, 4))
+        }
+        "widget" => {
+            let screen = word(tokens, 1, "widget жду <экран> <виджет> <подстрока>")?;
+            let widget = word(tokens, 2, "widget жду <экран> <виджет> <подстрока>")?;
+            let substring = word(tokens, 3, "widget жду <экран> <виджет> <подстрока>")?;
+            Ok((
+                Cond::Widget {
+                    screen,
+                    widget,
+                    substring,
+                },
+                4,
+            ))
+        }
         other => Err(SyntaxError::UnknownCondition(other.to_owned())),
     }
 }

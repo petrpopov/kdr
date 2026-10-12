@@ -1,0 +1,54 @@
+# Сток ВЗ (KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions): звания
+# (docs/power-of-law-ranks.md). Новая игра через меню -> pd_5floor (startlevel.txt);
+# у игрока звание из people.txt (`rank` = 4, «сержант» в scripts/ranks.txt), лист
+# персонажа пишет имя звания; глагол add_rank (тот же вход, что у скрипта) поднимает его
+# на одно, лента сообщает «Получил(а) новое звание», лист показывает новое имя.
+
+launch -rngseed 4242 -nointro
+wait screen MainMenu timeout 600
+click ui game
+wait screen GameMenu timeout 300
+click ui new
+wait screen game timeout 3000
+expect level pd_5floor
+# Пока очередь вступительных актов не опустела, клавиши мертвы (как у оригинала).
+wait 600 ticks
+
+expect rank player == 4
+sandbox select player
+press I
+wait screen InventoryScreen timeout 300
+expect widget InventoryScreen hero_rank "сержант"
+screenshot rank_before.png
+press Escape
+
+sandbox add_rank player
+expect rank player == 5
+expect message "новое звание"
+press I
+wait screen InventoryScreen timeout 300
+expect widget InventoryScreen hero_rank "ст. сержант"
+screenshot rank_after.png
+press Escape
+
+# Очки престижа ВЗ — счётчик кампании `rank` (a_system.act): квесты пишут inc/add(rank,..).
+# При rank>=10 на pd_5floor триггер protocol_officer_spawn ставит офицера протокола;
+# разговор с ним (on_talk) — add_rank(player) & reset(rank).
+expect counter rank == 0
+sandbox counter rank 10
+wait until bodies where sys_name=protocol_officer count>=1 timeout 300
+# Офицер зовёт «жду вас в зале совещаний» — окно реплики ждёт ОК.
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+# Подойти и заговорить: on_talk(protocol_officer) -> add_rank(player) & reset(rank).
+# Гекс рядом с офицером (его гекс 11189 на этой раскладке, -rngseed 4242): подход ходьбой
+# из стартовой комнаты порт отвергает «вне пределов досягаемости».
+sandbox teleport player 11190
+sandbox select player
+sandbox use_body protocol_officer
+wait until rank player == 6 timeout 1200
+expect message "новое звание"
+# Следующий акт той же цепочки — reset(rank): престиж обнуляется.
+wait until counter rank == 0 timeout 300
+expect widget InventoryScreen hero_rank "мл. лейтенант"

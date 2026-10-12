@@ -155,6 +155,8 @@ impl GameScene {
         let hero_sheet = self.world.selected.and_then(|index| self.try_body(index));
         let selected_display_name = hero_sheet.map(|placement| placement.display_name.clone());
         let hero_name = selected_display_name.clone();
+        // `hero_rank` ≙ `sub_58AD60`: `*sub_5842D0() + 12 * [блок A + 0]` выделенного (`{ПСК 0x58AD60}` — снимок `+128`, его ставит `sub_46D580`), имя звания из `scripts/ranks.txt` ([`crate::logic::ranks`]).
+        let hero_rank = self.world.selected.map(|index| self.rank_name_of(index));
         let hero_traits = hero_sheet.map(hero_trait_values);
         // Правая колонка (`maxstrength`…`maxhealth`), остаток очков и временные прибавки leveluper'а снимаются тем же «read first, write back»: показ ≙ `sub_589D00`/`sub_589BE0` (геттер + временная) и `sub_589CC0` (free − сумма временных).
         let leveluper_temps = self.inventory.leveluper_temps;
@@ -211,6 +213,9 @@ impl GameScene {
             // ≙ `sub_46E0B0` (`0x46E0B0`), первая половина: `findWidget("hero_name")->setText` получает `sub_52B5B0(данные персонажа)` — поле `+16`, ОТОБРАЖАЕМОЕ имя, а не `sys_name` (`+4`, он уходит в путь портрета второй половиной той же функции). {ДИЗ}
             if let Some(name) = hero_name {
                 set_widget_text(screen, "hero_name", name);
+            }
+            if let Some(rank) = hero_rank {
+                set_widget_text(screen, "hero_rank", rank);
             }
             // ≙ `sub_46D580`, поля `a2[6]`..`a2[12]` и `a2[18]` ([`hero_trait_values`]): каждое число — геттер канала A (`sub_589D00`) ПЛЮС временная прибавка leveluper'а; до применения (`589840`) растёт только показ.
             if let Some(traits) = hero_traits {
@@ -287,6 +292,8 @@ impl GameScene {
             .selected
             .and_then(|index| self.try_body(index))
             .map(|placement| placement.display_name.clone());
+        // `hero_rank` ≙ `sub_48A330(экран, 3, …)` из `sub_587CC0`/`sub_587FB0`: имя звания героя, чьи вещи показаны (`sub_5166A0` его тела), а не игрока.
+        let selected_rank = self.world.selected.map(|index| self.rank_name_of(index));
         // TradeScreen. Строка [`TRADE_TABS`]`[`[`UiRoot::screen_page`]`]`, которую подсвечивает вкладка, и что она стоит — читается один раз, как все блоки выше. Выделяется НАСТОЯЩИЙ экземпляр полки торговца ([`Self::trade_selected_item`]): цена считается на том, на котором исполнится покупка.
         let trade_item = self.trade_selected_item().cloned();
         let trader_info = self.trade_partner_info().cloned();
@@ -358,6 +365,9 @@ impl GameScene {
                 "hero_name",
                 selected_display_name.clone().unwrap_or_default(),
             );
+            if let Some(rank) = &selected_rank {
+                set_widget_text(screen, "hero_rank", rank.clone());
+            }
             if let Some(text) = weight_text {
                 set_widget_text(screen, "weight", text);
             }

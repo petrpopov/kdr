@@ -1098,6 +1098,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.post_message(line);
     }
 
+    /// ≙ `PoL::AddRankAct` `0x630C60`: [`GameScene::promote_rank`].
+    fn add_rank(&mut self, name: &str) -> Option<i32> {
+        self.promote_rank(name)
+    }
+
     /// ≙ `sub_5C71A0` — увольнение из отряда; правит СЛОВО ЖИВОЙ ЗАПИСИ. `{ДИЗ 0x5C71A0..0x5C71CA}`
     /// вся функция, обе половины перенесены буквально:
     /// ```text

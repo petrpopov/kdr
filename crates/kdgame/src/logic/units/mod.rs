@@ -9,6 +9,7 @@ pub mod levelup;
 pub mod observers;
 pub mod people;
 pub mod placement;
+pub mod ranks;
 pub mod registry;
 pub mod squad;
 pub mod stun;
