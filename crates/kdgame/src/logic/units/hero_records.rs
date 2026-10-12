@@ -14,7 +14,7 @@
 //!   * предметы групп `1, 2, 3, 4, 5, 7` целиком (сериализованные, с патронами и зарядами) парами
 //!     «группа, предмет»;
 //!   * блок B (максимумы: база + прокачка, `+80` контекста) и из блока A (`+76`) уровень, опыт,
-//!     свободные очки.
+//!     свободные очки и звание (`+68` записи = `sub_5166A0`).
 //! * **Чтение — при постройке тела** (`sub_54C000`, ветка `sub_57C2B0(имя) != 0`):
 //!   * каждая из групп `1, 2, 3, 4, 5, 7`, оказавшаяся ПУСТОЙ после колонок спавна, получает
 //!     предметы записи (`sub_516F50`); непустая группа остаётся при своём;
@@ -70,6 +70,11 @@ pub struct HeroRecord {
     pub health_max: Option<i32>,
     /// Из блока A: уровень, опыт, свободные очки. Мораль берётся из блока B (максимум), поэтому здесь не хранится.
     pub experience: Option<Experience>,
+    /// Звание ≙ слово `+0x44` записи (`sub_57C640`: `+68 = sub_5166A0(тело)`), назад — в блок A
+    /// (`{ДИЗ 0x511EA6: mov eax, [edx+0x44]; mov [esi], eax}`, `sub_511DF0`). `None` — запись из
+    /// сейва порта, где звания ещё не было: тело оставляет звание строки `people.txt`.
+    #[serde(default)]
+    pub rank: Option<i32>,
 }
 
 /// Ведёт ли тело запись: человек с ролью `hero`/`antihero` (`HumanInfo+0x1A8` ∈ {1, 4}).
@@ -102,6 +107,7 @@ impl HeroRecord {
             levelup: placement.levelup,
             health_max: placement.health.map(|health| health.max),
             experience: placement.experience,
+            rank: Some(placement.rank),
         }
     }
 
@@ -155,6 +161,10 @@ impl HeroRecord {
         if let (Some(health), Some(max)) = (placement.health.as_mut(), self.health_max) {
             health.max = max;
             health.current = max;
+        }
+        // `A[0]` — звание записи.
+        if let Some(rank) = self.rank {
+            placement.rank = rank;
         }
         // `A[4..6]` из записи; `A[9] = B[2]` — мораль полная.
         if let (Some(experience), Some(recorded)) = (placement.experience.as_mut(), self.experience)
@@ -245,6 +255,7 @@ mod tests {
             levelup: [0; levelup::TRAIT_COUNT],
             health_max: None,
             experience: None,
+            rank: None,
         }
     }
 

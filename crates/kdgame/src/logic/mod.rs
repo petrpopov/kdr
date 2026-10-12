@@ -27,7 +27,7 @@ pub use ai::{
 mod units;
 pub use units::{
     alignment, carrier, experience, hero_records, implant_fade, implants, levelup, observers,
-    people, placement, registry, squad, unit_inv,
+    people, placement, ranks, registry, squad, unit_inv,
 };
 mod gear;
 pub use gear::{

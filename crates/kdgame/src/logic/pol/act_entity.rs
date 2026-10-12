@@ -81,6 +81,12 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
             let removed = ctx.world().disappear(name);
             eprintln!("kdr pol: disappear({name}) -> {removed} body(ies)");
         }
+        // `PoL::AddRankAct` `0x630C60` {ДИЗ}: `sub_5C6A50(+12)`, слот `+0x14` (человек), `sub_538050`,
+        // `sub_514510`; `mov byte [esi+9], 1` — акт мгновенный. Работа — `ScriptWorld::add_rank`.
+        ActVerbKind::AddRank => {
+            let rank = ctx.world().add_rank(name);
+            eprintln!("kdr pol: add_rank({name}) -> {rank:?}");
+        }
         // `PoL::DestructAct` `0x630D10`, см. `DESTRUCT_DAMAGE`. Мир принял глагол
         // (`ScriptWorld::destruct` -> `GameScene::destroy_object`); разрушение безусловное (радиус
         // дескриптора нулевой), число никуда не идёт.

@@ -236,6 +236,8 @@ fn apply_human(
         morale: a(9),
         morale_max: stats[2],
     });
+    // `A[0]` — звание (`sub_5166A0`; конструктор `sub_511DF0` кладёт туда колонку `rank`, `{ДИЗ 0x511E12}`).
+    placement.rank = a(0);
     placement.health = Some(Health {
         current: a(7),
         max: stats[0],
@@ -461,6 +463,8 @@ pub fn import_original_save(bytes: &[u8], assets: &Assets) -> Result<Imported, S
                     morale: hero.stats[2],
                     morale_max: hero.stats[2],
                 }),
+                // Слово `+84` узла (= `+68` записи, `{ПСК sub_57B220}` пишет его последним) — звание.
+                rank: i32::try_from(hero.word84).ok(),
             },
         ));
     }
