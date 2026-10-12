@@ -311,6 +311,7 @@ pub(crate) fn cond_text(cond: &Cond) -> String {
             None => "camera flying".to_owned(),
         },
         Cond::CameraAtBody { name } => format!("camera at body {name}"),
+        Cond::CameraSpline => "camera spline".to_owned(),
         Cond::Selected { name } => format!("selected {name}"),
         Cond::Trade { partner } => match partner {
             None => "trade".to_owned(),

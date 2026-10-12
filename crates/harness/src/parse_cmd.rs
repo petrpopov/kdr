@@ -225,6 +225,7 @@ fn parse_sandbox(rest: &[String]) -> Parsed<SandboxCmd> {
             name: arg(args, 0, "counter жду <имя> <n>")?,
             value: parse_number(args.get(1))?,
         },
+        "act" => SandboxCmd::Act(arg(args, 0, "act жду <имя акта>")?),
         "use_object" => SandboxCmd::UseObject(arg(args, 0, "use_object жду <имя объекта>")?),
         "open_trade" => SandboxCmd::OpenTrade,
         "open_trade_with" => SandboxCmd::OpenTradeWith(arg(args, 0, "open_trade_with жду имя")?),

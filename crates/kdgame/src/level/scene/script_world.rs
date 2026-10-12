@@ -104,7 +104,29 @@ impl GameScene {
     /// [`Self::drawn_body`]); сброс [`World::gpu`] выводит их на экран: [`GpuScene::render`]
     /// пересобирает уровень из [`World::prepared`], не чаще раза за кадр.
     pub(in crate::level::scene) fn script_spawn(&mut self, sys_id: &str) -> usize {
-        self.script_spawn_with_rows(sys_id, &[])
+        let rows = self.scripted_spawn_rows();
+        self.script_spawn_with_rows(sys_id, &rows)
+    }
+
+    /// Добавочные строки спавна ТОЛЬКО для `spawnz`: `Scripts/Spawn/scripted/<уровень>.txt`, формат
+    /// таблицы спавна. `{ВЫВ ПОРТА}` Нужны сценам доремастера 1.8 (`kdrport_update/pc18/`): у
+    /// `game.exe` тела сцен создаются в коде (`sub_5AE1C0(name, 1)` → `sub_53FAA0`), у порта — актом
+    /// `spawnz` по строке с пустой фазой, а строк таких в таблицах 1.8 нет. Файл ДОПИСЫВАЕТСЯ к
+    /// таблице карты (замена `Scripts/Spawn/<уровень>.txt` целиком тащила бы данные игры в
+    /// поставку и спорила бы с переводчиком). Загрузочный проход строк с пустой фазой не ставит —
+    /// на заселение уровня файл не влияет. Нет файла — пусто; битый — пусто и строка в журнал.
+    fn scripted_spawn_rows(&self) -> Vec<crate::logic::spawn::SpawnEntry> {
+        let path = format!("Scripts/Spawn/scripted/{}.txt", self.level.name);
+        let Some(bytes) = self.level.assets.read_bytes(&path) else {
+            return Vec::new();
+        };
+        match crate::logic::spawn::SpawnTable::parse(&self.level.name, &bytes) {
+            Ok(table) => table.entries,
+            Err(error) => {
+                eprintln!("kdr level {}: {path} -- {error}", self.level.name);
+                Vec::new()
+            }
+        }
     }
 
     /// [`Self::script_spawn`] с дописанными к таблице карты строками ([`ScriptedSpawn::extra_rows`]); в игре строк нет.

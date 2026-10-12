@@ -287,6 +287,20 @@ impl PolRuntime {
         true
     }
 
+    /// Шов прогонщика: поставить в очередь именованный акт кампании (`имя = …;`), как его ставит
+    /// сработавший триггер (без обёртки репортёра). `false` — акта с таким именем нет.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_run_act(&mut self, name: &str) -> bool {
+        let Some(id) = self.registry.act_by_name(name) else {
+            return false;
+        };
+        let body = self.registry.act(id).body.clone();
+        let resolver = RegistryActs(&self.registry);
+        self.queue.push_expr(&body, &resolver);
+        eprintln!("kdr pol: debug: act {name} queued");
+        true
+    }
+
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn level(&self) -> Option<&str> {

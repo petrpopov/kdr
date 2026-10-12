@@ -1,0 +1,2 @@
+people	phase	zone	quantity	label	direction	team	hands	implants	backpack	body	head	knee_left	knee_right
+soldier		syndicate	6	s_a	1-12	enemy	penta2_normal	(+ strength_amplifier strength_amplifier strength_amplifier accuracy_implant)	add_06_high	-	-	fiery_grenade	-

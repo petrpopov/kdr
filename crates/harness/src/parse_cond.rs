@@ -285,6 +285,9 @@ fn parse_camera(tokens: &[String]) -> ParsedCond {
         }
         return Ok((Cond::CameraFliesTo { name: None }, 2));
     }
+    if tokens.get(1).map(String::as_str) == Some("spline") {
+        return Ok((Cond::CameraSpline, 2));
+    }
     if tokens.get(1).map(String::as_str) == Some("pivot") {
         let hex = parse_number(tokens.get(2))?;
         return Ok((Cond::CameraPivot(hex), 3));

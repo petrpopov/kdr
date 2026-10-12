@@ -64,6 +64,7 @@ mod parity_saves;
 mod parity_task_conditions;
 mod parity_trade_instances;
 mod parity_voice_lines;
+mod pc18_scenes_act;
 mod screen_content;
 mod script_data;
 mod shader_parser;

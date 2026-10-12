@@ -1,0 +1,2 @@
+people	phase	zone	quantity	label	direction	team	hands	implants	backpack	body	head	knee_left	knee_right
+specops		specops	5	ss_a	1-12	enemy	k16_normal	-	add_16_normal	armor_1	-	-	-

@@ -92,6 +92,16 @@ impl GameScene {
         crate::logic::pol::runtime::peek(|campaign| campaign.counter(name)).flatten()
     }
 
+    /// Шов прогонщика: поставить в очередь именованный акт кампании, как его ставит сработавший
+    /// триггер (проверка сцен без условий запуска). `false` — акта нет.
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_run_campaign_act(&mut self, name: &str) -> bool {
+        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
+            campaign.debug_run_act(name)
+        })
+    }
+
     /// Шов прогонщика: записать счётчик кампании (с уведомлением триггеров, как пишет акт).
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

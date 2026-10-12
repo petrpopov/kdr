@@ -491,6 +491,13 @@ impl GameScene {
     }
 
     /// Кадр перенацеливания орбиты и возврата вида в уровень — см. [`CameraRig::settle`].
+    /// Шов прогонщика: идёт ли пролёт камеры по ключам `.cameras` ([`Camera::play_spline`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_camera_spline_playing(&self) -> bool {
+        self.rig.camera.is_playing_spline()
+    }
+
     /// Пролёты камеры этого уровня (`models/<уровень>.cameras`, [`crate::data::level::cameras`]):
     /// лениво, один раз на сцену. Нет файла (ремастер, ВЗ) — пусто; битый файл — пусто и строка в
     /// журнал (у оригинала поток просто встал бы).
