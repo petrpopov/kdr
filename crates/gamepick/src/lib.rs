@@ -11,8 +11,11 @@
 //!   меняется только после удачного нового выбора.
 //!
 //! В обоих видах — сохранённые установки списком ([`options::installs`], то же, что в окне
-//! настроек; недоступные серые), «Добавить каталог игры…» и «Выход».
+//! настроек; недоступные серые), «Добавить каталог игры…», «Распаковать игру из установщика…»
+//! ([`unpacking`]) и «Выход».
 #![forbid(unsafe_code)]
+
+pub mod unpacking;
 
 use options::game_dir::{validate_game_dir, Lookup};
 use options::installs::{Install, Installs};
@@ -36,6 +39,9 @@ pub enum Action {
     Choose(PathBuf),
     /// «Повторить»: проверить тот же запомненный путь заново.
     Retry,
+    /// «Распаковать игру из установщика…»: (файл установщика, каталог распаковки). Распаковку
+    /// запускает окно ([`unpacking::UnpackJob`]), по готовности — [`Action::Choose`] каталога.
+    Unpack(PathBuf, PathBuf),
     /// «Выход».
     Exit,
 }
@@ -93,6 +99,7 @@ impl Picker {
     ) {
         match action {
             Action::Exit => self.exit = true,
+            Action::Unpack(..) => {}
             Action::Choose(path) => match validate_game_dir(&path) {
                 Ok(_) => {
                     self.message = remember(&path)
@@ -165,13 +172,22 @@ impl Picker {
             }
         }
         ui.add_space(16.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if self.unavailable.is_some() && ui.button("Повторить").clicked() {
                 action = Some(Action::Retry);
             }
             if ui.button(ADD_LABEL).clicked() {
                 if let Some(path) = pick_folder_dialog() {
                     action = Some(Action::Choose(path));
+                }
+            }
+            if ui
+                .button(unpacking::UNPACK_LABEL)
+                .on_hover_text(unpacking::UNPACK_HINT)
+                .clicked()
+            {
+                if let Some((installer, dest)) = unpacking::pick_installer_and_target() {
+                    action = Some(Action::Unpack(installer, dest));
                 }
             }
             if ui.button("Выход").clicked() {
@@ -193,16 +209,35 @@ pub fn pick_folder_dialog() -> Option<PathBuf> {
 struct WindowApp {
     picker: Picker,
     result: Arc<Mutex<Option<PathBuf>>>,
+    /// Идущая распаковка установщика (пока она идёт, окно показывает только её).
+    job: Option<unpacking::UnpackJob>,
 }
 
 impl eframe::App for WindowApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let mut action = None;
-        egui::CentralPanel::default().show(ui, |ui| {
-            action = self.picker.show(ui);
+        if let Some(outcome) = self.job.as_mut().and_then(unpacking::UnpackJob::poll) {
+            self.job = None;
+            match outcome {
+                unpacking::Outcome::Done { dest, .. } => action = Some(Action::Choose(dest)),
+                unpacking::Outcome::Failed(reason) => self.picker.message = Some(reason),
+            }
+        }
+        egui::CentralPanel::default().show(ui, |ui| match &self.job {
+            Some(job) => {
+                ui.add_space(12.0);
+                job.show(ui);
+            }
+            None => action = action.take().or_else(|| self.picker.show(ui)),
         });
-        if let Some(action) = action {
+        if let Some(Action::Unpack(installer, dest)) = &action {
+            self.job = Some(unpacking::UnpackJob::start(
+                installer.clone(),
+                dest.clone(),
+                ctx.clone(),
+            ));
+        } else if let Some(action) = action {
             self.picker
                 .apply(action, &mut |path| options::game_dir::remember(path));
         }
@@ -223,10 +258,11 @@ pub fn run_window(lookup: Lookup) -> Option<PathBuf> {
     let picker = Picker::with_installs(lookup, &options::game_dir::installs());
     // Под каждую сохранённую установку — строка окна (список длиннее десятка не ждём).
     let rows = picker.installs.len().min(10) as f32;
-    let height = 220.0 + if rows > 0.0 { 30.0 + rows * 26.0 } else { 0.0 };
+    let height = 250.0 + if rows > 0.0 { 30.0 + rows * 26.0 } else { 0.0 };
     let app = WindowApp {
         picker,
         result: Arc::clone(&result),
+        job: None,
     };
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

@@ -97,6 +97,8 @@ pub struct OptionsApp {
     available: Vec<bool>,
     /// Папка пользователя, где лежит список; `None` — список только в памяти (тесты).
     installs_dir: Option<PathBuf>,
+    /// Идущая распаковка установщика («Распаковать игру из установщика…»).
+    unpack_job: Option<gamepick::unpacking::UnpackJob>,
 }
 
 impl OptionsApp {
@@ -225,6 +227,7 @@ impl OptionsApp {
             installs: Installs::default(),
             available: Vec::new(),
             installs_dir: None,
+            unpack_job: None,
             logo: None,
             plan,
             frames: 0,
@@ -339,10 +342,22 @@ impl OptionsApp {
         });
         ui.add_space(4.0);
         // Установка, которую открывает окно и запускает «Запуск игры», — строкой прямо над кнопкой.
-        ui.horizontal(|ui| {
+        if let Some(outcome) = self
+            .unpack_job
+            .as_mut()
+            .and_then(gamepick::unpacking::UnpackJob::poll)
+        {
+            self.unpack_job = None;
+            self.finish_unpack(outcome);
+        }
+        ui.horizontal_wrapped(|ui| {
             ui.label("Игра:");
             self.install_picker(ui);
         });
+        if let Some(job) = &self.unpack_job {
+            ui.add_space(4.0);
+            job.show(ui);
+        }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             if ui.button("Запуск игры").clicked() && self.save() {
@@ -708,6 +723,31 @@ impl OptionsApp {
                 self.change_game_dir(path);
             }
         }
+        use gamepick::unpacking::{
+            pick_installer_and_target, UnpackJob, UNPACK_HINT, UNPACK_LABEL,
+        };
+        if ui
+            .add_enabled(self.unpack_job.is_none(), egui::Button::new(UNPACK_LABEL))
+            .on_hover_text(UNPACK_HINT)
+            .clicked()
+        {
+            if let Some((installer, dest)) = pick_installer_and_target() {
+                self.message = None;
+                self.unpack_job = Some(UnpackJob::start(installer, dest, ui.ctx().clone()));
+            }
+        }
+    }
+
+    /// Итог распаковки: готовый каталог проходит тот же путь, что «Добавить каталог игры…»
+    /// (проверка, список установок, переключение окна); итог или причина — в строке сообщений.
+    pub(super) fn finish_unpack(&mut self, outcome: gamepick::unpacking::Outcome) {
+        match outcome {
+            gamepick::unpacking::Outcome::Done { dest, report } => {
+                self.message = Some((report, false));
+                self.change_game_dir(dest);
+            }
+            gamepick::unpacking::Outcome::Failed(reason) => self.message = Some((reason, true)),
+        }
     }
 
     /// Раздел вкладки «Запуск»: сохранённые установки и «Убрать из списка».
@@ -991,6 +1031,39 @@ mod tests {
         app.change_game_dir(dir.clone());
         assert!(app.take_new_root().is_none());
         assert_eq!(options::installs::Installs::load(&user).items().len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Распаковка установщика: готовый каталог добавляется в список и отдаётся окну-хозяину, как
+    /// «Добавить каталог игры…»; ошибка — красной строкой, список не трогается.
+    #[test]
+    fn a_finished_unpack_adds_the_install_like_add_folder() {
+        use gamepick::unpacking::Outcome;
+        let (mut app, dir) = app("unpack-done", false);
+        let user = dir.join("user");
+        app.use_installs_dir(Some(user.clone()));
+        app.finish_unpack(Outcome::Failed("Не распаковано: битый файл".into()));
+        assert!(app.message.clone().unwrap().1);
+        assert!(app.installs.is_empty());
+
+        let game = dir.join("unpacked");
+        make_game(&game);
+        app.finish_unpack(Outcome::Done {
+            dest: game.clone(),
+            report: "Распаковано: 1 файлов".into(),
+        });
+        assert_eq!(
+            app.message.clone().unwrap(),
+            ("Распаковано: 1 файлов".to_owned(), false)
+        );
+        assert_eq!(app.take_new_root(), Some(game.clone()));
+        assert_eq!(
+            options::installs::Installs::load(&user)
+                .last()
+                .unwrap()
+                .path,
+            game
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
