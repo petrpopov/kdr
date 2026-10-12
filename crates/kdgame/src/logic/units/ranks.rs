@@ -66,7 +66,9 @@ impl RankTable {
 
     /// Прочитать [`RANKS_PATH`] через оверлеи игры. Файла нет (данные доремастера) — `None`.
     pub fn load(assets: &Assets) -> Option<Result<Self, TableError>> {
-        assets.read_bytes(RANKS_PATH).map(|bytes| Self::parse(&bytes))
+        assets
+            .read_bytes(RANKS_PATH)
+            .map(|bytes| Self::parse(&bytes))
     }
 
     /// Сколько строк в векторе оригинала (`(end − begin) / 12`).
@@ -133,10 +135,9 @@ pub fn add_rank_line(template: &str, shown_name: &str) -> String {
 mod tests {
     use super::*;
 
+    /// Таблица движка: записи через `\r\n` (`split_records`), байты CP1251.
     fn cp1251(text: &str) -> Vec<u8> {
-        text.chars()
-            .map(|c| mll_core::text::encode_cp1251(c).expect("cp1251"))
-            .collect()
+        crate::data::table::encode_cp1251(&text.replace('\n', "\r\n"))
     }
 
     #[test]
@@ -174,7 +175,11 @@ mod tests {
             2,
             "звание выше таблицы СПУСКАЕТСЯ к последнему: cmovge берёт меньшее"
         );
-        assert_eq!(RankTable::default().promote(3), -1, "пустая таблица: последний = −1");
+        assert_eq!(
+            RankTable::default().promote(3),
+            -1,
+            "пустая таблица: последний = −1"
+        );
     }
 
     #[test]

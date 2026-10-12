@@ -54,7 +54,11 @@ impl GameScene {
             return None;
         }
         placement.rank = next;
-        let template = self.level.strings.get(ranks::ADD_RANK_MESSAGE_KEY).to_owned();
+        let template = self
+            .level
+            .strings
+            .get(ranks::ADD_RANK_MESSAGE_KEY)
+            .to_owned();
         let line = ranks::add_rank_line(&template, &self.shown_body_name(index));
         if !line.is_empty() {
             self.post_message(line);
