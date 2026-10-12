@@ -9,6 +9,7 @@
 //! Два вида чтения рядом:
 //! * байтовые ([`Assets::read_bytes`], [`Assets::file_source`], [`Assets::sound_scripts`]) идут прямо в VFS: байты пака расшифровываются/распаковываются в памяти и диска не касаются;
 //! * прежний путевой API ([`Assets::asset`], [`Assets::screen_file`], …) при первом обращении материализует запись пака в каталог кэша под корнем игры и отдаёт этот путь, чтобы сотни путевых читателей порта работали как были, а байты шли из паков. Кэш контентно-стабилен (извлечь, если нет); это артефакт порта.
+use mll_fs::SubFs as _;
 use options::paths::remove_tree_tolerant;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -129,7 +130,7 @@ impl Assets {
         // Обычный файл рабочего каталога бьёт `Data`/`polmis`. Симлинки исключены, чтобы распакованная фикстура не вышла за корень.
         walk_disk_root(&base, &base, &mut index);
         if let Some(base_str) = base.to_str() {
-            system.mount(Arc::new(mll_fs::HddSubFs::new(base_str)));
+            system.mount(Arc::new(NonEmptyDisk(mll_fs::HddSubFs::new(base_str))));
         }
         // Добавочные файлы `kdrport_update/`: бьют рабочий каталог, уступают моду. Из каждого
         // корня — только `common/` и каталог своей игры ([`update_layers`]).
@@ -649,7 +650,61 @@ fn cache_root_for(base: &Path) -> PathBuf {
     fallback
 }
 
-/// Индексирует каждый настоящий файл под `root` (рекурсивно) как дисковый источник, ПЕРЕЗАПИСЫВАЯ разрешение того же имени из паков: оверлей рабочего каталога побеждает. Пропускаются: симлинки (распакованная фикстура не должна выйти за корень или зациклиться), артефакты копирования macOS (`._*`, `.DS_Store` — оригинал читает паки, не каталоги, и их не видит), девелоперская распаковка `Data_unpacked` и собственный кэш материализации порта.
+/// Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.
+///
+/// {ДИЗ sub_4AAE60} (у kdgame и polmis одинаково): файл сначала открывается с диска (`sub_4B6C10` → `fopen(.., "rb")`, `sub_4B6EA0` пишет размер `ftell` в `+0x1C`); `0x4AAF8F cmp dword ptr [eax+0x1C], 0` / `jne 0x4AB005` — непустой файл диска отдаётся, иначе объект удаляется и читается пак (`0x4AAFA2 call sub_4AB030`); нет и в паках — пустой файл (`sub_4B6D40`). Сам `HddSubFs` повторяет `mll_fs.dll` (там пустой файл существует, сверено оракулом), поэтому правило — здесь, а не в `mll_fs`.
+struct NonEmptyDisk(mll_fs::HddSubFs);
+
+impl NonEmptyDisk {
+    fn has_bytes(&self, path: &mll_fs::FsPath) -> bool {
+        self.0.file_size(path).is_some_and(|size| size > 0)
+    }
+}
+
+impl mll_fs::SubFs for NonEmptyDisk {
+    fn file_exists(&self, path: &mll_fs::FsPath) -> bool {
+        self.has_bytes(path) || self.0.is_dir(path)
+    }
+    fn file_size(&self, path: &mll_fs::FsPath) -> Option<u64> {
+        self.0.file_size(path).filter(|size| *size > 0)
+    }
+    fn is_dir(&self, path: &mll_fs::FsPath) -> bool {
+        self.0.is_dir(path)
+    }
+    fn is_readonly(&self, path: &mll_fs::FsPath) -> bool {
+        self.0.is_readonly(path)
+    }
+    fn date(&self, path: &mll_fs::FsPath) -> i64 {
+        self.0.date(path)
+    }
+    fn read(&self, path: &mll_fs::FsPath) -> mll_fs::FsResult<Vec<u8>> {
+        self.0.read(path)
+    }
+    fn write(
+        &self,
+        path: &mll_fs::FsPath,
+        append: bool,
+    ) -> mll_fs::FsResult<Box<dyn std::io::Write>> {
+        self.0.write(path, append)
+    }
+    fn make_dir(&self, path: &mll_fs::FsPath) -> mll_fs::FsResult<()> {
+        self.0.make_dir(path)
+    }
+    fn delete_file(&self, path: &mll_fs::FsPath) -> mll_fs::FsResult<()> {
+        self.0.delete_file(path)
+    }
+    fn list(&self, dir: &mll_fs::FsPath) -> Vec<String> {
+        self.0.list(dir)
+    }
+    fn disk_path(&self) -> String {
+        self.0.disk_path()
+    }
+    fn system_readonly(&self) -> bool {
+        self.0.system_readonly()
+    }
+}
+
+/// Индексирует каждый настоящий НЕПУСТОЙ файл под `root` (рекурсивно) как дисковый источник, ПЕРЕЗАПИСЫВАЯ разрешение того же имени из паков: оверлей рабочего каталога побеждает. Файл нулевого размера пропускается — у оригинала он не перекрывает пак ([`NonEmptyDisk`]). Пропускаются также: симлинки (распакованная фикстура не должна выйти за корень или зациклиться), артефакты копирования macOS (`._*`, `.DS_Store` — оригинал читает паки, не каталоги, и их не видит), девелоперская распаковка `Data_unpacked` и собственный кэш материализации порта.
 fn walk_disk_root(base: &Path, root: &Path, index: &mut HashMap<String, Source>) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
@@ -678,6 +733,10 @@ fn walk_disk_root(base: &Path, root: &Path, index: &mut HashMap<String, Source>)
             }
             walk_disk_root(base, &path, index);
         } else if file_type.is_file() {
+            // Пустой файл диска не перекрывает пак ([`NonEmptyDisk`]).
+            if entry.metadata().is_ok_and(|meta| meta.len() == 0) {
+                continue;
+            }
             let Ok(relative) = path.strip_prefix(base) else {
                 continue;
             };
@@ -1221,6 +1280,55 @@ mod vfs_order_tests {
             .iter()
             .any(|name| { name == ".ds_store" || name.starts_with("._") || name.contains("/._") }));
         // (Путевой поиск явно названного форка падает в форму промаха рабочего каталога, как до переключения на VFS: движок его не спрашивает, важна защита листинга выше.)
+    }
+
+    /// {ДИЗ sub_4AAE60 0x4AAF8F}: файл диска нулевого размера оригинал не отдаёт, а читает пак. Пустой файл не перекрывает пак ни в байтовом чтении, ни в путевом, ни в звуковом источнике, ни когда его подложили после построения индекса; непустой — перекрывает, как прежде.
+    #[test]
+    fn an_empty_disk_file_does_not_shadow_the_pack() {
+        let root = TempRoot::new("emptydisk");
+        root.pak(
+            "Data",
+            "d.pak",
+            &[
+                ("Scripts/levels.txt", b"pack levels\n"),
+                ("Scripts/late.txt", b"pack late\n"),
+                ("Scripts/full.txt", b"pack full\n"),
+            ],
+        );
+        root.file("Scripts/levels.txt", b"");
+        root.file("Scripts/full.txt", b"disk full\n");
+        root.file("Scripts/only_disk.txt", b"");
+
+        let assets = Assets::with_mod(root.0.clone(), "");
+        assert_eq!(
+            assets.read_bytes("scripts/levels.txt").unwrap(),
+            b"pack levels\n"
+        );
+        assert_eq!(
+            fs::read(assets.asset("Scripts/levels.txt")).unwrap(),
+            b"pack levels\n"
+        );
+        assert_eq!(
+            assets.file_source().read("scripts/levels.txt").unwrap(),
+            b"pack levels\n"
+        );
+        assert_eq!(
+            assets.read_bytes("scripts/full.txt").unwrap(),
+            b"disk full\n"
+        );
+        // Подложенный после обхода пустой файл тоже не бьёт пак (верхний слой `System`).
+        root.file("Scripts/late.txt", b"");
+        assert_eq!(
+            assets.read_bytes("scripts/late.txt").unwrap(),
+            b"pack late\n"
+        );
+        // Пустой файл, которого нет в паках: оригинал отдаёт пустой файл (`sub_4B6D40`).
+        assert_eq!(
+            assets
+                .read_bytes("scripts/only_disk.txt")
+                .unwrap_or_default(),
+            b""
+        );
     }
 
     /// `Data_unpacked` — не источник: даже лежащая в нём одноимённая копия не перекрывает пак для ИГРОВОГО логического имени (замок против соблазна «вернуть оверлей ради тестов»). Сам каталог под своим именем `data_unpacked/...` диску виден — как оригиналу: это настоящий подкаталог рабочего каталога.
