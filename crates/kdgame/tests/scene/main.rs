@@ -91,6 +91,7 @@ mod parity_story_films;
 mod parity_trader_damage;
 mod parity_visibility_cones;
 mod parity_voice_senders;
+mod pc18_cameras_and_routes;
 mod perf_frame;
 mod saves_msav_extra;
 mod saves_msav_load;
