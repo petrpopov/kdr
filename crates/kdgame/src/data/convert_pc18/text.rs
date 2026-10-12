@@ -27,7 +27,7 @@ impl Sheet {
     }
 
     /// Ячейка `row` в колонке `col`; нет такой ячейки — пусто.
-    pub(super) fn cell<'a>(row: &'a [String], col: usize) -> &'a str {
+    pub(super) fn cell(row: &[String], col: usize) -> &str {
         row.get(col).map_or("", String::as_str)
     }
 }

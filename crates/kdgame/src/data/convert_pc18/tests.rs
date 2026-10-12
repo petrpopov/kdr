@@ -41,7 +41,7 @@ fn reader(files: &HashMap<String, Vec<u8>>) -> impl Fn(&str) -> Option<Vec<u8>> 
     move |path: &str| files.get(path).cloned()
 }
 
-fn file<'a>(output: &'a Output, path: &str) -> String {
+fn file(output: &Output, path: &str) -> String {
     let bytes = &output
         .files
         .iter()
