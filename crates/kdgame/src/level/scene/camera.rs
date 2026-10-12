@@ -491,6 +491,34 @@ impl GameScene {
     }
 
     /// Кадр перенацеливания орбиты и возврата вида в уровень — см. [`CameraRig::settle`].
+    /// Пролёты камеры этого уровня (`models/<уровень>.cameras`, [`crate::data::level::cameras`]):
+    /// лениво, один раз на сцену. Нет файла (ремастер, ВЗ) — пусто; битый файл — пусто и строка в
+    /// журнал (у оригинала поток просто встал бы).
+    pub(in crate::level::scene) fn level_cameras(
+        &self,
+    ) -> &crate::data::level::cameras::LevelCameras {
+        self.level.cameras.get_or_init(|| {
+            let path = crate::data::level::cameras::logical_path(&self.level.name);
+            let Some(bytes) = self.level.assets.read_bytes(&path) else {
+                return crate::data::level::cameras::LevelCameras::default();
+            };
+            match crate::data::level::cameras::parse(&bytes) {
+                Ok(cameras) => {
+                    eprintln!(
+                        "kdr level {}: {path} -- {} camera track(s)",
+                        self.level.name,
+                        cameras.by_name.len()
+                    );
+                    cameras
+                }
+                Err(error) => {
+                    eprintln!("kdr level {}: {path} -- {error}", self.level.name);
+                    crate::data::level::cameras::LevelCameras::default()
+                }
+            }
+        })
+    }
+
     pub(in crate::level::scene) fn settle_camera(&mut self) -> bool {
         self.rig
             .settle(&self.level.world_trace, self.world.grid.as_ref())

@@ -61,6 +61,8 @@ impl GpuScene for GameScene {
         self.tick_scroll_hold(dt.as_secs_f32());
         // Один кадр полёта фокуса — 0.2 с `Cameraman::MoveTo`. После `Camera::update`: нажатая `WASDQE` уже отменила полёт, а отменённый не должен получить кадр.
         self.rig.camera.advance_flight(dt.as_secs_f32());
+        // Пролёт по ключам `.cameras` (`camspline`) — тот же кадр оператора.
+        self.rig.camera.advance_spline(dt.as_secs_f32());
         // Начальный ход камеры, один раз, на первом кадре с отрядом (гипотеза — см. `Self::squad_introduced`).
         if !self.world.squad_introduced {
             if let Some(position) = self.focus_subject_position() {

@@ -128,6 +128,8 @@ pub struct Camera {
     initial_orbit_distance: f32,
     /// Текущий перелёт, если есть ([`Self::fly_to`]).
     flight: Option<CameraFlight>,
+    /// Текущий пролёт по ключам `.cameras`, если есть ([`Self::play_spline`]).
+    spline: Option<CameraSpline>,
     /// РЕЖИМ камеры: `Some(body)` — режим `2`, `PersonBoneCameraStrategy` на `view_bone` тела.
     /// Оригинал хранит объект стратегии (`cam+264`) и сверяет вид `*(*(cam+76) - 4) == 2`
     /// (`sub_56FF10`, `sub_445B70`); у порта режим — индекс тела. Пока `Some`, позу пишет ТОЛЬКО
@@ -154,6 +156,16 @@ struct CameraFlight {
     destination: CameraPose,
     duration_seconds: f32,
     elapsed_seconds: f32,
+}
+
+/// Пролёт по ключам `.cameras` ≙ трек `Cameraman`, который ставит `sub_4C65B0` (зовёт его
+/// `PoL::CamSplineAct` через `sub_494740`): ключи файла как есть, впереди ключ ТЕКУЩЕЙ позы на
+/// `t = −0.1`, позади ключ «выровненной» конечной позы на `последний + 0.05`; часы с `−0.1`.
+#[derive(Debug, Clone, PartialEq)]
+struct CameraSpline {
+    keys: crate::data::level::keyanim::KeyTracks,
+    clock: f32,
+    end: f32,
 }
 
 impl Camera {
@@ -332,6 +344,7 @@ impl Camera {
             orbit_distance,
             initial_orbit_distance: orbit_distance,
             flight: None,
+            spline: None,
             attached_body: None,
             person_pitch: 0.0,
             person_yaw: 0.0,
@@ -690,6 +703,8 @@ impl Camera {
         {
             return;
         }
+        // Новый `MoveTo` чистит очередь оператора — и пролёт по ключам тоже (`sub_523EA0`).
+        self.spline = None;
         if !seconds.is_finite() || seconds <= 0.0 {
             self.flight = None;
             self.pose = destination;
@@ -702,6 +717,94 @@ impl Camera {
             duration_seconds: seconds + Self::FLIGHT_START_KEY_SECONDS,
             elapsed_seconds: 0.0,
         });
+    }
+
+    /// ≙ `sub_4C65B0` (`Cameraman`, трек по ключам; вызывающий — `PoL::CamSplineAct::start`
+    /// `sub_631F90` через `sub_494740`, который чистит очередь оператора): камера летит по `keys`.
+    ///
+    /// `{ПСК sub_4C65B0}` трек оператора = копия обоих треков `keys` + ключ ТЕКУЩЕЙ позы на `−0.1`
+    /// (`0xBDCCCCCD`, `sub_441260`) + ключ на `max(последние) + 0.05` с местом и взглядом на
+    /// `последний + 1.0`, взгляд ВЫРОВНЕН (базис «вправо = взгляд × верх мира», без крена); часы
+    /// с `−0.1`, полёт, пока часы меньше последнего ключа. У порта крена нет вовсе, поэтому
+    /// выравнивание — то же направление. Пустые треки — ничего.
+    pub fn play_spline(&mut self, keys: &crate::data::level::keyanim::KeyTracks) {
+        use crate::data::level::keyanim::{AngleKey, TransKey};
+        if self.attached_body.is_some() || keys.is_empty() {
+            return;
+        }
+        let mut track = keys.clone();
+        let last = track.duration();
+        let start = TransKey {
+            t: -Self::FLIGHT_START_KEY_SECONDS,
+            pos: self.pose.position.to_array(),
+        };
+        let start_rot = AngleKey {
+            t: -Self::FLIGHT_START_KEY_SECONDS,
+            rot: spline_rotation_of(self.forward()),
+        };
+        let end_t = last + 0.05;
+        let end_pos = track.sample_translation(last + 1.0);
+        let end_rot = track.sample_rotation(last + 1.0);
+        let end_forward = crate::data::level::cameras::forward_of([
+            -end_rot[0],
+            end_rot[1],
+            end_rot[2],
+            end_rot[3],
+        ]);
+        track.trans.insert(0, start);
+        track.angles.insert(0, start_rot);
+        track.trans.push(TransKey {
+            t: end_t,
+            pos: end_pos,
+        });
+        track.angles.push(AngleKey {
+            t: end_t,
+            rot: spline_rotation_of(Vec3::from_array(end_forward)),
+        });
+        self.flight = None;
+        self.spline = Some(CameraSpline {
+            keys: track,
+            clock: -Self::FLIGHT_START_KEY_SECONDS,
+            end: end_t,
+        });
+    }
+
+    /// Идёт ли пролёт по ключам ([`Self::play_spline`]).
+    #[must_use]
+    pub fn is_playing_spline(&self) -> bool {
+        self.spline.is_some()
+    }
+
+    /// Кадр пролёта по ключам: часы `+= dt`, поза = выборка треков (`sub_440100`/`sub_440010`),
+    /// взгляд — [`crate::data::level::cameras::forward_of`] от кватерниона с `w = −w`. На последнем
+    /// ключе пролёт кончается в конечной позе. `true`, пока идёт.
+    pub fn advance_spline(&mut self, dt_seconds: f32) -> bool {
+        let Some(spline) = self.spline.as_mut() else {
+            return false;
+        };
+        if dt_seconds.is_finite() && dt_seconds > 0.0 {
+            spline.clock += dt_seconds;
+        }
+        let time = spline.clock.min(spline.end);
+        let position = Vec3::from_array(spline.keys.sample_translation(time));
+        let [w, x, y, z] = spline.keys.sample_rotation(time);
+        let forward = Vec3::from_array(crate::data::level::cameras::forward_of([-w, x, y, z]));
+        let done = spline.clock >= spline.end;
+        if done {
+            self.spline = None;
+        }
+        if position.is_finite() && forward.is_finite() && forward.length_squared() > 0.0 {
+            let forward = forward.normalize();
+            self.pose = CameraPose {
+                position,
+                yaw_radians: forward
+                    .x
+                    .atan2(forward.y)
+                    .rem_euclid(core::f32::consts::TAU),
+                pitch_radians: forward.z.clamp(-1.0, 1.0).asin(),
+            };
+        }
+        !done
     }
 
     /// Продвигает перелёт [`Self::fly_to`] на `dt_seconds`, пишет позу; `true`, пока идёт
@@ -771,6 +874,7 @@ impl Camera {
     /// Сбрасывает перелёт, оставляя камеру где она есть: так делает каждое РУЧНОЕ управление.
     pub fn cancel_flight(&mut self) {
         self.flight = None;
+        self.spline = None;
     }
 
     /// Зажимает [`CameraPose::pitch_radians`] в орбитальный коридор `sub_4C5E40` (35°..89.9° вниз). Оригинал
@@ -1164,4 +1268,19 @@ fn finite_bounds_radius(bounds: &Obb3, center: Vec3) -> Option<f32> {
         radius = radius.max(corner.distance(center));
     }
     radius.is_finite().then_some(radius)
+}
+
+/// Кватернион трека `(w, x, y, z)` для взгляда `forward` без крена — обратное
+/// [`crate::data::level::cameras::forward_of`] с `w = −w`: базис камеры (столбцы «вправо, вверх,
+/// −вперёд», «вправо = вперёд × верх мира») → кватернион (`sub_4B09C0`) → `w = −w`
+/// (`{ПСК sub_4C65B0}`).
+fn spline_rotation_of(forward: Vec3) -> [f32; 4] {
+    let forward = forward.normalize_or_zero();
+    let mut right = forward.cross(Camera::WORLD_UP).normalize_or_zero();
+    if right == Vec3::ZERO {
+        right = Vec3::X;
+    }
+    let up = right.cross(forward).normalize_or_zero();
+    let q = glam::Quat::from_mat3(&glam::Mat3::from_cols(right, up, -forward));
+    [-q.w, q.x, q.y, q.z]
 }

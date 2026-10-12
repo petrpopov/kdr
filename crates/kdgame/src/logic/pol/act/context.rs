@@ -251,6 +251,12 @@ pub(super) enum Timing {
     CamFocus {
         started_at: f32,
     },
+    /// `camspline(N[, t])`/`cam(N[, t])` — `PoL::CamSplineAct`: готов, когда часы дошли до `ends_at`
+    /// (`sub_632150`: `now − end >= 0`). `start` (`sub_631F90`) кладёт `now + длина`; пролёта нет —
+    /// поле конструктора (`0`), и акт кончается на первом `update`.
+    CamSpline {
+        ends_at: f32,
+    },
     /// `camfollow` — никогда не готов и не считается.
     /// `attached` — то, что нашёл `start` (`0x631E70`); `update` (`0x631EA0`) проверяет сохранённый
     /// указатель,

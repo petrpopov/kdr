@@ -65,13 +65,38 @@
 //! `start`; `0x631EA0` перечитывает СОХРАНЁННЫЙ указатель (`if (*(this + 24) != nullptr)`), а не
 //! имя. `camfollow`, чьего тела не было при старте акта, не наводится никогда.
 //!
-//! # `camspline` и `camset` здесь НЕТ
+//! # `camspline(N[, t])` / `cam(N[, t])` — пролёт по ключам `.cameras`
 //!
-//! `camspline` — 0 вхождений в живых файлах; `camset` — зарегистрированное слово без класса
-//! `PoL::*Act` и без вхождений. Остаются заглушками; писать их значило бы нарушить запрет 2.
+//! Оба слова — узел 42, класс `PoL::CamSplineAct` (vtable `0x69AA2C`; `start` `sub_631F90`,
+//! `update` `sub_632150`). `{ПСК sub_631F90}`: камера берётся у уровня по имени (слот `+88`
+//! уровня — карта `sub_41E3F0`, [`crate::data::level::cameras`]); `t == 0` — оба трека целиком,
+//! иначе трек из двух ключей НАЧАЛЬНОЙ позы пролёта на `0` и `t`; трек — оператору
+//! (`sub_494740` → `sub_4C65B0`, [`crate::level::camera::Camera::play_spline`]); конец акта = `now +
+//! max(последние времена двух треков)`; `update` — `now − end >= 0`. Камеры нет — конец остаётся
+//! нулём конструктора, акт кончается на первом `update`. Флаг интерфейса, который акт ставит
+//! (`+72`/`+76` объекта `sub_403F60()+32`) и возвращает в конце, не прочитан — не переносится.
+//! `{ДАН}` в актах ремастера и ВЗ 0 вхождений, файлов `.cameras` нет; живой пролёт — `prison`
+//! `Camera01` доремастера 1.8 (сцена `Episode2::Scene1`, `kdrport_update/pc18`).
+//!
+//! `camset` — зарегистрированное слово без класса `PoL::*Act` и без вхождений: заглушка.
 
 use super::act::ActCtx;
 use super::ast::Arg;
+
+/// `PoL::CamSplineAct::start` `0x631F90`: имя пролёта и необязательное время стоянки; ответ — длина
+/// поставленного трека в секундах, `None` — пролёта у уровня нет.
+pub fn spline_start(args: &[Arg], ctx: &mut ActCtx<'_>) -> Option<f32> {
+    let name = subject(args)?;
+    #[allow(clippy::cast_possible_truncation)]
+    let hold = args.get(1).and_then(Arg::as_number).unwrap_or(0.0) as f32;
+    let seconds = ctx.world().camera_spline(name, hold);
+    if seconds.is_none() {
+        eprintln!(
+            "kdr pol: camspline({name}) -- the level has no such camera; the act ends at once"
+        );
+    }
+    seconds
+}
 
 /// `sys_id`/имя точки/имя объекта, которое несёт камерный глагол.
 /// Пустая строка не находится ни в реестре, ни в карте, ни среди объектов — отдельной ветки не

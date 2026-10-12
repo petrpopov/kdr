@@ -1440,6 +1440,32 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.center_camera_on_over(point, seconds);
     }
 
+    /// ≙ `PoL::CamSplineAct::start` `sub_631F90`: пролёт уровня по имени, `hold == 0` — целиком, иначе
+    /// стоять в начальной позе `hold` секунд (`sub_440100`/`sub_440010` на `0`, два ключа
+    /// `sub_441260` на `0` и `hold`); оператору — [`Camera::play_spline`].
+    fn camera_spline(&mut self, name: &str, hold: f32) -> Option<f32> {
+        let track = self.level_cameras().get(name)?.clone();
+        let keys = if hold == 0.0 {
+            track.keys
+        } else {
+            use crate::data::level::keyanim::{AngleKey, KeyTracks, TransKey};
+            let pos = track.keys.sample_translation(0.0);
+            let rot = track.keys.sample_rotation(0.0);
+            KeyTracks {
+                trans: vec![TransKey { t: 0.0, pos }, TransKey { t: hold, pos }],
+                angles: vec![AngleKey { t: 0.0, rot }, AngleKey { t: hold, rot }],
+            }
+        };
+        let duration = keys.duration();
+        self.rig.camera.play_spline(&keys);
+        self.cursor.pick_dirty = true;
+        eprintln!(
+            "kdr level {}: camspline({name}, {hold}) -> {duration}s",
+            self.level.name
+        );
+        Some(duration)
+    }
+
     /// ≙ `sub_6341B0` (`0x6341B0`): сцена ждёт ухода виджета `"LoadingScreen"`. Чтение функции целиком (и почему уровень порта отвечает «открыто») — [`crate::logic::script_scene::ScriptSceneMode::gate_open`].
     fn scene_gate_open(&self) -> bool {
         crate::logic::script_scene::ScriptSceneMode::gate_open(self.ui.screens)

@@ -31,6 +31,8 @@ impl LeafAct {
                 remaining: call.args.first().and_then(Arg::as_number).unwrap_or(0.0) as f32,
             },
             ActVerbKind::CamFocus => Timing::CamFocus { started_at: 0.0 },
+            // `cam` и `camspline` — один узел 42 (`CAMSPLINE_ACT`), один класс.
+            ActVerbKind::CamSpline | ActVerbKind::Cam => Timing::CamSpline { ends_at: 0.0 },
             // Конструктор `PoL::CamFollowAct` оставляет `+24` (сущность) пустым — и здесь так же.
             ActVerbKind::CamFollow => Timing::CamFollow { attached: false },
             // Конструктор `PoL::DoorAct` `sub_62FF20` оставляет `+24` (остаток) нулём, его заполняет `start`.
@@ -88,6 +90,12 @@ impl Act for LeafAct {
                     ctx.time - CAMFOCUS_SECONDS
                 };
             }
+            // `CamSplineAct::start` 0x631F90: пролёт уровня оператору, конец = сейчас + длина.
+            Timing::CamSpline { ends_at } => {
+                if let Some(seconds) = crate::logic::pol::act_cam::spline_start(&self.args, ctx) {
+                    *ends_at = ctx.time + seconds;
+                }
+            }
             // `CamFollowAct::start` 0x631E70 ищет тело ОДИН раз и помнит, нашёл ли; наведение — в
             // каждом `update`.
             Timing::CamFollow { attached } => {
@@ -140,6 +148,12 @@ impl Act for LeafAct {
             }
             Timing::CamFocus { started_at } => {
                 if ctx.time - *started_at >= CAMFOCUS_SECONDS {
+                    self.done = true;
+                }
+            }
+            // `CamSplineAct::update` 0x632150: `now − end >= 0` → готов.
+            Timing::CamSpline { ends_at } => {
+                if ctx.time - *ends_at >= 0.0 {
                     self.done = true;
                 }
             }
