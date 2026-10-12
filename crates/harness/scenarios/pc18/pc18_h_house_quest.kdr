@@ -1,0 +1,28 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# Переводчик 1.8 (docs/preremaster-convert-spec.md, этапы 5-6): имена из колонок таблиц 1.8
+# (locale2.txt перевода), задания quests_1.txt -> pc18_quests_1.act + реплики в locale.txt.
+# 1) Имя героя на листе персонажа не пустое: people.player.name 1.8 «Хакер».
+# 2) Разговор с Бартоломью выдаёт задание start_game (держатель bartolomiu, выдача по
+#    разговору): окно реплики со Start message 1.8, задание идёт.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+expect level h_house
+sandbox select player
+press I
+wait screen InventoryScreen timeout 300
+expect widget InventoryScreen hero_name "Хакер"
+press Escape
+expect screen game
+
+sandbox select player
+sandbox use_body bartolomiu
+wait until trace has walk_end within 900 ticks timeout 1000
+wait until say line~"Бартоломью: Эй, парень" timeout 600
+expect quest start_game Started
+press Escape
+wait 100 ticks
+expect quest start_game Started
+expect quest mainline_00 NotStarted

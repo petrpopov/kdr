@@ -81,3 +81,14 @@ fn preremaster_sandbox_walks_with_move_points_shown() {
     };
     assert!(ok, "сценарий провален:\n{log}");
 }
+
+/// КДР 1.8: переводчик старых таблиц (`kdrport_converted/`) — имя героя из колонки `name`
+/// `people.txt`, Бартоломью выдаёт задание `start_game` репликой из `quests_1.txt`.
+#[test]
+fn preremaster_bartolomiu_gives_the_converted_quest() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_quest.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(log.contains("kdr convert 1.8"), "слой перевода подключён:\n{log}");
+}
