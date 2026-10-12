@@ -30,7 +30,7 @@ fn act_sources(dir: &Path) -> Vec<(String, Vec<u8>)> {
         .expect("Scripts/acts перевода")
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "act"))
+        .filter(|path| crate::common::shipped_corpus::is_data_file(path, "act"))
         .map(|path| {
             (
                 path.file_name().unwrap().to_string_lossy().into_owned(),
