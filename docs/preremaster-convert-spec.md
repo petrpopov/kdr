@@ -38,14 +38,14 @@ LF (так же читает `data::table`). `{ДАН}` в `upd1_04` 135 стр�
   Scripts/acts/pc18_common.act       общие условия «эпизод/фаза», счётчики «задание идёт»
   Scripts/acts/pc18_quests_1.act     задания эпизода 1 (quests_1.txt) … pc18_quests_4.act
   Scripts/acts/pc18_sscenes.act      триггеры запуска сцен из sscenes/episode0..3.txt
+  Scripts/Spawn/<карта>.txt          таблица 1.8 этой карты + строки отряда сцен (раздел 7.y)
 ```
 
 Ручные файлы (пишутся людьми один раз, лежат в поставке):
 
 ```
-kdrport_update/pc18/Scripts/acts/pc18_scenes.act     13 сцен как именованные акты (раздел 7)
-kdrport_update/pc18/Scripts/acts/pc18_sys.act        системные счётчики (nturns и т.п.), транспорт (раздел 8)
-kdrport_update/pc18/Scripts/Spawn/<карта>.txt        недостающие строки отряда сцен (раздел 7)
+kdrport_update/pc18/Scripts/acts/pc18_scenes.act     13 сцен: акты и проверки классов (разделы 6.5, 7)
+kdrport_update/pc18/Scripts/acts/pc18_sys.act        системные счётчики, если сцены их используют; транспорт (раздел 8)
 kdrport_update/pc18/Scripts/pol/{unit_inv,camera,…}  этап 4
 ```
 
@@ -325,17 +325,19 @@ Inprogress, только при держателе и разговоре); вы�
 выражение `{ВЫВ}`: «текущий уровень из эпизода E и фаза из набора S» =
 `context(L1,p1) | context(L1,p2) | … ` по всем уровням эпизода E (`levels.txt`) и фазам S. Это же
 даёт то, что у `game.exe` выходит само собой: задание живёт только в своём эпизоде (3.1).
-Переводчик пишет такие условия один раз в `pc18_common.act` как именованные
-(`condition pc18_ep1_ph0123 = context(h_house,0) | … ;`, узел `COND_DEFINE`) и ссылается по
-имени в `depends_on`. `{ДАН}` живые `.act` ремастера `condition` не используют — **проверить
-тестом**, что порт разрешает ссылку на `condition` из `depends_on` (`CondKind::Ref`).
+Переводчик пишет такие условия один раз в `pc18_common.act` как именованные — имя
+`pc18_e<эпизод порта>_ph<фазы>` (`condition pc18_e0_ph0123 = context(h_house,0) | … ;`, узел
+`COND_DEFINE`; `quests_1` → `e0`) и ссылается по
+имени в `depends_on`. `{ДАН}` живые `.act` ремастера `condition` не используют; порт ссылку
+разрешает (`registry.rs` `build_bare_name`: голое имя → `CondKind::Ref` на объявленное условие,
+неизвестное имя — `false` и строка в `unresolved`) — закрепить тестом переводчика.
 
 `depends_on` = `<условие эпизода/фазы> & <условия из Dependencies через &>`.
 
 Пример `{ДАН}` `mainline_00` (Phase `0;1;2;3`, Dependencies `quest(start_game,gone)`) →
-`depends_on : pc18_ep1_ph0123 & passed(start_game);`
+`depends_on : pc18_e0_ph0123 & passed(start_game);`
 `syndicate_06b` (`quest (syndicate_05a, gone), hero_in_team(job), quest(syndicate_06a,notstarted)`)
-→ `depends_on : pc18_ep1_ph0123 & passed(syndicate_05a) & hero(job) & not_started(syndicate_06a);`
+→ `depends_on : pc18_e0_ph0123 & passed(syndicate_05a) & hero(job) & not_started(syndicate_06a);`
 
 ### 3.7 Награды (`sub_580C40`)
 
@@ -367,8 +369,9 @@ Inprogress, только при держателе и разговоре); вы�
   `{ДАН}` `samlee_02a` (`add_hero(moru)`), `samlee_08` (`add_hero(dinara)`).
 - **Смена эпизода** (`sub_57F610` при `a2 != 0`): у всех заданий в состоянии 1 — тот же слот 1
   Start-бонусов; у всех заданий с заголовком — стереть запись журнала. ⇒ в `pc18_common.act`
-  для каждого эпизода E `strigger pc18_leave_epE = episode(E+1) : eraserec(…все <rec> эпизода…)`
-  и для заданий из первого пункта `… & remove_hero(X)`. `{ДАН}` у ремастера это сделано руками
+  для файла `quests_N` `strigger pc18_leave_e<N-1> = episode(N) : eraserec(…все <rec> файла…)`
+  и для заданий из первого пункта `… & remove_hero(X)`. Эпизоды порта считаются с нуля
+  (`levels.txt` колонка `episode`, `Campaign::episode`): `quests_N` живёт в эпизоде N−1. `{ДАН}` у ремастера это сделано руками
   (`erase_lowcity`, `erase_highcity`, `erase_skycity` в `__sys.act`).
 
 Привязка наград к обработчикам:
@@ -402,7 +405,7 @@ Inprogress, только при держателе и разговоре); вы�
 
 ```
 quest mainline_00 =
-	depends_on	:	pc18_ep1_ph0123 & passed(start_game);
+	depends_on	:	pc18_e0_ph0123 & passed(start_game);
 	task		:	talk(moru);
 	start_task	:	talk(bartolomiu);
 	end_task	:	talk(bartolomiu);
@@ -431,7 +434,7 @@ quest mainline_00 =
 
 ```
 quest job_join =
-	depends_on	:	pc18_ep1_ph0123;
+	depends_on	:	pc18_e0_ph0123;
 	task		:	talk(job);
 	on success	:	say(job,job_join_success) & add_hero(job);
 .
@@ -446,7 +449,7 @@ add_news(news_06_ug)`, Failed `add_news(news_06_ug)`):
 
 ```
 quest system_01 =
-	depends_on	:	pc18_ep1_ph0123;
+	depends_on	:	pc18_e0_ph0123;
 	task		:	dead(motty);
 	on success	:	add_news(news_06_ug) & phase(1) & alignment(player,samlee,enemy) & alignment(player,mercenaries,enemy);
 	on failure	:	add_news(news_06_ug);
@@ -462,13 +465,13 @@ on_dead(motty) : phase(1) & …` в `__sys.act`) — по смыслу совп�
 
 ```
 quest quest_hacker_01_00 =
-	depends_on	:	pc18_ep1_ph0123;
+	depends_on	:	pc18_e0_ph0123;
 	task		:	kill(gorn4);
 	on start	:	addrec(quest_hacker_01_00q,quest_hacker_01_00_header,quest_hacker_01_00_entry);
 .
 ```
 
-Запись стирается на смене эпизода (`pc18_leave_ep1`). Ремастер сделал то же триггерами
+Запись стирается на смене эпизода (`pc18_leave_e0`). Ремастер сделал то же триггерами
 (`strigger start_game = context(h_house,0) & hero(player) : addrec(quest_hacker_1q,…)`,
 `erase_lowcity`) — совпадает по поведению.
 
@@ -556,3 +559,666 @@ quest quest_hacker_01_00 =
 Ремастер: 150 строк, у каждой один ключ `<имя>_talk` с озвучкой; 107 имён только у ремастера
 (`police_n`, `soldier_b…e`, `specops_1..3`, …). Ремастеровы `*_talk` в вывод не попадают.
 
+## 5. Реплики сцен: `ssphrases.txt` → `locale.txt` (этап 6)
+
+
+{ДАН} `scripts/ssphrases.txt` в `scripts.pak` и в `upd1_04.pak` — побайтно одинаковы (md5
+`478eaba0…`). Колонки `name`, `content`; 14 строк, все используются сценами выше (`episode1.scene6.troy`,
+`episode1.scene7.{moru1,moru2,moru3,tomas1,tomas2,hacker}`, `episode3.scene3.{hacker1,hacker2,tony1,tony2,tony3,job}`,
+`episode4.scene1.roby`).
+{ПСК `sub_5AD260`} Каждый вызов перечитывает файл, ищет строку по колонке 0, отдаёт колонку 1;
+нет — `"<no phrase>"`. Голос — та же разметка `$(путь)`, что в квестах (`sub_5827A0`: текст до
+`$(`, звук `sounds/<путь>.wav`) {ВЫВ: тот же разбор у `sub_5AF960`→`sub_4FCD00`; не проверено}.
+
+Перевод — строки ПЕРЕВОДЧИКА (не ручные: тексты из данных пользователя) в
+`kdrport_converted/Scripts/pol/locale.txt` (колонки ремастера `sys_id`, `text`, `sound`, `description`):
+
+| вход | выход |
+|---|---|
+| `episode1.scene6.troy` / `Ну что скажешь, герой? $(script_scenes/guard/ssphrase_01)` | `ss_e1_scene6_troy` / `Ну что скажешь, герой?` / `script_scenes/guard/ssphrase_01.wav` |
+| `episode4.scene1.roby` / `"Ты прошел этот тест … $(script_scenes/roby/ss_phrase)"` | `ss_e4_scene1_roby` / текст без `$(…)`, кавычки CSV сняты / `script_scenes/roby/ss_phrase.wav` |
+
+Правило ключа: `ss_` + `episodeN.sceneM.who` с `episodeN`→`eN`, точки → `_`. Звук: путь без
+`sounds/`, с `.wav` (как третья колонка `locale.txt` ремастера). {ДАН} файлы лежат в
+`sounds_.pak` как `sounds/script_scenes/Guard/…` (заглавные) — поиск звука в порте должен быть
+без регистра. Ремастер {ДАН}: те же звуки под своими ключами (`troy_brave_guard`,
+`moru_tomas_win_01..05`, `moru_tomas_hacker`, `episode3_cyber_hacker1`, …) с правленым текстом —
+ключи ремастера НЕ берём, иначе на 1.8 пришлось бы тащить его тексты.
+
+
+## 6. Запуск сцен: `sscenes/episode0..3.txt` → `pc18_sscenes.act` (этап 6)
+
+### 6.1 Файлы и перекрытия {ДАН}
+
+Только в `scripts.pak` (`scripts/sscenes/episode0..3.txt`); в `upd1_04/06/08` их нет — перекрытий
+нет. Номер файла = индекс эпизода 0..3 (`sprintf("%s%d.txt", "scripts/sscenes/episode", ep)`,
+`sub_5B2B50`), т.е. `episode0.txt` = эпизод 1 (классы `Episode1::*`).
+
+Колонки (TSV, CP1251, строка 0 — заголовок, читается ПО НОМЕРУ колонки, не по имени):
+
+| № | заголовок | смысл |
+|---|---|---|
+| 0 | `scene` | имя сцены для фабрики (`_stricmp`, регистр не важен) |
+| 1 | `start level` | `x` → тип события 1 «загрузка уровня» |
+| 2 | `exit to level` | `x` → тип 2 «уход с уровня в уровень» |
+| 3 | `kill` | `x` → тип 3 «смерть» |
+| 4 | `use` | `x` → тип 4 «использование/разговор» |
+| 5 | `quest finished` | `x` → тип 5 «квест закончен» |
+| 6 | `object` | имя тела/объекта события |
+| 7 | `level` | уровень события |
+| 8 | `to level` | целевой уровень (для типа 2) |
+| 9 | `quest` | системное имя квеста (для типа 5) |
+| 10 | `phase` | маска фаз `"%d.%d.%d.%d"` |
+
+{ПСК `sub_5B2B50`} Тип — номер ПЕРВОЙ непустой колонки 1..5 (любое непустое значение, не только
+`x`); нет ни одной — тип 0 (сцена не запустится никогда). Строка с пустой колонкой 0
+пропускается. Фаза: `sscanf("%d.%d.%d.%d")`; разобралось 0 чисел (пусто) → все четыре фазы
+(`0x01010101`); иначе ставятся биты фаз `<4` из списка. ⚠️ Разделитель — ТОЧКА (в квестах `;`/`,`).
+Во всех 17 строках колонка `phase` пуста → все фазы.
+
+Все строки {ДАН}:
+
+| файл | scene | тип | object | level | to level | quest |
+|---|---|---|---|---|---|---|
+| episode0 | scene1 | 4 use | bartolomiu | h_house | | |
+| episode0 | scene4 | 3 kill | loris | (любой) | | |
+| episode0 | scene6 | 4 use | troy | cityhall | | |
+| episode0 | scene7a | 3 kill | lor | freezone | | |
+| episode0 | scene7b | 1 start level | | freezone | | |
+| episode0 | finalvideo | 2 exit | | cityhall | lift | |
+| episode1 | scene1 | 1 start level | | prison | | |
+| episode1 | scene2 | 5 quest | | lift | | 1_11_quest |
+| episode1 | scene3 | 3 kill | rg | science | | |
+| episode1 | finalvideo1 | 2 exit | | gigamarket | hall | |
+| episode1 | finalvideo2 | 2 exit | | police_dept | hall | |
+| episode2 | scene1 | 4 use | gem | cybercenter | | |
+| episode2 | scene2 | 4 use | helen | radar | | |
+| episode2 | scene3 | 3 kill | mortimer | (любой) | | |
+| episode2 | scene4 | 3 kill | gann | spaceport | | |
+| episode2 | finalvideo | 2 exit | | spaceport | dock | |
+| episode3 | scene1 | 3 kill | roby | reactor | | |
+
+### 6.2 Как game.exe запускает {ПСК}
+
+- `sub_4F19A0` (слушатель загрузки уровня; вызывающих в корпусе нет — вызывается через vtable):
+  при смене эпизода перечитывает таблицу `sub_5B2B50(ep)`, затем шлёт событие типа 1 с текущим
+  уровнем и фазой.
+- `sub_4F1690` (тот же слушатель, шина событий): событие шины 3 (смерть тела, `a4[2]==0`) → тип 3;
+  6 (использование, имя объекта или тела) → тип 4; 17 (уход с уровня, цель в событии) → тип 2;
+  18 (квест закончен) → тип 5. В событие кладутся текущий уровень (`sub_516050`) и фаза.
+- `sub_5B2120(type, event)`: ищет в списке ТЕКУЩЕГО эпизода первую строку, где тип совпал, каждое
+  НЕПУСТОЕ поле (object, level, to level, quest) равно полю события (`sub_443B30`), и бит фазы
+  стоит; фаза `>=4` — ничего. Затем фабрика `sub_5B25E0(scene, ep)`.
+- Защиты от повтора в `sub_5B2120` НЕТ {ПСК}: «use bartolomiu» срабатывает на каждом разговоре.
+  Есть реестр законченных сцен (`SSceneWaitDependency`, `sub_580800`, для зависимости квеста
+  `script_scene_finished(x)`), но в квестах 1.8 эта зависимость не встречается {ДАН}, и блокирует
+  ли реестр повтор — НЕ установлено. Внутри самих сцен повтор гасят проверки «жив ли X»
+  (`sub_5AD3D0`) — см. сцены 6, 7.
+
+### 6.3 Фабрика `sub_5B25E0` {ПСК}
+
+| эп. | имя в таблице | класс (RTTI) | ctor |
+|---|---|---|---|
+| 0 | Scene1 | Episode1::Scene1 | `sub_5B49A0` |
+| 0 | Scene2 | Episode1::Scene2 | `sub_5B4E00` — **в таблице нет** |
+| 0 | Scene3 | Episode1::Scene3 | `sub_5B5240` — **в таблице нет** |
+| 0 | Scene4 | Episode1::Scene4 | `sub_5B5410` |
+| 0 | Scene5 | Episode1::Scene5 | `sub_5B5840` — **в таблице нет** |
+| 0 | Scene6 | Episode1::Scene6 | `sub_5B5A20` |
+| 0 | Scene7a / Scene7b | Episode1::Scene7 (один класс) | `sub_5B64D0` |
+| 0 | FinalVideo | VideoScriptScene(`e2_1.bik`) | `sub_5B6FF0` |
+| 1 | Scene1/2/3 | Episode2::Scene1/2/3 | `sub_5B7060` / `sub_5B7690` / `sub_5B8BB0` |
+| 1 | FinalVideo1, FinalVideo2 | VideoScriptScene(`e3_1.bik`) | `sub_5B8E00` |
+| 2 | Scene1..4 | Episode3::Scene1..4 | `sub_5B8E70` / `sub_5B9270` / `sub_5B9E00` / `sub_5BA750` |
+| 2 | FinalVideo | VideoScriptScene(`e4_1.bik`) | `sub_5BA900` |
+| 3 | Scene1 | Episode4::Scene1 | `sub_5BA970` |
+
+13 классов = 12 `EpisodeN::SceneM` в таблицах + `VideoScriptScene`.
+**«E1::Scene2/3/5 — мёртвый код» ПОДТВЕРЖДЕНО**: {ДАН} их имён нет ни в одной таблице; {ПСК}
+у фабрики один вызывающий (`sub_5B2120`), имя берётся только из таблицы. (Что в них: Scene2 —
+player + samlee + полёт `Camera01`; Scene3 — полёт `Camera02` + анимация из
+`animations/anims/scriptscenes/`; Scene5 — три `soldier`. Не переносим.)
+
+### 6.4 Модель сцены {ПСК `sub_5B3AD0`, `sub_5B3CB0`}
+
+vtable сцены: слот 1 — старт (вернул 0 → сцена отменена), слот 2 — нормальный конец, слот 3 —
+пропуск игроком, слот 4 — «объект освободился» (камера долетела, таймер истёк, тело дошло),
+слот 5 — каждый кадр. Сцена идёт, пока слот 4 возвращает 1. Пока сцена идёт, показан экран
+`ScriptSceneScreen` (шторки, `sub_5ACF30`/`sub_5AD0B0`). Почти все сцены ставят
+`World+2208 = 0` (переключатель «крыши» уровня, см. раздел `.bsp` — флаг грани 1).
+
+Словарь примитивов `ScriptSceneAPI` {ПСК}, рядом — глагол порта:
+
+| примитив 1.8 | что делает | порт |
+|---|---|---|
+| `sub_5AE1C0(name, 0)` | взять тело по имени (`name`+индекс, напр. `player0`, `moru0`) | имя в глаголе |
+| `sub_5AE1C0(name, 1)` → `sub_53FAA0` | СОЗДАТЬ новое тело по строке `people.txt` | `spawnz(<label>)` + строка spawn |
+| `sub_5AD680(name)` | взять машину/робота (`mini_truck`, `gem`, `roby`) | имя |
+| `sub_5AF050(cell)` / `sub_5AECF0(cell)` | идти к гексу (режим 1 / 2; шаг или бег — не установлено) | `walk(x,cx,cy)` / `run(x,cx,cy)` |
+| `sub_5AF2C0(who, door)` | дойти до двери и пройти её | `walkz(x,zone)` (нужна зона) или `walk` к гексу |
+| `sub_5AF450` / `sub_5AEF70(who, target)` | подойти к телу | `walk(x, cx, cy)` (координаты считать заранее) |
+| `sub_5AF800(who, point)` | повернуться к точке | **нет глагола** |
+| `sub_5AEC30(cell)` | переставить тело на гекс (EntityBuilder) | **нет глагола** (только при пропуске) |
+| `sub_5AF960(who, text)` | реплика с голосом (`ssphrases.txt`) | `say(x, key)` |
+| `sub_5AE0F0(vehicle, text)` | реплика машины/робота | `say(x, key)` |
+| `sub_4787C0(cam, t, pos)`, `sub_5B0EA0(t, pos)` | перелёт камеры к точке за `t` с | `camfocus(x)` (+ `wait(t)`) |
+| слот 5 → `sub_4787C0` каждый кадр | камера ведёт тело | `camfollow(x)` параллельно |
+| `sub_5B0D30("Camera01")` | пролёт по `.cameras` | `cam(Camera01, t)` |
+| `sub_5B1690(door)` | открыть дверь, вернуть время открытия | `open(door)` |
+| `sub_5B1910(door, 1000.0)` | открыть и держать | `open(door)` |
+| Timer (`+36` = длительность) | пауза | `wait(t)` |
+| `sub_5AD180(cell)` | уйти с уровня через выход (Joint гекса) | `level(<цель выхода>)` |
+| `sub_5B0510`+`sub_4FF5C0(...,1)` | убрать тело с уровня | `disappear(x)` |
+| `sub_5AFB30/5AFE50/5B00F0/5AFFB0/5AFD10` | выдать оружие, патроны, импланты, гранату | колонки строки spawn |
+| `sub_5AFA50(who, "s_a")` | подкоманда тела | колонка `label` строки spawn |
+| `sub_5AD3D0(name)` | тело живо/есть | условие `alive(x)` |
+| `sub_5ADB40()` | на уровне есть `mini_truck` | условие `alive(mini_truck)` / `hero(...)` {ВЫВ} |
+| VideoScriptScene: `sub_49C000`+`sub_4C7610(bik)` | ролик | `movie(<имя>[, level])` |
+
+
+### 6.5 Раздел между переводчиком и ручным файлом {ВЫВ, решение порта}
+
+Условие запуска лежит в ДАННЫХ (`episodeN.txt`, мод мог его поменять), тело сцены — в КОДЕ
+`game.exe` (класс по имени). Поэтому:
+
+- переводчик по каждой строке таблицы пишет в `kdrport_converted/Scripts/acts/pc18_sscenes.act`
+  `strigger pc18_ss_e<N>_<i> = <условие строки> & pc18_guard_<класс> : pc18_scene_<класс>.`
+  (`<i>` — номер строки, `<класс>` — `e1_scene1`, `e1_finalvideo`, … по фабрике `sub_5B25E0`;
+  имя сцены сравнивается без регистра, как `_stricmp`; неизвестное имя — строка в журнал, без
+  триггера: у `game.exe` фабрика вернёт пусто);
+- ручной `kdrport_update/pc18/Scripts/acts/pc18_scenes.act` объявляет для каждого из 13 классов
+  `condition pc18_guard_<класс> = …;` (проверка слота 1 сцены: `alive(chill)`, `dead(lor) &
+  alive(moru)`, …; где проверки нет — `1`) и `pc18_scene_<класс> = sscene(…) [& хвост];`.
+
+Условие строки по типу события (таблица 7.0). Колонка `phase` — маска фаз через ТОЧКУ; пустая —
+все фазы; непустая → `context(<level>, p)` по каждой фазе через `|` (в данных все пустые `{ДАН}`).
+Ссылка на задание в типе 5 — по правилу имён (раздел 1: `1_11_quest` → `q_1_11_quest`).
+
+Пример `{ДАН}` `episode1.txt`, строка `scene2 / quest finished / level lift / quest 1_11_quest` →
+`strigger pc18_ss_e1_1 = context(lift) & passed(q_1_11_quest) & pc18_guard_e2_scene2 : pc18_scene_e2_scene2.`
+
+Номер эпизода в именах сцен у `game.exe` с единицы (`Episode1::*` ↔ `episode0.txt`); в именах
+порта `pc18_scene_e1_*` держим нумерацию классов, в `pc18_ss_e<N>` — номер файла.
+
+## 7. 13 сцен: сценарии и запись актами (этап 7)
+
+`{ВЫВ}` Записи ниже — черновики для РУЧНОГО `pc18_scenes.act`: шаги сняты по псевдокоду, дизассемблером не подтверждены; координаты `<X>,<Y>` снимаются по сетке 1.8 при написании файла. Условия в записях даны слитно (как в итоговом триггере); в файле условие строки таблицы уходит в `pc18_sscenes.act`, проверка класса — в `pc18_guard_<класс>`.
+
+
+### 7.0 Условие по типу события
+
+
+| тип 1.8 | условие порта |
+|---|---|
+| 1 start level L | `context(L)` (фаза — второй аргумент, если колонка задана; здесь пуста) |
+| 2 exit L → T | **нет точного**: `on_leave_level(L)` не знает цели (второй аргумент порта — «кто», `signal.rs:90`). Замена — см. FinalVideo |
+| 3 kill X [L] | `on_dead(X)` [`& context(L)`] — событие шины 3 = смерть, не «убит игроком» {ПСК `sub_4F1690`}; ремастер тоже везде `on_dead` {ДАН} |
+| 4 use X L | `context(L) & on_talk(X)` для людей (bartolomiu, troy, helen); для `gem` — `on_talk(gem)` или `on_use(gem)`: что шлёт шина 6 на машину, не установлено |
+| 5 quest Q [L] | `passed(Q)` [`& context(L)`] (квест «закончен» = любое состояние ≥2, `passed` порта) |
+
+`strigger` (однократный) — {ВЫВ} решение порта: у 1.8 повтор не заблокирован в `sub_5B2120`
+(6.2), но все сцены, кроме 1 и 6, по смыслу одноразовые (смерть, первый вход), а сцены 1 и 6
+гасятся квестами/проверками. Открытый вопрос владельцу: повторять ли сцену 1 на каждом разговоре.
+
+Ключи реплик — раздел 5 (`ss_<эпизод>_<сцена>_<кто>`).
+
+### E1 scene1 — `use bartolomiu` в h_house (`sub_5B4A10`, слоты 2/3/5 `sub_5B4BB0`/`sub_5B4C70`/`sub_5B4D60`)
+
+{ПСК} Камера на игрока; `player` идёт к гексу (8,15) {ДИЗ-данные: константы 8, 15 в
+`sub_5B4A10`}; камера ведёт; дошёл (слот 4: объект ≠ `player0` → продолжать) → конец: игрок
+ставится на (8,15) и уходит с уровня через выход этого гекса (`sub_5AD180`). Пропуск: то же сразу.
+{ДАН} `h_house.grid` (8,15): `Joint:0x1` → `levels.txt` h_house `exit_1 = china_town`.
+
+```
+strigger pc18_e1_scene1 = context(h_house) & on_talk(bartolomiu) :
+    sscene((walk(player,8,15) | camfollow(player))) & level(china_town).
+```
+
+Ремастер {ДАН}: то же внутри `on start` квеста `bartolomiu_1` (`_bartolomiu.act:7`), но идёт к
+(23,15), реплики `shturm_start_game_05`, `bartolomiu_1_start`, `runz(player,hacker_leave)` —
+реплики и зона `hacker_leave` — добавка ремастера, НЕ переводим. Совпадает: уход в china_town.
+⚠️ Порядок с квестом `start_game` (держатель bartolomiu): в 1.8 разговор и стартует квест
+(сообщение Start), и запускает сцену; кто первый — не установлено.
+
+### E1 scene4 — смерть loris (`sub_5B5410` ctor, `sub_5B5510`, слот 4 `sub_5B5700`)
+
+{ПСК} ctor запоминает место тела loris. Камера летит к месту смерти за 2 с; долетела → пауза
+1 с → камера к игроку за 2 с → конец.
+
+```
+strigger pc18_e1_scene4 = on_dead(loris) :
+    sscene((camfocus(loris) | wait(2)) & wait(1) & (camfocus(player) | wait(2))).
+```
+
+Ремастер `kill_loris` (`__sys.act:180`) {ДАН}: то же + `say(player,player_welcome_to)` —
+реплика ремастера, НЕ переводим. Засада loris (`loris_in_ambush_*`) — ремастер, НЕ переводим.
+Порт: `camfocus` на мёртвое тело — `logic/pol/death_place.rs`.
+
+### E1 scene6 — `use troy` в cityhall (`sub_5B5AA0`, слоты 4/5 `sub_5B5F60`/`sub_5B5E60`, конец/пропуск `sub_5B5DE0`/`sub_5B5E20`→`sub_5B61D0`)
+
+{ПСК} Только если `chill` жив, иначе сцена отменена. Камера на chill. Chill по очереди
+проходит открытые двери `mhdoor_2l` → `mhdoor_5r` → `mhdoor_4l` (каждую открывает и ждёт время
+открытия), подходит к troy, поворачивается к нему; камера на troy; **troy** (`this+44`) говорит
+`episode1.scene6.troy` («Ну что скажешь, герой?», голос `script_scenes/guard/ssphrase_01`).
+Пропуск/конец: chill ставится на свободный соседний с troy гекс.
+{ДАН} двери есть в `cityhall.bsp`; chill — `spawn/cityhall.txt` (зона `chill`, label `p_a`).
+
+```
+strigger pc18_e1_scene6 = context(cityhall) & on_talk(troy) & alive(chill) :
+    sscene(camfocus(chill)
+        & open(mhdoor_2l) & open(mhdoor_5r) & open(mhdoor_4l)
+        & (walk(chill,<X>,<Y>) | camfollow(chill))
+        & camfocus(troy) & say(troy,ss_e1_scene6_troy)).
+```
+
+Не хватает: точки подхода (`<X>,<Y>` — соседний с troy гекс; troy стоит в зоне `governor`
+`cityhall.grid` — снять гекс при переводе), поворота к troy, путь «через двери» — у порта
+маршрут сам проходит двери (если `walk` открывает их — проверить). Ремастер `troy_brave` (квест,
+`__sys.act:203`) — спавнит chill/bodyguard, `runz(chill,chi2)`, говорит chill
+`troy_brave_guard` — своя постановка; совпадает только текст реплики. НЕ переводим как есть.
+
+### E1 scene7 (7a — смерть lor во freezone, 7b — вход во freezone) (`sub_5B6550`, слоты 3/4/5 `sub_5B6860`/`sub_5B6A50`/`sub_5B69C0`)
+
+{ПСК} Условия внутри: lor МЁРТВ, moru жив, player жив — иначе отмена (поэтому 7b на входе
+срабатывает только после смерти lor). Камера на moru. Шаги:
+1. moru проходит дверь `depot_s`; камера к `depot01a`;
+2. moru проходит `depot01a` (ждёт открытия), tomas подходит к moru;
+3. реплики: moru1, tomas1, moru2, tomas2, moru3 (`episode1.scene7.*`);
+4. moru идёт к (24,3); через 1 с tomas к (24,4); {ДАН} оба гекса — `Joint:0x1` (выход
+   `freezone.exit_1`);
+5. moru дошёл → игрок говорит `episode1.scene7.hacker`; moru и tomas убираются с уровня.
+Пропуск: двери открыть, moru/tomas убрать. ctor/старт делает tomas «своим» (`sub_4FF5C0(tomas,1)`).
+
+```
+strigger pc18_e1_scene7 = context(freezone) & dead(lor) & alive(moru) :
+    sscene(camfocus(moru) & open(depot_s) & (walk(moru,<dx>,<dy>) | camfollow(moru))
+        & open(depot01a) & walk(tomas,<mx>,<my>)
+        & say(moru,ss_e1_scene7_moru1) & say(tomas,ss_e1_scene7_tomas1)
+        & say(moru,ss_e1_scene7_moru2) & say(tomas,ss_e1_scene7_tomas2)
+        & say(moru,ss_e1_scene7_moru3)
+        & (walk(moru,24,3) | camfollow(moru)) & wait(1) & walk(tomas,24,4)
+        & say(player,ss_e1_scene7_hacker))
+    & disappear(moru) & disappear(tomas).
+```
+
+Одна запись покрывает 7a и 7b: условие-состояние `dead(lor)` и `context(freezone)` истинны и
+после смерти lor на этом уровне, и при входе. ⚠️ moru в 1.8 — член отряда? (в `spawn/freezone.txt`
+его нет {ДАН}; в `lift.grid` есть зона `moru`) — если герой, нужен `remove_hero(moru)` как у
+ремастера; проверить по квестам `quests_1` (`add_hero(moru)`). Ремастер `moru_win_act`
+(`__sys.act:121`) — та же сцена {ДАН}: зоны `moru1`, `moru2`, `moru_leave`, `destruct(depot01a)`
+вместо открытия, реплики `moru_tomas_win_01..05` (тексты правлены) — совпадает по смыслу; зоны
+ремастера в сетке 1.8 отсутствуют, переводим по гексам 1.8.
+
+### E1 FinalVideo — уход cityhall → lift (`sub_5B6FF0`, `VideoScriptScene` `sub_5B1B90`)
+
+{ПСК} Сразу ролик `e2_1.bik`, сцена кончается. {ДАН} файл `video/e2_1.bik` (15,9 МБ) = ремастеру
+`Video/episode2.bik` того же размера.
+
+Порт: события «уход в уровень T» нет. Варианты (решает владелец):
+- (а) `strigger pc18_e1_final = context(lift,0) & episode(1) : movie(e2_1).` — ролик ПОСЛЕ загрузки
+  lift (у 1.8 — до); простейшее;
+- (б) расширить `on_leave_level` целью (изменение языка, не перевод).
+Ремастер {ДАН}: отдельная карта `lift_temp` + `movie(episode2,lift)` — НЕ переводим (карты нет).
+Плюс: порт играет `Video/<имя>.h264` (`shell/scenes/film*.rs`) — для 1.8 нужен перекод
+`video/e2_1.bik` (каталог строчными) тем же `tools/transcode_videos.sh`.
+
+### E2 scene1 — вход в prison (`sub_5B70E0`, слоты 2/3/4 `sub_5B73A0`/`sub_5B7440`/`sub_5B74D0`)
+
+{ПСК} Только если на уровне есть машина `mini_truck` (`sub_5ADB40`; {ВЫВ} грузовик отряда).
+Машина ставится на (13,67) или (50,67) (по стороне входа), едет к (32,56); пролёт `Camera01`
+(`.cameras` prison); открывается `door_entr_01`; машина едет к (32,50); открывается
+`door_entrance02`; пауза на время открытия; конец. Конец/пропуск: машина на (32,50), обе двери
+открыты, камера на машине.
+{ДАН} `prison.bsp`: `Door_Entr_01`, `Door_Entrance02` есть (регистр другой — сравнение имён у порта
+без регистра?); зоны под грузовик в `prison.grid` нет; строки `mini_truck` в `spawn/prison.txt` 1.8
+нет (у ремастера есть, зоны `truck1/2`, пустая фаза).
+
+```
+strigger pc18_e2_scene1 = context(prison) & alive(mini_truck) :
+    sscene(cam(Camera01,<t>) | (walk(mini_truck,32,56) | camfollow(mini_truck)))
+    & open(door_entr_01) & (walk(mini_truck,32,50) | camfollow(mini_truck)) & open(door_entrance02).
+```
+
+Не хватает: постановки машины на гекс (у 1.8 — вход из gigamarket/science даёт (13|50,67));
+если грузовик — герой, порт сам ставит его на вход. Ремастер {ДАН} `prison_*_act_a/b`
+(`__sys.act:412..489`) — тот же проезд (32,56)→(32,48) и те же двери, но с героями jerom/tony/job
+и спавном `mini_truck`/`mini_truck_2` — расширение ремастера, НЕ переводим.
+
+### E2 scene2 — квест `1_11_quest` закончен, lift (`sub_5B7710`, `sub_5B8870`, `sub_5B8A30`, слоты 2..5 `sub_5B7900`/`sub_5B79A0`/`sub_5B83A0`/`sub_5B8320`)
+
+{ДАН} `1_11_quest` (в выходе `q_1_11_quest`; «Анархия», держатель tom). {ПСК} Предательство Тома:
+1. создаются 6 тел из `people.txt` `soldier` и ставятся на первые свободные гексы (4, 21..40);
+   {ДАН} это зона `syndicate` (`lift.grid`, 14 гексов (4,21..)); каждому: `penta2` + 28
+   `standart_police_shell`, граната `fiery_grenade`, патроны `advanced_police_shell`×6+4,
+   `shock_police_shell`×4, `light_police_shell`×4, импланты `strength_amplifier`×3,
+   `accuracy_implant`, подкоманда `s_a`, ИИ включён (`sub_4F26B0(...,3)`);
+2. камера на первом солдате за 1 с; `tom` (торговец) — `sub_5B0B80` (не разобрано; {ВЫВ} убирает/
+   переставляет tom);
+3. все 6 бегут к гексам вокруг игрока (смещения ±1..2 от гекса игрока), поворачиваются к нему;
+   конец — когда все встали.
+
+```
+strigger pc18_e2_scene2 = context(lift) & passed(q_1_11_quest) :
+    sscene(spawnz(pc18_soldier) & (camfocus(pc18_soldier) | wait(1))
+        & (run(pc18_soldier,<x>,<y>) | ...)).
+```
+
+Не хватает: (1) «бежать к игроку» — цели гексов вычисляются от игрока, в языке только
+константы → брать `run` к фиксированным гексам у прилавка tom или к зоне игрока; (2) поворота;
+(3) адресовать 6 одинаковых тел из одной строки spawn — у порта имя = label/people; ремастер
+сделал 4 строки `soldier`, `soldier_b`, `soldier_d`, `soldier_e` с отдельными `people`.
+Нужны строки spawn (7.y). Ремастер `mad_mad_tom_run_act` (`_tom.act:72`) — Том убегает, солдаты,
+реплики — своя постановка, НЕ переводим; совпадает: условие (lift, квест 5 Тома закончен) и
+солдаты в зоне `syndicate`.
+
+### E2 scene3 — смерть rg в science (`sub_5B8C20`, слот 4 `sub_5B8DB0`)
+
+{ПСК} Открыть `door_01`, камера к двери за 1 с, конец. {ДАН} `Door_01` в `science.bsp`.
+
+```
+strigger pc18_e2_scene3 = context(science) & on_dead(rg) : sscene((camfocus(door_01) | wait(1)) & open(door_01)).
+```
+
+Ремастер `dead_rg` + `dead_rg_door_act` (`__sys.act:352`) {ДАН} — то же открытие + фаза, журнал,
+отношения — добавки ремастера НЕ переводим.
+
+### E2 FinalVideo1/2 — gigamarket → hall, police_dept → hall (`sub_5B8E00`)
+
+Ролик `e3_1.bik` (= ремастеру `episode3.bik`). Порт: как E1 FinalVideo, вариант (а):
+`strigger pc18_e2_final = context(hall) & episode(2) : movie(e3_1).` Ремастер: `hall_temp` +
+`movie(episode3,hall)` — НЕ переводим.
+
+### E3 scene1 — `use gem` в cybercenter (`sub_5B8EF0`, слот 4 `sub_5B9220`)
+
+{ПСК} Открыть все двери `door_1`..`door_9` и `door_entr_01`..`door_entr_04`; камера к `door_2`;
+пауза на время открытия `door_2`; конец. {ДАН} `cybercenter.bsp`: `door_1`, `door_9` есть,
+`door_entr_04` — НЕТ (открытие несуществующей двери у 1.8 — пустая операция; у порта проверить,
+что `open` неизвестного объекта не рушит сцену). `gem` — строка `spawn/cybercenter.txt` 1.8
+(`people=gem`, зона `gem`, фазы 0.1).
+
+```
+strigger pc18_e3_scene1 = context(cybercenter) & on_talk(gem) :
+    sscene(open(door_1) & ... & open(door_9) & open(door_entr_01) & ... & (camfocus(door_2) | wait(<t>))).
+```
+
+Ремастер `gem_start_act`/`gem_boom_act` (`__sys.act:602..636`) — gem выходит, говорит, взрывается
+— своя постановка, НЕ переводим.
+
+### E3 scene2 — `use helen` в radar (`sub_5B92F0`, слоты 2..5 `sub_5B96F0`/`sub_5B97B0`/`sub_5B9AB0`/`sub_5B9A20`)
+
+{ПСК} Предательство Хелен: создаются 5 тел `specops` (`people.txt`), ставятся на свободные гексы,
+перебирая (54+i/5, 34−i%5) — {ДАН} в `radar.grid` зоны там нет; каждому `k16` + 30
+`standart_army_shell`; каждый идёт на 6 гексов западнее; камера на третьем; затем по таймерам
+бегут к (24,9), (25,20), (46,50), (15,36), (46,65) {ДИЗ-данные: таблица `0x6C0570`}; конец —
+подкоманда `ss_a`, ИИ включён.
+
+```
+strigger pc18_e3_scene2 = context(radar) & on_talk(helen) :
+    sscene(spawnz(pc18_specops_a) & ... & (walk(pc18_specops_a,<x-6>,<y>) | camfocus(...))
+        & run(pc18_specops_a,24,9) | run(pc18_specops_b,25,20) | ...).
+```
+
+Не хватает: ЗОНЫ спавна в радаре (самое серьёзное: `spawnz` ставит в зону сетки, у 1.8 там зоны
+нет; варианты — ближайшая существующая зона (`specops` 23 гекса — в другом месте карты) или
+глагол «поставить на гекс»). Ремастер `treason_hln_act` (`_helen.act:15`) — своя постановка,
+НЕ переводим.
+
+### E3 scene3 — смерть mortimer (`sub_5B9E00` ctor, `sub_5B9F50`, слоты 3/4/5 `sub_5BA110`/`sub_5BA200`/`sub_5BA1B0`)
+
+{ПСК} 1 с пауза; камера к машине `gem` (`sub_5ADD20`), `sub_53C630(gem,0)` (не разобрано);
+пауза; игрок: `episode3.scene3.hacker1`; если в отряде tony — tony идёт к точке у места смерти,
+реплики tony1, hacker2, tony2; если ещё и job — job: `job`, tony: tony3.
+
+```
+strigger pc18_e3_scene3 = on_dead(mortimer) :
+    sscene(wait(1) & (camfocus(gem) | wait(1)) & say(player,ss_e3_scene3_hacker1)).
+strigger pc18_e3_scene3_tony = on_dead(mortimer) & hero(tony) :
+    sscene(walk(tony,<x>,<y>) & say(tony,ss_e3_scene3_tony1) & say(player,ss_e3_scene3_hacker2)
+        & say(tony,ss_e3_scene3_tony2)).
+strigger pc18_e3_scene3_job = on_dead(mortimer) & hero(tony) & hero(job) :
+    sscene(say(job,ss_e3_scene3_job) & say(tony,ss_e3_scene3_tony3)).
+```
+
+⚠️ Три отдельных триггера на один сигнал — порядок их сцен не гарантирован; надёжнее один
+триггер с ветвлением, которого в языке нет → три варианта условия
+(`nohero(tony)` / `hero(tony)&nohero(job)` / `hero(tony)&hero(job)`), каждый с полной цепочкой.
+Ремастер {ДАН}: `cybr_tony_act_a/b` (`__sys.act:638..664`) — та же схема «tony+job / tony без
+job», но запуск по зачистке уровня, свои реплики; `dead_mortimer` — фаза/журнал ремастера. НЕ
+переводим, кроме совпадающей схемы ветвления.
+
+### E3 scene4 — смерть gann в spaceport (`sub_5BA7C0`, слот 4 `sub_5B8DB0`)
+
+{ПСК} Открыть `ffield_01`, камера к нему за 1 с, конец. {ДАН} `FField_01` в `spaceport.bsp`.
+
+```
+strigger pc18_e3_scene4 = context(spaceport) & on_dead(gann) : sscene((camfocus(ffield_01) | wait(1)) & open(ffield_01)).
+```
+
+Ремастер `dead_gann` (`__sys.act:687`) — то же открытие + реплики katrin/player, фаза — добавки НЕ
+переводим.
+
+### E3 FinalVideo — spaceport → dock (`sub_5BA900`)
+
+Ролик `e4_1.bik`. Порт: `strigger pc18_e3_final = context(dock) & episode(3) : movie(e4_1).`
+Ремастер `start_yacht_act` + `movie(episode4,dock)` на карте `spaceport_temp` — НЕ переводим.
+
+### E4 scene1 — смерть roby в reactor (`sub_5BA970` ctor, `sub_5BAAE0`, слоты 3/4 `sub_5BAC80`/`sub_5BAD20`)
+
+{ПСК} ctor: робот roby говорит `episode4.scene1.roby` (голос `script_scenes/roby/ss_phrase`),
+запоминается его место. Камера к месту roby за 2 с; затем к `door_16` за 1 с; дверь открывается;
+пауза на время открытия; конец. Пропуск: открыть `door_16`.
+{ДАН} `door_16` в `reactor.bsp`; roby — `spawn/reactor.txt` 1.8 (`people=roby`, зона `roby`).
+
+```
+strigger pc18_e4_scene1 = context(reactor) & on_dead(roby) :
+    sscene(say(roby,ss_e4_scene1_roby) & (camfocus(roby) | wait(2)) & (camfocus(door_16) | wait(1)) & open(door_16)).
+```
+
+Ремастер `dead_roby_act` (`__sys.act:776`) — `roby_soul`, реплики отряда, журнал — НЕ переводим;
+`roby_ambush_act` — ремастер. ⚠️ `say` от мёртвого тела: у 1.8 реплика звучит в момент смерти
+(ctor); у порта проверить, что `say(roby,…)` для мёртвого roby показывается.
+
+### 7.x Сводка: чего не хватает языку актов
+
+1. Поставить тело на гекс без зоны (E2S1 грузовик, E2S2/E3S2 пропуск, E3S2 спавн в радаре).
+2. Цели «к игроку/к телу» вычисляемые, а не константы (E1S6, E1S7, E2S2, E3S3).
+3. Поворот к точке (E1S6, E2S2).
+4. Событие «уход с уровня L в уровень T» (3 ролика) — `on_leave_level` не знает цели.
+5. Ветвление внутри одной сцены (E3S3) — только раздельными триггерами.
+6. Пропуск сцены с «доведением до конечного состояния» (слот 3) — у порта своя логика `sscene`,
+   конечные постановки 1.8 (телепорт, открыть двери) надо дописывать после `sscene(...)` вне
+   сцены, как сделано у E1S7.
+7. Имена ключей с точкой нельзя: `say` принимает `.` как разделитель аргументов
+   (`parse.rs` `dot_sep`) → ключи `ssphrases` переименовать (раздел 5).
+
+
+### 7.y Строки spawn для сцен
+
+Формат строки {ДАН} (одинаков у 1.8 и ремастера): `people phase zone quantity label direction
+team hands implants backpack body head knee_left knee_right`. Пустая `phase` у ремастера —
+строка только для `spawnz` скрипта (`soldier` в `lift.txt`, `mini_truck` в `prison.txt`).
+
+Наличие {ДАН} (`/tmp/conv18/spawnq.py`):
+
+| нужно сцене | 1.8 | ремастер |
+|---|---|---|
+| E2S2 lift: 6 × `soldier`, зона `syndicate` | строки нет; `people.txt` `soldier` есть; зона `syndicate` в `lift.grid` есть (14 гексов) | `soldier` ×3 зона `syndicate` label `s_a`, + `soldier_b/d/e` |
+| E3S2 radar: 5 × `specops` | строки с пустой фазой нет; `specops` есть только как фазы 0 с зонами `specops*` | своя постановка |
+| E2S1 prison: `mini_truck` | нет строки, нет зоны | `mini_truck`, `mini_truck_2` (зоны `truck1/2`) |
+| E1S7 freezone: moru | строки нет (герой? см. сцену) | как герой |
+| остальные (bartolomiu, loris, troy, chill, lor, tomas, rg, gem, mortimer, gann, roby, helen, tom) | есть, зоны в сетках есть | есть |
+
+Что дописать — {ВЫВ} генерировать переводчиком, а не ручным файлом: spawn-таблица — целый файл,
+ручной `kdrport_update/pc18/Scripts/spawn/lift.txt` целиком ЗАМЕНИЛ бы `lift.txt` пользователя
+(и тащил бы в репозиторий данные игры). Переводчик пишет
+`kdrport_converted/Scripts/spawn/lift.txt` = исходный `lift.txt` 1.8 + строка:
+
+```
+soldier		syndicate	6	s_a	1-12	enemy	penta2_normal	(+ strength_amplifier strength_amplifier strength_amplifier accuracy_implant)	(+ add_?? …)	-	-	fiery_grenade	-
+```
+
+(точные имена магазинов/предметов для колонок — по `item_sets.txt`/`weapons.txt` 1.8; в коде
+сцены выдаются россыпью `standart_police_shell`×28 и т.п., формат колонок spawn этого не выражает
+один в один — {ВЫВ} брать набор ближайший). Для radar `specops` — зоны нет: без нового глагола
+или правки сетки перевести нельзя (7, E3 scene2). Для `mini_truck` — сначала выяснить, герой ли
+грузовик в 1.8.
+
+
+## 8. Пролёты камеры и транспорт (этап 8)
+
+### 8.1 `.cameras` — переводчику писать нечего
+
+`{ДАН}` Файлы `models/h_house.cameras` (1 камера `Camera01`, 100/100 ключей, 16.33 с) и
+`models/prison.cameras` (`Camera01`, 5/5, 10.93 с) в `models.pak`; в `upd1_*` и у ремастера
+файлов `.cameras` нет.
+
+Формат — текст `{ДАН}`+`{ПСК}`:
+
+```
+Cameras Number:1
+Camera01
+Angles Keys:5
+Trans Keys:5
+0[-0.303759 -0.0356422 -0.110953 0.945595]1.5[-0.312272 -0.0642475 -0.191006 0.928373]...
+0[8.89793 52.1773 10.0541]1.5[28.544 52.1773 10.0541]...
+```
+
+На камеру: имя, `Angles Keys:n`, `Trans Keys:m`, строка n ключей поворота `t[a b c d]`, строка m
+ключей места `t[x y z]`; `t` — секунды. Порядок кватерниона `x y z w` `{ПСК}` — снят с писателя
+`sub_5BEEF0` (печатает поля узла `+6 +7 +8 +5`); **до кода сверить читатель `sub_5BECA0`**.
+Координаты — мира уровня, как в `.bsp` `{ДАН}`.
+
+Читатели `{ПСК}`: `game.exe` `sub_4A5370` (`"models/" + уровень + ".cameras"`, нет файла — тихо;
+карта имя → два трека в объекте уровня `+2196`, зовётся из загрузки уровня `sub_4A3FC0`). kdgame
+читает ТОТ ЖЕ формат по тому же пути: `sub_41E3F0` (`{ДИЗ}` строка `0x6832B4`) из `sub_41EF70`,
+проигрыватель `PoL::CamSplineAct` (vtable `0x69AA2C`, `sub_631F90`/`sub_632150`): камера по
+имени, `t == 0` — оба трека целиком, иначе стоять в начальной позе `t` секунд; конец акта —
+последний ключ.
+
+Кто проигрывает в 1.8 `{ДИЗ: строки, vtable; ПСК: логика}`: живой пролёт один — prison
+`Camera01` во вступлении `Episode2::Scene1` (`sub_5B70E0`). h_house `Camera01` зовёт только
+`Episode1::Scene2` (мёртвая сцена), `Camera02` — мёртвая `Episode1::Scene3`, в данных её нет.
+
+`{ВЫВ}` Это общий движок, а не особенность 1.8: файл уже лежит там, где его ищет движок kdgame.
+Работа в ПОРТЕ, не в переводчике: (1) читатель `.cameras` при загрузке уровня (≙ `sub_41E3F0`);
+(2) глагол `camspline(name[, t])` ≙ `CamSplineAct` — сейчас заглушка (`logic/pol/act_cam.rs`);
+интерполяцию брать у `Cameraman` kdgame, не выдумывать. Сцена `Episode2::Scene1` в ручном
+`pc18_scenes.act` зовёт `camspline(Camera01)`. Соглашение осей камеры сверить на prison
+(проверка глазами владельца).
+
+### 8.2 `LVLSPL` — маршруты автобусов
+
+Раскладка `{ПСК sub_4A57D0}`, `{ДАН}` размеры сходятся байт в байт на всех 28 картах:
+
+```
+u32 n
+n × { имя до NUL; u32 kind; u32 npts; npts × { f32 p[3]; f32 t[3]; u8 flag } }   ; точка 25 байт
+```
+
+- `p = (x, y, s)`: x, y — мир; `s` 0..1 — не высота (похоже на параметр хода `{ВЫВ}`); `t` —
+  касательная.
+- `kind 0` `{ПСК}`: точки режутся на куски до точки с `flag != 0` включительно, кусок
+  растеризуется в список клеток (`sub_4A0FA0` мир → клетка); карта `имя → куски клеток` в
+  объекте уровня `+2180`; читает ИИ `bus(<имя>)` — `SimpleBusRoute` (`sub_5172C0`, строка
+  `"SimpleBusRoute: "`, `logic2\DirtyLinks.cpp`).
+- `kind 1`: сплайн контрольных точек (`+2188`), ИИ `setednpc(<имя>)` (`SimpleCheckPoints`,
+  `sub_517BB0`). В данных никем не используется.
+- `LVLMONORAIL` пуста везде, строки `LVLMONORAIL` в `game.exe` нет `{ДИЗ}`.
+
+| карта `{ДАН}` | пути | кто ездит в 1.8 |
+|---|---|---|
+| china_town | `train01`, `train02` (kind 0, 4 точки, флаги `0110`) | `city_bus_02` ×2, зоны/метки `china_train1/2` → `bus(train01/02)` |
+| police_dept | `train01`, `train02` (то же) | `city_bus_01` ×2 |
+| gigamarket | `train01` (6 точек, `010010`) | `city_bus_01` (зона `bus`) |
+| bar | `train01`, `train02` | никто |
+| science, suburbia | `car04`/`car01` | никто |
+
+Флаги режут маршрут на ТРИ куска (`0110` → [p0,p1], [p2], [p3]).
+
+Ремастер `{ДАН}`: оставил `bus(train01/02)` в `spawn/ai.txt`, но строкам автобусов дал ПУСТУЮ
+фазу и по три имени (`city_bus_02/02a/02b`, …), добавил в `.grid` новые зоны (china_town
+`china_train3/5/6/7/8`, police_dept `china_train3/5/6/8`, gigamarket `bus_start/bus_go1/bus_go2`)
+и `_bus_turn.act`: по ходам `spawnz(bus)` → `disappear & spawnz(bus_a)` → `bus_b` →
+`disappear`. Т.е. езда по маршруту заменена «прыжком по трём остановкам за ход» — те же три
+куска `LVLSPL`. `{ВЫВ}` kdgame умеет `SimpleBusRoute` (`sub_5220D0`, `sub_522C60`), но маршрут
+берёт у уровня, а в `.mllev` маршрутов нет — отсюда замена у ремастера.
+
+`_monorail.act` (объекты `train_11/12`) и `_airbus.act` (`ship_1`) — своё ремастера: объектов в
+`.bsp` 1.8 нет, монорельса в `game.exe` нет `{ДИЗ: поиск строк}`. **Не переводим.**
+
+Порт сейчас: `data/level/bsp.rs` `LVLSPL` не читает; `bus(<имя>)` не моделируется
+(`logic/ai/checkpoints.rs`). На 1.8 автобус встанет в зону и будет стоять.
+
+**Решение владельца** (без него не делать):
+- **А** (ближе к движку): порт читает `LVLSPL` в данные уровня и делает `SimpleBusRoute` по kdgame
+  (`sub_522C60`); переводчик ничего не пишет.
+- **Б** (как ремастер): ручной файл `kdrport_update/pc18/` = своя версия `_bus_turn.act` + строки
+  спавна с пустой фазой; но зон трёх остановок в `.grid` 1.8 нет — их пришлось бы строить из
+  кусков `LVLSPL`, это новое устройство.
+## 9. Что сейчас подмешивается и что положить в `pc18/`
+
+{ДАН} `kdrport_update/Scripts/acts/__sys.act` — это `__sys.act` ремастера с правкой порта
+(строка 21 и `prison_*_trigger_*`: счётчик `prison_scene_played`), `zzz_kdr_patches.act` — три
+триггера дверей prison ремастера. Оба про кампанию ремастера (`first_scene_act` со
+`spawnz(armored_vechicle)`/`spawnz(specops*)`, квесты ремастера, карты `lift_temp`/`hall_temp`).
+`PolRuntime::from_sources` сливает все `.act` в одно пространство имён (`runtime/state.rs:91`).
+На 1.8 они частично срабатывают (например `start_game = context(h_house,0) & hero(player)` →
+`first_scene_act` — «чужой штурм» из этапа 3) → для `pc18/` НИЧЕГО из нынешних файлов не
+переносим; оба — в `kdr/` (этап 3 `multi-game.md`).
+
+`kdrport_update/pc18/Scripts/acts/pc18_scenes.act` (ручной, наш текст) — 13 сцен из раздел 7.
+Переводчик генерирует: реплики `ssphrases` в `locale.txt`, дописанные строки spawn. Видео —
+перекод `video/e{2,3,4}_1.bik` (имена для `movie(...)` — `e2_1`, `e3_1`, `e4_1`).
+
+
+## 10. Что делает код переводчика, что — ручной файл
+
+| что | кто | файл |
+|---|---|---|
+| имена из колонок таблиц | код | `kdrport_converted/Scripts/pol/locale2.txt` |
+| задания `quests_1..4` (квесты, тексты, журнал, условия эпизода/фазы, счётчики `started`, стирание на смене эпизода) | код | `pc18_common.act`, `pc18_quests_N.act`, `locale.txt` |
+| болтовня `phrases_1..4` | код | `random_phrases.txt`, `locale.txt` |
+| реплики сцен `ssphrases.txt` | код | `locale.txt` (ключи `ss_e<N>_scene<M>_<кто>`) |
+| триггеры запуска сцен `sscenes/episode0..3.txt` | код | `pc18_sscenes.act` |
+| строки spawn для сцен (дописать к файлу игры) | код (шаблон строки в коде переводчика) | `kdrport_converted/Scripts/Spawn/<карта>.txt` = файл 1.8 + строки |
+| тела 13 сцен + проверки классов | ручной | `kdrport_update/pc18/Scripts/acts/pc18_scenes.act` |
+| системные счётчики, нужные сценам (`nturns` и т.п., если сцены их используют) | ручной | `kdrport_update/pc18/Scripts/acts/pc18_sys.act` |
+| ролики `e2_1`/`e3_1`/`e4_1.bik` → `Video/<имя>.h264` | `tools/transcode_videos.sh` (не переводчик) | каталог игры |
+| `.cameras` | порт (читатель + `camspline`), не переводчик | — |
+| автобусы `LVLSPL` | решение владельца (8.2) | — |
+| `unit_inv.txt`, `camera.txt`, `grenade.txt`, `loadprogress.txt` | ручные, этап 4 | `kdrport_update/pc18/Scripts/pol/` |
+| исправления ошибок данных 1.8 (`dead(jackov)`, `quest(03_13,…)`, `quest(03_09,…)`) | ручной патч, только по решению владельца | `kdrport_update/pc18/…` |
+
+Переводчик НЕ пишет ничего, что есть только у ремастера (сцены `first_scene_act`, засада loris,
+`_monorail`, `_airbus`, карты `*_temp`, голоса напоминаний, правленые тексты, переименования
+заданий).
+
+Тесты переводчика (до кода, по правилам проекта; без зашитых чисел одной версии данных):
+- разбор → вывод → разбор парсером порта: ни одного `skipped`, ни одного `unresolved`, кроме
+  ожидаемых несуществующих заданий из 3.5 (их список — из данных, не константой);
+- каждое задание 1.8 даёт `quest` с тем же числом задач, что `sub_5821A0` нашёл бы подстрокой;
+- опечатки наград (подстрока не найдена) — в журнале, не в выводе;
+- `Phase` пустая → набор `{0}`; `0,1,2,3` и `0;1;2;3` дают одно условие;
+- голос: текст обрезан до `$(`, звук `путь.wav`;
+- повторный запуск при той же метке ничего не пишет; изменённый вход — пишет заново;
+- интеграционный: старт порта на 1.8 — реестр собирается, `on_talk(bartolomiu)` на h_house
+  выдаёт `start_game` и запускает `pc18_scene_e1_scene1`.
+
+## 11. Открытые вопросы владельцу (сводно)
+
+1. Смерть держателя до выдачи: награда Passed у порта теряется (3.8 п.1).
+2. Версия переводчика и сейвы 1.8 (раздел 1).
+3. Ошибки данных 1.8 — переводить буквально (как сейчас) или чинить патчем (3.5).
+4. Болтовня: колонка `episode` в `random_phrases.txt`; первая фраза (4.3).
+5. Повтор сцен: `strigger` (однократно) против повтора на каждом событии у `game.exe` (6.2).
+6. Ролики эпизодов: до смены уровня (1.8) нельзя без расширения `on_leave_level` целью —
+   ставить после входа (`context(<цель>) & episode(N)`) или расширять язык (7, FinalVideo).
+7. Глаголы, которых нет в языке актов (7.x): поставить тело на гекс, цель «к игроку»,
+   поворот, ветвление. Без них E2 scene2 и E3 scene2 переводятся с потерями.
+8. Автобусы: читать `LVLSPL` в порте (А) или как ремастер (Б) (8.2).
+9. `.cameras`: порядок компонент кватерниона сверить по читателю `sub_5BECA0` до кода (8.1).
+
+Неснятое разведкой (не решения, а дочитать до кода): режимы ходьбы `sub_5AF050`/`sub_5AECF0`
+(шаг или бег); `sub_5B0B80` (E2 scene2, tom); `sub_53C630` (E3 scene3, gem); что шлёт событие
+«использование» на машину `gem`; в отряде ли `mini_truck` у 1.8; кто говорит сообщения задания
+без держателя (3.4); первая фраза — когда зовётся `FirstPhraseManagerImp`.
