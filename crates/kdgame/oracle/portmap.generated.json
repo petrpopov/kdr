@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11697,
+  "entries": 11698,
   "distinct_addresses": 4986,
-  "distinct_symbols": 3428,
+  "distinct_symbols": 3429,
   "wired_false": 175,
   "verified_gold": 548,
   "verified_test": 5376,
-  "verified_none": 5773,
+  "verified_none": 5774,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -117472,6 +117472,17 @@
    "at": "crates/kdgame/src/logic/pol/counter.rs:110",
    "role": "Записать счётчик и, **если значение реально сдвинулось**, протолкнуть изменение в граф ≙",
    "verified": "test",
+   "wired": true,
+   "cited_as": "0x62BEF0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_62BEF0",
+   "ours": "logic::pol::runtime::state::PolRuntime::debug_set_counter",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:282",
+   "role": "Шов проверок: записать счётчик тем же писателем, что акты (`counter_set` ≙ слот 11",
+   "verified": "none",
    "wired": true,
    "cited_as": "0x62BEF0",
    "kind": "fn",
