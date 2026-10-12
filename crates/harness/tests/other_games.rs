@@ -81,3 +81,28 @@ fn preremaster_sandbox_walks_with_move_points_shown() {
     };
     assert!(ok, "сценарий провален:\n{log}");
 }
+
+/// КДР 1.8: сцена `Episode1::Scene1` (`kdrport_update/pc18/Scripts/acts/pc18_scenes.act`) — герой
+/// бежит к клетке (8,15), камера ведёт его, сцена уводит отряд на china_town.
+#[test]
+fn preremaster_e1_scene1_runs_to_the_cage_and_leaves_for_china_town() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_e1_scene1.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(log.contains("run(player,8,15)"), "бег к клетке:\n{log}");
+}
+
+/// КДР 1.8: пролёт `Camera01` из `models/prison.cameras` (сцена `Episode2::Scene1`) — камера идёт
+/// по ключам файла его длину и отпускается.
+#[test]
+fn preremaster_prison_plays_camera01() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_prison_camera01.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(
+        log.contains("camspline(Camera01, 0)"),
+        "пролёт поставлен:\n{log}"
+    );
+}

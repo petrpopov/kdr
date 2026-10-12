@@ -252,8 +252,9 @@ pub enum Cond {
     /// «направлен на тело с этим `sys_name`». Читает пункт назначения мгновенно, поэтому не
     /// гонится с исчезновением тела по скриптовому `disappear`.
     CameraFliesTo { name: Option<String> },
-    /// `camera spline` — камера идёт по пролёту `.cameras` (`camspline`/`cam`).
-    CameraSpline,
+    /// `camera spline [no]` — камера идёт (или уже не идёт) по пролёту `.cameras`
+    /// (`camspline`/`cam`).
+    CameraSpline(bool),
     /// `selected <имя>` — игрок выделил тело с этим `sys_name`.
     Selected { name: String },
     /// `trade [partner~<подстрока>]` — торговля открыта; с `partner~` — ещё и партнёр по

@@ -70,11 +70,13 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
         Cond::CameraAtBody { name } => {
             with_game(host, |game| camera_at_body(&game.debug_snapshot(), name))
         }
-        Cond::CameraSpline => with_game(host, |game| {
-            if game.debug_camera_spline_playing() {
+        Cond::CameraSpline(expected) => with_game(host, |game| {
+            if game.debug_camera_spline_playing() == *expected {
                 Verdict::Pass
-            } else {
+            } else if *expected {
                 Verdict::Fail("камера не идёт по пролёту .cameras".to_owned())
+            } else {
+                Verdict::Fail("камера всё ещё идёт по пролёту .cameras".to_owned())
             }
         }),
         Cond::Selected { name } => with_game(host, |game| selected(&game.debug_snapshot(), name)),

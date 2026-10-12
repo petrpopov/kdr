@@ -1,0 +1,16 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# Сцена Episode1::Scene1 game.exe (kdrport_update/pc18/Scripts/acts/pc18_scenes.act): герой бежит
+# к клетке на гекс (8,15), камера следом, потом уход на china_town (выход этого гекса).
+# Условие запуска (разговор с bartolomiu) пишет переводчик (pc18_sscenes.act); здесь сцена
+# ставится прямо швом `sandbox act`.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+expect level h_house
+sandbox act pc18_scene_e1_scene1
+wait until trace has walk_start actor~player timeout 200
+wait until camera flying to body player timeout 200
+wait until trace has walk_end actor~player timeout 2000
+wait until level china_town timeout 3000
