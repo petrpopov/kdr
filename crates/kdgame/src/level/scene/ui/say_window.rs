@@ -123,11 +123,32 @@ impl GameScene {
     /// [`crate::logic::pol::runtime::PolRuntime::talk`], третье у порта вырождено (вступление в
     /// отряд не умеет).
     pub(in crate::level::scene) fn play_random_phrase(&mut self, speaker: usize, sys_name: &str) {
-        // Корзина — по ФАЗЕ кампании (`sub_5C6B30` → `GetPhase`), не по эпизоду.
+        // Корзина — по ФАЗЕ кампании (`sub_5C6B30` → `GetPhase`), не по эпизоду. У таблицы 1.8
+        // (переводчик) ещё и по эпизоду: файл `phrases_<эпизод+1>.txt` {ПСК sub_4FD0F0}.
         let phase =
             crate::logic::campaign::peek(crate::logic::random_phrases::bucket_index).unwrap_or(0);
+        let episode = usize::try_from(
+            crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode)
+                .unwrap_or(0)
+                .max(0),
+        )
+        .unwrap_or(0);
+        // Запасная строка 1.8 по роли тела (`+320`, колонка `type` `people.txt`) {ПСК sub_4FDDD0}.
+        let role = self
+            .try_body(speaker)
+            .and_then(|body| body.role)
+            .and_then(|role| match role {
+                crate::logic::people::PersonRole::Hero => Some("hero"),
+                crate::logic::people::PersonRole::Enemy => Some("enemy"),
+                crate::logic::people::PersonRole::Civilian => Some("civilian"),
+                crate::logic::people::PersonRole::Antihero => Some("antihero"),
+                crate::logic::people::PersonRole::Unknown => None,
+            });
         // Кубик ОБЩИЙ — `rand()` библиотеки, а не собственный поток порта. {ДИЗ} `sub_5CF490` (`0x5CF490`), хвост выбора фразы: `v9 = (конец - начало) / 12; v10 = rand() % v9`. Никакого `Lehmer` тут нет, это тот же `rand()`, из которого тянут числа звук и экран загрузки. Жребий тратится ДАЖЕ при одном варианте: `rand()` зовётся ДО деления (прежний порт на одном варианте бросок пропускал и сдвигал всё, что читало числа следом).
-        let Some(key) = self.say.pick_chatter(sys_name, phase, &self.level.name) else {
+        let Some(key) = self
+            .say
+            .pick_chatter(sys_name, (episode, phase), role, &self.level.name)
+        else {
             return;
         };
         self.show_say_window(

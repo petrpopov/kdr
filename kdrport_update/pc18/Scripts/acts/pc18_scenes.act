@@ -20,13 +20,31 @@
 
 /* Счётчик ветвления E3 scene3 (в языке актов ветвления внутри сцены нет). */
 counter pc18_e3_scene3_said;
+/* E1 scene7: game.exe проверяет «moru ЕСТЬ на уровне» (sub_5AD3D0), а alive() порта - «не мёртв»:
+   ушедший актом disappear moru для alive() жив, и вход во freezone (строка scene7b) повторял бы
+   сцену. {ВЫВ ПОРТА} счётчик «сцена сыграна» вместо проверки присутствия. */
+counter pc18_e1_scene7_done;
+/* Сцены «разговор с X» (тип 4: bartolomiu, troy, gem, helen) идут ПОСЛЕ актов задания того же
+   разговора. Триггер сцены и задание держателя срабатывают на одном сигнале on_talk, но акт
+   выдачи задания (реплика Start message) встаёт в очередь позже триггера, и сцена, кончающаяся
+   уходом с карты (E1 scene1), уносила реплику на другую карту, где говорящего нет. Кто первый
+   у game.exe, не установлено; {ДАН} ремастер в той же сцене говорит реплику выдачи ПЕРЕД уходом
+   (_bartolomiu.act, bartolomiu_1 on start). {ВЫВ ПОРТА} тело сцены - отдельный триггер на
+   счётчике: акт класса только поднимает счётчик, и сцена встаёт в очередь в конец, за актами
+   задания. */
+counter pc18_e1_scene1_go;
+counter pc18_e1_scene6_go;
+counter pc18_e3_scene1_go;
+counter pc18_e3_scene2_go;
 
 /*** Episode1::Scene1 - разговор с bartolomiu на h_house (sub_5B4A10, слоты sub_5B4BB0/4C70/4D60).
   Игрок бежит к гексу (8,15) {ДИЗ: 8, 15 в sub_5B4A10; sub_5AF050 = бег}, камера ведёт его (слот 5).
   Конец: игрок ставится на (8,15) и уходит через выход этого гекса (sub_5AD180);
   {ДАН} h_house.grid (8,15) Joint 0x1 -> levels.txt exit_1 = china_town. ***/
 condition pc18_guard_e1_scene1 = 1;
-pc18_scene_e1_scene1 = sscene((run(player,8,15) | camfollow(player))) & level(china_town);
+pc18_scene_e1_scene1 = inc(pc18_e1_scene1_go);
+trigger pc18_e1_scene1_run = pc18_e1_scene1_go > 0 :
+	reset(pc18_e1_scene1_go) & sscene((run(player,8,15) | camfollow(player))) & level(china_town).
 
 /*** Episode1::Scene4 - смерть loris (ctor sub_5B5410, sub_5B5510, слот 4 sub_5B5700).
   Камера к месту смерти за 2 с, пауза 1 с (0x3F800000), камера к игроку за 2 с (0x40000000). ***/
@@ -39,11 +57,13 @@ pc18_scene_e1_scene4 = sscene((camfocus(loris) | wait(2)) & wait(1) & (camfocus(
   {ДАН} troy стоит на (53,70) (зона governor), chill на (60,71); подход - соседний гекс (54,70).
   {ВЫВ} поворот chill к troy не переносится (глагола нет), порт ведёт маршрут сам. ***/
 condition pc18_guard_e1_scene6 = alive(chill);
-pc18_scene_e1_scene6 = sscene(camfocus(chill)
+pc18_scene_e1_scene6 = inc(pc18_e1_scene6_go);
+trigger pc18_e1_scene6_run = pc18_e1_scene6_go > 0 :
+	reset(pc18_e1_scene6_go) & sscene(camfocus(chill)
 	& open(mhdoor_2l) & open(mhdoor_5r) & open(mhdoor_4l)
 	& (run(chill,54,70) | camfollow(chill))
 	& camfocus(troy)
-	& say(troy,ss_e1_scene6_troy));
+	& say(troy,ss_e1_scene6_troy)).
 
 /*** Episode1::Scene7 (7a - смерть lor во freezone, 7b - вход во freezone) (sub_5B6550,
   слоты sub_5B6860/6A50/69C0). Только если lor мёртв, moru и player живы.
@@ -52,8 +72,8 @@ pc18_scene_e1_scene6 = sscene(camfocus(chill)
   tomas к (24,4) {ДИЗ: 24,3 / 24,4 в sub_5B6A50; оба гекса - выход Joint 0x1}; игрок говорит
   episode1.scene7.hacker; moru и tomas уходят с уровня (sub_5B0510). Гексы подхода к дверям -
   {ВЫВ} по сетке 1.8 (у game.exe - "дойти до двери и пройти", sub_5AF2C0). ***/
-condition pc18_guard_e1_scene7 = dead(lor) & alive(moru) & alive(player);
-pc18_scene_e1_scene7 = sscene(camfocus(moru)
+condition pc18_guard_e1_scene7 = dead(lor) & alive(moru) & alive(player) & pc18_e1_scene7_done = 0;
+pc18_scene_e1_scene7 = inc(pc18_e1_scene7_done) & sscene(camfocus(moru)
 	& open(depot_s)
 	& (run(moru,14,24) | camfollow(moru))
 	& (run(moru,4,25) | camfollow(moru))
@@ -84,9 +104,9 @@ pc18_scene_e2_scene1 = sscene(camspline(Camera01)
 
 /*** Episode2::Scene2 - задание 1_11_quest закончено, lift (sub_5B7710, sub_5B8870, слоты
   sub_5B7900/79A0/83A0/8320). Предательство Тома: 6 тел soldier на первые свободные гексы
-  зоны syndicate {ДАН lift.grid}, камера к ним за 1 с (0x3F800000). Строка спавна -
-  Scripts/Spawn/scripted/lift.txt этого слоя (penta2_normal = penta2 + 28 standart_police_shell,
-  add_06_high, fiery_grenade, импланты 3x strength_amplifier + accuracy_implant, метка s_a).
+  зоны syndicate {ДАН lift.grid}, камера к ним за 1 с (0x3F800000). Строку спавна soldier
+  (пустая фаза, зона syndicate, 6 тел, метка s_a) пишет переводчик в переведённый
+  Scripts/spawn/lift.txt.
   {ВЫВ} шаги «бежать к игроку и повернуться» не переносятся: цель вычисляется от игрока, тела
   одного имени не адресуются по одному; дальше их ведёт ИИ. sub_5B0B80 (tom) не разобран. ***/
 condition pc18_guard_e2_scene2 = 1;
@@ -105,10 +125,12 @@ pc18_scene_e2_finalvideo = movie(e3_1);
   открыть door_1..door_9 и door_entr_01..04, камера к door_2, ждать её открытия.
   {ДАН} door_entr_* в cybercenter.bsp 1.8 нет - открытие пустое, как у game.exe. ***/
 condition pc18_guard_e3_scene1 = 1;
-pc18_scene_e3_scene1 = sscene(camfocus(door_2)
+pc18_scene_e3_scene1 = inc(pc18_e3_scene1_go);
+trigger pc18_e3_scene1_run = pc18_e3_scene1_go > 0 :
+	reset(pc18_e3_scene1_go) & sscene(camfocus(door_2)
 	| open(door_1) | open(door_2) | open(door_3) | open(door_4) | open(door_5)
 	| open(door_6) | open(door_7) | open(door_8) | open(door_9)
-	| open(door_entr_01) | open(door_entr_02) | open(door_entr_03) | open(door_entr_04));
+	| open(door_entr_01) | open(door_entr_02) | open(door_entr_03) | open(door_entr_04)).
 
 /*** Episode3::Scene2 - разговор с helen в radar (sub_5B92F0, слоты sub_5B96F0/97B0/9AB0/9A20).
   Предательство Хелен: 5 тел specops ставятся на (54+i/5, 34-i%5), идут шагом на 6 гексов западнее,
@@ -116,7 +138,9 @@ pc18_scene_e3_scene1 = sscene(camfocus(door_2)
   {ВЫВ ПОРТА, с потерей} зоны там нет, глагола «поставить на гекс» нет: строка спавна
   (Scripts/Spawn/scripted/radar.txt) ставит их в зону specops 1.8; дальше их ведёт ИИ. ***/
 condition pc18_guard_e3_scene2 = 1;
-pc18_scene_e3_scene2 = sscene(spawnz(specops) & (camfocus(specops) | wait(1)));
+pc18_scene_e3_scene2 = inc(pc18_e3_scene2_go);
+trigger pc18_e3_scene2_run = pc18_e3_scene2_go > 0 :
+	reset(pc18_e3_scene2_go) & sscene(spawnz(specops) & (camfocus(specops) | wait(1))).
 
 /*** Episode3::Scene3 - смерть mortimer (ctor sub_5B9E00, sub_5B9F50, слоты sub_5BA110/A200/A1B0).
   Пауза 1 с, камера к машине gem, пауза, игрок: hacker1; если есть tony - tony подходит к месту

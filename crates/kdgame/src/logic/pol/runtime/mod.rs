@@ -59,6 +59,8 @@ use crate::data::Assets;
 use std::cell::{Cell, RefCell};
 
 mod bring;
+#[cfg(test)]
+mod convert_pc18_tests;
 mod flow;
 mod global;
 mod original;

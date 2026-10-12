@@ -62,3 +62,26 @@ fn every_scene_class_has_its_guard_and_its_act_and_nothing_dangles() {
         );
     }
 }
+
+/// Именованное условие с неизменным телом (`condition g = 1;`, `alive(x)`, `hero(x)`) истинно с
+/// самого начала: его узел-алиас заведён раньше тела, и один проход начального счёта оставлял его
+/// ложным навсегда — триггер `… & g` не срабатывал никогда (так молчали сцены 1.8).
+#[test]
+fn a_named_condition_with_a_constant_body_is_true_from_the_start() {
+    let source = "condition g = 1;\r\n\
+        condition h = alive(chill);\r\n\
+        trigger t = g & h & on_talk(troy) : wait(0).\r\n";
+    let mut runtime =
+        PolRuntime::from_sources(vec![("a.act".to_owned(), source.as_bytes().to_vec())]);
+    let g = runtime.registry().condition_by_name("g").unwrap();
+    let h = runtime.registry().condition_by_name("h").unwrap();
+    assert!(runtime.registry().cond_internal(g));
+    assert!(runtime.registry().cond_internal(h));
+    let mut carried = |_: &str| false;
+    runtime.talk("troy", &mut carried);
+    assert!(
+        runtime.fired().iter().any(|name| name == "t"),
+        "{:?}",
+        runtime.fired()
+    );
+}

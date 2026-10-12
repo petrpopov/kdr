@@ -84,6 +84,10 @@ fn preremaster_routes_parse_on_every_map_and_chunk_by_flags() {
         .into_iter()
         .filter_map(|path| {
             let file = path.rsplit('/').next()?.to_ascii_lowercase();
+            // Двойники macOS `._*` на T7 — не карты.
+            if file.starts_with("._") {
+                return None;
+            }
             file.strip_suffix(".bsp").map(str::to_owned)
         })
         .collect();

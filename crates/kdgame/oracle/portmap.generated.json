@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11780,
-  "distinct_addresses": 5025,
-  "distinct_symbols": 3450,
+  "entries": 11810,
+  "distinct_addresses": 5042,
+  "distinct_symbols": 3471,
   "wired_false": 175,
-  "verified_gold": 549,
-  "verified_test": 5411,
-  "verified_none": 5820,
+  "verified_gold": 550,
+  "verified_test": 5421,
+  "verified_none": 5839,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -4980,6 +4980,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_426200",
+   "ours": "data::convert_pc18::quests::message",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:102",
+   "role": "`{ПСК}` сообщение не показывается, если ячейка пуста или ровно `-` (`sub_426200(text, \"-\")`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_426200",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_426660",
    "ours": "logic::doors::Doors::force_open",
    "at": "crates/kdgame/src/logic/world/doors/mod.rs:553",
@@ -5257,7 +5268,7 @@
   {
    "rva_fn": "sub_427870",
    "ours": "logic::saves::SaveError",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:511",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:518",
    "role": "Чем не удалось прочитать сейв.",
    "verified": "test",
    "wired": true,
@@ -10035,7 +10046,7 @@
   {
    "rva_fn": "sub_4463A0",
    "ours": "logic::saves::SaveCorpse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:337",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:343",
    "role": "Труп человека — объект показа куска `CPOOL` оригинала (`Person::vt[28]` = `sub_4463A0`): облик,",
    "verified": "none",
    "wired": true,
@@ -13962,7 +13973,7 @@
   {
    "rva_fn": "sub_45D720",
    "ours": "level::scene::ui::say_window::GameScene::finish_say_window",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:168",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:189",
    "role": "≙ хвост `sub_45D720` + хвост `sub_550FB0`: вернуть громкость, вернуть экран, отметить «этот говорил» (`sub_5CECF0`).",
    "verified": "none",
    "wired": true,
@@ -14094,7 +14105,7 @@
   {
    "rva_fn": "sub_45E870",
    "ours": "level::scene::ui::say_window::GameScene::close_say_window",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:150",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:171",
    "role": "≙ взведение жетона `DialogScreen+92` — то, что делают клик по `back` (`sub_45E870`) и четыре клавиши (`sub_45F6F0`), и НИЧТО другое: ни таймер, ни конец звука. Уборку (громкость, экран) делает [`Self::finish_say_window`]",
    "verified": "none",
    "wired": true,
@@ -14281,7 +14292,7 @@
   {
    "rva_fn": "sub_45F6F0",
    "ours": "level::scene::ui::say_window::GameScene::close_say_window",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:150",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:171",
    "role": "≙ взведение жетона `DialogScreen+92` — то, что делают клик по `back` (`sub_45E870`) и четыре клавиши (`sub_45F6F0`), и НИЧТО другое: ни таймер, ни конец звука. Уборку (громкость, экран) делает [`Self::finish_say_window`]",
    "verified": "none",
    "wired": true,
@@ -14292,7 +14303,7 @@
   {
    "rva_fn": "sub_45F6F0",
    "ours": "level::scene::ui::say_window::GameScene::say_closing_key",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:156",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:177",
    "role": "Скан-код этой клавиши, если она из тех, которыми оригинал закрывает реплику. Перевод `winit` → DIK стоит здесь, а не в [`crate::logic::say`]: тот модуль знает четыре НОМЕРА оригинала (`sub_45F6F0`), и знать про оконную б",
    "verified": "none",
    "wired": true,
@@ -15130,7 +15141,7 @@
   {
    "rva_fn": "sub_4649F0",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:636",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:643",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -15262,7 +15273,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_load_source",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:660",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:667",
    "role": "Источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (`sub_465200` в направлении «load»",
    "verified": "none",
    "wired": true,
@@ -15273,7 +15284,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_save_target",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:648",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:655",
    "role": "Цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime (`sub_465200`: `mtime(save0) <=",
    "verified": "none",
    "wired": true,
@@ -15284,7 +15295,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:636",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:643",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -16539,7 +16550,7 @@
   {
    "rva_fn": "sub_469750",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:557",
+   "at": "crates/kdgame/src/data/vfs.rs:601",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -16550,7 +16561,7 @@
   {
    "rva_fn": "sub_46984E",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:557",
+   "at": "crates/kdgame/src/data/vfs.rs:601",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -16561,7 +16572,7 @@
   {
    "rva_fn": "sub_4698EB",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:557",
+   "at": "crates/kdgame/src/data/vfs.rs:601",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17346,7 +17357,7 @@
   {
    "rva_fn": "sub_46BF00",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:557",
+   "at": "crates/kdgame/src/data/vfs.rs:601",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -20052,7 +20063,7 @@
   {
    "rva_fn": "sub_477610",
    "ours": "logic::saves::slot_path",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:608",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:615",
    "role": "Путь ЗАПИСИ слота: `<каталог сейвов>/<слот>.json`; сам каталог `<корень игры>/saves`",
    "verified": "test",
    "wired": true,
@@ -21241,7 +21252,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:893",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:923",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -21252,7 +21263,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:549",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:556",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -21263,7 +21274,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::slot_rows",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:968",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:998",
    "role": "Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.",
    "verified": "test",
    "wired": true,
@@ -21428,7 +21439,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:893",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:923",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -21439,7 +21450,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:549",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:556",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -21450,7 +21461,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot::original_name",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:574",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:581",
    "role": "Имя слота, как пишет оригинал (`sub_47DEA0`: `\"save\" + номер`): что покажет панель и что",
    "verified": "test",
    "wired": true,
@@ -21461,7 +21472,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::format_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1044",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1074",
    "role": "Время записи в правой колонке строки слота: `HH:MM DD/MM/YY` ({ПСК sub_47DEA0}: `\"%0.2d:%0.2d %0.2d/%0.2d/%0.2d\"` по `localtime` файла: час, минута, день, месяц, год по модулю 100). Календарь «civil_from_days».",
    "verified": "test",
    "wired": true,
@@ -24410,7 +24421,7 @@
   {
    "rva_fn": "sub_48A730",
    "ours": "data::vfs::Assets::screen_file",
-   "at": "crates/kdgame/src/data/vfs.rs:221",
+   "at": "crates/kdgame/src/data/vfs.rs:265",
    "role": "Определение экрана `scripts/interface/<Name>.txt` — путь, который `sub_48A730` строит из собственного префикса `\"scripts/interface/\"` фабрики и суффикса `\".txt\"`. Разрешается через VFS-индекс, а не прямым соединением кат",
    "verified": "test",
    "wired": true,
@@ -27428,6 +27439,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_49AB30",
+   "ours": "data::convert_pc18::text::squeeze",
+   "at": "crates/kdgame/src/data/convert_pc18/text.rs:127",
+   "role": "Удалить все пробелы и табы {ПСК sub_49AB30} — так `game.exe` готовит ячейки задач, условий и",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_49AB30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_49B820",
    "ours": "level::particles::common::particle_count",
    "at": "crates/kdgame/src/level/particles/common.rs:109",
@@ -28828,7 +28850,7 @@
   {
    "rva_fn": "sub_4AAE60",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "at": "crates/kdgame/src/data/vfs.rs:700",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -28861,7 +28883,7 @@
   {
    "rva_fn": "sub_4AAF8F",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "at": "crates/kdgame/src/data/vfs.rs:700",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -28872,7 +28894,7 @@
   {
    "rva_fn": "sub_4AAFA2",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "at": "crates/kdgame/src/data/vfs.rs:700",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -28883,7 +28905,7 @@
   {
    "rva_fn": "sub_4AB005",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "at": "crates/kdgame/src/data/vfs.rs:700",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -28894,7 +28916,7 @@
   {
    "rva_fn": "sub_4AB030",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "at": "crates/kdgame/src/data/vfs.rs:700",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -28905,7 +28927,7 @@
   {
    "rva_fn": "sub_4AB4C0",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:549",
+   "at": "crates/kdgame/src/data/vfs.rs:593",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -28927,7 +28949,7 @@
   {
    "rva_fn": "sub_4AB920",
    "ours": "data::vfs::Assets::list_directory",
-   "at": "crates/kdgame/src/data/vfs.rs:320",
+   "at": "crates/kdgame/src/data/vfs.rs:364",
    "role": "≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не",
    "verified": "test",
    "wired": true,
@@ -28938,7 +28960,7 @@
   {
    "rva_fn": "sub_4AC820",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:549",
+   "at": "crates/kdgame/src/data/vfs.rs:593",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -30929,7 +30951,7 @@
   {
    "rva_fn": "sub_4B6C10",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "at": "crates/kdgame/src/data/vfs.rs:700",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30940,7 +30962,7 @@
   {
    "rva_fn": "sub_4B6D40",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "at": "crates/kdgame/src/data/vfs.rs:700",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30951,7 +30973,7 @@
   {
    "rva_fn": "sub_4B6EA0",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "at": "crates/kdgame/src/data/vfs.rs:700",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -31281,7 +31303,7 @@
   {
    "rva_fn": "sub_4B89E0",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:231",
+   "at": "crates/kdgame/src/data/vfs.rs:275",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -31336,7 +31358,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:231",
+   "at": "crates/kdgame/src/data/vfs.rs:275",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -36468,7 +36490,7 @@
   {
    "rva_fn": "sub_4F21C0",
    "ours": "data::vfs::Assets::sound_scripts",
-   "at": "crates/kdgame/src/data/vfs.rs:300",
+   "at": "crates/kdgame/src/data/vfs.rs:344",
    "role": "Все скрипты звука `.seng` из VFS как `(логический путь, текст)` по порядку путей. Оригинал скрипты звука по имени не называет: `sub_4F21C0` обходит список каталога и берёт каждую запись с расширением `\".seng\"`. Здесь — п",
    "verified": "test",
    "wired": true,
@@ -36991,6 +37013,72 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4FB390",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FCD00",
+   "ours": "data::convert_pc18::phrases",
+   "at": "crates/kdgame/src/data/convert_pc18/phrases.rs:1",
+   "role": "Этап 5 (болтовня): `scripts/logic/phrases_1..4.txt` → `Scripts/pol/random_phrases.txt` +",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4FCD00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FCD00",
+   "ours": "data::convert_pc18::text::strip_voice",
+   "at": "crates/kdgame/src/data/convert_pc18/text.rs:89",
+   "role": "Фраза болтовни: голос `$(…)` в начале или в конце, остальное — текст {ПСК sub_4FCD00}.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4FCD00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD0F0",
+   "ours": "data::convert_pc18::phrases",
+   "at": "crates/kdgame/src/data/convert_pc18/phrases.rs:1",
+   "role": "Этап 5 (болтовня): `scripts/logic/phrases_1..4.txt` → `Scripts/pol/random_phrases.txt` +",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4FD0F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD0F0",
+   "ours": "logic::random_phrases::RandomPhrases::bucket_at",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:189",
+   "role": "Корзина болтовни для эпизода и фазы кампании: у таблицы 1.8 — по паре ({ПСК sub_4FD0F0},",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4FD0F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FDDD0",
+   "ours": "level::scene::state::say_window::SayState::pick_chatter",
+   "at": "crates/kdgame/src/level/scene/state/say_window.rs:89",
+   "role": "Выбор фразы болтовни (`GameScene::play_random_phrase`): `rand()` общий, жребий тратится ДАЖЕ при одном варианте. `None` — нечего сказать (причина уже в stderr).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4FDDD0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FDF40",
+   "ours": "logic::random_phrases::RandomPhrases::bucket_at",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:189",
+   "role": "Корзина болтовни для эпизода и фазы кампании: у таблицы 1.8 — по паре ({ПСК sub_4FD0F0},",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4FDF40",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -38858,7 +38946,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "level::scene::load::node_loaders::GameScene::apply_loaded",
-   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:276",
+   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:281",
    "role": "Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::open`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери/разрушенное/записи героев) к этому моменту уже в синглтонах ([",
    "verified": "test",
    "wired": true,
@@ -38935,7 +39023,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveData",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:370",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:376",
    "role": "Тело сейва: шапка + куски. Порядок полей = порядок кусков `sub_50EC10`; незаполненные куски — `None`.",
    "verified": "test",
    "wired": true,
@@ -38946,7 +39034,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveEnemyDetector",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:130",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:136",
    "role": "Кусок `logic_enemy_detector` (`sub_50EC10`, кусок 235): оба контейнера",
    "verified": "none",
    "wired": true,
@@ -39606,7 +39694,7 @@
   {
    "rva_fn": "sub_50FC80",
    "ours": "level::scene::load::node_loaders::GameScene::apply_loaded",
-   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:276",
+   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:281",
    "role": "Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::open`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери/разрушенное/записи героев) к этому моменту уже в синглтонах ([",
    "verified": "test",
    "wired": true,
@@ -45474,7 +45562,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:276",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:282",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -57999,7 +58087,7 @@
   {
    "rva_fn": "sub_52BAD0",
    "ours": "logic::saves::SavePurse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:139",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:145",
    "role": "Кусок `logic_money` (5) — кошелёк, ≙ `sub_52BAD0` (`dword_703F60`, `byte_703F5C`).",
    "verified": "test",
    "wired": true,
@@ -59055,7 +59143,7 @@
   {
    "rva_fn": "sub_52D410",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:276",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:282",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -59187,7 +59275,7 @@
   {
    "rva_fn": "sub_52DF70",
    "ours": "logic::saves::SaveGroundFire",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:291",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:297",
    "role": "Запись горящей земли (`AIUtilsDetail::RiskSiteImp`, секция `logic_risk_area`, `sub_52DF70`): сколько ходов горит (`+8`), урон за пятый шаг (`+4`), три клетки клина и центроид эффекта `ground_flame`.",
    "verified": "test",
    "wired": true,
@@ -59209,7 +59297,7 @@
   {
    "rva_fn": "sub_52E0C0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:262",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:268",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -65725,7 +65813,7 @@
   {
    "rva_fn": "sub_546DA0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:262",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:268",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -68082,7 +68170,7 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::saves::SaveCampaign",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:102",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:108",
    "role": "Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.",
    "verified": "none",
    "wired": true,
@@ -70570,7 +70658,7 @@
   {
    "rva_fn": "sub_550FB0",
    "ours": "level::scene::ui::say_window::GameScene::finish_say_window",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:168",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:189",
    "role": "≙ хвост `sub_45D720` + хвост `sub_550FB0`: вернуть громкость, вернуть экран, отметить «этот говорил» (`sub_5CECF0`).",
    "verified": "none",
    "wired": true,
@@ -70592,7 +70680,7 @@
   {
    "rva_fn": "sub_550FB0",
    "ours": "level::scene::ui::say_window::GameScene::settle_unowned_line",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:142",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:163",
    "role": "Прибрать за окном, у которого нет акта-хозяина. Болтовню оригинал показывает синхронно, и громкость возвращает хвост той же `sub_550FB0`; у порта окно живёт до нажатия, а нажатие приходит кадрами позже, поэтому уборку де",
    "verified": "none",
    "wired": true,
@@ -82734,7 +82822,7 @@
   {
    "rva_fn": "sub_5744A0",
    "ours": "logic::saves::SaveCampaign",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:102",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:108",
    "role": "Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.",
    "verified": "none",
    "wired": true,
@@ -86222,6 +86310,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_57F610",
+   "ours": "data::convert_pc18::common_act",
+   "at": "crates/kdgame/src/data/convert_pc18/mod.rs:242",
+   "role": "`pc18_common.act`: счётчики «задание идёт», условия «эпизод + фазы», стирание журнала и снятие",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57F610",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57F610",
+   "ours": "data::convert_pc18::quests",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:1",
+   "role": "Этап 6 (задания): `scripts/quests/quests_1..4.txt` → `pc18_quests_N.act` + тексты в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57F610",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_57FC30",
    "ours": "logic::observers::HUMAN_SOUND_STRATEGY_CODES",
    "at": "crates/kdgame/src/logic/units/observers.rs:323",
@@ -87092,6 +87202,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_580C40",
+   "ours": "data::convert_pc18::quests",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:1",
+   "role": "Этап 6 (задания): `scripts/quests/quests_1..4.txt` → `pc18_quests_N.act` + тексты в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_580C40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_580C40",
+   "ours": "data::convert_pc18::quests::BONUS_KINDS",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:71",
+   "role": "Награды в порядке применения `sub_580C40` (порядок видов в функции, не в ячейке).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_580C40",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_580C40",
+   "ours": "data::convert_pc18::quests::bonuses",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:176",
+   "role": "`sub_580C40`: награды ячейки в порядке видов. Нераспознанное — в журнал (у `game.exe` молча",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_580C40",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5814D0",
    "ours": "level::scene::load::bodies::alight_the_squad_from_carriers",
    "at": "crates/kdgame/src/level/scene/load/bodies.rs:182",
@@ -87627,6 +87770,39 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_581870",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5818C0",
+   "ours": "data::convert_pc18::quests",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:1",
+   "role": "Этап 6 (задания): `scripts/quests/quests_1..4.txt` → `pc18_quests_N.act` + тексты в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5818C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5818C0",
+   "ours": "data::convert_pc18::quests::DEP_KINDS",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:87",
+   "role": "Условия `sub_5818C0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5818C0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5818C0",
+   "ours": "data::convert_pc18::quests::deps",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:290",
+   "role": "`sub_5818C0`: условия ячейки, в порядке ячейки.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5818C0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -88523,6 +88699,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5821A0",
+   "ours": "data::convert_pc18::quests",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:1",
+   "role": "Этап 6 (задания): `scripts/quests/quests_1..4.txt` → `pc18_quests_N.act` + тексты в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5821A0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5821A0",
+   "ours": "data::convert_pc18::quests::TASK_KINDS",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:84",
+   "role": "Задачи `sub_5821A0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5821A0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5821A0",
+   "ours": "data::convert_pc18::quests::tasks",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:238",
+   "role": "`sub_5821A0`: задачи ячейки. Возвращает задачи порта и первую `talk(...)`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5821A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5822C6",
    "ours": "level::scene::world::death::CorpseDisplay",
    "at": "crates/kdgame/src/level/scene/world/death.rs:602",
@@ -89060,6 +89269,39 @@
    "wired": true,
    "cited_as": "0x5826BE",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5827A0",
+   "ours": "data::convert_pc18::quests",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:1",
+   "role": "Этап 6 (задания): `scripts/quests/quests_1..4.txt` → `pc18_quests_N.act` + тексты в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5827A0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5827A0",
+   "ours": "data::convert_pc18::scenes::ssphrases",
+   "at": "crates/kdgame/src/data/convert_pc18/scenes.rs:39",
+   "role": "`ssphrases.txt` → строки `locale.txt`. {ПСК sub_5AD260} колонка 0 — имя, колонка 1 — текст;",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5827A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5827A0",
+   "ours": "data::convert_pc18::text::cut_voice",
+   "at": "crates/kdgame/src/data/convert_pc18/text.rs:74",
+   "role": "Сообщение задания: текст до `$(`, голос — путь между `$(` и `)` {ПСК sub_5827A0}. Текст после",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5827A0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -97673,7 +97915,7 @@
   {
    "rva_fn": "sub_5ACC60",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:322",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:328",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -97761,7 +98003,7 @@
   {
    "rva_fn": "sub_5ACED0",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:322",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:328",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -98250,6 +98492,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5AD200",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5AD260",
+   "ours": "data::convert_pc18::scenes::ssphrases",
+   "at": "crates/kdgame/src/data/convert_pc18/scenes.rs:39",
+   "role": "`ssphrases.txt` → строки `locale.txt`. {ПСК sub_5AD260} колонка 0 — имя, колонка 1 — текст;",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5AD260",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -100418,6 +100671,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5B25E0",
+   "ours": "data::convert_pc18::scenes::scene_class",
+   "at": "crates/kdgame/src/data/convert_pc18/scenes.rs:69",
+   "role": "Фабрика `sub_5B25E0` {ПСК}: (эпизод файла, имя в таблице без регистра) → класс порта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B25E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5B2690",
    "ours": "logic::slots::strategy::INVENTORY_SLOT_BINDINGS",
    "at": "crates/kdgame/src/logic/gear/slots/strategy.rs:167",
@@ -100546,6 +100810,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5B27D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B2B50",
+   "ours": "data::convert_pc18::scenes::EPISODE_FILES",
+   "at": "crates/kdgame/src/data/convert_pc18/scenes.rs:18",
+   "role": "Файлов таблиц сцен — по эпизоду, номер файла = эпизод `game.exe` с нуля {ПСК sub_5B2B50}.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B2B50",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B2B50",
+   "ours": "data::convert_pc18::scenes::phase_mask",
+   "at": "crates/kdgame/src/data/convert_pc18/scenes.rs:96",
+   "role": "Маска фаз колонки `phase`: `sscanf(\"%d.%d.%d.%d\")` {ПСК sub_5B2B50}; ничего не разобралось —",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5B2B50",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -103949,6 +104235,17 @@
    "wired": true,
    "cited_as": "0x5b7499",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B7710",
+   "ours": "data::convert_pc18::spawn",
+   "at": "crates/kdgame/src/data/convert_pc18/spawn.rs:1",
+   "role": "Строки spawn-таблиц, которых сценам 1.8 не хватает (раздел 7.y спецификации). Таблица — целый",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B7710",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -109638,7 +109935,7 @@
   {
    "rva_fn": "sub_5C31D0",
    "ours": "logic::pol::runtime::ScriptData",
-   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:130",
+   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:132",
    "role": "Три файла данных, которые читают акты; загружаются один раз рядом с кампанией.",
    "verified": "none",
    "wired": true,
@@ -111357,7 +111654,7 @@
   {
    "rva_fn": "sub_5C6100",
    "ours": "logic::pol::runtime::ScriptData",
-   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:130",
+   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:132",
    "role": "Три файла данных, которые читают акты; загружаются один раз рядом с кампанией.",
    "verified": "none",
    "wired": true,
@@ -114124,7 +114421,7 @@
   {
    "rva_fn": "sub_5CD4C0",
    "ours": "logic::random_phrases::RandomPhrases::from_table",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:78",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:90",
    "role": "≙ `sub_5CD4C0` (`0x5CD4C0`) над уже прочитанной таблицей.",
    "verified": "test",
    "wired": true,
@@ -114179,7 +114476,7 @@
   {
    "rva_fn": "sub_5CECF0",
    "ours": "level::scene::ui::say_window::GameScene::finish_say_window",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:168",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:189",
    "role": "≙ хвост `sub_45D720` + хвост `sub_550FB0`: вернуть громкость, вернуть экран, отметить «этот говорил» (`sub_5CECF0`).",
    "verified": "none",
    "wired": true,
@@ -114366,7 +114663,7 @@
   {
    "rva_fn": "sub_5CF490",
    "ours": "logic::random_phrases::RandomPhrases::bucket",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:167",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:251",
    "role": "Корзина ключей этого имени в этой фазе — то, что `sub_5CF490` берёт по `row[+16] +",
    "verified": "test",
    "wired": true,
@@ -114377,7 +114674,7 @@
   {
    "rva_fn": "sub_5CF490",
    "ours": "logic::random_phrases::RandomPhrases::pick",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:153",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:237",
    "role": "≙ `sub_5CF490` (`0x5CF490`): ключ локали, которым этому `sys_name` отвечать в этой фазе.",
    "verified": "test",
    "wired": true,
@@ -117633,7 +117930,7 @@
   {
    "rva_fn": "sub_629260",
    "ours": "logic::pol::runtime::BringStage",
-   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:82",
+   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:84",
    "role": "Как далеко ушла выдача `bring`: две половины `sub_629260`/`sub_629330`, которые оригинал гонит",
    "verified": "none",
    "wired": true,
@@ -117776,7 +118073,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::runtime::BringStage",
-   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:82",
+   "at": "crates/kdgame/src/logic/pol/runtime/mod.rs:84",
    "role": "Как далеко ушла выдача `bring`: две половины `sub_629260`/`sub_629330`, которые оригинал гонит",
    "verified": "none",
    "wired": true,
@@ -118382,7 +118679,7 @@
   {
    "rva_fn": "sub_62D110",
    "ours": "logic::pol::cond::Registry::set_alive",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:398",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:413",
    "role": "Отразить живость сущности в `alive(X)` / `dead(X)`. Все живы, пока не сказано иное",
    "verified": "test",
    "wired": true,
@@ -118393,7 +118690,7 @@
   {
    "rva_fn": "sub_62D4E0",
    "ours": "logic::pol::cond::Registry::set_alive",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:398",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:413",
    "role": "Отразить живость сущности в `alive(X)` / `dead(X)`. Все живы, пока не сказано иное",
    "verified": "test",
    "wired": true,
@@ -118492,7 +118789,7 @@
   {
    "rva_fn": "sub_62EAA0",
    "ours": "logic::pol::cond::Registry::leave_context",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:371",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:386",
    "role": "Уход с уровня: все `context(...)` падают в ложь С уведомлением ≙ `sub_62EAA0` на kind 11.",
    "verified": "none",
    "wired": true,
@@ -118547,7 +118844,7 @@
   {
    "rva_fn": "sub_62F500",
    "ours": "logic::pol::cond::Registry::cond_init_all",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:344",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:352",
    "role": "Посчитать все условия один раз, тихо, дети раньше родителей ≙ проход `Init` в конструкторе:",
    "verified": "none",
    "wired": true,
@@ -118558,7 +118855,7 @@
   {
    "rva_fn": "sub_62F510",
    "ours": "logic::pol::cond::Registry::cond_init_all",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:344",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:352",
    "role": "Посчитать все условия один раз, тихо, дети раньше родителей ≙ проход `Init` в конструкторе:",
    "verified": "none",
    "wired": true,
@@ -121613,6 +121910,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x6401D5",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_650C60",
+   "ours": "data::convert_pc18::phrases",
+   "at": "crates/kdgame/src/data/convert_pc18/phrases.rs:1",
+   "role": "Этап 5 (болтовня): `scripts/logic/phrases_1..4.txt` → `Scripts/pol/random_phrases.txt` +",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x650C60",
    "kind": "module",
    "noisy_symbol": false
   },
@@ -126944,6 +127252,28 @@
    "wired": true,
    "cited_as": "0x6B1B63",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6BEB40",
+   "ours": "data::convert_pc18::quests",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:1",
+   "role": "Этап 6 (задания): `scripts/quests/quests_1..4.txt` → `pc18_quests_N.act` + тексты в",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6BEB40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6BEB40",
+   "ours": "data::convert_pc18::quests::COL_SYSTEM",
+   "at": "crates/kdgame/src/data/convert_pc18/quests.rs:24",
+   "role": "Колонки таблицы `0x6BEB40` {ДИЗ}: все 21 обязательны (нет колонки — `CommonCasus`, файл не",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6BEB40",
+   "kind": "const",
    "noisy_symbol": false
   },
   {

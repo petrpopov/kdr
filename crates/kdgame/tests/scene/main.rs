@@ -5,6 +5,7 @@
 mod common;
 
 mod build_smoke;
+mod convert_pc18;
 mod corpus_levels_table;
 mod debug_flags;
 mod game_kinds;

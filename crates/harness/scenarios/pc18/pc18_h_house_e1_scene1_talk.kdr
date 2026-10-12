@@ -1,0 +1,19 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# Сквозная проверка этапов 6-7: разговор с Бартоломью -> триггер переводчика pc18_ss_e0_0
+# (scripts/sscenes/episode0.txt, «use bartolomiu» на h_house) -> сцена Episode1::Scene1 из
+# kdrport_update/pc18/Scripts/acts/pc18_scenes.act: герой бежит к клетке (8,15), камера следом,
+# затем отряд уходит на china_town.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+expect level h_house
+sandbox select player
+sandbox use_body bartolomiu
+wait until trace has walk_end within 900 ticks timeout 1000
+wait until say line~"Бартоломью: Эй, парень" timeout 600
+press Escape
+wait until trace has walk_start within 60 ticks actor~player timeout 600
+wait until camera flying to body player timeout 200
+wait until level china_town timeout 3000
