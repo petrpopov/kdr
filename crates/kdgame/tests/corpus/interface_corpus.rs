@@ -952,8 +952,9 @@ fn the_shipped_hero_screen_masks_only_the_current_movepoints_out_of_combat() {
 fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
     use kdgame::logic::hidden_movement_screen::{HiddenMovementScreen, BACKGROUND, PROGRESS};
 
-    let directory = game_dir().join("Data_unpacked/kdr_scripts/Scripts/interface");
-    let Ok(bytes) = std::fs::read(directory.join("HiddenMovementScreen.txt")) else {
+    // Лист — тот, что видит игра (VFS): в 2.1 его перекрывает пак `kdr_update_hm_images`.
+    let index = kdgame::data::Assets::new(game_dir());
+    let Some(bytes) = index.read_bytes("Scripts/interface/HiddenMovementScreen.txt") else {
         eprintln!("skipping: no game data");
         return;
     };
@@ -969,13 +970,15 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
     assert_eq!(table.cell(1, "static_states"), "12");
 
     let raw = Screen::parse("HiddenMovementScreen.txt", &bytes).expect("parses");
-    assert_eq!(raw.sheet.bounds(), (0, 0, 640, 480));
+    // Числа листа — замер своей версии данных (2.04/2.05: лист 640x480, полоса 172,437,625,452;
+    // 2.1: 1280x720 и 20,700,1260,704).
+    let measured = Measured::new("hidden_movement", &fingerprint([bytes.as_slice()]));
+    measured.check("sheet", raw.sheet.bounds());
     assert_eq!(raw.widgets.len(), 2);
     assert_eq!(raw.anchors, vec![(BACKGROUND.to_owned(), Link::Center)]);
-    assert_eq!(
-        raw.widget(PROGRESS).expect("bar").region.bounds(),
-        (172, 437, 625, 452)
-    );
+    let bar = raw.widget(PROGRESS).expect("bar").region.bounds();
+    measured.check("bar", bar);
+    let backdrop = raw.widget(BACKGROUND).expect("backdrop").region.bounds();
     // Twelve loaded, and the split as the shipped padding leaves it.
     let Body::Static(art) = &raw.widget(BACKGROUND).expect("backdrop").body else {
         panic!("the backdrop is a `static`");
@@ -990,27 +993,16 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
                 .expect("a .tga")
         })
         .collect();
-    assert_eq!(
-        names,
-        [
-            "back_c", "back_c0", "back_c1", "back_c2", "back_e", "back_e0", "back_e1", "back_e2",
-            "back_e", "back_e0", "back_e1", "back_e2"
-        ]
-    );
-    assert_eq!(
-        names[..6]
-            .iter()
-            .filter(|name| name.starts_with("back_e"))
-            .count(),
-        2,
-        "the civilian half holds two ENEMY backdrops -- the shipped defect, reproduced not fixed"
-    );
+    assert_eq!(names.len(), 12, "static_states = 12");
+    // 2.04/2.05: в мирной половине два ВРАЖЕСКИХ фона — ошибка данных, воспроизводится, не
+    // правится; 2.1 её исправил (`back_c00..05`, `back_e06..`).
+    measured.check("backdrops", &names);
 
     // The constructor: the bar leaves the child list and its box becomes the clipping wrapper.
     let mut curtain = HiddenMovementScreen::new(raw);
     assert_eq!(curtain.half(), 6);
-    assert_eq!(curtain.full_width(), 453);
-    assert_eq!(curtain.bar_clip(), (172, 437, 625, 452));
+    assert_eq!(curtain.full_width(), bar.2 - bar.0);
+    assert_eq!(curtain.bar_clip(), bar);
     assert!(curtain.screen.widget(PROGRESS).is_none());
 
     // Both halves, over the real twelve.
@@ -1020,19 +1012,14 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
         assert!((6..12).contains(&curtain.pick_backdrop(true).expect("a pick")));
     }
 
-    // Nine pictures on disk (eight backdrops + the bar), all loadable through the real index.
+    // Every picture on disk (backdrops without repeats + the bar), all loadable through the real
+    // index.
     let assets = curtain.assets();
-    assert_eq!(
-        assets.pictures.len(),
-        9,
-        "five of the thirteen columns are repeats: {:?}",
-        assets.pictures
-    );
+    measured.check("pictures", assets.pictures.len());
     assert!(
         assets.fonts.is_empty(),
         "the curtain carries no text at all"
     );
-    let index = kdgame::data::Assets::new(game_dir());
     let mut resources = kdgame::level::ui::UiResources::new();
     for logical in &assets.pictures {
         let image = index
@@ -1040,10 +1027,12 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
             .unwrap_or_else(|error| panic!("{logical}: {error}"));
         resources.insert_picture(logical, image);
     }
-    assert_eq!(resources.picture_count(), 9);
+    assert_eq!(resources.picture_count(), assets.pictures.len());
 
-    // The measurement the eye cannot make: at 1280x720 the backdrop centres at (320, 120) and
-    // the bar is trunc(453 * f) wide, at (320 + 172, 120 + 437), whatever f is.
+    // The measurement the eye cannot make: at 1280x720 the backdrop is centred and the bar is
+    // trunc(full_width * f) wide at the backdrop origin + the bar's own offset, whatever f is.
+    let (width, height) = (backdrop.2 - backdrop.0, backdrop.3 - backdrop.1);
+    let (ox, oy) = ((1280 - width) / 2, (720 - height) / 2);
     curtain.layout(1280, 720);
     for fraction in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
         curtain.set_progress(fraction);
@@ -1051,20 +1040,24 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
         curtain.draw(&mut builder, [0, 0, 1280, 720], false);
         assert!(builder.missing().is_empty(), "{:?}", builder.missing());
         let frame = builder.finish();
-        let expected = (453.0f32 * fraction) as i32;
-        assert_eq!(frame.quads[0].dst, [320, 120, 960, 600], "the backdrop");
+        let expected = ((bar.2 - bar.0) as f32 * fraction) as i32;
+        assert_eq!(
+            frame.quads[0].dst,
+            [ox, oy, ox + width, oy + height],
+            "the backdrop"
+        );
         if expected == 0 {
             assert_eq!(frame.quads.len(), 1, "an empty bar draws nothing");
             continue;
         }
         assert_eq!(
             frame.quads[1].dst,
-            [492, 557, 492 + expected, 572],
+            [ox + bar.0, oy + bar.1, ox + bar.0 + expected, oy + bar.3],
             "f = {fraction}"
         );
         assert_eq!(
             frame.quads[1].src,
-            [0, 0, expected, 15],
+            [0, 0, expected, bar.3 - bar.1],
             "1:1, never scaled"
         );
     }
