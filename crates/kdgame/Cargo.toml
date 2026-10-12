@@ -20,6 +20,8 @@ storage = { path = "../storage" }
 vis = { path = "../vis" }
 vis_mesh = { path = "../vis_mesh" }
 fs2.workspace = true
+# Подписка на каталог `system.cfg`: внешняя правка будит игру сама, без опроса (`core::config_sync`).
+notify.workspace = true
 # KDR-147/P9 волна 1 (проект docs/superpowers/specs/2026-09-20-saves-design.md §3.1):
 # все сериализуемые типы сейва — плоские структуры/enum, derive закрывает весь инвентарь §2.
 serde.workspace = true

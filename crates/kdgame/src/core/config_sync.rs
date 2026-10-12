@@ -4,8 +4,12 @@
 //! {ОТСТ решение владельца} Игра помнит СНИМОК файла (`baseline`: что в нём было при последнем чтении
 //! или записи) и по нему отличает «кто что менял»:
 //!
-//! - **чтение** ([`FileSync::poll`], раз в секунду по времени изменения файла): в реестр вливаются
-//!   ТОЛЬКО ключи, которые файл поменял относительно снимка; остальные (игрой же и изменённые) стоят;
+//! - **чтение** ([`FileSync::poll`]): в реестр вливаются ТОЛЬКО ключи, которые файл поменял
+//!   относительно снимка; остальные (игрой же и изменённые) стоят. Когда смотреть на файл, говорит
+//!   система: игра подписана на КАТАЛОГ `system.cfg` ([`FileSync::watch`]; каталог, а не файл, потому
+//!   что окно и редакторы сохраняют через «записать рядом и переименовать»), и пока событий нет, диск
+//!   не трогается вовсе. Подписка не создалась (сетевой диск, нет каталога) — запасной путь: раз в
+//!   секунду время изменения и длина файла;
 //! - **запись** ([`FileSync::write`]): свежий файл читается заново, ключи, которые поменял КТО-ТО ДРУГОЙ
 //!   (файл против снимка), а игра не трогала (реестр против снимка), вливаются в реестр, и пишется
 //!   реестр. Итог: файл = свежий файл + собственные правки игры; на спорном ключе побеждает игра.
@@ -14,11 +18,13 @@
 //! читатели «по месту» смотрят реестр сами, а гамма, громкости и музыкальные темы — через
 //! [`crate::shell::live_settings`] (раз в кадр).
 use super::config::{self, SystemConfig};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-/// Как часто смотреть на время изменения файла.
+/// Как часто смотреть на время изменения файла, когда подписки на каталог нет.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Признак «файл тот же»: время изменения и длина (на грубых часах правка в ту же долю секунды
@@ -35,12 +41,29 @@ fn read_config(path: &Path) -> Option<SystemConfig> {
     Some(SystemConfig::parse(&String::from_utf8_lossy(&bytes)))
 }
 
+/// Подписка на каталог файла: система поднимает флаг, кадр его снимает.
+struct DirWatch {
+    /// Держит подписку живой; события приходят в поток `notify`.
+    _watcher: RecommendedWatcher,
+    /// Было событие в каталоге после последней проверки.
+    dirty: Arc<AtomicBool>,
+}
+
+impl std::fmt::Debug for DirWatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DirWatch")
+            .field("dirty", &self.dirty.load(Ordering::Relaxed))
+            .finish_non_exhaustive()
+    }
+}
+
 /// Снимок файла и признак его состояния; сам реестр передаётся в вызовы.
 #[derive(Debug)]
 pub struct FileSync {
     baseline: SystemConfig,
     stamp: Option<Stamp>,
     checked: Option<Instant>,
+    watch: Option<DirWatch>,
 }
 
 impl FileSync {
@@ -51,19 +74,65 @@ impl FileSync {
             baseline,
             stamp: stamp_of(path),
             checked: None,
+            watch: None,
         }
     }
 
-    /// Раз в [`POLL_INTERVAL`]: если файл изменился, вливает в `registry` ключи, которые он поменял
-    /// относительно снимка. Возвращает ключи, значение которых в реестре действительно сменилось.
-    pub fn poll(&mut self, registry: &mut SystemConfig, path: &Path, now: Instant) -> Vec<String> {
-        if self
-            .checked
-            .is_some_and(|last| now.duration_since(last) < POLL_INTERVAL)
-        {
-            return Vec::new();
+    /// Подписывается на каталог `path`: дальше [`Self::poll`] смотрит файл только после события
+    /// системы. `false` — подписка не создалась, остаётся опрос раз в [`POLL_INTERVAL`].
+    pub fn watch(&mut self, path: &Path) -> bool {
+        let Some(dir) = path.parent() else {
+            return false;
+        };
+        let Some(name) = path.file_name().map(std::ffi::OsStr::to_os_string) else {
+            return false;
+        };
+        let dirty = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&dirty);
+        let handler = move |event: notify::Result<notify::Event>| match event {
+            // Только события про сам файл: в каталоге лежит и другое.
+            Ok(event) => {
+                if event
+                    .paths
+                    .iter()
+                    .any(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(&name)))
+                {
+                    flag.store(true, Ordering::Release);
+                }
+            }
+            // Очередь событий переполнилась или подписка сломалась: проверить файл на всякий случай.
+            Err(_) => flag.store(true, Ordering::Release),
+        };
+        let Ok(mut watcher) = notify::recommended_watcher(handler) else {
+            return false;
+        };
+        if watcher.watch(dir, RecursiveMode::NonRecursive).is_err() {
+            return false;
         }
-        self.checked = Some(now);
+        self.watch = Some(DirWatch {
+            _watcher: watcher,
+            dirty,
+        });
+        true
+    }
+
+    /// После события в каталоге (с подпиской) или раз в [`POLL_INTERVAL`] (без неё): если файл
+    /// изменился, вливает в `registry` ключи, которые он поменял относительно снимка. Возвращает
+    /// ключи, значение которых в реестре действительно сменилось.
+    pub fn poll(&mut self, registry: &mut SystemConfig, path: &Path, now: Instant) -> Vec<String> {
+        if let Some(watch) = &self.watch {
+            if !watch.dirty.swap(false, Ordering::AcqRel) {
+                return Vec::new();
+            }
+        } else {
+            if self
+                .checked
+                .is_some_and(|last| now.duration_since(last) < POLL_INTERVAL)
+            {
+                return Vec::new();
+            }
+            self.checked = Some(now);
+        }
         let stamp = stamp_of(path);
         if stamp == self.stamp {
             return Vec::new();
@@ -114,7 +183,18 @@ pub(crate) fn begin(baseline: &SystemConfig) {
         return;
     }
     let path = config::file_path();
-    *SYNC.lock().unwrap_or_else(|e| e.into_inner()) = Some(FileSync::new(baseline.clone(), &path));
+    let mut sync = FileSync::new(baseline.clone(), &path);
+    // Каталога ещё нет (первый запуск): создаём, чтобы было на что подписаться; файл появится при записи.
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if !sync.watch(&path) {
+        eprintln!(
+            "kdr config: no change notifications for {}, checking it once a second",
+            path.display()
+        );
+    }
+    *SYNC.lock().unwrap_or_else(|e| e.into_inner()) = Some(sync);
 }
 
 /// Кадровая проверка файла: ключи, сменившиеся в реестре из-за внешней правки. Запись на диск
@@ -185,6 +265,59 @@ mod tests {
             2.0,
             "собственную правку игры файл не стирает"
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Ждёт, пока событие системы дойдёт до флага (оно асинхронно), и возвращает итог проверки.
+    fn poll_until(sync: &mut FileSync, registry: &mut SystemConfig, path: &Path) -> Vec<String> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let changed = sync.poll(registry, path, Instant::now());
+            if !changed.is_empty() || Instant::now() > deadline {
+                return changed;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// С подпиской на каталог: правка окна (запись рядом + переименование) доходит без опроса, а
+    /// собственная запись игры и соседние файлы каталога реестр не трогают.
+    #[test]
+    fn watch_picks_up_an_external_replace_without_polling() {
+        let d = dir("watch");
+        let path = d.join("system.cfg");
+        std::fs::write(&path, "game.type \"1\"\r\n").unwrap();
+        let mut registry = SystemConfig::parse("game.type \"1\"\r\n");
+        let mut sync = FileSync::new(registry.clone(), &path);
+        assert!(sync.watch(&path), "подписка на каталог создаётся");
+        // Даём системе запустить подписку (FSEvents стартует не мгновенно).
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(sync.poll(&mut registry, &path, Instant::now()).is_empty());
+
+        std::fs::write(d.join("other.txt"), "x").unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            sync.poll(&mut registry, &path, Instant::now()).is_empty(),
+            "чужой файл каталога — не правка настроек"
+        );
+
+        let tmp = d.join("system.cfg.tmp");
+        std::fs::write(&tmp, "game.type \"4\"\r\n").unwrap();
+        std::fs::rename(&tmp, &path).unwrap();
+        assert_eq!(
+            poll_until(&mut sync, &mut registry, &path),
+            vec!["game.type".to_owned()]
+        );
+        assert_eq!(registry.int("game.type"), 4);
+
+        registry.set_int("game.type", 5);
+        sync.write(&mut registry, &path).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            sync.poll(&mut registry, &path, Instant::now()).is_empty(),
+            "своя запись игры не возвращается как внешняя правка"
+        );
+        assert_eq!(registry.int("game.type"), 5);
         let _ = std::fs::remove_dir_all(&d);
     }
 
