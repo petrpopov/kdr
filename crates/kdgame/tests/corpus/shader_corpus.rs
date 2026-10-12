@@ -2,25 +2,10 @@
 //! in the source tree.
 
 use crate::common::game_dir;
+use crate::common::measured::{fingerprint, Measured};
 use crate::common::shipped_corpus;
 use kdgame::level::shader::{BlendMode, MaterialState, ShaderFile, StageTexture, TcGen};
 
-/// A future change that collapses these buckets (e.g. every blend becoming `Opaque`, or
-/// `nolightmap` losing its 421 materials) must fail this test loudly instead of only changing
-/// printed output.
-const EXPECTED_BLEND_HISTOGRAM: &[(&str, usize)] = &[
-    ("blend(InvDstColor,One)", 3),
-    ("blend(InvSrcAlpha,SrcAlpha)", 7),
-    ("blend(One,One)", 180),
-    ("blend(SrcAlpha,InvSrcAlpha)", 280),
-    ("blend(SrcAlpha,One)", 20),
-    ("modulate_opaque_fallback(DstColor,One)", 1),
-    ("modulate_opaque_fallback(DstColor,SrcAlpha)", 1),
-    ("opaque", 3111),
-];
-const EXPECTED_CULL_HISTOGRAM: &[(&str, usize)] = &[("Back", 1349), ("None", 2254)];
-const EXPECTED_ALPHA_TEST_HISTOGRAM: &[(&str, usize)] =
-    &[("ge128", 33), ("gt0", 114), ("none", 3456)];
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -335,47 +320,42 @@ fn extracts_material_state_for_every_definition_in_all_45_shipped_shader_files()
         "material_state_unmodeled blend={unmodeled_blend} cull={unmodeled_cull} alpha_test={unmodeled_alpha_test} depth_compare={unmodeled_depth_compare}"
     );
 
-    // Pinned census (fix for review MEDIUM/LOW finding): a regression that collapses every blend
-    // to `Opaque`, or silently loses the `nolightmap`/`trans`/`nonsolid` surfaceparam counts, must
-    // fail this assertion, not just change what gets printed.
-    let expected_blend: BTreeMap<String, usize> = EXPECTED_BLEND_HISTOGRAM
-        .iter()
-        .map(|(bucket, count)| ((*bucket).to_owned(), *count))
-        .collect();
-    assert_eq!(
-        blend_histogram, expected_blend,
-        "material_state blend histogram diverged from the pinned corpus measurement"
+    // Перепись — замер своей версии данных (`oracle/reference/shaders/<отпечаток>`), а не числа
+    // одной поставки: 2.1 поменял `blendFunc` у первого слоя `redhot` (280 -> 279 смешиваемых).
+    // Регресс, который схлопнет корзины (всё `Opaque`, потеря `nolightmap`), роняет сверку со
+    // снимком. Отпечаток — имена и байты эффективных `.shader`.
+    let mut chunks: Vec<Vec<u8>> = Vec::new();
+    for (logical, path) in &corpus.effective {
+        chunks.push(logical.clone().into_bytes());
+        chunks.push(fs::read(path).expect("shader bytes"));
+    }
+    let measured = Measured::new("shaders", &fingerprint(chunks.iter().map(Vec::as_slice)));
+    measured.check("blend_histogram", &blend_histogram);
+    measured.check("cull_histogram", &cull_histogram);
+    measured.check("alpha_test_histogram", &alpha_test_histogram);
+    measured.check(
+        "material_state_summary",
+        [
+            definitions,
+            depth_write_on,
+            depth_write_off,
+            depth_equal,
+            nolightmap,
+            trans,
+            nonsolid,
+            modulate_opaque_fallback,
+        ],
     );
-    let expected_cull: BTreeMap<String, usize> = EXPECTED_CULL_HISTOGRAM
-        .iter()
-        .map(|(bucket, count)| ((*bucket).to_owned(), *count))
-        .collect();
-    assert_eq!(
-        cull_histogram, expected_cull,
-        "material_state cull histogram diverged from the pinned corpus measurement"
+    assert!(
+        blend_histogram.len() > 1 && nolightmap > 0,
+        "corpus collapsed to one blend bucket or lost nolightmap"
     );
-    let expected_alpha_test: BTreeMap<String, usize> = EXPECTED_ALPHA_TEST_HISTOGRAM
-        .iter()
-        .map(|(bucket, count)| ((*bucket).to_owned(), *count))
-        .collect();
-    assert_eq!(
-        alpha_test_histogram, expected_alpha_test,
-        "material_state alpha_test histogram diverged from the pinned corpus measurement"
-    );
-    assert_eq!(definitions, 3603, "shipped corpus definition count changed");
-    assert_eq!(depth_write_on, 3216);
-    assert_eq!(depth_write_off, 387);
-    assert_eq!(depth_equal, 0);
-    assert_eq!(nolightmap, 421);
-    assert_eq!(trans, 88);
-    assert_eq!(nonsolid, 31);
-    assert_eq!(modulate_opaque_fallback, 2);
-    // Zero shipped occurrences of an unmodeled `blendfunc`/`cull`/`alphaFunc` argument today; only
-    // the `TipLayer` selected stage's `depthfunc always` (`Shaders.sys/tip.shader`) is unmodeled.
+    // Немоделируемых `blendfunc`/`cull`/`alphaFunc` в поставке нет ни в одной версии; единственный
+    // немоделируемый `depthfunc always` (`Shaders.sys/tip.shader`) — замер.
     assert_eq!(unmodeled_blend, 0);
     assert_eq!(unmodeled_cull, 0);
     assert_eq!(unmodeled_alpha_test, 0);
-    assert_eq!(unmodeled_depth_compare, 1);
+    measured.check("unmodeled_depth_compare", unmodeled_depth_compare);
 }
 
 // StageList: числа корпуса, закреплённые. Их когда-то снял одноразовый удалённый бинарник на

@@ -1,0 +1,26 @@
+[package]
+name = "unpack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Распаковщик установщиков игр (Inno Setup 5.5 unicode, PyInstaller + data.zip, zip): только данные, без exe/dll"
+
+# Всё на чистом Rust: кросс-сборка под mingw/mac/linux без C-библиотек.
+[dependencies]
+# zlib (архив PyInstaller) и deflate (zip). Бэкенд по умолчанию — miniz_oxide (Rust).
+flate2 = "1"
+# LZMA1/LZMA2 блоков и кусков Inno Setup. Без кодировщика и xz.
+lzma-rust2 = { version = "0.22", default-features = false, features = ["std", "optimization"] }
+# Контрольная сумма файлов Inno Setup 5.3.9+.
+sha1_smol = "1"
+thiserror.workspace = true
+
+# Синтетические установщики в тестах: сжатие LZMA/zlib/deflate и SHA-1.
+[dev-dependencies]
+flate2 = "1"
+lzma-rust2 = { version = "0.22", default-features = false, features = ["std", "optimization", "encoder"] }
+sha1_smol = "1"
+
+[lints]
+workspace = true

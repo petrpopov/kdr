@@ -20,6 +20,7 @@ pub mod config;
 pub mod game_dir;
 pub mod game_kind;
 pub mod help_data;
+pub mod installs;
 pub mod keymap;
 pub mod links;
 pub mod mod_scan;

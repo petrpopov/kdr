@@ -113,7 +113,7 @@ impl GameScene {
     ///
     /// ```text
     /// row  = random_phrases[sys_name]                  // sub_5CD4C0, ленивая загрузка
-    /// key  = row[эпизод][rand() % size]                // sub_5CF490
+    /// key  = row[фаза][rand() % size]                  // sub_5CF490
     /// показ = sub_550FB0(entity, sub_5CFA30(key))      // ТОТ ЖЕ DialogScreen, что и у say()
     /// ```
     ///
@@ -123,13 +123,16 @@ impl GameScene {
     /// [`crate::logic::pol::runtime::PolRuntime::talk`], третье у порта вырождено (вступление в
     /// отряд не умеет).
     pub(in crate::level::scene) fn play_random_phrase(&mut self, speaker: usize, sys_name: &str) {
-        let index = |value: i32| usize::try_from(value.max(0)).unwrap_or(0);
-        let episode = index(
-            crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0),
-        );
-        let phase = index(
-            crate::logic::campaign::peek(crate::logic::campaign::Campaign::phase).unwrap_or(0),
-        );
+        // Корзина — по ФАЗЕ кампании (`sub_5C6B30` → `GetPhase`), не по эпизоду. У таблицы 1.8
+        // (переводчик) ещё и по эпизоду: файл `phrases_<эпизод+1>.txt` {ПСК sub_4FD0F0}.
+        let phase =
+            crate::logic::campaign::peek(crate::logic::random_phrases::bucket_index).unwrap_or(0);
+        let episode = usize::try_from(
+            crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode)
+                .unwrap_or(0)
+                .max(0),
+        )
+        .unwrap_or(0);
         // Запасная строка 1.8 по роли тела (`+320`, колонка `type` `people.txt`) {ПСК sub_4FDDD0}.
         let role = self
             .try_body(speaker)

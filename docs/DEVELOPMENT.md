@@ -112,7 +112,7 @@ docs/ tools/ ci/ packaging/ .woodpecker/
 
 Порт называется **KDRPort**: программы `kdrport` и `kdrport-options`, в папке игры свои папки `kdrport_config/` (настройки), `kdrport_update/` (обновления), `kdrport_logs/` (журналы), `.kdrport_cache/` (кэш). Сейвы — в общей `saves/` (файлы порта `.json`).
 
-Игровых данных в поставке нет. Порт ищет установленную игру (`kdgame.exe` + `Data/`) так: путь, запомненный в `game_dir.txt` (macOS `~/Library/Application Support/KDRPort/`, Windows `%APPDATA%\KDRPort\`, Linux `~/.config/kdrport/`), затем `KDR_GAME_DIR`, папка программы (на macOS ещё папка, где лежит `.app`), текущая папка. Не нашёл — окно выбора папки. Код: `crates/options/src/game_dir.rs`, окно — `crates/gamepick`. Старые имена папок (`kdr_config`, `kdr_update`, `logs`) переименовываются при запуске.
+Игровых данных в поставке нет. Порт ищет установленную игру (узнаётся по данным `Data/`, exe не нужен) так: `KDR_GAME_DIR`, затем последняя выбранная установка из списка `installs.txt` (macOS `~/Library/Application Support/KDRPort/`, Windows `%APPDATA%\KDRPort\`, Linux `~/.config/kdrport/`; прежний `game_dir.txt` переносится, код — `crates/options/src/installs.rs`), папка программы (на macOS ещё папка, где лежит `.app`), текущая папка. Не нашёл — окно выбора папки. Код: `crates/options/src/game_dir.rs`, окно — `crates/gamepick`. Старые имена папок (`kdr_config`, `kdr_update`, `logs`) переименовываются при запуске.
 
 Пакеты выпуска (`ci/package.sh windows|linux|macos <метка> <папка программ>`): `KDRPort-<метка>-windows-x86_64.zip`, `KDRPort-<метка>-linux-x86_64.tar.gz`, `KDRPort-<метка>-macos.dmg` (`KDRPort.app` + `KDRPort Options.app`, `tools/make_macos_app.sh`).
 

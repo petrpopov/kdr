@@ -50,6 +50,39 @@ impl GameKind {
         }
     }
 
+    /// Короткая подпись для списка установок (окно настроек, окно выбора папки).
+    #[must_use]
+    pub const fn short_title(self) -> &'static str {
+        match self {
+            Self::KdrRemaster => "КДР ремастер",
+            Self::KdrRemaster21 => "КДР ремастер 2.1",
+            Self::PowerOfLaw => "Власть Закона",
+            Self::PreRemaster18 => "КДР 1.8 (доремастер)",
+            Self::Unknown => "неизвестная игра",
+        }
+    }
+
+    /// Метка для файла списка установок (`installs.txt`): не меняется со сменой подписей.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::KdrRemaster => "kdr",
+            Self::KdrRemaster21 => "kdr21",
+            Self::PowerOfLaw => "vz",
+            Self::PreRemaster18 => "pc18",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Обратно к [`Self::id`]; незнакомая метка — [`Self::Unknown`].
+    #[must_use]
+    pub fn from_id(id: &str) -> Self {
+        Self::KNOWN
+            .into_iter()
+            .find(|kind| kind.id() == id)
+            .unwrap_or(Self::Unknown)
+    }
+
     /// Подкаталоги `kdrport_update/`, которые подключаются этой игре, по ВОЗРАСТАНИЮ приоритета
     /// (поздний побеждает). `common` — всем; 2.1 — та же игра, что ремастер, и ошибки данных
     /// ремастера в 2.1 не исправлены (`__sys.act` 2.1 побайтно равен 1.x, акты тюрьмы те же,

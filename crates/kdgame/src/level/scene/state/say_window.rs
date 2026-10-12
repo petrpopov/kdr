@@ -85,7 +85,7 @@ impl SayState {
     ///
     /// У таблицы 1.8 (переводчик, колонка `episode`) корзина — по эпизоду и фазе, а пустая по имени
     /// заменяется строкой роли тела `role` (`hero`/`enemy`/`civilian`/`antihero`) {ПСК sub_4FDDD0};
-    /// у таблицы ремастера — прежний выбор по эпизоду, без запасной строки.
+    /// у таблицы ремастера — по фазе, без запасной строки.
     pub(in crate::level::scene) fn pick_chatter(
         &self,
         sys_name: &str,
@@ -104,7 +104,7 @@ impl SayState {
         if size == 0 {
             eprintln!(
                 "kdr level {level_name}: {sys_name} -- нечего сказать: в random_phrases.txt нет строки или \
-                 её корзина для эпизода {episode} пуста"
+                 её корзина для фазы {phase} пуста"
             );
             return None;
         }

@@ -1,0 +1,10 @@
+{
+    "blend(InvDstColor,One)": 3,
+    "blend(InvSrcAlpha,SrcAlpha)": 7,
+    "blend(One,One)": 180,
+    "blend(SrcAlpha,InvSrcAlpha)": 279,
+    "blend(SrcAlpha,One)": 20,
+    "modulate_opaque_fallback(DstColor,One)": 1,
+    "modulate_opaque_fallback(DstColor,SrcAlpha)": 1,
+    "opaque": 3112,
+}
