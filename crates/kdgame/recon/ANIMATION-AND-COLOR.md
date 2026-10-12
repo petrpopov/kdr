@@ -214,6 +214,11 @@ byte-traced confirmation from disk field to GPU draw call.
 
 ## Q3 — `tcMod scroll` / `tcMod rotate` — RESOLVED (formula, time source, device path, composition with `scale`)
 
+> **Поправка 2026-10-13 (`docs/render-tcmod-and-uv-sets.md`).** Вывод ниже о `scale` («запекается
+> в UV, в `sub_4B3C80` его нет») неверен: case 2 `sub_4B3C80` (`0x4B3E9A`) и есть `tcMod scale`
+> (`sub_4FA280`: токен `T_SCALE` = 84 → тип 2) — масштаб вокруг центра UV, запись той же цепочки,
+> что `rotate`/`scroll`, в порядке файла.
+
 **Genuine D3D7 texture-transform matrix (`SetTransform` + `TEXTURETRANSFORMFLAGS`), not CPU UV
 mutation — confirmed by raw disassembly, not just the decompile.** `sub_4B4B20` @ `0x4b4b20` is the
 per-stage tcMod dispatcher (called from `sub_4B4BC0`, the texture-bind function, itself called once
