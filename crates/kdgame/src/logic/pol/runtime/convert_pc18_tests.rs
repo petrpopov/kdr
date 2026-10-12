@@ -30,7 +30,9 @@ pub(crate) fn sources_with_scene_stub(output: &Output) -> Vec<(String, Vec<u8>)>
     classes.dedup();
     let stub: String = classes
         .iter()
-        .map(|class| format!("condition pc18_guard_{class} = 1;\r\npc18_scene_{class} = wait(0);\r\n"))
+        .map(|class| {
+            format!("condition pc18_guard_{class} = 1;\r\npc18_scene_{class} = wait(0);\r\n")
+        })
         .collect();
     sources.push(("pc18_scenes.act".to_owned(), stub.into_bytes()));
     sources
@@ -84,7 +86,13 @@ fn the_converted_acts_parse_without_a_skip_and_resolve() {
         .map(|r| format!("{} {}", r.owner, r.name))
         .collect();
     assert!(unresolved.is_empty(), "{unresolved:?}");
-    for quest in ["start_game", "mainline_00", "job_join", "samlee_03", "q_1_06_quest"] {
+    for quest in [
+        "start_game",
+        "mainline_00",
+        "job_join",
+        "samlee_03",
+        "q_1_06_quest",
+    ] {
         assert!(runtime.registry().quest_by_name(quest).is_some(), "{quest}");
     }
 }

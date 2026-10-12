@@ -68,7 +68,11 @@ fn the_real_tables_convert_parse_and_resolve() {
     assert!(dir.join(convert_pc18::STAMP_FILE).is_file());
 
     let runtime = PolRuntime::from_sources(act_sources(dir));
-    assert_eq!(runtime.stats().declarations_skipped, 0, "отброшенные объявления");
+    assert_eq!(
+        runtime.stats().declarations_skipped,
+        0,
+        "отброшенные объявления"
+    );
     let registry = runtime.registry();
     let other: Vec<String> = registry
         .unresolved()
@@ -78,13 +82,20 @@ fn the_real_tables_convert_parse_and_resolve() {
         .collect();
     assert!(other.is_empty(), "неразрешённые ссылки: {other:?}");
     // Ссылки на задания: неразрешённое допустимо, только если такого задания нет в данных 1.8.
-    for missing in registry.unresolved().iter().filter(|r| r.kind == RefKind::Quest) {
+    for missing in registry
+        .unresolved()
+        .iter()
+        .filter(|r| r.kind == RefKind::Quest)
+    {
         assert!(
             registry.quest_by_name(&missing.name).is_none(),
             "{} объявлено, но не разрешилось",
             missing.name
         );
-        eprintln!("задание {} (из {}) в данных 1.8 нет", missing.name, missing.owner);
+        eprintln!(
+            "задание {} (из {}) в данных 1.8 нет",
+            missing.name, missing.owner
+        );
     }
 
     // Каждая строка таблиц заданий с System Name даёт задание.
@@ -114,7 +125,9 @@ fn the_real_tables_convert_parse_and_resolve() {
         }
     }
     assert!(
-        locale.get("start_game_start").is_some_and(|p| !p.text.is_empty()),
+        locale
+            .get("start_game_start")
+            .is_some_and(|p| !p.text.is_empty()),
         "реплика выдачи start_game"
     );
 

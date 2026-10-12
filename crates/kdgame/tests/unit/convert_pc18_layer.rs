@@ -26,9 +26,17 @@ fn fake_pc18(name: &str) -> PathBuf {
     let root = fresh(name);
     put(&root, "models/h_house.bsp", b"MSAV");
     put(&root, "scripts/quests/quests_1.txt", QUESTS.as_bytes());
-    put(&root, "scripts/levels.txt", b"level\tepisode\r\nh_house\t0\r\n");
+    put(
+        &root,
+        "scripts/levels.txt",
+        b"level\tepisode\r\nh_house\t0\r\n",
+    );
     // Свой `locale.txt` в россыпи игры — слабее перевода.
-    put(&root, "Scripts/pol/locale.txt", b"sys_id\ttext\r\nloose\tx\r\n");
+    put(
+        &root,
+        "Scripts/pol/locale.txt",
+        b"sys_id\ttext\r\nloose\tx\r\n",
+    );
     root
 }
 
@@ -94,4 +102,28 @@ fn other_games_do_not_run_the_converter() {
     assert!(assets.converted().is_none());
     assert!(!root.join(CONVERTED_DIR_NAME).exists());
     let _ = fs::remove_dir_all(&root);
+}
+
+/// Сейв 1.8 с другой меткой перевода — предупреждение (сейв всё равно грузится); с той же — тихо.
+#[test]
+fn a_save_from_another_conversion_is_warned_about() {
+    use kdgame::logic::saves::{converter_mismatch, SaveData};
+    let root = fake_pc18("save");
+    let assets = Assets::with_mod(root.clone(), "");
+    let stamp = assets.converted().expect("перевод").stamp.clone();
+    let mut save = SaveData::empty_body();
+    save.header.converter = Some(stamp);
+    assert_eq!(converter_mismatch(&save, &assets), None);
+    save.header.converter = Some("0:0000000000000000".to_owned());
+    assert!(converter_mismatch(&save, &assets).is_some());
+    save.header.converter = None;
+    assert!(converter_mismatch(&save, &assets).is_some());
+    let _ = fs::remove_dir_all(&root);
+
+    // Не 1.8 — сравнивать нечего.
+    let kdr = fresh("save-kdr");
+    put(&kdr, "Maps/h_house.mllev", b"x");
+    let other = Assets::with_mod(kdr.clone(), "");
+    assert_eq!(converter_mismatch(&SaveData::empty_body(), &other), None);
+    let _ = fs::remove_dir_all(&kdr);
 }

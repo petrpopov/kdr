@@ -50,16 +50,30 @@ const PHRASES_COLUMN: &str = "phrases";
 /// Разделитель обоих списков. `{ДАН}` точка, не запятая и не пробел.
 const LIST_SEPARATOR: char = '.';
 
+/// Колонки таблицы 1.8 после переводчика (`data::convert_pc18`): номер эпизода порта и ключи
+/// «первой фразы».
+const EPISODE_COLUMN: &str = "episode";
+const FIRST_COLUMN: &str = "first";
+
 /// ≙ карте синглтона `dword_71135C`: `sys_name → корзины ключей по эпизодам`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RandomPhrases {
     rows: BTreeMap<String, Vec<Vec<String>>>,
+    /// Таблица 1.8 (есть колонка `episode`): (имя, эпизод) → корзины по ФАЗАМ. ≙ `game.exe`
+    /// `sub_4FD0F0`: файл `phrases_<эпизод+1>.txt`, колонка `phase<фаза>` {ПСК sub_4FDF40}.
+    /// `None` — таблица ремастера, выбор прежний.
+    staged: Option<BTreeMap<(String, usize), Vec<Vec<String>>>>,
+    /// «Первая фраза» 1.8 (колонка 5, `FirstPhraseManagerImp`): (имя, эпизод) → ключи.
+    first: BTreeMap<(String, usize), Vec<String>>,
 }
 
 impl RandomPhrases {
     /// ≙ `sub_5CD4C0` (`0x5CD4C0`) над уже прочитанной таблицей.
     #[must_use]
     pub fn from_table(table: &Table) -> RandomPhrases {
+        if table.column_index(EPISODE_COLUMN).is_some() {
+            return RandomPhrases::from_staged(table);
+        }
         let mut rows: BTreeMap<String, Vec<Vec<String>>> = BTreeMap::new();
         for row in table.rows() {
             let Some(name) = row.get(NAME_COLUMN).map(str::trim) else {
@@ -94,7 +108,91 @@ impl RandomPhrases {
                 }
             }
         }
-        RandomPhrases { rows }
+        RandomPhrases {
+            rows,
+            ..RandomPhrases::default()
+        }
+    }
+
+    /// Таблица 1.8 после переводчика: строка = (имя, фаза, ключи, эпизод, ключи первой фразы).
+    fn from_staged(table: &Table) -> RandomPhrases {
+        let mut staged: BTreeMap<(String, usize), Vec<Vec<String>>> = BTreeMap::new();
+        let mut first = BTreeMap::new();
+        let list = |cell: Option<&str>| -> Vec<String> {
+            cell.unwrap_or_default()
+                .split(LIST_SEPARATOR)
+                .map(str::trim)
+                .filter(|key| !key.is_empty())
+                .map(str::to_owned)
+                .collect()
+        };
+        for row in table.rows() {
+            let name = row.get(NAME_COLUMN).unwrap_or_default().trim();
+            let Ok(episode) = row
+                .get(EPISODE_COLUMN)
+                .unwrap_or_default()
+                .trim()
+                .parse::<usize>()
+            else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            let key = (name.to_ascii_lowercase(), episode);
+            let first_keys = list(row.get(FIRST_COLUMN));
+            if !first_keys.is_empty() {
+                first.entry(key.clone()).or_insert(first_keys);
+            }
+            let keys = list(row.get(PHRASES_COLUMN));
+            if keys.is_empty() {
+                continue;
+            }
+            let buckets = staged.entry(key).or_default();
+            for phase in list(row.get(PHASES_COLUMN))
+                .iter()
+                .filter_map(|cell| cell.parse::<usize>().ok())
+            {
+                if buckets.len() <= phase {
+                    buckets.resize(phase + 1, Vec::new());
+                }
+                buckets[phase].extend(keys.iter().cloned());
+            }
+        }
+        RandomPhrases {
+            rows: BTreeMap::new(),
+            staged: Some(staged),
+            first,
+        }
+    }
+
+    /// Таблица 1.8 (выбор по эпизоду И фазе, запасные строки по роли).
+    #[must_use]
+    pub fn is_staged(&self) -> bool {
+        self.staged.is_some()
+    }
+
+    /// Корзина болтовни для эпизода и фазы кампании: у таблицы 1.8 — по паре ({ПСК sub_4FD0F0},
+    /// `sub_4FDF40`), у таблицы ремастера — прежний [`Self::bucket`] по `episode`.
+    #[must_use]
+    pub fn bucket_at(&self, sys_name: &str, episode: usize, phase: usize) -> &[String] {
+        match &self.staged {
+            Some(staged) => staged
+                .get(&(sys_name.to_ascii_lowercase(), episode))
+                .and_then(|buckets| buckets.get(phase))
+                .map_or(&[], Vec::as_slice),
+            None => self.bucket(sys_name, episode),
+        }
+    }
+
+    /// Ключи «первой фразы» 1.8 этого имени в этом эпизоде (пусто — нет). Показ первой фразы
+    /// (`FirstPhraseDrv`, наблюдатель зрения тела, `sub_4E8150`/`sub_4E85E0`) в порте не сделан.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn first_phrases(&self, sys_name: &str, episode: usize) -> &[String] {
+        self.first
+            .get(&(sys_name.to_ascii_lowercase(), episode))
+            .map_or(&[], Vec::as_slice)
     }
 
     /// Прочитать файл через слой ресурсов.
@@ -134,6 +232,7 @@ impl RandomPhrases {
     /// корзина для эпизода пуста: у оригинала обе ветки возвращают пустые строки, и окно не
     /// показывается.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn pick(&self, sys_name: &str, episode: usize, roll: u32) -> Option<&str> {
         let bucket = self.bucket(sys_name, episode);
         if bucket.is_empty() {
@@ -204,5 +303,31 @@ mute\t0.1\t\r\n";
         assert_eq!(table.pick("husky", 0, 2), Some("husky_talk"));
         // Один ключ -- выбор детерминирован, каким бы ни был бросок: ровно случай шипнутых данных.
         assert_eq!(table.pick("player", 0, 12345), Some("player_talk"));
+    }
+
+    const STAGED: &str = "sys_name\tphases\tphrases\tepisode\tfirst\r\n\
+guard\t0\tg_0_0.g_0_1\t0\tg_first\r\n\
+guard\t2\tg_2_0\t0\tg_first\r\n\
+guard\t0\tg2_0_0\t1\t\r\n";
+
+    /// Таблица 1.8: корзина — по эпизоду И фазе; ключи первой фразы — отдельно.
+    #[test]
+    fn the_preremaster_table_picks_by_episode_and_phase() {
+        let table = RandomPhrases::parse("random_phrases.txt", STAGED.as_bytes()).expect("parse");
+        assert!(table.is_staged());
+        assert_eq!(table.bucket_at("guard", 0, 0), ["g_0_0", "g_0_1"]);
+        assert_eq!(table.bucket_at("guard", 0, 1), [] as [&str; 0]);
+        assert_eq!(table.bucket_at("guard", 0, 2), ["g_2_0"]);
+        assert_eq!(table.bucket_at("guard", 1, 0), ["g2_0_0"]);
+        assert_eq!(table.first_phrases("guard", 0), ["g_first"]);
+        assert!(table.first_phrases("guard", 1).is_empty());
+    }
+
+    /// Таблица ремастера не меняет выбора: `bucket_at` = прежний `bucket` по эпизоду.
+    #[test]
+    fn the_remaster_table_keeps_its_episode_pick() {
+        let table = table();
+        assert!(!table.is_staged());
+        assert_eq!(table.bucket_at("husky", 2, 3), table.bucket("husky", 2));
     }
 }

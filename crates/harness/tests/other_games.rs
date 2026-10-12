@@ -90,5 +90,8 @@ fn preremaster_bartolomiu_gives_the_converted_quest() {
         return;
     };
     assert!(ok, "сценарий провален:\n{log}");
-    assert!(log.contains("kdr convert 1.8"), "слой перевода подключён:\n{log}");
+    assert!(
+        log.contains("kdr convert 1.8"),
+        "слой перевода подключён:\n{log}"
+    );
 }
