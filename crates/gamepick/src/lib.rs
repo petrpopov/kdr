@@ -5,13 +5,17 @@
 //! окно для игры. Окно настроек встраивает тот же [`Picker`] в своё окно.
 //!
 //! Два вида окна ([`options::game_dir::Lookup`]):
-//! * игра не найдена — «Укажите папку с установленной игрой…», кнопки «Выбрать…» и «Выход»;
-//! * путь в `game_dir.txt` есть, но папка недоступна (внешний диск не подключён) — «Папка игры …
-//!   недоступна», кнопки «Повторить», «Выбрать другую…», «Выход». Файл при этом НЕ затирается: он
+//! * игра не найдена — «Укажите папку с установленной игрой…»;
+//! * последняя выбранная установка есть, но папка недоступна (внешний диск не подключён) — «Папка
+//!   игры … недоступна» и кнопка «Повторить». Список при этом НЕ меняется: последняя выбранная
 //!   меняется только после удачного нового выбора.
+//!
+//! В обоих видах — сохранённые установки списком ([`options::installs`], то же, что в окне
+//! настроек; недоступные серые), «Добавить каталог игры…» и «Выход».
 #![forbid(unsafe_code)]
 
 use options::game_dir::{validate_game_dir, Lookup};
+use options::installs::{Install, Installs};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -22,10 +26,13 @@ pub const GAMES_HINT: &str = "Подходит папка одной из игр
 «Власть Закона: Полицейские истории». В ней должна быть папка Data с паками игры \
 (или распакованные данные). Программа игры (.exe) не нужна.";
 
+/// Кнопка добавления установки (одна подпись в окне выбора и в окне настроек).
+pub const ADD_LABEL: &str = "Добавить каталог игры…";
+
 /// Что нажал пользователь.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// Выбрана папка (ответ системного диалога).
+    /// Выбрана папка (ответ системного диалога или установка из списка).
     Choose(PathBuf),
     /// «Повторить»: проверить тот же запомненный путь заново.
     Retry,
@@ -44,17 +51,30 @@ pub struct Picker {
     pub chosen: Option<PathBuf>,
     /// Нажат «Выход».
     pub exit: bool,
+    /// Сохранённые установки и доступна ли папка сейчас (проверяется один раз, при открытии окна).
+    pub installs: Vec<(Install, bool)>,
 }
 
 impl Picker {
-    /// Окно по итогу поиска. `Found` окно не нужно, но тогда оно сразу «выбрано».
+    /// Окно по итогу поиска без списка установок. `Found` окно не нужно, но тогда оно сразу «выбрано».
     #[must_use]
     pub fn new(lookup: Lookup) -> Self {
+        Self::with_installs(lookup, &Installs::default())
+    }
+
+    /// Окно по итогу поиска со списком сохранённых установок.
+    #[must_use]
+    pub fn with_installs(lookup: Lookup, installs: &Installs) -> Self {
         let mut picker = Self {
             unavailable: None,
             message: None,
             chosen: None,
             exit: false,
+            installs: installs
+                .items()
+                .iter()
+                .map(|item| (item.clone(), item.path.is_dir()))
+                .collect(),
         };
         match lookup {
             Lookup::Found(path) => picker.chosen = Some(path),
@@ -127,21 +147,30 @@ impl Picker {
             ui.add_space(8.0);
             ui.colored_label(egui::Color32::from_rgb(220, 80, 80), message);
         }
+        if !self.installs.is_empty() {
+            ui.add_space(12.0);
+            ui.label("Сохранённые установки:");
+            for (install, available) in &self.installs {
+                let text = if *available {
+                    install.label()
+                } else {
+                    format!("{} (недоступна)", install.label())
+                };
+                if ui
+                    .add_enabled(*available, egui::Button::new(text))
+                    .clicked()
+                {
+                    action = Some(Action::Choose(install.path.clone()));
+                }
+            }
+        }
         ui.add_space(16.0);
         ui.horizontal(|ui| {
             if self.unavailable.is_some() && ui.button("Повторить").clicked() {
                 action = Some(Action::Retry);
             }
-            let label = if self.unavailable.is_some() {
-                "Выбрать другую…"
-            } else {
-                "Выбрать…"
-            };
-            if ui.button(label).clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Папка с игрой")
-                    .pick_folder()
-                {
+            if ui.button(ADD_LABEL).clicked() {
+                if let Some(path) = pick_folder_dialog() {
                     action = Some(Action::Choose(path));
                 }
             }
@@ -153,7 +182,7 @@ impl Picker {
     }
 }
 
-/// Диалог выбора папки без окна приложения (для кнопки «Сменить папку игры…»): `None` — отмена.
+/// Системный диалог выбора папки (кнопка [`ADD_LABEL`]): `None` — отмена.
 #[must_use]
 pub fn pick_folder_dialog() -> Option<PathBuf> {
     rfd::FileDialog::new()
@@ -191,14 +220,18 @@ impl eframe::App for WindowApp {
 #[must_use]
 pub fn run_window(lookup: Lookup) -> Option<PathBuf> {
     let result = Arc::new(Mutex::new(None));
+    let picker = Picker::with_installs(lookup, &options::game_dir::installs());
+    // Под каждую сохранённую установку — строка окна (список длиннее десятка не ждём).
+    let rows = picker.installs.len().min(10) as f32;
+    let height = 220.0 + if rows > 0.0 { 30.0 + rows * 26.0 } else { 0.0 };
     let app = WindowApp {
-        picker: Picker::new(lookup),
+        picker,
         result: Arc::clone(&result),
     };
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("KDRPort")
-            .with_inner_size([620.0, 220.0])
+            .with_inner_size([620.0, height])
             .with_min_inner_size([480.0, 200.0]),
         centered: true,
         ..Default::default()
@@ -309,5 +342,34 @@ mod tests {
         assert!(Picker::new(Lookup::NotFound)
             .heading()
             .contains("Укажите папку с установленной игрой"));
+    }
+
+    #[test]
+    fn saved_installs_are_listed_with_availability_and_can_be_chosen() {
+        let game = scratch("list-game");
+        make_game(&game);
+        let gone = scratch("list-gone").join("T7");
+        let mut list = Installs::default();
+        list.add(&game, options::GameKind::KdrRemaster);
+        list.select(&gone, options::GameKind::PowerOfLaw);
+        let mut picker = Picker::with_installs(Lookup::SavedUnavailable(gone.clone()), &list);
+        assert_eq!(picker.installs.len(), 2);
+        assert!(picker.installs[0].1, "доступная установка");
+        assert!(!picker.installs[1].1, "диск не подключён");
+        assert!(picker.installs[0].0.label().starts_with("КДР ремастер — "));
+        // Окно с этим списком рисуется.
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let _ = picker.show(ui);
+        });
+        output.textures_delta.clear();
+        // Выбор из списка — тот же путь, что из диалога: проверка и запоминание.
+        let mut saved = Vec::new();
+        picker.apply(Action::Choose(game.clone()), &mut |p| {
+            saved.push(p.to_path_buf());
+            Ok(())
+        });
+        assert_eq!(picker.chosen, Some(game.clone()));
+        assert_eq!(saved, vec![game]);
     }
 }

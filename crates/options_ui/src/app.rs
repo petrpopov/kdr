@@ -7,8 +7,9 @@ use crate::launcher::{self, LaunchPrefs};
 use crate::theme;
 use eframe::egui::{self, Color32, RichText};
 use options::catalog::{self, Kind, Level, OptionDef, Status, Value, LAUNCH_FLAGS};
-use options::{Keymap, ModInfo, Settings};
-use std::path::PathBuf;
+use options::installs::{Install, Installs};
+use options::{GameKind, Keymap, ModInfo, Settings};
+use std::path::{Path, PathBuf};
 
 mod keys_page;
 pub(crate) mod saves_page;
@@ -87,8 +88,15 @@ pub struct OptionsApp {
     frames: u32,
     /// Редактор сейвов (вкладка «Сейвы»).
     saves: saves_page::SavesPage,
-    /// Новая папка игры, выбранная кнопкой «Сменить папку игры…»: окно-хозяин пересоберёт настройки по ней.
+    /// Новая папка игры, выбранная в списке установок или добавленная: окно-хозяин пересоберёт настройки по ней.
     pending_root: Option<PathBuf>,
+    /// Игра в открытом каталоге (подпись, если его нет в списке).
+    root_game: GameKind,
+    /// Сохранённые установки (`options::installs`) и доступна ли папка (проверяется при открытии окна).
+    installs: Installs,
+    available: Vec<bool>,
+    /// Папка пользователя, где лежит список; `None` — список только в памяти (тесты).
+    installs_dir: Option<PathBuf>,
 }
 
 impl OptionsApp {
@@ -103,7 +111,77 @@ impl OptionsApp {
     #[must_use]
     pub fn new(root: PathBuf, show_all: bool, tab: Option<Tab>, plan: Plan) -> Self {
         let cfg_path = options::config_path(Some(&root));
-        Self::with_config_path(root, cfg_path, show_all, tab, plan)
+        let mut app = Self::with_config_path(root, cfg_path, show_all, tab, plan);
+        app.root_game = options::detect_game(&app.root);
+        app.use_installs_dir(options::game_dir::user_dir());
+        app
+    }
+
+    /// Где хранить список установок; читает его оттуда (`None` — пустой список в памяти).
+    pub(crate) fn use_installs_dir(&mut self, dir: Option<PathBuf>) {
+        self.installs = dir.as_deref().map(Installs::load).unwrap_or_default();
+        self.available = self
+            .installs
+            .items()
+            .iter()
+            .map(|item| item.path.is_dir())
+            .collect();
+        self.installs_dir = dir;
+    }
+
+    /// Установки для выпадающего списка: сохранённые и (если его нет в списке) открытый каталог.
+    /// Второе поле — папка сейчас доступна.
+    fn install_rows(&self) -> Vec<(Install, bool)> {
+        let mut rows: Vec<(Install, bool)> = self
+            .installs
+            .items()
+            .iter()
+            .cloned()
+            .zip(self.available.iter().copied())
+            .collect();
+        if self.installs.position(&self.root).is_none() {
+            rows.insert(
+                0,
+                (
+                    Install {
+                        path: self.root.clone(),
+                        game: self.root_game,
+                    },
+                    true,
+                ),
+            );
+        }
+        rows
+    }
+
+    /// Записывает выбор в список пользователя (последняя выбранная); список в памяти тоже обновляется.
+    fn remember_install(&mut self, path: &Path, game: GameKind) -> std::io::Result<()> {
+        match self.installs.position(path) {
+            Some(index) => self.available[index] = true,
+            None => self.available.push(true),
+        }
+        self.installs.select(path, game);
+        match &self.installs_dir {
+            Some(dir) => self.installs.save(dir),
+            None => Ok(()),
+        }
+    }
+
+    /// «Убрать из списка»: только запись в списке, файлы игры не трогаются.
+    pub(crate) fn forget_install(&mut self, path: &Path) {
+        let Some(index) = self.installs.position(path) else {
+            return;
+        };
+        self.installs.remove(path);
+        self.available.remove(index);
+        let saved = match &self.installs_dir {
+            Some(dir) => self.installs.save(dir),
+            None => Ok(()),
+        };
+        self.message = Some(match saved {
+            Ok(()) => (format!("Убрано из списка: {}", path.display()), false),
+            Err(error) => (format!("Список установок не сохранён: {error}"), true),
+        });
     }
 
     /// То же с явным путём `system.cfg` (тесты не трогают настоящий файл игры).
@@ -143,6 +221,10 @@ impl OptionsApp {
             show_all,
             message: None,
             pending_root: None,
+            root_game: GameKind::Unknown,
+            installs: Installs::default(),
+            available: Vec::new(),
+            installs_dir: None,
             logo: None,
             plan,
             frames: 0,
@@ -256,8 +338,19 @@ impl OptionsApp {
             }
         });
         ui.add_space(4.0);
+        // Установка, которую открывает окно и запускает «Запуск игры», — строкой прямо над кнопкой.
+        ui.horizontal(|ui| {
+            ui.label("Игра:");
+            self.install_picker(ui);
+        });
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
             if ui.button("Запуск игры").clicked() && self.save() {
+                // Запущенная установка — последняя выбранная: с неё же начнёт `kdrport` без окна настроек.
+                let root = self.root.clone();
+                if let Err(error) = self.remember_install(&root, self.root_game) {
+                    eprintln!("kdrport-options: список установок не сохранён: {error}");
+                }
                 match launcher::launch(&self.root, &self.prefs) {
                     Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                     Err(error) => self.message = Some((error, true)),
@@ -543,32 +636,112 @@ impl OptionsApp {
         }
     }
 
-    /// Папка игры, выбранная в окне («Сменить папку игры…»), проверенная и запомненная; забирается один раз.
+    /// Папка игры, выбранная в списке установок или добавленная, проверенная и запомненная; забирается один раз.
     pub fn take_new_root(&mut self) -> Option<PathBuf> {
         self.pending_root.take()
     }
 
-    /// Применяет выбор папки игры: негодная — отказ с причиной в строке сообщений, годная — запоминается в файле пользователя и уходит окну-хозяину.
+    /// Применяет выбор установки (из списка или «Добавить каталог игры…»): негодная — отказ с
+    /// причиной в строке сообщений, годная — добавляется в список, становится последней выбранной
+    /// и (если это не открытый сейчас каталог) уходит окну-хозяину: настройки пересобираются по её
+    /// `kdrport_config/system.cfg`.
     pub(super) fn change_game_dir(&mut self, path: PathBuf) {
-        self.change_game_dir_with(path, &mut |chosen| options::game_dir::remember(chosen));
-    }
-
-    /// [`Self::change_game_dir`] с подменяемым запоминанием (тесты не трогают настоящий файл пользователя).
-    fn change_game_dir_with(
-        &mut self,
-        path: PathBuf,
-        remember: &mut dyn FnMut(&std::path::Path) -> std::io::Result<()>,
-    ) {
         match options::game_dir::validate_game_dir(&path) {
             Err(reason) => {
                 self.message = Some((format!("{}: {reason}", path.display()), true));
             }
-            Ok(_) => {
-                if let Err(error) = remember(&path) {
+            Ok(game) => {
+                if let Err(error) = self.remember_install(&path, game) {
                     self.message = Some((format!("Папка принята, но не запомнена: {error}"), true));
                 }
-                self.pending_root = Some(path);
+                if !options::installs::same_path(&path, &self.root) {
+                    self.pending_root = Some(path);
+                }
             }
+        }
+    }
+
+    /// Выпадающий список установок и «Добавить каталог игры…» (низ окна, рядом с «Запуск игры»).
+    fn install_picker(&mut self, ui: &mut egui::Ui) {
+        let rows = self.install_rows();
+        let current = rows
+            .iter()
+            .find(|(item, _)| options::installs::same_path(&item.path, &self.root))
+            .map_or_else(
+                || self.root.display().to_string(),
+                |(item, _)| {
+                    let folder = item.path.file_name().map_or_else(
+                        || item.path.display().to_string(),
+                        |name| name.to_string_lossy().into_owned(),
+                    );
+                    format!("{} — {folder}", item.game_label())
+                },
+            );
+        let mut picked: Option<PathBuf> = None;
+        egui::ComboBox::from_id_salt("installs")
+            .selected_text(current)
+            .width(420.0)
+            .show_ui(ui, |ui| {
+                for (item, available) in &rows {
+                    let open = options::installs::same_path(&item.path, &self.root);
+                    let text = if *available {
+                        item.label()
+                    } else {
+                        format!("{} (недоступна)", item.label())
+                    };
+                    if ui
+                        .add_enabled(*available, egui::Button::selectable(open, text))
+                        .clicked()
+                        && !open
+                    {
+                        picked = Some(item.path.clone());
+                    }
+                }
+            })
+            .response
+            .on_hover_text(format!("Открыта установка: {}", self.root.display()));
+        if let Some(path) = picked {
+            self.change_game_dir(path);
+        }
+        if ui.button(gamepick::ADD_LABEL).clicked() {
+            if let Some(path) = gamepick::pick_folder_dialog() {
+                self.change_game_dir(path);
+            }
+        }
+    }
+
+    /// Раздел вкладки «Запуск»: сохранённые установки и «Убрать из списка».
+    fn installs_section(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Установки игр");
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(
+                "Выбрать установку и добавить новую — внизу окна, рядом с «Запуск игры». \
+                 «Убрать из списка» удаляет только строку списка, файлы игры не трогаются.",
+            )
+            .weak()
+            .small(),
+        );
+        ui.add_space(4.0);
+        let mut forget: Option<PathBuf> = None;
+        for (item, available) in self.install_rows() {
+            let listed = self.installs.position(&item.path).is_some();
+            let open = options::installs::same_path(&item.path, &self.root);
+            ui.horizontal(|ui| {
+                let mut text = item.label();
+                if open {
+                    text.push_str("  (открыта)");
+                } else if !available {
+                    text.push_str("  (недоступна)");
+                }
+                ui.label(RichText::new(text).small());
+                if listed && ui.small_button("Убрать из списка").clicked() {
+                    forget = Some(item.path.clone());
+                }
+            });
+        }
+        if let Some(path) = forget {
+            self.forget_install(&path);
         }
     }
 
@@ -592,14 +765,7 @@ impl OptionsApp {
         });
         ui.add_space(10.0);
         ui.separator();
-        ui.heading("Папка игры");
-        ui.add_space(4.0);
-        ui.label(RichText::new(self.root.display().to_string()).small());
-        if ui.button("Сменить папку игры…").clicked() {
-            if let Some(path) = gamepick::pick_folder_dialog() {
-                self.change_game_dir(path);
-            }
-        }
+        self.installs_section(ui);
         ui.add_space(10.0);
         ui.separator();
         ui.horizontal(|ui| {
@@ -787,34 +953,89 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// «Сменить папку игры…»: негодная папка отклоняется с причиной и ничего не запоминает, годная запоминается и отдаётся окну-хозяину один раз.
+    fn make_game(dir: &std::path::Path) {
+        std::fs::create_dir_all(dir.join("Data")).unwrap();
+        std::fs::create_dir_all(dir.join("Maps")).unwrap();
+        std::fs::write(dir.join("Maps").join("h_house.mllev"), b"").unwrap();
+    }
+
+    /// Выбор установки: негодная папка отклоняется с причиной и в список не попадает; годная
+    /// добавляется последней выбранной, пишется в файл списка и отдаётся окну-хозяину один раз;
+    /// выбор уже открытой папки пересборки не просит.
     #[test]
-    fn changing_the_game_dir_validates_remembers_and_hands_over_once() {
+    fn choosing_an_install_validates_remembers_and_hands_over_once() {
         let (mut app, dir) = app("change-dir", false);
-        let mut remembered = Vec::new();
+        let user = dir.join("user");
+        app.use_installs_dir(Some(user.clone()));
         let bad = dir.join("not-a-game");
         std::fs::create_dir_all(&bad).unwrap();
-        app.change_game_dir_with(bad, &mut |p| {
-            remembered.push(p.to_path_buf());
-            Ok(())
-        });
-        assert!(remembered.is_empty());
+        app.change_game_dir(bad);
+        assert!(app.installs.is_empty());
         assert!(app.take_new_root().is_none());
         let (text, is_error) = app.message.clone().unwrap();
         assert!(is_error && text.contains("данных игры"), "{text}");
 
         let good = dir.join("game");
-        std::fs::create_dir_all(good.join("Data")).unwrap();
-        std::fs::create_dir_all(good.join("Maps")).unwrap();
-        std::fs::write(good.join("Maps").join("h_house.mllev"), b"").unwrap();
-        app.change_game_dir_with(good.clone(), &mut |p| {
-            remembered.push(p.to_path_buf());
-            Ok(())
-        });
-        assert_eq!(remembered, vec![good.clone()]);
-        assert_eq!(app.take_new_root(), Some(good));
+        make_game(&good);
+        app.message = None;
+        app.change_game_dir(good.clone());
+        assert!(app.message.is_none());
+        assert_eq!(app.take_new_root(), Some(good.clone()));
         assert!(app.take_new_root().is_none());
+        let saved = options::installs::Installs::load(&user);
+        assert_eq!(saved.last().unwrap().path, good);
+        assert_eq!(saved.last().unwrap().game, GameKind::KdrRemaster);
+
+        // Открытая сейчас папка: запоминается, но пересобирать нечего.
+        make_game(&dir);
+        app.change_game_dir(dir.clone());
+        assert!(app.take_new_root().is_none());
+        assert_eq!(options::installs::Installs::load(&user).items().len(), 2);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Список установок: открытый каталог виден, даже если его нет в списке; недоступная установка
+    /// остаётся; «Убрать из списка» трогает только список.
+    #[test]
+    fn the_install_list_shows_the_open_root_and_forgets_only_the_entry() {
+        let (mut app, dir) = app("installs", false);
+        let user = dir.join("user");
+        let other = dir.join("other");
+        make_game(&other);
+        let gone = dir.join("unplugged");
+        let mut list = Installs::default();
+        list.add(&other, GameKind::PowerOfLaw);
+        list.select(&gone, GameKind::KdrRemaster21);
+        list.save(&user).unwrap();
+        app.use_installs_dir(Some(user.clone()));
+        let rows = app.install_rows();
+        assert_eq!(rows.len(), 3, "открытый каталог + две сохранённые");
+        assert!(same(&rows[0].0.path, &dir));
+        assert!(
+            rows[1].1 && !rows[2].1,
+            "вторая на месте, третья недоступна"
+        );
+
+        // Низ окна и вкладка «Запуск» рисуются со списком.
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let ctx = ui.ctx().clone();
+            app.bottom_bar(ui, &ctx);
+            app.launch_page(ui);
+        });
+        output.textures_delta.clear();
+
+        app.forget_install(&gone);
+        assert!(other.join("Maps").join("h_house.mllev").is_file());
+        let saved = Installs::load(&user);
+        assert_eq!(saved.items().len(), 1);
+        assert!(saved.last().is_none());
+        assert_eq!(app.install_rows().len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn same(a: &std::path::Path, b: &std::path::Path) -> bool {
+        options::installs::same_path(a, b)
     }
 
     /// Каждая вкладка рисуется без паники — и с основными опциями, и со всеми.
