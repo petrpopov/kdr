@@ -880,6 +880,10 @@ pub fn parse(level: &str, bytes: &[u8]) -> Result<LevelDocument, LevelError> {
         Some(r) => read_sounds(r)?,
         None => Vec::new(),
     };
+    let routes = match section(level, &map, "LVLSPL") {
+        Some(r) => read_routes(r)?,
+        None => Vec::new(),
+    };
     Ok(LevelDocument {
         shared_meshes,
         static_meshes: Vec::new(),
@@ -891,6 +895,7 @@ pub fn parse(level: &str, bytes: &[u8]) -> Result<LevelDocument, LevelError> {
         deferred_object_placements: Vec::new(),
         basis: Some(basis),
         lightmap,
+        routes,
         sections: Vec::new(),
         consumed: bytes.len(),
     })
@@ -922,9 +927,13 @@ pub struct Route {
 /// [`LevelError`] на усечённую секцию или лишние байты.
 pub fn routes(level: &str, bytes: &[u8]) -> Result<Vec<Route>, LevelError> {
     let map = sections(level, bytes)?;
-    let Some(mut r) = section(level, &map, "LVLSPL") else {
-        return Ok(Vec::new());
-    };
+    match section(level, &map, "LVLSPL") {
+        Some(r) => read_routes(r),
+        None => Ok(Vec::new()),
+    }
+}
+
+fn read_routes(mut r: Reader<'_>) -> Result<Vec<Route>, LevelError> {
     let count = r.count(9)?;
     let mut out = Vec::with_capacity(count);
     for _ in 0..count {

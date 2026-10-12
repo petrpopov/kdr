@@ -491,6 +491,15 @@ impl GameScene {
     }
 
     /// Кадр перенацеливания орбиты и возврата вида в уровень — см. [`CameraRig::settle`].
+    /// Шов тестов: маршруты автобусов карты доремастера (`LVLSPL`, карта `+2180` уровня `game.exe`),
+    /// имя пути → куски в клетках `(x, y)`.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_bus_routes(&self) -> &BTreeMap<String, Vec<Vec<(i32, i32)>>> {
+        &self.level.bus_routes
+    }
+
     /// Шов прогонщика: идёт ли пролёт камеры по ключам `.cameras` ([`Camera::play_spline`]).
     #[doc(hidden)]
     #[must_use]

@@ -92,6 +92,9 @@ pub struct LevelDocument {
     pub basis: Option<BasisGeometry>,
     /// Запечённый атлас лайтмапа уровня из `root/general/lightmap/dat`, развёрнутый в RGBA. `None`, когда карта такого листа не объявляет, — тогда рисуется только базовой текстурой.
     pub lightmap: Option<LightmapAtlas>,
+    /// Пути секции `LVLSPL` карты доремастера `.bsp` (≙ `sub_4A57D0` из загрузки уровня
+    /// `sub_4A3FC0`, [`super::bsp::routes`]); у `.mllev` секции нет — пусто.
+    pub routes: Vec<super::bsp::Route>,
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub sections: Vec<SectionRecord>,
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

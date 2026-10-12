@@ -42,6 +42,13 @@ pub(in crate::level::scene) struct LevelData {
         std::cell::OnceCell<std::collections::BTreeMap<String, String>>,
     /// `scripts/ranks.txt` ≙ ленивый синглтон `sub_5842D0` ([`crate::logic::ranks::RankTable`]): имена званий для `hero_rank` и предел `add_rank`. Лениво, один раз на сцену; `None` — файла нет (данные доремастера) или он не разобрался.
     pub(in crate::level::scene) ranks: std::cell::OnceCell<Option<crate::logic::ranks::RankTable>>,
+    /// Маршруты автобусов карты доремастера ≙ карта `+2180` уровня `game.exe`: имя пути `LVLSPL`
+    /// вида 0 → куски в клетках сетки (`sub_4A57D0` растеризует при загрузке,
+    /// [`crate::data::level::bsp::Route::cells_by_chunk`]). Читатель у `game.exe` —
+    /// `SimpleBusRoute` (`sub_5172C0`) ИИ `bus(<имя>)`; у порта узел есть
+    /// ([`crate::logic::ai_bus`]), его швы маршрута сюда ещё не подключены (этап 8 `multi-game.md`).
+    /// У `.mllev` пусто.
+    pub(in crate::level::scene) bus_routes: BTreeMap<String, Vec<Vec<(i32, i32)>>>,
     /// Пролёты камеры уровня `models/<уровень>.cameras` ≙ карта `+2296` уровня kdgame (читатель
     /// `sub_41E3F0` из загрузки `sub_41EF70`): лениво, один раз на сцену; нет файла — пусто.
     pub(in crate::level::scene) cameras:

@@ -106,3 +106,18 @@ fn preremaster_prison_plays_camera01() {
         "пролёт поставлен:\n{log}"
     );
 }
+
+/// КДР 1.8: пути `LVLSPL` `china_town` читаются при загрузке карты и режутся на куски клеток.
+#[test]
+fn preremaster_china_town_reads_its_bus_routes() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_china_town_routes.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    for route in ["train01", "train02"] {
+        assert!(
+            log.contains(&format!("LVLSPL {route} -- ")),
+            "путь {route}:\n{log}"
+        );
+    }
+}

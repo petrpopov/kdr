@@ -150,6 +150,7 @@ impl<'a> Parser<'a> {
             deferred_sound_placements: self.deferred_sound_placements,
             basis: self.basis,
             lightmap: self.lightmap,
+            routes: Vec::new(),
             sections: self.sections,
             consumed: self.cursor.pos,
         })
