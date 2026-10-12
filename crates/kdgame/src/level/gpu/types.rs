@@ -87,10 +87,12 @@ pub struct PreparedStage {
     pub rgb_gen: RgbGen,
     /// `alphaGen`; см. [`Self::rgb_gen`].
     pub alpha_gen: AlphaGen,
-    /// Динамические `tcMod rotate`/`scroll` по порядку источника (recon Q3); на CPU раз на draw на кадр собираются в матрицу преобразования текстуры; пусто (тождество) у стадии без динамического `tcMod`.
+    /// Вся цепочка `tcMod` по порядку источника ([`TcModEntry`]); на CPU собирается в матрицу преобразования текстуры — один раз, если в ней только `scale`, иначе раз на draw на кадр. Пусто (тождество) у стадии без `tcMod`. [`Self::uv_scale`] рисованием не читается.
     pub tcmod: Vec<TcModEntry>,
     /// Литерал `zbias` как есть (recon Q4); входит в `PipelineKey` как состояние depth-bias; отображение порта — `depth_bias_for`.
     pub zbias: Option<i32>,
+    /// Какой набор UV вершины читает стадия ([`StageUvSet`]): второй — у слоя с картой, который оригинал складывает на вторую стадию устройства. Для `$lightmap` и отражения не значимо (свои шейдеры).
+    pub uv_set: StageUvSet,
 }
 
 impl PreparedStage {
@@ -98,7 +100,7 @@ impl PreparedStage {
     pub(super) fn has_per_frame_animation(&self) -> bool {
         matches!(self.rgb_gen, RgbGen::Wave(_))
             || matches!(self.alpha_gen, AlphaGen::Wave(_))
-            || !self.tcmod.is_empty()
+            || self.tcmod.iter().any(TcModEntry::is_dynamic)
     }
 }
 
@@ -119,10 +121,12 @@ pub struct StageInput<S: AsRef<str>> {
     pub rgb_gen: RgbGen,
     /// `alphaGen`: [`PreparedStage::alpha_gen`].
     pub alpha_gen: AlphaGen,
-    /// Динамические `tcMod`: [`PreparedStage::tcmod`].
+    /// Цепочка `tcMod`: [`PreparedStage::tcmod`].
     pub tcmod: Vec<TcModEntry>,
     /// `zbias`: [`PreparedStage::zbias`].
     pub zbias: Option<i32>,
+    /// Набор UV: [`PreparedStage::uv_set`].
+    pub uv_set: StageUvSet,
 }
 
 /// Текстурная половина [`StageInput`].

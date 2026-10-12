@@ -30,11 +30,12 @@ fn basis_projection_accepts_more_vertices_than_u16_addresses() {
         trailer_bytes: 0,
         sanitized_uvs: 0,
         sanitized_lightmap_uvs: 0,
+        lightmap_uv_to_file: Vec::new(),
     };
 
     let pieces = project_basis_geometry(&basis).expect("70k-вершинный basis проектируется");
     assert_eq!(pieces.len(), 1, "одна грань — один (материал, этаж)-кусок");
-    let (piece, floor) = &pieces[0];
+    let (piece, floor, _) = &pieces[0];
     assert!(matches!(floor, Floor::Numbered(1)));
     assert_eq!(piece.positions.len(), 3, "локальный ремап по группе");
     assert_eq!(piece.indices, vec![0, 1, 2], "индексы u32 после ремапа");
@@ -77,7 +78,7 @@ fn empty_shader_assembles_missing_material_as_checkerboard_with_diagnostic() {
     };
     let assembly = assemble_static_level(
         &assets,
-        vec![(piece, Floor::Unassigned, None)],
+        vec![(piece, Floor::Unassigned, None, SECOND_UV_AS_IS)],
         Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
         &ShaderFile::default(),
         None,
@@ -136,7 +137,12 @@ fn a_placed_mesh_never_receives_the_folded_lightmap() {
     .expect("fixture shader parses");
     let assembly = assemble_static_level(
         &assets,
-        vec![(triangle_piece("prop", Vec::new()), Floor::Unassigned, None)],
+        vec![(
+            triangle_piece("prop", Vec::new()),
+            Floor::Unassigned,
+            None,
+            SECOND_UV_AS_IS,
+        )],
         Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
         &shader,
         Some(dark_atlas()),
@@ -166,6 +172,7 @@ fn a_placed_mesh_drops_the_lightmap_stage_of_a_multipass_material() {
             triangle_piece("billboard", Vec::new()),
             Floor::Unassigned,
             None,
+            SECOND_UV_AS_IS,
         )],
         Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
         &shader,
@@ -203,6 +210,7 @@ fn the_reflection_setting_drops_the_tcgen_reflection_stage() {
                 triangle_piece("chrome", Vec::new()),
                 Floor::Unassigned,
                 None,
+                SECOND_UV_AS_IS,
             )],
             bounds,
             &shader,
@@ -243,7 +251,7 @@ fn basis_geometry_with_a_second_uv_set_still_takes_the_lightmap() {
     );
     let assembly = assemble_static_level(
         &assets,
-        vec![(piece, Floor::Numbered(1), None)],
+        vec![(piece, Floor::Numbered(1), None, SECOND_UV_AS_IS)],
         Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
         &shader,
         Some(dark_atlas()),
@@ -280,7 +288,7 @@ fn a_single_stage_clampmap_material_gets_clamp_addressing_through_the_legacy_pat
     };
     let assembly = assemble_static_level(
         &assets,
-        vec![(piece, Floor::Sky, None)],
+        vec![(piece, Floor::Sky, None, SECOND_UV_AS_IS)],
         Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
         &shader,
         None,

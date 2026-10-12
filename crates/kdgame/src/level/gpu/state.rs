@@ -124,9 +124,11 @@ pub(super) fn quantize_wave_byte(value: f32) -> f32 {
     f32::from((value * 255.0).round().clamp(0.0, 255.0) as u8) / 255.0
 }
 
-/// Складывает динамическую цепочку `tcMod rotate`/`scroll` стадии в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`. Применяется к UV ПОСЛЕ статического умножения [`PreparedStage::uv_scale`] («динамическая матрица scroll/rotate поверх уже масштабированных UV каждый кадр») — где они сходятся, см. `base_texture.wgsl`/`stage_lightmap.wgsl`.
+/// Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.
 ///
-/// Порядок композиции: каждая запись накладывается на накопитель ЛЕВЫМ умножением в исходном порядке стадии (`acc = step * acc`), повторяя собственную цепочку «наложить на накопитель» движка (`sub_4B3C80`), а не предполагая фиксированный приоритет rotate-затем-scroll. Проверено на настоящем поставочном корпусе: 29 стадий совмещают `rotate` и `scroll`, и исходный порядок НЕ всегда rotate-затем-scroll (например, `COClub_CrystalShad` в `Shaders/club_out.shader` пишет `scroll` до `rotate`), поэтому функция не должна выделять приоритет директивы — только её позицию в источнике.
+/// {ДИЗ sub_4B3C80/sub_4B64C0} Порядок композиции: движок держит строчные векторы D3D и домножает накопитель справа (`acc = acc · entry`, `0x4B3EE1`: `push entry; push acc; push acc; call sub_4B64C0`), то есть первая запись файла действует на UV первой. В столбцовой форме glam это `acc = step * acc` в исходном порядке. Приоритета у директив нет: в поставке `scroll` бывает и до `rotate` (`COClub_CrystalShad`, `club_out.shader`), а `scale` — и до, и после `scroll`.
+///
+/// Перенос в строке 2 матрицы D3D (`a4[8]`, `a4[9]`) у двумерных UV умножается на третью компоненту входа, равную 1, — поэтому здесь он стоит в столбце переноса glam.
 pub(super) fn tex_transform_matrix(tcmod: &[TcModEntry], clock_seconds: f32) -> [f32; 16] {
     let mut acc = Mat4::IDENTITY;
     for entry in tcmod {
@@ -137,6 +139,14 @@ pub(super) fn tex_transform_matrix(tcmod: &[TcModEntry], clock_seconds: f32) -> 
                 Mat4::from_translation(Vec3::new(0.5, 0.5, 0.0))
                     * Mat4::from_rotation_z(angle)
                     * Mat4::from_translation(Vec3::new(-0.5, -0.5, 0.0))
+            }
+            TcModEntry::Scale { scale_uv } => {
+                // Масштаб вокруг центра: u' = s·u + 0.5·(1 − s) (`0x4B3E9A`).
+                Mat4::from_translation(Vec3::new(
+                    0.5 - 0.5 * scale_uv[0],
+                    0.5 - 0.5 * scale_uv[1],
+                    0.0,
+                )) * Mat4::from_scale(Vec3::new(scale_uv[0], scale_uv[1], 1.0))
             }
             TcModEntry::Scroll { speed_uv } => {
                 // offset = speed * time, пишется прямо в строку переноса.

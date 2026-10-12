@@ -1,6 +1,6 @@
 use kdgame::level::shader::{
     AlphaGen, BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, RenderStage, RgbGen,
-    ShaderFile, StageTexture, TcGen, TcModEntry, UnmodeledDirectives, WaveSpec,
+    SecondUnitRules, ShaderFile, StageTexture, TcGen, TcModEntry, UnmodeledDirectives, WaveSpec,
 };
 use kdgame::level::wave::{WaveFunc, WaveParams};
 
@@ -942,20 +942,144 @@ fn dynamic_tcmod_preserves_source_order_even_when_scroll_precedes_rotate() {
 }
 
 #[test]
-fn tcmod_scale_is_excluded_from_the_dynamic_tcmod_list() {
-    // `scale` has no dynamic case in the original (recon Q3) -- it stays folded into `uv_scale`,
-    // not duplicated into `tcmod`.
+fn tcmod_scale_is_a_chain_entry_in_source_order() {
+    // {ДИЗ sub_4FA280}: `T_SCALE` writes a type-2 entry into the SAME per-stage array as `rotate`
+    // and `scroll`, appended in file order; `sub_4B3C80` composes them all into one matrix.
     let file = parse(
-        "scaled {\n {\n  map textures/scaled.tga\n  tcMod scale 2.0 2.0\n  tcMod rotate 5\n }\n}\n",
+        "scaled {\n {\n  map textures/scaled.tga\n  tcMod scroll 0.1 0\n  tcMod scale 2.0 3.0\n  tcMod rotate 5\n }\n}\n",
     );
     let stages = file.definition("scaled").unwrap().stage_list().stages;
-    assert_eq!(stages[0].uv_scale, [2.0, 2.0]);
+    // The product stays as a summary only.
+    assert_eq!(stages[0].uv_scale, [2.0, 3.0]);
     assert_eq!(
         stages[0].tcmod,
-        vec![TcModEntry::Rotate {
-            degrees_per_second: 5.0
-        }]
+        vec![
+            TcModEntry::Scroll {
+                speed_uv: [0.1, 0.0]
+            },
+            TcModEntry::Scale {
+                scale_uv: [2.0, 3.0]
+            },
+            TcModEntry::Rotate {
+                degrees_per_second: 5.0
+            },
+        ]
     );
+    assert!(stages[0].has_dynamic_state());
+}
+
+#[test]
+fn a_scale_only_chain_is_not_dynamic_state() {
+    // A static scale must not push a material off the folded base+lightmap fast path.
+    let file = parse(
+        "floor {\n {\n  map textures/floor.tga\n  tcMod scale 4 4\n  blendFunc ONE ZERO\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    let list = file.definition("floor").unwrap().stage_list();
+    assert!(!list.stages[0].has_dynamic_state());
+    assert!(list.folds_to_lightmap_pair());
+}
+
+fn basis_rules() -> SecondUnitRules {
+    SecondUnitRules {
+        lightmap_bound: true,
+        skip_reflection: false,
+        base_tcgen_blocks: false,
+    }
+}
+
+#[test]
+fn a_modulate2x_map_layer_after_an_opaque_base_goes_to_the_second_unit() {
+    // `hall.shader` `HM_Floor_1Shad` shape: base, dirt `DST_COLOR SRC_COLOR`, lightmap. The dirt
+    // folds onto stage 1 (MODULATE2X); the lightmap then starts its own pass.
+    let file = parse(
+        "hm {\n {\n  map textures/floor.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/surface/gryazaaa.tga\n  tcMod scale 0.5 0.5\n  blendFunc DST_COLOR SRC_COLOR\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    let list = file.definition("hm").unwrap().stage_list();
+    assert_eq!(
+        list.second_unit_stages(basis_rules()),
+        vec![false, true, false]
+    );
+}
+
+#[test]
+fn an_inv_src_color_dirt_layer_does_not_fold() {
+    // `dock.shader` `LocCeilingShad_1`: `DST_COLOR INV_SRC_COLOR` is no fold pair; the dirt draws
+    // alone (first UV set), and the lightmap after a blended stage cannot fold either.
+    let file = parse(
+        "dock {\n {\n  map textures/floor.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/surface/gryazaaa.tga\n  blendFunc DST_COLOR INV_SRC_COLOR\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    let list = file.definition("dock").unwrap().stage_list();
+    assert_eq!(
+        list.second_unit_stages(basis_rules()),
+        vec![false, false, false]
+    );
+}
+
+#[test]
+fn the_base_lightmap_pair_folds_and_the_next_pair_starts_fresh() {
+    // base + lightmap fold; the third stage begins a new pass on stage 0, the fourth (ADD) folds
+    // onto it.
+    let file = parse(
+        "pair {\n {\n  map textures/a.tga\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n {\n  map textures/b.tga\n  blendFunc ONE ONE\n }\n {\n  map textures/c.tga\n  blendFunc ONE ONE\n }\n}\n",
+    );
+    let list = file.definition("pair").unwrap().stage_list();
+    assert_eq!(
+        list.second_unit_stages(basis_rules()),
+        vec![false, true, false, true]
+    );
+}
+
+#[test]
+fn a_mesh_never_folds_onto_its_lightmap_stage_and_skips_it() {
+    // Mesh drivers (`sub_4B3900`) leave the atlas unbound: the lightmap stage blocks the fold and
+    // is then skipped, so the map after it starts its own pass.
+    let file = parse(
+        "prop {\n {\n  map textures/a.tga\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n {\n  map textures/b.tga\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
+    );
+    let list = file.definition("prop").unwrap().stage_list();
+    let rules = SecondUnitRules {
+        lightmap_bound: false,
+        ..basis_rules()
+    };
+    assert_eq!(list.second_unit_stages(rules), vec![false, false, false]);
+}
+
+#[test]
+fn wave_rgbgen_and_stage_index_above_four_block_the_fold() {
+    let file = parse(
+        "w {\n {\n  map textures/a.tga\n }\n {\n  map textures/b.tga\n  blendFunc ONE ONE\n  rgbGen wave sin 0 1 0 1\n }\n}\n",
+    );
+    let list = file.definition("w").unwrap().stage_list();
+    assert_eq!(list.second_unit_stages(basis_rules()), vec![false, false]);
+
+    let mut text = String::from("deep {\n");
+    for index in 0..6 {
+        text.push_str(&format!(
+            " {{\n  map textures/s{index}.tga\n  blendFunc ONE ONE\n }}\n"
+        ));
+    }
+    text.push_str("}\n");
+    let deep = parse(&text);
+    let list = deep.definition("deep").unwrap().stage_list();
+    // Pass 0+1 folds (ONE ONE after a ONE ONE base is allowed), 2+3 folds, 4+5 not: index 5 > 4.
+    assert_eq!(
+        list.second_unit_stages(basis_rules()),
+        vec![false, true, false, true, false, false]
+    );
+}
+
+#[test]
+fn preremaster_blocks_the_fold_under_a_tcgen_base() {
+    let file = parse(
+        "r {\n {\n  map textures/env.tga\n  tcGen reflection\n }\n {\n  map textures/b.tga\n  blendFunc ONE ONE\n }\n}\n",
+    );
+    let list = file.definition("r").unwrap().stage_list();
+    assert_eq!(list.second_unit_stages(basis_rules()), vec![false, true]);
+    let rules = SecondUnitRules {
+        base_tcgen_blocks: true,
+        ..basis_rules()
+    };
+    assert_eq!(list.second_unit_stages(rules), vec![false, false]);
 }
 
 #[test]

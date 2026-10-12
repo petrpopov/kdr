@@ -58,9 +58,20 @@ pub struct BasisGeometry {
     pub sanitized_uvs: usize,
     /// Вершины, чьё UV лайтмапа имело нечисловую компоненту и было обнулено. **Ненулевое на 26 из 32 поставочных карт** (от 3 до 354 компонент на карту из десятков тысяч), так что это обычные поставочные данные, а не порча: такие вершины просто не несут назначения лайтмапа. Оригинал эти поля никогда не проверяет, поэтому отказ загружать уровень сделал бы порт строго слабее движка; обнуление держит NaN вне вершинного буфера.
     pub sanitized_lightmap_uvs: usize,
+    /// Пересчёт второго набора UV вершины обратно в координаты ФАЙЛА уровня, по материалу (индекс — как у [`Self::names`]): `(scale.u, scale.v, offset.u, offset.v)`, `file = uv · scale + offset`. Пусто у `.mllev`: там второй набор вершины и есть файловый (атлас лежит в файле целиком). У `.bsp` доремастера у каждого материала свой лайтмап, порт сложил их в один атлас и пересчитал UV1 ([`super::bsp`]); слой, который движок читает по второму набору UV (сложенный на вторую текстурную стадию), должен видеть исходные координаты, а не атласные.
+    pub lightmap_uv_to_file: Vec<[f32; 4]>,
 }
 
 impl BasisGeometry {
+    /// [`Self::lightmap_uv_to_file`] материала; без записи — тождество.
+    #[must_use]
+    pub fn lightmap_uv_to_file(&self, material: u32) -> [f32; 4] {
+        self.lightmap_uv_to_file
+            .get(material as usize)
+            .copied()
+            .unwrap_or([1.0, 1.0, 0.0, 0.0])
+    }
+
     /// Имя материала/шейдера, к которому привязана грань.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -315,5 +326,6 @@ pub fn parse(
         trailer_bytes,
         sanitized_uvs,
         sanitized_lightmap_uvs,
+        lightmap_uv_to_file: Vec::new(),
     })
 }

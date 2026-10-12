@@ -59,21 +59,33 @@ impl LightmapDebug {
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(super) struct DrawUniform {
     pub(super) model: [f32; 16],
-    pub(super) uv_scale: [f32; 2],
+    /// `1.0` — стадия читает второй набор UV вершины, пересчитанный [`Self::second_uv`] ([`StageUvSet::Second`]); `0.0` — первый. Читает только `base_texture.wgsl`.
+    pub(super) uv_select: f32,
+    /// Добивка до прежней раскладки (на этом месте был `vec2` масштаба UV; масштаб теперь в [`Self::tex_transform`]).
+    pub(super) _reserved: f32,
     /// Фрагмент отбрасывается при `alpha <= alpha_ref`; `-1.0` отключает проверку.
     pub(super) alpha_ref: f32,
     /// `1.0` умножает на сэмплированный тексель лайтмапа как раньше; `0.0` подставляет нейтральное гамма-значение `0.5`, которое формула `base * light * 2` шейдера лайтмапа воспроизводит ровно как `base` (материал `nolightmap` без второй перестановки конвейера). Не-лайтмап конвейер это поле игнорирует.
     pub(super) lightmap_enable: f32,
-    /// Динамические `tcMod rotate`/`scroll`, собранные в одну матрицу и применённые к уже умноженному на `uv_scale` UV; единичная матрица у стадии без динамического `tcMod`. Лежит полной `mat4x4` (как собственное представление `model`), а не WGSL `mat3x3` — лишь чтобы обойти тонкости std140-добивки столбцов этого типа; шейдер читает обратно только `.xy` из `vec4(uv, 0.0, 1.0)`. Добавлена ПОСЛЕ `lightmap_enable` (а не вставлена раньше), чтобы прежнее объявление `DrawUniform` в `lightmap.wgsl`, читающее лишь первые четыре поля, продолжало компилироваться на том же буфере.
+    /// Вся цепочка `tcMod` стадии (`scale`/`rotate`/`scroll` по порядку файла), собранная в одну матрицу и применённая к UV вершины ({ДИЗ sub_4B3C80}); единичная матрица у стадии без `tcMod`. Лежит полной `mat4x4` (как собственное представление `model`), а не WGSL `mat3x3` — лишь чтобы обойти тонкости std140-добивки столбцов этого типа; шейдер читает обратно только `.xy` из `vec4(uv, 0.0, 1.0)`. Добавлена ПОСЛЕ `lightmap_enable` (а не вставлена раньше), чтобы прежнее объявление `DrawUniform` в `lightmap.wgsl`, читающее лишь первые четыре поля, продолжало компилироваться на том же буфере.
     pub(super) tex_transform: [f32; 16],
     /// Поштучный оттенок «серое плюс альфа» от `rgbGen`/`alphaGen wave` на draw, умножаемый на сэмплированный тексель во фрагментном шейдере; `[1.0, 1.0, 1.0, 1.0]` (пустое умножение, эквивалент `COLOROP/ALPHAOP = SELECTARG1` оригинала) у стадии без волнового `rgbGen`/`alphaGen`.
     pub(super) color_multiplier: [f32; 4],
+    /// Пересчёт второго набора UV в координаты файла уровня: `(scale.u, scale.v, offset.u, offset.v)`; у `.mllev` — `(1, 1, 0, 0)`. Значим только при [`Self::uv_select`] `= 1`.
+    pub(super) second_uv: [f32; 4],
 }
 
-/// Единичная 4×4: запасной вариант `DrawUniform::model` в этом модуле и значение [`DrawUniform::tex_transform`] по умолчанию для неанимированной стадии.
-pub(super) const IDENTITY_MAT4: [f32; 16] = [
-    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-];
+impl DrawUniform {
+    /// `uv_select`/`second_uv` для набора UV стадии.
+    pub(super) fn uv_set_fields(uv_set: StageUvSet) -> (f32, [f32; 4]) {
+        match uv_set {
+            StageUvSet::Surface => (0.0, [1.0, 1.0, 0.0, 0.0]),
+            StageUvSet::Second { scale, offset } => {
+                (1.0, [scale[0], scale[1], offset[0], offset[1]])
+            }
+        }
+    }
+}
 
 /// Одна разрешённая, готовая к GPU стадия [`GpuDraw`], зеркало [`PreparedStage`] со своим конвейером, ссылкой на текстуру и uniform-bind group на стадию («один draw на стадию»).
 pub(super) struct GpuStageDraw {

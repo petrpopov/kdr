@@ -444,7 +444,11 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             }) {
                 color_animated_draws += 1;
             }
-            if draw.stages.iter().any(|stage| !stage.tcmod.is_empty()) {
+            if draw
+                .stages
+                .iter()
+                .any(|stage| stage.tcmod.iter().any(|entry| entry.is_dynamic()))
+            {
                 uv_animated_draws += 1;
             }
             if draw.stages.iter().any(|stage| stage.zbias.is_some()) {

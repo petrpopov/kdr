@@ -20,8 +20,9 @@
 //
 // File UVs already use a top-left origin, matching both the decoded texture's row order and the GPU
 // convention (see `gpu.rs`'s module doc comment for the corpus measurement behind that), so this
-// shader deliberately performs no flip. Only the base UV is scaled by the material's uv_scale: the
-// lightmap stage carries no tcMod/tcGen in any shipped shader.
+// shader deliberately performs no flip. Only the base UV goes through the stage's `tcMod` chain
+// (`tex_transform`): the engine never applies a texture matrix to a `$lightmap` stage
+// (`sub_4B4BC0`: TEXTURETRANSFORMFLAGS = 0 for texture type 3).
 
 struct CameraUniform {
     view_projection: mat4x4<f32>,
@@ -36,13 +37,17 @@ struct CameraUniform {
 
 struct DrawUniform {
     model: mat4x4<f32>,
-    uv_scale: vec2<f32>,
+    // Unused here (the base stage always reads the first UV set); layout parity.
+    uv_select: f32,
+    reserved: f32,
     // Fragment discards when `alpha <= alpha_ref`; `-1.0` disables the test (M2.2 design doc §3).
     alpha_ref: f32,
     // `1.0` multiplies in the sampled lightmap texel as before; `0.0` substitutes the neutral
     // GAMMA-space value 0.5 instead, which this shader's `base * light * 2` formula reproduces as
     // exactly `base` -- a `nolightmap` material without a second pipeline permutation (§4).
     lightmap_enable: f32,
+    // The base stage's `tcMod` chain (only `scale` ever reaches this pipeline).
+    tex_transform: mat4x4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
@@ -68,7 +73,7 @@ struct VertexOutput {
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
     output.position = camera.view_projection * draw.model * vec4<f32>(input.position, 1.0);
-    output.uv = input.uv * draw.uv_scale;
+    output.uv = (draw.tex_transform * vec4<f32>(input.uv, 0.0, 1.0)).xy;
     output.lm_uv = input.lm_uv;
     return output;
 }

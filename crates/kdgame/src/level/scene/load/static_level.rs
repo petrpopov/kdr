@@ -1,7 +1,9 @@
 //! Загрузка уровня: статическая геометрия, размещённые меши, интерфейс, портреты, сетка.
 
+use crate::core::game_dir::GameKind;
 use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
+use crate::level::shader::{SecondUnitRules, StageList, StageUvSet};
 use crate::level::ui_overlays::HiddenMovementDraw;
 use crate::logic::placement::PopulationPlacement;
 
@@ -73,9 +75,13 @@ pub(in crate::level::scene) fn project_placed_objects(
 /// Проекция геометрии `general/basis` уровня в нейтральные к рендереру куски — по одному на пару `(материал, этаж)`, с этажом куска. Это поток, из которого рендерит оригинал (шаг загрузки 7, `sub_418890`), и в отличие от репозиториев пола `MASCEV04` он несёт второй (lightmap) набор UV. Позиции уже мировые, трансформ каждого куска — единичный.
 /// Грани группируются по материалу таблицы имён И этажу: рендер биндит одну базовую текстуру на дроу, а деление по этажу позволяет [`FloorVisibility`] скрывать верхний этаж, не скрывая материалы нижнего. Материал на обоих этажах — два дроу вместо одного (частота — замер в `level_corpus.rs`). Индексы ремапятся по группам.
 /// ОТСТУПЛЕНИЕ (сток ВЗ): индексы кусков — u32. Гвард «уровень ≤ 65535 вершин, значит группа влезает в u16» опровергнут стоковой поставкой ВЗ:ПИ: pd_5floor несёт 74272 вершины basis, u16-гвард отвергал карту целиком. Выбраны u32-индексы буфера (`IndexFormat::Uint32`): оригинал держит пер-дро vertex-base в общей таблице, порт ремапит индексы по группам — наблюдаемо эквивалентно.
+/// Второй набор UV куска уже в координатах файла уровня (`.mllev`, меши): пересчёт — тождество.
+pub(in crate::level::scene) const SECOND_UV_AS_IS: [f32; 4] = [1.0, 1.0, 0.0, 0.0];
+
+/// Куски `general/basis` по `(материал, этаж)` с пересчётом второго набора UV материала в координаты файла ([`BasisGeometry::lightmap_uv_to_file`]).
 pub(in crate::level::scene) fn project_basis_geometry(
     basis: &BasisGeometry,
-) -> Result<Vec<(RenderPiece, Floor)>, GameLoadError> {
+) -> Result<Vec<(RenderPiece, Floor, [f32; 4])>, GameLoadError> {
     let mut faces_by_key: BTreeMap<(u32, Floor), Vec<&BasisFace>> = BTreeMap::new();
     for face in &basis.faces {
         faces_by_key
@@ -133,7 +139,7 @@ pub(in crate::level::scene) fn project_basis_geometry(
             material_name,
             world: BASIS_WORLD,
         };
-        pieces.push((piece, floor));
+        pieces.push((piece, floor, basis.lightmap_uv_to_file(material)));
     }
     Ok(pieces)
 }
@@ -516,7 +522,7 @@ pub(in crate::level::scene) fn assemble_static_level<I>(
     lightmap: Option<DecodedTexture>,
 ) -> Result<StaticAssembly, GameLoadError>
 where
-    I: IntoIterator<Item = (RenderPiece, Floor, Option<PartTag>)>,
+    I: IntoIterator<Item = (RenderPiece, Floor, Option<PartTag>, [f32; 4])>,
 {
     assemble_static_level_with(
         assets,
@@ -538,7 +544,7 @@ pub(in crate::level::scene) fn assemble_static_level_with<I>(
     reflection: bool,
 ) -> Result<StaticAssembly, GameLoadError>
 where
-    I: IntoIterator<Item = (RenderPiece, Floor, Option<PartTag>)>,
+    I: IntoIterator<Item = (RenderPiece, Floor, Option<PartTag>, [f32; 4])>,
 {
     let mut legacy_pieces = Vec::new();
     let mut multistage_pieces = Vec::new();
@@ -546,14 +552,17 @@ where
     let mut legacy_tags: Vec<Option<PartTag>> = Vec::new();
     let mut multistage_tags: Vec<Option<PartTag>> = Vec::new();
     let mut tally = AssemblyTally::default();
-    for (piece, floor, part) in render_pieces {
+    for (piece, floor, part, second_uv_to_file) in render_pieces {
         tally.triangle_count = tally.triangle_count.saturating_add(piece.indices.len() / 3);
         let (plan, material_state) = plan_piece(
             assets,
             shader,
             &piece,
-            lightmap.is_some(),
-            reflection,
+            PieceContext {
+                has_lightmap: lightmap.is_some(),
+                reflection,
+                second_uv_to_file,
+            },
             &mut tally,
         );
         match plan {
@@ -602,38 +611,102 @@ fn reflection_enabled() -> bool {
     crate::core::config::registry_flag("system.video.reflection")
 }
 
+/// Что [`plan_piece`] знает о куске помимо него самого.
+#[derive(Clone, Copy)]
+struct PieceContext {
+    /// У уровня есть атлас лайтмапов.
+    has_lightmap: bool,
+    /// `system.video.reflection`.
+    reflection: bool,
+    /// Пересчёт второго набора UV куска в координаты файла ([`BasisGeometry::lightmap_uv_to_file`]).
+    second_uv_to_file: [f32; 4],
+}
+
+/// Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).
+///
+/// {ДИЗ} 1.64 (`sub_4B4A90` `0x4B4AAC`: `TEXCOORDINDEX = номер стадии`) — КДР ремастер 1.x/2.05 и «Власть Закона»; 1.8 (`game.exe` `sub_480040`) — то же, плюс проверка `tcGen` у первой стадии (`sub_4806D0`); 2.1 (`sub_55B1F0` `0x55B24B`: `push 0`) — всегда первый набор. Неузнанные данные — как сток 1.64.
+fn second_unit_rules(game: GameKind) -> Option<bool> {
+    match game {
+        GameKind::KdrRemaster21 => None,
+        GameKind::PreRemaster18 => Some(true),
+        GameKind::KdrRemaster | GameKind::PowerOfLaw | GameKind::Unknown => Some(false),
+    }
+}
+
 /// План одного куска: legacy-текстура или многопроходный набор стадий, плюс состояние материала,
 /// согласованное с реально рисуемым. Счётчики и диагностика копятся в `tally`.
 fn plan_piece(
     assets: &Assets,
     shader: &ShaderFile,
     piece: &RenderPiece,
-    has_lightmap: bool,
-    reflection: bool,
+    context: PieceContext,
     tally: &mut AssemblyTally,
 ) -> (PiecePlan, MaterialState) {
+    let PieceContext {
+        has_lightmap,
+        reflection,
+        second_uv_to_file,
+    } = context;
     let definition = piece
         .material_name
         .as_deref()
         .and_then(|name| shader.definition(name));
     // Извлекается, даже когда у материала нет пригодного прохода: определение лишь с lightmap-only/reflection-only проходами всё равно несёт настоящие директивы `cull`/`surfaceparam` уровня материала, хотя текстура падает на шахматку ниже. Кусок без разрешимого определения получает консервативный дефолт.
     let material_state = definition.map_or_else(MaterialState::default, ShaderDef::material_state);
-    let mut stages = definition.map_or_else(Vec::new, |definition| definition.stage_list().stages);
+    let mut stage_list = definition.map_or_else(StageList::default, ShaderDef::stage_list);
+    // {ДИЗ sub_4B2E00} При выключенных лайтмапах (`system.video.lightmaps = 0`) компилятор материала выбрасывает стадии `$lightmap` из блока: номера остальных сдвигаются, и правила сложения ниже видят уже их. Атласа нет — порт считает так же.
+    if !has_lightmap {
+        stage_list
+            .stages
+            .retain(|stage| !matches!(stage.texture, StageTexture::Lightmap));
+    }
+    // Второй набор UV у слоя, сложенного на вторую стадию устройства: считается по ПОЛНОМУ списку (номера стадий — как в блоке материала движка), до того как порт выбросит то, что не рисует.
+    let carries_lightmap_uv = !piece.lightmap_uv.is_empty();
+    let second_unit = second_unit_rules(assets.game()).map(|base_tcgen_blocks| {
+        stage_list.second_unit_stages(SecondUnitRules {
+            lightmap_bound: carries_lightmap_uv,
+            skip_reflection: !reflection,
+            base_tcgen_blocks,
+        })
+    });
+    let second_set = StageUvSet::Second {
+        scale: [second_uv_to_file[0], second_uv_to_file[1]],
+        offset: [second_uv_to_file[2], second_uv_to_file[3]],
+    };
+    let mut stages: Vec<(RenderStage, StageUvSet)> = stage_list
+        .stages
+        .into_iter()
+        .enumerate()
+        .map(|(index, stage)| {
+            let folded = second_unit
+                .as_ref()
+                .is_some_and(|flags| flags.get(index).copied().unwrap_or(false));
+            let uv_set = if folded && matches!(stage.texture, StageTexture::Map(_)) {
+                second_set
+            } else {
+                StageUvSet::Surface
+            };
+            (stage, uv_set)
+        })
+        .collect();
     // {ДИЗ sub_4B2E00/sub_4B4CA0} `system.video.reflection = 0` кладёт флаг `byte_70E799`, а перебор проходов материала (`sub_4B4CA0`) пропускает проход с `tcGen reflection`: у порта такой проход не попадает в план куска.
     if !reflection {
-        stages.retain(|stage| stage.tcgen != TcGen::Reflection);
+        stages.retain(|(stage, _)| stage.tcgen != TcGen::Reflection);
     }
     // Модулирует ли запечённый атлас материал, решает наличие `$lightmap` ПРОХОДА, а не `surfaceparam nolightmap` — тот подсказка оффлайн-запекальщику, не состояние рендера (`MaterialState::lightmapped` несёт surfaceparam и пересекается с этим). Различие невидимо для стен и полов `general/basis` (почти все несут проход) и решающе для размещённых объектов, у которых второго набора UV НЕТ: каждый шипнутый `[Vis.Shape]` владеет ровно одним `TexCoord2`, их `lm_uv` занулён, и модуляция брала бы один произвольный тексель атласа, затемняя каждый предмет, вывеску и ящик уровня на константу. Оригинал так не может: его `$lightmap` читает `TEXCOORDINDEX = 1`, которого у этих мешей нет.
     let has_lightmap_stage = stages
         .iter()
-        .any(|stage| matches!(stage.texture, StageTexture::Lightmap));
+        .any(|(stage, _)| matches!(stage.texture, StageTexture::Lightmap));
     // Вторая половина того же вопроса, снятая разведкой (аннотация на `0x4B3900`): КАКУЮ геометрию оригинал вообще готов отдать атласу. Три драйвера отрисовки проходов не эквивалентны: `general/basis` идёт в `sub_4B4020`, рисующий каждый проход, включая тип 3 (`$lightmap`); меши идут в `sub_4B3900`/`sub_4B40D0`, оба пропускают проход типа 3 целиком И ставят материалу `+1836` в `-1` — флаг, по которому `sub_4B36B0` отказывает и свёрнутой паре base+lightmap. Размещённый объект не получает атлас ни одним путём, как бы ни был записан его материал. Зеркалить раздел драйверов порту не нужно: `general/basis` — единственный контейнер со вторым набором UV, поэтому пустой `lightmap_uv` — ровно геометрия, которую оригинал рисовал бы через драйвер мешей.
-    let carries_lightmap_uv = !piece.lightmap_uv.is_empty();
     let folds =
         definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
     // Проход с ЛЮБЫМ динамическим состоянием (`rgbGen`/`alphaGen` wave/vertex, динамический `tcMod`, `zbias`) заставляет идти общим многопроходным путём, даже когда он ЕДИНСТВЕННЫЙ проход: `MaterialState` legacy-пути не может нести это состояние (то же рассуждение, что для `tcGen reflection`). Поэтому одинарный анимированный материал вроде `NS_Dragon_signShad` из `china_town.shader` (вращающаяся вывеска, один проход, только `tcMod rotate`) действительно анимируется.
-    let any_dynamic = stages.iter().any(RenderStage::has_dynamic_state);
-    let plan = if folds || (stages.len() <= 1 && !any_dynamic) {
+    let any_dynamic = stages.iter().any(|(stage, _)| stage.has_dynamic_state());
+    // Слой, читающий второй набор UV, legacy-путь не несёт: у него один набор на материал.
+    let any_second_set = stages
+        .iter()
+        .any(|(_, uv_set)| !matches!(uv_set, StageUvSet::Surface));
+    let plan = if folds || (stages.len() <= 1 && !any_dynamic && !any_second_set) {
         if folds {
             tally.folded_count = tally.folded_count.saturating_add(1);
         }
@@ -676,7 +749,7 @@ fn plan_piece(
         tally.general_multipass_count = tally.general_multipass_count.saturating_add(1);
         tally.material_count = tally.material_count.saturating_add(1);
         let mut stage_inputs = Vec::with_capacity(stages.len());
-        for stage in stages {
+        for (stage, uv_set) in stages {
             let texture = match stage.texture {
                 StageTexture::Map(name) => match assets.texture_rgba(&name) {
                     Ok(texture) => StageTextureInput::Map { key: name, texture },
@@ -710,6 +783,7 @@ fn plan_piece(
                 alpha_gen: stage.alpha_gen,
                 tcmod: stage.tcmod,
                 zbias: stage.zbias,
+                uv_set,
             });
         }
         PiecePlan::Multistage { stage_inputs }

@@ -20,14 +20,17 @@ struct CameraUniform {
 
 struct DrawUniform {
     model: mat4x4<f32>,
-    uv_scale: vec2<f32>,
+    // Layout parity only: a `$lightmap` stage always reads the second UV set (`sub_4B4BC0`).
+    uv_select: f32,
+    reserved: f32,
     // Fragment discards when `alpha <= alpha_ref`; `-1.0` disables the test (design doc §3).
     alpha_ref: f32,
     // Unused by this shader; present so the Rust `DrawUniform` layout matches every other level
     // shader's (`base_texture.wgsl`/`lightmap.wgsl`).
     lightmap_enable: f32,
     // Present only to keep the Rust `DrawUniform` layout shared with every other level shader.
-    // `$lightmap` stages use their atlas UVs verbatim: no shipped one carries a `tcMod`.
+    // `$lightmap` stages use their atlas UVs verbatim: the engine sets no texture matrix for them
+    // (`sub_4B4BC0`: TEXTURETRANSFORMFLAGS = 0 for texture type 3).
     tex_transform: mat4x4<f32>,
     color_multiplier: vec4<f32>,
 };

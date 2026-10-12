@@ -131,8 +131,8 @@ fn main() {
                 kdgame::level::gpu::StageSource::Lightmap => "$lightmap".into(),
             };
             println!(
-                "    stage {i}: {key}  blend={:?} reflection={} alpha_test={:?}",
-                stage.blend, stage.reflection, stage.alpha_test
+                "    stage {i}: {key}  blend={:?} reflection={} alpha_test={:?} uv_set={:?} tcmod={:?}",
+                stage.blend, stage.reflection, stage.alpha_test, stage.uv_set, stage.tcmod
             );
         }
         if seen.len() >= 4 {

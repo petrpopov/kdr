@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11698,
-  "distinct_addresses": 4986,
-  "distinct_symbols": 3429,
+  "entries": 11745,
+  "distinct_addresses": 5013,
+  "distinct_symbols": 3438,
   "wired_false": 175,
   "verified_gold": 548,
-  "verified_test": 5376,
-  "verified_none": 5774,
+  "verified_test": 5400,
+  "verified_none": 5797,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1510,7 +1510,7 @@
   {
    "rva_fn": "sub_4055D0",
    "ours": "data::table::split_records",
-   "at": "crates/kdgame/src/data/table.rs:397",
+   "at": "crates/kdgame/src/data/table.rs:403",
    "role": "Разбить байты CP1251 на записи сырых полей — вся грамматика TSV движка. ≙ `sub_406E40`",
    "verified": "test",
    "wired": true,
@@ -1532,7 +1532,7 @@
   {
    "rva_fn": "sub_405820",
    "ours": "data::table::split_records",
-   "at": "crates/kdgame/src/data/table.rs:397",
+   "at": "crates/kdgame/src/data/table.rs:403",
    "role": "Разбить байты CP1251 на записи сырых полей — вся грамматика TSV движка. ≙ `sub_406E40`",
    "verified": "test",
    "wired": true,
@@ -1554,7 +1554,7 @@
   {
    "rva_fn": "sub_4059F0",
    "ours": "data::table::split_records",
-   "at": "crates/kdgame/src/data/table.rs:397",
+   "at": "crates/kdgame/src/data/table.rs:403",
    "role": "Разбить байты CP1251 на записи сырых полей — вся грамматика TSV движка. ≙ `sub_406E40`",
    "verified": "test",
    "wired": true,
@@ -1620,7 +1620,7 @@
   {
    "rva_fn": "sub_406E40",
    "ours": "data::table::split_records",
-   "at": "crates/kdgame/src/data/table.rs:397",
+   "at": "crates/kdgame/src/data/table.rs:403",
    "role": "Разбить байты CP1251 на записи сырых полей — вся грамматика TSV движка. ≙ `sub_406E40`",
    "verified": "test",
    "wired": true,
@@ -3263,7 +3263,7 @@
   {
    "rva_fn": "sub_416BB0",
    "ours": "level::gpu::state::draw_is_transparent",
-   "at": "crates/kdgame/src/level/gpu/state.rs:217",
+   "at": "crates/kdgame/src/level/gpu/state.rs:227",
    "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
    "verified": "none",
    "wired": true,
@@ -3274,7 +3274,7 @@
   {
    "rva_fn": "sub_418000",
    "ours": "level::gpu::state::draw_is_transparent",
-   "at": "crates/kdgame/src/level/gpu/state.rs:217",
+   "at": "crates/kdgame/src/level/gpu/state.rs:227",
    "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
    "verified": "none",
    "wired": true,
@@ -3318,7 +3318,7 @@
   {
    "rva_fn": "sub_418890",
    "ours": "data::level::basis::parse",
-   "at": "crates/kdgame/src/data/level/basis.rs:178",
+   "at": "crates/kdgame/src/data/level/basis.rs:189",
    "role": "Декодирует нагрузку `root/general/basis/dat`.",
    "verified": "gold",
    "wired": true,
@@ -3339,21 +3339,21 @@
   },
   {
    "rva_fn": "sub_418890",
-   "ours": "level::scene::load::static_level::basis_bounds",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:142",
-   "role": "Мировой AABB уровня как осевой [`Obb3`] для кадрирования камеры. Геометрия `general/basis` не требует трансформа по куску, поэтому собственные границы секции (AABB-расширение `sub_418890` по вершинам граней) уже мировые.",
-   "verified": "none",
+   "ours": "level::scene::load::static_level::SECOND_UV_AS_IS",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:79",
+   "role": "Проекция геометрии `general/basis` уровня в нейтральные к рендереру куски — по одному на пару `(материал, этаж)`, с этажом куска. Это поток, из которого рендерит оригинал (шаг загрузки 7, `sub_418890`), и в отличие от ре",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_418890",
-   "kind": "fn",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
    "rva_fn": "sub_418890",
-   "ours": "level::scene::load::static_level::project_basis_geometry",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:76",
-   "role": "Проекция геометрии `general/basis` уровня в нейтральные к рендереру куски — по одному на пару `(материал, этаж)`, с этажом куска. Это поток, из которого рендерит оригинал (шаг загрузки 7, `sub_418890`), и в отличие от ре",
-   "verified": "test",
+   "ours": "level::scene::load::static_level::basis_bounds",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:148",
+   "role": "Мировой AABB уровня как осевой [`Obb3`] для кадрирования камеры. Геометрия `general/basis` не требует трансформа по куску, поэтому собственные границы секции (AABB-расширение `sub_418890` по вершинам граней) уже мировые.",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_418890",
    "kind": "fn",
@@ -5412,7 +5412,7 @@
   {
    "rva_fn": "sub_428090",
    "ours": "level::scene::load::static_level::project_placed_objects",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:43",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:45",
    "role": "Только размещённые объекты, без репозиториев пола-basis. Оригинал грузит геометрию мира (`general/basis`, шаг 7) и объекты (шаг 13) из разных секций, поэтому рендер из `general/basis` обязан дорисовать и их; репозитории ",
    "verified": "none",
    "wired": true,
@@ -6151,7 +6151,7 @@
   {
    "rva_fn": "sub_43290E",
    "ours": "level::scene::load::static_level::project_placed_objects",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:43",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:45",
    "role": "Только размещённые объекты, без репозиториев пола-basis. Оригинал грузит геометрию мира (`general/basis`, шаг 7) и объекты (шаг 13) из разных секций, поэтому рендер из `general/basis` обязан дорисовать и их; репозитории ",
    "verified": "none",
    "wired": true,
@@ -13720,7 +13720,7 @@
   {
    "rva_fn": "sub_45D720",
    "ours": "level::scene::ui::say_window::GameScene::finish_say_window",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:169",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:168",
    "role": "≙ хвост `sub_45D720` + хвост `sub_550FB0`: вернуть громкость, вернуть экран, отметить «этот говорил» (`sub_5CECF0`).",
    "verified": "none",
    "wired": true,
@@ -13852,7 +13852,7 @@
   {
    "rva_fn": "sub_45E870",
    "ours": "level::scene::ui::say_window::GameScene::close_say_window",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:151",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:150",
    "role": "≙ взведение жетона `DialogScreen+92` — то, что делают клик по `back` (`sub_45E870`) и четыре клавиши (`sub_45F6F0`), и НИЧТО другое: ни таймер, ни конец звука. Уборку (громкость, экран) делает [`Self::finish_say_window`]",
    "verified": "none",
    "wired": true,
@@ -14039,7 +14039,7 @@
   {
    "rva_fn": "sub_45F6F0",
    "ours": "level::scene::ui::say_window::GameScene::close_say_window",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:151",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:150",
    "role": "≙ взведение жетона `DialogScreen+92` — то, что делают клик по `back` (`sub_45E870`) и четыре клавиши (`sub_45F6F0`), и НИЧТО другое: ни таймер, ни конец звука. Уборку (громкость, экран) делает [`Self::finish_say_window`]",
    "verified": "none",
    "wired": true,
@@ -14050,7 +14050,7 @@
   {
    "rva_fn": "sub_45F6F0",
    "ours": "level::scene::ui::say_window::GameScene::say_closing_key",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:157",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:156",
    "role": "Скан-код этой клавиши, если она из тех, которыми оригинал закрывает реплику. Перевод `winit` → DIK стоит здесь, а не в [`crate::logic::say`]: тот модуль знает четыре НОМЕРА оригинала (`sub_45F6F0`), и знать про оконную б",
    "verified": "none",
    "wired": true,
@@ -16187,7 +16187,7 @@
   {
    "rva_fn": "sub_4682A0",
    "ours": "level::scene::load::static_level::load_portraits",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:421",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:427",
    "role": "Портреты, нужные мониторам персонажей этого уровня. Статическая перепись `ui::screen_assets` их не видит: у `icon` в `PersonMonitor.txt` `static_states = 0`, картинку ставит рантайм (`sub_4682A0`). Оригинал грузит её в м",
    "verified": "none",
    "wired": true,
@@ -16292,6 +16292,39 @@
    "wired": true,
    "cited_as": "0x4683FB",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_469750",
+   "ours": "data::vfs::order_paks_pc18",
+   "at": "crates/kdgame/src/data/vfs.rs:557",
+   "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x469750",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46984E",
+   "ours": "data::vfs::order_paks_pc18",
+   "at": "crates/kdgame/src/data/vfs.rs:557",
+   "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x46984E",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4698EB",
+   "ours": "data::vfs::order_paks_pc18",
+   "at": "crates/kdgame/src/data/vfs.rs:557",
+   "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4698EB",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -17069,6 +17102,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_46BF00",
+   "ours": "data::vfs::order_paks_pc18",
+   "at": "crates/kdgame/src/data/vfs.rs:557",
+   "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_46BF00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_46C4E0",
    "ours": "level::hud::state::hero_move_text",
    "at": "crates/kdgame/src/level/hud/state.rs:254",
@@ -17203,7 +17247,7 @@
   {
    "rva_fn": "sub_46E790",
    "ours": "level::scene::load::static_level::load_navigation_flag_rows",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:175",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:181",
    "role": "Читает `Scripts/interface/Flags.txt` — таблицу точек карт вкладки navigation, ≙ `off_6F2678` («scripts/interface/Flags.txt») в `sub_46E790`; байндер колонок у оригинала не разобран, порт берёт колонки по имени (`level co",
    "verified": "none",
    "wired": true,
@@ -21844,6 +21888,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_480040",
+   "ours": "level::scene::load::static_level::second_unit_rules",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:628",
+   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_480040",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_480040",
+   "ours": "level::shader::types::StageUvSet",
+   "at": "crates/kdgame/src/level/shader/types.rs:130",
+   "role": "Какой набор UV вершины читает стадия.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_480040",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_480047",
    "ours": "logic::options::SHADOW_STEP",
    "at": "crates/kdgame/src/logic/ui/options/mod.rs:376",
@@ -21950,6 +22016,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_480660",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4806D0",
+   "ours": "level::scene::load::static_level::second_unit_rules",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:628",
+   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4806D0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -24113,7 +24190,7 @@
   {
    "rva_fn": "sub_48A730",
    "ours": "data::vfs::Assets::screen_file",
-   "at": "crates/kdgame/src/data/vfs.rs:193",
+   "at": "crates/kdgame/src/data/vfs.rs:221",
    "role": "Определение экрана `scripts/interface/<Name>.txt` — путь, который `sub_48A730` строит из собственного префикса `\"scripts/interface/\"` фабрики и суффикса `\".txt\"`. Разрешается через VFS-индекс, а не прямым соединением кат",
    "verified": "test",
    "wired": true,
@@ -24267,7 +24344,7 @@
   {
    "rva_fn": "sub_48B4D0",
    "ours": "level::scene::load::static_level::load_interface",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:212",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:218",
    "role": "≙ `WidgetFactory::Load(\"GameScreen\")` (`sub_48B4D0`) плюс загрузки картинок и шрифтов восьми конструкторов виджетов: HUD, его графика и каждая названная гарнитура. Отсутствие таблицы, картинки или шрифта НЕ отказ загрузк",
    "verified": "none",
    "wired": true,
@@ -28409,6 +28486,17 @@
   },
   {
    "rva_fn": "sub_4AAE60",
+   "ours": "data::vfs::NonEmptyDisk",
+   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4AAE60",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AAE60",
    "ours": "logic::credits",
    "at": "crates/kdgame/src/logic/ui/credits.rs:1",
    "role": "`Scripts/credits.txt`: титры, и демонстрация, почему грамматика TSV важна.",
@@ -28430,9 +28518,53 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4AAF8F",
+   "ours": "data::vfs::NonEmptyDisk",
+   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4AAF8F",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AAFA2",
+   "ours": "data::vfs::NonEmptyDisk",
+   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4AAFA2",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AB005",
+   "ours": "data::vfs::NonEmptyDisk",
+   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4AB005",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AB030",
+   "ours": "data::vfs::NonEmptyDisk",
+   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4AB030",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4AB4C0",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:521",
+   "at": "crates/kdgame/src/data/vfs.rs:549",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -28454,7 +28586,7 @@
   {
    "rva_fn": "sub_4AB920",
    "ours": "data::vfs::Assets::list_directory",
-   "at": "crates/kdgame/src/data/vfs.rs:292",
+   "at": "crates/kdgame/src/data/vfs.rs:320",
    "role": "≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не",
    "verified": "test",
    "wired": true,
@@ -28465,7 +28597,7 @@
   {
    "rva_fn": "sub_4AC820",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:521",
+   "at": "crates/kdgame/src/data/vfs.rs:549",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -30159,11 +30291,55 @@
   {
    "rva_fn": "sub_4B2E00",
    "ours": "level::gpu::state::draw_is_transparent",
-   "at": "crates/kdgame/src/level/gpu/state.rs:217",
+   "at": "crates/kdgame/src/level/gpu/state.rs:227",
    "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4B2E00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B2E00",
+   "ours": "level::shader::types::RenderStage::d3d_blend",
+   "at": "crates/kdgame/src/level/shader/types.rs:196",
+   "role": "Пара полей, по которой `sub_4B4980` решает сложение: `(SRCBLEND, DESTBLEND)` в нумерации `D3DBLEND` и включено ли смешивание (`ALPHABLENDENABLE`). Стадия без `blendFunc` или с `ONE ZERO` — выключено. {ДИЗ sub_4B2E00: `AL",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B2E00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B36B0",
+   "ours": "level::shader::types::StageList::second_unit_stages",
+   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B36B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B36B0",
+   "ours": "level::shader::types::StageUvSet",
+   "at": "crates/kdgame/src/level/shader/types.rs:130",
+   "role": "Какой набор UV вершины читает стадия.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B36B0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B3900",
+   "ours": "level::shader::types::StageList::second_unit_stages",
+   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B3900",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -30176,6 +30352,17 @@
    "wired": true,
    "cited_as": "sub_4B3900",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B3AB0",
+   "ours": "level::shader::types::StageList::second_unit_stages",
+   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B3AB0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -30192,11 +30379,33 @@
   {
    "rva_fn": "sub_4B3C80",
    "ours": "level::gpu::state::tex_transform_matrix",
-   "at": "crates/kdgame/src/level/gpu/state.rs:130",
-   "role": "Складывает динамическую цепочку `tcMod rotate`/`scroll` стадии в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`. Применяется к UV ПОСЛЕ статического умножения [`PreparedStage::uv_scale`] («динамичес",
-   "verified": "none",
+   "at": "crates/kdgame/src/level/gpu/state.rs:132",
+   "role": "Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4B3C80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B3C80",
+   "ours": "level::shader::types::TcModEntry",
+   "at": "crates/kdgame/src/level/shader/types.rs:109",
+   "role": "Одна запись цепочки `tcMod` стадии (recon Q3, `docs/render-tcmod-and-uv-sets.md`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B3C80",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B3EE1",
+   "ours": "level::gpu::state::tex_transform_matrix",
+   "at": "crates/kdgame/src/level/gpu/state.rs:132",
+   "role": "Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4B3EE1",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -30279,13 +30488,101 @@
   },
   {
    "rva_fn": "sub_4B4980",
+   "ours": "level::shader::types::RenderStage::d3d_blend",
+   "at": "crates/kdgame/src/level/shader/types.rs:196",
+   "role": "Пара полей, по которой `sub_4B4980` решает сложение: `(SRCBLEND, DESTBLEND)` в нумерации `D3DBLEND` и включено ли смешивание (`ALPHABLENDENABLE`). Стадия без `blendFunc` или с `ONE ZERO` — выключено. {ДИЗ sub_4B2E00: `AL",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B4980",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4980",
    "ours": "level::shader::types::StageList::folds_to_lightmap_pair",
-   "at": "crates/kdgame/src/level/shader/types.rs:165",
+   "at": "crates/kdgame/src/level/shader/types.rs:240",
    "role": "Является ли материал быстрым сложенным путём: последовательность РОВНО непрозрачная `map`-стадия с повторяющейся адресацией, затем стадия `$lightmap` со смешиванием `dst_color src_color` — двухстадийный multitexture-fold",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4B4980",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4980",
+   "ours": "level::shader::types::StageList::second_unit_stages",
+   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4980",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4980",
+   "ours": "level::shader::types::StageUvSet",
+   "at": "crates/kdgame/src/level/shader/types.rs:130",
+   "role": "Какой набор UV вершины читает стадия.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4980",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4A90",
+   "ours": "level::scene::load::static_level::second_unit_rules",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:628",
+   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B4A90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4A90",
+   "ours": "level::shader::types::StageUvSet",
+   "at": "crates/kdgame/src/level/shader/types.rs:130",
+   "role": "Какой набор UV вершины читает стадия.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4A90",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4AAC",
+   "ours": "level::scene::load::static_level::second_unit_rules",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:628",
+   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4B4AAC",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4AAC",
+   "ours": "level::shader::types::StageUvSet",
+   "at": "crates/kdgame/src/level/shader/types.rs:130",
+   "role": "Какой набор UV вершины читает стадия.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4B4AAC",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4BC0",
+   "ours": "level::shader::types::StageUvSet",
+   "at": "crates/kdgame/src/level/shader/types.rs:130",
+   "role": "Какой набор UV вершины читает стадия.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4BC0",
+   "kind": "enum",
    "noisy_symbol": false
   },
   {
@@ -30308,6 +30605,28 @@
    "wired": true,
    "cited_as": "sub_4B4EC0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B64C0",
+   "ours": "level::gpu::state::tex_transform_matrix",
+   "at": "crates/kdgame/src/level/gpu/state.rs:132",
+   "role": "Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B64C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B64C0",
+   "ours": "level::shader::types::TcModEntry",
+   "at": "crates/kdgame/src/level/shader/types.rs:109",
+   "role": "Одна запись цепочки `tcMod` стадии (recon Q3, `docs/render-tcmod-and-uv-sets.md`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B64C0",
+   "kind": "enum",
    "noisy_symbol": false
   },
   {
@@ -30385,6 +30704,39 @@
    "wired": true,
    "cited_as": "sub_4B6890",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B6C10",
+   "ours": "data::vfs::NonEmptyDisk",
+   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B6C10",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B6D40",
+   "ours": "data::vfs::NonEmptyDisk",
+   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B6D40",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B6EA0",
+   "ours": "data::vfs::NonEmptyDisk",
+   "at": "crates/kdgame/src/data/vfs.rs:656",
+   "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B6EA0",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -30709,7 +31061,7 @@
   {
    "rva_fn": "sub_4B89E0",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:203",
+   "at": "crates/kdgame/src/data/vfs.rs:231",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -30764,7 +31116,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:203",
+   "at": "crates/kdgame/src/data/vfs.rs:231",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -35830,7 +36182,7 @@
   {
    "rva_fn": "sub_4F21C0",
    "ours": "data::vfs::Assets::sound_scripts",
-   "at": "crates/kdgame/src/data/vfs.rs:272",
+   "at": "crates/kdgame/src/data/vfs.rs:300",
    "role": "Все скрипты звука `.seng` из VFS как `(логический путь, текст)` по порядку путей. Оригинал скрипты звука по имени не называет: `sub_4F21C0` обходит список каталога и берёт каждую запись с расширением `\".seng\"`. Здесь — п",
    "verified": "test",
    "wired": true,
@@ -35902,6 +36254,28 @@
    "wired": true,
    "cited_as": "sub_4F59E0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FA280",
+   "ours": "level::shader::stage::ShaderStage::tcmod_chain",
+   "at": "crates/kdgame/src/level/shader/stage.rs:106",
+   "role": "Вся цепочка `tcMod` стадии (`scale`/`rotate`/`scroll`) в исходном порядке ({ДИЗ sub_4FA280}: разбор дописывает записи в массив стадии по мере чтения). Битая запись (неверное число аргументов, нечисловое значение) пропуск",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4FA280",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FA280",
+   "ours": "level::shader::types::TcModEntry",
+   "at": "crates/kdgame/src/level/shader/types.rs:109",
+   "role": "Одна запись цепочки `tcMod` стадии (recon Q3, `docs/render-tcmod-and-uv-sets.md`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4FA280",
+   "kind": "enum",
    "noisy_symbol": false
   },
   {
@@ -48766,7 +49140,7 @@
   {
    "rva_fn": "sub_51A610",
    "ours": "data::table::Row::stream_f32",
-   "at": "crates/kdgame/src/data/table.rs:314",
+   "at": "crates/kdgame/src/data/table.rs:320",
    "role": "Числовая ячейка так, как её читает оригинал: `stringbuf::str(ячейка)`, `ios::clear()`,",
    "verified": "test",
    "wired": true,
@@ -51793,7 +52167,7 @@
   {
    "rva_fn": "sub_5230E0",
    "ours": "level::scene::load::static_level::load_string_table",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:162",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:168",
    "role": "`Scripts/Logic/str_res.txt`, текст, через который разрешается каждый ключ сообщения. Нечитаемый файл не фатален, как отсутствующий шрифт: таблица решает лишь, что сообщения ГОВОРЯТ, а `sub_5230E0` сам отвечает пустотой н",
    "verified": "none",
    "wired": true,
@@ -62820,7 +63194,7 @@
   {
    "rva_fn": "sub_53DE10",
    "ours": "data::table::Row::stream_f32",
-   "at": "crates/kdgame/src/data/table.rs:314",
+   "at": "crates/kdgame/src/data/table.rs:320",
    "role": "Числовая ячейка так, как её читает оригинал: `stringbuf::str(ячейка)`, `ios::clear()`,",
    "verified": "test",
    "wired": true,
@@ -63051,7 +63425,7 @@
   {
    "rva_fn": "sub_5401D0",
    "ours": "data::table::Row::stream_f32",
-   "at": "crates/kdgame/src/data/table.rs:314",
+   "at": "crates/kdgame/src/data/table.rs:320",
    "role": "Числовая ячейка так, как её читает оригинал: `stringbuf::str(ячейка)`, `ios::clear()`,",
    "verified": "test",
    "wired": true,
@@ -66540,6 +66914,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_549A90",
+   "ours": "logic::random_phrases",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:1",
+   "role": "`Scripts/pol/random_phrases.txt` — болтовня NPC, которой отвечает тот, про кого скрипт",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_549A90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_549BC0",
    "ours": "level::scene::load::bodies::seat_bodies",
    "at": "crates/kdgame/src/level/scene/load/bodies.rs:344",
@@ -66991,10 +67376,43 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_549F20",
+   "ours": "logic::random_phrases",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:1",
+   "role": "`Scripts/pol/random_phrases.txt` — болтовня NPC, которой отвечает тот, про кого скрипт",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549F20",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_549F30",
    "ours": "logic::campaign::Campaign::phase",
    "at": "crates/kdgame/src/logic/session/campaign.rs:102",
    "role": "Слот 2, `GetPhase()` `0x549F30`: `return dword_70FD68`. Читает `ContextCondition` (`sub_62EB50`) вторым аргументом `context(level, N)`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x549F30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549F30",
+   "ours": "logic::random_phrases",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:1",
+   "role": "`Scripts/pol/random_phrases.txt` — болтовня NPC, которой отвечает тот, про кого скрипт",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549F30",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549F30",
+   "ours": "logic::random_phrases::bucket_index",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:55",
+   "role": "≙ `sub_5C6B30` (`0x5C6B30`): номер корзины болтовни — ФАЗА кампании, не эпизод (см. модуль,",
    "verified": "test",
    "wired": true,
    "cited_as": "0x549F30",
@@ -69877,7 +70295,7 @@
   {
    "rva_fn": "sub_550FB0",
    "ours": "level::scene::ui::say_window::GameScene::finish_say_window",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:169",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:168",
    "role": "≙ хвост `sub_45D720` + хвост `sub_550FB0`: вернуть громкость, вернуть экран, отметить «этот говорил» (`sub_5CECF0`).",
    "verified": "none",
    "wired": true,
@@ -69899,7 +70317,7 @@
   {
    "rva_fn": "sub_550FB0",
    "ours": "level::scene::ui::say_window::GameScene::settle_unowned_line",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:143",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:142",
    "role": "Прибрать за окном, у которого нет акта-хозяина. Болтовню оригинал показывает синхронно, и громкость возвращает хвост той же `sub_550FB0`; у порта окно живёт до нажатия, а нажатие приходит кадрами позже, поэтому уборку де",
    "verified": "none",
    "wired": true,
@@ -72416,6 +72834,50 @@
    "wired": true,
    "cited_as": "sub_55AD30",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55B1F0",
+   "ours": "level::scene::load::static_level::second_unit_rules",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:628",
+   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_55B1F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55B1F0",
+   "ours": "level::shader::types::StageUvSet",
+   "at": "crates/kdgame/src/level/shader/types.rs:130",
+   "role": "Какой набор UV вершины читает стадия.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_55B1F0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55B24B",
+   "ours": "level::scene::load::static_level::second_unit_rules",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:628",
+   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x55B24B",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55B24B",
+   "ours": "level::shader::types::StageUvSet",
+   "at": "crates/kdgame/src/level/shader/types.rs:130",
+   "role": "Какой набор UV вершины читает стадия.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x55B24B",
+   "kind": "enum",
    "noisy_symbol": false
   },
   {
@@ -111487,6 +111949,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5C6B30",
+   "ours": "logic::random_phrases::bucket_index",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:55",
+   "role": "≙ `sub_5C6B30` (`0x5C6B30`): номер корзины болтовни — ФАЗА кампании, не эпизод (см. модуль,",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5C6B30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5C6B40",
    "ours": "level::scene::bodies::registry::GameScene::player_body",
    "at": "crates/kdgame/src/level/scene/bodies/registry.rs:282",
@@ -113365,7 +113838,7 @@
   {
    "rva_fn": "sub_5CD4C0",
    "ours": "logic::random_phrases::RANDOM_PHRASES_PATH",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:44",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:60",
    "role": "Логический путь, как его пишет `sub_5CD4C0`.",
    "verified": "none",
    "wired": true,
@@ -113376,7 +113849,7 @@
   {
    "rva_fn": "sub_5CD4C0",
    "ours": "logic::random_phrases::RandomPhrases::from_table",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:62",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:78",
    "role": "≙ `sub_5CD4C0` (`0x5CD4C0`) над уже прочитанной таблицей.",
    "verified": "test",
    "wired": true,
@@ -113431,7 +113904,7 @@
   {
    "rva_fn": "sub_5CECF0",
    "ours": "level::scene::ui::say_window::GameScene::finish_say_window",
-   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:169",
+   "at": "crates/kdgame/src/level/scene/ui/say_window.rs:168",
    "role": "≙ хвост `sub_45D720` + хвост `sub_550FB0`: вернуть громкость, вернуть экран, отметить «этот говорил» (`sub_5CECF0`).",
    "verified": "none",
    "wired": true,
@@ -113618,8 +114091,8 @@
   {
    "rva_fn": "sub_5CF490",
    "ours": "logic::random_phrases::RandomPhrases::bucket",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:151",
-   "role": "Корзина ключей этого имени в этом эпизоде — то, что `sub_5CF490` берёт по `row[+16] +",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:167",
+   "role": "Корзина ключей этого имени в этой фазе — то, что `sub_5CF490` берёт по `row[+16] +",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5CF490",
@@ -113629,8 +114102,8 @@
   {
    "rva_fn": "sub_5CF490",
    "ours": "logic::random_phrases::RandomPhrases::pick",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:137",
-   "role": "≙ `sub_5CF490` (`0x5CF490`): ключ локали, которым этому `sys_name` отвечать в этом эпизоде.",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:153",
+   "role": "≙ `sub_5CF490` (`0x5CF490`): ключ локали, которым этому `sys_name` отвечать в этой фазе.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5CF490",
@@ -114306,6 +114779,28 @@
    "wired": true,
    "cited_as": "sub_5D0D00",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D0D7A",
+   "ours": "logic::random_phrases",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:1",
+   "role": "`Scripts/pol/random_phrases.txt` — болтовня NPC, которой отвечает тот, про кого скрипт",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5D0D7A",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D0D7F",
+   "ours": "logic::random_phrases",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:1",
+   "role": "`Scripts/pol/random_phrases.txt` — болтовня NPC, которой отвечает тот, про кого скрипт",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5D0D7F",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -128683,6 +129178,28 @@
    "wired": true,
    "cited_as": "0x70FC44",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70FD68",
+   "ours": "logic::random_phrases",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:1",
+   "role": "`Scripts/pol/random_phrases.txt` — болтовня NPC, которой отвечает тот, про кого скрипт",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70FD68",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70FD74",
+   "ours": "logic::random_phrases",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:1",
+   "role": "`Scripts/pol/random_phrases.txt` — болтовня NPC, которой отвечает тот, про кого скрипт",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70FD74",
+   "kind": "module",
    "noisy_symbol": false
   },
   {

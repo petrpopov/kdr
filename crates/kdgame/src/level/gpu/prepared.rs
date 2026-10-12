@@ -110,6 +110,7 @@ impl PreparedLevel {
                     alpha_gen: input.alpha_gen,
                     tcmod: input.tcmod,
                     zbias: input.zbias,
+                    uv_set: input.uv_set,
                 });
             }
             // §2: каждой стадии после первой принудительно выключается ZWRITEENABLE поверх её собственного разрешения `depthwrite`/blend.
@@ -404,6 +405,15 @@ pub(super) struct PreparedGeometry {
     pub(super) polarity: FrontFacePolarity,
 }
 
+/// Цепочка `tcMod` унаследованной стадии из её произведения масштабов: пусто при `[1, 1]`.
+fn scale_chain(uv_scale: [f32; 2]) -> Vec<TcModEntry> {
+    if uv_scale == [1.0, 1.0] {
+        Vec::new()
+    } else {
+        vec![TcModEntry::Scale { scale_uv: uv_scale }]
+    }
+}
+
 pub(super) fn prepare_draw(
     piece: RenderPiece,
     texture: usize,
@@ -440,8 +450,10 @@ pub(super) fn prepare_draw(
             // Разбор планов материалов в `scene.rs` ведёт через унаследованный путь только стадию без динамического состояния ([`super::shader::RenderStage::has_dynamic_state`]), поэтому здесь всегда умолчания «без анимации».
             rgb_gen: RgbGen::None,
             alpha_gen: AlphaGen::None,
-            tcmod: Vec::new(),
+            // У такой стадии из `tcMod` бывают лишь `scale`: их произведение и есть цепочка — масштабы вокруг одного центра перемножаются ({ДИЗ sub_4B3C80}, тип 2).
+            tcmod: scale_chain(uv_scale),
             zbias: None,
+            uv_set: StageUvSet::Surface,
         }],
         folds_lightmap: true,
         polarity: geometry.polarity,

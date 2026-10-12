@@ -102,13 +102,56 @@ pub enum AlphaGen {
     Vertex,
 }
 
-/// Одна динамическая запись `tcMod` (recon Q3). У `tcMod scale` динамического случая в оригинале НЕТ: он запекается в [`RenderStage::uv_scale`]/[`BaseMaterial::uv_scale`] при загрузке и здесь намеренно не представлен.
+/// Одна запись цепочки `tcMod` стадии (recon Q3, `docs/render-tcmod-and-uv-sets.md`).
+///
+/// {ДИЗ sub_4FA280 / sub_4B3C80} Разбор кладёт КАЖДЫЙ `tcMod` стадии в один массив записей по порядку файла (токен `T_SCALE`=84 → тип 2, `T_ROTATE` → 1, `T_SCROLL` → 3), а `sub_4B3C80` собирает из них одну матрицу текстуры: накопитель с единичной, каждая запись домножается справа (`sub_4B64C0(acc, acc, entry)`), так что первая запись файла действует на UV первой. Масштаб — такая же запись цепочки, а не множитель вершинных UV: прежнее чтение «scale запекается в UV» было ошибкой разведки.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TcModEntry {
     /// `tcMod rotate <speed>`: градусов в секунду, интегрируется по прошедшему игровому времени и переводится в радианы при вычислении (`angle = speed * time * pi/180`), вращение вокруг центра UV `(0.5, 0.5)` (recon Q3).
     Rotate { degrees_per_second: f32 },
+    /// `tcMod scale <su> <sv>`: масштаб вокруг центра UV, `u' = su·u + 0.5·(1 − su)` (то же для `v`). {ДИЗ sub_4B3C80 `0x4B3E9A`: диагональ `su, sv, 1`, перенос `0.5 − 0.5·s`; 0.5 — константа `0x682AB4`}. От времени не зависит.
+    Scale { scale_uv: [f32; 2] },
     /// `tcMod scroll <u> <v>`: единиц UV в секунду (`offset = speed * time`, recon Q3).
     Scroll { speed_uv: [f32; 2] },
+}
+
+impl TcModEntry {
+    /// Зависит ли запись от игровых часов (`rotate`/`scroll`); `scale` постоянен.
+    #[must_use]
+    pub fn is_dynamic(&self) -> bool {
+        !matches!(self, Self::Scale { .. })
+    }
+}
+
+/// Какой набор UV вершины читает стадия.
+///
+/// {ДИЗ sub_4B4A90 `0x4B4AAC`} Движок 1.64 ставит слою с картой `D3DTSS_TEXCOORDINDEX = номер текстурной стадии устройства`: слой, сложенный на вторую стадию (`sub_4B36B0` → `sub_4B4980`), читает ВТОРОЙ набор UV — UV лайтмапа. У доремастера 1.8 то же (`game.exe` `sub_480040`). Ремастер 2.1 ставит всегда 0 (`sub_55B1F0`, `0x55B24B push 0`). Стадия `$lightmap` всегда читает второй набор независимо от этого (`sub_4B4BC0`: `TEXCOORDINDEX = 1`) и сюда не относится.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum StageUvSet {
+    /// Первый набор (UV поверхности).
+    #[default]
+    Surface,
+    /// Второй набор так, как он лежит в файле уровня: `uv = lm_uv · scale + offset`. У `.mllev` второй набор вершины порта и есть файловый (`scale = 1`, `offset = 0`); у `.bsp` доремастера порт пересчитал его в свой атлас, и `scale`/`offset` возвращают исходные координаты материала.
+    Second { scale: [f32; 2], offset: [f32; 2] },
+}
+
+impl StageUvSet {
+    /// Второй набор без пересчёта (`.mllev`).
+    pub const SECOND_AS_IS: Self = Self::Second {
+        scale: [1.0, 1.0],
+        offset: [0.0, 0.0],
+    };
+}
+
+/// Правила, по которым сложение слоёв на вторую текстурную стадию решает, какие слои её получают ([`StageList::second_unit_stages`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SecondUnitRules {
+    /// Материалу привязан атлас лайтмапа (`+1836 >= 0`). Драйверы мешей (`sub_4B3900`/`sub_4B40D0`) ставят `-1` и пропускают стадии `$lightmap`; `general/basis` (`sub_4B4020`) рисует все стадии.
+    pub lightmap_bound: bool,
+    /// `system.video.reflection = 0` (`byte_70E799`): перебор `sub_4B4CA0` перешагивает стадии `tcGen reflection`.
+    pub skip_reflection: bool,
+    /// Доремастер 1.8 (`game.exe` `sub_4806D0`): у стадии на первой стадии устройства есть `tcGen` — ничего не складывается. У 1.64 такой проверки нет.
+    pub base_tcgen_blocks: bool,
 }
 
 /// Одна упорядоченная рисуемая текстурная стадия [`ShaderDef`]: всё, чем её рисует многопроходный рендерер. Несёт то, чего одностадийному материалу не требовалось: `blendfunc`/alpha-test/depth КАЖДОЙ стадии (не только выбранной [`ShaderDef::base_material`]), адресацию `clampmap` (clamp) или `map` (repeat) и аргумент `tcGen`.
@@ -116,6 +159,7 @@ pub enum TcModEntry {
 pub struct RenderStage {
     pub texture: StageTexture,
     pub blend: BlendMode,
+    /// Произведение всех `tcMod scale` стадии — сводка для диагностики и корпусных проверок. Рисуется НЕ оно, а цепочка [`Self::tcmod`], где каждый масштаб стоит на своём месте и действует вокруг центра.
     pub uv_scale: [f32; 2],
     pub alpha_test: Option<f32>,
     /// Собственное разрешение `depthwrite` стадии (правило §5 по стадиям); многопроходный рендерер дополнительно выключает его у каждой стадии после первой независимо от записанного (этому правилу нужна позиция стадии в списке, которой тип не несёт).
@@ -132,7 +176,7 @@ pub struct RenderStage {
     pub rgb_gen: RgbGen,
     /// `alphaGen` (recon Q1/Q2).
     pub alpha_gen: AlphaGen,
-    /// Динамические `tcMod rotate`/`scroll` по порядку источника (recon Q3). Накладываются на единичный накопитель левым умножением в этом порядке — повторяя цепочку «наложить на накопитель» движка (`sub_4B3C80`) — покадровым вычислением [`crate::level::gpu`]. Пусто, когда динамического `tcMod` нет (подавляющий случай: `rotate` и `scroll` сочетают лишь 29 из 3603 шипнутых стадий, и порядок не всегда `rotate`, затем `scroll` — по настоящему корпусу).
+    /// Вся цепочка `tcMod` стадии (`scale`/`rotate`/`scroll`) по порядку файла (см. [`TcModEntry`]). Пусто, когда `tcMod` нет. Порядок важен: `scale` после `scroll` масштабирует и сдвиг.
     pub tcmod: Vec<TcModEntry>,
     /// Целочисленный аргумент `zbias` как есть, без переотображения (recon Q4): все 38 шипнутых вхождений — `-1`. `None`, когда директивы нет.
     pub zbias: Option<i32>,
@@ -144,8 +188,39 @@ impl RenderStage {
     pub fn has_dynamic_state(&self) -> bool {
         !matches!(self.rgb_gen, RgbGen::None)
             || !matches!(self.alpha_gen, AlphaGen::None)
-            || !self.tcmod.is_empty()
+            || self.tcmod.iter().any(TcModEntry::is_dynamic)
             || self.zbias.is_some()
+    }
+
+    /// Пара полей, по которой `sub_4B4980` решает сложение: `(SRCBLEND, DESTBLEND)` в нумерации `D3DBLEND` и включено ли смешивание (`ALPHABLENDENABLE`). Стадия без `blendFunc` или с `ONE ZERO` — выключено. {ДИЗ sub_4B2E00: `ALPHABLENDENABLE` = 0 ровно у пар «нет директивы» и `ONE ZERO`}.
+    fn d3d_blend(&self) -> (bool, u32, u32) {
+        match self.blend {
+            BlendMode::Opaque => (false, 2, 1),
+            BlendMode::ModulateOpaqueFallback {
+                source,
+                destination,
+            }
+            | BlendMode::Blend {
+                source,
+                destination,
+            } => (true, source.d3d_blend(), destination.d3d_blend()),
+        }
+    }
+}
+
+impl BlendFactor {
+    /// Номер `D3DBLEND` (`ZERO=1, ONE=2, SRCCOLOR=3, INVSRCCOLOR=4, SRCALPHA=5, INVSRCALPHA=6, DESTCOLOR=9, INVDESTCOLOR=10`). Для правил сложения важны лишь `ONE`/`ZERO`/`SRCCOLOR`/`SRCALPHA`/`INVSRCALPHA`/`DESTCOLOR`; пара `INV_*_COLOR` в них не входит.
+    fn d3d_blend(self) -> u32 {
+        match self {
+            Self::Zero => 1,
+            Self::One => 2,
+            Self::SrcColor => 3,
+            Self::InvSrcColor => 4,
+            Self::SrcAlpha => 5,
+            Self::InvSrcAlpha => 6,
+            Self::DstColor => 9,
+            Self::InvDstColor => 10,
+        }
     }
 }
 
@@ -181,6 +256,77 @@ impl StageList {
             )
             && second.tcgen == TcGen::None
             && !second.has_dynamic_state()
+    }
+
+    /// Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.
+    ///
+    /// {ДИЗ sub_4B3AB0/sub_4B3900 + sub_4B36B0 + sub_4B4980} Цикл проходов: `i = 0`; стадия `v3 = skip(i)` рисуется на первой стадии устройства; кандидат `v8 = skip(v3 + 1)` складывается, если (а) он не `$lightmap` при непривязанном атласе, (б) `sub_4B4980(v8)` согласен; тогда `i += 2`, иначе `i += 1`. Драйвер мешей (`sub_4B3900`, атлас не привязан) стадию `$lightmap` по номеру `i` пропускает целиком. `sub_4B4980(a)`: `a <= 4`; у кандидата нет `tcGen`; если у стадии `a − 1` включено смешивание, то `DESTBLEND[a−1] = INVSRCALPHA && SRCBLEND[a] = SRCALPHA` или `DESTBLEND[a−1] = SRCBLEND[a−1] = ONE`; у кандидата нет `rgbGen`/`alphaGen` `wave`/`vertex`; пара `(DESTBLEND, SRCBLEND)` кандидата — `(ONE, ONE)` → ADD, `(SRCCOLOR, DESTCOLOR)` → MODULATE2X, `(INVSRCALPHA, SRCALPHA)` → BLENDTEXTUREALPHA, `(ZERO, DESTCOLOR)` или `(SRCCOLOR, ZERO)` → MODULATE. Индексы — номера стадий материала, как в блоке материала движка (`a − 1` — предыдущая по номеру, даже если перебор её перешагнул).
+    ///
+    /// Стадия без текстуры в [`StageList`] не попадает; в блоке движка она есть. В поставке таких стадий у материалов с несколькими слоями нет.
+    #[must_use]
+    pub fn second_unit_stages(&self, rules: SecondUnitRules) -> Vec<bool> {
+        let stages = &self.stages;
+        let count = stages.len();
+        let mut folded = vec![false; count];
+        // `sub_4B4CA0`: перешагнуть стадии, которые перебор не рисует.
+        let skip = |mut index: usize| {
+            while index < count && rules.skip_reflection && stages[index].tcgen == TcGen::Reflection
+            {
+                index += 1;
+            }
+            index
+        };
+        let eligible = |candidate: usize| -> bool {
+            if candidate > 4 || candidate == 0 {
+                return false;
+            }
+            let stage = &stages[candidate];
+            if stage.tcgen != TcGen::None {
+                return false;
+            }
+            let (_, source, destination) = stage.d3d_blend();
+            let (previous_enabled, previous_source, previous_destination) =
+                stages[candidate - 1].d3d_blend();
+            if previous_enabled
+                && !((previous_destination == 6 && source == 5)
+                    || (previous_destination == 2 && previous_source == 2))
+            {
+                return false;
+            }
+            if matches!(stage.rgb_gen, RgbGen::Wave(_) | RgbGen::Vertex)
+                || matches!(stage.alpha_gen, AlphaGen::Wave(_) | AlphaGen::Vertex)
+            {
+                return false;
+            }
+            matches!(
+                (destination, source),
+                (2, 2) | (3, 9) | (6, 5) | (1, 9) | (3, 1)
+            )
+        };
+        let mut index = 0;
+        while index < count {
+            if !rules.lightmap_bound && matches!(stages[index].texture, StageTexture::Lightmap) {
+                index += 1;
+                continue;
+            }
+            let base = skip(index);
+            if base >= count {
+                break;
+            }
+            let candidate = skip(base + 1);
+            let folds = candidate < count
+                && !(matches!(stages[candidate].texture, StageTexture::Lightmap)
+                    && !rules.lightmap_bound)
+                && !(rules.base_tcgen_blocks && stages[base].tcgen != TcGen::None)
+                && eligible(candidate);
+            if folds {
+                folded[candidate] = true;
+                index += 2;
+            } else {
+                index += 1;
+            }
+        }
+        folded
     }
 }
 
