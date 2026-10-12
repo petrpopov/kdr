@@ -360,6 +360,7 @@ pub(crate) fn cond_text(cond: &Cond) -> String {
         Cond::Money { cmp, value } => format!("money {}{value}", cmp.symbol()),
         Cond::Icons { cmp, value } => format!("icons {}{value}", cmp.symbol()),
         Cond::Rank { name, cmp, value } => format!("rank {name} {}{value}", cmp.symbol()),
+        Cond::Counter { name, cmp, value } => format!("counter {name} {}{value}", cmp.symbol()),
         Cond::Widget {
             screen,
             widget,

@@ -91,6 +91,16 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
         Cond::Money { cmp, value } => with_game(host, |game| money(game, *cmp, *value)),
         Cond::Icons { cmp, value } => with_game(host, |game| icons(game, *cmp, *value)),
         Cond::Rank { name, cmp, value } => with_game(host, |game| rank(game, name, *cmp, *value)),
+        Cond::Counter { name, cmp, value } => {
+            with_game(host, |game| match game.debug_campaign_counter(name) {
+                Some(have) if cmp.check(i64::from(have), i64::from(*value)) => Verdict::Pass,
+                Some(have) => Verdict::Fail(format!(
+                    "счётчик {name} = {have}, а нужно {}{value}",
+                    cmp.symbol()
+                )),
+                None => Verdict::Fail(format!("счётчика {name} в кампании нет")),
+            })
+        }
         Cond::Widget {
             screen,
             widget,

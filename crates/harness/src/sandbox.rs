@@ -37,6 +37,7 @@ pub(crate) fn run_sandbox(host: &mut Host, cmd: &SandboxCmd) -> StepResult {
         SandboxCmd::Team { name, team } => set_team(host, name, team),
         SandboxCmd::Wisdom { name, value } => wisdom(host, name, *value),
         SandboxCmd::AddRank(name) => add_rank(host, name),
+        SandboxCmd::Counter { name, value } => set_counter(host, name, *value),
         SandboxCmd::UseObject(name) => use_object(host, name),
         SandboxCmd::TakeFromBox(name) => take_from_box(host, name),
         SandboxCmd::TakeShelf { name, what } => take_shelf(host, name, what),
@@ -417,6 +418,16 @@ fn add_rank(host: &mut Host, name: &str) -> StepResult {
     Ok(format!(
         "add_rank({name}): было {before:?}, стало {after:?}"
     ))
+}
+
+fn set_counter(host: &mut Host, name: &str, value: i32) -> StepResult {
+    let game = game_mut_or(host, "sandbox живёт в игре")?;
+    let before = game.debug_campaign_counter(name);
+    if !game.debug_set_campaign_counter(name, value) {
+        return Err(StepFailure(format!("счётчика `{name}` в кампании нет")));
+    }
+    host.tick_frame();
+    Ok(format!("счётчик {name}: было {before:?}, стало {value}"))
 }
 
 fn use_object(host: &mut Host, name: &str) -> StepResult {

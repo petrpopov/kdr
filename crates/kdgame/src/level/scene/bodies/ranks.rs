@@ -82,4 +82,22 @@ impl GameScene {
     pub fn debug_add_rank(&mut self, name: &str) -> Option<i32> {
         crate::logic::pol::world::ScriptWorld::add_rank(self, name)
     }
+
+    /// Шов прогонщика: значение счётчика кампании (у ВЗ «очки престижа» — счётчик `rank` из
+    /// `a_system.act`); `None` — нет кампании или счётчика.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_campaign_counter(&self, name: &str) -> Option<i32> {
+        crate::logic::pol::runtime::peek(|campaign| campaign.counter(name)).flatten()
+    }
+
+    /// Шов прогонщика: записать счётчик кампании (с уведомлением триггеров, как пишет акт).
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_set_campaign_counter(&mut self, name: &str, value: i32) -> bool {
+        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
+            campaign.debug_set_counter(name, value)
+        })
+    }
 }

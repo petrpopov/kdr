@@ -221,6 +221,10 @@ fn parse_sandbox(rest: &[String]) -> Parsed<SandboxCmd> {
             value: parse_number(args.get(1))?,
         },
         "add_rank" => SandboxCmd::AddRank(arg(args, 0, "add_rank жду <имя>")?),
+        "counter" => SandboxCmd::Counter {
+            name: arg(args, 0, "counter жду <имя> <n>")?,
+            value: parse_number(args.get(1))?,
+        },
         "use_object" => SandboxCmd::UseObject(arg(args, 0, "use_object жду <имя объекта>")?),
         "open_trade" => SandboxCmd::OpenTrade,
         "open_trade_with" => SandboxCmd::OpenTradeWith(arg(args, 0, "open_trade_with жду имя")?),
