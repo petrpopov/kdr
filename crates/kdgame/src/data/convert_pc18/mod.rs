@@ -473,4 +473,4 @@ fn is_staging(path: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

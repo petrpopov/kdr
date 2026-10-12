@@ -6,6 +6,7 @@ mod common;
 
 mod camera;
 mod config_golden;
+mod convert_pc18_layer;
 mod corpus_filter;
 mod game_route;
 mod kdr_update_helper_pictures;
