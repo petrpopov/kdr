@@ -101,6 +101,9 @@ fn wait_for_movie(scene: &mut GameScene, ctx: &mut SceneCtx<'_>) -> bool {
 /// уезжает только после плёнки.
 #[test]
 fn story_movie_plays_holding_the_act_queue_then_the_tail_and_the_map_change() {
+    if !crate::common::paths::transcoded_videos_available() {
+        return;
+    }
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -219,6 +222,9 @@ fn arrive_at_lift_temp(source: &str, held: &mut SceneCtx<'_>) -> Box<dyn GpuScen
 /// роликом не показывает уровень.
 #[test]
 fn the_entry_movie_rises_before_the_arrived_level_is_ever_shown() {
+    if !crate::common::paths::transcoded_videos_available() {
+        return;
+    }
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -290,6 +296,9 @@ fn the_loading_screen_leaves_the_arrived_level_on_the_third_tick() {
 /// (`inc`) исполняется после фильма. Без смены карты: `movie(X)` без уровня.
 #[test]
 fn a_story_movie_cuts_the_level_theme_and_restores_it_after() {
+    if !crate::common::paths::transcoded_videos_available() {
+        return;
+    }
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -349,6 +358,9 @@ fn a_story_movie_cuts_the_level_theme_and_restores_it_after() {
 /// играет, пока плёнка на экране.
 #[test]
 fn the_story_movies_ogg_track_really_plays_under_a_sound_engine() {
+    if !crate::common::paths::transcoded_videos_available() {
+        return;
+    }
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());

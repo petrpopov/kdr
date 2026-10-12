@@ -689,11 +689,12 @@ impl SystemConfig {
     /// Загружает из [`file_path`]; нет файла или не читается — пустой конфиг (все ключи — умолчания).
     #[must_use]
     pub fn load() -> Self {
-        // Запись заблокирована (тесты): круг «сохранил → перечитал» идёт через память, диск не тронут.
+        // Запись заблокирована (тесты, стенд): круг «сохранил → перечитал» идёт через память, а
+        // файл машины не читается вовсе — иначе итог теста зависел от настроек владельца
+        // (`game.mod "vz_grenades"` подменял `unit_inv.txt`, и тест чисел боя краснел только у
+        // него). Без сохранённого в памяти — умолчания движка.
         if !writes_enabled() {
-            if let Some(text) = last_saved_text() {
-                return Self::parse(&text);
-            }
+            return last_saved_text().map_or_else(Self::default, |text| Self::parse(&text));
         }
         migrate_profile_config();
         match std::fs::read_to_string(file_path()) {

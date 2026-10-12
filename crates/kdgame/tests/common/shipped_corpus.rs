@@ -53,6 +53,17 @@ pub fn is_apple_double(path: &Path) -> bool {
         .is_some_and(|name| name.starts_with("._"))
 }
 
+/// Файл данных с расширением `extension` (без учёта регистра), не AppleDouble-двойник `._*`:
+/// macOS создаёт их рядом с каждым файлом на exFAT-диске (13 934 штуки в распаковке 2.05), и
+/// обход каталога, который их не выбрасывает, считает и читает мусор.
+pub fn is_data_file(path: impl AsRef<Path>, extension: &str) -> bool {
+    let path = path.as_ref();
+    !is_apple_double(path)
+        && path
+            .extension()
+            .is_some_and(|found| found.eq_ignore_ascii_case(extension))
+}
+
 /// Имена уровней, которых НЕТ в шипнутой поставке (в нижнем регистре): разность живой
 /// `Scripts/levels.txt` и стоковой `levels.txt.bak` рядом, посчитанная ТЕМ ЖЕ парсером
 /// ([`LevelTable::parse`]), что и в игре. Сейчас это ровно `h_sandbox`. Нет `.bak` — разность пуста

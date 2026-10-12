@@ -18,10 +18,7 @@ fn fonts() -> Option<Vec<(String, Font)>> {
         .expect("read fonts")
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("mlf"))
-        })
+        .filter(|path| crate::common::shipped_corpus::is_data_file(path, "mlf"))
         .collect();
     files.sort();
     Some(

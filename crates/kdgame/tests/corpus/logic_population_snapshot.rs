@@ -6,7 +6,14 @@
 //! трогать. Доказательства живут в `crates/kdgame/oracle/gold/` и снимаются исполнением
 //! байтов `kdgame.exe` (`crates/kdgame/oracle/EMULATOR-ORACLE.md`).
 //!
-//! Перезаписать слепок: `KDR_BLESS_SNAPSHOT=1 cargo test -p kdgame --test logic_population_snapshot`.
+//! Слепок свой у каждой версии данных: файл `oracle/reference/population/<отпечаток>.tsv`, где
+//! отпечаток — хеш входов расстановки (таблицы спавна и сетки всех карт, `people.txt`, `tech.txt`,
+//! `item_sets.txt`). Новая версия игры (2.05 переставил `gorn_5` и подкрепления `prison`) получает
+//! свой слепок, а не ломает слепок прежней. Для незнакомых данных тест сообщает отпечаток и
+//! пропускается.
+//!
+//! Записать слепок для текущих данных: `KDR_BLESS_SNAPSHOT=1 cargo test -p kdgame --features corpus
+//! --test corpus logic_population_snapshot`.
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
@@ -23,7 +30,40 @@ use std::path::Path;
 /// важно, что слепок и его перепроверка берут ОДНО.
 const SNAPSHOT_SEED: u32 = 0xC0FF_EE42;
 const SNAPSHOT_PHASE: i32 = 0;
-const SNAPSHOT_PATH: &str = "oracle/reference/population_snapshot.tsv";
+const SNAPSHOT_DIR: &str = "oracle/reference/population";
+
+/// FNV-1a 64 над входами расстановки: по каждой карте имя, таблица спавна и сетка, затем таблицы
+/// людей, техники и наборов предметов. Байты читаются тем же путём, что у игры (VFS паков).
+fn data_fingerprint(base: &Path) -> String {
+    let assets = Assets::new(base.to_path_buf());
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |bytes: &[u8]| {
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        // Граница куска: «ab»+«c» и «a»+«bc» дают разный отпечаток.
+        hash ^= bytes.len() as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    };
+    for level in shipped_levels(base) {
+        feed(level.as_bytes());
+        feed(
+            &assets
+                .asset_bytes(&format!("scripts/spawn/{level}.txt"))
+                .unwrap_or_default(),
+        );
+        feed(&assets.grid_bytes(&level).unwrap_or_default());
+    }
+    for table in ["people", "tech", "item_sets"] {
+        feed(
+            &assets
+                .asset_bytes(&format!("scripts/logic/{table}.txt"))
+                .unwrap_or_default(),
+        );
+    }
+    format!("{hash:016x}")
+}
 fn shipped_levels(base: &Path) -> Vec<String> {
     let unpacked = base.join("Data_unpacked");
     let mut levels: Vec<String> = Vec::new();
@@ -106,7 +146,10 @@ fn snapshot_text(base: &Path) -> String {
 #[test]
 fn every_shipped_level_seats_exactly_the_bodies_the_snapshot_records() {
     let base = game_dir();
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(SNAPSHOT_PATH);
+    let fingerprint = data_fingerprint(&base);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(SNAPSHOT_DIR)
+        .join(format!("{fingerprint}.tsv"));
     let actual = snapshot_text(&base);
     if std::env::var_os("KDR_BLESS_SNAPSHOT").is_some() {
         std::fs::create_dir_all(path.parent().expect("у слепка есть каталог"))
@@ -115,8 +158,14 @@ fn every_shipped_level_seats_exactly_the_bodies_the_snapshot_records() {
         eprintln!("слепок перезаписан: {}", path.display());
         return;
     }
-    let expected = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("нет слепка {}: {error}", path.display()));
+    let Ok(expected) = std::fs::read_to_string(&path) else {
+        eprintln!(
+            "skip: нет слепка для данных {} (отпечаток {fingerprint}); записать: \
+             KDR_BLESS_SNAPSHOT=1",
+            base.display()
+        );
+        return;
+    };
     if expected != actual {
         let expected_lines: Vec<&str> = expected.lines().collect();
         let actual_lines: Vec<&str> = actual.lines().collect();

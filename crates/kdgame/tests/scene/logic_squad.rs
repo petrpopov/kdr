@@ -38,8 +38,7 @@ fn shipped_map_names(base: &std::path::Path) -> Vec<String> {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let path = entry.path();
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("mllev"))
+            crate::common::shipped_corpus::is_data_file(&path, "mllev")
                 .then(|| path.file_stem()?.to_str().map(str::to_owned))
                 .flatten()
         })

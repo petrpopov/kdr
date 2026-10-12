@@ -24,10 +24,7 @@ fn species_files(root: &Path) -> Vec<PathBuf> {
         };
         for entry in entries.filter_map(Result::ok) {
             let path = entry.path();
-            if path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
-            {
+            if crate::common::shipped_corpus::is_data_file(&path, "txt") {
                 files.push(path);
             }
         }
@@ -47,10 +44,7 @@ fn find_skel_files(root: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             find_skel_files(&path, out);
-        } else if path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("skel"))
-        {
+        } else if crate::common::shipped_corpus::is_data_file(&path, "skel") {
             out.push(path);
         }
     }

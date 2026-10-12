@@ -6,6 +6,7 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
+use crate::common::spawn_raw::{self, RawSection, RawSpawnShape};
 use kdgame::data::tables::load_logic_table;
 use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
@@ -14,9 +15,24 @@ use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::spawn::{load_spawn_table, AiTable, ItemCell, Section, SpawnEntry};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// 31 per-level tables ship — `suburbia_night` has a `.mllev` but no `Spawn/<name>.txt`, matching
-/// its absence from `Models/*.grid` (`logic_grid.rs`'s own `SHIPPED_GRIDS`) and from `levels.txt`.
-const SHIPPED_SPAWN_TABLES: usize = 31;
+/// Счёт записей прямо по тексту таблиц ([`spawn_raw`]), независимо от читателя порта: с ним, а
+/// не с зашитыми итогами одной версии игры, сверяются корпусные тесты ниже.
+fn raw_shape(assets: &Assets) -> RawSpawnShape {
+    spawn_raw::count_levels(&shipped_levels(assets), |level| {
+        assets
+            .asset_bytes(&format!("scripts/spawn/{level}.txt"))
+            .unwrap_or_else(|error| panic!("{level}: spawn table must be readable: {error}"))
+    })
+}
+
+/// Файлы `Scripts/Spawn/*.txt` поставки, кроме `ai.txt`.
+fn shipped_spawn_files(assets: &Assets) -> Vec<String> {
+    let spawn_dir = assets.base.join("Data_unpacked/kdr_scripts/Scripts/Spawn");
+    shipped_corpus::shipped_stems(&spawn_dir, "txt")
+        .into_iter()
+        .filter(|stem| !stem.eq_ignore_ascii_case("ai"))
+        .collect()
+}
 
 fn assets() -> Option<Assets> {
     let base = game_dir();
@@ -28,14 +44,14 @@ fn assets() -> Option<Assets> {
 }
 
 /// Every level name a `Scripts/Spawn/<name>.txt` ships for, read straight off the `Models`
-/// directory (one `.grid` per spawn table — see [`SHIPPED_SPAWN_TABLES`]) rather than off
+/// directory (one `.grid` per spawn table) rather than off
 /// `levels.txt`, so this list does not depend on that table's own 27-row surplus of dead-campaign
 /// entries.
 fn shipped_levels(assets: &Assets) -> Vec<String> {
     let models = assets.base.join("Data_unpacked/kdr_maps/Models");
     // Через `shipped_corpus`: голое перечисление каталога считает `h_sandbox.grid` (песочница
     // разработчика — она остаётся на месте) и AppleDouble-двойники macOS `._*.grid` частью
-    // ПОСТАВКИ, и золотые 31 таблица/31 грид разъезжаются при неизменной поставке.
+    // ПОСТАВКИ, и списки таблиц и гридов разъезжаются при неизменной поставке.
     shipped_corpus::shipped_stems(&models, "grid")
 }
 
@@ -87,7 +103,7 @@ fn item_cells(entry: &SpawnEntry) -> [&ItemCell; 7] {
 fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
     let Some(assets) = assets() else { return };
     let tables = spawn_tables(&assets);
-    assert_eq!(tables.len(), SHIPPED_SPAWN_TABLES);
+    assert_eq!(tables.len(), shipped_spawn_files(&assets).len());
 
     let (mut people, mut vehicles, mut traders) = (0usize, 0usize, 0usize);
     for (_, table) in &tables {
@@ -99,9 +115,20 @@ fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
             }
         }
     }
-    // Measured over the real corpus (independently, in Python, before this reader was written).
-    assert_eq!((people, vehicles, traders), (569, 141, 15));
-    assert_eq!(people + vehicles + traders, 725);
+    // Сверка с независимым счётом по тексту: читатель не теряет и не придумывает записей.
+    let raw = raw_shape(&assets);
+    assert_eq!(
+        (people, vehicles, traders),
+        (
+            raw.count(RawSection::People),
+            raw.count(RawSection::Vehicles),
+            raw.count(RawSection::Traders)
+        )
+    );
+    assert!(
+        people > 0 && vehicles > 0 && traders > 0,
+        "все три раздела в поставке есть"
+    );
 }
 
 /// Что реально содержит шипнутая колонка `direction` (замер, не предположение) — доказательство для
@@ -116,7 +143,7 @@ fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
 fn every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve() {
     let Some(assets) = assets() else { return };
     let tables = spawn_tables(&assets);
-    assert_eq!(tables.len(), SHIPPED_SPAWN_TABLES);
+    assert_eq!(tables.len(), shipped_spawn_files(&assets).len());
 
     let mut entries = 0usize;
     let mut empty_cells: Vec<String> = Vec::new();
@@ -148,15 +175,19 @@ fn every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve() 
             }
         }
     }
-    assert_eq!(entries, 725, "the corpus's own entry count");
+    assert_eq!(
+        entries,
+        raw_shape(&assets).total(),
+        "the corpus's own entry count"
+    );
     assert!(
         empty_cells.is_empty(),
         "no shipped entry may leave `direction` empty, found {}: {empty_cells:?}",
         empty_cells.len()
     );
-    assert_eq!(
-        endpoints, 1377,
-        "the measured number of clock-face endpoints across all 31 tables"
+    assert!(
+        endpoints >= entries,
+        "у каждой записи хотя бы один конец циферблата: {endpoints} на {entries} записей"
     );
 }
 
@@ -164,7 +195,14 @@ fn every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve() 
 fn ai_txt_parses_with_no_duplicate_labels() {
     let Some(assets) = assets() else { return };
     let ai = AiTable::load(&assets).expect("ai.txt must parse");
-    assert_eq!(ai.len(), 64);
+    let bytes = assets
+        .asset_bytes("scripts/spawn/ai.txt")
+        .expect("ai.txt must be readable");
+    assert_eq!(
+        ai.len(),
+        spawn_raw::ai_rows(&bytes),
+        "метка на каждую строку ai.txt"
+    );
     assert!(ai.get("p_p").is_some());
     assert!(
         ai.get("randomNPC").is_none(),
@@ -177,14 +215,9 @@ fn every_spawn_table_has_a_matching_shipped_level_and_grid() {
     let Some(assets) = assets() else { return };
     // СВОЙ обход каталога `Scripts/Spawn`, независимо от `shipped_levels`: файл спавна без пары
     // `.grid` (и наоборот) проявился бы расхождением, а не молча не обходился; общий только фильтр
-    // «шипнутый корпус» — без него попадают `Spawn/h_sandbox.txt` и AppleDouble-двойники, и золотое
-    // [`SHIPPED_SPAWN_TABLES`] = 31 перестаёт мерить ПОСТАВКУ.
-    let spawn_dir = assets.base.join("Data_unpacked/kdr_scripts/Scripts/Spawn");
-    let spawn_files: Vec<String> = shipped_corpus::shipped_stems(&spawn_dir, "txt")
-        .into_iter()
-        .filter(|stem| !stem.eq_ignore_ascii_case("ai"))
-        .collect();
-    assert_eq!(spawn_files.len(), SHIPPED_SPAWN_TABLES);
+    // «шипнутый корпус» — без него попадают `Spawn/h_sandbox.txt` и AppleDouble-двойники.
+    let spawn_files = shipped_spawn_files(&assets);
+    assert!(!spawn_files.is_empty(), "таблицы спавна в поставке есть");
 
     let grids = shipped_levels(&assets);
     // Оба списка приводятся к нижнему регистру И ПЕРЕСОРТИРУЮТСЯ после (не до): два шипнутых грида
@@ -264,7 +297,7 @@ fn every_vehicles_section_name_exists_in_tech_txt() {
             }
         }
     }
-    assert_eq!(checked, 141);
+    assert_eq!(checked, raw_shape(&assets).count(RawSection::Vehicles));
     assert!(missing.is_empty(), "unresolved vehicle names: {missing:?}");
 }
 
@@ -285,7 +318,19 @@ fn every_traders_section_name_is_a_trader_column_of_traders_txt() {
         .rows()
         .filter_map(|row| row.get("sys_name"))
         .collect();
-    assert_eq!(trader_names.len(), 15);
+    // Столько торговцев, сколько колонок у транспонированной таблицы после колонки имён свойств.
+    let header_traders = String::from_utf8_lossy(
+        &std::fs::read(assets.asset("Scripts/Logic/traders.txt")).expect("read traders.txt"),
+    )
+    .lines()
+    .next()
+    .map_or(0, |line| {
+        line.split('\t')
+            .skip(1)
+            .filter(|cell| !cell.trim().is_empty())
+            .count()
+    });
+    assert_eq!(trader_names.len(), header_traders);
 
     let mut missing: Vec<String> = Vec::new();
     let mut checked = 0usize;
@@ -300,7 +345,7 @@ fn every_traders_section_name_is_a_trader_column_of_traders_txt() {
             }
         }
     }
-    assert_eq!(checked, 15);
+    assert_eq!(checked, raw_shape(&assets).count(RawSection::Traders));
     assert!(missing.is_empty(), "unresolved trader names: {missing:?}");
 }
 
@@ -319,7 +364,7 @@ fn every_zone_is_a_grid_region_on_the_same_level() {
             }
         }
     }
-    assert_eq!(checked, 725);
+    assert_eq!(checked, raw_shape(&assets).total());
     assert!(
         missing.is_empty(),
         "spawn zones with no matching region: {missing:?}"
@@ -340,7 +385,7 @@ fn every_label_exists_in_ai_txt() {
             }
         }
     }
-    assert_eq!(checked, 725);
+    assert_eq!(checked, raw_shape(&assets).total());
     assert!(missing.is_empty(), "labels with no ai.txt row: {missing:?}");
 }
 
@@ -381,9 +426,13 @@ fn every_item_cell_reference_names_an_item_set_that_exists() {
         missing.is_empty(),
         "item cells naming no item set: {missing:?}"
     );
-    // Measured over the real corpus: both operators appear, with `~` roughly twice as common as
-    // `+`, and plain fixed references are still the majority of non-empty cells.
-    assert_eq!((tilde_cells, plus_cells), (692, 311));
+    // Оба оператора читаются ровно там, где они стоят в тексте.
+    let raw = raw_shape(&assets);
+    assert_eq!((tilde_cells, plus_cells), (raw.tilde_cells, raw.plus_cells));
+    assert!(
+        tilde_cells > 0 && plus_cells > 0,
+        "оба оператора в поставке есть"
+    );
     assert!(
         fixed_cells > 100,
         "expected plenty of bare item references, found {fixed_cells}"
@@ -445,10 +494,18 @@ fn phase_and_quantity_and_dont_spawn_read_within_their_measured_ranges() {
             }
         }
     }
-    assert_eq!((min_quantity, max_quantity), (1, 9));
-    assert_eq!(empty_phase, 94);
-    assert_eq!(dont_spawn, 30);
-    assert_eq!(max_phase_component, 5, "highest campaign phase referenced");
+    let raw = raw_shape(&assets);
+    assert!(
+        min_quantity >= 1,
+        "количество записи не меньше 1, найдено {min_quantity}"
+    );
+    assert_eq!(max_quantity, raw.max_quantity);
+    assert_eq!(empty_phase, raw.empty_phase);
+    assert_eq!(dont_spawn, raw.dont_spawn);
+    assert_eq!(
+        max_phase_component, raw.max_phase,
+        "highest campaign phase referenced"
+    );
 }
 
 #[test]
@@ -469,6 +526,9 @@ fn team_is_populated_for_people_and_vehicles_and_always_blank_for_traders() {
     }
     let mut counts: Vec<(&str, usize)> = blank_team_by_section.into_iter().collect();
     counts.sort();
-    // Measured: only the 15 trader entries ever leave `team` blank.
-    assert_eq!(counts, [("traders", 15)]);
+    // Пустую команду оставляют только торговцы — все до одного.
+    assert_eq!(
+        counts,
+        [("traders", raw_shape(&assets).count(RawSection::Traders))]
+    );
 }

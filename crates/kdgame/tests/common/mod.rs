@@ -34,8 +34,10 @@ pub fn audio_lock() -> std::sync::MutexGuard<'static, ()> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
+pub mod measured;
 pub mod paths;
 pub mod shipped_corpus;
+pub mod spawn_raw;
 
 #[allow(unused_imports)]
 pub use paths::*;

@@ -667,10 +667,15 @@ fn the_player_is_placed_on_every_map_whose_player_row_the_load_phase_accepts() {
         "maps with a `player` row: {with_player_row:?}; seated at load: {placed_at_load:?}; \
          script-only: {script_only:?}"
     );
+    // `h_sandbox` — наша отладочная карта в корне установки, не поставка: в свежей распаковке
+    // её нет, и ожидание считается по тому, что есть.
+    let mut expected = vec!["h_house"];
+    if levels.iter().any(|level| level == "h_sandbox") {
+        expected.push("h_sandbox");
+    }
     assert_eq!(
-        placed_at_load,
-        ["h_house", "h_sandbox"],
-        "the two campaign-start maps must still seat the player themselves"
+        placed_at_load, expected,
+        "the campaign-start maps must still seat the player themselves"
     );
     assert_eq!(
         script_only,

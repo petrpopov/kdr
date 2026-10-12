@@ -164,10 +164,16 @@ impl Assets {
         let bytes = self.system.read(&mll_fs::FsPath::new(normalized)).ok()?;
         let parent = target.parent()?;
         fs::create_dir_all(parent).ok()?;
+        // Имя черновика уникально на ВЫЗОВ, а не на процесс: потоки одного процесса (тесты,
+        // загрузка) извлекают тот же файл одновременно, и общий черновик один поток переименовывал,
+        // пока другой его ещё писал, — читатель получал обрезанный файл (первый прогон тестов на
+        // свежей распаковке 2.05: `gigamarket.grid` «не разбирается»).
+        static NEXT_STAGING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let staging = target.with_file_name(format!(
-            "{}.part-{}",
+            "{}.part-{}-{}",
             target.file_name()?.to_string_lossy(),
-            std::process::id()
+            std::process::id(),
+            NEXT_STAGING.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         if fs::write(&staging, &bytes).is_err() {
             let _ = fs::remove_file(&staging);

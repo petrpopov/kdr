@@ -102,6 +102,26 @@ fn sheet_widget_center(scene: &mut GameScene, sheet: &str, widget: &str) -> (i32
     )
 }
 
+/// Центр кнопки редактора дневника (`newtheme`/`newentry`/`delentry`), если данные её ПОКАЗЫВАЮТ.
+/// Ремастер 2.05 убрал эти кнопки за экран (`JournalSheet.txt`: прямоугольник `1,1,2,2`): игрок в
+/// них не попадает, и проверять на таких данных поведение редактора нечем — тест пропускается,
+/// а недоступность сторожит [`a_hidden_editor_button_cannot_be_clicked`]. `None` — кнопка спрятана.
+fn editor_button(scene: &mut GameScene, widget: &str) -> Option<(i32, i32)> {
+    let [left, top, right, bottom] = scene
+        .debug_screen_widget_rect("JournalSheet", widget, WIDTH, HEIGHT)
+        .unwrap_or_else(|| panic!("JournalSheet/{widget} есть в таблице"));
+    if hidden_rect([left, top, right, bottom]) {
+        eprintln!("skip: в этих данных кнопка журнала `{widget}` спрятана за экран");
+        return None;
+    }
+    Some(sheet_widget_center(scene, "JournalSheet", widget))
+}
+
+/// Прямоугольник-заглушка: данные прячут виджет, давая ему точку вместо места.
+fn hidden_rect([left, top, right, bottom]: [i32; 4]) -> bool {
+    right - left < 4 || bottom - top < 4
+}
+
 /// Клик по статик-вкладке: P2/K-3 — действие статики на ОТПУСКАНИИ (`sub_4717E0`
 /// фаза 3; нажатие только «вдавливает»), поэтому хаживается полная пара нажатие +
 /// отпускание над тем же виджетом ([`Self::click_static`]/`debug_screen_release`).
@@ -787,7 +807,9 @@ fn newtheme_opens_the_editor_and_ok_adds_a_user_theme() {
         .filter(|(_, parent, _, _)| *parent == 0)
         .count();
 
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    let Some((x, y)) = editor_button(&mut scene, "newtheme") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
     assert_eq!(
@@ -850,7 +872,9 @@ fn newentry_adds_an_entry_under_the_selected_theme() {
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
 
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newentry");
+    let Some((x, y)) = editor_button(&mut scene, "newentry") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
     assert_eq!(
@@ -901,7 +925,9 @@ fn user_records_are_born_read_unlike_script_records() {
     assert!(script_records > 0, "addrec-ы h_house непрочитаны");
 
     to_journal_sheet(&mut scene);
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    let Some((x, y)) = editor_button(&mut scene, "newtheme") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
     type_text(&mut scene, "private");
@@ -935,7 +961,9 @@ fn esc_cancels_the_editor_and_keeps_the_journal_open() {
         .filter(|(_, parent, _, _)| *parent == 0)
         .count();
 
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    let Some((x, y)) = editor_button(&mut scene, "newtheme") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     type_text(&mut scene, "zametka");
     press_key(&mut scene, KeyCode::Escape);
@@ -966,7 +994,9 @@ fn j_types_into_the_editor_instead_of_working_as_a_command() {
     // запускает) и `Text{"j"}` (символ, печатается).
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    let Some((x, y)) = editor_button(&mut scene, "newtheme") else {
+        return;
+    };
     click_static(&mut scene, x, y);
 
     press_key(&mut scene, KeyCode::KeyJ);
@@ -1000,7 +1030,9 @@ fn ime_text_types_cyrillic_and_ascii_into_the_theme_editor_and_accepts() {
         .filter(|(_, parent, _, _)| *parent == 0)
         .count();
 
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    let Some((x, y)) = editor_button(&mut scene, "newtheme") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
 
@@ -1063,7 +1095,9 @@ fn text_event_ignores_control_characters_and_stays_behind_key() {
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let records_before = scene.debug_journal_records().len();
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newentry");
+    let Some((x, y)) = editor_button(&mut scene, "newentry") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
     assert_eq!(
@@ -1109,7 +1143,9 @@ fn deleting_an_entry_asks_first_y_answers_no_keeps() {
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
 
     // Спросить — окно вопроса видно в кадре.
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
+    let Some((x, y)) = editor_button(&mut scene, "delentry") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
     let pictures = run_frame(&mut scene);
@@ -1130,7 +1166,9 @@ fn deleting_an_entry_asks_first_y_answers_no_keeps() {
     );
 
     // Снова спросить и ответить «да».
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
+    let Some((x, y)) = editor_button(&mut scene, "delentry") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     press_key(&mut scene, KeyCode::KeyY);
     run_frame(&mut scene);
@@ -1169,7 +1207,9 @@ fn an_unknown_key_leaves_the_erase_question_up_until_n_answers() {
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
 
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
+    let Some((x, y)) = editor_button(&mut scene, "delentry") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     assert!(question_in_frame(&mut scene), "модальный вопрос поднят");
 
@@ -1199,7 +1239,9 @@ fn answering_no_leaves_theme_name_and_content_intact() {
     let theme_before = journal_text(&scene, "JournalSheet", "theme_name");
     let content_before = journal_text(&scene, "JournalSheet", "content");
 
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
+    let Some((x, y)) = editor_button(&mut scene, "delentry") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     press_key(&mut scene, KeyCode::KeyN);
     run_frame(&mut scene);
@@ -1231,7 +1273,9 @@ fn deltheme_closes_the_editor_so_the_question_stands_alone() {
     to_journal_sheet(&mut scene);
 
     // newtheme — редактор открыт и ВИДЕН (ok/cancel зелёные).
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    let Some((x, y)) = editor_button(&mut scene, "newtheme") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
     assert_eq!(
@@ -1269,7 +1313,9 @@ fn the_erase_question_answers_a_click_that_follows_a_moved_cursor() {
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
 
-    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
+    let Some((x, y)) = editor_button(&mut scene, "delentry") else {
+        return;
+    };
     click_static(&mut scene, x, y);
     assert!(question_in_frame(&mut scene), "модальный вопрос поднят");
 
@@ -1755,4 +1801,28 @@ fn journal_buttons_play_their_data_sounds_and_the_tabs_stay_silent() {
         ["journal_button_selected", "journal_button_pushed"],
         "power: наведение и нажатие"
     );
+}
+
+/// Кнопка редактора, которую данные спрятали (ремастер 2.05), игроку недоступна: клик в её
+/// «место» редактор не открывает. На данных, где кнопки видны (2.04), проверять нечего.
+#[test]
+fn a_hidden_editor_button_cannot_be_clicked() {
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    for (widget, editor) in [("newtheme", "theme_edit"), ("newentry", "content_edit")] {
+        let rect = scene
+            .debug_screen_widget_rect("JournalSheet", widget, WIDTH, HEIGHT)
+            .unwrap_or_else(|| panic!("JournalSheet/{widget} есть в таблице"));
+        if !hidden_rect(rect) {
+            continue;
+        }
+        let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", widget);
+        click_button(&mut scene, x, y);
+        run_frame(&mut scene);
+        assert_ne!(
+            scene.debug_screen_widget_visible("JournalSheet", editor),
+            Some(true),
+            "спрятанная кнопка `{widget}` не открывает редактор"
+        );
+    }
 }

@@ -450,7 +450,7 @@ fn the_tip_column_of_the_screen_files_is_either_a_str_res_key_or_literal_text() 
     let (mut keys, mut literals) = (0, 0);
     let mut over_wide = Vec::new();
     for path in files {
-        if path.extension().and_then(|ext| ext.to_str()) != Some("txt") {
+        if !crate::common::shipped_corpus::is_data_file(&path, "txt") {
             continue;
         }
         let name = path

@@ -220,20 +220,23 @@ fn answering_no_keeps_the_implant() {
     reset_overrides();
 }
 
-/// «Да»: имплант на курсоре, прибавка снята, ход потерян; три хода штрафа 45/30/15 и возврат к базе.
+/// «Да» в бою: имплант уничтожен (не на курсоре — решение 680b06ab), прибавка снята, ход потерян;
+/// три хода штрафа 45/30/15 и возврат к базе.
 #[test]
 fn answering_yes_removes_the_bonus_costs_the_turn_and_fades_over_three_turns() {
     let Some((mut scene, hero, base)) = setup() else {
         return;
     };
+    // Обездвиживание и потеря хода — только в бою (вне боя ходов нет).
+    scene.debug_pin_combat_mode(Some(true));
     yolo::set_thread_override(Some(true));
     yolo_gear::set_implant_extraction_override(Some(true));
     click_installed_implant(&mut scene);
     press_key(&mut scene, KeyCode::KeyY);
     assert_eq!(scene.debug_implant_question(), None);
     assert!(
-        scene.debug_held_description().is_some(),
-        "имплант на курсоре"
+        scene.debug_held_description().is_none(),
+        "вынутый имплант уничтожается, на курсор не попадает"
     );
     let body = scene.body(hero);
     assert_eq!(body.resistances.shock, base, "прибавка снята");
@@ -242,7 +245,6 @@ fn answering_yes_removes_the_bonus_costs_the_turn_and_fades_over_three_turns() {
     assert_eq!(body.implant_fades.len(), 1);
 
     // Ходьба в ход извлечения запрещена.
-    scene.debug_pin_combat_mode(Some(false));
     assert!(!try_walk(&mut scene, hero), "обездвиженное тело не идёт");
 
     // Три хода штрафа: 45, 30, 15, потом база.
@@ -271,6 +273,8 @@ fn the_implant_penalty_survives_save_and_load() {
     let Some((mut scene, hero, base)) = setup() else {
         return;
     };
+    // Штраф по ходам и обездвиживание — бой (вне боя штраф спадает по времени).
+    scene.debug_pin_combat_mode(Some(true));
     runtime::install(PolRuntime::from_sources(vec![(
         "probe.act".to_owned(),
         b"counter nturns;".to_vec(),
@@ -320,6 +324,7 @@ fn the_implant_penalty_survives_save_and_load() {
         .expect("лоад из сейва")
     };
     let mut restored = open(&loaded);
+    restored.debug_pin_combat_mode(Some(true));
     assert_eq!(
         restored.body(hero).implant_fades,
         stage,

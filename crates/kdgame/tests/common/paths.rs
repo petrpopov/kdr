@@ -109,3 +109,24 @@ pub fn f32_from_hex(text: &str) -> f32 {
 pub fn data_unpacked_dir() -> PathBuf {
     env_path("KDR_DATA_UNPACKED").unwrap_or_else(|| game_dir().join("Data_unpacked"))
 }
+
+/// Перекодированы ли ролики игры в `.h264`/`.ogg` (`tools/transcode_videos.sh`): это шаг
+/// установки порта, а не часть поставки игры, — в свежей распаковке (например, 2.05) их нет.
+/// `false` — печатает, почему тест пропущен.
+pub fn transcoded_videos_available() -> bool {
+    let base = game_dir();
+    let ready = [
+        "Video/episode2.h264",
+        "Video/episode2.ogg",
+        "binks-kdr/bink1.h264",
+    ]
+    .iter()
+    .all(|relative| base.join(relative).is_file());
+    if !ready {
+        eprintln!(
+            "skip: в {} нет перекодированных роликов (запустите tools/transcode_videos.sh)",
+            base.display()
+        );
+    }
+    ready
+}

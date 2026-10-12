@@ -40,10 +40,7 @@ fn species_basenames(root: &Path) -> BTreeSet<String> {
         };
         for entry in entries.filter_map(Result::ok) {
             let path = entry.path();
-            if path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
-            {
+            if crate::common::shipped_corpus::is_data_file(&path, "txt") {
                 if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
                     names.insert(name.to_lowercase());
                 }
@@ -63,10 +60,7 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             find_skin_files(&path, out);
-        } else if path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("skin"))
-        {
+        } else if crate::common::shipped_corpus::is_data_file(&path, "skin") {
             out.push(path);
         }
     }

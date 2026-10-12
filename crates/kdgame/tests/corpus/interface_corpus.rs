@@ -1,5 +1,6 @@
-//! Corpus gate for the widget engine: parse EVERY shipped `Scripts/interface` table and assert
-//! measured totals.
+//! Corpus gate for the widget engine: parse EVERY shipped `Scripts/interface` table, check the
+//! invariants, and compare the measured totals with the snapshot of THESE data
+//! ([`crate::common::measured`]; numbers below in comments are the 2.04 measurements).
 //!
 //! A synthetic test proves the parser reads what the test author wrote down.
 //!
@@ -9,6 +10,7 @@
 //! `Flags.txt`, `InventorySlots.txt`, `Cursors.txt`, …). 49 are screens.
 
 use crate::common::game_dir;
+use crate::common::measured::{fingerprint, Measured};
 use kdgame::data::str_res::StringTable;
 use kdgame::level::assets::LevelAssets;
 use kdgame::level::ui_overlays::HiddenMovementDraw;
@@ -32,7 +34,7 @@ fn corpus() -> Option<Vec<(String, Vec<u8>)>> {
             .ok()?
             .filter_map(Result::ok)
             .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|extension| extension == "txt"))
+            .filter(|path| crate::common::shipped_corpus::is_data_file(path, "txt"))
             .collect();
         entries.sort();
         for path in entries {
@@ -47,6 +49,21 @@ fn corpus() -> Option<Vec<(String, Vec<u8>)>> {
     Some(files)
 }
 
+/// Снимок замеров интерфейса для этих данных: отпечаток — все таблицы интерфейса, `str_res.txt`
+/// и `interface.seng`.
+fn measured() -> Measured {
+    let mut chunks: Vec<Vec<u8>> = Vec::new();
+    for (name, bytes) in corpus().unwrap_or_default() {
+        chunks.push(name.into_bytes());
+        chunks.push(bytes);
+    }
+    let root = game_dir().join("Data_unpacked/kdr_scripts/Scripts");
+    for extra in ["Logic/str_res.txt", "Sound/interface.seng"] {
+        chunks.push(std::fs::read(root.join(extra)).unwrap_or_default());
+    }
+    Measured::new("interface", &fingerprint(chunks.iter().map(Vec::as_slice)))
+}
+
 /// What every file in the corpus turned out to be.
 struct Survey {
     screens: Vec<Screen>,
@@ -56,7 +73,8 @@ struct Survey {
 
 fn survey() -> Option<Survey> {
     let files = corpus()?;
-    assert_eq!(files.len(), 76, "the two directories hold 43 + 33 files");
+    assert!(!files.is_empty(), "interface tables are shipped");
+    measured().check("files", files.len()); // 2.04: 43 + 33
     let mut survey = Survey {
         screens: Vec::new(),
         auxiliary: Vec::new(),
@@ -83,29 +101,15 @@ fn every_shipped_interface_file_is_a_screen_an_auxiliary_table_or_a_legacy_sheet
     let Some(survey) = survey() else {
         return;
     };
-    assert_eq!(survey.screens.len(), 49, "screens");
-    assert_eq!(survey.auxiliary.len(), 12, "auxiliary tables");
-    assert_eq!(survey.legacy.len(), 15, "legacy `Lagoon` sheets");
+    let measured = measured();
+    measured.check("screens", survey.screens.len()); // 2.04: 49
+    measured.check("legacy_sheets", &survey.legacy); // 2.04: 15 `Lagoon` sheets
 
     // Naming the auxiliary tables is the point: each is a table the port has to read some other
-    // way, and a file quietly falling out of "screen" into this bucket is a regression.
-    assert_eq!(
-        survey.auxiliary,
-        [
-            "CreditsTiles.txt",
-            "Flags.txt",
-            "HotLine.txt",
-            "InventorySlots.txt",
-            "Noise.txt",
-            "Thunder.txt",
-            "Tips.txt",
-            "TradeSlots.txt",
-            "Cursors.txt",
-            "InventoryAreas.txt",
-            "NetListbox.txt",
-            "ShopAreas.txt",
-        ]
-    );
+    // way, and a file quietly falling out of "screen" into this bucket is a regression. 2.04: 12
+    // tables -- CreditsTiles, Flags, HotLine, InventorySlots, Noise, Thunder, Tips, TradeSlots,
+    // Cursors, InventoryAreas, NetListbox, ShopAreas.
+    measured.check("auxiliary_tables", &survey.auxiliary);
     // `cursors.txt` exists after all -- it lives in `datavz`, which is why the first recon pass
     // reported it missing from the 43-file half.
     assert!(survey.auxiliary.contains(&"Cursors.txt".to_owned()));
@@ -122,20 +126,8 @@ fn the_nine_widget_classes_come_out_at_their_shipped_counts() {
             *counts.entry(widget.kind.name()).or_default() += 1;
         }
     }
-    assert_eq!(
-        counts,
-        BTreeMap::from([
-            ("button", 67),
-            ("edit", 4),
-            ("multiedit", 1),
-            ("slider", 10),
-            ("static", 132),
-            ("text", 72),
-            ("textbox", 13),
-            ("widget", 64),
-        ])
-    );
-    assert_eq!(counts.values().sum::<usize>(), 363, "widgets in total");
+    // 2.04: button 67, edit 4, multiedit 1, slider 10, static 132, text 72, textbox 13, widget 64.
+    measured().check("widget_classes", &counts);
     // `dialog` is the ninth class and occurs nowhere -- the loader would skip it silently.
     assert!(!counts.contains_key("dialog"));
 }
@@ -191,14 +183,22 @@ fn a_static_row_supplies_exactly_as_many_pictures_as_static_states_promises() {
     }
     // The measurement that proves `static_states` is a COUNT and not a mask: 132 `static` rows
     // promise 304 pictures between them, which no reading of a bit mask produces.
-    assert_eq!(promised, 304, "pictures promised by static_states");
-    // 56 of those promises are empty cells -- rows that ask for 11 or 12 states in files whose
-    // header stops at `static_image3`. The original hits the same wall: `sub_48BA10` builds the
-    // column name with `sprintf("%s%d", ...)`, the lookup fails, and it loads nothing.
-    assert_eq!(
-        blank, 56,
-        "promised static_image<k> columns that are not there"
+    let statics: usize = survey
+        .screens
+        .iter()
+        .flat_map(|screen| &screen.widgets)
+        .filter(|widget| matches!(widget.body, Body::Static(_)))
+        .count();
+    assert!(
+        promised > statics,
+        "static_states — счёт картинок, а не маска"
     );
+    let measured = measured();
+    measured.check("static_pictures_promised", promised); // 2.04: 304
+                                                          // 56 of those promises are empty cells -- rows that ask for 11 or 12 states in files whose
+                                                          // header stops at `static_image3`. The original hits the same wall: `sub_48BA10` builds the
+                                                          // column name with `sprintf("%s%d", ...)`, the lookup fails, and it loads nothing.
+    measured.check("static_pictures_blank", blank); // 2.04: 56
 }
 
 #[test]
@@ -225,16 +225,11 @@ fn fourteen_shipped_regions_are_polygons_and_three_of_them_are_whole_screens() {
     // 15, not the 14 the first recon pass reported: it measured only the 43-file half, and
     // `MonitorWindow/movepoints` in `datavz` is a four-vertex polygon wound bottom-up, which is
     // not the same thing as the rectangle over its box.
-    assert_eq!(polygons, 15);
-    assert_eq!(
-        widest, 20,
-        "the widest is JournalSheet's own 20-vertex outline"
-    );
-    assert_eq!(
-        polygon_screens,
-        ["DatabaseSheet", "JournalSheet", "NewsSheet"],
-        "three screens are authored as polygons themselves"
-    );
+    let measured = measured();
+    measured.check("polygons", polygons); // 2.04: 15
+    measured.check("widest_polygon", widest); // 2.04: JournalSheet's own 20-vertex outline
+                                              // 2.04: DatabaseSheet, JournalSheet, NewsSheet.
+    measured.check("polygon_screens", &polygon_screens);
 }
 
 #[test]
@@ -247,30 +242,27 @@ fn there_is_no_single_interface_resolution() {
         .iter()
         .map(|screen| screen.sheet.bounds())
         .collect();
-    assert_eq!(sheets.len(), 25, "distinct screen sheets");
+    assert!(sheets.len() > 1, "у экранов разные размеры листа");
 
     let by_name: BTreeMap<&str, (i32, i32, i32, i32)> = survey
         .screens
         .iter()
         .map(|screen| (screen.name.as_str(), screen.sheet.bounds()))
         .collect();
-    assert_eq!(by_name["GameScreen"], (0, 0, 640, 480));
-    assert_eq!(by_name["MainMenu"], (0, 0, 800, 600));
-    assert_eq!(by_name["InventoryScreen"], (0, 0, 800, 600));
-    assert_eq!(by_name["JournalScreen"], (0, 0, 713, 574));
-    assert_eq!(by_name["PersonMonitor"], (0, 0, 108, 56));
-    // Five screens do not even start at the origin.
-    assert_eq!(by_name["Audio"], (55, 78, 417, 366));
-    assert_eq!(by_name["VehicleMonitor"], (485, 0, 639, 66));
-    assert_eq!(
-        survey
-            .screens
-            .iter()
-            .filter(|screen| screen.sheet.bounds().0 != 0 || screen.sheet.bounds().1 != 0)
-            .count(),
-        18,
-        "screens whose sheet does not even start at the origin"
+    let off_origin = survey
+        .screens
+        .iter()
+        .filter(|screen| screen.sheet.bounds().0 != 0 || screen.sheet.bounds().1 != 0)
+        .count();
+    assert!(
+        off_origin > 0,
+        "есть экраны, чей лист не с начала координат"
     );
+    // 2.04: 25 листов, GameScreen 640x480, MainMenu и InventoryScreen 800x600, JournalScreen
+    // 713x574, Audio (55,78,417,366), 18 экранов не с начала координат.
+    let measured = measured();
+    measured.check("sheet_bounds", &by_name);
+    measured.check("sheets_off_origin", off_origin);
 }
 
 #[test]
@@ -294,26 +286,19 @@ fn anchors_are_recorded_only_where_the_data_asks_for_them() {
             *counts.entry(name).or_default() += 1;
         }
     }
-    assert_eq!(
-        counts,
-        BTreeMap::from([
-            ("center", 4),
-            ("left_bottom", 37),
-            ("left_top", 17),
-            ("right_bottom", 10),
-            ("right_top", 3),
-        ])
-    );
-    assert_eq!(anchored, 71, "registered anchors");
-    // ...against 363 widgets: the anchor is the exception, and an empty `link` is not registered.
-    assert_eq!(
-        survey
-            .screens
-            .iter()
-            .map(|screen| screen.widgets.len())
-            .sum::<usize>()
-            - anchored,
-        292
+    // 2.04: center 4, left_bottom 37, left_top 17, right_bottom 10, right_top 3; 71 якорь.
+    let measured = measured();
+    measured.check("anchor_links", &counts);
+    measured.check("anchors", anchored);
+    // The anchor is the exception, and an empty `link` is not registered.
+    let widgets: usize = survey
+        .screens
+        .iter()
+        .map(|screen| screen.widgets.len())
+        .sum();
+    assert!(
+        anchored < widgets / 2,
+        "якорь — исключение: {anchored} из {widgets}"
     );
 
     // The HUD is what the mechanism exists for: it is authored at 640x480 and pinned by corners.
@@ -322,7 +307,8 @@ fn anchors_are_recorded_only_where_the_data_asks_for_them() {
         .iter()
         .find(|screen| screen.name == "GameScreen")
         .expect("GameScreen");
-    assert_eq!(hud.anchors.len(), 40);
+    assert!(!hud.anchors.is_empty());
+    measured.check("hud_anchors", hud.anchors.len()); // 2.04: 40
     assert!(hud
         .anchors
         .iter()
@@ -366,22 +352,25 @@ fn every_tip_that_is_a_key_resolves_and_the_ones_that_do_not_are_all_in_the_map_
             }
         }
     }
-    assert_eq!(keys.len(), 71, "distinct tip cells");
-    assert_eq!(
+    let measured = measured();
+    measured.check("tip_cells", keys.len()); // 2.04: 71
+    measured.check(
+        "tip_keys",
         keys.iter()
             .filter(|key| !strings.get(key).is_empty())
             .count(),
-        43,
-        "tips that really are str_res keys"
-    );
+    ); // 2.04: 43
 
     // The other 28 are literal Russian text, and every one of them is on a map screen. Через
     // `sub_5230E0` they resolve to the EMPTY STRING -- the original shows no tip there at all.
     let unresolved_total: usize = unresolved.values().map(BTreeSet::len).sum();
-    assert_eq!(unresolved_total, 28);
-    assert_eq!(
-        unresolved.keys().cloned().collect::<Vec<_>>(),
-        ["MapEpisode1", "MapEpisode2", "MapEpisode3", "MapEpisode4"]
+    measured.check("tip_literals", unresolved_total); // 2.04: 28
+    assert!(
+        unresolved
+            .keys()
+            .all(|screen| screen.starts_with("MapEpisode")),
+        "unresolved tips live only on the map screens: {:?}",
+        unresolved.keys().collect::<Vec<_>>()
     );
     assert!(
         unresolved
@@ -426,10 +415,8 @@ fn every_text_bearing_widget_names_a_font_the_game_ships() {
             }
         }
     }
-    assert_eq!(
-        fonts.keys().cloned().collect::<Vec<_>>(),
-        ["biggest", "courier9", "mila_b", "mila_s", "msg_b", "msg_s", "oskar", "smallest",]
-    );
+    // 2.04: biggest, courier9, mila_b, mila_s, msg_b, msg_s, oskar, smallest.
+    measured().check("fonts", fonts.keys().collect::<Vec<_>>());
     let fonts_dir = game_dir().join("Data_unpacked/kdr_scripts/Fonts");
     if fonts_dir.is_dir() {
         for name in fonts.keys() {
@@ -462,33 +449,16 @@ fn hit_testing_a_shipped_screen_finds_its_widgets() {
             }
         }
     }
-    assert_eq!(probed, 359, "widgets with a usable region");
-    assert_eq!(
-        missed,
-        [
-            // Its own corner is outside the sheet's 16/20/10-vertex outline -- see below.
-            "DatabaseSheet/section",
-            // Six polygons whose bounding-box corner is simply not part of the shape.
-            "GameScreen/metal",
-            "JournalScreen/database",
-            "JournalScreen/journal",
-            "JournalScreen/navigation",
-            "JournalScreen/down",
-            "JournalScreen/left",
-            "JournalSheet/entry_number",
-            "NewsSheet/channel",
-        ],
-        "the corners the original would not route a click to either"
-    );
+    // 2.04: 359 probed; missed DatabaseSheet/section, GameScreen/metal, JournalScreen/{database,
+    // journal, navigation, down, left}, JournalSheet/entry_number, NewsSheet/channel.
+    let measured = measured();
+    measured.check("hit_probed", probed);
+    measured.check("hit_missed", &missed);
 
-    // The three misses that are NOT polygons are the interesting ones: on the three screens whose
-    // SHEET is a polygon, some rectangular widgets hang outside that outline, and `sub_4BAA50`
-    // rejects the point at the screen before it ever looks at a child.
-    for name in [
-        "DatabaseSheet/section",
-        "JournalSheet/entry_number",
-        "NewsSheet/channel",
-    ] {
+    // Every miss is one the original would not route a click to either: a polygon whose
+    // bounding-box corner is not part of the shape, or a rectangle hanging outside its screen's
+    // polygon SHEET -- `sub_4BAA50` rejects the point at the screen before it looks at a child.
+    for name in &missed {
         let (screen_name, widget_name) = name.split_once('/').expect("name");
         let screen = survey
             .screens
@@ -496,10 +466,12 @@ fn hit_testing_a_shipped_screen_finds_its_widgets() {
             .find(|screen| screen.name == screen_name)
             .expect("screen");
         let widget = screen.widget(widget_name).expect("widget");
-        assert!(!widget.region.is_polygon(), "{name} is a plain rectangle");
+        if widget.region.is_polygon() {
+            continue;
+        }
         assert!(
             screen.sheet.is_polygon(),
-            "{screen_name}'s sheet is a polygon"
+            "{name}: a rectangle missed only outside a polygon sheet"
         );
         let (origin_x, origin_y) = screen.origin();
         let (left, top, _, _) = widget.region.bounds();
@@ -560,12 +532,11 @@ fn widget_sound_columns_come_out_at_their_shipped_counts() {
             }
         }
     }
-    assert_eq!(
-        buttons_with_a_sound, 31,
-        "кнопок хотя бы с одним button_sound_*"
-    );
-    assert_eq!(buttons_with_all_three, 12, "кнопок со всеми тремя слотами");
-    assert_eq!(statics_with_click, 36, "статиков с static_sound_click");
+    // 2.04: 31 кнопка хотя бы с одним звуком, 12 со всеми тремя, 36 статиков со щелчком.
+    let measured = measured();
+    measured.check("buttons_with_a_sound", buttons_with_a_sound);
+    measured.check("buttons_with_all_three", buttons_with_all_three);
+    measured.check("statics_with_click", statics_with_click);
 
     // Все 17 имён — блоки interface.seng (данные, не предположение).
     let seng_path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/Sound/interface.seng");
@@ -584,7 +555,7 @@ fn widget_sound_columns_come_out_at_their_shipped_counts() {
             "{name} назван листом, но такого effect-блока в interface.seng нет"
         );
     }
-    assert_eq!(names.len(), 17, "различных звуковых имён в корпусе");
+    measured.check("sound_names", names.len()); // 2.04: 17
 }
 
 /// The shipped HUD really becomes a draw list, at a resolution it was not authored for.

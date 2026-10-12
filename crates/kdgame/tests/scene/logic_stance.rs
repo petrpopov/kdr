@@ -861,7 +861,7 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| {
             let path = entry.path();
-            (path.extension()?.to_str()? == "mllev")
+            crate::common::shipped_corpus::is_data_file(&path, "mllev")
                 .then(|| path.file_stem()?.to_str().map(str::to_owned))?
         })
         .collect();
@@ -1007,7 +1007,7 @@ fn can_run_over_the_corpus_counts_resolved_clips_not_spelled_names() {
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| {
             let path = entry.path();
-            (path.extension()?.to_str()? == "mllev")
+            crate::common::shipped_corpus::is_data_file(&path, "mllev")
                 .then(|| path.file_stem()?.to_str().map(str::to_owned))?
         })
         .collect();

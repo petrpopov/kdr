@@ -5,6 +5,7 @@
 
 use crate::common::require_game_dir;
 use crate::common::shipped_corpus;
+use crate::common::spawn_raw;
 use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
@@ -25,11 +26,9 @@ fn shipped_levels(assets: &Assets) -> Vec<String> {
     let models = assets.base.join("Data_unpacked/kdr_maps/Models");
     // Через `shipped_corpus`: голое перечисление каталога считает `h_sandbox.grid` (песочница
     // разработчика — она остаётся на месте) и AppleDouble-двойники macOS `._*.grid` частью
-    // ПОСТАВКИ, и золотые 31 таблица/31 грид разъезжаются при неизменной поставке.
+    // ПОСТАВКИ.
     shipped_corpus::shipped_stems(&models, "grid")
 }
-
-const SHIPPED_SPAWN_TABLES: usize = 31;
 
 #[test]
 fn every_shipped_level_populates_at_load_phase_with_no_problems() {
@@ -40,7 +39,7 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     let assets = Assets::new(base);
     let people = PeopleTables::load(&assets).expect("people.txt/tech.txt must load");
     let levels = shipped_levels(&assets);
-    assert_eq!(levels.len(), SHIPPED_SPAWN_TABLES);
+    assert!(!levels.is_empty(), "таблицы спавна в поставке есть");
 
     let mut total_placed = 0usize;
     let mut total_wanted = 0u32;
@@ -131,37 +130,31 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
         "unexpected (non-NoSpace-single-seat) spawn problems at phase -1: {unexpected:?}"
     );
 
-    assert_eq!(
-        total_entries, 725,
-        "matches logic_spawn.rs's own corpus total"
+    // Итоги сверяются с независимым счётом по тексту таблиц, а не с числами одной версии игры
+    // (на 2.04 было 725 записей, 94 пустой фазы, 118 тел; 2.05 добавил строку техники).
+    let raw = spawn_raw::count_levels(&levels, |level| {
+        assets
+            .asset_bytes(&format!("scripts/spawn/{level}.txt"))
+            .unwrap_or_else(|error| panic!("{level}: spawn table must be readable: {error}"))
+    });
+    assert_eq!(total_entries, raw.total(), "matches the text of the tables");
+    // Фаза `-1` принимает ровно строки с пустой `phase`.
+    assert_eq!(phase_minus_one_entries, raw.empty_phase);
+    assert_eq!(total_wanted, raw.empty_phase_quantity);
+    // Правило сложности (`sub_50D980`, `game.type` = 2) только убавляет; сели не больше, чем просили.
+    assert!(total_after_difficulty <= total_wanted);
+    assert!(
+        total_placed > 0 && total_placed as u32 <= total_after_difficulty,
+        "сели {total_placed} из {total_after_difficulty}"
     );
-    // Measured by this test (see the eprintln above): of the 725 shipped rows, 94 leave `phase`
-    // blank (matching `tests/logic_spawn.rs`'s own count of empty-phase rows) and so are the only
-    // ones `phase == -1` ever accepts.
-    assert_eq!(phase_minus_one_entries, 94);
-    assert_eq!(total_wanted, 118);
-    // ...of which the difficulty rule (`sub_50D980`, at `game.type`'s default of 2) asks for 117:
-    // the ceiling means every `quantity 1` row -- almost all of the empty-phase corpus -- survives
-    // untouched, and exactly one row loses a body at this phase.
-    assert_eq!(total_after_difficulty, 117);
-    // 4 из 117 скорректированных тел не помещаются: три одногексовые зоны «какой из нескольких
-    // запасных NPC стоит здесь» несут больше записей пустой фазы, чем гексов — `prison` `driver`
-    // (`jerom`/`tony`/`job`, один гекс: размещён первый, два проигрывают), `Cityhall` `chill`
-    // (`chill`/`bodyguard`), `bar` `jack_run` (`jack`/`young_people`). Пятая жалоба — когда
-    // расстановка пошла тремя проходами в порядке ОРИГИНАЛА (техника, люди, торговцы;
-    // `spawn_runtime::SECTION_ORDER`, `sub_549BC0`): проверка «клетка свободна» у техники смотрит
-    // ВЕСЬ след (`sub_54E3B0` передаёт слоту 8 код размера из `tech.txt`,
-    // `spawn_runtime::draw_free_hex`), паук занимает зону ПЕРВЫМ; флага `dont.spawn.if.no_space` на
-    // строке нет — жалоба видна. Зеркально на `h_house` зону `cyberspider` делят три `specops` и
-    // два `armored_vechicle` (обе строки `no_space = yes`): автобусы садятся оба, три `specops`
-    // помещаются, сдвиг `{people: 82, vehicles: 30}` → `{81, 31}` при итоге 112. ⚠️ В живой игре
-    // строки пустой фазы уровень не сажает (по одной ставит `spawnz`): проход искусственный, чтобы
-    // пересечения зон были видны.
-    assert_eq!(total_placed, 112);
-    assert_eq!(
+    // Каждое недосевшее тело — жалоба «нет места» (проверено выше), и жалоб не больше, чем
+    // недосевших тел. Точные числа расстановки по версии данных сторожит снимок
+    // `corpus/logic_population_snapshot.rs`.
+    assert!(
+        all_problems.len() as u32 <= total_after_difficulty - total_placed as u32,
+        "жалоб {} при {} недосевших",
         all_problems.len(),
-        5,
-        "четыре односеатных зоны выше плюс `china_town`/`china_train2`, ни больше ни меньше"
+        total_after_difficulty - total_placed as u32
     );
 }
 

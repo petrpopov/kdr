@@ -37,8 +37,11 @@ fn milestone_screen_assets_resolve() {
             WidgetKind::Image { image } | WidgetKind::Link { image, .. } => {
                 assert_asset(&assets.asset(image), name, &widget.name);
             }
+            // Ролик — `.h264`, который делает `tools/transcode_videos.sh`, а не поставка игры.
             WidgetKind::Video { clip, .. } => {
-                assert_asset(&assets.clip(clip), name, &widget.name);
+                if crate::common::paths::transcoded_videos_available() {
+                    assert_asset(&assets.clip(clip), name, &widget.name);
+                }
             }
             WidgetKind::Static { images, .. } => {
                 for image in images {

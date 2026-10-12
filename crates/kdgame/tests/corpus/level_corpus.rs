@@ -826,7 +826,7 @@ fn the_vz_stock_maps_read_including_format_1_1() {
     let mut format_1_1 = 0usize;
     for entry in fs::read_dir(&maps).expect("maps dir readable") {
         let path = entry.expect("entry").path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("mllev") {
+        if !crate::common::shipped_corpus::is_data_file(&path, "mllev") {
             continue;
         }
         // 8 байт достаточно: [major u32, minor u32] — весь заголовок версии.

@@ -1,0 +1,15 @@
+[
+    "DatabaseSheet/section",
+    "GameScreen/metal",
+    "JournalScreen/database",
+    "JournalScreen/journal",
+    "JournalScreen/navigation",
+    "JournalScreen/down",
+    "JournalScreen/left",
+    "JournalSheet/newtheme",
+    "JournalSheet/newentry",
+    "JournalSheet/delentry",
+    "JournalSheet/entry_number",
+    "JournalSheet_/entry_number",
+    "NewsSheet/channel",
+]
