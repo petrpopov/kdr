@@ -1,9 +1,12 @@
 //! Где лежит установленная игра: поиск каталога, проверка выбранной папки и файл пользователя
 //! `game_dir.txt` с запомненным путём — ОДИН код для игры (`kdrport`) и окна настроек (`kdrport-options`).
 //!
-//! Игра признаётся по `kdgame.exe` (ремастер) или `game.exe` (доремастер 1.8.0) и каталогу `Data/`
-//! (у доремастера `data/`) ([`validate_game_dir`]). Порядок поиска ([`find_game_root_in`]) —
-//! решение владельца:
+//! Каталог годен, если в нём узнаётся одна из четырёх игр порта — «Код Доступа: Рай» ремастер,
+//! ремастер 2.1, «Власть Закона: Полицейские истории», «Код Доступа: Рай» 1.8 — ПО ДАННЫМ:
+//! паки `Data/` (у 1.8 `data/`) или распакованные каталоги ([`crate::game_kind`],
+//! [`validate_game_dir`]). Исполняемые файлы игры порту не нужны (решение владельца
+//! 2026-10-12: распаковщик установщика кладёт только данные). Порядок поиска
+//! ([`find_game_root_in`]) — решение владельца:
 //! 1. переменная окружения `KDR_GAME_DIR`: её задают руками, значит хотят именно эту папку
 //!    (решение владельца 2026-10-12; раньше запомненный путь её перебивал);
 //! 2. сохранённый путь из файла пользователя (удачный выбор в окне запоминается);
@@ -18,6 +21,7 @@
 //! Чистая логика не читает окружение сама: платформа и переменные приходят параметрами
 //! ([`UserDirEnv`], [`SearchInputs`]), поэтому порядок поиска и путь файла проверяются тестами на
 //! любой ОС и без настоящей домашней папки.
+use crate::game_kind::GameKind;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -40,44 +44,42 @@ const DEV_MOUNTED_DIR: Option<&str> = None;
 pub enum GameDirError {
     /// Путь не папка или её нет.
     NotADirectory,
-    /// В папке нет ни `kdgame.exe`, ни `game.exe`.
-    NoGameExe,
-    /// В папке нет каталога `Data` (`data`).
-    NoDataDir,
+    /// Нет ни каталога `Data` с паками, ни распакованных данных игры.
+    NoGameData,
+    /// Данные есть (каталог `Data`), но игра по ним не узнаётся.
+    UnknownGame,
 }
 
 impl fmt::Display for GameDirError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::NotADirectory => "Это не папка (или её нет).",
-            Self::NoGameExe => "В этой папке нет kdgame.exe (или game.exe).",
-            Self::NoDataDir => "В этой папке нет папки Data.",
+            Self::NoGameData => "В этой папке нет данных игры (папки Data с паками).",
+            Self::UnknownGame => {
+                "Данные в папке Data не похожи ни на одну из игр, которые знает KDRPort."
+            }
         })
     }
 }
 
 impl std::error::Error for GameDirError {}
 
-/// Проверяет, что `path` — корень установленной игры: рядом `kdgame.exe` и каталог `Data` (VFS
-/// монтирует паки оттуда; `Data_unpacked` — выгрузка разработчика, не источник).
+/// Проверяет, что `path` — корень установленной игры: по данным узнаётся одна из игр порта
+/// ([`crate::game_kind::detect_game`]). `Data_unpacked` — выгрузка разработчика, не источник.
 ///
 /// # Errors
-/// Первая найденная причина отказа: не папка, нет `kdgame.exe`, нет `Data`.
-pub fn validate_game_dir(path: &Path) -> Result<(), GameDirError> {
+/// Не папка; нет данных игры; данные есть, но игра не узнана.
+pub fn validate_game_dir(path: &Path) -> Result<GameKind, GameDirError> {
     if !path.is_dir() {
         return Err(GameDirError::NotADirectory);
     }
-    // `game.exe` — доремастер 1.8.0; порт читает его данные (`docs/preremaster-1.8.md`).
-    if !["kdgame.exe", "game.exe"]
-        .iter()
-        .any(|exe| path.join(exe).is_file())
-    {
-        return Err(GameDirError::NoGameExe);
+    match crate::game_kind::detect_game(path) {
+        GameKind::Unknown if crate::game_kind::data_dir(path).is_none() => {
+            Err(GameDirError::NoGameData)
+        }
+        GameKind::Unknown => Err(GameDirError::UnknownGame),
+        kind => Ok(kind),
     }
-    if !["Data", "data"].iter().any(|dir| path.join(dir).is_dir()) {
-        return Err(GameDirError::NoDataDir);
-    }
-    Ok(())
 }
 
 /// Это корень игры (см. [`validate_game_dir`]).
@@ -330,9 +332,11 @@ mod tests {
         dir
     }
 
+    /// Распакованный ремастер: паков нет, игра узнаётся по `Maps/h_house.mllev`.
     fn make_game(dir: &Path) -> PathBuf {
         std::fs::create_dir_all(dir.join("Data")).unwrap();
-        std::fs::write(dir.join("kdgame.exe"), b"").unwrap();
+        std::fs::create_dir_all(dir.join("Maps")).unwrap();
+        std::fs::write(dir.join("Maps").join("h_house.mllev"), b"").unwrap();
         dir.to_path_buf()
     }
 
@@ -387,26 +391,31 @@ mod tests {
             validate_game_dir(&root.join("nope")),
             Err(GameDirError::NotADirectory)
         );
-        assert_eq!(validate_game_dir(&root), Err(GameDirError::NoGameExe));
+        assert_eq!(validate_game_dir(&root), Err(GameDirError::NoGameData));
+        // Исполняемый файл игры ничего не решает.
         std::fs::write(root.join("kdgame.exe"), b"").unwrap();
-        assert_eq!(validate_game_dir(&root), Err(GameDirError::NoDataDir));
+        assert_eq!(validate_game_dir(&root), Err(GameDirError::NoGameData));
         // `Data_unpacked` не заменяет `Data`.
         std::fs::create_dir(root.join("Data_unpacked")).unwrap();
-        assert_eq!(validate_game_dir(&root), Err(GameDirError::NoDataDir));
+        assert_eq!(validate_game_dir(&root), Err(GameDirError::NoGameData));
+        // Пустая `Data`: данные есть, игра не узнана.
         std::fs::create_dir(root.join("Data")).unwrap();
-        assert_eq!(validate_game_dir(&root), Ok(()));
-        assert!(GameDirError::NoGameExe.to_string().contains("kdgame.exe"));
-        assert!(GameDirError::NoDataDir.to_string().contains("Data"));
+        assert_eq!(validate_game_dir(&root), Err(GameDirError::UnknownGame));
+        make_game(&root);
+        assert_eq!(validate_game_dir(&root), Ok(GameKind::KdrRemaster));
+        assert!(GameDirError::NoGameData.to_string().contains("Data"));
+        assert!(!GameDirError::UnknownGame.to_string().contains(".exe"));
     }
 
-    /// Доремастер 1.8.0: `game.exe` и `data` строчными.
+    /// Доремастер 1.8.0 без `game.exe`: распакованные `models/*.bsp` и таблицы заданий.
     #[test]
-    fn the_preremaster_install_is_a_game_root() {
+    fn an_unpacked_preremaster_without_exe_is_a_game_root() {
         let root = scratch("pc18");
-        std::fs::write(root.join("game.exe"), b"").unwrap();
-        assert_eq!(validate_game_dir(&root), Err(GameDirError::NoDataDir));
-        std::fs::create_dir(root.join("data")).unwrap();
-        assert_eq!(validate_game_dir(&root), Ok(()));
+        std::fs::create_dir_all(root.join("models")).unwrap();
+        std::fs::write(root.join("models").join("h_house.bsp"), b"").unwrap();
+        std::fs::create_dir_all(root.join("scripts").join("quests")).unwrap();
+        std::fs::write(root.join("scripts/quests/quests_1.txt"), b"").unwrap();
+        assert_eq!(validate_game_dir(&root), Ok(GameKind::PreRemaster18));
     }
 
     #[test]

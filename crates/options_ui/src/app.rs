@@ -563,7 +563,7 @@ impl OptionsApp {
             Err(reason) => {
                 self.message = Some((format!("{}: {reason}", path.display()), true));
             }
-            Ok(()) => {
+            Ok(_) => {
                 if let Err(error) = remember(&path) {
                     self.message = Some((format!("Папка принята, но не запомнена: {error}"), true));
                 }
@@ -801,11 +801,12 @@ mod tests {
         assert!(remembered.is_empty());
         assert!(app.take_new_root().is_none());
         let (text, is_error) = app.message.clone().unwrap();
-        assert!(is_error && text.contains("kdgame.exe"), "{text}");
+        assert!(is_error && text.contains("данных игры"), "{text}");
 
         let good = dir.join("game");
         std::fs::create_dir_all(good.join("Data")).unwrap();
-        std::fs::write(good.join("kdgame.exe"), b"").unwrap();
+        std::fs::create_dir_all(good.join("Maps")).unwrap();
+        std::fs::write(good.join("Maps").join("h_house.mllev"), b"").unwrap();
         app.change_game_dir_with(good.clone(), &mut |p| {
             remembered.push(p.to_path_buf());
             Ok(())

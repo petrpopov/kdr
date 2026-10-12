@@ -35,6 +35,8 @@ pub struct Assets {
     cache_dir: PathBuf,
     missing_texture_diagnostics: Mutex<BTreeSet<String>>,
     texture_fallback_diagnostics: Mutex<BTreeMap<String, String>>,
+    /// Какая игра под `base`: определяется по данным один раз при построении VFS (`options::game_kind`).
+    detection: options::game_kind::Detection,
 }
 
 /// Куда разрешается логическое имя: настоящий файл на диске (оверлей или рабочий каталог) или запись смонтированного набора паков.
@@ -67,6 +69,7 @@ impl Assets {
     /// [`Assets::with_mod`] плюс дополнительные каталоги `kdrport_update` (рядом с исполняемым файлом, корень репозитория при `cargo run`): они НИЖЕ `<игра>/kdrport_update` и выше обычных файлов каталога игры.
     #[must_use]
     pub fn with_update_dirs(base: PathBuf, game_mod: &str, extra_update: &[PathBuf]) -> Self {
+        let detection = options::game_kind::detect(&base);
         let mut system = mll_fs::System::new();
         let mut index = HashMap::new();
         // Порядок ВОЗРАСТАНИЯ приоритета (поздние вставки в индекс и монтирования побеждают):
@@ -135,7 +138,20 @@ impl Assets {
             cache_dir,
             missing_texture_diagnostics: Mutex::new(BTreeSet::new()),
             texture_fallback_diagnostics: Mutex::new(BTreeMap::new()),
+            detection,
         }
+    }
+
+    /// Какая игра под корнем (по данным, `options::game_kind`).
+    #[must_use]
+    pub fn game(&self) -> crate::core::game_dir::GameKind {
+        self.detection.kind
+    }
+
+    /// Все признаки определения игры — для журнала запуска.
+    #[must_use]
+    pub fn game_detection(&self) -> &options::game_kind::Detection {
+        &self.detection
     }
 
     /// Байтовое чтение по логическому пути — чтение VFS без материализации. Разрешается так, как отвечает на открытие файловая система оригинала: СНАЧАЛА диск рабочего каталога (динамически — файл, брошенный рядом с игрой, виден без перезагрузки), затем наборы паков по приоритету монтирования.
