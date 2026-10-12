@@ -242,6 +242,9 @@ pub fn run() -> i32 {
     // Настоящий запуск — единственный, кому можно писать `system.cfg` на диск (тесты и стенд — нет).
     crate::core::config::enable_writes();
     let assets = Rc::new(Assets::new(base));
+    // Игра определяется по данным один раз (при построении VFS) и становится игрой запуска.
+    eprintln!("kdr: {}", assets.game_detection().describe());
+    crate::core::game_dir::set_game_kind(assets.game());
     // Дисковая половина `saves\levels.dat` включается один раз на запуск, тем же каталогом `saves`, что и слоты. Тесты её НЕ включают: живые карты они грузят из корпуса игры и трогать файлы рядом с ним не вправе.
     crate::logic::levels_dat::enable(assets.base.join("saves"));
     // ≙ загрузка скриптов в конструкторе `Shell` (`sub_5C8420`, из `sub_4AE070`): `Scripts/acts/` читается ОДИН раз за запуск, здесь — не на уровень и не на «новую игру».

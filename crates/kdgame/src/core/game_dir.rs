@@ -1,8 +1,26 @@
-//! Корень игры: где лежат `kdgame.exe` и `Data/`. Живёт в `core`, потому что нужен и родителю лога, и оболочке.
+//! Корень игры (каталог с `Data/` и данными) и какая игра в нём лежит. Живёт в `core`, потому что нужен и родителю лога, и оболочке.
 //!
 //! Порядок поиска и проверка — общий модуль `options::game_dir` (`KDR_GAME_DIR`, запомненный путь, папка программы и `.app` на Mac, текущая папка); окно выбора папки показывает до этого точка входа `kdrport`.
+//!
+//! Игра ([`GameKind`]) определяется по данным (`options::game_kind`) один раз, когда строится VFS (`crate::data::Assets`); настоящий запуск сообщает её сюда ([`set_game_kind`]) и пишет в журнал, остальной движок спрашивает [`game_kind`]. Тесты и стенды её не задают: там решает `Assets::game` конкретного набора данных.
 use options::game_dir::{find_game_root_in, SearchInputs};
+pub use options::game_kind::GameKind;
 use std::path::PathBuf;
+use std::sync::OnceLock;
+
+/// Игра этого запуска (задаёт только настоящий запуск, один раз).
+static GAME_KIND: OnceLock<GameKind> = OnceLock::new();
+
+/// Запоминает игру запуска. Повторный вызов ничего не меняет: игра одна на процесс.
+pub fn set_game_kind(kind: GameKind) {
+    let _ = GAME_KIND.set(kind);
+}
+
+/// Игра запуска; `None` — не задана (тесты, стенды, утилиты).
+#[must_use]
+pub fn game_kind() -> Option<GameKind> {
+    GAME_KIND.get().copied()
+}
 
 /// Корень игры по найденному окружению: первый годный кандидат. Годного нет — `KDR_GAME_DIR` как задан (разработчик знает, что делает), иначе текущая папка: дальше игра сама скажет, чего не хватает.
 fn resolve_base_dir(inputs: &SearchInputs) -> PathBuf {
@@ -75,16 +93,17 @@ mod tests {
     fn a_root_without_the_pak_dir_is_not_a_game_root() {
         // `Data_unpacked` источником не считается: без `Data/` паков нет, VFS поднялся бы пустым, такой каталог принимать нельзя.
         let root = test_dir("unpacked");
-        std::fs::write(root.join("kdgame.exe"), []).unwrap();
         std::fs::create_dir(root.join("Data_unpacked")).unwrap();
 
         assert!(!options::game_dir::is_game_root(&root));
     }
 
+    /// Распакованный ремастер: игра узнаётся по `Maps/h_house.mllev` (исполняемый файл не нужен).
     fn game_root(label: &str) -> PathBuf {
         let root = test_dir(label);
-        std::fs::write(root.join("kdgame.exe"), []).unwrap();
         std::fs::create_dir(root.join("Data")).unwrap();
+        std::fs::create_dir(root.join("Maps")).unwrap();
+        std::fs::write(root.join("Maps").join("h_house.mllev"), []).unwrap();
         root
     }
 

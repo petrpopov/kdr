@@ -18,6 +18,7 @@
 pub mod catalog;
 pub mod config;
 pub mod game_dir;
+pub mod game_kind;
 pub mod help_data;
 pub mod keymap;
 pub mod links;
@@ -28,6 +29,7 @@ pub mod video_modes;
 pub mod wiki;
 
 pub use config::Config;
+pub use game_kind::{detect_game, GameKind};
 pub use paths::{
     config_path, discover_game_root, migrate_legacy_layout, resolve_config_dir, CONFIG_SUBDIR,
 };

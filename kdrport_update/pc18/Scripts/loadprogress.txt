@@ -1,0 +1,9 @@
+start	0.0
+geometry	0.1
+pass	0.2
+obj	0.22
+lightmap	0.27
+effects	0.37
+sounds	0.385
+cache	0.4
+end	0.5

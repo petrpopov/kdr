@@ -1,0 +1,14 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house, -sandbox.
+# Вне боя очки хода видны (таблица unit_inv ремастера из kdrport_update/pc18/), герой ходит по
+# клику, а очки не тратятся (бой выключен, ход остаётся у игрока).
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms -sandbox
+wait screen game timeout 3000
+wait 300 ticks
+expect level h_house
+expect bodies where sys_name=player mp==59
+sandbox select player
+click world 1477
+wait until trace has walk_end actor~player timeout 900
+expect bodies where sys_name=player mp==59

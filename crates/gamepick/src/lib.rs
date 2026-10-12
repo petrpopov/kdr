@@ -17,6 +17,11 @@ use std::sync::{Arc, Mutex};
 
 pub use eframe::egui;
 
+/// Подсказка под заголовком: какие игры понимает порт и что должно быть в папке.
+pub const GAMES_HINT: &str = "Подходит папка одной из игр: «Код Доступа: Рай» (ремастер или 1.8), \
+«Власть Закона: Полицейские истории». В ней должна быть папка Data с паками игры \
+(или распакованные данные). Программа игры (.exe) не нужна.";
+
 /// Что нажал пользователь.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -69,7 +74,7 @@ impl Picker {
         match action {
             Action::Exit => self.exit = true,
             Action::Choose(path) => match validate_game_dir(&path) {
-                Ok(()) => {
+                Ok(_) => {
                     self.message = remember(&path)
                         .err()
                         .map(|error| format!("Выбор принят, но не сохранён: {error}"));
@@ -86,7 +91,7 @@ impl Picker {
                 };
                 match validate_game_dir(&path) {
                     // Путь тот же и уже записан в файле: перезаписывать нечего.
-                    Ok(()) => {
+                    Ok(_) => {
                         self.message = None;
                         self.unavailable = None;
                         self.chosen = Some(path);
@@ -107,7 +112,7 @@ impl Picker {
                 "Папка игры {} недоступна (диск не подключён?)",
                 path.display()
             ),
-            None => "Укажите папку с установленной игрой «Код Доступа: Рай»".to_owned(),
+            None => "Укажите папку с установленной игрой".to_owned(),
         }
     }
 
@@ -117,7 +122,7 @@ impl Picker {
         ui.add_space(12.0);
         ui.heading(self.heading());
         ui.add_space(8.0);
-        ui.label("В ней должны лежать kdgame.exe и папка Data.");
+        ui.label(GAMES_HINT);
         if let Some(message) = &self.message {
             ui.add_space(8.0);
             ui.colored_label(egui::Color32::from_rgb(220, 80, 80), message);
@@ -134,7 +139,7 @@ impl Picker {
             };
             if ui.button(label).clicked() {
                 if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Папка с игрой «Код Доступа: Рай»")
+                    .set_title("Папка с игрой")
                     .pick_folder()
                 {
                     action = Some(Action::Choose(path));
@@ -152,7 +157,7 @@ impl Picker {
 #[must_use]
 pub fn pick_folder_dialog() -> Option<PathBuf> {
     rfd::FileDialog::new()
-        .set_title("Папка с игрой «Код Доступа: Рай»")
+        .set_title("Папка с игрой")
         .pick_folder()
 }
 
@@ -216,9 +221,11 @@ mod tests {
         dir
     }
 
+    /// Распакованный ремастер: игра узнаётся по данным, без исполняемого файла.
     fn make_game(dir: &Path) {
         std::fs::create_dir_all(dir.join("Data")).unwrap();
-        std::fs::write(dir.join("kdgame.exe"), b"").unwrap();
+        std::fs::create_dir_all(dir.join("Maps")).unwrap();
+        std::fs::write(dir.join("Maps").join("h_house.mllev"), b"").unwrap();
     }
 
     #[test]
@@ -232,10 +239,12 @@ mod tests {
         });
         assert!(picker.chosen.is_none());
         assert!(saved.is_empty());
-        assert!(picker.message.as_deref().unwrap().contains("kdgame.exe"));
-        std::fs::write(empty.join("kdgame.exe"), b"").unwrap();
+        assert!(picker.message.as_deref().unwrap().contains("данных игры"));
+        // Пустая Data: данные есть, игра не узнана.
+        std::fs::create_dir_all(empty.join("Data")).unwrap();
         picker.apply(Action::Choose(empty), &mut |_| Ok(()));
-        assert!(picker.message.as_deref().unwrap().contains("Data"));
+        assert!(picker.message.as_deref().unwrap().contains("не похожи"));
+        assert!(!GAMES_HINT.contains("kdgame"));
     }
 
     #[test]

@@ -7,6 +7,7 @@ mod common;
 mod build_smoke;
 mod corpus_levels_table;
 mod debug_flags;
+mod game_kinds;
 mod helper_window;
 mod level_big_squad_exits;
 mod level_carry_transport;

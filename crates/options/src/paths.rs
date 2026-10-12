@@ -123,20 +123,45 @@ pub fn looks_like_port_logs(dir: &Path) -> bool {
     any
 }
 
-/// Переносит папки порта со старых имён на новые (`kdr_config` → `kdrport_config`, `kdr_update` →
-/// `kdrport_update`, `logs` → `kdrport_logs`, последняя — только если это журналы порта) и удаляет кэш
-/// `.kdr_vfs_cache` (он пересоздаётся сам). Зовут ТОЛЬКО настоящие запуски игры и окна настроек
-/// (тесты каталога игры не переименовывают); повторный вызов ничего не делает. Возвращает перенесённые имена
-/// (старые) — для журнала.
+/// Каталог `kdr_config` принадлежит порту: в нём только файлы настроек порта (`system.cfg`,
+/// `keys.cfg`, `launcher.cfg`, проба записи) и служебные файлы macOS (`._*`, `.DS_Store`).
+#[must_use]
+pub fn looks_like_port_config(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.filter_map(Result::ok).all(|entry| {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        entry.path().is_file()
+            && (name.starts_with("._")
+                || name.ends_with(".cfg")
+                || name == ".ds_store"
+                || name == ".kdr_write_probe")
+    })
+}
+
+/// Переносит папки порта со старых имён на новые (`kdr_config` → `kdrport_config`, только если в нём
+/// одни файлы настроек порта; `kdr_update` → `kdrport_update/kdr` — старые версии порта клали туда
+/// только правки КДР, а файлы прямо в корне `kdrport_update/` больше не читаются; `logs` →
+/// `kdrport_logs`, только если это журналы порта) и удаляет кэш `.kdr_vfs_cache` (он
+/// пересоздаётся сам). Чужое не трогается: имена и содержимое проверяются, ничего не
+/// перезаписывается. Зовут ТОЛЬКО настоящие запуски игры и окна настроек (тесты каталога игры не
+/// переименовывают); повторный вызов ничего не делает. Возвращает перенесённые имена (старые) —
+/// для журнала.
 pub fn migrate_legacy_layout(root: &Path) -> Vec<&'static str> {
     let mut moved = Vec::new();
-    for (old, new) in [
-        (LEGACY_CONFIG_SUBDIR, CONFIG_SUBDIR),
-        (LEGACY_UPDATE_SUBDIR, UPDATE_SUBDIR),
-    ] {
-        if migrate_dir(root, old, new) {
-            moved.push(old);
-        }
+    if looks_like_port_config(&root.join(LEGACY_CONFIG_SUBDIR))
+        && migrate_dir(root, LEGACY_CONFIG_SUBDIR, CONFIG_SUBDIR)
+    {
+        moved.push(LEGACY_CONFIG_SUBDIR);
+    }
+    let update_kdr = format!("{UPDATE_SUBDIR}/kdr");
+    if root.join(LEGACY_UPDATE_SUBDIR).is_dir()
+        && !root.join(&update_kdr).exists()
+        && std::fs::create_dir_all(root.join(UPDATE_SUBDIR)).is_ok()
+        && migrate_dir(root, LEGACY_UPDATE_SUBDIR, &update_kdr)
+    {
+        moved.push(LEGACY_UPDATE_SUBDIR);
     }
     remove_tree_tolerant(&root.join(LEGACY_CACHE_SUBDIR));
     if looks_like_port_logs(&root.join(LEGACY_LOGS_SUBDIR))
@@ -221,12 +246,20 @@ mod tests {
         let root = scratch("mig-both");
         std::fs::create_dir_all(root.join("kdr_update")).unwrap();
         std::fs::write(root.join("kdr_update").join("old.txt"), b"old").unwrap();
-        std::fs::create_dir_all(root.join("kdrport_update")).unwrap();
-        std::fs::write(root.join("kdrport_update").join("new.txt"), b"new").unwrap();
+        std::fs::create_dir_all(root.join("kdrport_update").join("kdr")).unwrap();
+        std::fs::write(root.join("kdrport_update/kdr/new.txt"), b"new").unwrap();
+        std::fs::create_dir_all(root.join("kdr_config")).unwrap();
+        std::fs::write(root.join("kdr_config").join("system.cfg"), b"old").unwrap();
+        std::fs::create_dir_all(root.join("kdrport_config")).unwrap();
+        std::fs::write(root.join("kdrport_config").join("system.cfg"), b"new").unwrap();
         assert!(migrate_legacy_layout(&root).is_empty());
         assert!(root.join("kdr_update").join("old.txt").is_file());
-        assert!(root.join("kdrport_update").join("new.txt").is_file());
-        assert!(!root.join("kdrport_update").join("old.txt").exists());
+        assert!(root.join("kdrport_update/kdr/new.txt").is_file());
+        assert!(!root.join("kdrport_update/kdr/old.txt").exists());
+        assert_eq!(
+            std::fs::read(root.join("kdrport_config/system.cfg")).unwrap(),
+            b"new"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -243,7 +276,10 @@ mod tests {
         let moved = migrate_legacy_layout(&root);
         assert_eq!(moved, vec![LEGACY_UPDATE_SUBDIR, LEGACY_LOGS_SUBDIR]);
         assert!(!root.join(".kdr_vfs_cache").exists(), "старый кэш удалён");
-        assert!(root.join("kdrport_update/Scripts/a.act").is_file());
+        assert!(
+            root.join("kdrport_update/kdr/Scripts/a.act").is_file(),
+            "старые правки — правки КДР"
+        );
         assert!(root
             .join("kdrport_logs/kdr_2026-10-11_10-00-00.log")
             .is_file());
@@ -262,6 +298,27 @@ mod tests {
         assert!(!other.join("kdrport_logs").exists());
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&other);
+    }
+
+    /// Каталог `kdr_config`, в котором есть что-то кроме настроек порта, — не наш: не переносится.
+    #[test]
+    fn a_foreign_kdr_config_is_left_alone() {
+        let root = scratch("mig-foreign-config");
+        std::fs::create_dir_all(root.join("kdr_config")).unwrap();
+        std::fs::write(root.join("kdr_config/system.cfg"), b"a 1\n").unwrap();
+        std::fs::write(root.join("kdr_config/notes.doc"), b"x").unwrap();
+        assert!(migrate_legacy_layout(&root).is_empty());
+        assert!(root.join("kdr_config/notes.doc").is_file());
+        assert!(!root.join(CONFIG_SUBDIR).exists());
+        // Настройки порта и двойники macOS — наши.
+        let ours = scratch("mig-own-config");
+        std::fs::create_dir_all(ours.join("kdr_config")).unwrap();
+        std::fs::write(ours.join("kdr_config/system.cfg"), b"a 1\n").unwrap();
+        std::fs::write(ours.join("kdr_config/._system.cfg"), b"").unwrap();
+        std::fs::write(ours.join("kdr_config/keys.cfg"), b"").unwrap();
+        assert_eq!(migrate_legacy_layout(&ours), vec![LEGACY_CONFIG_SUBDIR]);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&ours);
     }
 
     #[test]

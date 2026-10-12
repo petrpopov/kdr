@@ -200,30 +200,58 @@ pub trait LevelAssets {
     fn texture_rgba(&self, logical: &str) -> Result<DecodedTexture, AssetError>;
 }
 
+/// В каком формате у игры карты.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LevelFormats {
+    /// Ремастеры и ВЗ: `Maps/<карта>.mllev`.
+    Mllev,
+    /// 1.8: `models/<карта>.bsp`.
+    Bsp,
+    /// Игра не узнана: `.mllev`, иначе `.bsp`.
+    Either,
+}
+
+fn level_formats(game: crate::core::game_dir::GameKind) -> LevelFormats {
+    use crate::core::game_dir::GameKind;
+    match game {
+        GameKind::PreRemaster18 => LevelFormats::Bsp,
+        GameKind::KdrRemaster | GameKind::KdrRemaster21 | GameKind::PowerOfLaw => {
+            LevelFormats::Mllev
+        }
+        GameKind::Unknown => LevelFormats::Either,
+    }
+}
+
 impl LevelAssets for Assets {
     fn level_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
-        let logical = level_path(name, "Maps", "mllev")?;
-        match read_logical(self, &logical) {
-            // Нет `.mllev` — карта доремастера `models/<карта>.bsp` (`data::level::bsp`); ошибка — о `.mllev`.
-            Err(AssetError::Missing { .. })
-                if self
-                    .indexed_path(&level_path(name, "Models", "bsp")?)
-                    .is_some() =>
-            {
-                read_logical(self, &level_path(name, "Models", "bsp")?)
-            }
-            other => other,
+        let mllev = level_path(name, "Maps", "mllev")?;
+        let bsp = level_path(name, "Models", "bsp")?;
+        match level_formats(self.game()) {
+            // 1.8: карта `models/<карта>.bsp` (`data::level::bsp`).
+            LevelFormats::Bsp => read_logical(self, &bsp),
+            LevelFormats::Mllev => read_logical(self, &mllev),
+            // Игра не узнана (фикстура, частичные данные): `.mllev`, а нет его — `.bsp`; ошибка — о `.mllev`.
+            LevelFormats::Either => match read_logical(self, &mllev) {
+                Err(AssetError::Missing { .. }) if self.indexed_path(&bsp).is_some() => {
+                    read_logical(self, &bsp)
+                }
+                other => other,
+            },
         }
     }
 
     fn has_level(&self, name: &str) -> bool {
-        ["mllev", "bsp"].iter().any(|ext| {
-            let dir = if *ext == "mllev" { "Maps" } else { "Models" };
+        let indexed = |dir: &str, ext: &str| {
             level_path(name, dir, ext)
                 .ok()
                 .and_then(|logical| self.indexed_path(&logical))
                 .is_some()
-        })
+        };
+        match level_formats(self.game()) {
+            LevelFormats::Bsp => indexed("Models", "bsp"),
+            LevelFormats::Mllev => indexed("Maps", "mllev"),
+            LevelFormats::Either => indexed("Maps", "mllev") || indexed("Models", "bsp"),
+        }
     }
 
     fn grid_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
