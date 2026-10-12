@@ -90,6 +90,12 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
         Cond::Quest { name, state } => with_game(host, |_| quest(name, state)),
         Cond::Money { cmp, value } => with_game(host, |game| money(game, *cmp, *value)),
         Cond::Icons { cmp, value } => with_game(host, |game| icons(game, *cmp, *value)),
+        Cond::Rank { name, cmp, value } => with_game(host, |game| rank(game, name, *cmp, *value)),
+        Cond::Widget {
+            screen,
+            widget,
+            substring,
+        } => with_game_mut(host, |game| widget_text(game, screen, widget, substring)),
         Cond::Consistent => with_game(host, consistent),
         Cond::GameEnded { raised, win } => with_game(host, |game| {
             game_ended(game.debug_game_ended(), *raised, *win)
@@ -387,6 +393,30 @@ fn say(game: &GameScene, line: Option<&String>) -> Verdict {
             )),
         },
         None => Verdict::Fail("окно реплики закрыто".to_owned()),
+    }
+}
+
+fn rank(game: &GameScene, name: &str, cmp: Cmp, value: i32) -> Verdict {
+    match game.debug_rank(name) {
+        Some((rank, _)) if cmp.check(i64::from(rank), i64::from(value)) => Verdict::Pass,
+        Some((rank, shown)) => Verdict::Fail(format!(
+            "звание {name} = {rank} ({shown:?}), а нужно {}{value}",
+            cmp.symbol()
+        )),
+        None => Verdict::Fail(format!("тела {name} нет")),
+    }
+}
+
+fn widget_text(game: &mut GameScene, screen: &str, widget: &str, substring: &str) -> Verdict {
+    game.debug_sync_screens();
+    match game.debug_screen_widget_text(screen, widget) {
+        // Пустая подстрока (`""` в сценарии) требует ПУСТОГО текста, а не «любого».
+        Some(text) if substring.is_empty() && text.is_empty() => Verdict::Pass,
+        Some(text) if !substring.is_empty() && text.contains(substring) => Verdict::Pass,
+        Some(text) => Verdict::Fail(format!(
+            "{screen}.{widget} = {text:?}, а нужно {substring:?}"
+        )),
+        None => Verdict::Fail(format!("нет текстового виджета {screen}.{widget}")),
     }
 }
 

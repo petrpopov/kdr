@@ -359,6 +359,12 @@ pub(crate) fn cond_text(cond: &Cond) -> String {
         Cond::Quest { name, state } => format!("quest {name} {state}"),
         Cond::Money { cmp, value } => format!("money {}{value}", cmp.symbol()),
         Cond::Icons { cmp, value } => format!("icons {}{value}", cmp.symbol()),
+        Cond::Rank { name, cmp, value } => format!("rank {name} {}{value}", cmp.symbol()),
+        Cond::Widget {
+            screen,
+            widget,
+            substring,
+        } => format!("widget {screen} {widget} {substring}"),
         Cond::Consistent => "consistent".to_owned(),
         Cond::Rounds { name, .. } => format!("rounds {name} …"),
         Cond::Grid(on) => format!("grid {}", if *on { "on" } else { "off" }),

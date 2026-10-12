@@ -65,4 +65,21 @@ impl GameScene {
         }
         Some(next)
     }
+
+    /// Шов прогонщика: звание тела по `sys_name` и его показываемое имя; `None` — тела нет.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_rank(&self, name: &str) -> Option<(i32, String)> {
+        let index = self.body_by_sys_name(name)?;
+        Some((self.try_body(index)?.rank, self.rank_name_of(index)))
+    }
+
+    /// Шов прогонщика: глагол `add_rank(name)` тем же входом, которым его зовёт скрипт
+    /// ([`crate::logic::pol::world::ScriptWorld::add_rank`]).
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_add_rank(&mut self, name: &str) -> Option<i32> {
+        crate::logic::pol::world::ScriptWorld::add_rank(self, name)
+    }
 }
