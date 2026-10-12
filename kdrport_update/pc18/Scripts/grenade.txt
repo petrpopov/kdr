@@ -1,0 +1,5 @@
+segment-length 0.25
+damping-factor 0.6
+minimal-velocity 2.0
+flytime-factor 0.125
+reflect-distance 0.01

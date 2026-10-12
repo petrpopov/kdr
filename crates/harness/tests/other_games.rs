@@ -58,9 +58,10 @@ fn power_of_law_counts_a_turn_once() {
 }
 
 /// КДР 1.8: штурм `specops`/`armored_vechicle` из `__sys.act` ремастера на h_house не
-/// запускается — правки КДР к 1.8 не подключаются.
+/// запускается — правки КДР к 1.8 не подключаются; очки хода есть (`kdrport_update/pc18/`),
+/// герой ходит по клику и тратит их.
 #[test]
-fn preremaster_h_house_has_no_remaster_assault() {
+fn preremaster_h_house_walks_and_has_no_remaster_assault() {
     let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_walk.kdr") else {
         return;
     };
@@ -70,4 +71,13 @@ fn preremaster_h_house_has_no_remaster_assault() {
         !log.contains("specops") && !log.contains("armored_vechicle"),
         "чужой штурм ремастера на 1.8"
     );
+}
+
+/// КДР 1.8 вне боя (`-sandbox`): очки хода видны, герой ходит по клику, очки не тратятся.
+#[test]
+fn preremaster_sandbox_walks_with_move_points_shown() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_walk_sandbox.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
 }

@@ -98,7 +98,7 @@ impl Assets {
         let mount_dir = |dir: &Path,
                          system: &mut mll_fs::System,
                          index: &mut HashMap<String, Source>| {
-            for pak_path in paks_in(dir) {
+            for pak_path in paks_in(dir, detection.kind, dirs.first().is_some_and(|d| d == dir)) {
                 let Some(pak_path_str) = pak_path.to_str() else {
                     continue;
                 };
@@ -550,8 +550,23 @@ fn order_paks(mut paks: Vec<(PathBuf, u64)>) -> Vec<PathBuf> {
     paks.into_iter().map(|(p, _)| p).collect()
 }
 
-/// Файлы `*.pak` одного каталога в порядке монтирования оригинала (см. [`order_paks`]). Файлы `._*` (двойники AppleDouble при копировании с macOS) не паки и пропускаются.
-fn paks_in(dir: &Path) -> Vec<PathBuf> {
+/// Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).
+///
+/// {ДИЗ game.exe 0x469750}: 1.8 упорядочивает паки так же, как kdgame, — по времени создания файла: `_stat64i32` (`0x46984E`), `st_ctime` в ключ (`0x4698EB`), вставка в упорядоченное множество `sub_46BF00` (ключ — время создания по убыванию, затем имя). Время создания отражало порядок, в котором установщик и патчи 1.04/1.06/1.08 клали паки; у скопированной или распакованной установки оно теряется (на T7 все восемь паков созданы в пределах трёх секунд, при равных секундах побеждал бы первый по имени — основные паки поверх обновлений). {ВЫВ ПОРТА} (решение владельца 2026-10-12): порядок, который давала установка, задаётся явно.
+fn order_paks_pc18(mut paks: Vec<PathBuf>) -> Vec<PathBuf> {
+    let key = |path: &PathBuf| {
+        let stem = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        (stem.starts_with("upd"), stem)
+    };
+    paks.sort_by_key(key);
+    paks
+}
+
+/// Файлы `*.pak` одного каталога в порядке монтирования оригинала (см. [`order_paks`]); у 1.8 в каталоге `data` — явный порядок [`order_paks_pc18`]. Файлы `._*` (двойники AppleDouble при копировании с macOS) не паки и пропускаются.
+fn paks_in(dir: &Path, game: options::game_kind::GameKind, is_data_dir: bool) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -572,6 +587,9 @@ fn paks_in(dir: &Path) -> Vec<PathBuf> {
             (path, secs)
         })
         .collect();
+    if is_data_dir && game == options::game_kind::GameKind::PreRemaster18 {
+        return order_paks_pc18(paks.into_iter().map(|(path, _)| path).collect());
+    }
     order_paks(paks)
 }
 
@@ -868,6 +886,35 @@ mod vfs_order_tests {
             (p("d.pak"), 200),
         ]);
         assert_eq!(order, vec![p("c.pak"), p("a.pak"), p("d.pak"), p("b.pak")]);
+    }
+
+    /// 1.8: обновления поверх основных паков и друг друга по номеру, время создания не решает.
+    #[test]
+    fn preremaster_paks_mount_updates_last_in_number_order() {
+        let order = order_paks_pc18(
+            [
+                "upd1_08.pak",
+                "models.pak",
+                "UPD1_04.pak",
+                "scripts.pak",
+                "upd1_06.pak",
+                "res.pak",
+            ]
+            .map(PathBuf::from)
+            .to_vec(),
+        );
+        assert_eq!(
+            order,
+            [
+                "models.pak",
+                "res.pak",
+                "scripts.pak",
+                "UPD1_04.pak",
+                "upd1_06.pak",
+                "upd1_08.pak"
+            ]
+            .map(PathBuf::from)
+        );
     }
 
     /// Мод сообщества из поставки: `Mods/vz_grenades` с `info.txt` в нижнем регистре и `mod.pak`, двойник `._mod.pak` пропускается.

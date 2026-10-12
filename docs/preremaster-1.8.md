@@ -10,31 +10,55 @@
 KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0 cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed -level h_house -sandbox
 ```
 
-Порт читает карту доремастера сам: если `Maps/<карта>.mllev` нет, берёт `models/<карта>.bsp`
-(`level::assets::LevelAssets::level_bytes`), а `LevelDocument::parse` по магии `MSAV` отдаёт её
+Игру порт узнаёт по ключу шифра паков (`options::game_kind`). Карту 1.8 берёт из
+`models/<карта>.bsp` (`level::assets::LevelAssets::level_bytes`), а `LevelDocument::parse` по магии `MSAV` отдаёт её
 читателю `data::level::bsp`. Дальше уровень идёт общим путём порта: рендер, лайтмапы, двери,
 лифт, ореолы, звуки, сетка, расстановка.
 
 Что работает на h_house: вся геометрия и объекты (104), лайтмапы, ореолы, 12 тел со скинами
 доремастера, отряд. Все 28 карт `.bsp` разбираются без ошибок.
 
+Что даёт `kdrport_update/pc18/` (решение владельца 2026-10-12: баланс как в ремастере, числа —
+данными, не кодом; у `game.exe` этих файлов нет, числа зашиты в код):
+- `Scripts/pol/unit_inv.txt` — таблица ремастера. Без неё у ВСЕХ тел нет очков хода
+  (`movement = None`), и это мешает не только в бою: ходьба запрещена и вне боя
+  (`tactical/movement.rs`), панель не показывает ОД, ИИ не считает ходы. Прежнее «вне боя
+  (`-sandbox`) не мешает» было неверно. Характеристики героев 1.8 и ремастера в одной шкале:
+  у героя h_house 59 ОД, шаг на соседний гекс — 4;
+- `Scripts/camera.txt` (дальность 600), `Scripts/grenade.txt`, `Scripts/loadprogress.txt` —
+  файлы ремастера байт в байт;
+- `Scripts/progress.txt` — прямоугольник полосы загрузки 1.8: `235 440 615 457` — те же числа,
+  что `game.exe` передаёт `sub_492620` в конструкторе `LoadingScreen` (`sub_4D0520`, {ПСК},
+  целые константы; экран загрузки 1.8 — 640×480, полоса `progress_*.tga` 381×18). У ремастера
+  `114 391 714 408` для экрана 800×600 на 1.8 вылез бы за картинку;
+- `Scripts/startlevel.txt` — `h_house`: `game.exe` новую игру начинает с него (`sub_4D4000`,
+  литерал).
+Проверка: `crates/harness/scenarios/pc18/` (`tests/other_games.rs`) — герой ходит по клику, ОД
+видны и тратятся (вне боя не тратятся); `tests/scene/game_kinds.rs`.
+
+Порядок паков `data/`: основные, затем `upd1_04 < upd1_06 < upd1_08` (`data::vfs`,
+`order_paks_pc18`). `game.exe` упорядочивает их, как kdgame, по времени создания файла
+(`0x469750`: `_stat64i32`, `st_ctime` в ключ упорядоченного множества `sub_46BF00`) — у
+копии установки это время теряется, поэтому порт задаёт порядок установки явно.
+
+Правки КДР (`kdrport_update/kdr/`: `__sys.act`, `zzz_kdr_patches.act`) к 1.8 не подключаются:
+штурма `specops`/`armored_vechicle` на h_house больше нет.
+
 Чего нет (данные ремастера, которых у доремастера нет):
-- `Scripts/pol/unit_inv.txt` — очки движения не считаются (у `game.exe` эти числа зашиты в код,
-  файла нет); вне боя (`-sandbox`) это не мешает;
 - сюжет: у доремастера он почти весь в данных, но не в актах `.act`. Задания — таблицы
   `scripts/quests/quests_N.txt` (`sub_57F610`: держатель, цели `kill/talk/dead/bring`,
   зависимости, награды, реплики, журнал), реплики — `logic/phrases_N.txt`, `ssphrases.txt`,
   условия сцен — `sscenes/episodeN.txt`; моды могли менять всё это. В коде только 13
   постановочных сцен (`Episode1..4::SceneN`, `FinalVideo*`), таблица называет их по имени
-  (`sub_5B25E0`). Читателя этих таблиц в порте нет; порт подмешивает свои
-  `kdrport_update/Scripts/acts/*.act`, они частично срабатывают;
-- `Scripts/pol/locale*.txt`, `random_phrases.txt`, `loadprogress.txt` — нет подписей, реплик,
-  полосы загрузки;
+  (`sub_5B25E0`). Читателя этих таблиц в порте нет (этапы 5–8 `multi-game.md`);
+- `Scripts/pol/locale*.txt`, `random_phrases.txt` — нет подписей и реплик; ещё нет
+  `seeker.txt`, `sscene_obj.txt`, `ranks.txt` и части `species/*.txt` ремастера;
 - пролёты камеры `.cameras` (только h_house, prison) — читателя нет.
 
 Правки совместимости {ВЫВ ПОРТА}:
 - `data::table::LEGACY_COLUMNS` — колонки, которые добавил ремастер (`shot_bone`, `rank`,
-  `min_rank`, `max_scatter`, …), дописываются таблице доремастера со значением ремастера;
+  `min_rank`, `max_scatter`, …), дописываются таблице доремастера со значением ремастера
+  (только когда игра запуска — 1.8, `core::game_dir::game_kind`);
 - `people.txt`: строка без `sys_name` пропускается, пустой `danger_points` — `0`;
 - шейдер: слова до первого заголовка материала без `{` пропускаются (в `upd1_04.pak`
   `shaders.sys/units.shader` начинается с текста bat-файла);
