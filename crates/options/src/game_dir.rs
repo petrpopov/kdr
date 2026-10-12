@@ -1,5 +1,6 @@
-//! Где лежит установленная игра: поиск каталога, проверка выбранной папки и файл пользователя
-//! `game_dir.txt` с запомненным путём — ОДИН код для игры (`kdrport`) и окна настроек (`kdrport-options`).
+//! Где лежит установленная игра: поиск каталога, проверка выбранной папки и список установок
+//! пользователя ([`crate::installs`], `installs.txt`) — ОДИН код для игры (`kdrport`) и окна
+//! настроек (`kdrport-options`).
 //!
 //! Каталог годен, если в нём узнаётся одна из четырёх игр порта — «Код Доступа: Рай» ремастер,
 //! ремастер 2.1, «Власть Закона: Полицейские истории», «Код Доступа: Рай» 1.8 — ПО ДАННЫМ:
@@ -9,25 +10,26 @@
 //! ([`find_game_root_in`]) — решение владельца:
 //! 1. переменная окружения `KDR_GAME_DIR`: её задают руками, значит хотят именно эту папку
 //!    (решение владельца 2026-10-12; раньше запомненный путь её перебивал);
-//! 2. сохранённый путь из файла пользователя (удачный выбор в окне запоминается);
+//! 2. последняя выбранная установка из списка пользователя (удачный выбор в окне запоминается);
+//!    остальные установки списка сами не выбираются: молча запустить другую игру нельзя;
 //! 3. папка программы (на macOS ещё папка, где лежит `.app`, и папки выше `Contents/MacOS`) и
 //!    текущая папка. В отладочной сборке в конце — зашитый путь машины разработчика.
 //!
-//! Файл пользователя — одна строка с путём:
-//! * macOS `~/Library/Application Support/KDRPort/game_dir.txt`;
-//! * Windows `%APPDATA%\KDRPort\game_dir.txt`;
-//! * Linux `$XDG_CONFIG_HOME/kdrport/game_dir.txt` (по умолчанию `~/.config/kdrport/`).
+//! Список лежит в папке пользователя ([`user_dir_for`]), формат — [`crate::installs`]:
+//! * macOS `~/Library/Application Support/KDRPort/installs.txt`;
+//! * Windows `%APPDATA%\KDRPort\installs.txt`;
+//! * Linux `$XDG_CONFIG_HOME/kdrport/installs.txt` (по умолчанию `~/.config/kdrport/`).
+//!
+//! Прежний `game_dir.txt` (одна строка с путём) читается и переносится в список.
 //!
 //! Чистая логика не читает окружение сама: платформа и переменные приходят параметрами
 //! ([`UserDirEnv`], [`SearchInputs`]), поэтому порядок поиска и путь файла проверяются тестами на
 //! любой ОС и без настоящей домашней папки.
 use crate::game_kind::GameKind;
+use crate::installs::Installs;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
-
-/// Имя файла с запомненным путём к игре.
-pub const GAME_DIR_FILE: &str = "game_dir.txt";
 
 /// Зашитый путь машины разработчика (только отладочные сборки; в поставке его нет).
 #[cfg(debug_assertions)]
@@ -158,33 +160,43 @@ pub fn user_dir() -> Option<PathBuf> {
     user_dir_for(Os::current(), &UserDirEnv::from_process())
 }
 
-/// Читает запомненный путь из `<user_dir>/game_dir.txt`: первая непустая строка. Нет файла или
-/// пусто — `None`. Годность папки здесь НЕ проверяется ([`validate_game_dir`]).
+/// Последняя выбранная установка из списка в `user_dir` (`installs.txt`, иначе прежний
+/// `game_dir.txt`). Нет списка или отметки — `None`. Годность папки здесь НЕ проверяется
+/// ([`validate_game_dir`]).
 #[must_use]
 pub fn read_saved(user_dir: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(user_dir.join(GAME_DIR_FILE)).ok()?;
-    text.lines()
-        .map(|line| line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}'))
-        .find(|line| !line.is_empty())
-        .map(PathBuf::from)
+    Installs::load(user_dir)
+        .last()
+        .map(|item| item.path.clone())
 }
 
-/// Запоминает путь: создаёт `user_dir`, пишет одну строку.
+/// Запоминает выбор в списке `user_dir`: добавляет установку (игра определяется по данным) и
+/// отмечает её последней выбранной.
 ///
 /// # Errors
 /// Ошибка создания папки или записи файла.
-pub fn write_saved(user_dir: &Path, game_dir: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(user_dir)?;
-    std::fs::write(
-        user_dir.join(GAME_DIR_FILE),
-        format!("{}\n", game_dir.display()),
-    )
+pub fn remember_in(user_dir: &Path, game_dir: &Path) -> std::io::Result<()> {
+    let mut list = Installs::load(user_dir);
+    list.select(game_dir, crate::game_kind::detect_game(game_dir));
+    list.save(user_dir)
+}
+
+/// Убирает установку из списка `user_dir` (только запись в списке, файлы игры не трогаются).
+///
+/// # Errors
+/// Ошибка записи файла.
+pub fn forget_in(user_dir: &Path, game_dir: &Path) -> std::io::Result<()> {
+    let mut list = Installs::load(user_dir);
+    if list.remove(game_dir) {
+        list.save(user_dir)?;
+    }
+    Ok(())
 }
 
 /// Всё, от чего зависит поиск (подменяется в тестах).
 #[derive(Debug, Clone, Default)]
 pub struct SearchInputs {
-    /// Запомненный путь (`game_dir.txt`).
+    /// Последняя выбранная установка из списка пользователя.
     pub saved: Option<PathBuf>,
     /// Значение `KDR_GAME_DIR`.
     pub env_dir: Option<PathBuf>,
@@ -287,8 +299,8 @@ pub fn find_game_root() -> Option<PathBuf> {
 pub enum Lookup {
     /// Игра найдена.
     Found(PathBuf),
-    /// Игра не найдена, но в `game_dir.txt` путь есть и он сейчас не годится (внешний диск не
-    /// подключён, папку переименовали). Файл НЕ трогается: окно предлагает «Повторить» (проверить
+    /// Игра не найдена, но последняя выбранная установка есть и сейчас не годится (внешний диск не
+    /// подключён, папку переименовали). Список НЕ трогается: окно предлагает «Повторить» (проверить
     /// тот же путь заново), «Выбрать другую…» и «Выход».
     SavedUnavailable(PathBuf),
     /// Ничего не найдено и запомненного пути нет: окно выбора папки.
@@ -311,13 +323,32 @@ pub fn lookup() -> Lookup {
     lookup_in(&SearchInputs::from_process())
 }
 
-/// Запоминает выбор в файле пользователя настоящего окружения.
+/// Запоминает выбор в списке пользователя настоящего окружения ([`remember_in`]).
 ///
 /// # Errors
 /// Нет папки пользователя или не записался файл.
 pub fn remember(game_dir: &Path) -> std::io::Result<()> {
-    let dir = user_dir().ok_or_else(|| std::io::Error::other("не найдена папка пользователя"))?;
-    write_saved(&dir, game_dir)
+    remember_in(&user_dir_or_error()?, game_dir)
+}
+
+/// Убирает установку из списка пользователя настоящего окружения ([`forget_in`]).
+///
+/// # Errors
+/// Нет папки пользователя или не записался файл.
+pub fn forget(game_dir: &Path) -> std::io::Result<()> {
+    forget_in(&user_dir_or_error()?, game_dir)
+}
+
+/// Список установок пользователя настоящего окружения (нет папки пользователя — пустой).
+#[must_use]
+pub fn installs() -> Installs {
+    user_dir()
+        .map(|dir| Installs::load(&dir))
+        .unwrap_or_default()
+}
+
+fn user_dir_or_error() -> std::io::Result<PathBuf> {
+    user_dir().ok_or_else(|| std::io::Error::other("не найдена папка пользователя"))
 }
 
 #[cfg(test)]
@@ -419,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn saved_file_round_trip_with_substituted_home() {
+    fn saved_list_round_trip_with_substituted_home() {
         let home = scratch("home");
         let env = UserDirEnv {
             home: Some(home.clone().into_os_string()),
@@ -427,16 +458,72 @@ mod tests {
         };
         let dir = user_dir_for(Os::Linux, &env).unwrap();
         assert_eq!(read_saved(&dir), None);
-        write_saved(&dir, Path::new("/games/Paradise Cracked")).unwrap();
-        assert_eq!(
-            read_saved(&dir),
-            Some(PathBuf::from("/games/Paradise Cracked"))
-        );
+        let first = make_game(&scratch("home-first"));
+        let second = scratch("home-second").join("Paradise Cracked");
+        remember_in(&dir, &first).unwrap();
+        remember_in(&dir, &second).unwrap();
+        assert_eq!(read_saved(&dir), Some(second));
         assert!(dir.starts_with(&home));
-        // Перезапись заменяет путь; пустые строки и пробелы вокруг не мешают.
-        std::fs::write(dir.join(GAME_DIR_FILE), "\n  /a/b  \r\n/c\n").unwrap();
+        let list = Installs::load(&dir);
+        assert_eq!(list.items().len(), 2);
+        assert_eq!(list.items()[0].game, GameKind::KdrRemaster);
+        // Каталог второй раз не добавляется, но становится последним.
+        remember_in(&dir, &first).unwrap();
+        assert_eq!(Installs::load(&dir).items().len(), 2);
+        assert_eq!(read_saved(&dir), Some(first.clone()));
+        // Убрать из списка: файлы игры не трогаются.
+        forget_in(&dir, &first).unwrap();
+        assert_eq!(read_saved(&dir), None);
+        assert_eq!(Installs::load(&dir).items().len(), 1);
+        assert!(first.join("Maps").join("h_house.mllev").is_file());
+    }
+
+    /// Из нескольких установок выбирается последняя выбранная; недоступная последняя не
+    /// подменяется молча другой установкой списка и из списка не пропадает.
+    #[test]
+    fn the_last_chosen_install_wins_and_an_unavailable_one_stays_listed() {
+        let user = scratch("multi-user");
+        let kdr = make_game(&scratch("multi-kdr"));
+        let other = make_game(&scratch("multi-other"));
+        let disk = scratch("multi-disk").join("T7");
+        remember_in(&user, &kdr).unwrap();
+        remember_in(&user, &other).unwrap();
+        let inputs = |user: &Path| SearchInputs {
+            saved: read_saved(user),
+            cwd: Some(scratch("multi-cwd")),
+            ..SearchInputs::default()
+        };
+        assert_eq!(lookup_in(&inputs(&user)), Lookup::Found(other));
+        // KDR_GAME_DIR главнее списка.
+        let with_env = SearchInputs {
+            env_dir: Some(kdr.clone()),
+            ..inputs(&user)
+        };
+        assert_eq!(lookup_in(&with_env), Lookup::Found(kdr.clone()));
+        // Последняя выбрана на отключённом диске: окно «недоступна», а не другая игра из списка.
+        remember_in(&user, &disk).unwrap();
+        assert_eq!(
+            lookup_in(&inputs(&user)),
+            Lookup::SavedUnavailable(disk.clone())
+        );
+        let list = Installs::load(&user);
+        assert_eq!(list.items().len(), 3);
+        assert_eq!(list.get(&disk).unwrap().game, GameKind::Unknown);
+        // Игра рядом с программой находится и при недоступной последней.
+        let beside = SearchInputs {
+            exe: Some(kdr.join("KDRPort").join("kdrport")),
+            ..inputs(&user)
+        };
+        assert_eq!(lookup_in(&beside), Lookup::Found(kdr));
+        assert_eq!(Installs::load(&user).items().len(), 3);
+    }
+
+    #[test]
+    fn the_old_one_line_file_still_gives_the_saved_path() {
+        let dir = scratch("legacy-line");
+        std::fs::write(dir.join(crate::installs::LEGACY_FILE), "\n  /a/b  \r\n/c\n").unwrap();
         assert_eq!(read_saved(&dir), Some(PathBuf::from("/a/b")));
-        std::fs::write(dir.join(GAME_DIR_FILE), "  \n").unwrap();
+        std::fs::write(dir.join(crate::installs::LEGACY_FILE), "  \n").unwrap();
         assert_eq!(read_saved(&dir), None);
     }
 
@@ -486,7 +573,7 @@ mod tests {
         };
         let user = user_dir_for(Os::Linux, &env).unwrap();
         let disk = scratch("unavail-disk").join("T7").join("Games");
-        write_saved(&user, &disk).unwrap();
+        remember_in(&user, &disk).unwrap();
         let inputs = SearchInputs {
             saved: read_saved(&user),
             cwd: Some(scratch("unavail-cwd")),

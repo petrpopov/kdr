@@ -60,6 +60,12 @@
   (`kdrport_config/`, `kdrport_logs/`, `saves/`, `.kdrport_cache/`): у каждой игры свои.
 - `migrate_legacy_layout` трогает только каталоги, где порт уже работал.
 
+Статус: сделано (2026-10-13). Список — `options::installs` (`installs.txt`, старый `game_dir.txt`
+переносится), `remember`/`forget`/`installs` в `options::game_dir`; `discover_game_root` и
+`kdrport-options` ищут игру общим поиском с проверкой. Options: внизу «Игра: [список]» и «Добавить
+каталог игры…», вкладка «Запуск» — список с «Убрать из списка»; окно выбора папки показывает тот же
+список.
+
 ## Этап 3. Обновления раздельно по играм
 
 - `kdrport_update/` → `common/`, `kdr/`, `kdr21/`, `vz/`, `pc18/`. Подключаются `common` и
