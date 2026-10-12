@@ -10,7 +10,7 @@
 //! * байтовые ([`Assets::read_bytes`], [`Assets::file_source`], [`Assets::sound_scripts`]) идут прямо в VFS: байты пака расшифровываются/распаковываются в памяти и диска не касаются;
 //! * прежний путевой API ([`Assets::asset`], [`Assets::screen_file`], …) при первом обращении материализует запись пака в каталог кэша под корнем игры и отдаёт этот путь, чтобы сотни путевых читателей порта работали как были, а байты шли из паков. Кэш контентно-стабилен (извлечь, если нет); это артефакт порта.
 use options::paths::remove_tree_tolerant;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -51,6 +51,8 @@ pub struct Assets {
     texture_fallback_diagnostics: Mutex<BTreeMap<String, String>>,
     /// Какая игра под `base`: определяется по данным один раз при построении VFS (`options::game_kind`).
     detection: options::game_kind::Detection,
+    /// Слой перевода 1.8 ([`Assets::converted`]).
+    converted: Option<super::convert_pc18::Converted>,
 }
 
 /// Куда разрешается логическое имя: настоящий файл на диске (оверлей или рабочий каталог) или запись смонтированного набора паков.
@@ -131,18 +133,22 @@ impl Assets {
         if let Some(base_str) = base.to_str() {
             system.mount(Arc::new(mll_fs::HddSubFs::new(base_str)));
         }
+        // Слои ВЫШЕ перевода 1.8 собираются отдельно: их имена перевод не перекрывает.
+        let mut upper = HashMap::new();
         // Добавочные файлы `kdrport_update/`: бьют рабочий каталог, уступают моду. Из каждого
         // корня — только `common/` и каталог своей игры ([`update_layers`]).
         for dir in update_layers(extra_update, &base, detection.kind) {
-            walk_disk_root(&dir, &dir, &mut index);
+            walk_disk_root(&dir, &dir, &mut upper);
         }
         // Мод: паки, затем его файлы на диске (`Mods/<мод>/...`, пути относительно каталога мода).
         for dir in dirs.iter().filter(|dir| is_mod_dir(dir)) {
-            mount_dir(dir, &mut system, &mut index);
-            walk_disk_root(dir, dir, &mut index);
+            mount_dir(dir, &mut system, &mut upper);
+            walk_disk_root(dir, dir, &mut upper);
         }
+        let above: HashSet<String> = upper.keys().cloned().collect();
+        index.extend(upper);
         let cache_dir = cache_root_for(&base);
-        Self {
+        let mut assets = Self {
             base,
             system,
             index,
@@ -150,7 +156,45 @@ impl Assets {
             missing_texture_diagnostics: Mutex::new(BTreeSet::new()),
             texture_fallback_diagnostics: Mutex::new(BTreeMap::new()),
             detection,
+            converted: None,
+        };
+        if assets.detection.kind == options::game_kind::GameKind::PreRemaster18 {
+            assets.attach_converted(&above);
         }
+        assets
+    }
+
+    /// Слой перевода 1.8 ([`super::convert_pc18`]): перевести (или взять готовое по метке) и
+    /// подключить ВЫШЕ паков и файлов игры, НИЖЕ `kdrport_update` и мода — имена из `above`
+    /// перевод не перекрывает (`docs/data-priority.md`). Входы переводчик читает через весь VFS:
+    /// исправленная таблица 1.8 в `kdrport_update/pc18/` переводится вместо исходной.
+    fn attach_converted(&mut self, above: &HashSet<String>) {
+        let read = |logical: &str| self.read_bytes(logical);
+        let Some(converted) = super::convert_pc18::ensure(&self.base, &read) else {
+            eprintln!("kdr convert 1.8: перевода нет — задания, сцены и имена 1.8 не подключены");
+            return;
+        };
+        let mut layer = HashMap::new();
+        walk_disk_root(&converted.dir, &converted.dir, &mut layer);
+        for (key, source) in layer {
+            // Метка и журнал лежат в корне слоя — не данные игры.
+            if !key.contains('/') || above.contains(&key) {
+                continue;
+            }
+            self.index.insert(key, source);
+        }
+        eprintln!(
+            "kdr convert 1.8: слой {} (метка {})",
+            converted.dir.display(),
+            converted.stamp
+        );
+        self.converted = Some(converted);
+    }
+
+    /// Перевод 1.8, подключённый к этому VFS (`None` — не 1.8 или перевода нет).
+    #[must_use]
+    pub fn converted(&self) -> Option<&super::convert_pc18::Converted> {
+        self.converted.as_ref()
     }
 
     /// Какая игра под корнем (по данным, `options::game_kind`).
@@ -672,7 +716,10 @@ fn walk_disk_root(base: &Path, root: &Path, index: &mut HashMap<String, Source>)
         if file_type.is_dir() {
             // Не источник VFS оригинала и не то, что должен видеть движок.
             if root == base
-                && (name == UNPACKED_DIR_NAME || name == CACHE_DIR_NAME || name == UPDATE_DIR_NAME)
+                && (name == UNPACKED_DIR_NAME
+                    || name == CACHE_DIR_NAME
+                    || name == UPDATE_DIR_NAME
+                    || name == super::convert_pc18::CONVERTED_DIR_NAME)
             {
                 continue;
             }
