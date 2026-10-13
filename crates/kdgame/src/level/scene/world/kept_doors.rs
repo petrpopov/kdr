@@ -7,7 +7,12 @@
 //! секцию карты в `saves\levels.dat`: кусок `level_objects_data` = имя + байт «фаза > 0.5»
 //! (`sub_55B390(1)` → `sub_501400`, байт — `sub_516880`). Вход читает секцию своей карты
 //! (`sub_55B390(0)`) и ставит фазу каждому имени (`sub_516B80` → `sub_4AFFF0(объект, байт, 0)`):
-//! открытая дверь остаётся открытой навсегда. Каталог секций пишется верно: 4 байта значения и
+//! открытая дверь остаётся открытой навсегда. Тот же кусок несёт второе множество — РАЗРУШЕННЫЕ
+//! имена `dword_6CDD90` (взрыв `sub_4A80A0` → `DamagerImp::DSBridge` слот 2 `sub_518CC0` →
+//! `sub_5015A0`: имя уходит из открытых в разрушенные); вход по каждому зовёт `sub_4AA0D0` —
+//! открыть клетки (`sub_4A8EB0(1.0)`) и стереть объект из реестра сцены (`sub_4AA800` →
+//! деструктор `DynObject` `sub_4AFC10`). Порт: [`crate::logic::destroyed_memory`] (взорванные
+//! двери пишет `GameScene::blow_doors_open` только на 1.8). Каталог секций пишется верно: 4 байта значения и
 //! имя с нулём (`sub_519710`: `0x51972B push 4`, `0x519744 inc eax`), читается так же
 //! (`sub_5194B0`).
 //!
@@ -22,8 +27,9 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Данные этой сцены — доремастер 1.8 (`game.exe`).
-    fn keeps_doors_open(&self) -> bool {
+    /// Данные этой сцены — доремастер 1.8 (`game.exe`): у него секции `levels.dat` читаются на
+    /// входе, и открытые двери, и взорванные объекты переживают уход с карты.
+    pub(in crate::level::scene) fn keeps_doors_open(&self) -> bool {
         self.level.assets.game() == crate::core::game_dir::GameKind::PreRemaster18
     }
 
@@ -35,9 +41,13 @@ impl GameScene {
             return;
         }
         let clock = self.world.clock_seconds;
+        // Разрушенное имя `sub_5015A0` (из `sub_518CC0`) переносит из множества открытых
+        // `dword_6CDD88` в множество разрушенных `dword_6CDD90`: открытым оно не пишется.
+        let destroyed = crate::logic::destroyed_memory::names_for(&self.level.name);
         let open: std::collections::BTreeSet<String> =
             crate::logic::door_memory::remembered_names()
                 .into_iter()
+                .filter(|name| !destroyed.contains(name))
                 .filter(|name| {
                     self.objects.doors.get(name).is_some_and(|door| door.open)
                         || self

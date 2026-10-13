@@ -94,6 +94,7 @@
 - [`port.sound.hover_fallback`](yolo.md#portsoundhover_fallback) — Звук при наведении на кнопки
 - [`port.yolo.big_squad`](yolo.md#portyolobig_squad) — Отряд больше шести
 - [`port.yolo.carry_transport`](yolo.md#portyolocarry_transport) — Транспорт едет с отрядом
+- [`port.yolo.concurrent_orders`](yolo.md#portyoloconcurrent_orders) — Приказы нескольким бойцам
 - [`port.yolo.enabled`](yolo.md#portyoloenabled) — YOLO mode
 - [`port.yolo.implant_extraction`](yolo.md#portyoloimplant_extraction) — Извлечение имплантов с последствиями
 - [`port.yolo.music_no_heavy`](yolo.md#portyolomusic_no_heavy) — Не включать тяжёлую тему боя

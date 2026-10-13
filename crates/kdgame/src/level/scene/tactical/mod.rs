@@ -7,6 +7,7 @@ mod body_transforms;
 mod campaign;
 mod click;
 mod combat_mode;
+mod concurrent_orders;
 mod fast_access;
 mod first_phrase;
 mod hidden_movement;

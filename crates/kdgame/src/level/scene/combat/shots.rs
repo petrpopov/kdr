@@ -252,7 +252,8 @@ impl GameScene {
     /// `false`, если не выстрелено вовсе (причина в логе): ничего не выбрано, под курсором нет тела, стрелок без оружия или выстрел отвергнут сразу.
     pub(in crate::level::scene) fn fire_at_cursor(&mut self) -> bool {
         // `EntityShootManager` достигается только через пропускаемую ветку ввода — [`Self::player_input_locked`]. Это вход ИГРОКА; ИИ стреляет через [`Self::fire_between`] — нижнюю половину менеджера, она остаётся достижимой.
-        if self.player_input_locked() {
+        // YOLO «приказы нескольким бойцам»: выстрел свободного бойца поверх чужих ходьб ([`Self::move_or_shot_order_locked`]; выключено — то же, что [`Self::player_input_locked`]).
+        if self.move_or_shot_order_locked() {
             return false;
         }
         let Some(shooter_index) = self.world.selected else {

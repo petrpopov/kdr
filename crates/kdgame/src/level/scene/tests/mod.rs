@@ -28,6 +28,7 @@ mod breakage;
 mod burst_timing;
 mod camera;
 mod cells;
+mod concurrent_orders;
 mod console;
 mod console_commands;
 mod containers;

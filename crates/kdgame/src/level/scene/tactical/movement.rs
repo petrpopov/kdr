@@ -350,7 +350,11 @@ impl GameScene {
             run_accuracy,
             mask,
             input_mode: ActivityInput::Open,
+            concurrent: false,
+            started_in_combat: self.world.combat.current,
         });
+        // YOLO «приказы нескольким бойцам»: пометить параллельные ходьбы (выключено — ничего).
+        self.mark_concurrent_walks(index);
         // Старт НЕ-стрелковой активности: `ActivityStatusSender` кладёт в флаги слово `1` (`sub_583B20`), биты «снова та же цель»/«попал» и счётчик промахов гаснут ([`Self::shoot_voice_other_activity`]).
         self.shoot_voice_other_activity(index);
         self.note_walk_started(index);
@@ -407,7 +411,12 @@ impl GameScene {
 
     /// Нажатие ЛКМ посреди ИГРОКОВОЙ ходьбы ≙ слот 1 `ActivityInputManager` (`sub_569E80`): ввод в это время не читается, но снимок мыши смотрят. Двойной клик (`0x70DA78`) → режим `2` (ходьба доигрывается мгновенно), иначе нажатие ЛКМ → режим `0`; из режима `1` выход один раз ([`ActivityInput`]). ОТСТУПЛЕНИЕ: условие времени оригинала `GetDoubleClickTime() + *(форма+0x104) > часы` ({ДИЗ 0x569EA1..0x569EDE}) не воспроизведено — поле +0x104 никто не пишет (конструктор обнуляет объект +0xFC), смысл не установлен; считается выполненным. Зовётся ДО разбора клика: клик, ставящий новую ходьбу, ещё не видит своей активности.
     pub(in crate::level::scene) fn activity_input_press(&mut self, was_double: bool) {
+        // YOLO «приказы нескольким бойцам»: щелчок, которым отдают приказ другому бойцу, не трогает чужие ходьбы — только ходьбу выбранного.
+        let only = self.concurrent_orders_on().then_some(self.world.selected);
         for active in &mut self.movement.active {
+            if only.is_some_and(|selected| selected != Some(active.index)) {
+                continue;
+            }
             if active.mask == activity::MASK_MOVE_PLAYER && active.input_mode == ActivityInput::Open
             {
                 active.input_mode = if was_double {
@@ -533,6 +542,10 @@ impl GameScene {
                             active.danger_armed = armed;
                         }
                     }
+                }
+                // YOLO «приказы нескольким бойцам»: параллельная ходьба встаёт, если посреди неё начался бой (выключено — ничего). До гейта врага: он сдвигает счётчик спрошенных гексов.
+                if self.concurrent_walk_halts_for_combat(slot) {
+                    return false;
                 }
                 // Ходьба идёт дальше, но вопрос слота 2 цепочки задаётся раз на каждый ВОШЕДШИЙ гекс, где его и задаёт `sub_5BBA40` (сначала списать, потом спросить), а вновь замеченный враг закрывает активность, как отказ шага.
                 // Вопрос задаётся ЭТОЙ ходьбе (`walker`), не «единственному слоту».
@@ -1091,6 +1104,8 @@ impl GameScene {
         {
             self.movement.sighting_interrupts.insert(walker, enemy);
         }
+        // YOLO «приказы нескольким бойцам»: отложенный конец хода снимается — игрок должен увидеть врага до передачи хода.
+        self.turn.end_turn_deferred = false;
         // Хвост тот же, что у прибытия: трасса, стоп-кадр, позиция/разворот, слои, боевой режим, отложенные подходы («снимается всегда, дошёл боец или нет»).
         self.halt_walk_at_hex(walker, hex, final_position, final_facing);
     }
@@ -1279,6 +1294,10 @@ pub(in crate::level::scene) struct ActiveMovement {
     pub(in crate::level::scene) mask: u32,
     /// ≙ `MoveActivity+0x3C` ({ДИЗ sub_5BB8B0}): что ввод игрока сделал с идущей активностью.
     pub(in crate::level::scene) input_mode: ActivityInput,
+    /// YOLO «приказы нескольким бойцам»: ходьба шла одновременно с другим приказом игрока ([`GameScene::mark_concurrent_walks`]). У оригинала такого не бывает; выключено — всегда `false`.
+    pub(in crate::level::scene) concurrent: bool,
+    /// Был ли бой на старте ходьбы: параллельная ходьба, начатая вне боя, встаёт, когда бой начался ([`GameScene::concurrent_walk_halts_for_combat`]).
+    pub(in crate::level::scene) started_in_combat: bool,
 }
 
 /// Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` выход один раз и насовсем: в `0` (одиночное нажатие ЛКМ — двойной клик после него уже не работает) или в `2` (двойной клик — мувер `sub_4507D0` видит `controller->slot1() == (mode == 2)` и зовёт `sub_450130`, доигрывающий весь путь за кадр).

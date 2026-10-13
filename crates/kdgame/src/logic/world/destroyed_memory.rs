@@ -99,9 +99,15 @@ pub fn names_for(level: &str) -> BTreeSet<String> {
     })
 }
 
-/// Вход в уровень память НЕ трогает: чистит только новая игра. Сигнатура хранит аргумент места: та же шина, что у [`crate::logic::door_memory::begin_level`].
-pub fn begin_level(_episode_changed: bool) {
-    // Намеренно пусто.
+/// Вход в уровень память НЕ трогает: чистит только новая игра. Исключение — доремастер 1.8
+/// (`forget_all` = смена эпизода на данных 1.8): у `game.exe` разрушенное хранит только файл
+/// `levels.dat` (множество `dword_6CDD90` куска `level_objects_data`), а смена эпизода
+/// пересоздаёт его пустым (`sub_55B2A0` событие 1) — как [`crate::logic::door_memory::begin_level`]
+/// забывает `kept_open`.
+pub fn begin_level(forget_all: bool) {
+    if forget_all {
+        with(|memory| memory.destroyed.clear());
+    }
 }
 
 /// Новая игра: память пуста (≙ класс `sub_579D50`, рядом с [`crate::logic::kills::Kills::reset_for_new_game`]).
@@ -130,6 +136,19 @@ mod tests {
         assert!(was_destroyed("h_house", "CartonBox_02"));
         // То же имя на другой карте НЕ разрушено: памяти карт раздельны, как секции levels.dat оригинала.
         assert!(!was_destroyed("china_town", "CartonBox_02"));
+        reset_for_tests();
+    }
+
+    /// Обычный вход память держит; смена эпизода на данных 1.8 (`forget_all`) — стирает, как
+    /// пустой `levels.dat` `game.exe`.
+    #[test]
+    fn only_a_preremaster_episode_change_forgets_the_destroyed() {
+        reset_for_tests();
+        record_destroyed("prison", "door_entr_01");
+        begin_level(false);
+        assert!(was_destroyed("prison", "door_entr_01"));
+        begin_level(true);
+        assert!(names_for("prison").is_empty());
         reset_for_tests();
     }
 

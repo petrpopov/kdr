@@ -19,6 +19,17 @@ pub(in crate::level::scene) struct PendingApproaches {
 }
 
 impl PendingApproaches {
+    /// Ждёт ли хоть один подход своего прибытия (любой из шести видов).
+    #[must_use]
+    pub(in crate::level::scene) fn any_pending(&self) -> bool {
+        self.use_.is_some()
+            || self.hack.is_some()
+            || self.treatment.is_some()
+            || self.shipment.is_some()
+            || self.object.is_some()
+            || self.corpse.is_some()
+    }
+
     /// Снятие номера с подходов: использование, взлом и посадка держат ДВА номера, и наследование любого открыло бы прилавок/взлом/посадку чужого тела. Подходы к объекту и трупу НЕ чистятся.
     pub(in crate::level::scene) fn forget(&mut self, number: usize) {
         if self

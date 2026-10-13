@@ -6,7 +6,8 @@ impl GameScene {
     /// `over_ui` больше не литерал `false`: HUD есть, и ответ [`Self::cursor_over_ui`] питает цепочку — клик над интерфейсом разрешается в [`CursorManager::Menu`], который ничего не делает, вместо хода тела на гекс за панелью.
     /// Метод больше НЕ выбирает менеджер: `mgr->onClick` (слот 1) у оригинала вызывается из `sub_570DA0` уже над выбранным менеджером — выбор кадровый, он в [`Self::refresh_cursor_manager`]. Здесь остался диспетчер по [`CursorState::manager`], иначе картинка курсора и действие клика считались бы по двум копиям цепочки и разошлись бы.
     pub(in crate::level::scene) fn handle_tactical_click(&mut self) {
-        if self.player_input_locked() {
+        // YOLO «приказы нескольким бойцам»: выбор бойца проходит поверх идущих ходьб; что дальше — решает менеджер ниже ([`Self::selection_input_locked`]; выключено — то же, что [`Self::player_input_locked`]).
+        if self.selection_input_locked() {
             // Диагностика «молчаливых выходов» (баг lift): клик не дошёл до менеджеров.
             eprintln!(
                 "kdr level {}: tactical click REFUSED: player_input_locked \
@@ -35,6 +36,20 @@ impl GameScene {
             "kdr level {}: tactical click: manager={:?} pick={:?} selected={:?}",
             self.level.name, self.cursor.manager, self.cursor.pick, self.world.selected
         );
+        // YOLO «приказы нескольким бойцам»: поверх идущих ходьб доступны только выбор, ходьба и выстрел; прочие менеджеры ждут, как у оригинала. Выключено — проверка уже пройдена выше, ветка не срабатывает.
+        let order_locked = match self.cursor.manager {
+            CursorManager::Menu | CursorManager::Null | CursorManager::Select => false,
+            CursorManager::Move | CursorManager::Attack => self.move_or_shot_order_locked(),
+            _ => self.player_input_locked(),
+        };
+        if order_locked {
+            eprintln!(
+                "kdr level {}: tactical click REFUSED for manager {:?}: an order is still in flight \
+                 (YOLO concurrent_orders)",
+                self.level.name, self.cursor.manager
+            );
+            return;
+        }
         match self.cursor.manager {
             CursorManager::Menu | CursorManager::Null => {}
             CursorManager::Hack => {
@@ -159,8 +174,8 @@ impl GameScene {
     /// Тихий (диагностируемый, не паникующий) no-op, когда идти нечему: нет выбора, сетки или гекса курсора; тело уже на целевом гексе; цель недостижима; у тела нет снимка [`PopulationPlacement::movement`](crate::logic::placement::PopulationPlacement::movement)/[`PopulationPlacement::walk_speed`](crate::logic::placement::PopulationPlacement::walk_speed) (машина/торговец, нет `unit_inv.txt` или вид без измеримого клипа `Walk`); доступный бюджет ([`crate::logic::movepoints::hex_budget`]) — ноль гексов (не хватает MP на один гекс или тело перегружено — то и другое отказывает на гейте первого шага `sub_5BB8B0` и в бою, и вне его, [`crate::logic::movement::MovingBody::start`]).
     /// Ходьбы пер-тельные; заказ НЕ трогает чужие ходьбы. ПОВТОРНЫЙ заказ телу с живой ходьбой заменяет её, заказ поверх СКРИПТОВОЙ ходьбы того же тела — отказ (лэтч `RealEntity+596`, [`Self::start_move_along`]).
     pub(in crate::level::scene) fn start_move_to_cursor(&mut self) {
-        // Второй клик посреди ходьбы: `sub_569F30` не пускает его ни к какому менеджеру ([`Self::player_input_locked`]); без этой строки порт перестраивал маршрут от гекса, где началась ПРЕРВАННАЯ ходьба, и брал плату повторно.
-        if self.player_input_locked() {
+        // Второй клик посреди ходьбы: `sub_569F30` не пускает его ни к какому менеджеру ([`Self::player_input_locked`]); без этой строки порт перестраивал маршрут от гекса, где началась ПРЕРВАННАЯ ходьба, и брал плату повторно. YOLO «приказы нескольким бойцам» ослабляет проверку для ДРУГОГО, свободного бойца ([`Self::move_or_shot_order_locked`]).
+        if self.move_or_shot_order_locked() {
             // Диагностика «молчаливых выходов» (баг lift: приказ движения умирает без лога): метод зовётся ТОЛЬКО на клик, строка не спамит.
             eprintln!(
                 "kdr level {}: move order REFUSED: player_input_locked (activity_in_flight={}, \
@@ -240,7 +255,9 @@ impl GameScene {
             return false;
         }
         // Снимок движения и скорость клипа проверяются (и диагностируются) в `Self::start_move_along`, который и строит ходока. Занятость — ходоковая ([`Self::walker_occupancy`]): СОБСТВЕННЫЙ габарит ходока себя не блокирует (волна должна выйти из центра footprint), ЧУЖИЕ тела для техники блокируют ЦЕЛЫМ sweep'ом габарита (`sub_55AD30` → `sub_55C3F0`, 1/3/5 клеток): поле проходимости оригинала строит отдельный визитор, которому передаётся сама сущность (`sub_55D4C0` → `sub_55A3D0`); детали не разобраны. Пешеход (`rings == 0`) получает ПОЛНУЮ одинарную занятость — пеший поток блокирует и враждебные клетки (правило «давить врагов» корпусное, [`Self::walker_occupancy`]).
-        let occupancy = self.walker_occupancy(index, placement);
+        let mut occupancy = self.walker_occupancy(index, placement);
+        // YOLO «приказы нескольким бойцам»: чужие идущие пути заняты (выключено — ничего).
+        self.reserve_concurrent_routes(index, &mut occupancy);
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
         let Some(path) = field.path_to(sealed, target_hex) else {
             eprintln!(
