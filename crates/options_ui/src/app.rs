@@ -12,6 +12,7 @@ use options::{GameKind, Keymap, ModInfo, Settings};
 use std::path::{Path, PathBuf};
 
 mod keys_page;
+mod rows;
 pub(crate) mod saves_page;
 
 /// Вкладка окна.
@@ -97,7 +98,8 @@ pub struct OptionsApp {
     tab: Tab,
     show_all: bool,
     message: Option<(String, bool)>,
-    logo: Option<egui::TextureHandle>,
+    /// Картинки игр слева (КДР, ВЗ); `None` внутри — PNG не прочитался, на месте картинки пусто.
+    logos: Option<[Option<egui::TextureHandle>; 2]>,
     plan: Plan,
     frames: u32,
     /// Редактор сейвов (вкладка «Сейвы»).
@@ -210,7 +212,7 @@ impl OptionsApp {
             None => Ok(()),
         };
         self.message = Some(match saved {
-            Ok(()) => (format!("Убрано из списка: {}", path.display()), false),
+            Ok(()) => (format!("Убрано из списка: {}", folder_name(path)), false),
             Err(error) => (format!("Список установок не сохранён: {error}"), true),
         });
     }
@@ -275,7 +277,7 @@ impl OptionsApp {
             available: Vec::new(),
             installs_dir: None,
             unpack_job: None,
-            logo: None,
+            logos: None,
             plan,
             frames: 0,
             saves,
@@ -313,7 +315,7 @@ impl OptionsApp {
                 let shared = self
                     .port_path
                     .as_ref()
-                    .map(|path| format!(" и {} (общие настройки порта)", path.display()))
+                    .map(|path| format!(" и {} (общие настройки порта)", folder_name(path)))
                     .unwrap_or_default();
                 self.message = Some((
                     format!("Сохранено: {}{shared}", self.shown(&self.cfg_path)),
@@ -328,75 +330,66 @@ impl OptionsApp {
         }
     }
 
-    fn logo_texture(&mut self, ctx: &egui::Context) -> egui::TextureId {
-        if self.logo.is_none() {
-            let mut decoder = png::Decoder::new(std::io::Cursor::new(
-                include_bytes!("../assets/logo.png").as_slice(),
-            ));
-            decoder.set_transformations(png::Transformations::EXPAND);
-            if let Ok(mut reader) = decoder.read_info() {
-                let mut buf = vec![0; reader.output_buffer_size()];
-                if let Ok(info) = reader.next_frame(&mut buf) {
-                    let size = [info.width as usize, info.height as usize];
-                    let rgba: Vec<u8> = match info.color_type {
-                        png::ColorType::Rgb => buf[..info.buffer_size()]
-                            .chunks_exact(3)
-                            .flat_map(|px| [px[0], px[1], px[2], 255])
-                            .collect(),
-                        _ => buf[..info.buffer_size()].to_vec(),
-                    };
-                    let image = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
-                    self.logo = Some(ctx.load_texture("logo", image, egui::TextureOptions::LINEAR));
-                }
-            }
+    /// Картинки игр слева: КДР (из `Options.exe` ремастера) и «Власть Закона» (из стартового окна
+    /// `StartUp.exe` ВЗ: `Launcher/images`) — обе вшиты в программу, из каталога игры ничего не читается.
+    fn logo_textures(&mut self, ctx: &egui::Context) -> [egui::TextureId; 2] {
+        if self.logos.is_none() {
+            let load = |name: &str, bytes: &[u8]| {
+                decode_png(bytes)
+                    .map(|image| ctx.load_texture(name, image, egui::TextureOptions::LINEAR))
+            };
+            self.logos = Some([
+                load("logo_kdr", include_bytes!("../assets/logo.png")),
+                load("logo_vz", include_bytes!("../assets/vz_logo.png")),
+            ]);
         }
-        self.logo
-            .as_ref()
-            .map_or(egui::TextureId::default(), egui::TextureHandle::id)
+        let ids = self.logos.as_ref().map(|[kdr, vz]| {
+            [kdr, vz].map(|t| {
+                t.as_ref()
+                    .map_or(egui::TextureId::default(), egui::TextureHandle::id)
+            })
+        });
+        ids.unwrap_or_default()
     }
 
     fn side_panel(&mut self, ui: &mut egui::Ui) {
-        let logo = self.logo_texture(ui.ctx());
-        ui.add_space(6.0);
-        ui.image(egui::load::SizedTexture::new(
-            logo,
-            egui::vec2(93.0, 302.0) * 0.8,
-        ));
+        let [kdr, vz] = self.logo_textures(ui.ctx());
+        ui.add_space(8.0);
+        // Две картинки рядом в пропорциях 93×302; по высоте окна уменьшаются, чтобы вкладки поместились.
+        let tabs = Tab::all(self.show_all);
+        let gap = 6.0;
+        let tabs_height = tabs.len() as f32 * (theme::SIZE_TAB + 20.0) + 34.0;
+        let by_width = (ui.available_width() - gap) / 2.0;
+        let by_height = (ui.available_height() - tabs_height) * 93.0 / 302.0;
+        let width = by_width.min(by_height).max(40.0);
+        let size = egui::vec2(width, width * 302.0 / 93.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.add_space(((ui.available_width() - 2.0 * width - gap) / 2.0).max(0.0));
+            ui.image(egui::load::SizedTexture::new(kdr, size))
+                .on_hover_text("Код Доступа: РАЙ");
+            ui.image(egui::load::SizedTexture::new(vz, size))
+                .on_hover_text("Власть Закона: Полицейские истории");
+        });
         ui.add_space(10.0);
-        for tab in Tab::all(self.show_all) {
-            if ui
-                .selectable_label(
-                    self.tab == tab,
-                    RichText::new(tab.title()).size(theme::SIZE_TAB),
-                )
-                .clicked()
-            {
-                self.tab = tab;
-            }
-        }
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for tab in tabs {
+                    if ui
+                        .selectable_label(
+                            self.tab == tab,
+                            RichText::new(tab.title()).size(theme::SIZE_TAB),
+                        )
+                        .clicked()
+                    {
+                        self.tab = tab;
+                    }
+                }
+            });
     }
 
     fn bottom_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.show_all, "Показать все опции")
-                .on_hover_text(
-                    "Редкие, служебные и устаревшие опции — с именем ключа и пояснением.",
-                );
-            ui.add_space(12.0);
-            link(ui, "GitHub", options::links::GITHUB_URL);
-            ui.label(RichText::new(options::links::version_line()).weak().small());
-            if let Some((text, is_error)) = &self.message {
-                let color = if *is_error {
-                    Color32::LIGHT_RED
-                } else {
-                    Color32::from_rgb(120, 200, 120)
-                };
-                ui.label(RichText::new(text).color(color).small());
-            }
-        });
-        ui.add_space(4.0);
-        // Установка, которую открывает окно и запускает «Запуск игры», — строкой прямо над кнопкой.
         if let Some(outcome) = self
             .unpack_job
             .as_mut()
@@ -405,17 +398,46 @@ impl OptionsApp {
             self.unpack_job = None;
             self.finish_unpack(outcome);
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Игра:");
-            self.install_picker(ui);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.show_all, "Показать все опции")
+                .on_hover_text("Редкие и служебные опции, с именами ключей.");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new(options::links::version_line()).weak().small());
+                link(ui, "GitHub", options::links::GITHUB_URL);
+            });
         });
-        if let Some(job) = &self.unpack_job {
-            ui.add_space(4.0);
-            job.show(ui);
+        if let Some((text, is_error)) = &self.message {
+            let color = if *is_error {
+                Color32::LIGHT_RED
+            } else {
+                Color32::from_rgb(120, 200, 120)
+            };
+            ui.add(egui::Label::new(RichText::new(text).color(color).small()).wrap());
         }
         ui.add_space(4.0);
+        // Установка, которую открывает окно и запускает «Запуск игры»: выбор и её кнопки — одной группой.
+        egui::Frame::group(ui.style())
+            .inner_margin(egui::Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                self.install_picker(ui);
+                if let Some(job) = &self.unpack_job {
+                    ui.add_space(4.0);
+                    job.show(ui);
+                }
+            });
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.button("Запуск игры").clicked() && self.save() {
+            let launch = egui::Button::new(
+                RichText::new("Запуск игры")
+                    .size(theme::SIZE_TAB)
+                    .strong()
+                    .color(Color32::WHITE),
+            )
+            .fill(theme::ACCENT)
+            .min_size(egui::vec2(180.0, 34.0));
+            if ui.add(launch).clicked() && self.save() {
                 // Запущенная установка — последняя выбранная: с неё же начнёт `kdrport` без окна настроек.
                 let root = self.root.clone();
                 if let Err(error) = self.remember_install(&root, self.root_game) {
@@ -427,21 +449,22 @@ impl OptionsApp {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Отмена").clicked() {
+                let size = egui::vec2(96.0, 30.0);
+                if ui.add(egui::Button::new("Отмена").min_size(size)).clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 if ui
-                    .add_enabled(self.dirty(), egui::Button::new("Применить"))
+                    .add_enabled(self.dirty(), egui::Button::new("Применить").min_size(size))
                     .clicked()
                 {
                     self.save();
                 }
-                if ui.button("ОК").clicked() && self.save() {
+                if ui.add(egui::Button::new("ОК").min_size(size)).clicked() && self.save() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
         });
-        ui.add_space(4.0);
+        ui.add_space(8.0);
     }
 
     /// Готовые размеры окна: «По экрану» (умолчание), список типовых и размера монитора; выбор ставит ширину и высоту разом.
@@ -453,15 +476,20 @@ impl OptionsApp {
         let current = self.window_size();
         let choices = options::window_size_choices(monitor, current.unwrap_or((1600, 1200)));
         let mut picked = current;
-        label_cell(ui, "Размер окна из списка");
-        egui::ComboBox::from_id_salt("window_size_presets")
-            .selected_text(size_label(current))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut picked, None, size_label(None));
-                for size in &choices {
-                    ui.selectable_value(&mut picked, Some(*size), size_label(Some(*size)));
-                }
-            });
+        let (label_w, control_w) = cell_widths(ui);
+        ui.horizontal(|ui| {
+            rows::label_cell(ui, label_w, "Размер окна");
+            egui::ComboBox::from_id_salt("window_size_presets")
+                .selected_text(size_label(current))
+                .width(control_w)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut picked, None, size_label(None));
+                    for size in &choices {
+                        ui.selectable_value(&mut picked, Some(*size), size_label(Some(*size)));
+                    }
+                });
+        });
+        rows::hint(ui, "Ставит ширину и высоту разом.");
         if picked != current {
             self.set_window_size(picked);
         }
@@ -506,97 +534,101 @@ impl OptionsApp {
         }
     }
 
-    fn option_row(&mut self, ui: &mut egui::Ui, def: &'static OptionDef) {
+    /// Строка настройки в таблице; перед шириной окна — строка «Размер окна» со списком готовых размеров.
+    fn option_row(&mut self, ui: &mut egui::Ui, table: &mut rows::Table, def: &'static OptionDef) {
         if def.key == WIDTH_KEY {
-            self.window_size_picker(ui);
-            ui.add_space(6.0);
+            table.row(ui, |ui| self.window_size_picker(ui));
         }
+        table.row(ui, |ui| self.option_cells(ui, def));
+    }
+
+    /// Подпись слева, контрол в колонке постоянной ширины, «↺» за ним, «?» у правого края; под ними подсказка.
+    fn option_cells(&mut self, ui: &mut egui::Ui, def: &'static OptionDef) {
+        let (label_w, control_w) = cell_widths(ui);
         // «По экрану»: ширина и высота без ползунка (число появится, когда выбран размер из списка).
-        if matches!(def.key, WIDTH_KEY | HEIGHT_KEY) && self.settings.window_by_screen() {
-            ui.horizontal(|ui| {
-                label_cell(ui, def.label);
-                ui.label("по экрану");
-            });
-            if !def.hint.is_empty() {
-                ui.label(RichText::new(def.hint).weak().small());
-            }
-            if self.show_all {
-                ui.label(
-                    RichText::new(format!("{}  ·  по умолчанию по экрану (0)", def.key))
-                        .monospace()
-                        .weak()
-                        .small(),
-                );
-            }
-            ui.add_space(6.0);
-            return;
-        }
+        let by_screen =
+            matches!(def.key, WIDTH_KEY | HEIGHT_KEY) && self.settings.window_by_screen();
         let blocked =
             catalog::inactive_while(def.key).filter(|(other, _)| self.settings.flag(other));
         let editable = matches!(def.status, Status::Applied | Status::NotApplied)
             && !matches!(def.key, "game.movies" | "game.mod")
             && blocked.is_none();
-        let show_all = self.show_all;
         ui.horizontal(|ui| {
-            ui.add_enabled_ui(editable, |ui| {
-                self.control(ui, def);
-            });
-            if editable
-                && !self.settings.is_default(def.key)
-                && ui
-                    .small_button("↺")
-                    .on_hover_text("Вернуть значение по умолчанию")
-                    .clicked()
-            {
-                if matches!(def.key, WIDTH_KEY | HEIGHT_KEY) {
-                    // Размер — пара: сброс одной стороны вернул бы «по экрану» и для другой.
-                    self.set_window_size(None);
-                } else {
-                    self.settings.reset(def.key);
+            let label = rows::label_cell(ui, label_w, def.label);
+            let toggle = label.clicked() && editable;
+            ui.allocate_ui_with_layout(
+                egui::vec2(control_w, theme::ROW_HEIGHT),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(control_w);
+                    if by_screen {
+                        ui.label("по экрану");
+                    } else {
+                        ui.add_enabled_ui(editable, |ui| self.control(ui, def, control_w, toggle));
+                    }
+                },
+            );
+            // «?» и «↺» — у правого края, в одной колонке во всех строках.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                match catalog::help_url(def.key) {
+                    Some(url) => help_link(ui, &url, def.label),
+                    None => {
+                        ui.allocate_exact_size(egui::vec2(26.0, 20.0), egui::Sense::hover());
+                    }
                 }
-            }
-            if let Some(url) = catalog::help_url(def.key) {
-                help_link(ui, &url, def.key);
-            }
+                if editable
+                    && !by_screen
+                    && !self.settings.is_default(def.key)
+                    && ui
+                        .small_button("↺")
+                        .on_hover_text("Вернуть значение по умолчанию")
+                        .clicked()
+                {
+                    if matches!(def.key, WIDTH_KEY | HEIGHT_KEY) {
+                        // Размер — пара: сброс одной стороны вернул бы «по экрану» и для другой.
+                        self.set_window_size(None);
+                    } else {
+                        self.settings.reset(def.key);
+                    }
+                }
+            });
         });
         if let Some((_, reason)) = blocked {
             ui.label(RichText::new(reason).color(theme::WARN).small());
         }
-        if !def.hint.is_empty() {
-            ui.label(RichText::new(def.hint).weak().small());
-        }
+        rows::hint(ui, def.hint);
         if def.status != Status::Applied {
             let color = if def.status == Status::NotApplied {
                 theme::WARN
             } else {
                 theme::MUTED
             };
+            ui.label(RichText::new(def.status.title()).color(color).small());
+        }
+        if self.show_all {
+            let default = if matches!(def.key, WIDTH_KEY | HEIGHT_KEY) {
+                "по экрану (0)".to_owned()
+            } else {
+                default_text(def)
+            };
             ui.label(
-                RichText::new(format!("{}: {}", def.status.title(), def.note))
-                    .color(color)
+                RichText::new(format!("{}  ·  по умолчанию {default}", def.key))
+                    .monospace()
+                    .weak()
                     .small(),
             );
         }
-        if show_all {
-            ui.label(
-                RichText::new(format!(
-                    "{}  ·  по умолчанию {}",
-                    def.key,
-                    default_text(def)
-                ))
-                .monospace()
-                .weak()
-                .small(),
-            );
-        }
-        ui.add_space(6.0);
     }
 
-    fn control(&mut self, ui: &mut egui::Ui, def: &'static OptionDef) {
+    /// Контрол настройки шириной `width`; `toggle` — щелчок по подписи (переключает галку).
+    fn control(&mut self, ui: &mut egui::Ui, def: &'static OptionDef, width: f32, toggle: bool) {
         match def.kind {
             Kind::Bool => {
                 let mut on = self.settings.flag(def.key);
-                if ui.checkbox(&mut on, def.label).changed() {
+                if toggle {
+                    on = !on;
+                }
+                if ui.checkbox(&mut on, "").changed() || toggle {
                     self.settings.set(def.key, Value::Int(i64::from(on)));
                 }
             }
@@ -605,7 +637,7 @@ impl OptionsApp {
                     .settings
                     .int(def.key)
                     .clamp(min, max.min(1_000_000_000));
-                label_cell(ui, def.label);
+                ui.spacing_mut().slider_width = slider_width(width);
                 if ui
                     .add(egui::Slider::new(&mut v, min..=max.min(1_000_000_000)))
                     .changed()
@@ -615,7 +647,7 @@ impl OptionsApp {
             }
             Kind::Float { min, max } => {
                 let mut v = self.settings.float(def.key).clamp(min, max);
-                label_cell(ui, def.label);
+                ui.spacing_mut().slider_width = slider_width(width);
                 if ui
                     .add(
                         egui::Slider::new(&mut v, min..=max)
@@ -632,9 +664,10 @@ impl OptionsApp {
                     .unwrap_or(0)
                     .min(items.len() - 1);
                 let mut picked = current;
-                label_cell(ui, def.label);
                 egui::ComboBox::from_id_salt(def.key)
                     .selected_text(items[current])
+                    .width(width)
+                    .truncate()
                     .show_ui(ui, |ui| {
                         for (index, item) in items.iter().enumerate() {
                             ui.selectable_value(&mut picked, index, *item);
@@ -645,9 +678,11 @@ impl OptionsApp {
                 }
             }
             Kind::Text => {
-                label_cell(ui, def.label);
                 let mut text = self.settings.text(def.key).to_owned();
-                if ui.text_edit_singleline(&mut text).changed() {
+                if ui
+                    .add(egui::TextEdit::singleline(&mut text).desired_width(width))
+                    .changed()
+                {
                     self.settings.set(def.key, Value::Text(text));
                 }
             }
@@ -668,8 +703,9 @@ impl OptionsApp {
         if defs.is_empty() {
             ui.label("Здесь нет основных опций. Включите «Показать все опции».");
         }
+        let mut table = rows::Table::new();
         for def in defs {
-            self.option_row(ui, def);
+            self.option_row(ui, &mut table, def);
         }
         if group == catalog::Group::Input {
             self.keys_section(ui);
@@ -678,12 +714,13 @@ impl OptionsApp {
 
     /// Вкладка YOLO: сверху общий выключатель, ниже настройки порта по разделам. Серыми (пока выключатель погашен) бывают разделы «Тактика» и «Затеи YOLO»; перенесённые опции всегда активны.
     fn yolo_page(&mut self, ui: &mut egui::Ui, defs: Vec<&'static OptionDef>) {
-        ui.label(RichText::new("Всё, что порт добавил помимо оригинальных настроек.").weak());
+        rows::hint(ui, "Всё, что порт добавил к настройкам оригинала.");
         ui.add_space(6.0);
         let on = self.settings.int(YOLO_KEY) != 0;
         let (master, rest): (Vec<_>, Vec<_>) = defs.into_iter().partition(|d| d.key == YOLO_KEY);
+        let mut table = rows::Table::new();
         for def in master {
-            self.option_row(ui, def);
+            self.option_row(ui, &mut table, def);
         }
         let last = catalog::YOLO_SECTIONS.len() - 1;
         for (index, section) in catalog::YOLO_SECTIONS.iter().enumerate() {
@@ -695,15 +732,18 @@ impl OptionsApp {
             if rows.is_empty() && index != last {
                 continue;
             }
-            ui.separator();
-            ui.label(RichText::new(*section).strong());
+            let gated = catalog::yolo_section_is_gated(section);
+            table.header(ui, section);
+            if gated && !on {
+                rows::hint(ui, "Работает при включённом «YOLO mode».");
+            }
             if rows.is_empty() {
                 ui.label(RichText::new("Пока здесь нет отдельных функций.").weak());
             }
             // Серыми бывают разделы, привязанные к yolo::enabled() (`yolo_section_is_gated`).
-            ui.add_enabled_ui(on || !catalog::yolo_section_is_gated(section), |ui| {
+            ui.add_enabled_ui(on || !gated, |ui| {
                 for def in rows {
-                    self.option_row(ui, def);
+                    self.option_row(ui, &mut table, def);
                 }
             });
         }
@@ -777,7 +817,7 @@ impl OptionsApp {
     pub(super) fn change_game_dir(&mut self, path: PathBuf) {
         match options::game_dir::validate_game_dir(&path) {
             Err(reason) => {
-                self.message = Some((format!("{}: {reason}", path.display()), true));
+                self.message = Some((format!("{}: {reason}", folder_name(&path)), true));
             }
             Ok(game) => {
                 if let Err(error) = self.remember_install(&path, game) {
@@ -790,64 +830,99 @@ impl OptionsApp {
         }
     }
 
-    /// Выпадающий список установок и «Добавить каталог игры…» (низ окна, рядом с «Запуск игры»).
+    /// Выпадающий список установок, «Добавить каталог игры…» и «Распаковать игру из установщика…»
+    /// (низ окна, над «Запуск игры»). Узкое окно — кнопки второй строкой.
     fn install_picker(&mut self, ui: &mut egui::Ui) {
         let rows = self.install_rows();
         let current = rows
             .iter()
             .find(|(item, _)| options::installs::same_path(&item.path, &self.root))
             .map_or_else(
-                || self.root.display().to_string(),
-                |(item, _)| {
-                    let folder = item.path.file_name().map_or_else(
-                        || item.path.display().to_string(),
-                        |name| name.to_string_lossy().into_owned(),
-                    );
-                    format!("{} — {folder}", item.game_label())
-                },
+                || folder_name(&self.root),
+                |(item, _)| format!("{} — {}", item.game_label(), folder_name(&item.path)),
             );
         let mut picked: Option<PathBuf> = None;
-        egui::ComboBox::from_id_salt("installs")
-            .selected_text(current)
-            .width(420.0)
-            .show_ui(ui, |ui| {
-                for (item, available) in &rows {
-                    let open = options::installs::same_path(&item.path, &self.root);
-                    let text = if *available {
-                        item.label()
-                    } else {
-                        format!("{} (недоступна)", item.label())
-                    };
-                    if ui
-                        .add_enabled(*available, egui::Button::selectable(open, text))
-                        .clicked()
-                        && !open
-                    {
-                        picked = Some(item.path.clone());
+        let mut add = false;
+        let mut unpack = false;
+        let unpack_idle = self.unpack_job.is_none();
+        let root = self.root.clone();
+        let mut combo = |ui: &mut egui::Ui, width: f32| {
+            egui::ComboBox::from_id_salt("installs")
+                .selected_text(current.clone())
+                .width(width)
+                .truncate()
+                .show_ui(ui, |ui| {
+                    for (item, available) in &rows {
+                        let open = options::installs::same_path(&item.path, &root);
+                        let text = if *available {
+                            item.label()
+                        } else {
+                            format!("{} (недоступна)", item.label())
+                        };
+                        if ui
+                            .add_enabled(*available, egui::Button::selectable(open, text))
+                            .clicked()
+                            && !open
+                        {
+                            picked = Some(item.path.clone());
+                        }
                     }
+                })
+                .response
+                .on_hover_text("Какую установку открывают настройки и запускает «Запуск игры».");
+        };
+        let mut buttons = |ui: &mut egui::Ui| {
+            use gamepick::unpacking::{UNPACK_HINT, UNPACK_LABEL};
+            if ui
+                .add_enabled(unpack_idle, egui::Button::new(UNPACK_LABEL))
+                .on_hover_text(UNPACK_HINT)
+                .clicked()
+            {
+                unpack = true;
+            }
+            if ui.button(gamepick::ADD_LABEL).clicked() {
+                add = true;
+            }
+        };
+        // Кнопки справа, список забирает оставшуюся ширину; не помещается — кнопки строкой ниже.
+        let wide = ui.available_width() >= 760.0;
+        let label_width = 54.0;
+        let row = egui::vec2(ui.available_width(), 30.0);
+        ui.allocate_ui_with_layout(
+            row,
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                if wide {
+                    buttons(ui);
                 }
-            })
-            .response
-            .on_hover_text(format!("Открыта установка: {}", self.root.display()));
+                let width = ui.available_width() - label_width - ui.spacing().item_spacing.x;
+                combo(ui, width.max(160.0));
+                ui.label(RichText::new("Игра").strong());
+            },
+        );
+        if !wide {
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    buttons(ui);
+                });
+            });
+        }
         if let Some(path) = picked {
             self.change_game_dir(path);
         }
-        if ui.button(gamepick::ADD_LABEL).clicked() {
+        if add {
             if let Some(path) = gamepick::pick_folder_dialog() {
                 self.change_game_dir(path);
             }
         }
-        use gamepick::unpacking::{
-            pick_installer_and_target, UnpackJob, UNPACK_HINT, UNPACK_LABEL,
-        };
-        if ui
-            .add_enabled(self.unpack_job.is_none(), egui::Button::new(UNPACK_LABEL))
-            .on_hover_text(UNPACK_HINT)
-            .clicked()
-        {
-            if let Some((installer, dest)) = pick_installer_and_target() {
+        if unpack {
+            if let Some((installer, dest)) = gamepick::unpacking::pick_installer_and_target() {
                 self.message = None;
-                self.unpack_job = Some(UnpackJob::start(installer, dest, ui.ctx().clone()));
+                self.unpack_job = Some(gamepick::unpacking::UnpackJob::start(
+                    installer,
+                    dest,
+                    ui.ctx().clone(),
+                ));
             }
         }
     }
@@ -865,33 +940,42 @@ impl OptionsApp {
     }
 
     /// Раздел вкладки «Запуск»: сохранённые установки и «Убрать из списка».
-    fn installs_section(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Установки игр");
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(
-                "Выбрать установку и добавить новую — внизу окна, рядом с «Запуск игры». \
-                 «Убрать из списка» удаляет только строку списка, файлы игры не трогаются.",
-            )
-            .weak()
-            .small(),
+    fn installs_section(&mut self, ui: &mut egui::Ui, table: &mut rows::Table) {
+        table.header(ui, "Установки игр");
+        rows::hint(
+            ui,
+            "Выбрать и добавить установку — внизу окна. «Убрать из списка» не трогает файлы игры.",
         );
         ui.add_space(4.0);
         let mut forget: Option<PathBuf> = None;
         for (item, available) in self.install_rows() {
             let listed = self.installs.position(&item.path).is_some();
             let open = options::installs::same_path(&item.path, &self.root);
-            ui.horizontal(|ui| {
-                let mut text = item.label();
-                if open {
-                    text.push_str("  (открыта)");
-                } else if !available {
-                    text.push_str("  (недоступна)");
-                }
-                ui.label(RichText::new(text).small());
-                if listed && ui.small_button("Убрать из списка").clicked() {
-                    forget = Some(item.path.clone());
-                }
+            table.row(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        let mut title = item.game_label().to_owned();
+                        if open {
+                            title.push_str("  (открыта)");
+                        } else if !available {
+                            title.push_str("  (недоступна)");
+                        }
+                        ui.label(title);
+                        ui.label(
+                            RichText::new(item.path.display().to_string())
+                                .monospace()
+                                .weak()
+                                .small(),
+                        );
+                    });
+                    if listed {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Убрать из списка").clicked() {
+                                forget = Some(item.path.clone());
+                            }
+                        });
+                    }
+                });
             });
         }
         if let Some(path) = forget {
@@ -906,7 +990,7 @@ impl OptionsApp {
             ui.label(RichText::new(options::links::version_line()).weak());
         });
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             link(ui, "Страница проекта на GitHub", options::links::GITHUB_URL);
             ui.add_space(12.0);
             link(
@@ -917,38 +1001,43 @@ impl OptionsApp {
             ui.add_space(12.0);
             link(ui, "Справка по настройкам", &wiki_page_url("README.md"));
         });
-        ui.add_space(10.0);
-        ui.separator();
-        self.installs_section(ui);
-        ui.add_space(10.0);
-        ui.separator();
+        ui.add_space(6.0);
+        let mut table = rows::Table::new();
+        self.installs_section(ui, &mut table);
+        table.header(ui, "Параметры запуска");
         ui.horizontal(|ui| {
-            ui.heading("Запуск игры");
+            rows::hint(ui, "Добавки порта к командной строке игры.");
             help_link(ui, &wiki_page_url("launch-flags.md"), "флаги запуска");
         });
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new("Параметры командной строки порта. У оригинала их нет (в 1.64 все флаги мертвы); добавлены портом.")
-                .weak()
-                .small(),
-        );
-        ui.add_space(6.0);
+        ui.add_space(4.0);
         for flag in LAUNCH_FLAGS {
             if flag.level == Level::Advanced && !self.show_all {
                 continue;
             }
-            let mut on = self.prefs.is_on(flag.id);
-            if ui.checkbox(&mut on, flag.label).changed() {
-                self.prefs.set(flag.id, on);
-            }
-            ui.label(RichText::new(flag.hint).weak().small());
-            if self.show_all {
-                ui.label(RichText::new(flag.arg).monospace().weak().small());
-            }
-            ui.add_space(6.0);
+            let show_all = self.show_all;
+            table.row(ui, |ui| {
+                let (label_w, _) = cell_widths(ui);
+                let mut on = self.prefs.is_on(flag.id);
+                ui.horizontal(|ui| {
+                    if rows::label_cell(ui, label_w, flag.label).clicked() {
+                        on = !on;
+                        self.prefs.set(flag.id, on);
+                    }
+                    if ui.checkbox(&mut on, "").changed() {
+                        self.prefs.set(flag.id, on);
+                    }
+                });
+                rows::hint(ui, flag.hint);
+                if show_all {
+                    ui.label(RichText::new(flag.arg).monospace().weak().small());
+                }
+            });
         }
         ui.add_space(8.0);
-        ui.label(RichText::new(format!("Файл настроек: {}", self.shown(&self.cfg_path))).small());
+        rows::hint(
+            ui,
+            &format!("Файл настроек игры: {}", self.shown(&self.cfg_path)),
+        );
     }
 
     fn handle_screenshot(&mut self, ctx: &egui::Context) {
@@ -987,6 +1076,33 @@ impl OptionsApp {
     }
 }
 
+/// Имя папки установки для подписи (полный путь машины в окне не показываем).
+fn folder_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// PNG из ресурсов программы в картинку egui (RGB дополняется непрозрачной альфой); битый файл — `None`.
+fn decode_png(bytes: &[u8]) -> Option<egui::ColorImage> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let size = [info.width as usize, info.height as usize];
+    let rgba: Vec<u8> = match info.color_type {
+        png::ColorType::Rgb => buf[..info.buffer_size()]
+            .chunks_exact(3)
+            .flat_map(|px| [px[0], px[1], px[2], 255])
+            .collect(),
+        png::ColorType::Rgba => buf[..info.buffer_size()].to_vec(),
+        _ => return None,
+    };
+    Some(egui::ColorImage::from_rgba_unmultiplied(size, &rgba))
+}
+
 /// Открыть адрес в браузере системы. Ошибка (нет браузера) — строка в консоль, окно продолжает работать.
 pub(crate) fn open_url(url: &str) {
     if let Err(error) = open::that_detached(url) {
@@ -1017,17 +1133,17 @@ pub(crate) fn help_link(ui: &mut egui::Ui, url: &str, what: &str) {
     }
 }
 
-/// Ширина колонки с названием: элементы управления разных строк выстраиваются в один столбец.
-const LABEL_WIDTH: f32 = theme::LABEL_WIDTH;
+/// Ширины колонок строки настройки: подпись и контрол (остаток — «↺» и «?»).
+fn cell_widths(ui: &egui::Ui) -> (f32, f32) {
+    let available = ui.available_width();
+    let label = rows::label_width(available);
+    let control = (available - label - 90.0).clamp(140.0, 380.0);
+    (label, control)
+}
 
-fn label_cell(ui: &mut egui::Ui, text: &str) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(LABEL_WIDTH, theme::ROW_HEIGHT),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.add(egui::Label::new(text).truncate());
-        },
-    );
+/// Ширина дорожки ползунка в колонке контрола шириной `width` (справа остаётся поле числа).
+fn slider_width(width: f32) -> f32 {
+    (width - 90.0).clamp(80.0, 280.0)
 }
 
 /// Оформление окна — см. [`theme`].
@@ -1063,11 +1179,14 @@ impl eframe::App for OptionsApp {
             }
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .show(ui, |ui| match self.tab {
-                    Tab::Group(group) => self.group_page(ui, group),
-                    Tab::Mods => self.mods_page(ui),
-                    Tab::Saves => {}
-                    Tab::Launch => self.launch_page(ui),
+                .show(ui, |ui| {
+                    ui.set_max_width(ui.available_width().min(rows::MAX_WIDTH));
+                    match self.tab {
+                        Tab::Group(group) => self.group_page(ui, group),
+                        Tab::Mods => self.mods_page(ui),
+                        Tab::Saves => {}
+                        Tab::Launch => self.launch_page(ui),
+                    }
                 });
         });
         self.handle_screenshot(&ctx);
@@ -1265,8 +1384,8 @@ mod tests {
         assert!(text.contains("future.key \"keep\"\r\n"));
         assert_eq!(
             text.lines().count(),
-            56 - options::catalog::RETIRED_KEYS.len() + 30 + 1,
-            "реестр без снятых с поддержки, тридцать порт-ключей и один чужой"
+            56 - options::catalog::RETIRED_KEYS.len() + 31 + 1,
+            "реестр без снятых с поддержки, тридцать один порт-ключ и один чужой"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
