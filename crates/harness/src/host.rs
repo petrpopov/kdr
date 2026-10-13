@@ -111,6 +111,9 @@ impl Host {
         // Как `shell::app::run`: игра определяется по данным при построении VFS и становится игрой процесса.
         eprintln!("kdr harness: {}", assets.game_detection().describe());
         kdgame::core::game_dir::set_game_kind(assets.game());
+        // Как `shell::app::run`: `-nofilms` пропускает сюжетные ролики (`movie()` сцен, ролик новой
+        // игры). Без этого `movie(e2_1)` 1.8 держал очередь актов сценариев с `-nofilms`.
+        kdgame::logic::movies::set_skip_story_films(options.no_films);
         // Порядок как в `shell::app::run`: скрипты актов читаются ДО построения первой сцены
         // (условие, уже истинное при постройке графа, не сработает никогда). `-notriggers` ставит
         // ПУСТУЮ кампанию (`PolRuntime::from_sources(Vec::new())`): интро-цепочка h_house держит

@@ -294,7 +294,14 @@ fn preremaster_lift_e2_scene2_soldiers_surround_the_player() {
         return;
     };
     assert!(ok, "сценарий провален:\n{log}");
-    assert!(log.contains("disappear(tom) -> 1"), "Том ушёл:\n{log}");
+    assert!(
+        log.contains("disappear(tom) -- 1 body(ies)"),
+        "Том ушёл:\n{log}"
+    );
+    assert!(
+        log.contains("kdr_vanish(tom) -- в списке убитых торговцев"),
+        "лавка Тома больше не ставится:\n{log}"
+    );
     let walks = log
         .lines()
         .filter(|line| line.contains("MOVE body") && line.contains("\"soldier\""))

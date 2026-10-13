@@ -12,6 +12,9 @@ wait screen MainMenu timeout 600
 click ui game
 wait screen GameMenu timeout 300
 click ui new
+# Ролик новой игры 1.8 (e1_1.bik, sub_4D4100) — проматываем, как игрок.
+wait screen film timeout 100
+skip_film
 wait screen game timeout 1800
 wait 5 ticks
 expect helper new_game
