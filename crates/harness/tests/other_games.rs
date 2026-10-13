@@ -76,6 +76,20 @@ fn power_of_law_new_game_takes_katie_without_asking() {
     );
 }
 
+/// ВЗ, pd_5floor: дверь `armory_door` рядом с Кэти (`Use=uo_autodoor` с заглавной) открывается
+/// кликом — свойства читаются без учёта регистра, как `ReadVars` (`tolower` ключа и значения).
+#[test]
+fn power_of_law_capitalised_door_opens() {
+    let Some((ok, log)) = run_scenario(VZ_DIR, "vz/vz_pd_5floor_armory_door.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(
+        log.contains("click object \"armory_door\" at hex 10844 -- cursor manager Use"),
+        "курсор над дверью — «использовать»:\n{log}"
+    );
+}
+
 /// КДР 1.8: штурм `specops`/`armored_vechicle` из `__sys.act` ремастера на h_house не
 /// запускается — правки КДР к 1.8 не подключаются; очки хода есть (`kdrport_update/pc18/`),
 /// герой ходит по клику и тратит их.

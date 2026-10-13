@@ -143,7 +143,23 @@ impl LevelObject {
     /// [`crate::logic::doors::use_permission`] холостая на 40 из 46 замков.
     #[must_use]
     pub fn from_placement(placement: &ObjectPlacement) -> Self {
-        let property = |key: &str| placement.property(key).map(str::trim);
+        // {ДИЗ} `ReadVars` (`sub_42B440`, kdgame и polmis одинаково) переводит в нижний регистр и
+        // ключ, и значение каждой строки свойств ДО сравнений: `0x42B7D5` и `0x42B844` — циклы
+        // `call tolower` по строкам `[ebp-0x1cc]` (ключ) и `[ebp-0x1d8]` (значение). {ДАН} карты ВЗ
+        // пишут ключи с заглавной (`pd_5floor` `armory_door`: `Use=uo_autodoor`, `HitPoints=80`),
+        // карты КДР — строчными; без перевода регистра двери ВЗ не открывались.
+        // `Name`/`name` читаются отдельно и точно (ниже): это два разных ключа архива.
+        let lowered: Vec<(String, String)> = placement
+            .properties
+            .iter()
+            .map(|(key, value)| (key.to_ascii_lowercase(), value.to_ascii_lowercase()))
+            .collect();
+        let property = |key: &str| {
+            lowered
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value.trim())
+        };
         let flag = |key: &str, truth: &str| property(key).is_some_and(|value| value == truth);
 
         let mut sounds: [String; SOUND_SLOTS] = Default::default();
@@ -179,8 +195,16 @@ impl LevelObject {
         let locked_by_key = use_key.as_deref().is_some_and(|key| !key.is_empty());
 
         LevelObject {
-            name: property("Name").unwrap_or_default().to_ascii_lowercase(),
-            mesh_name: property("name").unwrap_or_default().to_owned(),
+            name: placement
+                .property("Name")
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_ascii_lowercase(),
+            mesh_name: placement
+                .property("name")
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_owned(),
             floor: property("floor").and_then(|value| value.parse().ok()),
             use_label: property("use")
                 .map(str::to_owned)
@@ -590,6 +614,27 @@ mod tests {
         assert_eq!(object.sounds[4], "none");
         assert!(object.is_usable() && object.is_destructible());
         assert_eq!(object.box_size, Some([0.064_186_3, 1.299_47, 2.049_88]));
+    }
+
+    /// {ДАН} дверь ВЗ `pd_5floor` `armory_door_1` дословно: ключи с заглавной (`Use`, `HitPoints`).
+    /// {ДИЗ} `ReadVars` переводит ключ и значение в нижний регистр (`0x42B7D5`/`0x42B844`), так что
+    /// это та же дверь, что у КДР со строчными ключами; `Name` и `name` остаются разными ключами.
+    #[test]
+    fn reads_capitalised_keys_like_readvars_does() {
+        let object = LevelObject::from_placement(&placement(&[
+            ("HitPoints", "80"),
+            ("Name", "armory_door"),
+            ("Use", "UO_AutoDoor"),
+            ("box_size", "vector3(0.160896,0.660465,2.87545)"),
+            ("floor", "1"),
+            ("name", "armory_door_1"),
+            ("object", "dynamic"),
+        ]));
+        assert_eq!(object.name, "armory_door");
+        assert_eq!(object.mesh_name, "armory_door_1");
+        assert_eq!(object.use_label.as_deref(), Some("uo_autodoor"));
+        assert_eq!(object.hitpoints, Some(80));
+        assert!(object.is_usable());
     }
 
     /// Размещение — ДВЕРЬ, а не мебель.

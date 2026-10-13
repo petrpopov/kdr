@@ -1,0 +1,17 @@
+# Власть Закона (KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions), pd_5floor.
+# Ближайшие к Кэти двери (armory_door, store_door) несут `Use=uo_autodoor` с ЗАГЛАВНОЙ буквы
+# (карты ВЗ так пишут ключи: `Use`, `HitPoints`). Оригинал переводит ключ и значение свойства
+# в нижний регистр до сравнений (ReadVars sub_42B440: tolower 0x42B7D5 / 0x42B844), порт искал
+# точное `use` -- дверь не считалась используемой, курсор над ней не менялся.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных ВЗ).
+
+launch -level pd_5floor -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait until bodies where sys_name=player team=player count>=1 timeout 600
+wait 120 ticks
+sandbox freeze_ai on
+sandbox mp 1000 player
+sandbox select player
+expect door armory_door shut
+click object armory_door
+wait until door armory_door open timeout 1200
