@@ -45,10 +45,6 @@ impl GameScene {
             self.ensure_font(face);
         }
         self.shell.options = Some(view);
-        // «Помощник»: событие 11 с кодом формы 1 (`sub_5420A0`).
-        crate::logic::helper::event(&crate::logic::helper::HelperEvent::FormEntered(
-            crate::logic::helper::MenuForm::GameMenu,
-        ));
         // Сбросить каждую клавишу, которую сцена считает ЗАЖАТОЙ — как это уже делает каскад `Esc` ступенью раньше. У оригинала такой строки нет и не нужно: `byte_70DC88[DIK]` — массив, который DirectInput держит актуальным, читает его кто-то или нет, и к закрытию меню он уже говорит то, что говорят пальцы игрока. Порт строит этот массив из СОБЫТИЙ (`PressedKeys::set`), а `Self::pump_ingame_menu` глотает события, включая ребро `Released` клавиши, зажатой к открытию меню. Без строки зажатая стрелка + `M` + отпускание стрелки оставляли `pressed` залипшим: `drive_camera_input` идёт ВЫШЕ паузы в `Self::tick`, камера ехала всё время, пока меню открыто, и после закрытия — до повторного нажатия и отпускания клавиши. Мышь ошибке не подвержена: `Self::on_event` защёлкивает `held_mouse_buttons` ДО гейта оверлея; это клавиатурная половина той же защёлки.
         self.input.pressed.clear();
         // ≙ `sub_47B760(0, nullptr ×4)` — первая строка `sub_56B350`: курсор становится стрелкой без подсказок, цель под ним сбрасывается сразу, а не с первым кадром ([`Self::game_form_under_menu`]).
@@ -65,7 +61,6 @@ impl GameScene {
     pub(in crate::level::scene) fn close_ingame_menu(&mut self) {
         // Паркуется, а не сбрасывается (см. [`Self::open_ingame_menu`]): `self.shell.options` остаётся флагом «диалог ПОДНЯТ», который читают все; здесь объект только отодвигается.
         self.shell.parked_options = self.shell.options.take();
-        crate::logic::helper::event(&crate::logic::helper::HelperEvent::FormLeft);
         // Вопрос ушёл вместе с меню — «чей это был вопрос» (`resave`) тоже.
         self.questions.menu = None;
         if let Some(hud) = self.ui.hud.as_mut() {

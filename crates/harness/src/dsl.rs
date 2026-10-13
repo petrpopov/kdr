@@ -60,6 +60,15 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             *present,
         ),
         Cond::Hp { who, cmp, value } => evaluate_hp(host, who, *cmp, *value),
+        Cond::Helper(name) => with_game(host, |game| {
+            let open = game.helper_window_view().map(|view| view.name);
+            let want = (name != "none").then_some(name.as_str());
+            if open == want {
+                Verdict::Pass
+            } else {
+                Verdict::Fail(format!("окно помощника: {open:?}"))
+            }
+        }),
         Cond::CameraAt(hex) => with_game(host, |game| camera_at(&game.debug_snapshot(), *hex)),
         Cond::CameraPivot(hex) => {
             with_game(host, |game| camera_pivot(&game.debug_snapshot(), *hex))

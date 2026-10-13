@@ -251,6 +251,13 @@ fn boot_host(scenario: &Scenario) -> Result<Host, HarnessError> {
     let options = match scenario.steps.first().map(|step| &step.cmd) {
         Some(Cmd::Launch(flags)) => {
             let mut tokens = flags.clone();
+            // `-helper` — флаг прогонщика, не игры: окна «Помощника» живут, как в запущенной
+            // оболочке (`shell::app::run` зовёт `shell_started`). Без него подсказки молчат, чтобы
+            // окна КДР 1.8 не перехватывали ввод чужих сценариев.
+            if let Some(index) = tokens.iter().position(|flag| flag == "-helper") {
+                tokens.remove(index);
+                kdgame::logic::helper::shell_started();
+            }
             tokens.push("-headless".to_owned());
             LaunchOptions::from_args(tokens)
         }
@@ -304,6 +311,7 @@ pub(crate) fn cond_text(cond: &Cond) -> String {
         Cond::Bodies { .. } => "bodies …".to_owned(),
         Cond::TraceHas { kind, .. } => format!("trace has {kind} …"),
         Cond::Hp { .. } => "hp …".to_owned(),
+        Cond::Helper(name) => format!("helper {name}"),
         Cond::CameraAt(hex) => format!("camera at {hex}"),
         Cond::CameraPivot(hex) => format!("camera pivot {hex}"),
         Cond::CameraFliesTo { name } => match name {

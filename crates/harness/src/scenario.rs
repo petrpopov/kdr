@@ -223,6 +223,9 @@ pub enum SandboxCmd {
 /// Условие `expect`/`wait until`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cond {
+    /// `helper <имя>|none`: открыто окно «Помощника» с подсказкой `<имя>` строки `helper.txt`
+    /// (`new_game`, `game_menu`, …) или окна нет (`none`).
+    Helper(String),
     /// `screen <имя>`: `game`, `menu`, `loading`, `film`, `diagnostic`, имя формы меню
     /// (`MainMenu`, `GameMenu`, …) или имя экрана игры (`TradeScreen`, `Inventory`, `none`).
     /// `screen <имя> no` — экран ЗАКРЫТ (например, окно конца игры после `cancel`).
@@ -620,6 +623,7 @@ pub fn parse_key(name: &str) -> Result<winit::keyboard::KeyCode, SyntaxError> {
         "Right" => K::ArrowRight,
         "Up" => K::ArrowUp,
         "Down" => K::ArrowDown,
+        "F1" => K::F1,
         "F5" => K::F5,
         "F9" => K::F9,
         _ => return Err(SyntaxError::UnknownKey(name.to_owned())),

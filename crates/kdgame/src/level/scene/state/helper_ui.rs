@@ -5,8 +5,12 @@ pub(in crate::level::scene) struct HelperUi {
     pub(in crate::level::scene) window: Option<HelperWindow>,
     /// Окна, которым пора показаться, но предыдущее ещё открыто: показываются по одному (две строки `new_hero` — два окна подряд).
     pub(in crate::level::scene) queue: std::collections::VecDeque<crate::logic::helper::Show>,
-    /// F1 нажата с прошлого кадра ≙ `byte_6CAB8B`, который менеджер читает каждый тик (`sub_50B130`).
+    /// F1 отпущена с прошлого кадра ≙ `byte_6CAB8B` (массив отпусканий `0x6CAB50` + DIK `0x3B`), который менеджер читает каждый тик (`sub_50B130`).
     pub(in crate::level::scene) f1: bool,
+    /// Форма, в которой игра стояла на прошлом кадре: смена — событие 11 «вход в форму». `None` — кадров уровня ещё не было.
+    pub(in crate::level::scene) form: Option<crate::level::scene::ui::HelperForm>,
+    /// Остаток колеса, не добравший до шага строки (`sub_4879E0`).
+    pub(in crate::level::scene) wheel_carry: f32,
     /// Левая кнопка нажата над `ok` / над галкой: действует отпускание над тем же виджетом.
     pub(in crate::level::scene) pressed_widget: Option<String>,
     /// Было ли непрочитанное в журнале на прошлом кадре: фронт «нет → есть» — «новый квест» (кнопка журнала начинает мигать, текст `new_quest`). `None` — первый кадр.

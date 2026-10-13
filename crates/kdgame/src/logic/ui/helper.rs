@@ -1,4 +1,13 @@
-//! «Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_res.txt:dsh_*`) его несут. Разведка и спека — `docs/spec-b3a-helper.md`.
+//! «Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвым кодом, окно не показывается никогда. Разведка — `docs/spec-b3a-helper.md`.
+//!
+//! # `kdgame.exe` 1.64: помощника нет
+//!
+//! `{ДИЗ/корпус}` Классы автоматов в образе есть (`AIUtilsDetail::MenuHelper` … `FirstEnemyHelper`, те же тела, что у `game.exe`), форма `HelperScreen` строится в конструкторе `GameScreen` (`sub_461C70` → `sub_45D2F0`, метка 5 — по центру), но:
+//! * менеджера нет: ни `HelperManager`/`HelperManagerImp`/`HelperFactory` в RTTI, ни куска сейва `logic_helper` (список кусков `sub_50EC10` без него; у `game.exe` он в `sub_55DBF0`);
+//! * объекты помощников создают только фабрики десериализации по имени класса (`sub_67BDE0`…`sub_67BEA0` → `sub_50BD50`), а сейвы `kdgame` их не пишут; прямых вызовов конструкторов нет;
+//! * показ (`sub_52FA00` → `sub_550670` → `sub_45E0C0`) зовут только методы самих помощников; `Screens::show(6)` (`sub_4816D0`, лист `HelperScreen`) не зовёт никто — все девять вызывающих передают другие коды.
+//!
+//! ⇒ На ремастере (2.04/2.05/2.1) и у «Власти Закона» окна «Помощника» в оригинале не бывает ни при каких событиях; `game.helper` там только регистрируется (`sub_4908A0`, `1`) и пишется новой игрой (`sub_47A1F0`). Картинки `Pictures/Interface/HelperScreen/` у ВЗ не поставляются вовсе (каталог в `Pictures.pak` пуст), у ремастера — частично: форме они не нужны.
 //!
 //! # Оригинал (доремастерный `game.exe`)
 //!
@@ -14,14 +23,14 @@
 //! |---|---|---|---|
 //! | 0 | `new_hero` | `NewHeroHelper` | слово `s` (`+16`): код 0 спавнера → `0`, код 5 → `\|= 2`, код 3 (герой добавлен) при `s & 2` → `\|= 1`; тик: `s & 1` и обе галки → показ, `s &= !1` (`sub_509C70`) |
 //! | 1, 2 | `new_game`, `new_quest` | `NewEventHelper` | событие шины игры 8 / 9 → `pending = 1` (`sub_5098C0`); тик: `pending` и обе галки → показ, `pending = 0` (`sub_5097C0`) |
-//! | 3..6 | `game_menu`, `trade_menu`, `journal_menu`, `inventory_menu` | `MenuHelper` | событие 11 с кодом формы 1 / 2 / 4 / 5 (`sub_5420A0`, `sub_542210`, `sub_542340`, `sub_5424E0`, `sub_542BD0`): совпал код → `s \|= 1`, и если не (`s & 4` и `s & 8`) → `s \|= 2`; не совпал → `s = 0` (`sub_509530`). Тик с `force` (F1): `(s & 2 и обе галки) или (s & 1 и force)` → показ, `s = (s & !6) \| 4` (`sub_5094E0`). Начальное `s`: `8` у `game_menu`, `0` у остальных |
+//! | 3..6 | `game_menu`, `trade_menu`, `journal_menu`, `inventory_menu` | `MenuHelper` | событие 11 при входе в форму, код формы: 1 — игровая (`GameFormImp`, `sub_5420A0`), 2 — торговля (`ShopFormImp`, `sub_542340`), 3 — ход компьютера (`HMForm`, `sub_542BD0`), 4 — журнал (`JournalFormImp3`, `sub_542210`), 5 — лист персонажа (`InventoryFormImp3`, `sub_5424E0`). Совпал код → `s \|= 1`, и если не (`s & 4` и `s & 8`) → `s \|= 2`; не совпал → `s = 0` (`sub_509530`). Тик с `force` (F1): `(s & 2 и обе галки) или (s & 1 и force)` → показ, `s = (s & !6) \| 4` (`sub_5094E0`). Начальное `s`: `8` у `game_menu`, `0` у остальных. ⚠️ `game_menu` («Основы управления камерой») — подсказка ИГРОВОЙ формы (тактический экран), а не внутриигрового меню: она приходит при первом входе на уровень, F1 на тактическом экране её повторяет |
 //! | 7 | `first_enemy` | `FirstEnemyHelper` | `s` (`+28`): отношения «война» (`bit 8`), враг замечен (`bit 1`); тик (`sub_50A1C0`, дизассемблер): `галки и s & 1 и s & 8` → `s = (s & !1) \| 2`, отписка, показ |
 //! | 8 | `bartolomiu_talk` | `ScriptSceneHelper` | событие 6 «разговор» с партнёром `bartolomiu` → `s \|= 1`; событие 10 → `s \|= 2`; `s == 3` и обе галки → показ сразу (`sub_509FF0`); тик СБРАСЫВАЕТ `s = 0` (`sub_509FE0`): оба события должны прийти между двумя тиками |
 //! | 9 | `china_town_load` | `LevelLoadHelper("china_town")` | загрузка уровня: флаг = «имя уровня == china_town» (`sub_509A90`); тик: флаг и обе галки → показ, флаг сброшен (`sub_509A60`) |
 //!
 //! # Что у порта иначе
 //!
-//! * `{ВЫВ}` Шесть шин оригинала не воспроизводятся: места порта, где событие уже известно, зовут ОДНУ точку [`Helpers::event`] ([`HelperEvent`]); автоматы выше — буквально те же.
+//! * `{ВЫВ}` Шесть шин оригинала не воспроизводятся: места порта, где событие уже известно, зовут ОДНУ точку [`Helpers::event`] ([`HelperEvent`]); автоматы выше — буквально те же. Вход в форму (событие 11) порт ловит сменой состояния экранов между кадрами (`GameScene::helper_frame`), а не в каждом месте, где экран открывается.
 //! * `{ВЫВ}` `new_hero`: события спавнера 0/5 сведены в [`HelperEvent::LevelLoaded`] (сброс и взведение: `s = 2`).
 //! * `{ВЫВ}` Источник кода 10 шины игры в образе не найден (отправителей с литералом 10 нет); порт шлёт [`HelperEvent::SceneStarted`] в начале скриптовой сцены (`sscene`).
 //! * Состояние едет в сейве порта (`SaveHelper`), аналог куска `logic_helper` (`sub_55DBF0`, `sub_5090F0`: флаги `+4` и `byte_6B1B63` + поля класса).
@@ -47,6 +56,12 @@ pub const NAMES: [&str; 10] = [
     "bartolomiu_talk",
     "china_town_load",
 ];
+
+/// Есть ли «Помощник» в движке игры: только у `game.exe` КДР 1.8. У `kdgame.exe` (ремастер, 2.1, «Власть Закона») подсистема мертва — см. докблок модуля.
+#[must_use]
+pub fn engine_has_helper(game: crate::core::game_dir::GameKind) -> bool {
+    game == crate::core::game_dir::GameKind::PreRemaster18
+}
 
 /// Уровень, на котором срабатывает `china_town_load` (`sub_50AE30`, случай 9: `"china_town"`).
 pub const CHINA_TOWN: &str = "china_town";
@@ -113,25 +128,28 @@ impl HelperTable {
     }
 }
 
-/// Форма, чей вход слышат четыре `MenuHelper` (код — аргумент события 11 шины игры).
+/// Форма, вход в которую рассылает событие 11 шины игры (код — его аргумент; четыре `MenuHelper` слушают коды 1, 2, 4, 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuForm {
-    /// Код 1 (`sub_5420A0`): внутриигровое меню.
-    GameMenu,
-    /// Код 2: торговля.
+    /// Код 1 (`sub_5420A0`, `GameFormImp`): игровая (тактическая) форма — HUD без открытых экранов.
+    Game,
+    /// Код 2 (`sub_542340`, `ShopFormImp`): торговля.
     Trade,
-    /// Код 4: журнал.
+    /// Код 3 (`sub_542BD0`, `HMForm`): ход компьютера. Помощника у неё нет: вход только обнуляет остальных.
+    HiddenMovement,
+    /// Код 4 (`sub_542210`, `JournalFormImp3`): журнал.
     Journal,
-    /// Код 5: лист персонажа.
+    /// Код 5 (`sub_5424E0`, `InventoryFormImp3`): лист персонажа.
     Inventory,
 }
 
 impl MenuForm {
-    /// `{ПСК sub_50AE30}` аргумент `a4` конструктора `MenuHelper`.
+    /// `{ДИЗ sub_5420A0..sub_5424E0}` код формы в событии 11; `{ПСК sub_50AE30}` тот же код — аргумент `a4` конструктора `MenuHelper`.
     fn code(self) -> u32 {
         match self {
-            MenuForm::GameMenu => 1,
+            MenuForm::Game => 1,
             MenuForm::Trade => 2,
+            MenuForm::HiddenMovement => 3,
             MenuForm::Journal => 4,
             MenuForm::Inventory => 5,
         }
@@ -145,10 +163,8 @@ pub enum HelperEvent {
     NewGame,
     /// Новый квест (код 9).
     NewQuest,
-    /// Открыта форма меню (код 11).
+    /// Вход в форму (событие 11 с кодом формы). Чужой код обнуляет слово остальных `MenuHelper` (`sub_509530`, ветка «не совпал»).
     FormEntered(MenuForm),
-    /// Открыта любая другая форма (игра, паника, ...): та же рассылка 11 с чужим кодом — все `MenuHelper` обнуляют слово (`sub_509530`, ветка «не совпал»).
-    FormLeft,
     /// Герой добавлен в отряд (спавнер, код 3).
     HeroJoined,
     /// Уровень загружен, расстановка кончилась (спавнер, коды 0 и 5; код 1 для `china_town_load`).
@@ -239,7 +255,7 @@ impl Helpers {
                     0 => Kind::NewHero,
                     1 => Kind::NewEvent(8),
                     2 => Kind::NewEvent(9),
-                    3 => Kind::Menu(MenuForm::GameMenu),
+                    3 => Kind::Menu(MenuForm::Game),
                     4 => Kind::Menu(MenuForm::Trade),
                     5 => Kind::Menu(MenuForm::Journal),
                     6 => Kind::Menu(MenuForm::Inventory),
@@ -292,7 +308,6 @@ impl Helpers {
                         helper.s = 0;
                     }
                 }
-                (Kind::Menu(_), HelperEvent::FormLeft) => helper.s = 0,
                 (Kind::NewHero, HelperEvent::LevelLoaded(_)) => helper.s = 2,
                 (Kind::NewHero, HelperEvent::HeroJoined) => {
                     if helper.s & 2 != 0 {
@@ -479,8 +494,11 @@ fn live<R>(body: impl FnOnce(&mut Live) -> R) -> Option<R> {
     LIVE.with(|cell| cell.borrow_mut().as_mut().map(body))
 }
 
-/// Строит помощников из `helper.txt` при первом обращении (сцена зовёт на загрузке уровня). Нет файла — помощников нет, игра идёт.
+/// Строит помощников из `helper.txt` при первом обращении (сцена зовёт на загрузке уровня). Нет файла — помощников нет, игра идёт. Игра без помощника в движке ([`engine_has_helper`]: ремастер, 2.1, «Власть Закона») не строит их вовсе, хотя `helper.txt` у неё лежит: события пропадают, окон не бывает, F1 молчит, в сейв кусок не пишется — как у `kdgame.exe`.
 pub fn ensure(assets: &Assets) {
+    if !engine_has_helper(assets.game()) {
+        return;
+    }
     let built = LIVE.with(|cell| cell.borrow().is_some());
     if !built {
         let table = match HelperTable::load(assets) {
@@ -510,7 +528,7 @@ pub fn ensure(assets: &Assets) {
     });
 }
 
-/// Новая игра ≙ `sub_4D4000` (`game.helper = 1`) и пересборка помощников: игрок снова видит подсказки, если выключал их ключом. Общий байт «показывать помощника» переживает (глобал процесса).
+/// Новая игра ≙ `sub_4D4000` (`game.helper = 1`) и пересборка помощников: игрок снова видит подсказки, если выключал их ключом. Общий байт «показывать помощника» переживает (глобал процесса). Ключ пишет и `kdgame.exe` (`sub_47A1F0`), хотя помощника у него нет; пересборка там пустая ([`ensure`]).
 pub fn new_game() {
     // Реестр трогается, только когда запущена оболочка (иначе `registry()` грузил бы `system.cfg` с диска машины).
     if SHELL.with(std::cell::Cell::get) {
@@ -751,10 +769,30 @@ mod tests {
             },
         );
         assert!(helpers.tick(true).len() == 1, "F1 внутри формы повторяет");
-        helpers.event(&HelperEvent::FormLeft);
+        // Ход компьютера (код 3): своей подсказки нет, журнальная сброшена — F1 молчит.
+        helpers.event(&HelperEvent::FormEntered(MenuForm::HiddenMovement));
         assert!(helpers.tick(true).is_empty(), "вне формы F1 молчит");
         helpers.event(&HelperEvent::FormEntered(MenuForm::Journal));
         assert_eq!(helpers.tick(false), vec![row_of("journal_menu", 0)]);
+    }
+
+    /// `game_menu` — подсказка ИГРОВОЙ формы (код 1): первый вход показывает, F1 в ней повторяет, уход в журнал и возврат без галки — тишина.
+    #[test]
+    fn the_game_form_hint_comes_on_the_first_entry_and_f1_repeats_it() {
+        let mut helpers = Helpers::new(&table());
+        helpers.event(&HelperEvent::FormEntered(MenuForm::Game));
+        let shows = helpers.tick(false);
+        assert_eq!(shows, vec![row_of("game_menu", 0)]);
+        let checks = helpers.begin_show(shows[0]);
+        helpers.finish_show(shows[0], checks);
+        assert!(helpers.tick(false).is_empty());
+        assert_eq!(helpers.tick(true), vec![row_of("game_menu", 0)]);
+        helpers.event(&HelperEvent::FormEntered(MenuForm::Journal));
+        let journal = helpers.tick(false);
+        let checks = helpers.begin_show(journal[0]);
+        helpers.finish_show(journal[0], checks);
+        helpers.event(&HelperEvent::FormEntered(MenuForm::Game));
+        assert!(helpers.tick(false).is_empty(), "галка снята — не возвращается");
     }
 
     #[test]

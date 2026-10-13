@@ -84,7 +84,7 @@ pub enum Setting {
 /// | `game.cursor_refreshtime` | registered (`0.15`), dead |
 /// | `game.show_fos` | registered (`0`), dead |
 /// | `game.show_banner` | registered (`0`), dead |
-/// | `game.helper` | `kdgame.exe` 1.64: пишется, не читается; ЖИВОЙ у «Помощника» доремастера (`sub_509150` читает перед показом, `sub_4D4000` пишет 1 при новой игре), см. `logic::helper` |
+/// | `game.helper` | `kdgame.exe` 1.64: пишется новой игрой (`sub_47A1F0`), читает его только мёртвый код помощника (`sub_522910(8)`); ЖИВОЙ у «Помощника» доремастера (`sub_509150` читает перед показом, `sub_4D4000` пишет 1 при новой игре), см. `logic::helper` |
 ///
 /// `game.movies` — битовая маска просмотренных роликов (`sub_40C790` проверяет бит `i`,
 /// `sub_40C880` пишет `sub_48FC80("game.movies", (1 << i) | old)`), не опция. `system.sound.*` не
