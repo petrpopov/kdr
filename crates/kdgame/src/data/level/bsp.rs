@@ -710,6 +710,14 @@ fn read_objects(
             ));
         }
 
+        // Нормали — в мировые оси поворотом размещения (позиции остаются в осях объекта). `{ДАН}`
+        // так лежит тот же кусок в `.mllev` ремастера: `command` `HTCase07` (поворот 90° вокруг z)
+        // — позиции совпадают с `.bsp` побайтно, нормаль лицевой стороны `comshelf_fshad` в `.bsp`
+        // `(-1,0,0)`, в `.mllev` `(0,1,0)`. Порт выбирает лицевую сторону куска по мировым
+        // нормалям (`winding::vote_front_face_polarity`, `c6b250a2`); без поворота у повёрнутых
+        // шкафов кабинета Стрима отсекалась сторона с ящиками — оставались синие бока
+        // («серверные стойки», замечание владельца).
+        rotate_normals_to_world(&mut pieces, &world);
         let properties = translate_properties(raw, &world, (lo, hi), n_mesh > 0);
         meshes.push(Mesh {
             name: format!("DynObj_{index}"),
@@ -736,6 +744,25 @@ fn read_objects(
     }
     r.finish()?;
     Ok((meshes, placements))
+}
+
+/// Нормали кусков объекта — частью 3×3 матрицы размещения (`m[k*4+axis]` — компонента `axis`
+/// образа оси `k`, как в [`translate_properties`]), затем нормировка.
+fn rotate_normals_to_world(pieces: &mut [RawPiece], world: &Matrix3) {
+    let m = &world.0;
+    for piece in pieces {
+        for normal in &mut piece.normals {
+            let n = normal.0;
+            let mut out = [0.0f32; 3];
+            for (axis, value) in out.iter_mut().enumerate() {
+                *value = (0..3).map(|k| m[k * 4 + axis] * n[k]).sum();
+            }
+            let len = (out[0] * out[0] + out[1] * out[1] + out[2] * out[2]).sqrt();
+            if len > 1e-12 {
+                normal.0 = out.map(|v| v / len);
+            }
+        }
+    }
 }
 
 /// Свойства `.bsp` в написании `.mllev`: `name` → `Name` (редакторское имя, на него ссылается
@@ -1292,6 +1319,21 @@ mod tests {
             );
         }
         assert_eq!(doc.shared_meshes[0].raw_pieces[0].indices, [0, 1, 2]);
+        // Нормали — в мировых осях, как у того же куска в `.mllev` ремастера (`command`
+        // `HTCase07`: `.bsp` `(-1,0,0)` → `.mllev` `(0,1,0)` при том же повороте), позиции — нет.
+        let piece = &doc.shared_meshes[0].raw_pieces[0];
+        for normal in &piece.normals {
+            let n = normal.0;
+            assert!(
+                n[0].abs() < 1e-6 && (n[1] + 1.0).abs() < 1e-6 && n[2].abs() < 1e-6,
+                "нормаль (1,0,0) объекта, повёрнутого на 90° вокруг Z, в мире (0,-1,0): {n:?}"
+            );
+        }
+        assert_eq!(
+            piece.vertices[1].0,
+            [0.0, 1.0, 0.0],
+            "позиции в осях объекта"
+        );
 
         let halo = &doc.effect_placements[0];
         assert_eq!(halo.system, "halo_middle");

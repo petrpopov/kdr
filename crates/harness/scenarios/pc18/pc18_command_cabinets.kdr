@@ -1,0 +1,11 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), command: кабинет Стрима за дверью doorboss.
+# Замечание владельца 4: шкафы HTCase07/HTCase08 (повёрнуты на 90° вокруг z) рисовались тёмно-
+# синими «серверными стойками»: нормали объектов .bsp лежат в осях объекта, а порт выбирает
+# лицевую сторону куска по мировым нормалям (как в .mllev ремастера, где перегонщик их повернул).
+# Лицевая сторона с ящиками (comshelf_fshad, Case_1.tga) отсекалась. Кадр проверяет
+# crates/harness/tests/other_games.rs.
+
+launch -level command -rngseed 7 -nointro -nofilms -notriggers -pose 37.3,2.8,2.6,230,-30
+wait screen game timeout 3000
+wait 5 ticks
+screenshot pc18_command_cabinets.png

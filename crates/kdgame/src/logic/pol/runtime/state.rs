@@ -323,6 +323,13 @@ impl PolRuntime {
             stats.duplicates,
             stats.declarations_skipped,
         );
+        // Само имя: одна цифра в сводке не говорит, что потеряно (журнал владельца 1.8).
+        for missing in self.registry.unresolved() {
+            eprintln!(
+                "kdr pol:   unresolved {:?} \"{}\" in {} ({})",
+                missing.kind, missing.name, missing.owner, missing.file
+            );
+        }
     }
 }
 

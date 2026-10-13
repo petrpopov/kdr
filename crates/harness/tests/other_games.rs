@@ -433,3 +433,83 @@ fn power_of_law_has_no_helper() {
     assert!(ok, "сценарий провален:\n{log}");
     assert!(!log.contains("помощник"), "окно помощника у ВЗ:\n{log}");
 }
+
+/// КДР 1.8, замечание владельца 1: сдача предмета — реплика Complete ДО вопроса «отдать?» и
+/// изъятия (`sub_57B260` → `sub_57B0F0`); переводчик кладёт её в `on pre_success`.
+#[test]
+fn preremaster_bring_says_its_line_before_taking_the_item() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_china_town_bring_order.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    let said = log
+        .find("say(samlee,samlee_00_success) --")
+        .expect("реплика сдачи прозвучала");
+    let taken = log
+        .find("bring money500 -> samlee -- предмет взят")
+        .expect("деньги взяты");
+    assert!(said < taken, "реплика раньше изъятия:\n{log}");
+}
+
+/// КДР 1.8, замечание владельца 2: Мору и Томас, ушедшие в сцене `Episode1::Scene7`, больше не
+/// расставляются (`sub_5B03E0`: список убитых героев, затем снятие) — ни на freezone, ни на
+/// china_town.
+#[test]
+fn preremaster_e1_scene7_leavers_never_come_back() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_freezone_e1_scene7_vanish.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+}
+
+/// КДР 1.8, замечание владельца 5: заставки `buka`/`mistland`/`intro` и ролик новой игры
+/// `e1_1.bik` (`sub_4C7910`, `sub_4D4100`) открываются — не имена kdgame.
+#[test]
+fn preremaster_films_open() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_films.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(!log.contains("не открылся"), "ролик не открылся:\n{log}");
+}
+
+/// КДР 1.8, замечание владельца 4: шкафы кабинета Стрима (`command`, `HTCase07/08`, повёрнуты на
+/// 90°) видны лицевой стороной с ящиками. Нормали `.bsp` лежат в осях объекта; без поворота в
+/// мировые порт отсекал лицевую сторону, и сквозь шкаф была видна красная стена.
+#[test]
+fn preremaster_command_cabinets_show_their_fronts() {
+    let Some((ok, log, out)) = run_scenario_with_out(PC18_DIR, "pc18/pc18_command_cabinets.kdr")
+    else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    let path = find_file(&out, "pc18_command_cabinets.png").expect("снимок сценария");
+    let decoder = png::Decoder::new(std::fs::File::open(&path).expect("снимок открывается"));
+    let mut reader = decoder.read_info().expect("заголовок PNG");
+    let mut pixels = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut pixels).expect("кадр PNG");
+    let channels = info.color_type.samples();
+    let (width, height) = (info.width as usize, info.height as usize);
+    // Окно шкафа в кадре 1280×720 позы сценария.
+    let (x0, x1) = (width * 20 / 1280, width * 180 / 1280);
+    let (y0, y1) = (height * 120 / 720, height * 260 / 720);
+    let (mut total, mut red) = (0usize, 0usize);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let at = (y * width + x) * channels;
+            let (r, g, b) = (pixels[at], pixels[at + 1], pixels[at + 2]);
+            total += 1;
+            if r > 120 && g < 90 && b < 90 {
+                red += 1;
+            }
+        }
+    }
+    let share = red as f64 / total as f64;
+    assert!(
+        share < 0.2,
+        "сквозь шкаф видна красная стена: {:.1}% окна ({})",
+        share * 100.0,
+        path.display()
+    );
+    let _ = std::fs::remove_dir_all(&out);
+}
