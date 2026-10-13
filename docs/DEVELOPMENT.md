@@ -111,7 +111,7 @@ docs/ tools/ ci/ packaging/ .woodpecker/
 
 ## 5. Папка игры, папки порта и поставка
 
-Порт называется **KDRPort**: программы `kdrport` и `kdrport-options`, в папке игры свои папки `kdrport_config/` (настройки), `kdrport_update/` (обновления), `kdrport_logs/` (журналы), `.kdrport_cache/` (кэш). Сейвы — в общей `saves/` (файлы порта `.json`).
+Порт называется **KDRPort**: программы `kdrport` и `kdrport-options`, в папке игры свои папки `kdrport_config/` (настройки игры: `system.cfg` без `port.*`), `kdrport_update/` (обновления), `kdrport_logs/` (журналы), `.kdrport_cache/` (кэш). Сейвы — в общей `saves/` (файлы порта `.json`).
 
 Игровых данных в поставке нет. Порт ищет установленную игру (узнаётся по данным `Data/`, exe не нужен) так: `KDR_GAME_DIR`, затем последняя выбранная установка из списка `installs.txt` (macOS `~/Library/Application Support/KDRPort/`, Windows `%APPDATA%\KDRPort\`, Linux `~/.config/kdrport/`; прежний `game_dir.txt` переносится, код — `crates/options/src/installs.rs`), папка программы (на macOS ещё папка, где лежит `.app`), текущая папка. Не нашёл — окно выбора папки. Код: `crates/options/src/game_dir.rs`, окно — `crates/gamepick`. Старые имена папок (`kdr_config`, `kdr_update`, `logs`) переименовываются при запуске.
 
@@ -141,7 +141,9 @@ docs/ tools/ ci/ packaging/ .woodpecker/
 - **Сценарии без окна** — команда `screenshot <файл.png>` прогонщика `kdr-harness` (кадр 1280×720), см. `crates/harness/README.md`.
 - **Окно настроек** — `kdrport-options --tab <вкладка> --screenshot <файл.png>`.
 
-Перед запуском на настоящей папке игры сохраните `kdr_config/` и `kdrport_config/`: запуск переносит старые папки на новые имена и может записать размер окна. Удобнее собрать «теневую» папку из символических ссылок на содержимое игры со своей `kdrport_config/system.cfg`.
+Настройки порта (`port.*`, `keys.cfg`, `launcher.cfg`) общие для всех игр и лежат в папке пользователя рядом с `installs.txt` (`port.cfg`, код — `crates/options/src/port_config.rs`); для `port.*` общий файл главнее `system.cfg` игры, при первом запуске он создаётся из `system.cfg` последней выбранной установки. Переменная `KDR_USER_DIR` подменяет папку пользователя целиком (список установок и общие настройки) — для ручных проверок, чтобы не трогать свои файлы. Тесты и стенд файлов машины не читают: запись (и чтение) настроек включает только настоящий запуск игры.
+
+Перед запуском на настоящей папке игры сохраните `kdr_config/` и `kdrport_config/`: запуск переносит старые папки на новые имена, при выходе переписывает `system.cfg` игры (после переноса уже без `port.*`) и может записать размер окна. Удобнее собрать «теневую» папку из символических ссылок на содержимое игры со своей `kdrport_config/system.cfg`.
 
 ## 9. Метод
 
