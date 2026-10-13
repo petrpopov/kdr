@@ -299,6 +299,7 @@ impl GameScene {
             move_undo: BTreeMap::new(),
             walker_before_bring: None,
             catching_up: false,
+            end_turn_deferred: false,
             counter: 0,
             autoturn: false,
             ring: Self::seat_registered_sides(),
