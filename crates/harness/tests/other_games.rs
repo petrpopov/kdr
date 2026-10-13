@@ -58,6 +58,24 @@ fn power_of_law_counts_a_turn_once() {
     );
 }
 
+/// ВЗ, новая игра на pd_5floor: стартовый `add_hero(player)` вопроса «Взять Кэти в команду?» не
+/// задаёт — у `player` `cannot_dismiss = yes`, байт `+108` нулевой, `sub_5C62E0` вступает без окна.
+#[test]
+fn power_of_law_new_game_takes_katie_without_asking() {
+    let Some((ok, log)) = run_scenario(VZ_DIR, "vz/vz_new_game_katie_joins.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(
+        log.contains("add_hero(player) -- без вопроса (cannot_dismiss"),
+        "вступление без окна:\n{log}"
+    );
+    assert!(
+        log.contains("act hero_joined(player)"),
+        "hero(player) поднят:\n{log}"
+    );
+}
+
 /// КДР 1.8: штурм `specops`/`armored_vechicle` из `__sys.act` ремастера на h_house не
 /// запускается — правки КДР к 1.8 не подключаются; очки хода есть (`kdrport_update/pc18/`),
 /// герой ходит по клику и тратит их.

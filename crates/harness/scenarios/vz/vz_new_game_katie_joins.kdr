@@ -1,0 +1,11 @@
+# Власть Закона (KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions), pd_5floor.
+# Новая игра: стартовый акт ВЗ `add_player = context(pd_5floor,0):camfocus(player)&add_hero(player)`.
+# У `player` (Кэти) в people.txt `cannot_dismiss = yes` -> байт `+108` записи нулевой, и
+# `sub_5C62E0` вступает без окна (0x5C644A..0x5C646D). Вопроса «Взять Кэти в команду?» нет,
+# Кэти в отряде сразу.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных ВЗ).
+
+launch -level pd_5floor -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait until bodies where sys_name=player team=player count>=1 timeout 600
+expect recruit_question no

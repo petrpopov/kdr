@@ -2,6 +2,7 @@
 
 use crate::level::scene::*;
 use crate::logic::placement::PopulationPlacement;
+use crate::logic::pol::world::RecruitAsk;
 
 impl GameScene {
     /// Тело `disappear` по номерам: всё, что глагол делает после выбора тел по имени.
@@ -1001,9 +1002,41 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// ≙ `sub_5C71E0(msg)` внутри `sub_5C62E0`: показать «Взять %s в команду?» и не возвращаться, пока игрок не ответил; порт возвращается сразу, ждёт акт.
     /// `{ДАН}` подпись — ключ `gqs_add_hero` из `Scripts/Logic/str_res.txt`; `%s` подставляется `replacen` (шаблон из данных `format!` не принимает).
     /// `false` — спросить не на чем (нет файла экрана): акт вступает без вопроса; у оригинала то же при `+108 == 0` (ветка `||` коротит до вступления).
-    fn recruit_ask(&mut self, sys_id: &str) -> bool {
+    fn recruit_ask(&mut self, sys_id: &str) -> RecruitAsk {
         if self.questions.recruit.is_some() {
-            return true;
+            return RecruitAsk::Asked;
+        }
+        // {ДИЗ} `sub_5C62E0` (kdgame и polmis побайтно): проверки идут ДО окна — ростер
+        // (`0x5C634E`), уже в команде 4 (`0x5C635E cmp eax,4`), место и звание (`0x5C6371`,
+        // `0x5C6383`); любая неудача — `je 0x5C648C`, возврат 0 без вопроса. Затем
+        // `0x5C644A mov al,[eax+0x6c]` / `je 0x5C646A`: байт `+108` нулевой (`cannot_dismiss`) —
+        // вступление `sub_5C6780` без окна. {ДАН} ВЗ: стартовый `add_player` =
+        // `camfocus(player)&add_hero(player)`, у `player` `cannot_dismiss = yes`.
+        if let Some(placement) = self
+            .body_by_sys_name(sys_id)
+            .and_then(|index| self.try_body(index))
+        {
+            let refused = !squad::roster::peek(|roster| roster.allows(sys_id))
+                || placement.section != Section::People
+                || placement.team == squad::PLAYER_TEAM
+                || self
+                    .join_refusal(placement.rank, placement.cannot_dismiss)
+                    .is_some();
+            if refused || placement.cannot_dismiss {
+                eprintln!(
+                    "kdr level {}: add_hero({sys_id}) -- без вопроса ({})",
+                    self.level.name,
+                    if refused {
+                        "проверки не пройдены"
+                    } else {
+                        "cannot_dismiss: +108 == 0"
+                    }
+                );
+                return RecruitAsk::JoinNow;
+            }
+        } else {
+            // Тела нет — `sub_5C6A50` пуст, `sub_5C62E0` кончается на `0x5C631C` без окна.
+            return RecruitAsk::JoinNow;
         }
         let (width, height) = self.ui_canvas_i32();
         // `%s` — имя ОТОБРАЖАЕМОЕ, не `sys_id`: `{ПСК}` `sub_5C62E0` берёт его через `sub_52B5B0(HumanInfo)`, как подпись говорящего в окне реплики; у порта снято на размещении ([`PopulationPlacement::display_name`]).
@@ -1029,7 +1062,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 "kdr level {}: add_hero({sys_id}) -- нечем спросить, беру без вопроса",
                 self.level.name
             );
-            return false;
+            return RecruitAsk::NoWindow;
         };
         let assets = question.assets();
         let (pictures, fonts) = (assets.pictures, assets.fonts);
@@ -1045,7 +1078,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             answer: None,
             offer: false,
         });
-        true
+        RecruitAsk::Asked
     }
 
     /// Ответ, если дан; забрав его, окно убирается (следующий `add_hero` спросит заново).
@@ -1698,7 +1731,7 @@ impl GameScene {
             self.post_message(line);
             return false;
         }
-        if cannot_dismiss || !self.recruit_ask(sys_id) {
+        if cannot_dismiss || self.recruit_ask(sys_id) != RecruitAsk::Asked {
             self.squad_add(sys_id);
             return true;
         }

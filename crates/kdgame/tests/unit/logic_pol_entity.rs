@@ -104,8 +104,8 @@ impl ScriptWorld for SpyWorld {
     }
 
     /// SpyWorld спрашивать не умеет: у него нет экрана.
-    fn recruit_ask(&mut self, _sys_id: &str) -> bool {
-        false
+    fn recruit_ask(&mut self, _sys_id: &str) -> kdgame::logic::pol::world::RecruitAsk {
+        kdgame::logic::pol::world::RecruitAsk::NoWindow
     }
 
     fn recruit_answer(&mut self) -> Option<bool> {

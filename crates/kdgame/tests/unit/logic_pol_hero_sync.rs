@@ -398,8 +398,8 @@ impl ScriptWorld for RefusingWorld {
 
     fn say_finish(&mut self) {}
 
-    fn recruit_ask(&mut self, _sys_id: &str) -> bool {
-        true
+    fn recruit_ask(&mut self, _sys_id: &str) -> kdgame::logic::pol::world::RecruitAsk {
+        kdgame::logic::pol::world::RecruitAsk::Asked
     }
 
     fn recruit_answer(&mut self) -> Option<bool> {

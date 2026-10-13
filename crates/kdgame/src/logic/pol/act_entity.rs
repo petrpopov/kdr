@@ -35,6 +35,7 @@
 
 use super::act::ActCtx;
 use super::ast::{ActVerbKind, Arg};
+use super::world::RecruitAsk;
 
 /// Урон `destruct(X)`: `{ДИЗ}` `PoL::DestructAct` `0x630D10` кладёт `1176256512` = `0x461C4000` =
 /// **10000.0f** в `dword_70BDF4->vtbl[6](X, damage)`. ⛔ Ничего его не применяет: разрушаемых
@@ -187,7 +188,8 @@ pub fn recruit_update(args: &[Arg], state: &mut RecruitState, ctx: &mut ActCtx<'
     match *state {
         RecruitState::NotAsked => {
             ctx.world().roster_set(&name, true);
-            if ctx.world().recruit_ask(&name) {
+            let asked = ctx.world().recruit_ask(&name);
+            if asked == RecruitAsk::Asked {
                 *state = RecruitState::Waiting;
                 ctx.hold_queue();
                 return false;
@@ -195,8 +197,11 @@ pub fn recruit_update(args: &[Arg], state: &mut RecruitState, ctx: &mut ActCtx<'
             let joined = ctx.world().squad_add(&name);
             eprintln!("kdr pol: add_hero({name}) -> joined={joined} (без вопроса)");
             // Спрашивать не на чем (мир без окон): вступление считается состоявшимся, как у
-            // `force_add_hero` — иначе `hero(X)` без мира не поднять никогда.
-            record_joined(&name, ctx);
+            // `force_add_hero` — иначе `hero(X)` без мира не поднять никогда. На уровне без
+            // вопроса (`+108 == 0` или проверки не пройдены) — только по факту вступления.
+            if joined || asked == RecruitAsk::NoWindow {
+                record_joined(&name, ctx);
+            }
             true
         }
         RecruitState::Waiting => match ctx.world().recruit_answer() {
