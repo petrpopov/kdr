@@ -287,10 +287,18 @@ pub fn candidates(inputs: &SearchInputs) -> Vec<PathBuf> {
     out
 }
 
-/// Первый годный кандидат. Сохранённый путь и `KDR_GAME_DIR` тоже проверяются: негодный пропускается
-/// (папку могли удалить или отмонтировать), поиск идёт дальше.
+/// Первый годный кандидат. Заданный `KDR_GAME_DIR` — единственный кандидат (негодный — `None`).
+/// Сохранённый путь тоже проверяется: негодный пропускается (папку могли удалить или
+/// отмонтировать), поиск идёт дальше.
 #[must_use]
 pub fn find_game_root_in(inputs: &SearchInputs) -> Option<PathBuf> {
+    // `KDR_GAME_DIR` — явный выбор (его ставит и окно настроек при «Запуск игры»): негодный не
+    // подменяется молча другой игрой, решает пользователь в окне выбора. Иначе запуск «Власти
+    // Закона» из окна настроек старой сборкой игры, не узнавшей каталог, открывал ремастер из
+    // папки разработчика.
+    if let Some(chosen) = &inputs.env_dir {
+        return is_game_root(chosen).then(|| chosen.clone());
+    }
     candidates(inputs)
         .into_iter()
         .find(|path| is_game_root(path))
@@ -318,9 +326,12 @@ pub enum Lookup {
 /// [`find_game_root_in`] с различием «путь был запомнен, но недоступен» и «искать нечего».
 #[must_use]
 pub fn lookup_in(inputs: &SearchInputs) -> Lookup {
-    match (find_game_root_in(inputs), &inputs.saved) {
+    match (
+        find_game_root_in(inputs),
+        inputs.env_dir.as_ref().or(inputs.saved.as_ref()),
+    ) {
         (Some(root), _) => Lookup::Found(root),
-        (None, Some(saved)) => Lookup::SavedUnavailable(saved.clone()),
+        (None, Some(chosen)) => Lookup::SavedUnavailable(chosen.clone()),
         (None, None) => Lookup::NotFound,
     }
 }
@@ -670,6 +681,24 @@ mod tests {
             }),
             Some(game)
         );
+    }
+
+    #[test]
+    fn an_unusable_kdr_game_dir_is_not_swapped_for_another_game() {
+        let good = make_game(&scratch("env-strict-good"));
+        assert!(is_game_root(&good));
+        let inputs = SearchInputs {
+            env_dir: Some(PathBuf::from("/nonexistent/kdrport-env-strict")),
+            cwd: Some(good.clone()),
+            dev_mounted: Some(good.clone()),
+            ..SearchInputs::default()
+        };
+        assert_eq!(find_game_root_in(&inputs), None);
+        assert_eq!(
+            lookup_in(&inputs),
+            Lookup::SavedUnavailable(PathBuf::from("/nonexistent/kdrport-env-strict"))
+        );
+        let _ = std::fs::remove_dir_all(&good);
     }
 
     #[test]

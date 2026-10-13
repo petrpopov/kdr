@@ -146,6 +146,11 @@ pub fn launch(game_root: &Path, prefs: &LaunchPrefs) -> Result<(), String> {
             game_binary_name()
         )
     })?;
+    if cfg!(debug_assertions) {
+        if let Some(message) = stale_dev_binary(&binary) {
+            return Err(message);
+        }
+    }
     std::process::Command::new(&binary)
         .args(prefs.args())
         .env("KDR_GAME_DIR", game_root)
@@ -158,6 +163,21 @@ pub fn launch(game_root: &Path, prefs: &LaunchPrefs) -> Result<(), String> {
                 binary.strip_prefix(game_root).unwrap_or(&binary).display()
             )
         })
+}
+
+/// Сборка разработчика: `cargo run -p options_ui` пересобирает только окно настроек, а игра рядом
+/// может остаться старой и не понять новый каталог (так «Запуск игры» на «Власти Закона» открыл
+/// ремастер). Игра старше окна настроек — отказ с подсказкой.
+fn stale_dev_binary(binary: &Path) -> Option<String> {
+    let modified = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let options = modified(&std::env::current_exe().ok()?)?;
+    let game = modified(binary)?;
+    (game < options).then(|| {
+        format!(
+            "Игра ({}) собрана раньше окна настроек и может быть устаревшей. Пересоберите: cargo build -p kdr-game",
+            binary.display()
+        )
+    })
 }
 
 #[cfg(test)]
