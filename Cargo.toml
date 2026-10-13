@@ -102,6 +102,9 @@ opt-level = 3
 # Распаковщик установщиков: гигабайты через фильтр адресов и копирование.
 [profile.dev.package.unpack]
 opt-level = 3
+# Декодер роликов Bink: кадр 800×600 должен успевать в реальном времени и в dev.
+[profile.dev.package.bink]
+opt-level = 3
 
 # Сам kdgame — лёгкая оптимизация: загрузка h_house 2,8 с -> 0,9 с. Проверки те же.
 # Для пошаговой отладки — профиль `debugging` ниже.
@@ -130,6 +133,8 @@ opt-level = 0
 [profile.debugging.package.storage]
 opt-level = 0
 [profile.debugging.package.mll_core]
+opt-level = 0
+[profile.debugging.package.bink]
 opt-level = 0
 
 [profile.release]

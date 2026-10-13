@@ -1,0 +1,12 @@
+[package]
+name = "bink"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "KDR — декодер роликов Bink 1 (BIKi): контейнер, видео, Bink Audio; чистый Rust без внешних библиотек"
+
+[dependencies]
+
+[lints]
+workspace = true
