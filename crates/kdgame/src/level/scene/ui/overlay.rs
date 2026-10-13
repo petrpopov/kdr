@@ -36,10 +36,13 @@ impl GameScene {
         let (width_px, height_px) = (width as i32, height as i32);
         let clip = [0, 0, width_px, height_px];
         let frame = self.prepare_overlay_frame(width_px, height_px);
+        self.prepare_stats_overlay();
         let mut builder = ui::UiBuilder::new(&self.ui.resources);
         // Занавес забирает весь кадр — ни HUD, ни внутриигрового экрана. `Screens::show(8)` делает `HiddenMovementScreen` активным ребёнком `GameScreen`: оригинал рисует ровно один из них.
         if self.ui.forms.curtain_up(self.ui.screens) {
             self.ui.forms.draw(self.ui.screens, &mut builder, clip);
+            // YOLO: кадры и счёт партии видны и на ходу компьютера.
+            self.draw_stats_overlay(&mut builder, width_px, height_px, clip);
             // Курсор под занавесом не рисуется: `Screens::show(8)` гасит флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B860(0)`), а `sub_47AB80` рисует картинку и подсказки только при нём ({ДИЗ 0x47AD91..0x47AD9B}).
             return builder.finish();
         }
@@ -60,6 +63,8 @@ impl GameScene {
         self.draw_hex_inspector(&mut builder, width_px, height_px, clip);
         // Консоль (режим разработчика): над всем интерфейсом, под курсором.
         self.draw_console(&mut builder, width_px, height_px, clip);
+        // YOLO: кадры и счёт партии справа — над интерфейсом, под курсором; мышь не ловят.
+        self.draw_stats_overlay(&mut builder, width_px, height_px, clip);
         // САМЫМ ПОСЛЕДНИМ квадом кадра: курсор у оригинала рисует не экран и не HUD, а `MenuMgr::ic_MouseCursor` поверх всего нарисованного (`sub_47AB80`). На ходу компьютера (занавес поднят ИЛИ опущен) флаг рисования снят — курсора нет, пока ход не вернётся к игроку.
         if self.game_mouse_cursor_drawn() {
             draw_cursor(

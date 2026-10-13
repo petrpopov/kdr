@@ -1141,6 +1141,20 @@ impl GameScene {
             .count()
     }
 
+    /// YOLO «статистика игры»: величина счёта партии по имени ([`crate::logic::game_stats::GameStats::value`]).
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_game_stat(&self, name: &str) -> Option<u32> {
+        crate::logic::game_stats::with(|stats| stats.value(name))
+    }
+
+    /// Строки блока «кадры и статистика» справа (пусто — блок не показан).
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_stats_overlay_lines(&self) -> Vec<String> {
+        self.stats_overlay_lines()
+    }
+
     /// Порт-онли: кошелёк отряда (`dword_70FBAC`, [`crate::logic::trade::Purse`]) — что показывает виджет `money`; деньги набора bring живут тут же.
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

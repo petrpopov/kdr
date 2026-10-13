@@ -568,6 +568,7 @@ impl GameScene {
             scroll_hold: None,
             wheel_carry: None,
             journal_sign: None,
+            stats: StatsOverlay::from_registry(),
         }
     }
 

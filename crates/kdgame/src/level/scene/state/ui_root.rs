@@ -47,6 +47,8 @@ pub(in crate::level::scene) struct UiRoot {
     pub(in crate::level::scene) wheel_carry: Option<(String, String, f32)>,
     /// Кадры `binks-kdr/sign.bik` — ключи картинок в [`Self::resources`] по порядку, плюс период кадра в секундах; грузятся при первом мигании значка журнала ([`GameScene::ensure_journal_sign`]).
     pub(in crate::level::scene) journal_sign: Option<(Vec<String>, f32)>,
+    /// YOLO: счётчик кадров и статистика партии справа ([`StatsOverlay`]).
+    pub(in crate::level::scene) stats: StatsOverlay,
 }
 
 /// Стрелка `up`/`down` текстбокса, зажатая мышью: `{ДИЗ}` `sub_487920` шлёт шаг на нажатие (событие 2) и на удержание (событие 4), частота — [`crate::logic::text_scroll::REPEAT_SECONDS`].

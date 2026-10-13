@@ -96,6 +96,8 @@
 - [`port.yolo.carry_transport`](yolo.md#portyolocarry_transport) — Транспорт едет с отрядом
 - [`port.yolo.concurrent_orders`](yolo.md#portyoloconcurrent_orders) — Приказы нескольким бойцам
 - [`port.yolo.enabled`](yolo.md#portyoloenabled) — YOLO mode
+- [`port.yolo.fps_counter`](yolo.md#portyolofps_counter) — Счётчик кадров
+- [`port.yolo.game_stats`](yolo.md#portyologame_stats) — Статистика игры
 - [`port.yolo.implant_extraction`](yolo.md#portyoloimplant_extraction) — Извлечение имплантов с последствиями
 - [`port.yolo.music_no_heavy`](yolo.md#portyolomusic_no_heavy) — Не включать тяжёлую тему боя
 - [`port.yolo.music_peace_only`](yolo.md#portyolomusic_peace_only) — Всегда мирная музыка
@@ -116,6 +118,8 @@
 
 - [`game.mod`](legacy.md#gamemod) — Модификация
 - [`game.movies`](legacy.md#gamemovies) — Просмотренные ролики (маска)
+- [`port.overlay.fps_shown`](legacy.md#portoverlayfps_shown) — Счётчик кадров показан
+- [`port.overlay.stats_shown`](legacy.md#portoverlaystats_shown) — Статистика игры показана
 
 ## Флаги запуска
 

@@ -196,6 +196,24 @@ fn preremaster_sandbox_walks_with_move_points_shown() {
     assert!(ok, "сценарий провален:\n{log}");
 }
 
+/// YOLO «статистика игры» на фракциях ВЗ: убийство Кэти засчитано в подкоманду `htpd`, убийство полицейского полицейским — нет.
+#[test]
+fn power_of_law_game_stats_count_a_squad_kill() {
+    let Some((ok, log)) = run_scenario(VZ_DIR, "vz/vz_game_stats_kill.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+}
+
+/// YOLO «статистика игры» на данных 1.8: человек и робот (`tech.txt` 1.8, `type = robot`) идут в свои группы.
+#[test]
+fn preremaster_game_stats_count_a_human_and_a_robot() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_game_stats_kill.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+}
+
 /// КДР 1.8: переводчик старых таблиц (`kdrport_converted/`) — имя героя из колонки `name`
 /// `people.txt`, Бартоломью выдаёт задание `start_game` репликой из `quests_1.txt`.
 #[test]

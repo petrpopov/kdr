@@ -362,6 +362,8 @@ pub struct Registry {
     unresolved: Vec<UnresolvedRef>,
     duplicates: Vec<DuplicateName>,
     pending: Vec<FiredAct>,
+    /// YOLO «статистика игры»: исходы квестов идут в счёт партии ([`crate::logic::game_stats`]) только после сборки — тихий первый пересчёт `quest_reset_all` и пересборка при загрузке сейва не должны засчитать ничего.
+    pub(super) count_quest_outcomes: bool,
 }
 
 /// Где строится ссылка — для записи, которую оставляет сбой.
@@ -428,6 +430,7 @@ impl RegistryBuilder {
         // (`sub_625F00`: `enabled = *(cond+17)`), а оно существует, только когда граф один раз тихо
         // устаканен `cond_init_all`.
         registry.quest_reset_all();
+        registry.count_quest_outcomes = true;
         registry
     }
 }

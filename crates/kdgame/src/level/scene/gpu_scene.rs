@@ -178,6 +178,10 @@ impl GpuScene for GameScene {
                 self.request_scene_dump(self.input.held_keys.shift);
                 return SceneCmd::Redraw;
             }
+            // YOLO: счётчик кадров и статистика партии ([`Self::stats_overlay_key`]) — выше модальных слоёв, как снимок: блок виден и под меню. Под открытой консолью клавиши уходят ей.
+            if !self.console_open() && self.stats_overlay_key(code) {
+                return SceneCmd::Redraw;
+            }
         }
         // Собственный курсор порта ≙ `CMouse::poll`, выше оверлеев: оригинал опрашивает устройство ниже формы, курсор ходит и под диалогом (иначе «да/нет» недостижимы).
         // Два потребителя произведения `счётчик * чувствительность` ({ДИЗ} `0x4AD1B7`, `xmm1`): дельта КАМЕРЫ (`CMouse+0x18`, `0x4AD1BF`) и позиция курсора (`CMouse+0x10`, `0x4AD1F3`).
@@ -210,6 +214,7 @@ impl GpuScene for GameScene {
     }
 
     fn render(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
+        self.count_frame_for_fps();
         let (ui_w, ui_h) = self.sync_frame_geometry(frame);
         // Дальше по кадру (`UiPass::set_frame`, сцена-дамп) интерфейс умножается тем же числом, что считает раскладка и курсор: итог режима [`crate::logic::ui_scale`], а не голый масштаб ОС. Целое представимо в `f32` точно, [`GpuFrame::ui_scale`] вернёт его же.
         frame.scale_factor = self.input.ui_scale as f32;

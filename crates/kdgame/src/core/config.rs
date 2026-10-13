@@ -200,6 +200,10 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (CARRY_TRANSPORT_KEY, Setting::Int(0)),
     (YOLO_IMPLANT_EXTRACTION_KEY, Setting::Int(0)),
     (YOLO_SCANNER_MODE_KEY, Setting::Int(0)),
+    (YOLO_FPS_COUNTER_KEY, Setting::Int(0)),
+    (YOLO_GAME_STATS_KEY, Setting::Int(0)),
+    (FPS_SHOWN_KEY, Setting::Int(0)),
+    (STATS_SHOWN_KEY, Setting::Int(0)),
 ];
 
 /// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdrport_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
@@ -312,6 +316,15 @@ pub const CARRY_TRANSPORT_KEY: &str = "port.yolo.carry_transport";
 pub const YOLO_IMPLANT_EXTRACTION_KEY: &str = "port.yolo.implant_extraction";
 /// Ключ порта (YOLO): сканер — `0` импульс 1.64, `1` постоянный рентген как в доремастере, см. [`crate::core::yolo_gear`].
 pub const YOLO_SCANNER_MODE_KEY: &str = "port.yolo.scanner_mode";
+
+/// Ключ порта (YOLO): счётчик кадров по клавише `fps_overlay` (`F3`), см. `crate::level::scene` (оверлей статистики).
+pub const YOLO_FPS_COUNTER_KEY: &str = "port.yolo.fps_counter";
+/// Ключ порта (YOLO): статистика партии по клавише `stats_overlay` (`F12`): убитые отрядом и закрытые задания ([`crate::logic::game_stats`]).
+pub const YOLO_GAME_STATS_KEY: &str = "port.yolo.game_stats";
+/// Служебный ключ порта: счётчик кадров сейчас показан (клавиша переключает, состояние переживает перезапуск).
+pub const FPS_SHOWN_KEY: &str = "port.overlay.fps_shown";
+/// Служебный ключ порта: статистика партии сейчас показана (клавиша переключает, состояние переживает перезапуск).
+pub const STATS_SHOWN_KEY: &str = "port.overlay.stats_shown";
 
 /// Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.
 #[must_use]

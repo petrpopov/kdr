@@ -529,11 +529,54 @@ impl Registry {
     /// Запись идёт ДО обработчика — он видит новое состояние.
     fn quest_set_state(&mut self, id: QuestId, from: QuestState, to: QuestState) {
         self.quest_node_mut(id).state = to;
+        // YOLO «статистика игры»: задание журнала закрыто успехом (`Completed`) или провалом (`Failed`).
+        if self.count_quest_outcomes
+            && matches!(to, QuestState::Completed | QuestState::Failed)
+            && self.quest_touches_journal(id)
+        {
+            crate::logic::game_stats::with(|stats| {
+                stats.record_quest(to == QuestState::Completed);
+            });
+        }
         if let Some(hook) = transition_hook(from, to) {
             self.quest_run_hook(id, hook);
         }
         self.quest_recalc_enabled(id);
         self.quest_publish_state(id);
+    }
+
+    /// Квест — задание журнала: хоть один его акт-обработчик пишет или стирает запись журнала (`addrec`/`eraserec`), считая акты, на которые он ссылается по имени. Решение порта для счёта партии ([`crate::logic::game_stats`]): у оригинала понятия «задание журнала» нет, служебные квесты (вербовка, приказы, отправка на миссию) журнала не касаются.
+    pub(super) fn quest_touches_journal(&self, id: QuestId) -> bool {
+        let mut stack: Vec<&super::ast::ActExpr> = self
+            .quest(id)
+            .acts
+            .iter()
+            .flatten()
+            .map(|act| &self.act(*act).body)
+            .collect();
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(expr) = stack.pop() {
+            match expr {
+                super::ast::ActExpr::Parallel(left, right)
+                | super::ast::ActExpr::Sequential(left, right) => {
+                    stack.push(left);
+                    stack.push(right);
+                }
+                super::ast::ActExpr::Verb(verb) => {
+                    if matches!(verb.kind, ActVerbKind::AddRec | ActVerbKind::EraseRec) {
+                        return true;
+                    }
+                }
+                super::ast::ActExpr::Ref(reference) => {
+                    if let Some(act) = self.act_by_name(&reference.name) {
+                        if visited.insert(act.index()) {
+                            stack.push(&self.act(act).body);
+                        }
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// Запустить поле-обработчик с двумя гейтами оригинала.
@@ -879,5 +922,70 @@ impl Registry {
         for node in self.quest_pred_leaves(&key) {
             self.cond_recompute(node);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::parse::parse_str;
+    use super::super::registry::RegistryBuilder;
+    use super::*;
+
+    /// YOLO «статистика игры»: в счёт идут только задания журнала (акты трогают `addrec`/`eraserec`, в том числе через именованный акт), успех и провал раздельно; переходы самой сборки реестра не считаются.
+    #[test]
+    fn only_journal_quests_closed_after_the_build_are_counted() {
+        let source = "\
+journal_tail = eraserec(ref_qq).
+quest journal_q =
+\ttask : talk(bob);
+\ton success : eraserec(journal_qq);
+.
+quest ref_q =
+\ttask : talk(tom);
+\ton success : journal_tail;
+.
+quest fail_q =
+\ttask : talk(eve);
+\ton failure : eraserec(fail_qq);
+.
+quest service_q =
+\ttask : talk(ann);
+\ton success : add_hero(ann);
+.
+quest built_done_q =
+\ton success : eraserec(built_qq);
+.
+";
+        crate::logic::game_stats::reset_for_new_game();
+        let mut builder = RegistryBuilder::new();
+        builder.add_file("probe.act", parse_str(source));
+        let mut registry = builder.build();
+        assert_eq!(
+            registry.quest_state("built_done_q"),
+            Some(QuestState::Completed),
+            "квест без задач закрывается уже при сборке"
+        );
+        assert_eq!(
+            crate::logic::game_stats::snapshot().quests_completed,
+            0,
+            "сборка реестра в счёт не идёт"
+        );
+        for name in ["journal_q", "ref_q", "service_q"] {
+            assert!(registry.quest_message_by_name(name, QuestMsg::TaskCompleted));
+            assert_eq!(
+                registry.quest_state(name),
+                Some(QuestState::Completed),
+                "{name}"
+            );
+        }
+        assert!(registry.quest_message_by_name("fail_q", QuestMsg::TaskFailed));
+        assert_eq!(registry.quest_state("fail_q"), Some(QuestState::Failed));
+        let stats = crate::logic::game_stats::snapshot();
+        assert_eq!(
+            stats.quests_completed, 2,
+            "journal_q и ref_q; service_q служебный"
+        );
+        assert_eq!(stats.quests_failed, 1);
+        crate::logic::game_stats::reset_for_new_game();
     }
 }

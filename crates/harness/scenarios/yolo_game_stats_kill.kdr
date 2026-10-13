@@ -1,0 +1,47 @@
+# YOLO «статистика игры» (port.yolo.game_stats) и счётчик кадров (port.yolo.fps_counter).
+#
+# Убийство засчитывается отряду, если убийца на стороне игрока — тот же признак, что у опыта
+# за убийство (sub_526770, cmp eax, 4) и on_kill кампании (sub_5D0020). Карта h_house (есть и в
+# 2.04, и в 2.05): player (сторона игрока), specops (сторона enemy, подкоманда s_service),
+# мирные housewife и gaper. `sandbox kill` идёт штатной дверью гибели (оповещение 3, тот же
+# путь, что у смерти от пули).
+#
+# Проверки: смерть без убийцы не в счёт; убийство отрядом растёт во всех разбивках (всего,
+# фракция, вид, персонаж); F12/F3 при включённых галках показывают блок справа (снимок кадра).
+
+launch -level h_house -rngseed 4242 -nointro -nofilms
+wait screen game timeout 1800
+wait 30 ticks
+sandbox config port.yolo.enabled 1
+sandbox config port.yolo.game_stats 1
+sandbox config port.yolo.fps_counter 1
+
+expect stat kills == 0
+sandbox kill housewife
+wait 2 ticks
+expect stat kills == 0
+
+sandbox kill specops player
+wait 2 ticks
+expect stat kills == 1
+expect stat faction:s_service == 1
+expect stat humans == 1
+expect stat robots == 0
+expect stat who:specops == 1
+expect trace has game_stats_kill actor~player
+
+sandbox kill gaper player
+wait 2 ticks
+expect stat kills == 2
+expect stat faction:civilian == 1
+expect stat humans == 2
+
+press F12
+press F3
+wait 40 ticks
+screenshot yolo_game_stats.png
+
+# Реестр настроек общий на процесс (приёмочные тесты гоняют сценарии параллельно): галки назад.
+sandbox config port.yolo.fps_counter 0
+sandbox config port.yolo.game_stats 0
+sandbox config port.yolo.enabled 0

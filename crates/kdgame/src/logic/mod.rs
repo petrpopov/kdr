@@ -38,8 +38,8 @@ mod camera;
 pub use camera::{camera_focus, camera_input, camera_take};
 mod session;
 pub use session::{
-    campaign, hidden_movement, kills, levels, levels_dat, saves, spawn, spawn_runtime, turn,
-    turn_ring,
+    campaign, game_stats, hidden_movement, kills, levels, levels_dat, saves, spawn, spawn_runtime,
+    turn, turn_ring,
 };
 mod ui;
 pub use ui::{

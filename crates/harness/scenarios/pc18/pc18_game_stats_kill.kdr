@@ -1,0 +1,28 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR): YOLO «статистика игры» на данных 1.8.
+# h_house, -sandbox: player (сторона игрока) убивает controller (сторона enemy, подкоманда
+# police) и patrol_drone (tech.txt, type = robot): счёт растёт в фракции, у людей и у роботов.
+# Убийство без убийцы (смерть по сценарию) не засчитывается.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms -sandbox
+wait screen game timeout 3000
+wait 60 ticks
+sandbox config port.yolo.enabled 1
+sandbox config port.yolo.game_stats 1
+
+expect stat kills == 0
+sandbox kill housewife
+wait 2 ticks
+expect stat kills == 0
+sandbox kill controller player
+sandbox kill patrol_drone player
+wait 2 ticks
+expect stat kills == 2
+expect stat faction:police == 2
+expect stat humans == 1
+expect stat robots == 1
+expect stat who:controller == 1
+expect stat who:patrol_drone == 1
+press F12
+wait 10 ticks
+screenshot pc18_game_stats.png

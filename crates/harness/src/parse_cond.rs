@@ -155,6 +155,15 @@ pub(crate) fn parse_cond(tokens: &[String]) -> ParsedCond {
             let value = parse_number(tokens.get(3))?;
             Ok((Cond::Counter { name, cmp, value }, 4))
         }
+        "stat" => {
+            let name = word(tokens, 1, "stat жду <имя> <оп> <n>")?;
+            let cmp = tokens
+                .get(2)
+                .and_then(|token| Cmp::parse(token))
+                .ok_or(SyntaxError::Expected("stat жду <имя> <оп> <n>"))?;
+            let value = parse_number(tokens.get(3))?;
+            Ok((Cond::Stat { name, cmp, value }, 4))
+        }
         "widget" => {
             let screen = word(tokens, 1, "widget жду <экран> <виджет> <подстрока>")?;
             let widget = word(tokens, 2, "widget жду <экран> <виджет> <подстрока>")?;

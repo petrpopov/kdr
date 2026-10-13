@@ -235,6 +235,8 @@ mod tests {
             (KeyCode::KeyG, "swap_modifier"),
             (KeyCode::F1, "helper_hint"),
             (KeyCode::F11, "scene_dump"),
+            (KeyCode::F3, "fps_overlay"),
+            (KeyCode::F12, "stats_overlay"),
             (KeyCode::Backquote, "console_toggle"),
             (KeyCode::Backslash, "scene_dump"),
         ];

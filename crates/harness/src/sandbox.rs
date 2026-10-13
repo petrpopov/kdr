@@ -39,6 +39,7 @@ pub(crate) fn run_sandbox(host: &mut Host, cmd: &SandboxCmd) -> StepResult {
         SandboxCmd::AddRank(name) => add_rank(host, name),
         SandboxCmd::FirstPhraseSaid(name) => first_phrase_said(host, name),
         SandboxCmd::Counter { name, value } => set_counter(host, name, *value),
+        SandboxCmd::Config { key, value } => set_config(host, key, *value),
         SandboxCmd::Act(name) => run_act(host, name),
         SandboxCmd::UseObject(name) => use_object(host, name),
         SandboxCmd::TakeFromBox(name) => take_from_box(host, name),
@@ -436,6 +437,16 @@ fn set_counter(host: &mut Host, name: &str, value: i32) -> StepResult {
     }
     host.tick_frame();
     Ok(format!("счётчик {name}: было {before:?}, стало {value}"))
+}
+
+fn set_config(host: &mut Host, key: &str, value: i32) -> StepResult {
+    let before = kdgame::core::config::registry_int(key);
+    kdgame::core::config::registry()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_int(key, i64::from(value));
+    host.tick_frame();
+    Ok(format!("настройка {key}: было {before}, стало {value}"))
 }
 
 fn run_act(host: &mut Host, name: &str) -> StepResult {

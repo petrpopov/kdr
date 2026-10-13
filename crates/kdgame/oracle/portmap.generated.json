@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12094,
-  "distinct_addresses": 5204,
-  "distinct_symbols": 3542,
+  "entries": 12101,
+  "distinct_addresses": 5205,
+  "distinct_symbols": 3544,
   "wired_false": 175,
   "verified_gold": 562,
-  "verified_test": 5486,
-  "verified_none": 6046,
+  "verified_test": 5487,
+  "verified_none": 6052,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -342,7 +342,7 @@
   {
    "rva_fn": "sub_401950",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -1874,7 +1874,7 @@
   {
    "rva_fn": "sub_409FC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:673",
+   "at": "crates/kdgame/src/core/config.rs:686",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -5334,7 +5334,7 @@
   {
    "rva_fn": "sub_427870",
    "ours": "logic::saves::SaveError",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:526",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:530",
    "role": "Чем не удалось прочитать сейв.",
    "verified": "test",
    "wired": true,
@@ -5809,7 +5809,7 @@
   {
    "rva_fn": "sub_42D340",
    "ours": "level::scene::load::bodies::alias_placement_names",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:138",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:140",
    "role": "Проход алиасинга имён размещения по реестру дверей. Реестр проходимости оригинала ключуется",
    "verified": "none",
    "wired": true,
@@ -5974,7 +5974,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::scene::world::death::GameScene::deliver_vehicle_death_blast",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:401",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:403",
    "role": "§5.4 ≙ `sub_585100` (слот 1 `EntityDamagerImp`) при бите `0x20`: урон по площади при гибели техники — «настоящий взрыв» `sub_430BD0`, проведённый blast-механикой порта ([`crate::logic::blast::deliver`], как у гранаты в [",
    "verified": "none",
    "wired": true,
@@ -9129,7 +9129,7 @@
   {
    "rva_fn": "sub_443F20",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -9384,7 +9384,7 @@
   {
    "rva_fn": "sub_444980",
    "ours": "level::scene::load::bodies::resolve_vehicle_body",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:449",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:451",
    "role": "Превращает расставленное тело [`Section::Vehicles`] в рисуемый [`PlacedCharacterInstance`] в",
    "verified": "test",
    "wired": true,
@@ -10090,7 +10090,7 @@
   {
    "rva_fn": "sub_4463A0",
    "ours": "level::scene::world::death::CorpseRemains",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:635",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:637",
    "role": "Сейвовая половина трупа: то, из чего его можно нарисовать заново в другой сборке уровня —",
    "verified": "none",
    "wired": true,
@@ -10222,7 +10222,7 @@
   {
    "rva_fn": "sub_446FC0",
    "ours": "level::scene::load::bodies::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:922",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:924",
    "role": "Сколько клипов даёт одна ячейка пулу. Оба загрузчика ячеек оригинала (`sub_446FC0` для двуногой ячейки `species/*.txt`, `sub_447200` для действия `vehicle.txt`) кончают цикл токенизатора на `while (next != -1 && v4 < 9)`",
    "verified": "test",
    "wired": true,
@@ -10255,7 +10255,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::load::bodies::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:922",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:924",
    "role": "Сколько клипов даёт одна ячейка пулу. Оба загрузчика ячеек оригинала (`sub_446FC0` для двуногой ячейки `species/*.txt`, `sub_447200` для действия `vehicle.txt`) кончают цикл токенизатора на `while (next != -1 && v4 < 9)`",
    "verified": "test",
    "wired": true,
@@ -10266,7 +10266,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::load::bodies::resolve_clip_pool",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:926",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:928",
    "role": "Общее тело [`resolve_action_pool`] и [`resolve_vehicle_idle_pools`]: загрузить каждый клип из `references` под префиксом `logical_path`, пул кэшируется под `cache_key`, каждый клип — под своим нормализованным путём (клип",
    "verified": "test",
    "wired": true,
@@ -10277,7 +10277,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::load::bodies::resolve_vehicle_idle_pools",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:850",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:852",
    "role": "Оба idle-пула одной МАШИНЫ по строке `species/vehicle.txt`: `Stay` с тем же откатом пустого `Stay` → `Lazy`, что [`resolve_idle_pools`] у людей. У строки машины нет измерения класса оружия ([`VehicleAnim`]), поэтому клас",
    "verified": "none",
    "wired": true,
@@ -11193,7 +11193,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::load::bodies::BodyPools",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:646",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:648",
    "role": "Пулы обоих блоков стоек ОДНОГО тела — что возвращает [`resolve_idle_pools`], раз тело может присесть. `stand` — блок `Simple Stand`, `crouch` — блок `Sit`, разрешаемый тем же механизмом на индекс стойки дальше.",
    "verified": "none",
    "wired": true,
@@ -11237,7 +11237,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:602",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:604",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -11347,7 +11347,7 @@
   {
    "rva_fn": "sub_449850",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -11501,7 +11501,7 @@
   {
    "rva_fn": "sub_44A000",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -11633,7 +11633,7 @@
   {
    "rva_fn": "sub_44A107",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -11710,7 +11710,7 @@
   {
    "rva_fn": "sub_44A10E",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -15141,7 +15141,7 @@
   {
    "rva_fn": "sub_464790",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -15295,7 +15295,7 @@
   {
    "rva_fn": "sub_4649F0",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:651",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:655",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -15427,7 +15427,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_load_source",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:675",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:679",
    "role": "Источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (`sub_465200` в направлении «load»",
    "verified": "none",
    "wired": true,
@@ -15438,7 +15438,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_save_target",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:663",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:667",
    "role": "Цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime (`sub_465200`: `mtime(save0) <=",
    "verified": "none",
    "wired": true,
@@ -15449,7 +15449,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:651",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:655",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -15724,7 +15724,7 @@
   {
    "rva_fn": "sub_465E40",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -18435,7 +18435,7 @@
   {
    "rva_fn": "sub_47499D",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -18468,7 +18468,7 @@
   {
    "rva_fn": "sub_474B9F",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -20250,7 +20250,7 @@
   {
    "rva_fn": "sub_477610",
    "ours": "logic::saves::slot_path",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:623",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:627",
    "role": "Путь ЗАПИСИ слота: `<каталог сейвов>/<слот>.json`; сам каталог `<корень игры>/saves`",
    "verified": "test",
    "wired": true,
@@ -21175,7 +21175,7 @@
   {
    "rva_fn": "sub_47AD91",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -21186,7 +21186,7 @@
   {
    "rva_fn": "sub_47AD9B",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -21230,7 +21230,7 @@
   {
    "rva_fn": "sub_47B230",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -21406,7 +21406,7 @@
   {
    "rva_fn": "sub_47B860",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -21483,7 +21483,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:931",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:938",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -21494,7 +21494,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:564",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:568",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -21505,7 +21505,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::slot_rows",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1006",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1013",
    "role": "Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.",
    "verified": "test",
    "wired": true,
@@ -21670,7 +21670,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:931",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:938",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -21681,7 +21681,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:564",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:568",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -21692,7 +21692,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot::original_name",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:589",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:593",
    "role": "Имя слота, как пишет оригинал (`sub_47DEA0`: `\"save\" + номер`): что покажет панель и что",
    "verified": "test",
    "wired": true,
@@ -21703,7 +21703,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::format_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1082",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1089",
    "role": "Время записи в правой колонке строки слота: `HH:MM DD/MM/YY` ({ПСК sub_47DEA0}: `\"%0.2d:%0.2d %0.2d/%0.2d/%0.2d\"` по `localtime` файла: час, минута, день, месяц, год по модулю 100). Календарь «civil_from_days».",
    "verified": "test",
    "wired": true,
@@ -22528,7 +22528,7 @@
   {
    "rva_fn": "sub_480740",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:673",
+   "at": "crates/kdgame/src/core/config.rs:686",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -23178,7 +23178,7 @@
   {
    "rva_fn": "sub_4817DE",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -23189,7 +23189,7 @@
   {
    "rva_fn": "sub_4817F0",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -24344,7 +24344,7 @@
   {
    "rva_fn": "sub_487920",
    "ours": "level::scene::state::ui_root::ScrollHold",
-   "at": "crates/kdgame/src/level/scene/state/ui_root.rs:54",
+   "at": "crates/kdgame/src/level/scene/state/ui_root.rs:56",
    "role": "Стрелка `up`/`down` текстбокса, зажатая мышью: `{ДИЗ}` `sub_487920` шлёт шаг на нажатие (событие 2) и на удержание (событие 4), частота — [`crate::logic::text_scroll::REPEAT_SECONDS`].",
    "verified": "none",
    "wired": true,
@@ -25510,7 +25510,7 @@
   {
    "rva_fn": "sub_48DE70",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:258",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:263",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25533,7 +25533,7 @@
   {
    "rva_fn": "sub_48DE79",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:258",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:263",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25544,7 +25544,7 @@
   {
    "rva_fn": "sub_48DE96",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:258",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:263",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25567,7 +25567,7 @@
   {
    "rva_fn": "sub_48DEE8",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:258",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:263",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25590,7 +25590,7 @@
   {
    "rva_fn": "sub_48DF4E",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:258",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:263",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25623,7 +25623,7 @@
   {
    "rva_fn": "sub_48EFE0",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:412",
+   "at": "crates/kdgame/src/core/config.rs:425",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -25645,7 +25645,7 @@
   {
    "rva_fn": "sub_48F03D",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:412",
+   "at": "crates/kdgame/src/core/config.rs:425",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -25667,7 +25667,7 @@
   {
    "rva_fn": "sub_48F080",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:435",
+   "at": "crates/kdgame/src/core/config.rs:448",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "test",
    "wired": true,
@@ -25689,7 +25689,7 @@
   {
    "rva_fn": "sub_48F0A3",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:435",
+   "at": "crates/kdgame/src/core/config.rs:448",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "test",
    "wired": true,
@@ -25711,7 +25711,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:584",
+   "at": "crates/kdgame/src/core/config.rs:597",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25722,7 +25722,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:790",
+   "at": "crates/kdgame/src/core/config.rs:803",
    "role": "`sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, \"wt\")`, затем ВСЕ",
    "verified": "test",
    "wired": true,
@@ -25733,7 +25733,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:907",
+   "at": "crates/kdgame/src/core/config.rs:920",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -25843,7 +25843,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:584",
+   "at": "crates/kdgame/src/core/config.rs:597",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25854,7 +25854,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:939",
+   "at": "crates/kdgame/src/core/config.rs:952",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -25964,7 +25964,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:712",
+   "at": "crates/kdgame/src/core/config.rs:725",
    "role": "Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа",
    "verified": "gold",
    "wired": true,
@@ -26041,7 +26041,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:584",
+   "at": "crates/kdgame/src/core/config.rs:597",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26063,7 +26063,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:915",
+   "at": "crates/kdgame/src/core/config.rs:928",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -26074,7 +26074,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:898",
+   "at": "crates/kdgame/src/core/config.rs:911",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -26184,7 +26184,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:673",
+   "at": "crates/kdgame/src/core/config.rs:686",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -26195,7 +26195,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:584",
+   "at": "crates/kdgame/src/core/config.rs:597",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26217,7 +26217,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:915",
+   "at": "crates/kdgame/src/core/config.rs:928",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -26228,7 +26228,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:907",
+   "at": "crates/kdgame/src/core/config.rs:920",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -26327,7 +26327,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:584",
+   "at": "crates/kdgame/src/core/config.rs:597",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26338,7 +26338,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::RETIRED_KEYS",
-   "at": "crates/kdgame/src/core/config.rs:206",
+   "at": "crates/kdgame/src/core/config.rs:210",
    "role": "Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mip",
    "verified": "test",
    "wired": true,
@@ -26360,7 +26360,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:939",
+   "at": "crates/kdgame/src/core/config.rs:952",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -26371,7 +26371,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:898",
+   "at": "crates/kdgame/src/core/config.rs:911",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -26382,7 +26382,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::init_registry",
-   "at": "crates/kdgame/src/core/config.rs:598",
+   "at": "crates/kdgame/src/core/config.rs:611",
    "role": "Явно засевает [`registry`] ≙ `sub_4908A0` + наложение файла до любого чтения; вызывается один раз из",
    "verified": "test",
    "wired": true,
@@ -26393,7 +26393,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::registered_default",
-   "at": "crates/kdgame/src/core/config.rs:318",
+   "at": "crates/kdgame/src/core/config.rs:331",
    "role": "Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.",
    "verified": "test",
    "wired": true,
@@ -27672,7 +27672,7 @@
   {
    "rva_fn": "sub_4979C0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -29070,7 +29070,7 @@
   {
    "rva_fn": "sub_4A57D0",
    "ours": "level::scene::load::fresh_scene::bus_routes_of",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:731",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:732",
    "role": "Маршруты автобусов `.bsp` ≙ ветка вида 0 `sub_4A57D0` при загрузке: куски в клетках, ключ —",
    "verified": "none",
    "wired": true,
@@ -29356,7 +29356,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:673",
+   "at": "crates/kdgame/src/core/config.rs:686",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -29367,7 +29367,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::GAMMA_MIN",
-   "at": "crates/kdgame/src/core/config.rs:378",
+   "at": "crates/kdgame/src/core/config.rs:391",
    "role": "Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.",
    "verified": "test",
    "wired": true,
@@ -29378,7 +29378,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:684",
+   "at": "crates/kdgame/src/core/config.rs:697",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -29444,7 +29444,7 @@
   {
    "rva_fn": "sub_4ACDB5",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:684",
+   "at": "crates/kdgame/src/core/config.rs:697",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -29455,7 +29455,7 @@
   {
    "rva_fn": "sub_4ACDCE",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:684",
+   "at": "crates/kdgame/src/core/config.rs:697",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -30082,7 +30082,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:673",
+   "at": "crates/kdgame/src/core/config.rs:686",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -30148,7 +30148,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:832",
+   "at": "crates/kdgame/src/core/config.rs:845",
    "role": "Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)",
    "verified": "test",
    "wired": true,
@@ -30247,7 +30247,7 @@
   {
    "rva_fn": "sub_4AF970",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -33339,7 +33339,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "core::config::EFFECTS_QUALITY_MIN",
-   "at": "crates/kdgame/src/core/config.rs:382",
+   "at": "crates/kdgame/src/core/config.rs:395",
    "role": "Зажим слайдера опций на `system.video.effectsquality` (`sub_4BD980`); сам сеттер не зажимает.",
    "verified": "test",
    "wired": true,
@@ -39120,7 +39120,7 @@
   {
    "rva_fn": "sub_50BA00",
    "ours": "level::scene::load::bodies::erase_robots",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:204",
    "role": "Шаг 5 захода: снос роботов ≙ `sub_50BA00` — обход ШИРОКИМИ масками `(0x700, 0xFF, 0x3B0000)`, у каждой записи предикат «тех-прототип — робот» (`[ПСК 0x517300: cmp dword ptr [ecx + 0x34], 1]` — колонка `type` строки `tech",
    "verified": "none",
    "wired": true,
@@ -40167,7 +40167,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "level::scene::load::node_loaders::GameScene::apply_loaded",
-   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:281",
+   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:282",
    "role": "Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::open`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери/разрушенное/записи героев) к этому моменту уже в синглтонах ([",
    "verified": "test",
    "wired": true,
@@ -41058,7 +41058,7 @@
   {
    "rva_fn": "sub_50FC80",
    "ours": "level::scene::load::node_loaders::GameScene::apply_loaded",
-   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:281",
+   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:282",
    "role": "Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::open`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери/разрушенное/записи героев) к этому моменту уже в синглтонах ([",
    "verified": "test",
    "wired": true,
@@ -45515,7 +45515,7 @@
   {
    "rva_fn": "sub_515EE0",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:380",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -48280,7 +48280,7 @@
   {
    "rva_fn": "sub_516E90",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:344",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:346",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -48610,7 +48610,7 @@
   {
    "rva_fn": "sub_516F38",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:344",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:346",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -49173,7 +49173,7 @@
   {
    "rva_fn": "sub_517300",
    "ours": "level::scene::load::bodies::erase_robots",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:204",
    "role": "Шаг 5 захода: снос роботов ≙ `sub_50BA00` — обход ШИРОКИМИ масками `(0x700, 0xFF, 0x3B0000)`, у каждой записи предикат «тех-прототип — робот» (`[ПСК 0x517300: cmp dword ptr [ecx + 0x34], 1]` — колонка `type` строки `tech",
    "verified": "none",
    "wired": true,
@@ -49723,7 +49723,7 @@
   {
    "rva_fn": "sub_518BC0",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:380",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -50317,7 +50317,7 @@
   {
    "rva_fn": "sub_518C5B",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:602",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:604",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -50350,7 +50350,7 @@
   {
    "rva_fn": "sub_518C63",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:602",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:604",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -54928,6 +54928,17 @@
   },
   {
    "rva_fn": "sub_526770",
+   "ours": "logic::game_stats",
+   "at": "crates/kdgame/src/logic/session/game_stats.rs:1",
+   "role": "YOLO «статистика игры»: сколько врагов убил отряд игрока и сколько заданий закрыто — за всю",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_526770",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526770",
    "ours": "logic::observers::ObserverId::SHARED_EXPERIENCE",
    "at": "crates/kdgame/src/logic/units/observers.rs:166",
    "role": "Опыт за убийство и штраф морали при смерти — третий приёмник оповещения `3`: обработчик",
@@ -54957,6 +54968,28 @@
    "wired": true,
    "cited_as": "0x5267A3",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5267AD",
+   "ours": "level::scene::ui::stats_overlay::GameScene::record_kill_for_stats",
+   "at": "crates/kdgame/src/level/scene/ui/stats_overlay.rs:181",
+   "role": "Счёт партии: тело `victim` погибло от `killer`. Считается, только если убийца — сторона игрока (`turn::Side::Player`, тот же признак, что у опыта за убийство `{ДИЗ 0x5267AD: cmp eax, 4}` и `on_kill` `{ДИЗ 0x5D019C}`), а ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5267AD",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5267AD",
+   "ours": "logic::game_stats",
+   "at": "crates/kdgame/src/logic/session/game_stats.rs:1",
+   "role": "YOLO «статистика игры»: сколько врагов убил отряд игрока и сколько заданий закрыто — за всю",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5267AD",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -62751,7 +62784,7 @@
   {
    "rva_fn": "sub_532750",
    "ours": "level::scene::load::bodies::alias_placement_names",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:138",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:140",
    "role": "Проход алиасинга имён размещения по реестру дверей. Реестр проходимости оригинала ключуется",
    "verified": "none",
    "wired": true,
@@ -65823,7 +65856,7 @@
   {
    "rva_fn": "sub_545650",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -66450,7 +66483,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "level::scene::load::bodies::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:657",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:659",
    "role": "Какой из трёх блоков играет тело в этой стойке. `{ДИЗ 0x546024..0x546032}`: выбор у оригинала тоже трёхсторонний — присед в своей ветке `sub_545FC0`, между двумя стоячими решает подрежим `GraphHuman+52` (`cmp [edi+0x34],",
    "verified": "test",
    "wired": true,
@@ -66648,7 +66681,7 @@
   {
    "rva_fn": "sub_546024",
    "ours": "level::scene::load::bodies::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:657",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:659",
    "role": "Какой из трёх блоков играет тело в этой стойке. `{ДИЗ 0x546024..0x546032}`: выбор у оригинала тоже трёхсторонний — присед в своей ветке `sub_545FC0`, между двумя стоячими решает подрежим `GraphHuman+52` (`cmp [edi+0x34],",
    "verified": "test",
    "wired": true,
@@ -66670,7 +66703,7 @@
   {
    "rva_fn": "sub_546032",
    "ours": "level::scene::load::bodies::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:657",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:659",
    "role": "Какой из трёх блоков играет тело в этой стойке. `{ДИЗ 0x546024..0x546032}`: выбор у оригинала тоже трёхсторонний — присед в своей ветке `sub_545FC0`, между двумя стоячими решает подрежим `GraphHuman+52` (`cmp [edi+0x34],",
    "verified": "test",
    "wired": true,
@@ -66835,7 +66868,7 @@
   {
    "rva_fn": "sub_546430",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -68103,7 +68136,7 @@
   {
    "rva_fn": "sub_547A50",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -68334,7 +68367,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:602",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:604",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -68345,7 +68378,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -68566,7 +68599,7 @@
   {
    "rva_fn": "sub_548450",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -69039,7 +69072,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:344",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:346",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -70029,7 +70062,7 @@
   {
    "rva_fn": "sub_54B490",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:344",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:346",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -71173,7 +71206,7 @@
   {
    "rva_fn": "sub_54F490",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -71855,7 +71888,7 @@
   {
    "rva_fn": "sub_550490",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:83",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -82171,7 +82204,7 @@
   {
    "rva_fn": "sub_56E350",
    "ours": "logic::pol::quest::Registry::quest_queue_act",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:562",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:605",
    "role": "Поставить акт обработчика в очередь планировщика ≙ `Quest::runAct` (`sub_625870`) +",
    "verified": "none",
    "wired": true,
@@ -89426,7 +89459,7 @@
   {
    "rva_fn": "sub_5814D0",
    "ours": "level::scene::load::bodies::alight_the_squad_from_carriers",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:182",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:184",
    "role": "Шаг 4 захода: высадить отряд из техники — обход `(0x100, 4, 0x3B0000)`, каждой записи с носителем: слот 5 стратегии экипажа (`sub_5814D0`) и оповещение `7` по шине носителя.",
    "verified": "none",
    "wired": true,
@@ -89437,7 +89470,7 @@
   {
    "rva_fn": "sub_5814D0",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:257",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:259",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -89514,7 +89547,7 @@
   {
    "rva_fn": "sub_5814E6",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:257",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:259",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -89558,7 +89591,7 @@
   {
    "rva_fn": "sub_5814FA",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:257",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:259",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -89602,7 +89635,7 @@
   {
    "rva_fn": "sub_581520",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:257",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:259",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -89613,7 +89646,7 @@
   {
    "rva_fn": "sub_58152C",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:257",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:259",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -89624,7 +89657,7 @@
   {
    "rva_fn": "sub_581531",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:257",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:259",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -89657,7 +89690,7 @@
   {
    "rva_fn": "sub_58153F",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:257",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:259",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -89767,7 +89800,7 @@
   {
    "rva_fn": "sub_5815DC",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:257",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:259",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -89789,7 +89822,7 @@
   {
    "rva_fn": "sub_58160D",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:257",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:259",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -90724,7 +90757,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -90735,7 +90768,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -90923,7 +90956,7 @@
   {
    "rva_fn": "sub_5822C6",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:602",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:604",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -90934,7 +90967,7 @@
   {
    "rva_fn": "sub_5822C6",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -90945,7 +90978,7 @@
   {
    "rva_fn": "sub_58238B",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:602",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:604",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -90956,7 +90989,7 @@
   {
    "rva_fn": "sub_58238B",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -90978,7 +91011,7 @@
   {
    "rva_fn": "sub_582399",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -91011,7 +91044,7 @@
   {
    "rva_fn": "sub_5823B0",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:602",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:604",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -91022,7 +91055,7 @@
   {
    "rva_fn": "sub_5823B0",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -91088,7 +91121,7 @@
   {
    "rva_fn": "sub_5823B9",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:602",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:604",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -91099,7 +91132,7 @@
   {
    "rva_fn": "sub_5823B9",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -91154,7 +91187,7 @@
   {
    "rva_fn": "sub_5823CE",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -91176,7 +91209,7 @@
   {
    "rva_fn": "sub_5823E0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -91265,7 +91298,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -91298,7 +91331,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:497",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:499",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -91309,7 +91342,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:380",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -91375,7 +91408,7 @@
   {
    "rva_fn": "sub_5825C3",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:380",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -91386,7 +91419,7 @@
   {
    "rva_fn": "sub_582614",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:380",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -91397,7 +91430,7 @@
   {
    "rva_fn": "sub_58262D",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:380",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -91408,7 +91441,7 @@
   {
    "rva_fn": "sub_58263B",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:380",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -91419,7 +91452,7 @@
   {
    "rva_fn": "sub_58264C",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:380",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -93072,7 +93105,7 @@
   {
    "rva_fn": "sub_585100",
    "ours": "level::scene::world::death::GameScene::deliver_vehicle_death_blast",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:401",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:403",
    "role": "§5.4 ≙ `sub_585100` (слот 1 `EntityDamagerImp`) при бите `0x20`: урон по площади при гибели техники — «настоящий взрыв» `sub_430BD0`, проведённый blast-механикой порта ([`crate::logic::blast::deliver`], как у гранаты в [",
    "verified": "none",
    "wired": true,
@@ -95671,7 +95704,7 @@
   {
    "rva_fn": "sub_597C10",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -95748,7 +95781,7 @@
   {
    "rva_fn": "sub_597C80",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:667",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -97739,7 +97772,7 @@
   {
    "rva_fn": "sub_59C750",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:380",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -112023,7 +112056,7 @@
   {
    "rva_fn": "sub_5C0720",
    "ours": "core::config::RUN_ACCURACY_PENALTY_KEY",
-   "at": "crates/kdgame/src/core/config.rs:297",
+   "at": "crates/kdgame/src/core/config.rs:301",
    "role": "YOLO: множитель (0..=300 %) штрафа точности за бег (`DecAccuracyDrv`, `sub_5C0720`): 100 — как у оригинала, 0 — бег точность не сбивает, см. [`crate::logic::accuracy::run_penalty_percent`].",
    "verified": "test",
    "wired": true,
@@ -112309,7 +112342,7 @@
   {
    "rva_fn": "sub_5C1BE0",
    "ours": "logic::pol::registry::RegistryBuilder",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:382",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:384",
    "role": "Собирает разобранные файлы и превращает в [`Registry`]. ≙ загрузка скриптов `Shell`",
    "verified": "test",
    "wired": true,
@@ -112519,7 +112552,7 @@
   {
    "rva_fn": "sub_5C2750",
    "ours": "logic::pol::quest::Registry::quest_pre_success",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:714",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:757",
    "role": "`bring`-задача нашла свою половину ≙ `sub_625B20`, `on pre_success`. ⚠️ **Единственный",
    "verified": "none",
    "wired": true,
@@ -112685,7 +112718,7 @@
   {
    "rva_fn": "sub_5C2B60",
    "ours": "logic::pol::quest::Registry::quest_queue_act",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:562",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:605",
    "role": "Поставить акт обработчика в очередь планировщика ≙ `Quest::runAct` (`sub_625870`) +",
    "verified": "none",
    "wired": true,
@@ -112696,7 +112729,7 @@
   {
    "rva_fn": "sub_5C2B60",
    "ours": "logic::pol::registry::Registry::push_fired",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:735",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:738",
    "role": "Поставить акт в очередь, которую разбирает владелец планировщика; зовут callback триггера и",
    "verified": "none",
    "wired": true,
@@ -115835,7 +115868,7 @@
   {
    "rva_fn": "sub_5C8420",
    "ours": "logic::pol::registry::Registry::resolve_act_refs",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:1166",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1169",
    "role": "Проверить каждый `REF_ACT` по таблице имён. Разрешение — во время работы через",
    "verified": "none",
    "wired": true,
@@ -115846,7 +115879,7 @@
   {
    "rva_fn": "sub_5C8420",
    "ours": "logic::pol::registry::RegistryBuilder",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:382",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:384",
    "role": "Собирает разобранные файлы и превращает в [`Registry`]. ≙ загрузка скриптов `Shell`",
    "verified": "test",
    "wired": true,
@@ -115978,7 +116011,7 @@
   {
    "rva_fn": "sub_5C97D0",
    "ours": "logic::pol::registry::Registry::resolve_act_refs",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:1166",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1169",
    "role": "Проверить каждый `REF_ACT` по таблице имён. Разрешение — во время работы через",
    "verified": "none",
    "wired": true,
@@ -115989,7 +116022,7 @@
   {
    "rva_fn": "sub_5C97D0",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:444",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:447",
    "role": "Ключ поиска имени — в нижнем регистре ≙ `sub_5CA2C0` (вставка) и `sub_5C97D0` (поиск), две",
    "verified": "gold",
    "wired": true,
@@ -116000,7 +116033,7 @@
   {
    "rva_fn": "sub_5C9840",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:444",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:447",
    "role": "Ключ поиска имени — в нижнем регистре ≙ `sub_5CA2C0` (вставка) и `sub_5C97D0` (поиск), две",
    "verified": "gold",
    "wired": true,
@@ -116176,7 +116209,7 @@
   {
    "rva_fn": "sub_5CA0D0",
    "ours": "logic::pol::registry::Registry::resolve_act_refs",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:1166",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1169",
    "role": "Проверить каждый `REF_ACT` по таблице имён. Разрешение — во время работы через",
    "verified": "none",
    "wired": true,
@@ -116198,7 +116231,7 @@
   {
    "rva_fn": "sub_5CA2C0",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:444",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:447",
    "role": "Ключ поиска имени — в нижнем регистре ≙ `sub_5CA2C0` (вставка) и `sub_5C97D0` (поиск), две",
    "verified": "gold",
    "wired": true,
@@ -116209,7 +116242,7 @@
   {
    "rva_fn": "sub_5CA330",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:444",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:447",
    "role": "Ключ поиска имени — в нижнем регистре ≙ `sub_5CA2C0` (вставка) и `sub_5C97D0` (поиск), две",
    "verified": "gold",
    "wired": true,
@@ -116330,7 +116363,7 @@
   {
    "rva_fn": "sub_5CA620",
    "ours": "logic::pol::registry::Registry::declare",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:790",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:793",
    "role": "Дать объявлению объект, id и запись в таблице имён. ⚠️ **Один объект на ОБЪЯВЛЕНИЕ, а не на",
    "verified": "none",
    "wired": true,
@@ -116341,7 +116374,7 @@
   {
    "rva_fn": "sub_5CA620",
    "ours": "logic::pol::registry::Registry::push_cond",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:964",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:967",
    "role": "Добавить узел условия в арену и проиндексировать по подходящему списку листьев. ⚠️ Узел",
    "verified": "none",
    "wired": true,
@@ -116352,7 +116385,7 @@
   {
    "rva_fn": "sub_5CA620",
    "ours": "logic::pol::registry::Registry::register",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:859",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:862",
    "role": "Положить свежий объект в T3, имя — в таблицу.",
    "verified": "test",
    "wired": true,
@@ -116462,7 +116495,7 @@
   {
    "rva_fn": "sub_5CAB90",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:444",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:447",
    "role": "Ключ поиска имени — в нижнем регистре ≙ `sub_5CA2C0` (вставка) и `sub_5C97D0` (поиск), две",
    "verified": "gold",
    "wired": true,
@@ -116506,7 +116539,7 @@
   {
    "rva_fn": "sub_5CABC1",
    "ours": "logic::pol::registry::Registry::register",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:859",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:862",
    "role": "Положить свежий объект в T3, имя — в таблицу.",
    "verified": "test",
    "wired": true,
@@ -116605,7 +116638,7 @@
   {
    "rva_fn": "sub_5CAC2A",
    "ours": "logic::pol::registry::Registry::register",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:859",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:862",
    "role": "Положить свежий объект в T3, имя — в таблицу.",
    "verified": "test",
    "wired": true,
@@ -116616,7 +116649,7 @@
   {
    "rva_fn": "sub_5CAC77",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:444",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:447",
    "role": "Ключ поиска имени — в нижнем регистре ≙ `sub_5CA2C0` (вставка) и `sub_5C97D0` (поиск), две",
    "verified": "gold",
    "wired": true,
@@ -116749,7 +116782,7 @@
   {
    "rva_fn": "sub_5CB3B0",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:444",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:447",
    "role": "Ключ поиска имени — в нижнем регистре ≙ `sub_5CA2C0` (вставка) и `sub_5C97D0` (поиск), две",
    "verified": "gold",
    "wired": true,
@@ -117622,7 +117655,7 @@
   {
    "rva_fn": "sub_5CF9E0",
    "ours": "logic::pol::quest::Registry::quest_queue_act",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:562",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:605",
    "role": "Поставить акт обработчика в очередь планировщика ≙ `Quest::runAct` (`sub_625870`) +",
    "verified": "none",
    "wired": true,
@@ -117815,6 +117848,17 @@
    "wired": true,
    "cited_as": "sub_5D0020",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D0020",
+   "ours": "logic::game_stats",
+   "at": "crates/kdgame/src/logic/session/game_stats.rs:1",
+   "role": "YOLO «статистика игры»: сколько врагов убил отряд игрока и сколько заданий закрыто — за всю",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5D0020",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -118017,6 +118061,17 @@
   },
   {
    "rva_fn": "sub_5D019C",
+   "ours": "level::scene::ui::stats_overlay::GameScene::record_kill_for_stats",
+   "at": "crates/kdgame/src/level/scene/ui/stats_overlay.rs:181",
+   "role": "Счёт партии: тело `victim` погибло от `killer`. Считается, только если убийца — сторона игрока (`turn::Side::Player`, тот же признак, что у опыта за убийство `{ДИЗ 0x5267AD: cmp eax, 4}` и `on_kill` `{ДИЗ 0x5D019C}`), а ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5D019C",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D019C",
    "ours": "level::scene::world::death::GameScene::retire_dead_body",
    "at": "crates/kdgame/src/level/scene/world/death.rs:57",
    "role": "`killer` — номер сущности нанёсшего смертельный урон; `None` — смерть без владельца",
@@ -118024,6 +118079,17 @@
    "wired": true,
    "cited_as": "0x5d019c",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D019C",
+   "ours": "logic::game_stats",
+   "at": "crates/kdgame/src/logic/session/game_stats.rs:1",
+   "role": "YOLO «статистика игры»: сколько врагов убил отряд игрока и сколько заданий закрыто — за всю",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5D019C",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -118381,7 +118447,7 @@
   {
    "rva_fn": "sub_5D1B80",
    "ours": "logic::pol::quest::Registry::quest_publish_state",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:877",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:920",
    "role": "Состояние квеста изменилось: пересчитать все узлы предикатов, называющие его ≙ позднее",
    "verified": "none",
    "wired": true,
@@ -118403,7 +118469,7 @@
   {
    "rva_fn": "sub_5DA780",
    "ours": "logic::pol::registry::Registry::build_cond",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:1002",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1005",
    "role": "Построить поддерево условия и провести подписки ≙ диспетчер `sub_5DA780` и зовомые им",
    "verified": "none",
    "wired": true,
@@ -119393,7 +119459,7 @@
   {
    "rva_fn": "sub_61FD20",
    "ours": "logic::pol::registry::Registry::declare",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:790",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:793",
    "role": "Дать объявлению объект, id и запись в таблице имён. ⚠️ **Один объект на ОБЪЯВЛЕНИЕ, а не на",
    "verified": "none",
    "wired": true,
@@ -119415,7 +119481,7 @@
   {
    "rva_fn": "sub_620130",
    "ours": "logic::pol::registry::Registry::declare",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:790",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:793",
    "role": "Дать объявлению объект, id и запись в таблице имён. ⚠️ **Один объект на ОБЪЯВЛЕНИЕ, а не на",
    "verified": "none",
    "wired": true,
@@ -119448,7 +119514,7 @@
   {
    "rva_fn": "sub_621B80",
    "ours": "logic::pol::registry::Registry::declare",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:790",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:793",
    "role": "Дать объявлению объект, id и запись в таблице имён. ⚠️ **Один объект на ОБЪЯВЛЕНИЕ, а не на",
    "verified": "none",
    "wired": true,
@@ -119525,7 +119591,7 @@
   {
    "rva_fn": "sub_624080",
    "ours": "logic::pol::quest::Registry::quest_queue_act",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:562",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:605",
    "role": "Поставить акт обработчика в очередь планировщика ≙ `Quest::runAct` (`sub_625870`) +",
    "verified": "none",
    "wired": true,
@@ -119811,7 +119877,7 @@
   {
    "rva_fn": "sub_6256A0",
    "ours": "logic::pol::quest::Registry::quest_recalc_enabled",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:593",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:636",
    "role": "≙ `Quest::recalcEnabled`, `sub_6256A0`, ветка в ветку:",
    "verified": "none",
    "wired": true,
@@ -119866,7 +119932,7 @@
   {
    "rva_fn": "sub_625870",
    "ours": "logic::pol::quest::Registry::quest_pre_success",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:714",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:757",
    "role": "`bring`-задача нашла свою половину ≙ `sub_625B20`, `on pre_success`. ⚠️ **Единственный",
    "verified": "none",
    "wired": true,
@@ -119877,7 +119943,7 @@
   {
    "rva_fn": "sub_625870",
    "ours": "logic::pol::quest::Registry::quest_queue_act",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:562",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:605",
    "role": "Поставить акт обработчика в очередь планировщика ≙ `Quest::runAct` (`sub_625870`) +",
    "verified": "none",
    "wired": true,
@@ -119921,7 +119987,7 @@
   {
    "rva_fn": "sub_625A50",
    "ours": "logic::pol::quest::Registry::quest_set_enabled",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:668",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:711",
    "role": "Опубликовано `depends_on` ≙ `Quest::setEnabled`, `sub_625A50`.",
    "verified": "none",
    "wired": true,
@@ -119932,7 +119998,7 @@
   {
    "rva_fn": "sub_625A80",
    "ours": "logic::pol::quest::Registry::quest_on_task_state",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:641",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:684",
    "role": "Одна из трёх задач опубликовала состояние ≙ `sub_625DC0` (start), `sub_625C70` (task),",
    "verified": "none",
    "wired": true,
@@ -119998,7 +120064,7 @@
   {
    "rva_fn": "sub_625B20",
    "ours": "logic::pol::quest::Registry::quest_on_remind",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:685",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:728",
    "role": "Опубликовано условие `remind` ≙ `sub_625CD0`: `if (value && state(start) == Completed &&",
    "verified": "none",
    "wired": true,
@@ -120009,7 +120075,7 @@
   {
    "rva_fn": "sub_625B20",
    "ours": "logic::pol::quest::Registry::quest_pre_success",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:714",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:757",
    "role": "`bring`-задача нашла свою половину ≙ `sub_625B20`, `on pre_success`. ⚠️ **Единственный",
    "verified": "none",
    "wired": true,
@@ -120119,7 +120185,7 @@
   {
    "rva_fn": "sub_625C70",
    "ours": "logic::pol::quest::Registry::quest_on_task_state",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:641",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:684",
    "role": "Одна из трёх задач опубликовала состояние ≙ `sub_625DC0` (start), `sub_625C70` (task),",
    "verified": "none",
    "wired": true,
@@ -120130,7 +120196,7 @@
   {
    "rva_fn": "sub_625CD0",
    "ours": "logic::pol::quest::Registry::quest_on_remind",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:685",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:728",
    "role": "Опубликовано условие `remind` ≙ `sub_625CD0`: `if (value && state(start) == Completed &&",
    "verified": "none",
    "wired": true,
@@ -120141,7 +120207,7 @@
   {
    "rva_fn": "sub_625CF0",
    "ours": "logic::pol::quest::Registry::quest_on_remind",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:685",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:728",
    "role": "Опубликовано условие `remind` ≙ `sub_625CD0`: `if (value && state(start) == Completed &&",
    "verified": "none",
    "wired": true,
@@ -120152,7 +120218,7 @@
   {
    "rva_fn": "sub_625CF0",
    "ours": "logic::pol::quest::Registry::quest_queue_act",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:562",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:605",
    "role": "Поставить акт обработчика в очередь планировщика ≙ `Quest::runAct` (`sub_625870`) +",
    "verified": "none",
    "wired": true,
@@ -120196,7 +120262,7 @@
   {
    "rva_fn": "sub_625DC0",
    "ours": "logic::pol::quest::Registry::quest_on_task_state",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:641",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:684",
    "role": "Одна из трёх задач опубликовала состояние ≙ `sub_625DC0` (start), `sub_625C70` (task),",
    "verified": "none",
    "wired": true,
@@ -120339,7 +120405,7 @@
   {
    "rva_fn": "sub_626060",
    "ours": "logic::pol::quest::Registry::quest_message",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:774",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:817",
    "role": "`qsend(<quest>, <message>)` ≙ `Quest::onMessage`, `sub_626060`, `switch` по кодам 0..=5.",
    "verified": "none",
    "wired": true,
@@ -120394,7 +120460,7 @@
   {
    "rva_fn": "sub_6265D0",
    "ours": "logic::pol::registry::Registry::trigger_notify",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:715",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:718",
    "role": "Условие под триггером опубликовало новое состояние ≙ `0x6265D0`. Три строки оригинала, все важны:",
    "verified": "none",
    "wired": true,
@@ -121616,7 +121682,7 @@
   {
    "rva_fn": "sub_62DFA0",
    "ours": "logic::pol::quest::Registry::quest_predicate",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:859",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:902",
    "role": "Что отвечает узел `completed`/`started`/`passed`/`not_started`/`failed` ≙",
    "verified": "none",
    "wired": true,
@@ -124247,9 +124313,9 @@
   {
    "rva_fn": "sub_634770",
    "ours": "logic::pol::quest::Registry::quest_message_by_name",
-   "at": "crates/kdgame/src/logic/pol/quest.rs:806",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:849",
    "role": "`qsend` по имени ≙ `SendQuestMessageAct::execute` (`0x634770`), начинающийся `test ecx, ecx;",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x634770",
    "kind": "fn",
@@ -125415,7 +125481,7 @@
   {
    "rva_fn": "sub_6812A8",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:444",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:447",
    "role": "Ключ поиска имени — в нижнем регистре ≙ `sub_5CA2C0` (вставка) и `sub_5C97D0` (поиск), две",
    "verified": "gold",
    "wired": true,
@@ -130623,7 +130689,7 @@
   {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:673",
+   "at": "crates/kdgame/src/core/config.rs:686",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -131630,6 +131696,17 @@
    "wired": true,
    "cited_as": "0x708B9F",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_709E48",
+   "ours": "logic::game_stats",
+   "at": "crates/kdgame/src/logic/session/game_stats.rs:1",
+   "role": "YOLO «статистика игры»: сколько врагов убил отряд игрока и сколько заданий закрыто — за всю",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x709E48",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
