@@ -746,7 +746,10 @@ impl LoadStages<'_> {
         // Баг #4: вход НЕ трогает множество «уже употреблено» (дерево 1 чистит только новая игра, `sub_579D50`); смена эпизода пересоздаёт пустым ФАЙЛ `levels.dat` (`sub_5106E0`), не память. `begin_level` — no-op, шов отмечает место шины.
         crate::logic::door_memory::begin_level(episode_changed);
         // Память разрушений входом не трогается (чистит только новая игра) — та же шина, что у памяти дверей.
-        crate::logic::destroyed_memory::begin_level(episode_changed);
+        // Доремастер 1.8: разрушенное живёт только в файле `levels.dat` (секция карты), а его
+        // смена эпизода пересоздаёт пустым — как открытые двери `door_memory::kept_open`.
+        let episode_forgets = self.assets.game() == crate::core::game_dir::GameKind::PreRemaster18;
+        crate::logic::destroyed_memory::begin_level(episode_changed && episode_forgets);
         living_at_spawn_start
     }
 

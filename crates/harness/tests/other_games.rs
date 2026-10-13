@@ -401,6 +401,22 @@ fn preremaster_a_clicked_door_stays_open_for_the_next_visit() {
     );
 }
 
+/// КДР 1.8: ворота тюрьмы, выбитые гранатой, выбиты и на следующем заходе на prison
+/// (`game.exe`: взрыв пишет имя в множество разрушенных `sub_518CC0`, `levels.dat` уносит его,
+/// вход снимает объект `sub_501400` → `sub_4AA0D0`).
+#[test]
+fn preremaster_a_blown_gate_stays_open_for_the_next_visit() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_prison_blown_gate_stays_open.kdr")
+    else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(
+        log.contains("restored destroyed object \"door_entr_01\""),
+        "ворота сняты входом:\n{log}"
+    );
+}
+
 /// КДР 1.8: курсор над мирным NPC — «использовать» и имя тела подсказкой (шрифт `Cursors.txt`
 /// по правилу `game.exe`: первая строка).
 #[test]
