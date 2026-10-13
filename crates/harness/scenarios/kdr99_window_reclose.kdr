@@ -34,8 +34,14 @@ wait screen game timeout 1800
 wait screen DialogScreen timeout 900
 press Escape
 expect screen none
+# Стартовая сцена china_town (`job_join_call`) ещё в очереди актов: пока очередь непуста,
+# форма игрока не тикается ({ДИЗ 0x510260}) — клавиши и клик по карте до игры не доходят.
+wait until script_holds no timeout 900
 sandbox relation player police neutral
 sandbox freeze_ai on
+# Ходок — в отряд: тело, которого отряд не видит, не рисуется и под курсор не попадает
+# (туман, {ДИЗ sub_548450}); без отряда клик по Троллю уходит в голый гекс.
+sandbox team street_trader player
 sandbox teleport street_trader 4938
 sandbox teleport troll 5030
 sandbox select street_trader
@@ -86,10 +92,9 @@ wait 10 ticks
 click body samlee alt
 wait screen DialogScreen timeout 300
 press Escape
-expect screen none
-wait 30 ticks
-expect screen none
-click body samlee alt
+# Доигравший разговор открывает прилавок ТЕМ ЖЕ кликом (визитор sub_572110: событие 7, затем
+# sub_550E90; у оригинала SayAct модален, и к шагу 2 очередь актов уже пуста — порт
+# откладывает открытие до конца разговора, `trade.pending`). Второй клик не нужен.
 wait screen TradeScreen timeout 600
 expect trade partner~samlee
 press Escape
@@ -99,23 +104,30 @@ expect screen none
 wait 30 ticks
 expect screen none
 
-# --- нога 4: ПОВТОРНАЯ торговля с кошельком >= 500 — прилавок + вопрос выдачи -----------
+# --- нога 4: ПОВТОРНАЯ торговля с кошельком >= 500 — вопрос выдачи, затем прилавок ---------
+# Порядок KDR-136 (096b2385, f6c4948d): у оригинала вопрос модален внутри обхода on_talk (шаг 1
+# визитора sub_572110), и шаг 2 видит его в очереди — прилавок открывается только после ответа
+# («нет»), на «да» в этот клик не открывается вовсе. Прежнее «прилавок, вопрос поверх» снято
+# с лога порта до этой правки.
 sandbox give_set money500
 expect money >= 600
 click body samlee alt
-wait screen TradeScreen timeout 600
-expect trade partner~samlee
-# Вопрос money500 поднят (кошелёк 600 >= 500) и обязан быть ВИДЕН поверх прилавка.
+# Вопрос money500 поднят (кошелёк 600 >= 500) и обязан быть ВИДЕН.
 wait until bring_question timeout 300
 expect picture MessageBox/ask count>=1
 press N
 wait 30 ticks
 expect bring_question no
-# ⭐ KDR-104: «ноутбучной» реплики поверх прилавка больше нет — прилавок остаётся на экране,
-# его закрывает Esc.
+wait screen TradeScreen timeout 600
+expect trade partner~samlee
+# ⭐ KDR-104: «ноутбучной» реплики поверх прилавка нет — прилавок на экране, его закрывает Esc.
 expect screen TradeScreen
 press Escape
 expect screen none
 wait 30 ticks
 expect screen none
+# Ходок возвращается на свою сторону: перевод в отряд швом `sandbox team` панель отряда не
+# пополняет (это не вербовка), и инвариант «панель = живые люди стороны игрока» сработал бы
+# на сам шов, а не на игру.
+sandbox team street_trader civilian
 expect consistent

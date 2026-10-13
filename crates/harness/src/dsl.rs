@@ -836,7 +836,16 @@ fn evaluate_screen(host: &Host, name: &str) -> Verdict {
     if matches(&current) {
         return Verdict::Pass;
     }
-    Verdict::Fail(format!("на экране {current:?}, сценарий ждёт {name:?}"))
+    // Внутри игры называем и экран поверх HUD: «на экране Game» без него не отличает HUD от окна.
+    let screen = host
+        .game()
+        .and_then(|game| game.current_screen().map(str::to_owned));
+    match screen {
+        Some(screen) if current == SceneId::Game => Verdict::Fail(format!(
+            "на экране {current:?} открыт {screen}, сценарий ждёт {name:?}"
+        )),
+        _ => Verdict::Fail(format!("на экране {current:?}, сценарий ждёт {name:?}")),
+    }
 }
 
 fn body_field_matches(

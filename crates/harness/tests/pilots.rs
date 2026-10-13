@@ -178,6 +178,25 @@ fn kdr8_exit_passes() {
     run_pilot("kdr8_exit.kdr", true);
 }
 
+/// KDR-87: разговор с первого клика — вплотную, издалека, и при оборванном подходе вплотную.
+#[test]
+fn kdr87_talk_first_click_passes() {
+    run_pilot("kdr87_talk_first_click.kdr", true);
+}
+
+/// KDR-98: банкомат кликом по полке, затем Тролль (-72) и Сам Ли — полный живой путь денег.
+#[test]
+fn kdr98_bring_after_atm_passes() {
+    run_pilot("kdr98_bring_after_atm.kdr", true);
+}
+
+/// KDR-99: повторные разговоры и торговля — вопрос выдачи нарисован, окна закрываются; в конце
+/// инварианты целостности (`expect consistent`).
+#[test]
+fn kdr99_window_reclose_passes() {
+    run_pilot("kdr99_window_reclose.kdr", true);
+}
+
 /// Ролики: три стартовые заставки, skip_film тем же вводом, что у игрока.
 #[test]
 fn films_passes() {

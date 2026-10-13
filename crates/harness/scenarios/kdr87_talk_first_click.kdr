@@ -34,6 +34,9 @@ wait screen game timeout 1800
 wait screen DialogScreen timeout 300
 press Escape
 expect screen game
+# Стартовая сцена china_town (`job_join_call`) ещё в очереди актов: пока очередь непуста,
+# форма игрока не тикается ({ДИЗ 0x510260}) — клавиши и клик по карте до игры не доходят.
+wait until script_holds no timeout 900
 
 # Чистый старт (кдр83): полиция нейтральна, ходок в отряде, ОД с запасом, ИИ спит.
 sandbox relation player police neutral
@@ -48,12 +51,20 @@ expect screen game
 
 # -- (1) клик ВПЛОТНУЮ: разговор сразу, без ходьбы -----------------------------------------
 sandbox teleport toru 5030
+# Тело вне обзора отряда не рисуется и под курсор не попадает (туман, {ДИЗ sub_548450});
+# телепорт не замечается, пока кадровый обзор отряда не прошёл хотя бы раз.
+wait 5 ticks
 click body toru
 wait screen DialogScreen timeout 300
 press Escape
-expect screen game
+# Квестовый NPC здесь — торговец: доигравший разговор открывает прилавок тем же кликом
+# (визитор sub_572110: событие 7, затем sub_550E90; у оригинала SayAct модален, и к шагу 2
+# очередь актов уже пуста — порт откладывает открытие, `trade.pending`). Закрываем прилавок.
+wait screen TradeScreen timeout 300
+press Escape
+expect screen none
 wait 50 ticks
-expect screen game
+expect screen none
 
 # -- (2) клик ИЗДАЛЕКА: дойти и заговорить одним действием ---------------------------------
 # Ходок -- на 4936, samlee -- на 4938 (2 гекса, маршрут [5030]; diag KDR-87: подход к телу
@@ -68,9 +79,11 @@ click body samlee
 wait until trace has walk_end within 600 ticks timeout 700
 wait screen DialogScreen timeout 300
 press Escape
-expect screen game
+wait screen TradeScreen timeout 300
+press Escape
+expect screen none
 wait 50 ticks
-expect screen game
+expect screen none
 
 # -- (3) обрыв подхода ВПЛОТНОЮ к квестовому NPC -- разговор не теряется (KDR-87) -----------
 # toru (остался у 5030 с акта 1) убирается с маршрута: его силуэт перекрывает точку клика

@@ -50,6 +50,12 @@ sandbox select soldier_b
 sandbox use_body samlee
 wait screen DialogScreen timeout 900
 press Escape
+# Сам Ли — торговец: доигравший разговор открывает прилавок тем же действием (визитор
+# sub_572110: событие 7, затем sub_550E90; у оригинала SayAct модален, и к шагу 2 очередь
+# актов уже пуста — порт откладывает открытие, `trade.pending`). Закрываем прилавок.
+wait screen TradeScreen timeout 300
+press Escape
+expect screen none
 wait 100 ticks
 expect quest samlee___0 Started
 expect money == 28
@@ -58,6 +64,8 @@ expect money == 28
 sandbox wisdom soldier_b 61
 sandbox teleport soldier_b 2652
 sandbox select soldier_b
+# Клик по карте доходит до игры только при пустой очереди актов ({ДИЗ 0x510260}).
+wait until script_holds no timeout 900
 click object BMachine
 wait screen InventoryScreen timeout 900
 expect box money(1000) count>=1
