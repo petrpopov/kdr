@@ -169,13 +169,21 @@ pub(super) fn sscenes(read: &Reader<'_>, phase_conds: &mut PhaseConds, log: &mut
             }
             let phase = phase_conds.name(file, &mask);
             let context = |level: &str| (!level.is_empty()).then(|| format!("context({level})"));
-            // (условие события, однократный ли триггер)
-            let (event, single): (Vec<String>, bool) = match kind {
-                // 1 «загрузка уровня»: каждый вход — заново, как событие 1 у game.exe.
-                Some(1) => (
-                    context(level).into_iter().chain([phase.clone()]).collect(),
-                    false,
-                ),
+            // Условие события. Строка таблицы — ОДНОРАЗОВАЯ: сыгранная сцена вычёркивает строку,
+            // по которой запустилась {ДИЗ}: деструктор `ScriptScene` `sub_5B3990` при байте `+20`
+            // (`0x5B3A2C cmp byte [edi+0x14],0`) зовёт `Eraser` сцены `+16` слотом 1
+            // (`0x5B3A3B call [eax+4]`) = `sub_5B1F10` → `sub_5B2410`: строка текущего эпизода с тем
+            // же типом и полями события удаляется из списка (vtable `ScriptSceneManager::Eraser`
+            // `0x65E394`: слот 1 = `0x5B1F10`). Ctor каждой сцены ставит `+20 = 1` (`sub_5B49A0` и
+            // др.); снимают его только старты, вернувшие 0 (проверка класса не прошла:
+            // `sub_5B5AA0`, `sub_5B6550`, `sub_5B70E0`) — тогда строка остаётся и сыграет позже.
+            // Порт: `strigger` с проверкой класса в условии — срабатывает один раз, когда событие и
+            // проверка истинны вместе; ложная проверка его не тратит. Список перечитывается
+            // только на смене эпизода (`sub_4F19A0` → `sub_5B2B50`) — у порта строки разных
+            // эпизодов отделены условием эпизода/фазы.
+            let event: Vec<String> = match kind {
+                // 1 «загрузка уровня».
+                Some(1) => context(level).into_iter().chain([phase.clone()]).collect(),
                 // 2 «уход L → T»: точного события у порта нет (`on_leave_level` не знает цели).
                 // До решения владельца — после входа в T нового эпизода, один раз (раздел 6.5).
                 Some(2) => {
@@ -192,30 +200,20 @@ pub(super) fn sscenes(read: &Reader<'_>, phase_conds: &mut PhaseConds, log: &mut
                             format!("строка {index}: маска фаз ухода не переносится"),
                         );
                     }
-                    (
-                        vec![
-                            format!("context({to_level})"),
-                            format!("episode({})", file + 1),
-                        ],
-                        true,
-                    )
+                    vec![
+                        format!("context({to_level})"),
+                        format!("episode({})", file + 1),
+                    ]
                 }
-                Some(3) => (
-                    std::iter::once(format!("on_dead({object})"))
-                        .chain(context(level))
-                        .chain([phase.clone()])
-                        .collect(),
-                    false,
-                ),
-                Some(4) => (
-                    context(level)
-                        .into_iter()
-                        .chain([format!("on_talk({object})"), phase.clone()])
-                        .collect(),
-                    false,
-                ),
-                // 5 «задание закончено»: у порта нет импульса конца задания, есть состояние —
-                // однократный триггер, чтобы сцена не повторялась на каждом входе.
+                Some(3) => std::iter::once(format!("on_dead({object})"))
+                    .chain(context(level))
+                    .chain([phase.clone()])
+                    .collect(),
+                Some(4) => context(level)
+                    .into_iter()
+                    .chain([format!("on_talk({object})"), phase.clone()])
+                    .collect(),
+                // 5 «задание закончено»: у порта нет импульса конца задания, есть состояние.
                 Some(5) => {
                     let quest = quest_ident(quest);
                     if !is_ident(&quest) {
@@ -225,13 +223,10 @@ pub(super) fn sscenes(read: &Reader<'_>, phase_conds: &mut PhaseConds, log: &mut
                         );
                         continue;
                     }
-                    (
-                        std::iter::once(format!("passed({quest})"))
-                            .chain(context(level))
-                            .chain([phase.clone()])
-                            .collect(),
-                        true,
-                    )
+                    std::iter::once(format!("passed({quest})"))
+                        .chain(context(level))
+                        .chain([phase.clone()])
+                        .collect()
                 }
                 _ => {
                     log.note(&path, format!("строка {index} ({scene}): тип события не задан — у game.exe сцена не запустится никогда"));
@@ -249,10 +244,9 @@ pub(super) fn sscenes(read: &Reader<'_>, phase_conds: &mut PhaseConds, log: &mut
                 continue;
             }
             emitted.push((condition.clone(), class));
-            let keyword = if single { "strigger" } else { "trigger" };
             let _ = write!(
                 act,
-                "// {path}: {scene}\r\n{keyword} pc18_ss_e{file}_{index} = {condition} & pc18_guard_{class} : pc18_scene_{class}.\r\n"
+                "// {path}: {scene}\r\nstrigger pc18_ss_e{file}_{index} = {condition} & pc18_guard_{class} : pc18_scene_{class}.\r\n"
             );
         }
     }
