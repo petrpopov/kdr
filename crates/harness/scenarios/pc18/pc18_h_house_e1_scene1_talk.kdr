@@ -9,6 +9,9 @@ launch -level h_house -rngseed 7 -nointro -nofilms
 wait screen game timeout 3000
 wait 300 ticks
 expect level h_house
+# Первая фраза Бартоломью (FirstPhraseDrv 1.8) отмечена сказанной: иначе он, видимый с места,
+# останавливает первую же ходьбу игрока и заговаривает сам (pc18_h_house_first_phrase.kdr).
+sandbox first_phrase_said bartolomiu
 sandbox select player
 sandbox use_body bartolomiu
 wait until trace has walk_end within 900 ticks timeout 1000

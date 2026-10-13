@@ -104,6 +104,9 @@ impl GameScene {
             || self.inflight.shot.is_some()
             // Летящая граната — `ThrowActivity` в том же слоте узла: живёт до детонации ({ДИЗ `sub_5BC8F0`}, [`Self::advance_active_throw`]); без неё ввод игрока и «занято» у ИИ отвечали бы «свободно» посреди броска.
             || !self.inflight.throws.is_empty()
+            // Держащий `FirstPhraseDrv` (1.8): ходьба игрока кончилась, но её активность жива, пока
+            // NPC поворачиваются и говорят (слот 1 `sub_4E8420` отвечает «жива»).
+            || self.first_phrase_holds(None)
     }
 
     /// ЧЬЁ тело сейчас играет активностью: `MoveActivity`/`RotateActivity`/`ShootActivity` сидят в слоте `+0x10` КОНКРЕТНОГО узла, и `sub_5B8750` читает его per-node — BUSY-кадр у узла, чья активность играет, а не у всей стороны. Порядок трёх слотов не важен: у оригинала это один слот узла, и активности одного тела не перекрываются. Потребители: [`Self::sense`] (`owner == Some(body)`) и [`crate::logic::ai_turn::AiSide::tick`] (курсорное тело держит ход, пока играет ЕГО активность).
@@ -166,5 +169,6 @@ impl GameScene {
                 .throws
                 .iter()
                 .any(|throw| throw.thrower == body)
+            || self.first_phrase_holds(Some(body))
     }
 }

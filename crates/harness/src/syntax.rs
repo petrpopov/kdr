@@ -31,7 +31,7 @@ pub enum SyntaxError {
         "неизвестная sandbox-команда `{0}` \
          (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|kill|wisdom|\
          use_object|take_from_box|take_shelf|put_backpack|freeze_ai|select|board|\
-         team|hack|use_body|open_trade|open_trade_with|seam_click|rounds|watch)"
+         team|hack|use_body|open_trade|open_trade_with|seam_click|rounds|watch|first_phrase_said)"
     )]
     UnknownSandbox(String),
     /// Неизвестный вид `dump`.

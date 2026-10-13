@@ -12,6 +12,9 @@ wait screen game timeout 3000
 wait 300 ticks
 expect level h_house
 expect bodies where sys_name=player mp==59
+# Первая фраза Бартоломью (FirstPhraseDrv 1.8) отмечена сказанной: иначе он, видимый с места,
+# останавливает первую же ходьбу игрока и заговаривает сам (pc18_h_house_first_phrase.kdr).
+sandbox first_phrase_said bartolomiu
 sandbox select player
 click world 1477
 wait until trace has walk_end actor~player timeout 900

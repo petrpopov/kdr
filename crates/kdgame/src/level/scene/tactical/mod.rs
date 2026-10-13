@@ -8,6 +8,7 @@ mod campaign;
 mod click;
 mod combat_mode;
 mod fast_access;
+mod first_phrase;
 mod hidden_movement;
 mod hostility;
 mod item_actions;
@@ -32,6 +33,7 @@ pub(in crate::level::scene) use self::body_skin::worn_suit;
 pub(in crate::level::scene) use self::body_transforms::CharacterPushes;
 #[cfg(test)]
 pub(in crate::level::scene) use self::combat_mode::*;
+pub(in crate::level::scene) use self::first_phrase::*;
 pub use self::hidden_movement::*;
 pub(in crate::level::scene) use self::hostility::*;
 pub use self::item_actions::*;

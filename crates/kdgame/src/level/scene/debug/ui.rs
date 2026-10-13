@@ -411,6 +411,12 @@ impl GameScene {
         self.start_use_approach(target)
     }
 
+    /// Шов сценария: первая фраза 1.8 имени уже сказана ([`crate::logic::first_phrase`]), как в
+    /// сейве, где она прозвучала.
+    pub fn debug_mark_first_phrase_said(&mut self, sys_name: &str) {
+        crate::logic::campaign::with(|campaign| campaign.first_phrase_mut().mark_said(sys_name));
+    }
+
     /// Блок C test seam: с кем сейчас торгуют — `Self::trade_partner`'s own answer.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

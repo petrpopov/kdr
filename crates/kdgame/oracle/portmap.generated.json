@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11925,
-  "distinct_addresses": 5107,
-  "distinct_symbols": 3499,
+  "entries": 11997,
+  "distinct_addresses": 5148,
+  "distinct_symbols": 3522,
   "wired_false": 175,
-  "verified_gold": 560,
-  "verified_test": 5455,
-  "verified_none": 5910,
+  "verified_gold": 562,
+  "verified_test": 5473,
+  "verified_none": 5962,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1278,7 +1278,7 @@
   {
    "rva_fn": "sub_403F60",
    "ours": "logic::campaign::Campaign::current_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:140",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:145",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
    "verified": "test",
    "wired": true,
@@ -5334,7 +5334,7 @@
   {
    "rva_fn": "sub_427870",
    "ours": "logic::saves::SaveError",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:518",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:526",
    "role": "Чем не удалось прочитать сейв.",
    "verified": "test",
    "wired": true,
@@ -10112,7 +10112,7 @@
   {
    "rva_fn": "sub_4463A0",
    "ours": "logic::saves::SaveCorpse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:343",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:351",
    "role": "Труп человека — объект показа куска `CPOOL` оригинала (`Person::vt[28]` = `sub_4463A0`): облик,",
    "verified": "none",
    "wired": true,
@@ -10156,7 +10156,7 @@
   {
    "rva_fn": "sub_446EC0",
    "ours": "logic::activity::is_shot_aligned",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:266",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:272",
    "role": "Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.",
    "verified": "test",
    "wired": true,
@@ -10167,7 +10167,7 @@
   {
    "rva_fn": "sub_446F6F",
    "ours": "logic::activity::is_shot_aligned",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:266",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:272",
    "role": "Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.",
    "verified": "test",
    "wired": true,
@@ -10178,7 +10178,7 @@
   {
    "rva_fn": "sub_446F7C",
    "ours": "logic::activity::is_shot_aligned",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:266",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:272",
    "role": "Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.",
    "verified": "test",
    "wired": true,
@@ -10189,7 +10189,7 @@
   {
    "rva_fn": "sub_446F95",
    "ours": "logic::activity::is_shot_aligned",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:266",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:272",
    "role": "Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.",
    "verified": "test",
    "wired": true,
@@ -10200,7 +10200,7 @@
   {
    "rva_fn": "sub_446FAD",
    "ours": "logic::activity::is_shot_aligned",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:266",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:272",
    "role": "Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.",
    "verified": "test",
    "wired": true,
@@ -10211,7 +10211,7 @@
   {
    "rva_fn": "sub_446FB0",
    "ours": "logic::activity::is_shot_aligned",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:266",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:272",
    "role": "Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.",
    "verified": "test",
    "wired": true,
@@ -10852,7 +10852,7 @@
   {
    "rva_fn": "sub_448EA0",
    "ours": "level::scene::tactical::movement::ActiveMovement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1232",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1245",
    "role": "Нагрузка [`MovementState::active`]: какое размещение идёт и его живое [`crate::logic::movement::MovingBody`].",
    "verified": "none",
    "wired": true,
@@ -10973,7 +10973,7 @@
   {
    "rva_fn": "sub_4492B0",
    "ours": "level::scene::tactical::movement::GameScene::walk_runs_in_real_time",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:444",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:449",
    "role": "Условие «живой» ходьбы мувера `sub_4507D0`: не `stop` (двойной клик — [`ActivityInput::Instant`]) И ходок нарисован (`entity+0x249`, [`Self::fog_hides_body`] ложно) И мир рисуется (`byte_70BC94`, [`Self::world_is_drawn`]",
    "verified": "none",
    "wired": true,
@@ -11457,7 +11457,7 @@
   {
    "rva_fn": "sub_449ED0",
    "ours": "level::scene::tactical::movement::ActiveMovement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1232",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1245",
    "role": "Нагрузка [`MovementState::active`]: какое размещение идёт и его живое [`crate::logic::movement::MovingBody`].",
    "verified": "none",
    "wired": true,
@@ -11944,7 +11944,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "level::scene::tactical::movement::GameScene::advance_active_movement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:422",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:427",
    "role": "Продвигает каждую живую ходьбу в [`MovementState::active`] — мувер `sub_4507D0` КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0`), зовёт [`Self::tick`] каждый кадр.",
    "verified": "test",
    "wired": true,
@@ -12330,7 +12330,7 @@
   {
    "rva_fn": "sub_450130",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1269",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1282",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -12341,7 +12341,7 @@
   {
    "rva_fn": "sub_450130",
    "ours": "level::scene::tactical::movement::GameScene::advance_active_movement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:422",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:427",
    "role": "Продвигает каждую живую ходьбу в [`MovementState::active`] — мувер `sub_4507D0` КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0`), зовёт [`Self::tick`] каждый кадр.",
    "verified": "test",
    "wired": true,
@@ -12352,7 +12352,7 @@
   {
    "rva_fn": "sub_450130",
    "ours": "level::scene::tactical::movement::GameScene::complete_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:550",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:559",
    "role": "Хвост ПРИБЫТИЯ одной ходьбы (прежнее тело [`Self::advance_active_movement`]): насос итерирует пер-тельные ходьбы, и хвост зовётся на КАЖДОЙ прибывшей (одним кадром могут прибыть несколько).",
    "verified": "none",
    "wired": true,
@@ -12363,7 +12363,7 @@
   {
    "rva_fn": "sub_450130",
    "ours": "level::scene::tactical::movement::GameScene::run_walk_instantly",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:454",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:459",
    "role": "Быстрый мувер `sub_450130`: гекс за гексом до конца пути, отказа гейта цепочки или момента, когда ходьба стала «живой» ({ДИЗ 0x450130..0x450199}). Каждый вошедший гекс проходит те же гейты (списание, давка, огонь, враг),",
    "verified": "none",
    "wired": true,
@@ -12407,7 +12407,7 @@
   {
    "rva_fn": "sub_450140",
    "ours": "level::scene::tactical::movement::GameScene::walk_runs_in_real_time",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:444",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:449",
    "role": "Условие «живой» ходьбы мувера `sub_4507D0`: не `stop` (двойной клик — [`ActivityInput::Instant`]) И ходок нарисован (`entity+0x249`, [`Self::fog_hides_body`] ложно) И мир рисуется (`byte_70BC94`, [`Self::world_is_drawn`]",
    "verified": "none",
    "wired": true,
@@ -12418,7 +12418,7 @@
   {
    "rva_fn": "sub_45015A",
    "ours": "level::scene::tactical::movement::GameScene::walk_runs_in_real_time",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:444",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:449",
    "role": "Условие «живой» ходьбы мувера `sub_4507D0`: не `stop` (двойной клик — [`ActivityInput::Instant`]) И ходок нарисован (`entity+0x249`, [`Self::fog_hides_body`] ложно) И мир рисуется (`byte_70BC94`, [`Self::world_is_drawn`]",
    "verified": "none",
    "wired": true,
@@ -12429,7 +12429,7 @@
   {
    "rva_fn": "sub_450199",
    "ours": "level::scene::tactical::movement::GameScene::run_walk_instantly",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:454",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:459",
    "role": "Быстрый мувер `sub_450130`: гекс за гексом до конца пути, отказа гейта цепочки или момента, когда ходьба стала «живой» ({ДИЗ 0x450130..0x450199}). Каждый вошедший гекс проходит те же гейты (списание, давка, огонь, враг),",
    "verified": "none",
    "wired": true,
@@ -12440,7 +12440,7 @@
   {
    "rva_fn": "sub_4501A0",
    "ours": "level::scene::tactical::movement::GameScene::advance_active_movement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:422",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:427",
    "role": "Продвигает каждую живую ходьбу в [`MovementState::active`] — мувер `sub_4507D0` КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0`), зовёт [`Self::tick`] каждый кадр.",
    "verified": "test",
    "wired": true,
@@ -12551,7 +12551,7 @@
   {
    "rva_fn": "sub_4507D0",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1269",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1282",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -12562,7 +12562,7 @@
   {
    "rva_fn": "sub_4507D0",
    "ours": "level::scene::tactical::movement::GameScene::advance_active_movement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:422",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:427",
    "role": "Продвигает каждую живую ходьбу в [`MovementState::active`] — мувер `sub_4507D0` КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0`), зовёт [`Self::tick`] каждый кадр.",
    "verified": "test",
    "wired": true,
@@ -12573,7 +12573,7 @@
   {
    "rva_fn": "sub_4507D0",
    "ours": "level::scene::tactical::movement::GameScene::walk_runs_in_real_time",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:444",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:449",
    "role": "Условие «живой» ходьбы мувера `sub_4507D0`: не `stop` (двойной клик — [`ActivityInput::Instant`]) И ходок нарисован (`entity+0x249`, [`Self::fog_hides_body`] ложно) И мир рисуется (`byte_70BC94`, [`Self::world_is_drawn`]",
    "verified": "none",
    "wired": true,
@@ -12639,7 +12639,7 @@
   {
    "rva_fn": "sub_45081D",
    "ours": "level::scene::tactical::movement::GameScene::walk_runs_in_real_time",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:444",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:449",
    "role": "Условие «живой» ходьбы мувера `sub_4507D0`: не `stop` (двойной клик — [`ActivityInput::Instant`]) И ходок нарисован (`entity+0x249`, [`Self::fog_hides_body`] ложно) И мир рисуется (`byte_70BC94`, [`Self::world_is_drawn`]",
    "verified": "none",
    "wired": true,
@@ -12650,7 +12650,7 @@
   {
    "rva_fn": "sub_450841",
    "ours": "level::scene::tactical::movement::GameScene::advance_active_movement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:422",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:427",
    "role": "Продвигает каждую живую ходьбу в [`MovementState::active`] — мувер `sub_4507D0` КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0`), зовёт [`Self::tick`] каждый кадр.",
    "verified": "test",
    "wired": true,
@@ -12672,7 +12672,7 @@
   {
    "rva_fn": "sub_450872",
    "ours": "level::scene::tactical::movement::GameScene::advance_active_movement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:422",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:427",
    "role": "Продвигает каждую живую ходьбу в [`MovementState::active`] — мувер `sub_4507D0` КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0`), зовёт [`Self::tick`] каждый кадр.",
    "verified": "test",
    "wired": true,
@@ -12683,7 +12683,7 @@
   {
    "rva_fn": "sub_450872",
    "ours": "level::scene::tactical::movement::GameScene::walk_runs_in_real_time",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:444",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:449",
    "role": "Условие «живой» ходьбы мувера `sub_4507D0`: не `stop` (двойной клик — [`ActivityInput::Instant`]) И ходок нарисован (`entity+0x249`, [`Self::fog_hides_body`] ложно) И мир рисуется (`byte_70BC94`, [`Self::world_is_drawn`]",
    "verified": "none",
    "wired": true,
@@ -14173,7 +14173,7 @@
    "ours": "level::scene::ui::say_window::GameScene::close_say_window",
    "at": "crates/kdgame/src/level/scene/ui/say_window.rs:171",
    "role": "≙ взведение жетона `DialogScreen+92` — то, что делают клик по `back` (`sub_45E870`) и четыре клавиши (`sub_45F6F0`), и НИЧТО другое: ни таймер, ни конец звука. Уборку (громкость, экран) делает [`Self::finish_say_window`]",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_45E870",
    "kind": "fn",
@@ -14360,7 +14360,7 @@
    "ours": "level::scene::ui::say_window::GameScene::close_say_window",
    "at": "crates/kdgame/src/level/scene/ui/say_window.rs:171",
    "role": "≙ взведение жетона `DialogScreen+92` — то, что делают клик по `back` (`sub_45E870`) и четыре клавиши (`sub_45F6F0`), и НИЧТО другое: ни таймер, ни конец звука. Уборку (громкость, экран) делает [`Self::finish_say_window`]",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_45F6F0",
    "kind": "fn",
@@ -15207,7 +15207,7 @@
   {
    "rva_fn": "sub_4649F0",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:643",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:651",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -15339,7 +15339,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_load_source",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:667",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:675",
    "role": "Источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (`sub_465200` в направлении «load»",
    "verified": "none",
    "wired": true,
@@ -15350,7 +15350,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_save_target",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:655",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:663",
    "role": "Цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime (`sub_465200`: `mtime(save0) <=",
    "verified": "none",
    "wired": true,
@@ -15361,7 +15361,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:643",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:651",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -16694,7 +16694,7 @@
   {
    "rva_fn": "sub_46AD10",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:230",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -20129,7 +20129,7 @@
   {
    "rva_fn": "sub_477610",
    "ours": "logic::saves::slot_path",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:615",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:623",
    "role": "Путь ЗАПИСИ слота: `<каталог сейвов>/<слот>.json`; сам каталог `<корень игры>/saves`",
    "verified": "test",
    "wired": true,
@@ -20581,7 +20581,7 @@
   {
    "rva_fn": "sub_479C70",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:230",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -21318,7 +21318,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:923",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:931",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -21329,7 +21329,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:556",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:564",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -21340,7 +21340,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::slot_rows",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:998",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1006",
    "role": "Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.",
    "verified": "test",
    "wired": true,
@@ -21505,7 +21505,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:923",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:931",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -21516,7 +21516,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:556",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:564",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -21527,7 +21527,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot::original_name",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:581",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:589",
    "role": "Имя слота, как пишет оригинал (`sub_47DEA0`: `\"save\" + номер`): что покажет панель и что",
    "verified": "test",
    "wired": true,
@@ -21538,7 +21538,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::format_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1074",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1082",
    "role": "Время записи в правой колонке строки слота: `HH:MM DD/MM/YY` ({ПСК sub_47DEA0}: `\"%0.2d:%0.2d %0.2d/%0.2d/%0.2d\"` по `localtime` файла: час, минута, день, месяц, год по модулю 100). Календарь «civil_from_days».",
    "verified": "test",
    "wired": true,
@@ -21687,6 +21687,17 @@
    "wired": true,
    "cited_as": "sub_47EAC0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47ED40",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_47ED40",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -24397,6 +24408,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_488450",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_488450",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4885F0",
    "ours": "level::ui::UiBuilder::text_box",
    "at": "crates/kdgame/src/level/ui.rs:852",
@@ -25667,7 +25689,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "logic::campaign::Campaign::begin_new_game",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:113",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:118",
    "role": "Слот 6, `0x54BF90`: `dword_70FD70 = a1`, затем список запрещённых уровней очищается (`dword_70FD84 = dword_70FD80`). Зовёт `sub_50E530(0)` — новая игра — с `sub_48F550(\"game.type\")`.",
    "verified": "test",
    "wired": true,
@@ -28828,7 +28850,7 @@
   {
    "rva_fn": "sub_4A57D0",
    "ours": "level::scene::load::fresh_scene::bus_routes_of",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:729",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:730",
    "role": "Маршруты автобусов `.bsp` ≙ ветка вида 0 `sub_4A57D0` при загрузке: куски в клетках, ключ —",
    "verified": "none",
    "wired": true,
@@ -30840,12 +30862,56 @@
   },
   {
    "rva_fn": "sub_4B2E00",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B2E00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B2E00",
    "ours": "level::shader::types::RenderStage::d3d_blend",
    "at": "crates/kdgame/src/level/shader/types.rs:196",
    "role": "Пара полей, по которой `sub_4B4980` решает сложение: `(SRCBLEND, DESTBLEND)` в нумерации `D3DBLEND` и включено ли смешивание (`ALPHABLENDENABLE`). Стадия без `blendFunc` или с `ONE ZERO` — выключено. {ДИЗ sub_4B2E00: `AL",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4B2E00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B3090",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4B3090",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B309D",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4B309D",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B36B0",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B36B0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -35947,6 +36013,105 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4E8150",
+   "ours": "level::scene::tactical::first_phrase::FirstPhraseRun",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:9",
+   "role": "Живой `FirstPhraseDrv` одной ходьбы игрока (`sub_4E8150`, объект `0x28` байт).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4E8150",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E8150",
+   "ours": "level::scene::tactical::first_phrase::GameScene::first_phrase_watch_start",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:178",
+   "role": "Ctor `sub_4E8150` на старте ходьбы игрока: наблюдатель заводится, если слово несёт `0x400`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4E8150",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E8150",
+   "ours": "logic::activity::DRV_FIRST_PHRASE",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:173",
+   "role": "Бит `0x400` слова фабрики — `FirstPhraseDrv` «первой фразы»; есть только у `game.exe` 1.8",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4E8150",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E8150",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4E8150",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E84F0",
+   "ours": "level::scene::tactical::first_phrase::GameScene::first_phrase_sightings",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:126",
+   "role": "`sub_4E84F0` по всем, кого ходок видит СВОИМИ глазами с живого места: тела, чья первая",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4E84F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E84F0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4E84F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E84F0",
+   "ours": "logic::first_phrase::FirstPhraseMemory::should_approach",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:89",
+   "role": "`sub_4E84F0`: ставить ли тело в очередь наблюдателя — фраза есть (`slot6`) и ещё не сказана",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4E84F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E85E0",
+   "ours": "level::scene::tactical::first_phrase::GameScene::advance_first_phrase",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:334",
+   "role": "Кадр держащего драйвера — `sub_4E85E0`: очередь замеченных → повороты лицом к ходоку; иначе",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4E85E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E85E0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4E85E0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4E8650",
    "ours": "level::halo::SIZE_SCALE",
    "at": "crates/kdgame/src/level/halo.rs:13",
@@ -36575,6 +36740,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4EEF80",
+   "ours": "logic::activity::DRV_FIRST_PHRASE",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:173",
+   "role": "Бит `0x400` слова фабрики — `FirstPhraseDrv` «первой фразы»; есть только у `game.exe` 1.8",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4EEF80",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4EEF80",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4EEF80",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::combat::debris::Debris",
    "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
@@ -36627,6 +36814,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x4EF265",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4EF330",
+   "ours": "level::scene::tactical::first_phrase::FirstPhraseTurn",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:25",
+   "role": "`RotateActivity` NPC лицом к ходоку (`sub_4EF330(тело, 0x82)`: ни бита оплаты `0x1`, ни",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4EF330",
    "kind": "struct",
    "noisy_symbol": false
   },
@@ -36858,6 +37056,39 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4F59E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4F67D0",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4F67D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4F67E0",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4F67E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4F94F0",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4F94F0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -37358,6 +37589,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4FCD00",
+   "ours": "level::scene::tactical::first_phrase::GameScene::say_first_phrase",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:101",
+   "role": "`FirstPhraseManagerImp::slot7` (`sub_4FD9F0`): колонка 5, ячейка режется по `##` и",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4FCD00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4FD0F0",
    "ours": "data::convert_pc18::phrases",
    "at": "crates/kdgame/src/data/convert_pc18/phrases.rs:1",
@@ -37371,11 +37613,132 @@
   {
    "rva_fn": "sub_4FD0F0",
    "ours": "logic::random_phrases::RandomPhrases::bucket_at",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:189",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:217",
    "role": "Корзина болтовни для эпизода и фазы кампании: у таблицы 1.8 — по паре ({ПСК sub_4FD0F0},",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4FD0F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD4B0",
+   "ours": "level::scene::tactical::first_phrase::GameScene::first_phrase_episode",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:41",
+   "role": "Эпизод кампании — номер файла `phrases_<эпизод+1>.txt` (`sub_4FD4B0`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4FD4B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD4B0",
+   "ours": "level::scene::tactical::first_phrase::GameScene::has_first_phrase",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:50",
+   "role": "`sub_4FD4B0` (`slot6`): есть ли у имени первая фраза в текущем эпизоде.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4FD4B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD4B0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4FD4B0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD4B0",
+   "ours": "logic::random_phrases::RandomPhrases::first_keys",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:201",
+   "role": "Ключи «первой фразы» имени в эпизоде; пусто — фразы нет (≙ ячейка `-`, `sub_4FD4B0`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4FD4B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD87A",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4FD87A",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD8BF",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4FD8BF",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD970",
+   "ours": "logic::first_phrase::FirstPhraseMemory::should_approach",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:89",
+   "role": "`sub_4E84F0`: ставить ли тело в очередь наблюдателя — фраза есть (`slot6`) и ещё не сказана",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4FD970",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD9F0",
+   "ours": "level::scene::tactical::first_phrase::GameScene::say_first_phrase",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:101",
+   "role": "`FirstPhraseManagerImp::slot7` (`sub_4FD9F0`): колонка 5, ячейка режется по `##` и",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4FD9F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FD9F0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4FD9F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FDB30",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4FDB30",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FDB30",
+   "ours": "logic::first_phrase::FirstPhraseMemory::reset",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:121",
+   "role": "Смена эпизода (`sub_4FDB30`): оба множества пусты.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_4FDB30",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -37393,7 +37756,7 @@
   {
    "rva_fn": "sub_4FDF40",
    "ours": "logic::random_phrases::RandomPhrases::bucket_at",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:189",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:217",
    "role": "Корзина болтовни для эпизода и фазы кампании: у таблицы 1.8 — по паре ({ПСК sub_4FD0F0},",
    "verified": "test",
    "wired": true,
@@ -39122,7 +39485,7 @@
   {
    "rva_fn": "sub_50E530",
    "ours": "logic::campaign::Campaign::begin_new_game",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:113",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:118",
    "role": "Слот 6, `0x54BF90`: `dword_70FD70 = a1`, затем список запрещённых уровней очищается (`dword_70FD84 = dword_70FD80`). Зовёт `sub_50E530(0)` — новая игра — с `sub_48F550(\"game.type\")`.",
    "verified": "test",
    "wired": true,
@@ -39364,7 +39727,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveData",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:376",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:384",
    "role": "Тело сейва: шапка + куски. Порядок полей = порядок кусков `sub_50EC10`; незаполненные куски — `None`.",
    "verified": "test",
    "wired": true,
@@ -39375,7 +39738,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveEnemyDetector",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:136",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:144",
    "role": "Кусок `logic_enemy_detector` (`sub_50EC10`, кусок 235): оба контейнера",
    "verified": "none",
    "wired": true,
@@ -39606,7 +39969,7 @@
   {
    "rva_fn": "sub_50F660",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:230",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -39617,7 +39980,7 @@
   {
    "rva_fn": "sub_50F660",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:126",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:131",
    "role": "Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.",
    "verified": "test",
    "wired": true,
@@ -42676,7 +43039,7 @@
   {
    "rva_fn": "sub_514120",
    "ours": "level::scene::tactical::movement::GameScene::apply_run_accuracy_fall",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1099",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1111",
    "role": "Слот 1 `DecAccuracyDrv` (`sub_5C0720`), на завершении активности движения (`a3 == 0`):",
    "verified": "none",
    "wired": true,
@@ -44393,7 +44756,7 @@
   {
    "rva_fn": "sub_515C40",
    "ours": "level::scene::tactical::movement::GameScene::advance_walk_reaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:808",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:820",
    "role": "Один кадр очереди реакции `sub_5BFE50` (тик `ReactionDrv`); `true` — кадр СЪЕДЕН, ходьба не",
    "verified": "none",
    "wired": true,
@@ -44591,7 +44954,7 @@
   {
    "rva_fn": "sub_515EE0",
    "ours": "level::scene::tactical::movement::GameScene::carry_riders_to",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:376",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:381",
    "role": "Финал ходьбы НОСИТЕЛЯ перевозит и его пассажиров. У оригинала клетки у сидящего нет — он снят с сетки при посадке (`sub_55D000`), и ни один писатель поля клетки при езде носителя его не трогает (в `sub_5BB5D0`/`5BB8B0`/`",
    "verified": "none",
    "wired": true,
@@ -46035,7 +46398,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:282",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:290",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -46586,7 +46949,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -49470,7 +49833,7 @@
   {
    "rva_fn": "sub_518C80",
    "ours": "level::scene::tactical::movement::GameScene::apply_run_accuracy_fall",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1099",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1111",
    "role": "Слот 1 `DecAccuracyDrv` (`sub_5C0720`), на завершении активности движения (`a3 == 0`):",
    "verified": "none",
    "wired": true,
@@ -49613,7 +49976,7 @@
   {
    "rva_fn": "sub_518DF0",
    "ours": "level::scene::tactical::movement::GameScene::advance_active_movement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:422",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:427",
    "role": "Продвигает каждую живую ходьбу в [`MovementState::active`] — мувер `sub_4507D0` КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0`), зовёт [`Self::tick`] каждый кадр.",
    "verified": "test",
    "wired": true,
@@ -53047,7 +53410,7 @@
   {
    "rva_fn": "sub_522AE0",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:230",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -53058,7 +53421,7 @@
   {
    "rva_fn": "sub_522AE0",
    "ours": "logic::campaign::Campaign::current_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:140",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:145",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
    "verified": "test",
    "wired": true,
@@ -53080,7 +53443,7 @@
   {
    "rva_fn": "sub_522B02",
    "ours": "logic::campaign::Campaign::current_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:140",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:145",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
    "verified": "test",
    "wired": true,
@@ -53091,7 +53454,7 @@
   {
    "rva_fn": "sub_522B2B",
    "ours": "logic::campaign::Campaign::current_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:140",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:145",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
    "verified": "test",
    "wired": true,
@@ -53487,7 +53850,7 @@
   {
    "rva_fn": "sub_523B10",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:230",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -54544,7 +54907,7 @@
   {
    "rva_fn": "sub_526E50",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:198",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:203",
    "role": "Слот 9, `QueryExit(mask, out_name)` `0x5498A0`: «открыт ли этот выход и куда ведёт?».",
    "verified": "gold",
    "wired": true,
@@ -55083,7 +55446,7 @@
   {
    "rva_fn": "sub_5275C0",
    "ours": "level::scene::tactical::movement::REACT_PRB_FACTOR",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1297",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1310",
    "role": "`dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ({ДАН}, золотая таблица в заметке `sub_5275C0",
    "verified": "none",
    "wired": true,
@@ -56173,7 +56536,7 @@
   {
    "rva_fn": "sub_528110",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_on_new_enemy",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:659",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:671",
    "role": "Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН",
    "verified": "none",
    "wired": true,
@@ -56184,7 +56547,7 @@
   {
    "rva_fn": "sub_528110",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -56195,7 +56558,7 @@
   {
    "rva_fn": "sub_528110",
    "ours": "level::scene::tactical::movement::REACT_PRB_FACTOR",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1297",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1310",
    "role": "`dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ({ДАН}, золотая таблица в заметке `sub_5275C0",
    "verified": "none",
    "wired": true,
@@ -56206,7 +56569,7 @@
   {
    "rva_fn": "sub_5281C9",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -56217,7 +56580,7 @@
   {
    "rva_fn": "sub_5281D8",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -56283,7 +56646,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -56415,7 +56778,7 @@
   {
    "rva_fn": "sub_5284D0",
    "ours": "logic::activity::camera_focus",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:365",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:371",
    "role": "Строится ли объект фокуса камеры: слот 3 `CameramanImp`, `sub_52AB50`.",
    "verified": "test",
    "wired": true,
@@ -57592,7 +57955,7 @@
   {
    "rva_fn": "sub_52AA30",
    "ours": "level::scene::tactical::activity::GameScene::activity_running_of_body",
-   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:149",
+   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:152",
    "role": "Тот же вопрос без объекта слежения: сама активность ещё идёт. Его спрашивает [`Self::advance_camera_take`] (`running` у `sub_52AA30`).",
    "verified": "none",
    "wired": true,
@@ -57944,7 +58307,7 @@
   {
    "rva_fn": "sub_52AB50",
    "ours": "logic::activity::camera_focus",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:365",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:371",
    "role": "Строится ли объект фокуса камеры: слот 3 `CameramanImp`, `sub_52AB50`.",
    "verified": "test",
    "wired": true,
@@ -58769,7 +59132,7 @@
   {
    "rva_fn": "sub_52BAD0",
    "ours": "logic::saves::SavePurse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:145",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:153",
    "role": "Кусок `logic_money` (5) — кошелёк, ≙ `sub_52BAD0` (`dword_703F60`, `byte_703F5C`).",
    "verified": "test",
    "wired": true,
@@ -58846,7 +59209,7 @@
   {
    "rva_fn": "sub_52BB60",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_on_new_enemy",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:659",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:671",
    "role": "Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН",
    "verified": "none",
    "wired": true,
@@ -59825,7 +60188,7 @@
   {
    "rva_fn": "sub_52D410",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:282",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:290",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -59957,7 +60320,7 @@
   {
    "rva_fn": "sub_52DF70",
    "ours": "logic::saves::SaveGroundFire",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:297",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:305",
    "role": "Запись горящей земли (`AIUtilsDetail::RiskSiteImp`, секция `logic_risk_area`, `sub_52DF70`): сколько ходов горит (`+8`), урон за пятый шаг (`+4`), три клетки клина и центроид эффекта `ground_flame`.",
    "verified": "test",
    "wired": true,
@@ -59979,7 +60342,7 @@
   {
    "rva_fn": "sub_52E0C0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:268",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:276",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -61552,7 +61915,7 @@
   {
    "rva_fn": "sub_531020",
    "ours": "level::scene::tactical::movement::REACT_PRB_FACTOR",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1297",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1310",
    "role": "`dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ({ДАН}, золотая таблица в заметке `sub_5275C0",
    "verified": "none",
    "wired": true,
@@ -61904,7 +62267,7 @@
   {
    "rva_fn": "sub_534040",
    "ours": "logic::campaign::Campaign::set_level_enabled",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:167",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:172",
    "role": "Слот 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **только первая половина**.",
    "verified": "test",
    "wired": true,
@@ -62895,7 +63258,7 @@
   {
    "rva_fn": "sub_537EF0",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -64655,6 +65018,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_542810",
+   "ours": "level::scene::tactical::first_phrase::GameScene::say_first_phrase",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:101",
+   "role": "`FirstPhraseManagerImp::slot7` (`sub_4FD9F0`): колонка 5, ячейка режется по `##` и",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_542810",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_542BD0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
@@ -64784,6 +65158,17 @@
    "wired": true,
    "cited_as": "sub_545330",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5455B0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5455B0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -65766,6 +66151,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5461A0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5461A0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5461A6",
    "ours": "logic::death",
    "at": "crates/kdgame/src/logic/combat/death.rs:1",
@@ -66495,7 +66891,7 @@
   {
    "rva_fn": "sub_546DA0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:268",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:276",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -66793,7 +67189,7 @@
   {
    "rva_fn": "sub_547630",
    "ours": "logic::activity::is_shot_aligned",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:266",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:272",
    "role": "Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.",
    "verified": "test",
    "wired": true,
@@ -67174,6 +67570,17 @@
    "wired": true,
    "cited_as": "sub_547EE0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_547F60",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_547F60",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -67598,7 +68005,7 @@
   {
    "rva_fn": "sub_548920",
    "ours": "logic::campaign::Campaign::set_level_enabled",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:167",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:172",
    "role": "Слот 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **только первая половина**.",
    "verified": "test",
    "wired": true,
@@ -67620,7 +68027,7 @@
   {
    "rva_fn": "sub_548C40",
    "ours": "logic::campaign::Campaign::is_blocked",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:176",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:181",
    "role": "В списке запрещённых ли уровень. ≙ `sub_548C40(begin, end, name) != 0`, то есть `std::count` (читался цикл и счётчик `++i`, а не имя).",
    "verified": "test",
    "wired": true,
@@ -67631,7 +68038,7 @@
   {
    "rva_fn": "sub_548C40",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:198",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:203",
    "role": "Слот 9, `QueryExit(mask, out_name)` `0x5498A0`: «открыт ли этот выход и куда ведёт?».",
    "verified": "gold",
    "wired": true,
@@ -67653,7 +68060,7 @@
   {
    "rva_fn": "sub_548F90",
    "ours": "logic::campaign::Campaign::new",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:96",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:101",
    "role": "Кампания в начале новой игры: эпизод 0, фаза 0, уровня нет, запрещённых нет. ≙ `sub_548F90`: строит восемь строк выходов и строку «откуда пришли» на `+100` (не `current_level`) и оставляет BSS-вектор запрещённых нетронут",
    "verified": "gold",
    "wired": true,
@@ -67895,7 +68302,7 @@
   {
    "rva_fn": "sub_5498A0",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:198",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:203",
    "role": "Слот 9, `QueryExit(mask, out_name)` `0x5498A0`: «открыт ли этот выход и куда ведёт?».",
    "verified": "gold",
    "wired": true,
@@ -67950,7 +68357,7 @@
   {
    "rva_fn": "sub_549A90",
    "ours": "logic::campaign::init",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:377",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:400",
    "role": "Начать кампанию, если её нет: ≙ `sub_549A90`, создающая спавнер по первому требованию. Разовое: существующая не трогается (вторая стёрла бы запрещённые уровни и фазу).",
    "verified": "test",
    "wired": true,
@@ -68280,7 +68687,7 @@
   {
    "rva_fn": "sub_549CF0",
    "ours": "logic::campaign::Campaign::set_level_enabled",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:167",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:172",
    "role": "Слот 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **только первая половина**.",
    "verified": "test",
    "wired": true,
@@ -68313,7 +68720,7 @@
   {
    "rva_fn": "sub_549EB0",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:230",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -68346,7 +68753,7 @@
   {
    "rva_fn": "sub_549ED0",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:230",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -68379,7 +68786,7 @@
   {
    "rva_fn": "sub_549F10",
    "ours": "logic::campaign::Campaign::difficulty",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:108",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:113",
    "role": "Слот 5, `GetDifficulty()` `0x549F10`: `return dword_70FD70` — сырое `game.type` кампании.",
    "verified": "test",
    "wired": true,
@@ -68412,7 +68819,7 @@
   {
    "rva_fn": "sub_549F20",
    "ours": "logic::campaign::Campaign::episode",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:133",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:138",
    "role": "Слот 4, `GetEpisode()` `0x549F20`: `return dword_70FD6C`. Читает `EpisodeCondition` (`sub_62F0E0`, `GetEpisode() == const`).",
    "verified": "gold",
    "wired": true,
@@ -68434,7 +68841,7 @@
   {
    "rva_fn": "sub_549F30",
    "ours": "logic::campaign::Campaign::phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:102",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:107",
    "role": "Слот 2, `GetPhase()` `0x549F30`: `return dword_70FD68`. Читает `ContextCondition` (`sub_62EB50`) вторым аргументом `context(level, N)`.",
    "verified": "test",
    "wired": true,
@@ -68841,7 +69248,7 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::campaign::Campaign::saved",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:301",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:322",
    "role": "Снять кампанию в сериализуемый снимок [`crate::logic::saves::SaveCampaign`]: кусок `logic_spawner` (слот 1 `sub_54AE70`) плюс отношения менеджера фракций; порядок полей повторяет порядок записи куска.",
    "verified": "test",
    "wired": true,
@@ -68854,7 +69261,7 @@
    "ours": "logic::saves::SaveCampaign",
    "at": "crates/kdgame/src/logic/session/saves/mod.rs:108",
    "role": "Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_54AE70",
    "kind": "struct",
@@ -69050,7 +69457,7 @@
   {
    "rva_fn": "sub_54B930",
    "ours": "logic::campaign::Campaign::enter_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:256",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:261",
    "role": "Часть слота 11, `Spawn(...)` `0x54DD60`: прочитать строку уровня из `levels.txt`, сохранить",
    "verified": "gold",
    "wired": true,
@@ -69083,7 +69490,7 @@
   {
    "rva_fn": "sub_54BF90",
    "ours": "logic::campaign::Campaign::begin_new_game",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:113",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:118",
    "role": "Слот 6, `0x54BF90`: `dword_70FD70 = a1`, затем список запрещённых уровней очищается (`dword_70FD84 = dword_70FD80`). Зовёт `sub_50E530(0)` — новая игра — с `sub_48F550(\"game.type\")`.",
    "verified": "test",
    "wired": true,
@@ -69127,7 +69534,7 @@
   {
    "rva_fn": "sub_54BFD0",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:126",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:131",
    "role": "Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.",
    "verified": "test",
    "wired": true,
@@ -69765,7 +70172,7 @@
   {
    "rva_fn": "sub_54DD60",
    "ours": "logic::campaign::Campaign::enter_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:256",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:261",
    "role": "Часть слота 11, `Spawn(...)` `0x54DD60`: прочитать строку уровня из `levels.txt`, сохранить",
    "verified": "gold",
    "wired": true,
@@ -74036,6 +74443,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_55B6A0",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_55B6A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_55BAA0",
    "ours": "logic::hex::MAX_FOOTPRINT_RINGS",
    "at": "crates/kdgame/src/logic/world/hex.rs:138",
@@ -75042,7 +75460,7 @@
   {
    "rva_fn": "sub_55CD10",
    "ours": "level::scene::tactical::movement::GameScene::hostiles_in_sight_of_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:848",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:860",
    "role": "Какие враждебные в поле зрения ЭТОЙ ходьбы, считая глаз ходока на его ЖИВОМ месте. Вызывающие передают набор уже известных для вычитания (пустой для снимка, собственный набор ходьбы для гейта по гексу); ответ отсортирова",
    "verified": "none",
    "wired": true,
@@ -75053,7 +75471,7 @@
   {
    "rva_fn": "sub_55CD10",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_at_hex",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1012",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1024",
    "role": "Само прерывание — что `sub_5BB8B0`/`sub_5BBA40` делают на отказе слота 2 цепочки: тело ПЕРЕПРИВЯЗЫВАЕТСЯ к гексу, на котором стоит (`sub_55CD10`; здесь — живое место, точный центр гекса: гейт срабатывает в момент пересеч",
    "verified": "none",
    "wired": true,
@@ -75142,7 +75560,7 @@
   {
    "rva_fn": "sub_55D000",
    "ours": "level::scene::tactical::movement::GameScene::carry_riders_to",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:376",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:381",
    "role": "Финал ходьбы НОСИТЕЛЯ перевозит и его пассажиров. У оригинала клетки у сидящего нет — он снят с сетки при посадке (`sub_55D000`), и ни один писатель поля клетки при езде носителя его не трогает (в `sub_5BB5D0`/`5BB8B0`/`",
    "verified": "none",
    "wired": true,
@@ -75153,7 +75571,7 @@
   {
    "rva_fn": "sub_55D000",
    "ours": "level::scene::tactical::movement::GameScene::hostiles_in_sight_of_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:848",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:860",
    "role": "Какие враждебные в поле зрения ЭТОЙ ходьбы, считая глаз ходока на его ЖИВОМ месте. Вызывающие передают набор уже известных для вычитания (пустой для снимка, собственный набор ходьбы для гейта по гексу); ответ отсортирова",
    "verified": "none",
    "wired": true,
@@ -75380,6 +75798,17 @@
    "wired": true,
    "cited_as": "sub_55D980",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55DBF0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_55DBF0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -76367,7 +76796,7 @@
   {
    "rva_fn": "sub_566740",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:198",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:203",
    "role": "Слот 9, `QueryExit(mask, out_name)` `0x5498A0`: «открыт ли этот выход и куда ведёт?».",
    "verified": "gold",
    "wired": true,
@@ -77215,7 +77644,7 @@
   {
    "rva_fn": "sub_567BC0",
    "ours": "logic::activity::MASK_SHOOT_PLAYER",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:207",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:213",
    "role": "То же слово на пути ИГРОКА: `GameFormDetail::EntityShootManager` (`sub_567BC0`) передаёт `0x1F083`.",
    "verified": "test",
    "wired": false,
@@ -77899,7 +78328,7 @@
   {
    "rva_fn": "sub_568800",
    "ours": "logic::activity::MASK_ROTATE_CLICK",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:193",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:199",
    "role": "Слово Shift+click-поворота: слот 3 `EntityRotateManager` (`sub_568800`) передаёт `0x8187` в `sub_5ADFC0` как есть ({ДИЗ 0x568831}).",
    "verified": "test",
    "wired": true,
@@ -77910,7 +78339,7 @@
   {
    "rva_fn": "sub_568831",
    "ours": "logic::activity::MASK_ROTATE_CLICK",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:193",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:199",
    "role": "Слово Shift+click-поворота: слот 3 `EntityRotateManager` (`sub_568800`) передаёт `0x8187` в `sub_5ADFC0` как есть ({ДИЗ 0x568831}).",
    "verified": "test",
    "wired": true,
@@ -77943,7 +78372,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -78472,7 +78901,7 @@
   {
    "rva_fn": "sub_569E80",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1269",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1282",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -78483,7 +78912,7 @@
   {
    "rva_fn": "sub_569E80",
    "ours": "level::scene::tactical::movement::GameScene::activity_input_press",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:404",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:409",
    "role": "Нажатие ЛКМ посреди ИГРОКОВОЙ ходьбы ≙ слот 1 `ActivityInputManager` (`sub_569E80`): ввод в это время не читается, но снимок мыши смотрят. Двойной клик (`0x70DA78`) → режим `2` (ходьба доигрывается мгновенно), иначе нажа",
    "verified": "none",
    "wired": true,
@@ -78494,7 +78923,7 @@
   {
    "rva_fn": "sub_569EA1",
    "ours": "level::scene::tactical::movement::GameScene::activity_input_press",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:404",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:409",
    "role": "Нажатие ЛКМ посреди ИГРОКОВОЙ ходьбы ≙ слот 1 `ActivityInputManager` (`sub_569E80`): ввод в это время не читается, но снимок мыши смотрят. Двойной клик (`0x70DA78`) → режим `2` (ходьба доигрывается мгновенно), иначе нажа",
    "verified": "none",
    "wired": true,
@@ -78505,7 +78934,7 @@
   {
    "rva_fn": "sub_569EDE",
    "ours": "level::scene::tactical::movement::GameScene::activity_input_press",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:404",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:409",
    "role": "Нажатие ЛКМ посреди ИГРОКОВОЙ ходьбы ≙ слот 1 `ActivityInputManager` (`sub_569E80`): ввод в это время не читается, но снимок мыши смотрят. Двойной клик (`0x70DA78`) → режим `2` (ходьба доигрывается мгновенно), иначе нажа",
    "verified": "none",
    "wired": true,
@@ -81159,7 +81588,7 @@
   {
    "rva_fn": "sub_56EBC0",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1269",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1282",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -82468,6 +82897,17 @@
   },
   {
    "rva_fn": "sub_572110",
+   "ours": "level::scene::tactical::use_approach::GameScene::talk_to",
+   "at": "crates/kdgame/src/level/scene/tactical/use_approach.rs:195",
+   "role": "Разговор с NPC — событие 7 визитора (`sub_5723F0`/`sub_572110`, шаг 1) без подхода и без",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_572110",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_572110",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_partner",
    "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:119",
    "role": "С каким торговцем `TradeScreen` торгует — тот, к которому подошёл боец. Закрывает прежнее решение порта (`trader_stock.keys().next()` — первый посаженный торговец уровня, пометка «решение порта, не реверс»: путь клика к ",
@@ -82659,6 +83099,17 @@
    "at": "crates/kdgame/src/level/scene/tactical/use_approach.rs:130",
    "role": "≙ слот 6 `EntityUseManager` (`sub_56FD70`) → `Entity::Accept`: подход кончился — визитор,",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5723F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5723F0",
+   "ours": "level::scene::tactical::use_approach::GameScene::talk_to",
+   "at": "crates/kdgame/src/level/scene/tactical/use_approach.rs:195",
+   "role": "Разговор с NPC — событие 7 визитора (`sub_5723F0`/`sub_572110`, шаг 1) без подхода и без",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5723F0",
    "kind": "fn",
@@ -83559,7 +84010,7 @@
   {
    "rva_fn": "sub_5744A0",
    "ours": "logic::campaign::Campaign::apply_saved_enemy_detector",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:362",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:385",
    "role": "Перезаписать ТОЛЬКО рантайм-контейнеры обид из сейва: хвост тракта лоада.",
    "verified": "test",
    "wired": true,
@@ -83572,7 +84023,7 @@
    "ours": "logic::saves::SaveCampaign",
    "at": "crates/kdgame/src/logic/session/saves/mod.rs:108",
    "role": "Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5744A0",
    "kind": "struct",
@@ -83625,7 +84076,7 @@
   {
    "rva_fn": "sub_5752B0",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:126",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:131",
    "role": "Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.",
    "verified": "test",
    "wired": true,
@@ -83714,7 +84165,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "logic::campaign::Campaign::enemy_detector_mut",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:295",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:305",
    "role": "Рантайм-контейнеры `EnemyDetector` на запись (эквивалент обработчика смерти `sub_575330` в сцене).",
    "verified": "test",
    "wired": true,
@@ -83780,7 +84231,7 @@
   {
    "rva_fn": "sub_575CD0",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:126",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:131",
    "role": "Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.",
    "verified": "test",
    "wired": true,
@@ -84210,7 +84661,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_on_new_enemy",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:659",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:671",
    "role": "Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН",
    "verified": "none",
    "wired": true,
@@ -84221,7 +84672,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -85287,6 +85738,17 @@
    "noisy_symbol": true
   },
   {
+   "rva_fn": "sub_579390",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_579390",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5794A0",
    "ours": "logic::kills",
    "at": "crates/kdgame/src/logic/session/kills.rs:1",
@@ -85508,6 +85970,17 @@
   },
   {
    "rva_fn": "sub_579810",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_579810",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_579810",
    "ours": "logic::saves::msav::chunks::dead_records",
    "at": "crates/kdgame/src/logic/session/saves/msav/chunks.rs:155",
    "role": "`level_all_dead_list` (`sub_579810`, запись `sub_579AB0`).",
@@ -85536,6 +86009,39 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_579AB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_579C10",
+   "ours": "level::scene::tactical::first_phrase::GameScene::first_phrase_meet",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:60",
+   "role": "`sub_579EB0` + `sub_579C10`: первая ли встреча с этим именем (имя отмечается сразу).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_579C10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_579C10",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_579C10",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_579C10",
+   "ours": "logic::first_phrase::FirstPhraseMemory::meet",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:95",
+   "role": "`sub_579EB0` + `sub_579C10` (виды 0 и 2): была ли это первая встреча; имя вносится сразу,",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_579C10",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -85724,6 +86230,61 @@
    "wired": true,
    "cited_as": "0x579DF6",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_579EB0",
+   "ours": "level::scene::tactical::first_phrase::GameScene::first_phrase_meet",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:60",
+   "role": "`sub_579EB0` + `sub_579C10`: первая ли встреча с этим именем (имя отмечается сразу).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_579EB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_579EB0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_579EB0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_579EB0",
+   "ours": "logic::first_phrase::FirstPhraseMemory::meet",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:95",
+   "role": "`sub_579EB0` + `sub_579C10` (виды 0 и 2): была ли это первая встреча; имя вносится сразу,",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_579EB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_579F20",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_579F20",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57A130",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57A130",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -86054,6 +86615,28 @@
    "wired": true,
    "cited_as": "sub_57A960",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57AAE0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57AAE0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57AB60",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57AB60",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -86904,6 +87487,50 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_57D9A0",
+   "ours": "level::scene::tactical::first_phrase::GameScene::answer_talk",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:71",
+   "role": "Ответ NPC, когда скрипт промолчал: у ремастера — болтовня ([`Self::play_random_phrase`]), у",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57D9A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57D9A0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57D9A0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57D9A0",
+   "ours": "logic::first_phrase::FirstPhraseMemory::line",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:100",
+   "role": "`sub_57D9A0` — ответ NPC, когда задания промолчали.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_57D9A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57D9A0",
+   "ours": "logic::first_phrase::TalkLine",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:64",
+   "role": "Что ответить в конце разговора, если ни одно задание не отозвалось (`sub_57D9A0`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_57D9A0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_57EA80",
    "ours": "logic::movepoints",
    "at": "crates/kdgame/src/logic/motion/movepoints/mod.rs:1",
@@ -86937,6 +87564,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_57EC00",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57EC00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_57EC90",
    "ours": "logic::panic",
    "at": "crates/kdgame/src/logic/ai/panic.rs:1",
@@ -86945,6 +87583,61 @@
    "wired": true,
    "cited_as": "sub_57EC90",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57EEE0",
+   "ours": "level::scene::tactical::first_phrase::GameScene::advance_first_phrase",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:334",
+   "role": "Кадр держащего драйвера — `sub_4E85E0`: очередь замеченных → повороты лицом к ходоку; иначе",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57EEE0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57EEE0",
+   "ours": "level::scene::tactical::first_phrase::GameScene::first_phrase_talk",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:395",
+   "role": "`sub_57EEE0`: разговор вида 2 ходока с повернувшимся NPC, затем «сказана» (`slot5`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57EEE0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57EEE0",
+   "ours": "level::scene::tactical::use_approach::GameScene::talk_to",
+   "at": "crates/kdgame/src/level/scene/tactical/use_approach.rs:195",
+   "role": "Разговор с NPC — событие 7 визитора (`sub_5723F0`/`sub_572110`, шаг 1) без подхода и без",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_57EEE0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57EEE0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57EEE0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57EEE0",
+   "ours": "logic::first_phrase::FirstPhraseMemory::mark_said",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:116",
+   "role": "Хвост `sub_57EEE0` (`менеджер.slot5`): разговор по первой фразе отмечает её сказанной, даже",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_57EEE0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -87082,7 +87775,7 @@
   {
    "rva_fn": "sub_57F610",
    "ours": "data::convert_pc18::common_act",
-   "at": "crates/kdgame/src/data/convert_pc18/mod.rs:242",
+   "at": "crates/kdgame/src/data/convert_pc18/mod.rs:243",
    "role": "`pc18_common.act`: счётчики «задание идёт», условия «эпизод + фазы», стирание журнала и снятие",
    "verified": "none",
    "wired": true,
@@ -89294,7 +89987,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::tactical::movement::GameScene::carry_riders_to",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:376",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:381",
    "role": "Финал ходьбы НОСИТЕЛЯ перевозит и его пассажиров. У оригинала клетки у сидящего нет — он снят с сетки при посадке (`sub_55D000`), и ни один писатель поля клетки при езде носителя его не трогает (в `sub_5BB5D0`/`5BB8B0`/`",
    "verified": "none",
    "wired": true,
@@ -93072,6 +93765,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_58D610",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_58D610",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_58D960",
    "ours": "level::scene::ui::screens::GameScene::journal_unread_sections",
    "at": "crates/kdgame/src/level/scene/ui/screens.rs:456",
@@ -94804,7 +95508,7 @@
   {
    "rva_fn": "sub_598A00",
    "ours": "logic::activity::MASK_ROTATE_CIVILIAN",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:211",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:217",
    "role": "ГРАЖДАНИН разворачивается на направление точки маршрута, которой достиг: `sub_598A00` с `sub_5AE170(body, facing, 3)`, `0x2 | 0x1`.",
    "verified": "none",
    "wired": true,
@@ -97363,6 +98067,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5A1E30",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5A1E30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5A1E80",
    "ours": "logic::ai_node::patrol::PatrolNode",
    "at": "crates/kdgame/src/logic/ai/ai_node/patrol.rs:56",
@@ -98476,7 +99191,7 @@
   {
    "rva_fn": "sub_5A80B0",
    "ours": "logic::activity::MASK_SHOOT_AI",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:200",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:206",
    "role": "Слово, которое ИИ передаёт `sub_5AE2E0` для «стрелять в сущность id»: `sub_5B7360` (единственная команда, которой",
    "verified": "test",
    "wired": true,
@@ -98520,7 +99235,7 @@
   {
    "rva_fn": "sub_5A9000",
    "ours": "logic::activity::MASK_SHOOT_AI",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:200",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:206",
    "role": "Слово, которое ИИ передаёт `sub_5AE2E0` для «стрелять в сущность id»: `sub_5B7360` (единственная команда, которой",
    "verified": "test",
    "wired": true,
@@ -98575,7 +99290,7 @@
   {
    "rva_fn": "sub_5AB170",
    "ours": "logic::activity::MASK_SHOOT_AI",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:200",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:206",
    "role": "Слово, которое ИИ передаёт `sub_5AE2E0` для «стрелять в сущность id»: `sub_5B7360` (единственная команда, которой",
    "verified": "test",
    "wired": true,
@@ -98850,7 +99565,7 @@
   {
    "rva_fn": "sub_5ACC60",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:328",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:336",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -98938,7 +99653,7 @@
   {
    "rva_fn": "sub_5ACED0",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:328",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:336",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -99499,7 +100214,7 @@
   {
    "rva_fn": "sub_5AD6D0",
    "ours": "logic::activity::Interrupt",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:305",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:311",
    "role": "Почему узел прерван: поле оригинала `+0x24`, читается `switch` `thinkAttack`. Коды те, на которые тела состояний подписываются",
    "verified": "test",
    "wired": true,
@@ -99510,7 +100225,7 @@
   {
    "rva_fn": "sub_5AD6D0",
    "ours": "logic::activity::Interrupt::code",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:324",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:330",
    "role": "Числовой код, как его передают `sub_5AD6D0` и хранит поле узла.",
    "verified": "test",
    "wired": true,
@@ -99687,7 +100402,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::tactical::movement::WalkReaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1289",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1302",
    "role": "Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `oper",
    "verified": "none",
    "wired": true,
@@ -99742,7 +100457,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "logic::activity::DRV_FORCED_MOVER",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:174",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:180",
    "role": "ПОСЛЕДНИЙ аргумент `sub_5AD870`, а не декоратор: `MoveActivity+76` (`sub_5BB5D0`: `*((_BYTE *)this + 76) = a6`, заполняется",
    "verified": "test",
    "wired": true,
@@ -99830,7 +100545,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "logic::activity::Kind::default_mask",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:409",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:415",
    "role": "Слово флагов, которое узел передаёт `sub_5AD870` при постановке этого вида для обычного действия (константы `MASK_*`).",
    "verified": "test",
    "wired": false,
@@ -99864,7 +100579,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "logic::activity::MASK_MOVE_SCRIPT",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:182",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:188",
    "role": "Слово, которое `PoL::MovePersonAct::start` (`0x633810`) передаёт `sub_5AD870` для",
    "verified": "test",
    "wired": true,
@@ -99875,7 +100590,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "logic::activity::MASK_SHOOT_AI",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:200",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:206",
    "role": "Слово, которое ИИ передаёт `sub_5AE2E0` для «стрелять в сущность id»: `sub_5B7360` (единственная команда, которой",
    "verified": "test",
    "wired": true,
@@ -100055,7 +100770,7 @@
   {
    "rva_fn": "sub_5AD95D",
    "ours": "logic::activity::MASK_MOVE_SCRIPT",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:182",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:188",
    "role": "Слово, которое `PoL::MovePersonAct::start` (`0x633810`) передаёт `sub_5AD870` для",
    "verified": "test",
    "wired": true,
@@ -100187,7 +100902,7 @@
   {
    "rva_fn": "sub_5ADFC0",
    "ours": "logic::activity::MASK_ROTATE_CLICK",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:193",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:199",
    "role": "Слово Shift+click-поворота: слот 3 `EntityRotateManager` (`sub_568800`) передаёт `0x8187` в `sub_5ADFC0` как есть ({ДИЗ 0x568831}).",
    "verified": "test",
    "wired": true,
@@ -100264,7 +100979,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "logic::activity::MASK_ROTATE_CIVILIAN",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:211",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:217",
    "role": "ГРАЖДАНИН разворачивается на направление точки маршрута, которой достиг: `sub_598A00` с `sub_5AE170(body, facing, 3)`, `0x2 | 0x1`.",
    "verified": "none",
    "wired": true,
@@ -100418,7 +101133,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "level::scene::tactical::movement::GameScene::advance_walk_reaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:808",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:820",
    "role": "Один кадр очереди реакции `sub_5BFE50` (тик `ReactionDrv`); `true` — кадр СЪЕДЕН, ходьба не",
    "verified": "none",
    "wired": true,
@@ -100429,7 +101144,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_on_new_enemy",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:659",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:671",
    "role": "Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН",
    "verified": "none",
    "wired": true,
@@ -100440,7 +101155,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "logic::activity::MASK_SHOOT_AI",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:200",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:206",
    "role": "Слово, которое ИИ передаёт `sub_5AE2E0` для «стрелять в сущность id»: `sub_5B7360` (единственная команда, которой",
    "verified": "test",
    "wired": true,
@@ -100451,7 +101166,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "logic::activity::MASK_SHOOT_PLAYER",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:207",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:213",
    "role": "То же слово на пути ИГРОКА: `GameFormDetail::EntityShootManager` (`sub_567BC0`) передаёт `0x1F083`.",
    "verified": "test",
    "wired": false,
@@ -105208,7 +105923,7 @@
   {
    "rva_fn": "sub_5B7360",
    "ours": "logic::activity::MASK_SHOOT_AI",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:200",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:206",
    "role": "Слово, которое ИИ передаёт `sub_5AE2E0` для «стрелять в сущность id»: `sub_5B7360` (единственная команда, которой",
    "verified": "test",
    "wired": true,
@@ -105736,7 +106451,7 @@
   {
    "rva_fn": "sub_5B7EC0",
    "ours": "logic::activity::normalize_angle",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:216",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:222",
    "role": "`sub_5B7EC0`: нормализатор угла, через который идёт каждый угол ИИ перед сравнением: `fmod(a, 2*pi)` плюс `2*pi`, если ВХОД был",
    "verified": "test",
    "wired": true,
@@ -105780,7 +106495,7 @@
   {
    "rva_fn": "sub_5B8160",
    "ours": "logic::activity::TurnPhase",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:281",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:287",
    "role": "Фаза прогресса узла: поле оригинала `+0x0C`. Значения оригинала, прочитаны через `thinkBase`, `thinkAttack` и `thinkPatrol`;",
    "verified": "test",
    "wired": true,
@@ -105791,7 +106506,7 @@
   {
    "rva_fn": "sub_5B8160",
    "ours": "logic::activity::TurnPhase::is_spent",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:296",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:302",
    "role": "Означает ли фаза, что узел доиграл ход: тест `sub_5B8160`.",
    "verified": "test",
    "wired": true,
@@ -105835,7 +106550,7 @@
   {
    "rva_fn": "sub_5B81A4",
    "ours": "logic::activity::TurnPhase",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:281",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:287",
    "role": "Фаза прогресса узла: поле оригинала `+0x0C`. Значения оригинала, прочитаны через `thinkBase`, `thinkAttack` и `thinkPatrol`;",
    "verified": "test",
    "wired": true,
@@ -106143,7 +106858,7 @@
   {
    "rva_fn": "sub_5B8750",
    "ours": "level::scene::tactical::activity::GameScene::activity_of_body",
-   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:137",
+   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:140",
    "role": "ПЕР-ТЕЛЬНЫЙ вопрос «играет ли активность У ЭТОГО тела» — эквивалент чтения слота `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает `this+16` своего узла и никого чужого). Ходьбы пер-тельные; поворот и выстрел остались одиноч",
    "verified": "test",
    "wired": true,
@@ -106154,7 +106869,7 @@
   {
    "rva_fn": "sub_5B8750",
    "ours": "level::scene::tactical::activity::GameScene::activity_owner",
-   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:112",
+   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:115",
    "role": "ЧЬЁ тело сейчас играет активностью: `MoveActivity`/`RotateActivity`/`ShootActivity` сидят в слоте `+0x10` КОНКРЕТНОГО узла, и `sub_5B8750` читает его per-node — BUSY-кадр у узла, чья активность играет, а не у всей сторон",
    "verified": "test",
    "wired": true,
@@ -106176,7 +106891,7 @@
   {
    "rva_fn": "sub_5B8750",
    "ours": "logic::activity::ActivitySlot",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:424",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:430",
    "role": "Поле активности узла, `+0x10`, с правилами владения `sub_5B8750`.",
    "verified": "test",
    "wired": false,
@@ -106188,7 +106903,7 @@
   {
    "rva_fn": "sub_5B8750",
    "ours": "logic::activity::ActivitySlot::tick",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:468",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:474",
    "role": "Один кадр первой ветки `sub_5B8750`: «кадр потрачен» — `true`, когда в очереди что-то было, в том числе в кадр завершения. Оригинал",
    "verified": "test",
    "wired": true,
@@ -108005,7 +108720,7 @@
   {
    "rva_fn": "sub_5BB5D0",
    "ours": "level::scene::tactical::movement::GameScene::carry_riders_to",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:376",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:381",
    "role": "Финал ходьбы НОСИТЕЛЯ перевозит и его пассажиров. У оригинала клетки у сидящего нет — он снят с сетки при посадке (`sub_55D000`), и ни один писатель поля клетки при езде носителя его не трогает (в `sub_5BB5D0`/`5BB8B0`/`",
    "verified": "none",
    "wired": true,
@@ -108038,7 +108753,7 @@
   {
    "rva_fn": "sub_5BB5D0",
    "ours": "logic::activity::DRV_FORCED_MOVER",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:174",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:180",
    "role": "ПОСЛЕДНИЙ аргумент `sub_5AD870`, а не декоратор: `MoveActivity+76` (`sub_5BB5D0`: `*((_BYTE *)this + 76) = a6`, заполняется",
    "verified": "test",
    "wired": true,
@@ -108081,8 +108796,19 @@
   },
   {
    "rva_fn": "sub_5BB8B0",
+   "ours": "level::scene::tactical::first_phrase::GameScene::first_phrase_watch_start",
+   "at": "crates/kdgame/src/level/scene/tactical/first_phrase.rs:178",
+   "role": "Ctor `sub_4E8150` на старте ходьбы игрока: наблюдатель заводится, если слово несёт `0x400`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BB8B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BB8B0",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1269",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1282",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -108093,7 +108819,7 @@
   {
    "rva_fn": "sub_5BB8B0",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_at_hex",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1012",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1024",
    "role": "Само прерывание — что `sub_5BB8B0`/`sub_5BBA40` делают на отказе слота 2 цепочки: тело ПЕРЕПРИВЯЗЫВАЕТСЯ к гексу, на котором стоит (`sub_55CD10`; здесь — живое место, точный центр гекса: гейт срабатывает в момент пересеч",
    "verified": "none",
    "wired": true,
@@ -108104,7 +108830,7 @@
   {
    "rva_fn": "sub_5BB8B0",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_on_new_enemy",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:659",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:671",
    "role": "Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН",
    "verified": "none",
    "wired": true,
@@ -108203,7 +108929,7 @@
   {
    "rva_fn": "sub_5BBA00",
    "ours": "level::scene::tactical::movement::GameScene::walk_runs_in_real_time",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:444",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:449",
    "role": "Условие «живой» ходьбы мувера `sub_4507D0`: не `stop` (двойной клик — [`ActivityInput::Instant`]) И ходок нарисован (`entity+0x249`, [`Self::fog_hides_body`] ложно) И мир рисуется (`byte_70BC94`, [`Self::world_is_drawn`]",
    "verified": "none",
    "wired": true,
@@ -108214,7 +108940,7 @@
   {
    "rva_fn": "sub_5BBA40",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_at_hex",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1012",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1024",
    "role": "Само прерывание — что `sub_5BB8B0`/`sub_5BBA40` делают на отказе слота 2 цепочки: тело ПЕРЕПРИВЯЗЫВАЕТСЯ к гексу, на котором стоит (`sub_55CD10`; здесь — живое место, точный центр гекса: гейт срабатывает в момент пересеч",
    "verified": "none",
    "wired": true,
@@ -108225,7 +108951,7 @@
   {
    "rva_fn": "sub_5BBA40",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_on_new_enemy",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:659",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:671",
    "role": "Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН",
    "verified": "none",
    "wired": true,
@@ -109856,7 +110582,7 @@
   {
    "rva_fn": "sub_5BF570",
    "ours": "level::scene::tactical::movement::GameScene::halt_walk_at_hex",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1125",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1137",
    "role": "«Доехал и встал» перед не-давимым телом: общий хвост обрыва ходьбы, тот же финиш, что у [`Self::interrupt_walk_at_hex`], без чужих сообщений. `PassDrv` (`sub_5BF570`) отвечает «нельзя» — активность кончается штатно, тело",
    "verified": "none",
    "wired": true,
@@ -110021,7 +110747,7 @@
   {
    "rva_fn": "sub_5BFA80",
    "ours": "level::scene::tactical::movement::WalkReaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1289",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1302",
    "role": "Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `oper",
    "verified": "none",
    "wired": true,
@@ -110054,7 +110780,7 @@
   {
    "rva_fn": "sub_5BFE50",
    "ours": "level::scene::tactical::movement::GameScene::advance_walk_reaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:808",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:820",
    "role": "Один кадр очереди реакции `sub_5BFE50` (тик `ReactionDrv`); `true` — кадр СЪЕДЕН, ходьба не",
    "verified": "none",
    "wired": true,
@@ -110065,7 +110791,7 @@
   {
    "rva_fn": "sub_5BFE50",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_on_new_enemy",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:659",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:671",
    "role": "Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН",
    "verified": "none",
    "wired": true,
@@ -110076,7 +110802,7 @@
   {
    "rva_fn": "sub_5BFE50",
    "ours": "level::scene::tactical::movement::WalkReaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1289",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1302",
    "role": "Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `oper",
    "verified": "none",
    "wired": true,
@@ -110351,7 +111077,7 @@
   {
    "rva_fn": "sub_5C0700",
    "ours": "level::scene::tactical::movement::GameScene::apply_run_accuracy_fall",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1099",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1111",
    "role": "Слот 1 `DecAccuracyDrv` (`sub_5C0720`), на завершении активности движения (`a3 == 0`):",
    "verified": "none",
    "wired": true,
@@ -110373,7 +111099,7 @@
   {
    "rva_fn": "sub_5C0720",
    "ours": "level::scene::tactical::movement::GameScene::apply_run_accuracy_fall",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1099",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1111",
    "role": "Слот 1 `DecAccuracyDrv` (`sub_5C0720`), на завершении активности движения (`a3 == 0`):",
    "verified": "none",
    "wired": true,
@@ -110461,7 +111187,7 @@
   {
    "rva_fn": "sub_5C0F20",
    "ours": "level::scene::tactical::movement::GameScene::hostiles_in_sight_of_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:848",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:860",
    "role": "Какие враждебные в поле зрения ЭТОЙ ходьбы, считая глаз ходока на его ЖИВОМ месте. Вызывающие передают набор уже известных для вычитания (пустой для снимка, собственный набор ходьбы для гейта по гексу); ответ отсортирова",
    "verified": "none",
    "wired": true,
@@ -110472,7 +111198,7 @@
   {
    "rva_fn": "sub_5C0F20",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_on_new_enemy",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:659",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:671",
    "role": "Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН",
    "verified": "none",
    "wired": true,
@@ -110505,7 +111231,7 @@
   {
    "rva_fn": "sub_5C0FF0",
    "ours": "level::scene::tactical::movement::GameScene::interrupt_walk_on_new_enemy",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:659",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:671",
    "role": "Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН",
    "verified": "none",
    "wired": true,
@@ -111299,7 +112025,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -111654,7 +112380,7 @@
   {
    "rva_fn": "sub_5C380E",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -111698,7 +112424,7 @@
   {
    "rva_fn": "sub_5C38F0",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -112523,7 +113249,7 @@
   {
    "rva_fn": "sub_5C3D60",
    "ours": "level::scene::tactical::movement::GameScene::may_react_at",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:773",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:785",
    "role": "Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность",
    "verified": "none",
    "wired": true,
@@ -115598,7 +116324,7 @@
   {
    "rva_fn": "sub_5CD4C0",
    "ours": "logic::random_phrases::RandomPhrases::from_table",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:90",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:95",
    "role": "≙ `sub_5CD4C0` (`0x5CD4C0`) над уже прочитанной таблицей.",
    "verified": "test",
    "wired": true,
@@ -115840,7 +116566,7 @@
   {
    "rva_fn": "sub_5CF490",
    "ours": "logic::random_phrases::RandomPhrases::bucket",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:251",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:279",
    "role": "Корзина ключей этого имени в этой фазе — то, что `sub_5CF490` берёт по `row[+16] +",
    "verified": "test",
    "wired": true,
@@ -115851,7 +116577,7 @@
   {
    "rva_fn": "sub_5CF490",
    "ours": "logic::random_phrases::RandomPhrases::pick",
-   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:237",
+   "at": "crates/kdgame/src/logic/ui/random_phrases.rs:265",
    "role": "≙ `sub_5CF490` (`0x5CF490`): ключ локали, которым этому `sys_name` отвечать в этой фазе.",
    "verified": "test",
    "wired": true,
@@ -119988,7 +120714,7 @@
   {
    "rva_fn": "sub_62EB50",
    "ours": "logic::campaign::Campaign::phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:102",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:107",
    "role": "Слот 2, `GetPhase()` `0x549F30`: `return dword_70FD68`. Читает `ContextCondition` (`sub_62EB50`) вторым аргументом `context(level, N)`.",
    "verified": "test",
    "wired": true,
@@ -120010,7 +120736,7 @@
   {
    "rva_fn": "sub_62F0E0",
    "ours": "logic::campaign::Campaign::episode",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:133",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:138",
    "role": "Слот 4, `GetEpisode()` `0x549F20`: `return dword_70FD6C`. Читает `EpisodeCondition` (`sub_62F0E0`, `GetEpisode() == const`).",
    "verified": "gold",
    "wired": true,
@@ -120319,7 +121045,7 @@
   {
    "rva_fn": "sub_630210",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:126",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:131",
    "role": "Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.",
    "verified": "test",
    "wired": true,
@@ -121112,7 +121838,7 @@
   {
    "rva_fn": "sub_6319F0",
    "ours": "level::scene::tactical::movement::GameScene::walk_runs_in_real_time",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:444",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:449",
    "role": "Условие «живой» ходьбы мувера `sub_4507D0`: не `stop` (двойной клик — [`ActivityInput::Instant`]) И ходок нарисован (`entity+0x249`, [`Self::fog_hides_body`] ложно) И мир рисуется (`byte_70BC94`, [`Self::world_is_drawn`]",
    "verified": "none",
    "wired": true,
@@ -121805,7 +122531,7 @@
   {
    "rva_fn": "sub_633810",
    "ours": "logic::activity::DRV_FORCED_MOVER",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:174",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:180",
    "role": "ПОСЛЕДНИЙ аргумент `sub_5AD870`, а не декоратор: `MoveActivity+76` (`sub_5BB5D0`: `*((_BYTE *)this + 76) = a6`, заполняется",
    "verified": "test",
    "wired": true,
@@ -121816,7 +122542,7 @@
   {
    "rva_fn": "sub_633810",
    "ours": "logic::activity::MASK_MOVE_SCRIPT",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:182",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:188",
    "role": "Слово, которое `PoL::MovePersonAct::start` (`0x633810`) передаёт `sub_5AD870` для",
    "verified": "test",
    "wired": true,
@@ -123071,7 +123797,7 @@
   {
    "rva_fn": "sub_63FFF0",
    "ours": "logic::activity::is_shot_aligned",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:266",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:272",
    "role": "Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.",
    "verified": "test",
    "wired": true,
@@ -123153,6 +123879,50 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x6514E4",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_655BC0",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x655BC0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_655BCC",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x655BCC",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_655BD8",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x655BD8",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_655D6C",
+   "ours": "data::convert_pc18::phrases::NO_FIRST_PHRASE",
+   "at": "crates/kdgame/src/data/convert_pc18/phrases.rs:22",
+   "role": "Ячейка «первой фразы нет» (`0x655D6C`, строка `\"-\"`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x655D6C",
    "kind": "const",
    "noisy_symbol": false
   },
@@ -125219,7 +125989,7 @@
   {
    "rva_fn": "sub_6849E0",
    "ours": "logic::activity::SHOT_ALIGN_RADIANS",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:275",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:281",
    "role": "π/60 = 3 градуса: `0x6849E0`, `double` в `.rdata` ([`is_shot_aligned`]).",
    "verified": "test",
    "wired": true,
@@ -125230,7 +126000,7 @@
   {
    "rva_fn": "sub_6849E0",
    "ours": "logic::activity::is_shot_aligned",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:266",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:272",
    "role": "Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.",
    "verified": "test",
    "wired": true,
@@ -128839,6 +129609,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_6F4FE8",
+   "ours": "level::shader::stage::parse_blend_factor",
+   "at": "crates/kdgame/src/level/shader/stage.rs:421",
+   "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6F4FE8",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_702B40",
    "ours": "logic::rng",
    "at": "crates/kdgame/src/logic/rng.rs:1",
@@ -128967,6 +129748,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x703800",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_703804",
+   "ours": "logic::first_phrase",
+   "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
+   "role": "«Первая фраза» КДР доремастера 1.8: NPC, впервые замеченный бойцом на ходу, поворачивается к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x703804",
    "kind": "module",
    "noisy_symbol": false
   },
@@ -129699,7 +130491,7 @@
   {
    "rva_fn": "sub_7088D0",
    "ours": "logic::activity::is_shot_aligned",
-   "at": "crates/kdgame/src/logic/motion/activity.rs:266",
+   "at": "crates/kdgame/src/logic/motion/activity.rs:272",
    "role": "Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.",
    "verified": "test",
    "wired": true,
@@ -130536,7 +131328,7 @@
   {
    "rva_fn": "sub_70DA78",
    "ours": "level::scene::tactical::movement::GameScene::activity_input_press",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:404",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:409",
    "role": "Нажатие ЛКМ посреди ИГРОКОВОЙ ходьбы ≙ слот 1 `ActivityInputManager` (`sub_569E80`): ввод в это время не читается, но снимок мыши смотрят. Двойной клик (`0x70DA78`) → режим `2` (ходьба доигрывается мгновенно), иначе нажа",
    "verified": "none",
    "wired": true,

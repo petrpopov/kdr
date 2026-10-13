@@ -132,6 +132,10 @@ pub enum SandboxCmd {
     /// `sandbox add_rank <имя>` — глагол скрипта `add_rank(<имя>)` тем же входом
     /// ([`kdgame::level::scene::GameScene::debug_add_rank`]): звание +1 до предела таблицы.
     AddRank(String),
+    /// `sandbox first_phrase_said <имя>` — отметить первую фразу 1.8 этого имени сказанной
+    /// ([`kdgame::level::scene::GameScene::debug_mark_first_phrase_said`]), как в сейве, где она
+    /// уже прозвучала: ходьба мимо такого NPC не останавливается.
+    FirstPhraseSaid(String),
     /// `sandbox counter <имя> <n>` — записать счётчик кампании тем же писателем, что акты
     /// (`debug_set_campaign_counter`): у ВЗ так задаются «очки престижа» `rank`.
     Counter { name: String, value: i32 },

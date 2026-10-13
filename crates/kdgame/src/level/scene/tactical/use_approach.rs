@@ -146,32 +146,7 @@ impl GameScene {
         else {
             return;
         };
-        // «Помощник»: событие 6 шины игры («начался разговор с партнёром», `sub_57EC00`).
-        crate::logic::helper::event(&crate::logic::helper::HelperEvent::Talked(
-            target_name.clone(),
-        ));
-        let assets = std::rc::Rc::clone(&self.level.assets);
-        // Флаг Finder-акта уходит в разговор (образ подписчика BringSignal, который в обходе `on_talk` стоит раньше remind-подписчика: `sub_629260` → `sub_625B20`).
-        let chatter_allowed = crate::logic::pol::runtime::with(&assets, |campaign| {
-            campaign.talk(&target_name, &mut |item| {
-                use crate::logic::pol::world::ScriptWorld as _;
-                self.squad_carries(item)
-            })
-        });
-        // ≙ вторая половина `sub_5D04B0`: скрипт промолчал — отвечает сам NPC. Стоит ЗДЕСЬ, внутри события 7 и ДО гейтов торговли, как у оригинала. Первое условие оригинала («не предложили вступить в отряд», `sub_5C6BF0`) — [`Self::rejoin_offer`]. Второе («этот уже сказал сюжетную фразу в этом событии», `sub_5CF9F0`) у оригинала проверяется до того, как хоть одна поставленная реплика успела показаться, — работу делает третье, и оно здесь есть.
-        // Первое условие оригинала (`sub_5C6BF0`): вернувшемуся в ростр предлагают вступить, и тогда болтовни нет.
-        let offered = chatter_allowed && self.rejoin_offer(&target_name);
-        if chatter_allowed && !offered {
-            self.play_random_phrase(pending.target, &target_name);
-        }
-        // Разговор поставил акты — зазор до окна реплики заперт. У оригинала здесь модальность вложенного цикла `SayAct`; порт держит защёлку [`World::talk_hold`], которую [`Self::pump_campaign`] снимет на опустевшей очереди.
-        if crate::logic::pol::runtime::peek(
-            crate::logic::pol::runtime::PolRuntime::script_holds_the_game,
-        )
-        .unwrap_or(false)
-        {
-            self.world.talk_hold = true;
-        }
+        self.talk_to(pending.target, &target_name);
         // Дальше — только ветка торговца (`sub_572110`); у обычного NPC тело визитора кончилось.
         if self.body_stock(pending.target).is_none() {
             return;
@@ -196,6 +171,7 @@ impl GameScene {
             return;
         }
         // Предсказание исхода вопроса выдачи: у оригинала он модален внутри обхода `on_talk`, и шаг 2 (`sub_5C2060`) уже видит его в очереди — на «да» прилавок в этот клик не открывается вовсе, реплика успеха играется ДО торговли. Порт спросит кадрами позже, поэтому исход здесь неизвестен: гейт спрашивает предсказание ([`crate::logic::pol::runtime::PolRuntime::bring_claim_will_ask`]) и откладывает экран до конца разговора вместо немедленного открытия.
+        let assets = std::rc::Rc::clone(&self.level.assets);
         let will_ask = crate::logic::pol::runtime::with(&assets, |campaign| {
             use crate::logic::pol::world::ScriptWorld as _;
             campaign.bring_claim_will_ask(&mut |item| self.squad_carries(item))
@@ -210,6 +186,42 @@ impl GameScene {
             return;
         }
         self.open_trade_with(pending.target);
+    }
+
+    /// Разговор с NPC — событие 7 визитора (`sub_5723F0`/`sub_572110`, шаг 1) без подхода и без
+    /// прилавка: «помощник», обход `on_talk`, ответ самого NPC, защёлка разговора. Зовут конец
+    /// подхода ([`Self::finish_use_approach`]) и разговор по первой фразе 1.8
+    /// ([`Self::advance_first_phrase`], `sub_57EEE0` — тот же обход, вид 2).
+    pub(in crate::level::scene) fn talk_to(&mut self, target: usize, target_name: &str) {
+        // «Помощник»: событие 6 шины игры («начался разговор с партнёром», `sub_57EC00`).
+        crate::logic::helper::event(&crate::logic::helper::HelperEvent::Talked(
+            target_name.to_owned(),
+        ));
+        // «Первая встреча» 1.8 (`sub_579EB0` + `sub_579C10`): спрашивается и отмечается ДО заданий, чем бы
+        // разговор ни кончился. `None` — механизма нет (данные ремастера).
+        let first_meeting = self.first_phrase_meet(target_name);
+        let assets = std::rc::Rc::clone(&self.level.assets);
+        // Флаг Finder-акта уходит в разговор (образ подписчика BringSignal, который в обходе `on_talk` стоит раньше remind-подписчика: `sub_629260` → `sub_625B20`).
+        let chatter_allowed = crate::logic::pol::runtime::with(&assets, |campaign| {
+            campaign.talk(target_name, &mut |item| {
+                use crate::logic::pol::world::ScriptWorld as _;
+                self.squad_carries(item)
+            })
+        });
+        // ≙ вторая половина `sub_5D04B0`: скрипт промолчал — отвечает сам NPC. Стоит ЗДЕСЬ, внутри события 7 и ДО гейтов торговли, как у оригинала. Первое условие оригинала («не предложили вступить в отряд», `sub_5C6BF0`) — [`Self::rejoin_offer`]. Второе («этот уже сказал сюжетную фразу в этом событии», `sub_5CF9F0`) у оригинала проверяется до того, как хоть одна поставленная реплика успела показаться, — работу делает третье, и оно здесь есть.
+        // Первое условие оригинала (`sub_5C6BF0`): вернувшемуся в ростр предлагают вступить, и тогда болтовни нет.
+        let offered = chatter_allowed && self.rejoin_offer(target_name);
+        if chatter_allowed && !offered {
+            self.answer_talk(target, target_name, first_meeting);
+        }
+        // Разговор поставил акты — зазор до окна реплики заперт. У оригинала здесь модальность вложенного цикла `SayAct`; порт держит защёлку [`World::talk_hold`], которую [`Self::pump_campaign`] снимет на опустевшей очереди.
+        if crate::logic::pol::runtime::peek(
+            crate::logic::pol::runtime::PolRuntime::script_holds_the_game,
+        )
+        .unwrap_or(false)
+        {
+            self.world.talk_hold = true;
+        }
     }
 }
 

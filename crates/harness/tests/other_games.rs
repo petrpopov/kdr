@@ -254,3 +254,18 @@ fn preremaster_talk_to_bartolomiu_plays_e1_scene1_after_the_quest_line() {
     let run = log.find("act run(player,8,15)").expect("бег к клетке");
     assert!(line < run, "реплика задания раньше сцены");
 }
+
+/// КДР 1.8: «первая фраза» (`FirstPhraseDrv`) — приказ идти не исполняется, пока видимый с места
+/// Бартоломью не повернётся и не заговорит; разговор тот же, что по клику: выдача `start_game`, затем
+/// сцена `Episode1::Scene1`.
+#[test]
+fn preremaster_first_phrase_stops_the_walk_and_starts_the_talk() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_first_phrase.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(
+        log.contains("первая фраза: ходок") && log.contains("(sub_57EEE0)"),
+        "наблюдатель и разговор вида 2:\n{log}"
+    );
+}

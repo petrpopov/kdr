@@ -29,6 +29,9 @@ pub(in crate::level::scene) struct MovementState {
     pub(in crate::level::scene) script_tickets: BTreeMap<usize, u64>,
     /// Источник номерков [`MovementState::script_tickets`]: просто следующий, за запуск уровня не повторяется.
     pub(in crate::level::scene) next_script_ticket: u64,
+    /// Живой `FirstPhraseDrv` ходьбы игрока (1.8, [`FirstPhraseRun`]): один на сцену — ход отдаёт
+    /// приказ одному бойцу за раз, а держащий драйвер запирает ввод.
+    pub(in crate::level::scene) first_phrase: Option<FirstPhraseRun>,
 }
 
 impl MovementState {
@@ -39,5 +42,14 @@ impl MovementState {
             self.active.retain(|active| active.index != number);
         }
         self.script_tickets.remove(&number);
+        // Ходок первой фразы ушёл — драйвер гибнет с ним; ушедший NPC выпадает из очереди.
+        if let Some(run) = self.first_phrase.as_mut() {
+            if run.walker == number {
+                self.first_phrase = None;
+            } else {
+                run.sighted.remove(&number);
+                run.turning.retain(|turn| turn.body != number);
+            }
+        }
     }
 }

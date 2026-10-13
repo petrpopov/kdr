@@ -66,10 +66,13 @@ const PHRASES_COLUMN: &str = "phrases";
 /// Разделитель обоих списков. `{ДАН}` точка, не запятая и не пробел.
 const LIST_SEPARATOR: char = '.';
 
-/// Колонка таблицы 1.8 после переводчика (`data::convert_pc18`): номер эпизода порта. Колонку
-/// `first` (ключи «первой фразы» 1.8, `FirstPhraseManagerImp`) читатель пока не берёт: показа
-/// первой фразы в порте нет.
+/// Колонка таблицы 1.8 после переводчика (`data::convert_pc18`): номер эпизода порта.
 const EPISODE_COLUMN: &str = "episode";
+
+/// Колонка таблицы 1.8 после переводчика: ключи «первой фразы» (колонка 5 `phrases_N.txt`,
+/// `FirstPhraseManagerImp` `game.exe`). Её наличие и включает первую фразу в порте
+/// ([`crate::logic::first_phrase`]): у ремастера колонки нет, у kdgame нет и самого механизма.
+const FIRST_COLUMN: &str = "first";
 
 /// Корзины таблицы 1.8: (имя, эпизод) → ключи по фазам.
 type StagedBuckets = BTreeMap<(String, usize), Vec<Vec<String>>>;
@@ -82,6 +85,8 @@ pub struct RandomPhrases {
     /// `sub_4FD0F0`: файл `phrases_<эпизод+1>.txt`, колонка `phase<фаза>` {ПСК sub_4FDF40}.
     /// `None` — таблица ремастера, выбор прежний.
     staged: Option<StagedBuckets>,
+    /// Ключи «первой фразы» по (имя, эпизод); `None` — в таблице нет колонки `first`.
+    first: Option<BTreeMap<(String, usize), Vec<String>>>,
 }
 
 impl RandomPhrases {
@@ -134,6 +139,7 @@ impl RandomPhrases {
     /// Таблица 1.8 после переводчика: строка = (имя, фаза, ключи, эпизод, ключи первой фразы).
     fn from_staged(table: &Table) -> RandomPhrases {
         let mut staged = StagedBuckets::new();
+        let mut first: BTreeMap<(String, usize), Vec<String>> = BTreeMap::new();
         let list = |cell: Option<&str>| -> Vec<String> {
             cell.unwrap_or_default()
                 .split(LIST_SEPARATOR)
@@ -156,6 +162,11 @@ impl RandomPhrases {
                 continue;
             }
             let key = (name.to_ascii_lowercase(), episode);
+            // Ячейка `first` повторена в каждой строке имени; берётся первая непустая.
+            let first_keys = list(row.get(FIRST_COLUMN));
+            if !first_keys.is_empty() {
+                first.entry(key.clone()).or_insert(first_keys);
+            }
             let keys = list(row.get(PHRASES_COLUMN));
             if keys.is_empty() {
                 continue;
@@ -174,7 +185,24 @@ impl RandomPhrases {
         RandomPhrases {
             rows: BTreeMap::new(),
             staged: Some(staged),
+            first: table.column_index(FIRST_COLUMN).map(|_| first),
         }
+    }
+
+    /// Несёт ли таблица колонку `first` — то есть включена ли первая фраза 1.8 вообще.
+    #[must_use]
+    pub fn has_first_column(&self) -> bool {
+        self.first.is_some()
+    }
+
+    /// Ключи «первой фразы» имени в эпизоде; пусто — фразы нет (≙ ячейка `-`, `sub_4FD4B0`
+    /// отвечает «нет»).
+    #[must_use]
+    pub fn first_keys(&self, sys_name: &str, episode: usize) -> &[String] {
+        self.first
+            .as_ref()
+            .and_then(|first| first.get(&(sys_name.to_ascii_lowercase(), episode)))
+            .map_or(&[], Vec::as_slice)
     }
 
     /// Таблица 1.8 (выбор по эпизоду И фазе, запасные строки по роли).
@@ -338,6 +366,24 @@ guard\t0\tg2_0_0\t1\t\r\n";
         assert_eq!(table.bucket_at("guard", 0, 1), [] as [&str; 0]);
         assert_eq!(table.bucket_at("guard", 0, 2), ["g_2_0"]);
         assert_eq!(table.bucket_at("guard", 1, 0), ["g2_0_0"]);
+    }
+
+    /// Колонка `first` 1.8: ключи первой фразы по (имя, эпизод); пустая ячейка — фразы нет. Её
+    /// наличие и включает механизм; у таблицы ремастера колонки нет.
+    #[test]
+    fn the_first_column_gives_first_phrase_keys_per_episode() {
+        let staged = RandomPhrases::parse("random_phrases.txt", STAGED.as_bytes()).expect("parse");
+        assert!(staged.has_first_column());
+        assert_eq!(staged.first_keys("Guard", 0), ["g_first"]);
+        assert_eq!(staged.first_keys("guard", 1), [] as [&str; 0]);
+        assert_eq!(staged.first_keys("nobody", 0), [] as [&str; 0]);
+        let no_first = RandomPhrases::parse(
+            "random_phrases.txt",
+            b"sys_name\tphases\tphrases\tepisode\r\nguard\t0\tg\t0\r\n",
+        )
+        .expect("parse");
+        assert!(!no_first.has_first_column());
+        assert!(!table().has_first_column());
     }
 
     /// Таблица ремастера не меняет выбора: `bucket_at` = `bucket` по фазе, эпизод не участвует.
