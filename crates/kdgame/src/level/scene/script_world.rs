@@ -104,7 +104,29 @@ impl GameScene {
     /// [`Self::drawn_body`]); сброс [`World::gpu`] выводит их на экран: [`GpuScene::render`]
     /// пересобирает уровень из [`World::prepared`], не чаще раза за кадр.
     pub(in crate::level::scene) fn script_spawn(&mut self, sys_id: &str) -> usize {
-        self.script_spawn_with_rows(sys_id, &[])
+        let rows = self.scripted_spawn_rows();
+        self.script_spawn_with_rows(sys_id, &rows)
+    }
+
+    /// Добавочные строки спавна ТОЛЬКО для `spawnz`: `Scripts/Spawn/scripted/<уровень>.txt`, формат
+    /// таблицы спавна. `{ВЫВ ПОРТА}` Нужны сценам доремастера 1.8 (`kdrport_update/pc18/`): у
+    /// `game.exe` тела сцен создаются в коде (`sub_5AE1C0(name, 1)` → `sub_53FAA0`), у порта — актом
+    /// `spawnz` по строке с пустой фазой, а строк таких в таблицах 1.8 нет. Файл ДОПИСЫВАЕТСЯ к
+    /// таблице карты (замена `Scripts/Spawn/<уровень>.txt` целиком тащила бы данные игры в
+    /// поставку и спорила бы с переводчиком). Загрузочный проход строк с пустой фазой не ставит —
+    /// на заселение уровня файл не влияет. Нет файла — пусто; битый — пусто и строка в журнал.
+    fn scripted_spawn_rows(&self) -> Vec<crate::logic::spawn::SpawnEntry> {
+        let path = format!("Scripts/Spawn/scripted/{}.txt", self.level.name);
+        let Some(bytes) = self.level.assets.read_bytes(&path) else {
+            return Vec::new();
+        };
+        match crate::logic::spawn::SpawnTable::parse(&self.level.name, &bytes) {
+            Ok(table) => table.entries,
+            Err(error) => {
+                eprintln!("kdr level {}: {path} -- {error}", self.level.name);
+                Vec::new()
+            }
+        }
     }
 
     /// [`Self::script_spawn`] с дописанными к таблице карты строками ([`ScriptedSpawn::extra_rows`]); в игре строк нет.
@@ -1438,6 +1460,32 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// а катсцена запирает ввод другим механизмом (`ScriptSceneScreen`, D3). Открытый вопрос координатору (запрет 2), не ответ.
     fn camera_move_to(&mut self, point: [f32; 3], seconds: f32) {
         self.center_camera_on_over(point, seconds);
+    }
+
+    /// ≙ `PoL::CamSplineAct::start` `sub_631F90`: пролёт уровня по имени, `hold == 0` — целиком, иначе
+    /// стоять в начальной позе `hold` секунд (`sub_440100`/`sub_440010` на `0`, два ключа
+    /// `sub_441260` на `0` и `hold`); оператору — [`Camera::play_spline`].
+    fn camera_spline(&mut self, name: &str, hold: f32) -> Option<f32> {
+        let track = self.level_cameras().get(name)?.clone();
+        let keys = if hold == 0.0 {
+            track.keys
+        } else {
+            use crate::data::level::keyanim::{AngleKey, KeyTracks, TransKey};
+            let pos = track.keys.sample_translation(0.0);
+            let rot = track.keys.sample_rotation(0.0);
+            KeyTracks {
+                trans: vec![TransKey { t: 0.0, pos }, TransKey { t: hold, pos }],
+                angles: vec![AngleKey { t: 0.0, rot }, AngleKey { t: hold, rot }],
+            }
+        };
+        let duration = keys.duration();
+        self.rig.camera.play_spline(&keys);
+        self.cursor.pick_dirty = true;
+        eprintln!(
+            "kdr level {}: camspline({name}, {hold}) -> {duration}s",
+            self.level.name
+        );
+        Some(duration)
     }
 
     /// ≙ `sub_6341B0` (`0x6341B0`): сцена ждёт ухода виджета `"LoadingScreen"`. Чтение функции целиком (и почему уровень порта отвечает «открыто») — [`crate::logic::script_scene::ScriptSceneMode::gate_open`].

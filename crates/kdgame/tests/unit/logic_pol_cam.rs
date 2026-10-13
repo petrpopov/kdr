@@ -45,6 +45,9 @@ struct SpyWorld {
     objects: Vec<(String, [f32; 3])>,
     /// Каждое наведение: точка и постоянная сглаживания.
     aims: Vec<([f32; 3], f32)>,
+    /// Пролёты уровня: имя → длина; и каждый запрошенный пролёт (имя, стоянка).
+    splines: Vec<(String, f32)>,
+    spline_calls: Vec<(String, f32)>,
 }
 
 impl SpyWorld {
@@ -134,6 +137,16 @@ impl ScriptWorld for SpyWorld {
 
     fn camera_move_to(&mut self, point: [f32; 3], seconds: f32) {
         self.aims.push((point, seconds));
+    }
+
+    fn camera_spline(&mut self, name: &str, hold: f32) -> Option<f32> {
+        self.spline_calls.push((name.to_owned(), hold));
+        let length = self
+            .splines
+            .iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(name))
+            .map(|(_, seconds)| *seconds)?;
+        Some(if hold == 0.0 { length } else { hold })
     }
 
     /// К камере это не относится: «никто не пошёл», акт движения кончается на первом
@@ -309,6 +322,7 @@ fn camfocus_tries_the_body_then_the_death_place_then_the_level_object() {
         bodies: vec![("motty".to_owned(), [1.0, 1.0, 1.0])],
         objects: vec![("motty".to_owned(), [3.0, 3.0, 3.0])],
         aims: Vec::new(),
+        ..SpyWorld::default()
     };
     run_to_empty(&mut queue(SOURCE, "look"), 0.25, &mut all_three);
     assert_eq!(
@@ -324,6 +338,7 @@ fn camfocus_tries_the_body_then_the_death_place_then_the_level_object() {
         bodies: Vec::new(),
         objects: vec![("motty".to_owned(), [3.0, 3.0, 3.0])],
         aims: Vec::new(),
+        ..SpyWorld::default()
     };
     run_to_empty(&mut queue(SOURCE, "look"), 0.25, &mut grave_and_object);
     assert_eq!(
@@ -527,4 +542,31 @@ fn a_body_that_died_is_still_a_camfocus_target_where_it_fell() {
         distance(aimed, fell_at) < 0.01,
         "камера нацелена в {aimed:?}, а тело упало в {fell_at:?}"
     );
+}
+
+// 3. `camspline(N[, t])` / `cam(N[, t])` — `PoL::CamSplineAct`
+
+/// Пролёт есть: акт живёт его длину (`sub_632150`: `now − (start + длина) >= 0`), `cam` — тот же
+/// узел 42. Пролёта нет: конец — ноль конструктора, акт кончается на первом `update`.
+#[test]
+fn camspline_lasts_the_track_and_a_missing_one_is_over_at_once() {
+    const SOURCE: &str =
+        "fly = camspline(Camera01); hold = cam(camera01, 1); none = camspline(Camera02);";
+    let mut world = SpyWorld {
+        splines: vec![("camera01".to_owned(), 2.0)],
+        ..SpyWorld::default()
+    };
+    let mut q = queue(SOURCE, "fly");
+    let frames = run_to_empty(&mut q, 0.25, &mut world);
+    // Кадр 1 — start (часы 0, конец 2.0), update на часах 0.25, 0.5, … 2.0 — девятый update.
+    assert_eq!(frames, 9, "пролёт в 2 с при шаге 0.25");
+    assert_eq!(world.spline_calls, [("Camera01".to_owned(), 0.0)]);
+
+    let mut q = queue(SOURCE, "hold");
+    let frames = run_to_empty(&mut q, 0.25, &mut world);
+    assert_eq!(frames, 5, "стоянка 1 с");
+    assert_eq!(world.spline_calls[1], ("camera01".to_owned(), 1.0));
+
+    let mut q = queue(SOURCE, "none");
+    assert_eq!(run_to_empty(&mut q, 0.25, &mut world), 2);
 }

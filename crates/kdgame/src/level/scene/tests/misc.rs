@@ -56,6 +56,7 @@ fn projects_serialized_object_placement_before_non_commuting_shared_root_world()
         basis: None,
         lightmap: None,
         sections: vec![],
+        routes: Vec::new(),
         consumed: 0,
     };
 

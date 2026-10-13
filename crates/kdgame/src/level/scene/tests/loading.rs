@@ -373,6 +373,7 @@ fn document_placing(placements: Vec<EffectPlacement>) -> LevelDocument {
         basis: None,
         lightmap: None,
         sections: vec![],
+        routes: Vec::new(),
         consumed: 0,
     }
 }

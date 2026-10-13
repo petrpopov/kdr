@@ -17,7 +17,8 @@
 //!   материалов, раздваивается;
 //! - нормаль вершины на диске — копия позиции (все 28 карт), поэтому нормали считаются по граням;
 //! - BSP-дерево (плоскости, узлы) порту не нужно: он рисует по материалам без обхода дерева;
-//! - `LVLSPL` (пути поездов и машин) и пустая `LVLMONORAIL` не переводятся.
+//! - `LVLSPL` (пути поездов и машин) в документ не идёт: его читает [`routes`] отдельно; пустая
+//!   `LVLMONORAIL` не читается никем (строки `LVLMONORAIL` в `game.exe` нет).
 
 use super::basis::{BasisFace, BasisGeometry, BasisVertex};
 use super::document::{
@@ -906,6 +907,10 @@ pub fn parse(level: &str, bytes: &[u8]) -> Result<LevelDocument, LevelError> {
         Some(r) => read_sounds(r)?,
         None => Vec::new(),
     };
+    let routes = match section(level, &map, "LVLSPL") {
+        Some(r) => read_routes(r)?,
+        None => Vec::new(),
+    };
     Ok(LevelDocument {
         shared_meshes,
         static_meshes: Vec::new(),
@@ -917,9 +922,118 @@ pub fn parse(level: &str, bytes: &[u8]) -> Result<LevelDocument, LevelError> {
         deferred_object_placements: Vec::new(),
         basis: Some(basis),
         lightmap,
+        routes,
         sections: Vec::new(),
         consumed: bytes.len(),
     })
+}
+
+/// Точка пути `LVLSPL`: место `(x, y, s)` — `x, y` мира, `s` от 0 до 1 (не высота); касательная;
+/// флаг «конец куска».
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RoutePoint {
+    pub p: [f32; 3],
+    pub t: [f32; 3],
+    pub flag: u8,
+}
+
+/// Путь `LVLSPL`: имя, вид (`0` — маршрут автобуса, клетки по кускам; иначе — сплайн контрольных
+/// точек), точки как на диске.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Route {
+    pub name: String,
+    pub kind: u32,
+    pub points: Vec<RoutePoint>,
+}
+
+/// Секция `LVLSPL` ≙ `sub_4A57D0` (`game.exe`): `u32 n`, затем `n` раз `{ имя до NUL; u32 kind;
+/// u32 npts; npts × { f32 p[3]; f32 t[3]; u8 flag } }` — точка 25 байт `{ДИЗ}` (семь чтений
+/// `sub_485EB0` по 4, 4, 4, 4, 4, 4, 1 в цикле точек). Нет секции — пусто.
+///
+/// # Errors
+/// [`LevelError`] на усечённую секцию или лишние байты.
+pub fn routes(level: &str, bytes: &[u8]) -> Result<Vec<Route>, LevelError> {
+    let map = sections(level, bytes)?;
+    match section(level, &map, "LVLSPL") {
+        Some(r) => read_routes(r),
+        None => Ok(Vec::new()),
+    }
+}
+
+fn read_routes(mut r: Reader<'_>) -> Result<Vec<Route>, LevelError> {
+    let count = r.count(9)?;
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let name = r.cstr()?;
+        let kind = r.u32()?;
+        let npts = r.count(25)?;
+        let mut points = Vec::with_capacity(npts);
+        for _ in 0..npts {
+            let p = r.f32s::<3>()?;
+            let t = r.f32s::<3>()?;
+            let flag = r.take(1)?[0];
+            points.push(RoutePoint { p, t, flag });
+        }
+        out.push(Route { name, kind, points });
+    }
+    r.finish()?;
+    Ok(out)
+}
+
+impl Route {
+    /// Куски маршрута вида `0` в клетках сетки ≙ ветка `kind == 0` `sub_4A57D0` (`{ДИЗ}`
+    /// `0x4A5AD0..0x4A5B8D`): точки читаются до точки с ненулевым флагом включительно (или до конца);
+    /// кусок — отрезки от ПЕРВОЙ точки куска до последней прочитанной, а следующий кусок начинается с
+    /// последней точки предыдущего (`v101 = прочитано − 1`). Каждый отрезок `a → b` проходится с
+    /// шагом `s += 1 / (|b − a| · 4.0)` (`sub_4248E0` = `sqrt` от квадрата длины ПО ТРЁМ
+    /// компонентам, `0x661528` = `4.0`) от `s = 0` пока `s < 1`, точка `b·s + a·(1 − s)` → клетка
+    /// (`to_cell` ≙ `sub_4A0FA0`; у порта — `logic::world::hex::world_to_hex_coords`, те же
+    /// константы — слой данных её не видит, поэтому функция передаётся); клетка,
+    /// равная предыдущей в куске, не добавляется. Конец отрезка (`s = 1`) не берётся. У вида `!= 0`
+    /// кусков нет — пусто.
+    #[must_use]
+    pub fn cells_by_chunk(&self, to_cell: impl Fn(f32, f32) -> (i32, i32)) -> Vec<Vec<(i32, i32)>> {
+        if self.kind != 0 || self.points.is_empty() {
+            return Vec::new();
+        }
+        let mut chunks = Vec::new();
+        let mut read = 0_usize;
+        let mut start = 0_usize;
+        while read < self.points.len() {
+            loop {
+                let flag = self.points[read].flag;
+                read += 1;
+                if flag != 0 || read >= self.points.len() {
+                    break;
+                }
+            }
+            let mut cells: Vec<(i32, i32)> = Vec::new();
+            for i in start..read.saturating_sub(1) {
+                let a = self.points[i].p;
+                let b = self.points[i + 1].p;
+                let length =
+                    ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
+                let steps = length * 4.0;
+                let mut s = 0.0_f32;
+                while s < 1.0 {
+                    let x = b[0] * s + (1.0 - s) * a[0];
+                    let y = b[1] * s + a[1] * (1.0 - s);
+                    let cell = to_cell(x, y);
+                    if cells.last() != Some(&cell) {
+                        cells.push(cell);
+                    }
+                    let step = 1.0 / steps;
+                    if !step.is_finite() || step <= 0.0 {
+                        break;
+                    }
+                    s += step;
+                }
+            }
+            chunks.push(cells);
+            start = read - 1;
+        }
+        chunks
+    }
 }
 
 #[cfg(test)]
@@ -965,6 +1079,56 @@ mod tests {
             u32s(&mut out, &[offset]);
         }
         out
+    }
+
+    /// Секция `LVLSPL` как пишет `game.exe`: путь `train01` из четырёх точек с флагами `0110` (так
+    /// у `china_town` и `police_dept` 1.8) и путь вида 1.
+    fn spline_section() -> Vec<u8> {
+        let mut spl = Vec::new();
+        u32s(&mut spl, &[2]);
+        cstr(&mut spl, "train01");
+        u32s(&mut spl, &[0, 4]);
+        for (x, flag) in [(0.0_f32, 0_u8), (2.0, 1), (4.0, 1), (6.0, 0)] {
+            f32s(&mut spl, &[x, 0.5, 0.0, 1.0, 0.0, 0.0]);
+            spl.push(flag);
+        }
+        cstr(&mut spl, "car04");
+        u32s(&mut spl, &[1, 1]);
+        f32s(&mut spl, &[1.0, 2.0, 0.0, 0.0, 0.0, 0.0]);
+        spl.push(0);
+        spl
+    }
+
+    #[test]
+    fn lvlspl_points_are_25_bytes_and_flags_cut_the_route_into_three_chunks() {
+        let bytes = container(&[("LVLBSP", Vec::new()), ("LVLSPL", spline_section())]);
+        let routes = routes("t", &bytes).unwrap();
+        assert_eq!(routes.len(), 2);
+        assert_eq!(routes[0].name, "train01");
+        assert_eq!(routes[0].points.len(), 4);
+        assert_eq!(routes[0].points[1].flag, 1);
+        assert_eq!(routes[1].kind, 1);
+        // Клетка = целая часть мира: на отрезке длины 2 шаг 1/8, клетки 0 и 1.
+        let chunks = routes[0].cells_by_chunk(|x, y| (x.floor() as i32, y.floor() as i32));
+        assert_eq!(
+            chunks,
+            vec![
+                vec![(0, 0), (1, 0)],
+                vec![(2, 0), (3, 0)],
+                vec![(4, 0), (5, 0)]
+            ]
+        );
+        assert!(routes[1].cells_by_chunk(|_, _| (0, 0)).is_empty());
+    }
+
+    #[test]
+    fn a_map_without_lvlspl_has_no_routes_and_a_cut_one_is_an_error() {
+        let bytes = container(&[("LVLBSP", Vec::new())]);
+        assert!(routes("t", &bytes).unwrap().is_empty());
+        let mut cut = spline_section();
+        cut.truncate(cut.len() - 3);
+        let bytes = container(&[("LVLSPL", cut)]);
+        assert!(routes("t", &bytes).is_err());
     }
 
     fn sample() -> Vec<u8> {

@@ -164,6 +164,11 @@ impl GameScene {
                 // Имя слота ставит записывающий (панель сохранения, F5): снимок мира его не знает.
                 description: String::new(),
                 origin: Some(SaveOrigin::Port),
+                converter: self
+                    .level
+                    .assets
+                    .converted()
+                    .map(|converted| converted.stamp.clone()),
             },
             campaign: Some(campaign),
             pol: Some(pol),

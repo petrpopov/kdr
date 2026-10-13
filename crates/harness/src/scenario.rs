@@ -135,6 +135,9 @@ pub enum SandboxCmd {
     /// `sandbox counter <имя> <n>` — записать счётчик кампании тем же писателем, что акты
     /// (`debug_set_campaign_counter`): у ВЗ так задаются «очки престижа» `rank`.
     Counter { name: String, value: i32 },
+    /// `sandbox act <имя>` — поставить в очередь именованный акт кампании, как его ставит
+    /// сработавший триггер ([`kdgame::level::scene::GameScene::debug_run_campaign_act`]).
+    Act(String),
     /// `sandbox use_object <имя>` — шов
     /// [`kdgame::level::scene::GameScene::debug_use_object`]: щелчок-«использовать» по
     /// ОБЪЕКТУ карты (дверь, банкомат, сейф) без камеры и луча; актёр — кто выделен.
@@ -249,6 +252,9 @@ pub enum Cond {
     /// «направлен на тело с этим `sys_name`». Читает пункт назначения мгновенно, поэтому не
     /// гонится с исчезновением тела по скриптовому `disappear`.
     CameraFliesTo { name: Option<String> },
+    /// `camera spline [no]` — камера идёт (или уже не идёт) по пролёту `.cameras`
+    /// (`camspline`/`cam`).
+    CameraSpline(bool),
     /// `selected <имя>` — игрок выделил тело с этим `sys_name`.
     Selected { name: String },
     /// `trade [partner~<подстрока>]` — торговля открыта; с `partner~` — ещё и партнёр по

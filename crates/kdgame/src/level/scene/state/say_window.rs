@@ -82,13 +82,25 @@ impl SayState {
     }
 
     /// Выбор фразы болтовни (`GameScene::play_random_phrase`): `rand()` общий, жребий тратится ДАЖЕ при одном варианте. `None` — нечего сказать (причина уже в stderr).
+    ///
+    /// У таблицы 1.8 (переводчик, колонка `episode`) корзина — по эпизоду и фазе, а пустая по имени
+    /// заменяется строкой роли тела `role` (`hero`/`enemy`/`civilian`/`antihero`) {ПСК sub_4FDDD0};
+    /// у таблицы ремастера — по фазе, без запасной строки.
     pub(in crate::level::scene) fn pick_chatter(
         &self,
         sys_name: &str,
-        phase: usize,
+        (episode, phase): (usize, usize),
+        role: Option<&str>,
         level_name: &str,
     ) -> Option<String> {
-        let size = self.random_phrases.bucket(sys_name, phase).len();
+        let mut name = sys_name;
+        let mut size = self.random_phrases.bucket_at(name, episode, phase).len();
+        if size == 0 && self.random_phrases.is_staged() {
+            if let Some(role) = role {
+                name = role;
+                size = self.random_phrases.bucket_at(name, episode, phase).len();
+            }
+        }
         if size == 0 {
             eprintln!(
                 "kdr level {level_name}: {sys_name} -- нечего сказать: в random_phrases.txt нет строки или \
@@ -97,12 +109,10 @@ impl SayState {
             return None;
         }
         let roll = crate::logic::rng::crt_rand_below(u32::try_from(size).unwrap_or(u32::MAX));
-        let key = self
-            .random_phrases
-            .pick(sys_name, phase, roll)
-            .map(str::to_owned)?;
+        let bucket = self.random_phrases.bucket_at(name, episode, phase);
+        let key = bucket.get(roll as usize % bucket.len()).cloned()?;
         eprintln!(
-            "kdr level {level_name}: болтовня {sys_name} -> {key} (фаза {phase}, sub_5D0D00)"
+            "kdr level {level_name}: болтовня {sys_name} -> {key} (эпизод {episode}, фаза {phase}, строка {name}, sub_5D0D00)"
         );
         Some(key)
     }

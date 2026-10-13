@@ -76,6 +76,12 @@ pub struct SaveHeader {
     /// Откуда модель: порт, импорт `.sav`. В файле JSON порта — `port` или нет вовсе.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<SaveOrigin>,
+    /// Метка перевода данных 1.8 (`data::convert_pc18::stamp_id`), с которой записан сейв: номера
+    /// узлов реестра актов лежат на выводе переводчика. Решение координатора 2026-10-13: при
+    /// несовпадении — предупреждение в журнал, сейв грузится ([`converter_mismatch`]). `None` —
+    /// не 1.8 (или сейв старше поля).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub converter: Option<String>,
 }
 
 /// Предел имени слота — `edit_length` виджета `edit` листа `SaveLoad.txt`: набор дальше восемнадцатого знака оригинал не принимает, а строка слота (330 px) рассчитана ровно на него.
@@ -473,6 +479,7 @@ impl SaveData {
                 unix_time: 0,
                 description: String::new(),
                 origin: None,
+                converter: None,
             },
             campaign: None,
             pol: None,
@@ -815,6 +822,8 @@ pub fn capture() -> Result<SaveData, CaptureError> {
             // Имя слота ставит записывающий (панель сохранения, F5): снимок мира его не знает.
             description: String::new(),
             origin: Some(SaveOrigin::Port),
+            // Отладочный шов без каталога игры: метки перевода 1.8 он не знает.
+            converter: None,
         },
         campaign: Some(campaign),
         pol: Some(pol),
@@ -860,7 +869,28 @@ pub fn capture() -> Result<SaveData, CaptureError> {
 ///
 /// # Errors
 /// [`PolSaveError`] — поиндексные куски не сошлись со свежесобранным реестром.
+/// Предупреждение, если сейв 1.8 записан с другим переводом данных, чем подключён сейчас: номера
+/// узлов реестра актов могли сдвинуться. `None` — совпадает или сравнивать нечего.
+#[must_use]
+pub fn converter_mismatch(data: &SaveData, assets: &Assets) -> Option<String> {
+    let current = assets.converted().map(|converted| converted.stamp.as_str());
+    match (data.header.converter.as_deref(), current) {
+        (Some(saved), Some(now)) if saved != now => Some(format!(
+            "сейв записан с переводом данных 1.8 {saved}, сейчас {now}: задания и сцены могут \
+             восстановиться не на свои места"
+        )),
+        (None, Some(now)) => Some(format!(
+            "сейв без метки перевода данных 1.8, сейчас {now}: задания и сцены могут \
+             восстановиться не на свои места"
+        )),
+        _ => None,
+    }
+}
+
 pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
+    if let Some(warning) = converter_mismatch(data, assets) {
+        eprintln!("kdr saves: {warning}");
+    }
     if let Some(campaign) = &data.campaign {
         crate::logic::campaign::with(|live| live.apply_saved(campaign));
     }

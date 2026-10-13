@@ -117,6 +117,10 @@ impl CameraRig {
         if self.camera.attached_body().is_some() {
             return false;
         }
+        // Пролёт по ключам ведёт камеру сам: глаз — ключи файла, не орбита (`sub_4C65B0`).
+        if self.camera.is_playing_spline() {
+            return false;
+        }
         let before = self.camera.pose();
         if let Some(distance) = self.distance_to_view_target(view_trace) {
             self.camera.aim_orbit_at(distance);

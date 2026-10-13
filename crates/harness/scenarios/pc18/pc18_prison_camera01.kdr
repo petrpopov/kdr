@@ -1,0 +1,16 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), prison.
+# Пролёт Camera01 из models/prison.cameras (сцена Episode2::Scene1, вход в тюрьму): глагол
+# camspline ставит камеру на ключи файла; пролёт 10.9 с, после него камера свободна.
+# Сцена ставится прямо швом `sandbox act` (условие запуска — переводчик, pc18_sscenes.act).
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level prison -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+expect level prison
+expect camera spline no
+sandbox act pc18_scene_e2_scene1
+wait until camera spline timeout 120
+wait 300 ticks
+expect camera spline
+wait until camera spline no timeout 1200

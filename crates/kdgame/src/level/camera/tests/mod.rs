@@ -246,3 +246,70 @@ fn the_view_never_shows_less_than_the_original_four_by_three_frame() {
         assert!(vertical.is_finite() && vertical > 0.0 && vertical < std::f32::consts::PI);
     }
 }
+
+// Camera::play_spline — пролёт по ключам `.cameras`
+
+/// Два ключа prison 1.8 (`models/prison.cameras`, `Camera01`, время 0 и 1.5).
+fn prison_keys() -> crate::data::level::keyanim::KeyTracks {
+    let text = "Cameras Number:1\nCamera01\nAngles Keys:2\nTrans Keys:2\n\
+        0[-0.303759 -0.0356422 -0.110953 0.945595]1.5[-0.312272 -0.0642475 -0.191006 0.928373]\n\
+        0[8.89793 52.1773 10.0541]1.5[28.544 52.1773 10.0541]\n";
+    crate::data::level::cameras::parse(text.as_bytes())
+        .unwrap()
+        .get("camera01")
+        .unwrap()
+        .keys
+        .clone()
+}
+
+#[test]
+fn a_spline_starts_from_the_current_pose_and_lands_on_the_last_key() {
+    let mut camera = posed_camera(Vec3::new(1.0, 2.0, 3.0), 30.0, -40.0);
+    let start_forward = camera.forward();
+    let keys = prison_keys();
+    camera.play_spline(&keys);
+    assert!(camera.is_playing_spline());
+    // Первый кадр почти не двигает: часы с −0.1, ключ текущей позы там же.
+    assert!(camera.advance_spline(1.0e-4));
+    assert!((camera.position() - Vec3::new(1.0, 2.0, 3.0)).length() < 0.1);
+    assert!(camera.forward().dot(start_forward) > 0.999);
+    // На нуле — первый ключ файла.
+    camera.advance_spline(0.1 - 1.0e-4);
+    assert!((camera.position() - Vec3::new(8.89793, 52.1773, 10.0541)).length() < 1e-3);
+    let r = keys.angles[0].rot;
+    let expected = crate::data::level::cameras::forward_of([-r[0], r[1], r[2], r[3]]);
+    assert!(camera.forward().dot(Vec3::from_array(expected)) > 0.9999);
+    // Конец: последний ключ + 0.05, дальше пролёта нет.
+    while camera.advance_spline(0.05) {}
+    assert!(!camera.is_playing_spline());
+    assert!((camera.position() - Vec3::new(28.544, 52.1773, 10.0541)).length() < 1e-3);
+}
+
+#[test]
+fn a_manual_move_or_a_new_focus_drops_the_spline() {
+    let mut camera = posed_camera(Vec3::ZERO, 0.0, -45.0);
+    camera.play_spline(&prison_keys());
+    camera.cancel_flight();
+    assert!(!camera.is_playing_spline());
+    camera.play_spline(&prison_keys());
+    camera.fly_to(camera.pose(), 0.2);
+    assert!(!camera.is_playing_spline());
+}
+
+#[test]
+fn the_track_rotation_of_a_pose_points_back_along_its_forward() {
+    for (yaw, pitch) in [
+        (0.0_f32, -45.0_f32),
+        (123.0, -10.0),
+        (271.0, -80.0),
+        (45.0, 20.0),
+    ] {
+        let camera = posed_camera(Vec3::ZERO, yaw, pitch);
+        let [w, x, y, z] = spline_rotation_of(camera.forward());
+        let back = crate::data::level::cameras::forward_of([-w, x, y, z]);
+        assert!(
+            camera.forward().dot(Vec3::from_array(back)) > 0.9999,
+            "yaw {yaw} pitch {pitch}"
+        );
+    }
+}

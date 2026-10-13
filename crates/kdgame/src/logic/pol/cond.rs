@@ -341,15 +341,30 @@ impl Registry {
     /// для `CompareCondition` `0x62F500` → `0x62F510(this, 0)` (ноль = «не уведомлять»).
     /// Порядок «ребёнок раньше родителя» даёт порядок создания: родитель не строится раньше детей,
     /// чьи id хранит.
+    ///
+    /// ⚠️ Исключение из этого порядка — узел-алиас `condition X = …;` (`Decl::Condition` в
+    /// `registry.rs`): порт заводит его ДО тела, чтобы ранним ссылкам было на что указывать, и
+    /// алиас стоит РАНЬШЕ своего корня. Один проход по возрастанию оставлял алиас с ещё не
+    /// посчитанным корнем (`false`), а корень, который потом не меняется (`1`, `alive(chill)`,
+    /// `hero(x)`), его уже не будил: `condition g = 1;` навсегда ложно. У оригинала такого нет — имя
+    /// разрешается после разбора всего каталога, на готовый объект. `{ВЫВ ПОРТА}` проход
+    /// повторяется, пока что-то меняется (алиасов в цепочке немного: проходов два-три).
     pub(super) fn cond_init_all(&mut self) {
-        for index in 0..self.conditions.len() {
-            let id = CondId(index as u32);
-            if let Some(value) = self.cond_derive(id) {
-                let node = &mut self.conditions[index];
-                node.internal = value;
-                if node.enabled {
-                    node.state = value;
+        for _ in 0..=self.conditions.len() {
+            let mut changed = false;
+            for index in 0..self.conditions.len() {
+                let id = CondId(index as u32);
+                if let Some(value) = self.cond_derive(id) {
+                    let node = &mut self.conditions[index];
+                    changed |= node.internal != value;
+                    node.internal = value;
+                    if node.enabled {
+                        node.state = value;
+                    }
                 }
+            }
+            if !changed {
+                break;
             }
         }
     }

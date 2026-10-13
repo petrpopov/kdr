@@ -107,6 +107,8 @@ impl GameScene {
                 tech_shots: std::cell::OnceCell::new(),
                 vehicle_flash_bones: std::cell::OnceCell::new(),
                 ranks: std::cell::OnceCell::new(),
+                cameras: std::cell::OnceCell::new(),
+                bus_routes: bus_routes_of(level_name, document),
                 system_config: system_config.clone(),
                 name: level_name.to_owned(),
                 world_trace,
@@ -719,4 +721,24 @@ impl GameScene {
             arrow_hover: None,
         }
     }
+}
+
+/// Маршруты автобусов `.bsp` ≙ ветка вида 0 `sub_4A57D0` при загрузке: куски в клетках, ключ —
+/// имя пути (карта `+2180`). Пути вида `!= 0` (сплайны контрольных точек, `+2188`) не нужны никому.
+fn bus_routes_of(
+    level_name: &str,
+    document: &LevelDocument,
+) -> BTreeMap<String, Vec<Vec<(i32, i32)>>> {
+    let mut routes = BTreeMap::new();
+    for route in document.routes.iter().filter(|route| route.kind == 0) {
+        let chunks = route.cells_by_chunk(crate::logic::hex::world_to_hex_coords);
+        eprintln!(
+            "kdr level {level_name}: LVLSPL {} -- {} chunk(s), cells {:?}",
+            route.name,
+            chunks.len(),
+            chunks.iter().map(Vec::len).collect::<Vec<_>>()
+        );
+        routes.insert(route.name.clone(), chunks);
+    }
+    routes
 }
