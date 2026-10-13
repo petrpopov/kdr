@@ -11,11 +11,6 @@
 use crate::level::scene::*;
 use crate::logic::ai_bus::{BusRoute, RouteXY};
 
-/// Сколько раз размещение конструктора тянет жребий клетки. Оригинал тянет, пока клетка не
-/// освободится (`sub_50F590`, `while (1)` без выхода) — граница своя, чтобы занятый маршрут не
-/// повесил загрузку.
-const PLACEMENT_DRAWS: usize = 64;
-
 impl GameScene {
     /// Куски маршрута тела: его `bus(<имя>)` → карта уровня `+2180`. `None` — не автобус или у
     /// уровня такого пути нет (ремастер).
@@ -157,7 +152,9 @@ impl GameScene {
             }
             self.take_bus_off_map(body);
             let mut placed = false;
-            for _ in 0..PLACEMENT_DRAWS {
+            // 64 жребия клетки. Оригинал тянет, пока клетка не освободится (`sub_50F590`,
+            // `while (1)` без выхода) — граница своя, чтобы занятый маршрут не повесил загрузку.
+            for _ in 0..64 {
                 let draw = (self.world.rng.next_f32(), self.world.rng.next_f32());
                 let Some((cell, next)) = self
                     .bus_route_of(body)
