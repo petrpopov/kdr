@@ -1,0 +1,38 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# Замечание владельца 2: сцена Episode1::Scene1 («разговор с bartolomiu») только при ПЕРВОМ
+# разговоре. game.exe: сыгранная сцена вычёркивает строку таблицы sscenes ({ДИЗ} деструктор
+# ScriptScene sub_5B3990 -> Eraser sub_5B1F10 -> sub_5B2410); переводчик пишет строку strigger.
+# Первый разговор: выдача start_game, сцена уводит на china_town. Возврат на h_house через выход 3
+# china_town, второй разговор (сдача start_game, выдача mainline_00): сцены нет, карта та же.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+sandbox first_phrase_said bartolomiu
+sandbox god player on
+sandbox select player
+sandbox use_body bartolomiu
+wait until trace has walk_end within 900 ticks timeout 1000
+wait until say line~"Бартоломью: Эй, парень" timeout 600
+press Escape
+wait until level china_town timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+sandbox teleport_exit player 3
+wait until turn player timeout 3000
+press Enter
+expect exit_question
+press Y
+wait until level h_house timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+sandbox mp 400 player
+sandbox select player
+sandbox use_body bartolomiu
+wait until say line~"Бартоломью" timeout 3000
+press Escape
+wait 30 ticks
+press Escape
+wait 1200 ticks
+expect level h_house

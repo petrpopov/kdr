@@ -34,7 +34,9 @@ use std::path::{Path, PathBuf};
 /// Версия вывода переводчика. Поднимать при ЛЮБОМ изменении выходных файлов (сейвы 1.8 держат
 /// номера узлов реестра актов).
 /// 2 — ячейка `first phrase` = `-` больше не даёт ключа (первая фраза показывается в порте).
-pub const CONVERTER_VERSION: u32 = 2;
+/// 3 — строки таблиц сцен (`sscenes/episode*.txt`) все одноразовые (`strigger`): сыгранная сцена
+/// вычёркивает свою строку (`sub_5B3990` → `sub_5B2410`).
+pub const CONVERTER_VERSION: u32 = 3;
 
 /// Каталог вывода под корнем игры.
 pub const CONVERTED_DIR_NAME: &str = "kdrport_converted";

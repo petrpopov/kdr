@@ -103,3 +103,77 @@ fn the_port_scene_verbs_parse_as_verbs() {
         "без приставки — имена: {plain}"
     );
 }
+
+/// Строки `sscenes/episode0.txt` так, как их пишет переводчик (`convert_pc18/scenes.rs`): все
+/// одноразовые; условие эпизода/фазы — заглушкой.
+const E0_ROWS: &str = "condition pc18_e0_ph0123 = 1;\r\n\
+    strigger pc18_ss_e0_0 = context(h_house) & on_talk(bartolomiu) & pc18_e0_ph0123 & pc18_guard_e1_scene1 : pc18_scene_e1_scene1.\r\n\
+    strigger pc18_ss_e0_3 = on_dead(lor) & context(freezone) & pc18_e0_ph0123 & pc18_guard_e1_scene7 : pc18_scene_e1_scene7.\r\n\
+    strigger pc18_ss_e0_4 = context(freezone) & pc18_e0_ph0123 & pc18_guard_e1_scene7 : pc18_scene_e1_scene7.\r\n";
+
+fn e0_runtime() -> PolRuntime {
+    PolRuntime::from_sources(vec![
+        ("pc18_scenes.act".to_owned(), scenes_file()),
+        ("pc18_sscenes.act".to_owned(), E0_ROWS.as_bytes().to_vec()),
+    ])
+}
+
+fn settle(runtime: &mut PolRuntime) {
+    let mut world = kdgame::logic::pol::world::NoWorld;
+    for _ in 0..400 {
+        runtime.tick(0.5, &mut world);
+    }
+}
+
+fn times_fired(runtime: &PolRuntime, name: &str) -> usize {
+    runtime
+        .fired()
+        .iter()
+        .filter(|fired| fired.as_str() == name)
+        .count()
+}
+
+/// Замечание владельца 5: смерть lor во freezone делает истинными ОБЕ строки сцены 7 (7a «смерть
+/// lor», 7b «вход во freezone» — у порта состояние, а не событие загрузки) в одном кадре; сцена
+/// обязана сыграть один раз (у game.exe строки приходят разными событиями).
+#[test]
+fn e1_scene7_plays_once_when_both_of_its_rows_fire_in_one_frame() {
+    let mut runtime = e0_runtime();
+    runtime.enter_level("freezone", 0, &["player".to_owned()]);
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.counter("pc18_e1_scene7_done"),
+        Some(0),
+        "lor жив — сцены нет"
+    );
+    runtime.body_died("lor", true, [0.0; 3]);
+    settle(&mut runtime);
+    let fired = runtime.fired().to_vec();
+    assert_eq!(times_fired(&runtime, "pc18_e1_scene7_run"), 1, "{fired:?}");
+    assert_eq!(runtime.counter("pc18_e1_scene7_done"), Some(1));
+    // Повторный вход во freezone сцену не возвращает.
+    runtime.enter_level("china_town", 0, &["player".to_owned()]);
+    settle(&mut runtime);
+    runtime.enter_level("freezone", 0, &["player".to_owned()]);
+    settle(&mut runtime);
+    let fired = runtime.fired().to_vec();
+    assert_eq!(times_fired(&runtime, "pc18_e1_scene7_run"), 1, "{fired:?}");
+}
+
+/// Замечание владельца 2: сцена `Episode1::Scene1` («разговор с bartolomiu») — только на первом
+/// разговоре: сыгранная сцена вычёркивает строку таблицы (`sub_5B3990` → `sub_5B2410`).
+#[test]
+fn e1_scene1_plays_on_the_first_talk_only() {
+    let mut runtime = e0_runtime();
+    runtime.enter_level("h_house", 0, &["player".to_owned()]);
+    settle(&mut runtime);
+    let mut carried = |_: &str| false;
+    runtime.talk("bartolomiu", &mut carried);
+    settle(&mut runtime);
+    let fired = runtime.fired().to_vec();
+    assert_eq!(times_fired(&runtime, "pc18_e1_scene1_run"), 1, "{fired:?}");
+    runtime.talk("bartolomiu", &mut carried);
+    settle(&mut runtime);
+    let fired = runtime.fired().to_vec();
+    assert_eq!(times_fired(&runtime, "pc18_e1_scene1_run"), 1, "{fired:?}");
+}

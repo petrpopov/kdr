@@ -83,6 +83,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
         Cond::Trade { partner } => evaluate_trade(host, partner.as_ref()),
         Cond::Say { line } => with_game(host, |game| say(game, line.as_ref())),
         Cond::Message(sub) => with_game(host, |game| message(game, sub)),
+        Cond::CursorHint(sub) => with_game_mut(host, |game| cursor_hint(game, sub)),
         Cond::Rounds { name, cmp, value } => {
             with_game(host, |game| rounds(game, name, *cmp, *value))
         }
@@ -447,6 +448,28 @@ fn message(game: &GameScene, sub: &str) -> Verdict {
         None => Verdict::Fail(format!(
             "подстроки {sub:?} нет в сообщениях; последние: {messages:?}"
         )),
+    }
+}
+
+fn cursor_hint(game: &mut GameScene, sub: &str) -> Verdict {
+    let font = game.debug_cursor_font().to_owned();
+    let lines: Vec<String> = game
+        .debug_cursor_hint_lines()
+        .into_iter()
+        .flatten()
+        .map(|(text, _)| text)
+        .collect();
+    if font.is_empty() {
+        return Verdict::Fail(format!(
+            "шрифт подсказки курсора пуст — строки {lines:?} не рисуются"
+        ));
+    }
+    if lines.iter().any(|line| line.contains(sub)) {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "подстроки {sub:?} нет в подсказке курсора: {lines:?}"
+        ))
     }
 }
 

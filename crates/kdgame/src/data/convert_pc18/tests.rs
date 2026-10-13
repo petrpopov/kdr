@@ -179,7 +179,12 @@ fn scene_rows_become_triggers_by_event_type() {
     let files = sample_inputs();
     let output = convert(&reader(&files));
     let act = file(&output, "Scripts/acts/pc18_sscenes.act");
-    assert!(act.contains("trigger pc18_ss_e0_0 = context(h_house) & on_talk(bartolomiu) & pc18_e0_ph0123 & pc18_guard_e1_scene1 : pc18_scene_e1_scene1."));
+    // Строка таблицы одноразовая: сыгранная сцена вычёркивает её (`sub_5B3990` → `sub_5B2410`).
+    assert!(act.contains("\nstrigger pc18_ss_e0_0 = context(h_house) & on_talk(bartolomiu) & pc18_e0_ph0123 & pc18_guard_e1_scene1 : pc18_scene_e1_scene1."));
+    assert!(
+        !act.contains("\ntrigger "),
+        "повторяемых триггеров сцен нет"
+    );
     assert!(act.contains("strigger pc18_ss_e0_1 = context(lift) & episode(1) & pc18_guard_e1_finalvideo : pc18_scene_e1_finalvideo."));
     assert!(act.contains("strigger pc18_ss_e1_0 = passed(q_1_11_quest) & context(lift) & pc18_e1_ph0123 & pc18_guard_e2_scene2 : pc18_scene_e2_scene2."));
     assert!(!act.contains("scene9"), "имя вне фабрики — без триггера");

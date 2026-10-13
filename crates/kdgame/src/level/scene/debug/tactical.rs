@@ -310,6 +310,13 @@ impl GameScene {
         self.cursor_hint_lines()
     }
 
+    /// Шов: шрифт подсказки курсора (`Cursors.txt`, правило движка — `cursors::FontRow`). Пустой — строки подсказки не рисуются вовсе.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_cursor_font(&self) -> &str {
+        self.cursor.table.font()
+    }
+
     /// Шов: открыть именованный объект ТЕМ ЖЕ путём, что `open(X)` скрипта — `ScriptWorld::door` → [`crate::logic::doors::Doors::toggle`], которым кончается и клик. Отвечает, открыт ли объект. Шов, а не `Doors::toggle` на клоне сетки: тест, правящий свою копию, ничего не доказал бы про дверь, у которой СЦЕНА рисует курсор.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_open_object(&mut self, name: &str) -> bool {

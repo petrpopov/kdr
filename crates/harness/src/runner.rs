@@ -323,6 +323,7 @@ pub(crate) fn cond_text(cond: &Cond) -> String {
             Some(prefix) => format!("say line~{prefix}"),
         },
         Cond::Message(sub) => format!("message {sub}"),
+        Cond::CursorHint(sub) => format!("cursor hint~{sub}"),
         Cond::Turn(side) => format!("turn {side}"),
         Cond::Level(name) => format!("level {name}"),
         Cond::Door {

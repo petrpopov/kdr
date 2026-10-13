@@ -24,6 +24,11 @@ counter pc18_e3_scene3_said;
    ушедший актом disappear moru для alive() жив, и вход во freezone (строка scene7b) повторял бы
    сцену. {ВЫВ ПОРТА} счётчик «сцена сыграна» вместо проверки присутствия. */
 counter pc18_e1_scene7_done;
+/* E1 scene7: две строки таблицы (scene7a - смерть lor, scene7b - вход во freezone) у порта
+   становятся истинны в ОДНОМ кадре смерти lor (у game.exe 7b - событие загрузки уровня, 7a -
+   событие смерти, вместе не приходят). Обе строки поднимают счётчик, тело сцены - один триггер
+   на нём: сцена играет один раз. {ВЫВ ПОРТА} */
+counter pc18_e1_scene7_go;
 /* Сцены «разговор с X» (тип 4: bartolomiu, troy, gem, helen) идут ПОСЛЕ актов задания того же
    разговора. Триггер сцены и задание держателя срабатывают на одном сигнале on_talk, но акт
    выдачи задания (реплика Start message) встаёт в очередь позже триггера, и сцена, кончающаяся
@@ -74,7 +79,9 @@ trigger pc18_e1_scene6_run = pc18_e1_scene6_go > 0 :
   episode1.scene7.hacker; moru и tomas уходят с уровня (sub_5B0510). Гексы подхода к дверям -
   {ВЫВ} по сетке 1.8 (у game.exe - "дойти до двери и пройти", sub_5AF2C0). ***/
 condition pc18_guard_e1_scene7 = dead(lor) & alive(moru) & alive(player) & pc18_e1_scene7_done = 0;
-pc18_scene_e1_scene7 = inc(pc18_e1_scene7_done) & sscene(camfocus(moru)
+pc18_scene_e1_scene7 = inc(pc18_e1_scene7_go);
+trigger pc18_e1_scene7_run = pc18_e1_scene7_go > 0 :
+	reset(pc18_e1_scene7_go) & inc(pc18_e1_scene7_done) & sscene(camfocus(moru)
 	& open(depot_s)
 	& (run(moru,14,24) | camfollow(moru))
 	& (run(moru,4,25) | camfollow(moru))
@@ -85,7 +92,7 @@ pc18_scene_e1_scene7 = inc(pc18_e1_scene7_done) & sscene(camfocus(moru)
 	& say(moru,ss_e1_scene7_moru3)
 	& (run(moru,24,3) | camfollow(moru) | (wait(1) & run(tomas,24,4)))
 	& say(player,ss_e1_scene7_hacker))
-	& disappear(moru) & disappear(tomas);
+	& disappear(moru) & disappear(tomas).
 
 /*** VideoScriptScene e2_1 - уход cityhall -> lift (sub_5B6FF0, sub_5B1B90): ролик и всё. ***/
 condition pc18_guard_e1_finalvideo = 1;

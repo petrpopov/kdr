@@ -17,6 +17,9 @@
 //! открывается без ключа, ящик отвечает «пусто» без повторного лута). `+400` файлом не переносится:
 //! пишут его только `sub_436100` (0) и `sub_4368E0` (1).
 //!
+//! **Доремастер 1.8 (`game.exe`) — иначе**: каталог секций у него верный, открытость переносится
+//! ([`Memory::kept_open`], `crate::level::scene` модуль `kept_doors`).
+//!
 //! # Порт
 //!
 //! Thread-local на запуск, как [`crate::logic::kills`] (`KILLS`): ключ — имя объекта в нижнем
@@ -25,13 +28,24 @@
 
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Вся память процесса — одно глобальное множество употреблённых имён ≙ дерево 1 `dword_710EE8` (`sub_57A760`). serde: синглтон целиком ЕСТЬ кусок сейва `logic_objects_mgr` (проект `2026-09-20-saves-design.md` §1.1/§2.2, отступление R-2: вместо пары `<слот>`+`levels.dat` память едет в самом сейве).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Memory {
     /// Имена употреблённых объектов (нижний регистр): то, на что отвечает проверка «already used» ([`crate::logic::doors::use_permission`] по [`crate::logic::doors::Doors::was_used`]).
     pub used: BTreeSet<String>,
+    /// Только `game.exe` доремастера 1.8: двери, открытые актом сцены (`ScriptSceneAPI`
+    /// `sub_5B1690` тоже вставляет имя в множество `dword_6CDD88`, как клик `ObjectUseManager`
+    /// слот 6 `sub_546550`); ключ `<карта>:<имя>`. У kdgame скриптовое `open()` памяти не пишет.
+    #[serde(default)]
+    pub scripted: BTreeSet<String>,
+    /// Только `game.exe` 1.8: какие из запомненных объектов карты были ОТКРЫТЫ на уходе с неё —
+    /// кусок `level_objects_data` секции карты в `levels.dat` (запись `sub_55B390(1)` →
+    /// `sub_501400`: имя + байт «фаза > 0.5» `sub_516880`; чтение на входе — `sub_516B80(имя,
+    /// байт)` ставит фазу). Карта → имена в нижнем регистре.
+    #[serde(default)]
+    pub kept_open: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Memory {
@@ -128,9 +142,67 @@ pub fn used_names() -> BTreeSet<String> {
     })
 }
 
+/// Отметить дверь, открытую актом сцены 1.8 (`sub_5B1690`): она, как кликнутая, войдёт в
+/// [`keep_open_on_leave`]. Ключ — текущая карта ([`enter_level_map`]).
+pub fn record_scripted_open(name: &str) {
+    let key = key_for(name);
+    with(|memory| {
+        memory.scripted.insert(key);
+    });
+}
+
+/// Имена объектов текущей карты, чью открытость `game.exe` 1.8 запоминает на уходе: множество
+/// `dword_6CDD88` = употреблённые кликом, открытые сценой и прочитанные из файла на входе.
+#[must_use]
+pub fn remembered_names() -> BTreeSet<String> {
+    let prefix = key_for("");
+    let level = current_level();
+    let mut names = used_names();
+    with(|memory| {
+        names.extend(
+            memory
+                .scripted
+                .iter()
+                .filter_map(|key| key.strip_prefix(&prefix))
+                .map(str::to_owned),
+        );
+        if let Some(kept) = memory.kept_open.get(&level) {
+            names.extend(kept.iter().cloned());
+        }
+    });
+    names
+}
+
+/// Уход с карты (`game.exe` 1.8): запомнить, какие из [`remembered_names`] сейчас открыты.
+/// Прежний список карты заменяется целиком — как секция карты в файле.
+pub fn keep_open_on_leave(open: BTreeSet<String>) {
+    let level = current_level();
+    with(|memory| {
+        memory.kept_open.insert(level, open);
+    });
+}
+
+/// Вход на карту (`game.exe` 1.8): что открыть на свежей сборке ([`keep_open_on_leave`]).
+#[must_use]
+pub fn kept_open_names() -> BTreeSet<String> {
+    let level = current_level();
+    with(|memory| memory.kept_open.get(&level).cloned().unwrap_or_default())
+}
+
+fn current_level() -> String {
+    CURRENT_LEVEL.with(|cell| cell.borrow().clone())
+}
+
 /// Вход в уровень (в том числе со сменой эпизода) память НЕ трогает: дерево 1 чистит только новая игра (`sub_579D50`). Смена эпизода у оригинала пересоздаёт пустым лишь ФАЙЛ `levels.dat` (`sub_5106E0`): этим занимается [`crate::logic::levels_dat::erase`]. Сигнатура хранит аргумент места: документирует шину, код в нём не нуждается.
-pub fn begin_level(_episode_changed: bool) {
-    // Намеренно пусто: множество употреблений живёт всю партию.
+pub fn begin_level(episode_changed: bool) {
+    // Множество употреблений живёт всю партию. Открытость карт 1.8 — содержимое ФАЙЛА
+    // `levels.dat`, который смена эпизода пересоздаёт пустым (`sub_55B2A0`, событие 1).
+    if episode_changed {
+        with(|memory| {
+            memory.kept_open.clear();
+            memory.scripted.clear();
+        });
+    }
 }
 
 /// ≙ `sub_579D50` на новой игре / `Kills::reset_for_new_game`: память пуста.
@@ -195,6 +267,35 @@ mod tests {
             ["door_02"].into_iter().map(str::to_owned).collect(),
             "вернулись -- память на месте"
         );
+    }
+
+    /// 1.8: открытые на уходе двери карты возвращаются на входе в неё же; чужая карта их не видит;
+    /// смена эпизода (пустой `levels.dat`) их забывает.
+    #[test]
+    fn doors_kept_open_return_to_their_own_map_until_the_episode_changes() {
+        reset_for_tests();
+        enter_level_map("china_town");
+        record_used("door_02");
+        record_scripted_open("Door_05");
+        assert_eq!(
+            remembered_names(),
+            ["door_02", "door_05"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        );
+        keep_open_on_leave(["door_02".to_owned()].into_iter().collect());
+        enter_level_map("freezone");
+        assert!(kept_open_names().is_empty());
+        enter_level_map("china_town");
+        assert_eq!(
+            kept_open_names(),
+            ["door_02"].into_iter().map(str::to_owned).collect()
+        );
+        begin_level(false);
+        assert!(!kept_open_names().is_empty(), "обычный вход не стирает");
+        begin_level(true);
+        assert!(kept_open_names().is_empty(), "смена эпизода стирает");
     }
 
     /// Смена эпизода и обычный вход память НЕ стирают, только новая игра (`sub_579D50`); файловая половина (`levels.dat`) при смене эпизода стирается отдельно и к этому множеству отношения не имеет.
