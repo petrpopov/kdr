@@ -6,6 +6,7 @@
 //! `--section <персонажи|локации|предметы|деньги|json>` (секция вкладки «Сейвы»),
 //! `--screenshot <файл.png>` (снять окно и выйти), `--size <ширина>x<высота>` (размер окна, для снимков), `--keys-md` (напечатать `docs/options-keys.md`).
 mod app;
+mod folders;
 mod launcher;
 mod saves;
 mod theme;

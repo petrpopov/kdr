@@ -983,6 +983,57 @@ impl OptionsApp {
         }
     }
 
+    /// Раздел вкладки «Запуск»: открыть папку настроек KDRPort и каталог открытой игры в файловом
+    /// менеджере системы (например, чтобы отправить журналы).
+    fn folders_section(&mut self, ui: &mut egui::Ui, table: &mut rows::Table) {
+        table.header(ui, "Папки");
+        let rows: [(&str, &str, bool); 2] = [
+            (
+                "Открыть папку настроек",
+                "Настройки порта (port.cfg, keys.cfg, launcher.cfg) и список установок — общие для всех игр.",
+                true,
+            ),
+            (
+                "Открыть папку игры",
+                "Открытая установка: kdrport_config (её настройки), kdrport_logs (журналы — при ошибке пришлите эту папку), saves.",
+                false,
+            ),
+        ];
+        let mut clicked: Option<bool> = None;
+        for (button, hint, user) in rows {
+            table.row(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (label_w, _) = cell_widths(ui);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(label_w, theme::ROW_HEIGHT),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_min_width(label_w);
+                            if ui.button(button).clicked() {
+                                clicked = Some(user);
+                            }
+                        },
+                    );
+                    rows::hint(ui, hint);
+                });
+            });
+        }
+        if let Some(user) = clicked {
+            let result = if user {
+                options::game_dir::user_dir()
+                    .ok_or_else(|| {
+                        "Папка настроек не определена: нет домашней папки пользователя".to_owned()
+                    })
+                    .and_then(|dir| crate::folders::open_folder(&dir, true))
+            } else {
+                crate::folders::open_folder(&self.root, false)
+            };
+            if let Err(error) = result {
+                self.message = Some((error, true));
+            }
+        }
+    }
+
     fn launch_page(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.heading("О программе");
@@ -1004,6 +1055,7 @@ impl OptionsApp {
         ui.add_space(6.0);
         let mut table = rows::Table::new();
         self.installs_section(ui, &mut table);
+        self.folders_section(ui, &mut table);
         table.header(ui, "Параметры запуска");
         ui.horizontal(|ui| {
             rows::hint(ui, "Добавки порта к командной строке игры.");
