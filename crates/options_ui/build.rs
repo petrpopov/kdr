@@ -2,6 +2,8 @@
 //! На других платформах ничего не делает. Нет `windres` — предупреждение, сборка не падает.
 
 fn main() {
+    // Коммит и метка выпуска для строки версии (`options::init_build_version!`).
+    build_version::emit();
     println!("cargo:rerun-if-changed=../../assets/icons/kdr.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
