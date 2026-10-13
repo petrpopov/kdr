@@ -702,8 +702,9 @@ impl GameScene {
             Some(pick::Pick::Miss { .. }) | None => "nothing".to_owned(),
         };
         format!(
-            "{pick}; manager={manager:?} kind={kind:?} locked={} turn={} cursor={:?} frame={:?} \
-             armed={:?}",
+            "{pick}; manager={manager:?} kind={kind:?} drawn={:?} locked={} turn={} cursor={:?} \
+             frame={:?} armed={:?}",
+            self.cursor_kind(),
             self.player_input_locked(),
             self.player_side_has_the_turn(),
             self.input.cursor_screen,

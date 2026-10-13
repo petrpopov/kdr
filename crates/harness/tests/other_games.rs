@@ -419,6 +419,22 @@ fn preremaster_a_clicked_door_stays_open_for_the_next_visit() {
     );
 }
 
+/// КДР 1.8: ворота тюрьмы, выбитые гранатой, выбиты и на следующем заходе на prison
+/// (`game.exe`: взрыв пишет имя в множество разрушенных `sub_518CC0`, `levels.dat` уносит его,
+/// вход снимает объект `sub_501400` → `sub_4AA0D0`).
+#[test]
+fn preremaster_a_blown_gate_stays_open_for_the_next_visit() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_prison_blown_gate_stays_open.kdr")
+    else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(
+        log.contains("restored destroyed object \"door_entr_01\""),
+        "ворота сняты входом:\n{log}"
+    );
+}
+
 /// КДР 1.8: курсор над мирным NPC — «использовать» и имя тела подсказкой (шрифт `Cursors.txt`
 /// по правилу `game.exe`: первая строка).
 #[test]
@@ -431,6 +447,16 @@ fn preremaster_cursor_over_a_civilian_names_him() {
         log.contains("manager=Use kind=Some(CanUse)"),
         "курсор «использовать»:\n{log}"
     );
+}
+
+/// КДР 1.8, замечание владельца «точность всегда 0»: пробежка вне боя точность не снимает
+/// (писатель канала `sub_518C80` пишет только в бою), на листе остаётся база `people.txt`.
+#[test]
+fn preremaster_running_outside_combat_keeps_accuracy() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_run_accuracy_peace.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
 }
 
 /// КДР 1.8: «Помощник» `game.exe` — новая игра открывает `new_game`, за ним подсказку игровой
@@ -447,6 +473,17 @@ fn preremaster_helper_shows_its_hints_once_and_closes() {
         1,
         "`new_game` ровно один раз:\n{log}"
     );
+}
+
+/// КДР 1.8, замечание владельца: окно «Помощника» поверх бойца не делает курсор «активным»
+/// (`sub_4BA970`: `sub_4D5F30(0, …)` перед вложенным циклом — стрелка без подсказок), клик в мир
+/// под окном не проходит; то же под вопросом «выйти на уровень?».
+#[test]
+fn preremaster_helper_window_blinds_the_world_cursor() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_helper_modal_cursor.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
 }
 
 /// Власть Закона: у `kdgame.exe` 1.64 «Помощника» нет — ни одного окна даже с живыми окнами.

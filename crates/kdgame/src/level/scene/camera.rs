@@ -190,6 +190,8 @@ impl GameScene {
             return;
         }
         self.rig.takes.push(EntityTake::new(target, owner));
+        // YOLO «приказы нескольким бойцам»: камера смотрит на последний приказ (выключено — ничего).
+        self.hand_camera_to_latest_order(owner);
     }
 
     /// Обёртка `DamageTake` активности `owner` — слоты 3, 4, 8 `CameramanImp` при бите маски `0x80` (`{ДИЗ 0x52ABE6}`, `{ДИЗ 0x52ACE6}`, `{ДИЗ 0x52AFF1}`): на ходу ИИ маска несёт бит всегда, на ходу игрока (маска 0) обёртки нет. Выстрел (слот 7) её не строит.

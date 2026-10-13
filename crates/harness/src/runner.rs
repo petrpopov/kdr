@@ -345,6 +345,8 @@ pub(crate) fn cond_text(cond: &Cond) -> String {
         },
         Cond::Message(sub) => format!("message {sub}"),
         Cond::CursorHint(sub) => format!("cursor hint~{sub}"),
+        Cond::CursorKind(kind) => format!("cursor kind {kind}"),
+        Cond::CursorNoHint => "cursor nohint".to_owned(),
         Cond::Turn(side) => format!("turn {side}"),
         Cond::Level(name) => format!("level {name}"),
         Cond::Door {

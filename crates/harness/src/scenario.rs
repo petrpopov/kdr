@@ -281,6 +281,11 @@ pub enum Cond {
     /// `cursor hint~<подстрока>` — подсказка курсора этого кадра РИСУЕТСЯ (шрифт `Cursors.txt`
     /// не пуст) и одна из её строк содержит подстроку.
     CursorHint(String),
+    /// `cursor kind <Вид>` — вид курсора, который рисует кадр (`CursorKind` по имени: `Normal`,
+    /// `CanUse`, `CanMove`…), после кадровой цепочки выбора менеджера.
+    CursorKind(String),
+    /// `cursor nohint` — подсказка под курсором пуста (ни одной строки).
+    CursorNoHint,
     /// `turn <player|enemy|civilian>` — чей ход.
     Turn(String),
     /// `level <имя>` — имя текущей карты (`debug_level_name`).

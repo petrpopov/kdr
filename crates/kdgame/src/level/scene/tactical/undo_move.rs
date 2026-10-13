@@ -147,6 +147,8 @@ impl GameScene {
             .copied()
             .flatten()
             .is_some_and(|occupant| occupant as usize != undo.body);
+        // YOLO «приказы нескольким бойцам»: место на пути другого идущего бойца тоже занято.
+        let taken = taken || self.concurrent_route_holds(undo.hex, undo.body);
         taken.then_some(UndoRefusal::OriginTaken)
     }
 

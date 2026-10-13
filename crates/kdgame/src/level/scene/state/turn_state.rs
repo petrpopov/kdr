@@ -56,6 +56,8 @@ pub(in crate::level::scene) struct TurnState {
     pub(in crate::level::scene) walker_before_bring: Option<usize>,
     /// Состояние 4 `sub_569F30`: ход передан, форма игрока доводит недошедших по одному и только потом отдаёт ход кольцу.
     pub(in crate::level::scene) catching_up: bool,
+    /// YOLO «приказы нескольким бойцам»: конец хода нажат, пока шли ходьбы, и сработает, когда все остановятся ([`GameScene::pump_deferred_end_turn`]).
+    pub(in crate::level::scene) end_turn_deferred: bool,
 }
 
 impl TurnState {

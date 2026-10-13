@@ -516,9 +516,8 @@ impl GameScene {
             // Родные привязки. `Enter`/`NumpadEnter` (DIK 0x1C / 0x9C, `byte_70DBA4` + `byte_70DC24`): передать ход, пока виден `endturn_hot`.
             // Через [`Self::request_end_turn`], не прямо в кольцо: `sub_56A420` тоже поднимает состояние `6`, а передать ход или увести отряд решает `sub_569F30`.
             HotKey::EndTurn => {
-                if !self.player_input_locked() {
-                    self.request_end_turn();
-                }
+                // YOLO «приказы нескольким бойцам»: посреди ходьб конец хода откладывается ([`Self::press_end_turn`]); выключено — как раньше.
+                self.press_end_turn();
             }
             // `R` (0x13): бег ⇄ стойка — `Switch2Run`/`Switch2Stand`, k = 0 HUD.
             HotKey::Run => {
@@ -568,7 +567,7 @@ impl GameScene {
             }
             // `N` (0x31): следующий боец — `GameFormHeroScroller` -> `sub_56B0E0`.
             HotKey::NextSquad => {
-                if !self.player_input_locked() {
+                if !self.selection_input_locked() {
                     self.cycle_squad_selection(true);
                     // Перебор шлёт `sub_56B0E0(тело, 0)` и затем код `0x29` явно (`{ДИЗ 0x56ABA9}`).
                     if let Some(selected) = self.world.selected {
@@ -738,7 +737,7 @@ impl GameScene {
     /// Цифровой ряд: выбор бойцов отряда (`1`..`8`) и значки (`9`, `0`).
     fn digit_key(&mut self, code: KeyCode) {
         if let Some(slot) = self.input.keymap.hero_slot(code) {
-            if !self.player_input_locked() {
+            if !self.selection_input_locked() {
                 let (ctrl, alt) = (self.input.held_keys.ctrl, self.input.held_keys.alt);
                 if !self.digit_icon_key(slot as usize, ctrl, alt) {
                     // {ДИЗ 0x56A420}: цифра БЕЗ модификатора идёт в отряд только при `v26 < 8` (`sub_56B8F0`) — клавиши `1`..`8`; `9` и `0` нужны лишь двум спискам значков выше.

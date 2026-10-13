@@ -22,6 +22,8 @@ unpack = { path = "../unpack" }
 
 [build-dependencies]
 winresource = "0.1"
+# Коммит и метка выпуска для строки версии.
+build_version = { path = "../build_version" }
 
 [lints]
 workspace = true

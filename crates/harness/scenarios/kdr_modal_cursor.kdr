@@ -1,0 +1,19 @@
+# Модальные окна уровня слепят курсор над миром (замечание владельца на 1.8 про «Помощника»,
+# та же дыра была у окна реплики и вопросов да/нет).
+# Каждое такое окно — вложенный цикл, и перед циклом оригинал сам ставит курсор в стрелку без
+# подсказок: окно реплики — sub_45D720 → sub_47B760(0, …); вопросы — sub_550A90 → … →
+# sub_4764D0 → sub_47B760(0, …). Кадр формы игрока (выбор менеджера курсора sub_570DA0) под
+# окном не идёт: над телом под окном — стрелка, подсказки нет.
+# Ремастер (KDR_GAME_DIR — ремастер), china_town: стартовая сцена job_join_call открывает
+# реплику Джоба.
+
+launch -level china_town -rngseed 4242 -nointro
+wait screen game timeout 1800
+wait screen DialogScreen timeout 300
+expect say
+sandbox freeze_ai on
+hover body job
+wait 5 ticks
+dump cursor
+expect cursor kind Normal
+expect cursor nohint

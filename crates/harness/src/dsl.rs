@@ -93,6 +93,20 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
         Cond::Say { line } => with_game(host, |game| say(game, line.as_ref())),
         Cond::Message(sub) => with_game(host, |game| message(game, sub)),
         Cond::CursorHint(sub) => with_game_mut(host, |game| cursor_hint(game, sub)),
+        Cond::CursorKind(want) => with_game_mut(host, |game| cursor_kind(game, want)),
+        Cond::CursorNoHint => with_game_mut(host, |game| {
+            let lines: Vec<String> = game
+                .debug_cursor_hint_lines()
+                .into_iter()
+                .flatten()
+                .map(|(text, _)| text)
+                .collect();
+            if lines.is_empty() {
+                Verdict::Pass
+            } else {
+                Verdict::Fail(format!("под курсором подсказка: {lines:?}"))
+            }
+        }),
         Cond::Rounds { name, cmp, value } => {
             with_game(host, |game| rounds(game, name, *cmp, *value))
         }
@@ -480,6 +494,18 @@ fn message(game: &GameScene, sub: &str) -> Verdict {
         None => Verdict::Fail(format!(
             "подстроки {sub:?} нет в сообщениях; последние: {messages:?}"
         )),
+    }
+}
+
+/// Вид курсора кадра по имени варианта `CursorKind`.
+fn cursor_kind(game: &mut GameScene, want: &str) -> Verdict {
+    let (width, height) = crate::host::SURFACE;
+    let drawn = game.debug_drawn_cursor_kind(width as i32, height as i32);
+    let name = format!("{drawn:?}");
+    if name == want {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!("курсор {name}, а нужно {want}"))
     }
 }
 

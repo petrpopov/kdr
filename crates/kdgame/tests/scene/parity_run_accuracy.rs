@@ -379,6 +379,47 @@ fn walking_the_same_route_costs_no_accuracy() {
     );
 }
 
+/// Вне боя пробежка точность не трогает: писатель канала `sub_518C80` пишет только в бою
+/// (`{ПСК 0x518C80}`: `sub_5C3800() == 0`, `sub_5C3800` — «боя нет»). Замечание владельца на 1.8:
+/// порт копил долг и вне боя, а вне боя ход не сдаётся и долг не возвращался — после нескольких
+/// пробежек по мирной карте лист показывал точность 0, выстрел шёл с нулевой точностью.
+#[test]
+fn running_outside_combat_costs_no_accuracy() {
+    let mut scene = load_china_town();
+    let walker = prepare_runner(&mut scene);
+    scene.debug_pin_combat_mode(Some(false));
+    assert!(!scene.combat_mode(), "бой выключен");
+    scene.set_gait(walker, Gait::Run);
+    assert_eq!(scene.body(walker).gait, Gait::Run, "бегом");
+
+    // Две дальние пробежки туда и обратно: в бою каждая съела бы всю точность.
+    let target = farthest_reachable(&scene, 4938);
+    let route = run_to(&mut scene, walker, target);
+    assert!(
+        expected_fall(route.len(), TRADER_ACCURACY) > 0,
+        "в бою этот маршрут штрафовал бы, got {} входов",
+        route.len()
+    );
+    scene.debug_set_current_mp(walker, 5000);
+    run_to(&mut scene, walker, 4938);
+
+    assert_eq!(
+        scene.body(walker).run_accuracy_debt,
+        0,
+        "долг вне боя не завёлся"
+    );
+    assert_eq!(
+        scene.body(walker).effective_accuracy(),
+        TRADER_ACCURACY as f32,
+        "канал выстрела не тронут"
+    );
+    assert_eq!(
+        kdgame::level::scene::hero_trait_values(scene.body(walker))[3],
+        Some(TRADER_ACCURACY),
+        "лист персонажа показывает полную точность"
+    );
+}
+
 // ----- кольцо хода (те же хелперы, что у logic_turn_start / parity_implants) -----
 
 fn run_frames(scene: &mut GameScene, frames: usize) {
