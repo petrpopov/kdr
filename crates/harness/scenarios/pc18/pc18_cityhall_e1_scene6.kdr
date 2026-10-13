@@ -1,0 +1,31 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), cityhall: сцена Episode1::Scene6.
+# Журнал владельца 13.10: chill не подходил к troy — сцена вела его на фиксированный гекс (54,70),
+# а там стоял игрок, говоривший с troy («hex 4066 is unreachable»). game.exe подводит chill к телу
+# troy (sub_5AF450); порт — kdr_runto(chill,troy): ближайший свободный сосед troy.
+# Игрок ставится на тот самый гекс 4066 (54,70). Сцена запускается своим счётчиком.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+sandbox god player on
+sandbox teleport_exit player 1
+press Enter
+expect exit_question
+press Y
+wait until level china_town timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+sandbox teleport_exit player 2
+wait until turn player timeout 3000
+press Enter
+expect exit_question
+press Y
+wait until level cityhall timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+sandbox teleport player 4066
+sandbox counter pc18_e1_scene6_go 1
+wait until say line~"Трой:" timeout 6000
+press Escape
+wait 100 ticks

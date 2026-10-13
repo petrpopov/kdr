@@ -1392,7 +1392,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 }
             },
             MoveTarget::Body(name) => {
-                let Some((x, y)) = self.script_target_cell(name) else {
+                let Some((x, y)) = self
+                    .script_approach_cell(body, name)
+                    .or_else(|| self.script_target_cell(name))
+                else {
                     eprintln!(
                         "kdr level {}: script move: no body or death place named {name:?}",
                         self.level.name
@@ -1837,6 +1840,35 @@ impl GameScene {
         }
         let point = crate::logic::pol::death_place::of(name)?;
         Some(crate::logic::hex::world_to_hex_coords(point[0], point[1]))
+    }
+
+    /// Клетка подхода к ЖИВОМУ телу `name` для `kdr_runto` (`{ВЫВ ПОРТА}`): ближайший по волне от
+    /// `mover` свободный сосед его гекса. Клетка самого тела занята, путь к ней пуст, и акт
+    /// заканчивался ничем — у `game.exe` подход к телу `sub_5AF450` (E1 scene6: chill к troy)
+    /// встаёт рядом. Нет живого тела или достижимого соседа — `None` (тогда клетка тела/места
+    /// смерти, [`Self::script_target_cell`]).
+    fn script_approach_cell(&self, mover: usize, name: &str) -> Option<(i32, i32)> {
+        let target = self.body_by_sys_name(name).filter(|&b| !self.is_gone(b))?;
+        if target == mover {
+            return None;
+        }
+        let grid = self.world.grid.as_ref()?;
+        let (tx, ty) = grid.coords(self.body(target).hex)?;
+        let sealed = self.world.sealed_grid.as_ref()?;
+        let occupancy = self.walker_occupancy(mover, self.body(mover));
+        let field = PassField::compute(sealed, self.body(mover).hex, occupant_lookup(&occupancy));
+        let start = self.body(mover).hex;
+        (0..6)
+            .filter_map(|dir| grid.neighbour(tx, ty, dir))
+            .filter_map(|hex| {
+                if hex == start {
+                    return Some((0, hex));
+                }
+                let steps = field.path_to(sealed, hex).filter(|path| !path.is_empty())?;
+                Some((steps.len(), hex))
+            })
+            .min()
+            .and_then(|(_, hex)| self.route_xy_of_hex(hex))
     }
 
     /// Шаги 3–7 `PoL::MovePersonAct::start` для уже найденного тела.

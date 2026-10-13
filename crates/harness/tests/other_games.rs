@@ -462,6 +462,20 @@ fn preremaster_e1_scene7_leavers_never_come_back() {
     assert!(ok, "сценарий провален:\n{log}");
 }
 
+/// КДР 1.8, сцена `Episode1::Scene6`: chill подходит к troy, даже когда игрок стоит на прежнем
+/// фиксированном гексе подхода (54,70) — `kdr_runto` к свободному соседу troy (`sub_5AF450`).
+#[test]
+fn preremaster_e1_scene6_chill_walks_up_to_troy() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_cityhall_e1_scene6.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(
+        log.contains("kdr_runto(chill, Body(\"troy\")) -> body #"),
+        "chill пошёл к troy:\n{log}"
+    );
+}
+
 /// КДР 1.8, замечание владельца 5: заставки `buka`/`mistland`/`intro` и ролик новой игры
 /// `e1_1.bik` (`sub_4C7910`, `sub_4D4100`) открываются — не имена kdgame.
 #[test]

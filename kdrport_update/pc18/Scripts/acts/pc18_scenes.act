@@ -59,14 +59,17 @@ pc18_scene_e1_scene4 = sscene((camfocus(loris) | wait(2)) & wait(1) & (camfocus(
 /*** Episode1::Scene6 - разговор с troy на cityhall (sub_5B5AA0, слоты sub_5B5F60/5E60/5DE0).
   Только если chill есть (sub_5AD3D0("chill")). chill проходит двери mhdoor_2l, mhdoor_5r,
   mhdoor_4l (каждую открывает) и подходит к troy; troy говорит episode1.scene6.troy.
-  {ДАН} troy стоит на (53,70) (зона governor), chill на (60,71); подход - соседний гекс (54,70).
+  {ДАН} troy стоит на (53,70) (зона governor), chill на (60,71). Подход - sub_5AF450 (к телу troy,
+  встаёт рядом); прежний гекс (54,70) обычно занят игроком, который говорит с troy, - путь пуст,
+  chill не шёл (журнал владельца 13.10). kdr_runto(chill,troy) {ВЫВ ПОРТА}: ближайший свободный
+  сосед troy.
   Поворот chill к troy - глагол порта kdr_face {ВЫВ ПОРТА} (в языке актов поворота нет). ***/
 condition pc18_guard_e1_scene6 = alive(chill);
 pc18_scene_e1_scene6 = inc(pc18_e1_scene6_go);
 trigger pc18_e1_scene6_run = pc18_e1_scene6_go > 0 :
 	reset(pc18_e1_scene6_go) & sscene(camfocus(chill)
 	& open(mhdoor_2l) & open(mhdoor_5r) & open(mhdoor_4l)
-	& (run(chill,54,70) | camfollow(chill))
+	& (kdr_runto(chill,troy) | camfollow(chill))
 	& kdr_face(chill,troy)
 	& camfocus(troy)
 	& say(troy,ss_e1_scene6_troy)).

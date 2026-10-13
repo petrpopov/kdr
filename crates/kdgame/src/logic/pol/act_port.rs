@@ -10,7 +10,7 @@
 //! | `kdr_face(who, target)` | E2 scene2 `sub_5B83A0` → `sub_5AF800` | тела `who` к `target` |
 //! | `kdr_place(who, x, y)` | E3 scene2 `sub_5B92F0` → `sub_5AEC30` | на клетки столбцов по пять |
 //! | `kdr_surround(who, target)` | E2 scene2 `sub_5B83A0` → `sub_5AECF0` | шагом к шести клеткам у цели |
-//! | `kdr_runto(who, target)` | E3 scene3 `sub_5BA200` → `sub_5AF050` | бег к телу / месту смерти ([`super::act_move`]) |
+//! | `kdr_runto(who, target)` | E3 scene3 `sub_5BA200` → `sub_5AF050` | бег к свободному соседу живого тела / к месту смерти ([`super::act_move`]); E1 scene6 — chill к troy (`sub_5AF450`) |
 //! | `kdr_vanish(who, heroes\|traders)` | E1 scene7 `sub_5B03E0`, E2 scene2 `sub_5B0B80` | `disappear` + запись в список убитых героев/торговцев |
 
 use super::act::ActCtx;
