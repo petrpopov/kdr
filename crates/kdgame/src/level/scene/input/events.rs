@@ -259,14 +259,15 @@ impl GameScene {
         if let Some(command) = self.pump_console(event) {
             return Some(command);
         }
-        // «Помощник»: F1 (`byte_6CAB8B`) читает менеджер на следующем кадре; событие дальше идёт как шло (клавишу «Помощник» не съедает).
+        // «Помощник»: F1 (`byte_6CAB8B`, массив отпусканий — см. `ui::helper_window`) читает менеджер на следующем кадре; событие дальше идёт как шло (клавишу «Помощник» не съедает).
         if let UiEvent::Key {
             code,
-            state: UiElementState::Pressed,
-            repeat: false,
+            state: UiElementState::Released,
+            ..
         } = event
         {
-            if self.input.keymap.is(*code, "helper_hint") {
+            // Под открытым окном менеджер не тикает (вложенный цикл), F1 до него не доходит.
+            if self.helper_ui.window.is_none() && self.input.keymap.is(*code, "helper_hint") {
                 self.helper_ui.f1 = true;
             }
         }

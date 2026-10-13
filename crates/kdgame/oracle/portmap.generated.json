@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12015,
-  "distinct_addresses": 5161,
-  "distinct_symbols": 3527,
+  "entries": 12052,
+  "distinct_addresses": 5177,
+  "distinct_symbols": 3534,
   "wired_false": 175,
   "verified_gold": 562,
-  "verified_test": 5474,
-  "verified_none": 5979,
+  "verified_test": 5489,
+  "verified_none": 6001,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -342,7 +342,7 @@
   {
    "rva_fn": "sub_401950",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -408,7 +408,7 @@
   {
    "rva_fn": "sub_402790",
    "ours": "level::gpu::resources::texture_extra_mips",
-   "at": "crates/kdgame/src/level/gpu/resources.rs:126",
+   "at": "crates/kdgame/src/level/gpu/resources.rs:138",
    "role": "Уровни mip ПОСЛЕ нулевого для прохода вне `gpu` (частицы): та же цепочка и то же ограничение, что у текстур уровня, как кортежи `(ширина, высота, RGBA8)`. Оригинал строит цепочку для любой текстуры (`system.video.mipmap`",
    "verified": "none",
    "wired": true,
@@ -1874,7 +1874,7 @@
   {
    "rva_fn": "sub_409FC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:666",
+   "at": "crates/kdgame/src/core/config.rs:669",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -3274,7 +3274,7 @@
   {
    "rva_fn": "sub_416BB0",
    "ours": "level::gpu::state::draw_is_transparent",
-   "at": "crates/kdgame/src/level/gpu/state.rs:227",
+   "at": "crates/kdgame/src/level/gpu/state.rs:238",
    "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
    "verified": "none",
    "wired": true,
@@ -3296,7 +3296,7 @@
   {
    "rva_fn": "sub_418000",
    "ours": "level::gpu::state::draw_is_transparent",
-   "at": "crates/kdgame/src/level/gpu/state.rs:227",
+   "at": "crates/kdgame/src/level/gpu/state.rs:238",
    "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
    "verified": "none",
    "wired": true,
@@ -9129,7 +9129,7 @@
   {
    "rva_fn": "sub_443F20",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -10852,7 +10852,7 @@
   {
    "rva_fn": "sub_448EA0",
    "ours": "level::scene::tactical::movement::ActiveMovement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1245",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1249",
    "role": "Нагрузка [`MovementState::active`]: какое размещение идёт и его живое [`crate::logic::movement::MovingBody`].",
    "verified": "none",
    "wired": true,
@@ -11457,7 +11457,7 @@
   {
    "rva_fn": "sub_449ED0",
    "ours": "level::scene::tactical::movement::ActiveMovement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1245",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1249",
    "role": "Нагрузка [`MovementState::active`]: какое размещение идёт и его живое [`crate::logic::movement::MovingBody`].",
    "verified": "none",
    "wired": true,
@@ -12330,7 +12330,7 @@
   {
    "rva_fn": "sub_450130",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1282",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1286",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -12551,7 +12551,7 @@
   {
    "rva_fn": "sub_4507D0",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1282",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1286",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -13917,6 +13917,17 @@
   },
   {
    "rva_fn": "sub_45CDC0",
+   "ours": "level::scene::ui::helper_window",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45CDC0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_45CDC0",
    "ours": "level::scene::ui::inventory_layout::GameScene::layout_in_game_screens",
    "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:200",
    "role": "≙ `sub_45CDC0(gameScreen, экран, 5)` + `sub_45CC10` `case 5`: поставить каждый внутриигровой экран туда, где его держит `GameScreen`. Все — дети `GameScreen` с меткой `center` (`sub_461C70` регистрирует каждого одним выз",
@@ -14028,12 +14039,23 @@
   {
    "rva_fn": "sub_45D0F0",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:673",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:667",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_45D0F0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_45D2F0",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45D2F0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -14155,6 +14177,17 @@
    "wired": true,
    "cited_as": "sub_45DCF0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_45E0C0",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45E0C0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -14345,6 +14378,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_45F060",
+   "ours": "level::scene::ui::helper_window",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45F060",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_45F500",
    "ours": "level::scene::ui::hero_info",
    "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
@@ -14452,6 +14496,17 @@
    "wired": true,
    "cited_as": "0x45F7E0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_45F8C0",
+   "ours": "level::scene::ui::helper_window",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45F8C0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -14864,6 +14919,17 @@
   },
   {
    "rva_fn": "sub_461C70",
+   "ours": "level::scene::ui::helper_window",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_461C70",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::inventory_layout::GameScene::layout_in_game_screens",
    "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:200",
    "role": "≙ `sub_45CDC0(gameScreen, экран, 5)` + `sub_45CC10` `case 5`: поставить каждый внутриигровой экран туда, где его держит `GameScreen`. Все — дети `GameScreen` с меткой `center` (`sub_461C70` регистрирует каждого одним выз",
@@ -14876,7 +14942,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:673",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:667",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -14887,7 +14953,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:659",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:653",
    "role": "Монитор персоны: `sub_461C70` создаёт шесть (`this+88 .. this+135`).",
    "verified": "none",
    "wired": true,
@@ -14898,12 +14964,23 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:656",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_461C70",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_461C70",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_461C70",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -14931,7 +15008,7 @@
   {
    "rva_fn": "sub_461E06",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:656",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -14953,7 +15030,7 @@
   {
    "rva_fn": "sub_461E4F",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:656",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -15009,7 +15086,7 @@
   {
    "rva_fn": "sub_463200",
    "ours": "level::scene::ui::screens::MESSAGE_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:665",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:659",
    "role": "≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): настоящая панель сообщений — вложенный `Dialog` с `textbox` и двумя стрелками скролла. Окно оригинала — справа-снизу (`230,215,630,480`, `link=right_bottom`); слев",
    "verified": "none",
    "wired": true,
@@ -15042,7 +15119,7 @@
   {
    "rva_fn": "sub_4637F0",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:662",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:656",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -15075,7 +15152,7 @@
   {
    "rva_fn": "sub_4647A0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -15196,7 +15273,7 @@
   {
    "rva_fn": "sub_4649F0",
    "ours": "level::scene::ui::ingame_menu::GameScene::quicksave",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:223",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:218",
    "role": "F5 (DIK `0x3F`, `0x70DBC7`) — квиксейв (`sub_465200(shell, 0, 1)`). Слот записи — более СТАРЫЙ из `save0`/`save1` по mtime (`saves::quick_save_target`, ≙ `sub_4649F0`), подпись записи — `os_quicksave`; быстрого слота-фай",
    "verified": "none",
    "wired": true,
@@ -15218,7 +15295,7 @@
   {
    "rva_fn": "sub_464BA0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -15295,7 +15372,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "level::scene::ui::ingame_menu::GameScene::perform_ui_save",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:158",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:153",
    "role": "Записать сейв в слот — общий хвост кнопки `save` панели, F5 и «да» вопроса `mm_resaving`. Гейт «мир осел» СНЯТ: у оригинала тракт записи (`sub_465200` → `sub_50EC10`) не проверяет НИЧЕГО; модальность экрана держит мир ст",
    "verified": "none",
    "wired": true,
@@ -15306,7 +15383,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "level::scene::ui::ingame_menu::GameScene::quickload",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:229",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:224",
    "role": "F9 (DIK `0x43`, `0x70DBCB`) — квиклоад (`sub_465200(shell, 0, 0)`). Источник — более СВЕЖИЙ из `save0`/`save1` (`saves::quick_load_source`): после F5 это только что записанный слот. Файл читается сразу: отказ — строка в ",
    "verified": "none",
    "wired": true,
@@ -15317,7 +15394,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "level::scene::ui::ingame_menu::GameScene::quicksave",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:223",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:218",
    "role": "F5 (DIK `0x3F`, `0x70DBC7`) — квиксейв (`sub_465200(shell, 0, 1)`). Слот записи — более СТАРЫЙ из `save0`/`save1` по mtime (`saves::quick_save_target`, ≙ `sub_4649F0`), подпись записи — `os_quicksave`; быстрого слота-фай",
    "verified": "none",
    "wired": true,
@@ -15416,7 +15493,7 @@
   {
    "rva_fn": "sub_4654D0",
    "ours": "level::scene::ui::ingame_menu::GameScene::switch_to_main_menu",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:109",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:104",
    "role": "≙ «снос `GameScreen` → главное меню»: уровень уходит целиком, остаётся форма меню. Тот же хвост, что у «да» в вопросах выхода (`sub_4654D0` → родителя `GameScreen`); зовётся из трёх мест: «да» в вопросе `exit`, `Esc` и `",
    "verified": "none",
    "wired": true,
@@ -15757,7 +15834,7 @@
   {
    "rva_fn": "sub_466610",
    "ours": "level::scene::ui::ingame_menu::GameScene::close_ingame_menu",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:65",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:61",
    "role": "≙ хвост `FormMgr::pump`, снимающий оверлей, плюс `GameForm::on_enter` (`sub_56F9F0`), чьё первое действие — `sub_466610(gs, 8, 0)`.",
    "verified": "test",
    "wired": true,
@@ -18061,7 +18138,7 @@
   {
    "rva_fn": "sub_473E10",
    "ours": "level::scene::ui::screens::HIDDEN_MOVEMENT_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:668",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:662",
    "role": "≙ собственная таблица занавеса, `Scripts/interface/HiddenMovementScreen.txt` — лист, который читает `sub_473E10`. НЕ в [`IN_GAME_SCREENS`]: игрок такой рамки не открывает, а его два виджета переподвешиваются конструкторо",
    "verified": "none",
    "wired": true,
@@ -20645,6 +20722,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_47A1F0",
+   "ours": "core::config::DEFAULTS",
+   "at": "crates/kdgame/src/core/config.rs:93",
+   "role": "{ОТСТ решение владельца} Список порта = регистрации `sub_4908A0` БЕЗ [`RETIRED_KEYS`] (20 снятых с поддержки ключей: устаревшее железо и никем не читаемые, см. её описание); остальные 36 идут В ПОРЯДКЕ оригинала (сверка ",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_47A1F0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47A1F0",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_47A1F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47A1F0",
+   "ours": "logic::helper::new_game",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:532",
+   "role": "Новая игра ≙ `sub_4D4000` (`game.helper = 1`) и пересборка помощников: игрок снова видит подсказки, если выключал их ключом. Общий байт «показывать помощника» переживает (глобал процесса). Ключ пишет и `kdgame.exe` (`sub",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_47A1F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_47A520",
    "ours": "shell::loading_screen::LoadingHold",
    "at": "crates/kdgame/src/shell/loading_screen/mod.rs:514",
@@ -20834,7 +20944,7 @@
   {
    "rva_fn": "sub_47A9C0",
    "ours": "level::scene::ui::ingame_menu::GameScene::open_ingame_question",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:121",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:116",
    "role": "Модальный вопрос НАД окном меню — общий хвост `exit` (`mm_exitfromgame`, `sub_47EFE0`) и перезаписи занятого слота (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`). Второй аргумент — «чей» вопрос: `Some(slot)` — перезапись с",
    "verified": "none",
    "wired": true,
@@ -21461,7 +21571,7 @@
   {
    "rva_fn": "sub_47DC30",
    "ours": "level::scene::ui::ingame_menu::GameScene::open_ingame_question",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:121",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:116",
    "role": "Модальный вопрос НАД окном меню — общий хвост `exit` (`mm_exitfromgame`, `sub_47EFE0`) и перезаписи занятого слота (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`). Второй аргумент — «чей» вопрос: `Some(slot)` — перезапись с",
    "verified": "none",
    "wired": true,
@@ -21703,7 +21813,7 @@
   {
    "rva_fn": "sub_47EFE0",
    "ours": "level::scene::ui::ingame_menu::GameScene::open_ingame_question",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:121",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:116",
    "role": "Модальный вопрос НАД окном меню — общий хвост `exit` (`mm_exitfromgame`, `sub_47EFE0`) и перезаписи занятого слота (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`). Второй аргумент — «чей» вопрос: `Some(slot)` — перезапись с",
    "verified": "none",
    "wired": true,
@@ -22221,7 +22331,7 @@
    "rva_fn": "sub_480040",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_480040",
@@ -22353,7 +22463,7 @@
    "rva_fn": "sub_4806D0",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4806D0",
@@ -22363,7 +22473,7 @@
   {
    "rva_fn": "sub_480740",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:666",
+   "at": "crates/kdgame/src/core/config.rs:669",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -22870,12 +22980,23 @@
   {
    "rva_fn": "sub_4816D0",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:673",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:667",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4816D0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4816D0",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4816D0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -24200,6 +24321,17 @@
   },
   {
    "rva_fn": "sub_4879E0",
+   "ours": "level::scene::ui::helper_window::GameScene::wheel_helper_content",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:293",
+   "role": "`{ПСК sub_4BA330}` колесо листает `content`, если курсор над ним или над пустым местом (не над другим виджетом окна); шаг — `sub_4879E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4879E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4879E0",
    "ours": "level::scene::ui::textbox_scroll",
    "at": "crates/kdgame/src/level/scene/ui/textbox_scroll.rs:1",
    "role": "Интерфейс: прокрутка текстбоксов открытых экранов — стрелки `up`/`down`, колесо мыши.",
@@ -25312,7 +25444,7 @@
   {
    "rva_fn": "sub_48DE70",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:252",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:258",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25335,7 +25467,7 @@
   {
    "rva_fn": "sub_48DE79",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:252",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:258",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25346,7 +25478,7 @@
   {
    "rva_fn": "sub_48DE96",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:252",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:258",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25369,7 +25501,7 @@
   {
    "rva_fn": "sub_48DEE8",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:252",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:258",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25392,7 +25524,7 @@
   {
    "rva_fn": "sub_48DF4E",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:252",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:258",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25425,7 +25557,7 @@
   {
    "rva_fn": "sub_48EFE0",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:405",
+   "at": "crates/kdgame/src/core/config.rs:408",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -25447,7 +25579,7 @@
   {
    "rva_fn": "sub_48F03D",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:405",
+   "at": "crates/kdgame/src/core/config.rs:408",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -25469,7 +25601,7 @@
   {
    "rva_fn": "sub_48F080",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:428",
+   "at": "crates/kdgame/src/core/config.rs:431",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "test",
    "wired": true,
@@ -25491,7 +25623,7 @@
   {
    "rva_fn": "sub_48F0A3",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:428",
+   "at": "crates/kdgame/src/core/config.rs:431",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "test",
    "wired": true,
@@ -25513,7 +25645,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:580",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25524,7 +25656,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:783",
+   "at": "crates/kdgame/src/core/config.rs:786",
    "role": "`sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, \"wt\")`, затем ВСЕ",
    "verified": "test",
    "wired": true,
@@ -25535,7 +25667,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:900",
+   "at": "crates/kdgame/src/core/config.rs:903",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -25645,7 +25777,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:580",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25656,7 +25788,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:932",
+   "at": "crates/kdgame/src/core/config.rs:935",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -25766,7 +25898,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:705",
+   "at": "crates/kdgame/src/core/config.rs:708",
    "role": "Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа",
    "verified": "gold",
    "wired": true,
@@ -25843,7 +25975,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:580",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25865,7 +25997,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:908",
+   "at": "crates/kdgame/src/core/config.rs:911",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -25876,7 +26008,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:891",
+   "at": "crates/kdgame/src/core/config.rs:894",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -25986,7 +26118,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:666",
+   "at": "crates/kdgame/src/core/config.rs:669",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -25997,7 +26129,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:580",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26019,7 +26151,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:908",
+   "at": "crates/kdgame/src/core/config.rs:911",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -26030,7 +26162,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:900",
+   "at": "crates/kdgame/src/core/config.rs:903",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -26129,7 +26261,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:580",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26140,7 +26272,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::RETIRED_KEYS",
-   "at": "crates/kdgame/src/core/config.rs:203",
+   "at": "crates/kdgame/src/core/config.rs:204",
    "role": "Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mip",
    "verified": "test",
    "wired": true,
@@ -26162,7 +26294,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:932",
+   "at": "crates/kdgame/src/core/config.rs:935",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -26173,7 +26305,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:891",
+   "at": "crates/kdgame/src/core/config.rs:894",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -26184,7 +26316,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::init_registry",
-   "at": "crates/kdgame/src/core/config.rs:591",
+   "at": "crates/kdgame/src/core/config.rs:594",
    "role": "Явно засевает [`registry`] ≙ `sub_4908A0` + наложение файла до любого чтения; вызывается один раз из",
    "verified": "test",
    "wired": true,
@@ -26195,7 +26327,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::registered_default",
-   "at": "crates/kdgame/src/core/config.rs:311",
+   "at": "crates/kdgame/src/core/config.rs:314",
    "role": "Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.",
    "verified": "test",
    "wired": true,
@@ -26245,6 +26377,17 @@
    "wired": true,
    "cited_as": "sub_4908A0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4908A0",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4908A0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -26355,6 +26498,17 @@
    "wired": true,
    "cited_as": "0x490F6F",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_491CE0",
+   "ours": "level::shader::types::SecondUnitOp",
+   "at": "crates/kdgame/src/level/shader/types.rs:161",
+   "role": "Операция второй текстурной стадии устройства (`D3DTSS_COLOROP` стадии 1), которую `sub_4B4980` ставит сложенному слою по его `blendFunc`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_491CE0",
+   "kind": "enum",
    "noisy_symbol": false
   },
   {
@@ -27452,7 +27606,7 @@
   {
    "rva_fn": "sub_4979C0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -29092,7 +29246,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:666",
+   "at": "crates/kdgame/src/core/config.rs:669",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -29103,7 +29257,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::GAMMA_MIN",
-   "at": "crates/kdgame/src/core/config.rs:371",
+   "at": "crates/kdgame/src/core/config.rs:374",
    "role": "Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.",
    "verified": "test",
    "wired": true,
@@ -29114,7 +29268,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:677",
+   "at": "crates/kdgame/src/core/config.rs:680",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -29125,7 +29279,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "level::gpu::pipelines::BlitUniform",
-   "at": "crates/kdgame/src/level/gpu/pipelines.rs:138",
+   "at": "crates/kdgame/src/level/gpu/pipelines.rs:160",
    "role": "Собственный uniform прохода present/blit: sRGB ли реальный `frame.format` вызывающего, и значит нужна ли байт-сохраняющая пред-коррекция `gamma_to_linear`, которую `present_blit.wgsl` применяет перед автоматическим sRGB-",
    "verified": "none",
    "wired": true,
@@ -29180,7 +29334,7 @@
   {
    "rva_fn": "sub_4ACDB5",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:677",
+   "at": "crates/kdgame/src/core/config.rs:680",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -29191,7 +29345,7 @@
   {
    "rva_fn": "sub_4ACDCE",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:677",
+   "at": "crates/kdgame/src/core/config.rs:680",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -29818,7 +29972,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:666",
+   "at": "crates/kdgame/src/core/config.rs:669",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -29884,7 +30038,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:825",
+   "at": "crates/kdgame/src/core/config.rs:828",
    "role": "Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)",
    "verified": "test",
    "wired": true,
@@ -29983,7 +30137,7 @@
   {
    "rva_fn": "sub_4AF970",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -30863,7 +31017,7 @@
   {
    "rva_fn": "sub_4B2E00",
    "ours": "level::gpu::state::draw_is_transparent",
-   "at": "crates/kdgame/src/level/gpu/state.rs:227",
+   "at": "crates/kdgame/src/level/gpu/state.rs:238",
    "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
    "verified": "none",
    "wired": true,
@@ -30885,7 +31039,7 @@
   {
    "rva_fn": "sub_4B2E00",
    "ours": "level::shader::types::RenderStage::d3d_blend",
-   "at": "crates/kdgame/src/level/shader/types.rs:196",
+   "at": "crates/kdgame/src/level/shader/types.rs:226",
    "role": "Пара полей, по которой `sub_4B4980` решает сложение: `(SRCBLEND, DESTBLEND)` в нумерации `D3DBLEND` и включено ли смешивание (`ALPHABLENDENABLE`). Стадия без `blendFunc` или с `ONE ZERO` — выключено. {ДИЗ sub_4B2E00: `AL",
    "verified": "none",
    "wired": true,
@@ -30917,6 +31071,28 @@
   },
   {
    "rva_fn": "sub_4B36B0",
+   "ours": "level::gpu::types::SecondLayer",
+   "at": "crates/kdgame/src/level/gpu/types.rs:104",
+   "role": "Слой, сложенный с предыдущей стадией в один проход (`sub_4B36B0` → `sub_4B4980`): его цвет смешивается с цветом первой стадии операцией [`SecondUnitOp`], альфы перемножаются, а проверку альфы, смешивание с кадром и глуби",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B36B0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B36B0",
+   "ours": "level::scene::load::static_level::needs_single_pass",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:647",
+   "role": "Нужно ли слою на второй стадии рисоваться в ОДНОМ проходе с первой стадией `base`, а не своим.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B36B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B36B0",
    "ours": "level::shader::stage::parse_blend_factor",
    "at": "crates/kdgame/src/level/shader/stage.rs:421",
    "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
@@ -30928,8 +31104,19 @@
   },
   {
    "rva_fn": "sub_4B36B0",
+   "ours": "level::shader::types::SecondUnitOp",
+   "at": "crates/kdgame/src/level/shader/types.rs:161",
+   "role": "Операция второй текстурной стадии устройства (`D3DTSS_COLOROP` стадии 1), которую `sub_4B4980` ставит сложенному слою по его `blendFunc`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B36B0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B36B0",
    "ours": "level::shader::types::StageList::second_unit_stages",
-   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "at": "crates/kdgame/src/level/shader/types.rs:297",
    "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
    "verified": "test",
    "wired": true,
@@ -30951,7 +31138,7 @@
   {
    "rva_fn": "sub_4B3900",
    "ours": "level::shader::types::StageList::second_unit_stages",
-   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "at": "crates/kdgame/src/level/shader/types.rs:297",
    "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
    "verified": "test",
    "wired": true,
@@ -30973,7 +31160,7 @@
   {
    "rva_fn": "sub_4B3AB0",
    "ours": "level::shader::types::StageList::second_unit_stages",
-   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "at": "crates/kdgame/src/level/shader/types.rs:297",
    "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
    "verified": "test",
    "wired": true,
@@ -30995,7 +31182,7 @@
   {
    "rva_fn": "sub_4B3C80",
    "ours": "level::gpu::state::tex_transform_matrix",
-   "at": "crates/kdgame/src/level/gpu/state.rs:132",
+   "at": "crates/kdgame/src/level/gpu/state.rs:138",
    "role": "Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.",
    "verified": "test",
    "wired": true,
@@ -31017,7 +31204,7 @@
   {
    "rva_fn": "sub_4B3EE1",
    "ours": "level::gpu::state::tex_transform_matrix",
-   "at": "crates/kdgame/src/level/gpu/state.rs:132",
+   "at": "crates/kdgame/src/level/gpu/state.rs:138",
    "role": "Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.",
    "verified": "test",
    "wired": true,
@@ -31028,7 +31215,7 @@
   {
    "rva_fn": "sub_4B41E0",
    "ours": "level::gpu::state::quantize_wave_byte",
-   "at": "crates/kdgame/src/level/gpu/state.rs:123",
+   "at": "crates/kdgame/src/level/gpu/state.rs:129",
    "role": "`clamp_round(value * 255.0, 0, 255)`, воспроизведено долей `[0.0, 1.0]` от 255 (байтовое квантование `sub_4B41E0`), чтобы множитель с CPU совпадал с байтовой точностью `D3DCOLOR` оригинала, а не пропускал сырое незажатое",
    "verified": "none",
    "wired": true,
@@ -31094,7 +31281,7 @@
   {
    "rva_fn": "sub_4B4560",
    "ours": "level::gpu::resources::texture_extra_mips",
-   "at": "crates/kdgame/src/level/gpu/resources.rs:126",
+   "at": "crates/kdgame/src/level/gpu/resources.rs:138",
    "role": "Уровни mip ПОСЛЕ нулевого для прохода вне `gpu` (частицы): та же цепочка и то же ограничение, что у текстур уровня, как кортежи `(ширина, высота, RGBA8)`. Оригинал строит цепочку для любой текстуры (`system.video.mipmap`",
    "verified": "none",
    "wired": true,
@@ -31104,8 +31291,19 @@
   },
   {
    "rva_fn": "sub_4B4980",
+   "ours": "level::gpu::types::SecondLayer",
+   "at": "crates/kdgame/src/level/gpu/types.rs:104",
+   "role": "Слой, сложенный с предыдущей стадией в один проход (`sub_4B36B0` → `sub_4B4980`): его цвет смешивается с цветом первой стадии операцией [`SecondUnitOp`], альфы перемножаются, а проверку альфы, смешивание с кадром и глуби",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4980",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4980",
    "ours": "level::shader::types::RenderStage::d3d_blend",
-   "at": "crates/kdgame/src/level/shader/types.rs:196",
+   "at": "crates/kdgame/src/level/shader/types.rs:226",
    "role": "Пара полей, по которой `sub_4B4980` решает сложение: `(SRCBLEND, DESTBLEND)` в нумерации `D3DBLEND` и включено ли смешивание (`ALPHABLENDENABLE`). Стадия без `blendFunc` или с `ONE ZERO` — выключено. {ДИЗ sub_4B2E00: `AL",
    "verified": "none",
    "wired": true,
@@ -31115,8 +31313,30 @@
   },
   {
    "rva_fn": "sub_4B4980",
+   "ours": "level::shader::types::SecondUnitOp",
+   "at": "crates/kdgame/src/level/shader/types.rs:161",
+   "role": "Операция второй текстурной стадии устройства (`D3DTSS_COLOROP` стадии 1), которую `sub_4B4980` ставит сложенному слою по его `blendFunc`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4980",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4980",
+   "ours": "level::shader::types::SecondUnitOp::for_stage",
+   "at": "crates/kdgame/src/level/shader/types.rs:175",
+   "role": "Операция по `blendFunc` слоя; `None` — пары нет в таблице `sub_4B4980` (такой слой не складывается).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4980",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4980",
    "ours": "level::shader::types::StageList::folds_to_lightmap_pair",
-   "at": "crates/kdgame/src/level/shader/types.rs:240",
+   "at": "crates/kdgame/src/level/shader/types.rs:270",
    "role": "Является ли материал быстрым сложенным путём: последовательность РОВНО непрозрачная `map`-стадия с повторяющейся адресацией, затем стадия `$lightmap` со смешиванием `dst_color src_color` — двухстадийный multitexture-fold",
    "verified": "test",
    "wired": true,
@@ -31127,7 +31347,7 @@
   {
    "rva_fn": "sub_4B4980",
    "ours": "level::shader::types::StageList::second_unit_stages",
-   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "at": "crates/kdgame/src/level/shader/types.rs:297",
    "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
    "verified": "test",
    "wired": true,
@@ -31147,10 +31367,21 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4B4A89",
+   "ours": "level::shader::types::SecondUnitOp",
+   "at": "crates/kdgame/src/level/shader/types.rs:161",
+   "role": "Операция второй текстурной стадии устройства (`D3DTSS_COLOROP` стадии 1), которую `sub_4B4980` ставит сложенному слою по его `blendFunc`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4B4A89",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4B4A90",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4B4A90",
@@ -31172,7 +31403,7 @@
    "rva_fn": "sub_4B4AAC",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x4B4AAC",
@@ -31226,7 +31457,7 @@
   {
    "rva_fn": "sub_4B64C0",
    "ours": "level::gpu::state::tex_transform_matrix",
-   "at": "crates/kdgame/src/level/gpu/state.rs:132",
+   "at": "crates/kdgame/src/level/gpu/state.rs:138",
    "role": "Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.",
    "verified": "test",
    "wired": true,
@@ -32095,7 +32326,7 @@
   {
    "rva_fn": "sub_4BA010",
    "ours": "level::scene::ui::helper_window::OK",
-   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:17",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:19",
    "role": "Имена виджетов окна (`sub_4BA010`).",
    "verified": "none",
    "wired": true,
@@ -32129,7 +32360,7 @@
    "rva_fn": "sub_4BA330",
    "ours": "level::scene::ui::helper_window",
    "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
-   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`.",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4BA330",
@@ -32137,10 +32368,32 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4BA330",
+   "ours": "level::scene::ui::helper_window::GameScene::pump_helper_window",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:213",
+   "role": "Ввод модального окна (`sub_4BA330` и обработчик кликов листа): четыре клавиши закрывают по отпусканию, `ok` и галки действуют отпусканием над тем же виджетом, колесо и стрелки листают `content`; всё остальное съедено.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4BA330",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BA330",
+   "ours": "level::scene::ui::helper_window::GameScene::wheel_helper_content",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:293",
+   "role": "`{ПСК sub_4BA330}` колесо листает `content`, если курсор над ним или над пустым местом (не над другим виджетом окна); шаг — `sub_4879E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4BA330",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4BA410",
    "ours": "level::scene::ui::helper_window",
    "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
-   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`.",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4BA410",
@@ -32266,6 +32519,17 @@
    "wired": true,
    "cited_as": "sub_4BA8C0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BA970",
+   "ours": "level::scene::ui::helper_window",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4BA970",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -32503,7 +32767,7 @@
    "rva_fn": "sub_4BBD60",
    "ours": "level::scene::ui::helper_window",
    "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
-   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`.",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4BBD60",
@@ -32943,7 +33207,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "core::config::EFFECTS_QUALITY_MIN",
-   "at": "crates/kdgame/src/core/config.rs:375",
+   "at": "crates/kdgame/src/core/config.rs:378",
    "role": "Зажим слайдера опций на `system.video.effectsquality` (`sub_4BD980`); сам сеттер не зажимает.",
    "verified": "test",
    "wired": true,
@@ -34377,7 +34641,7 @@
    "rva_fn": "sub_4D4000",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4D4000",
@@ -34387,8 +34651,8 @@
   {
    "rva_fn": "sub_4D4000",
    "ours": "logic::helper::new_game",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:514",
-   "role": "Новая игра ≙ `sub_4D4000` (`game.helper = 1`) и пересборка помощников: игрок снова видит подсказки, если выключал их ключом. Общий байт «показывать помощника» переживает (глобал процесса).",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:532",
+   "role": "Новая игра ≙ `sub_4D4000` (`game.helper = 1`) и пересборка помощников: игрок снова видит подсказки, если выключал их ключом. Общий байт «показывать помощника» переживает (глобал процесса). Ключ пишет и `kdgame.exe` (`sub",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4D4000",
@@ -37801,7 +38065,7 @@
    "rva_fn": "sub_508CC0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_508CC0",
@@ -37811,7 +38075,7 @@
   {
    "rva_fn": "sub_508CC0",
    "ours": "logic::helper::NAMES",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:38",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:47",
    "role": "Десять имён помощников по индексу (`sub_508CC0`).",
    "verified": "test",
    "wired": true,
@@ -37823,7 +38087,7 @@
    "rva_fn": "sub_5090F0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5090F0",
@@ -37833,7 +38097,7 @@
   {
    "rva_fn": "sub_5090F0",
    "ours": "logic::helper::Helpers::to_save",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:428",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:443",
    "role": "Снимок для сейва (`sub_5090F0` и поля классов).",
    "verified": "test",
    "wired": true,
@@ -37855,7 +38119,7 @@
   {
    "rva_fn": "sub_509150",
    "ours": "level::scene::ui::helper_window::GameScene::open_helper_window",
-   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:63",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:91",
    "role": "≙ `sub_509150` + `sub_5434F0`: гейт `game.helper`, сброс флагов первого показа и окно.",
    "verified": "none",
    "wired": true,
@@ -37867,7 +38131,7 @@
    "rva_fn": "sub_509150",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_509150",
@@ -37877,7 +38141,7 @@
   {
    "rva_fn": "sub_509150",
    "ours": "logic::helper::Helpers::begin_show",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:386",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:401",
    "role": "Начало показа (после гейта конфигом): первый показ сбрасывает флаги (`sub_509150`); отдаёт начальные галки окна.",
    "verified": "test",
    "wired": true,
@@ -37888,7 +38152,7 @@
   {
    "rva_fn": "sub_509150",
    "ours": "logic::helper::enabled",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:553",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:571",
    "role": "Гейт `game.helper` ≙ `sub_5A9F30` в начале `sub_509150`. {ВЫВ} Окна показываются, только когда в потоке запущена оболочка игры ([`shell_started`]): тесты, стенды и снимки без неё живут без подсказок, которые перехватили ",
    "verified": "test",
    "wired": true,
@@ -37900,7 +38164,7 @@
    "rva_fn": "sub_5091B9",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "0x5091B9",
@@ -37911,7 +38175,7 @@
    "rva_fn": "sub_5091D5",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "0x5091D5",
@@ -37921,7 +38185,7 @@
   {
    "rva_fn": "sub_50928A",
    "ours": "level::scene::ui::helper_window::GameScene::close_helper_window",
-   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:149",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:187",
    "role": "Закрыть окно: галки возвращаются в состояние помощников (`0x50928A..0x5092A1`).",
    "verified": "none",
    "wired": true,
@@ -37933,7 +38197,7 @@
    "rva_fn": "sub_50928A",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "0x50928A",
@@ -37943,7 +38207,7 @@
   {
    "rva_fn": "sub_50928A",
    "ours": "logic::helper::Helpers::finish_show",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:401",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:416",
    "role": "Конец показа: галки возвращаются в состояние (`0x50928A..0x5092A1`).",
    "verified": "test",
    "wired": true,
@@ -37954,7 +38218,7 @@
   {
    "rva_fn": "sub_5092A1",
    "ours": "level::scene::ui::helper_window::GameScene::close_helper_window",
-   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:149",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:187",
    "role": "Закрыть окно: галки возвращаются в состояние помощников (`0x50928A..0x5092A1`).",
    "verified": "none",
    "wired": true,
@@ -37966,7 +38230,7 @@
    "rva_fn": "sub_5092A1",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "0x5092A1",
@@ -37976,7 +38240,7 @@
   {
    "rva_fn": "sub_5092A1",
    "ours": "logic::helper::Helpers::finish_show",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:401",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:416",
    "role": "Конец показа: галки возвращаются в состояние (`0x50928A..0x5092A1`).",
    "verified": "test",
    "wired": true,
@@ -37988,7 +38252,7 @@
    "rva_fn": "sub_5092F0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5092F0",
@@ -37999,7 +38263,7 @@
    "rva_fn": "sub_5094E0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5094E0",
@@ -38010,7 +38274,7 @@
    "rva_fn": "sub_509530",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_509530",
@@ -38021,7 +38285,7 @@
    "rva_fn": "sub_5097C0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5097C0",
@@ -38032,7 +38296,7 @@
    "rva_fn": "sub_5098C0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5098C0",
@@ -38043,7 +38307,7 @@
    "rva_fn": "sub_509A60",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_509A60",
@@ -38054,7 +38318,7 @@
    "rva_fn": "sub_509A90",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_509A90",
@@ -38065,7 +38329,7 @@
    "rva_fn": "sub_509C70",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_509C70",
@@ -38076,7 +38340,7 @@
    "rva_fn": "sub_509FE0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_509FE0",
@@ -38087,7 +38351,7 @@
    "rva_fn": "sub_509FF0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_509FF0",
@@ -38097,7 +38361,7 @@
   {
    "rva_fn": "sub_509FF0",
    "ours": "logic::helper::BARTOLOMIU",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:55",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:70",
    "role": "Имя партнёра, разговор с которым взводит `bartolomiu_talk` (`sub_509FF0`).",
    "verified": "test",
    "wired": true,
@@ -38109,7 +38373,7 @@
    "rva_fn": "sub_50A1C0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_50A1C0",
@@ -38120,7 +38384,7 @@
    "rva_fn": "sub_50AA80",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_50AA80",
@@ -38130,7 +38394,7 @@
   {
    "rva_fn": "sub_50AA80",
    "ours": "logic::helper::Helpers::new",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:222",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:238",
    "role": "≙ `sub_50AA80`: по таблице строит помощников; общий байт — `1`.",
    "verified": "gold",
    "wired": true,
@@ -38142,7 +38406,7 @@
    "rva_fn": "sub_50AE30",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_50AE30",
@@ -38152,7 +38416,7 @@
   {
    "rva_fn": "sub_50AE30",
    "ours": "logic::helper::CHINA_TOWN",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:52",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:67",
    "role": "Уровень, на котором срабатывает `china_town_load` (`sub_50AE30`, случай 9: `\"china_town\"`).",
    "verified": "none",
    "wired": true,
@@ -38163,8 +38427,8 @@
   {
    "rva_fn": "sub_50AE30",
    "ours": "logic::helper::MenuForm::code",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:131",
-   "role": "`{ПСК sub_50AE30}` аргумент `a4` конструктора `MenuHelper`.",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:148",
+   "role": "`{ДИЗ sub_5420A0..sub_5424E0}` код формы в событии 11; `{ПСК sub_50AE30}` тот же код — аргумент `a4` конструктора `MenuHelper`.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_50AE30",
@@ -38174,7 +38438,7 @@
   {
    "rva_fn": "sub_50B130",
    "ours": "level::scene::ui::helper_window::GameScene::helper_frame",
-   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:36",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:53",
    "role": "≙ `sub_50B130`, один кадр менеджера: `F1` — аргумент тика; пора показаться — в очередь, из очереди — по одному.",
    "verified": "none",
    "wired": true,
@@ -38186,7 +38450,7 @@
    "rva_fn": "sub_50B130",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_50B130",
@@ -38196,7 +38460,7 @@
   {
    "rva_fn": "sub_50B130",
    "ours": "logic::helper::Helpers::tick",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:338",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:353",
    "role": "≙ `sub_50B130`: один кадр. `force` — F1. Возвращает окна, которые пора показать (по порядку).",
    "verified": "test",
    "wired": true,
@@ -38697,6 +38961,17 @@
    "wired": true,
    "cited_as": "sub_50BC40",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50BD50",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_50BD50",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -39705,7 +39980,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "level::scene::ui::ingame_menu::GameScene::perform_ui_save",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:158",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:153",
    "role": "Записать сейв в слот — общий хвост кнопки `save` панели, F5 и «да» вопроса `mm_resaving`. Гейт «мир осел» СНЯТ: у оригинала тракт записи (`sub_465200` → `sub_50EC10`) не проверяет НИЧЕГО; модальность экрана держит мир ст",
    "verified": "none",
    "wired": true,
@@ -39722,6 +39997,17 @@
    "wired": true,
    "cited_as": "sub_50EC10",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50EC10",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_50EC10",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -55578,7 +55864,7 @@
   {
    "rva_fn": "sub_5275C0",
    "ours": "level::scene::tactical::movement::REACT_PRB_FACTOR",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1310",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1314",
    "role": "`dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ({ДАН}, золотая таблица в заметке `sub_5275C0",
    "verified": "none",
    "wired": true,
@@ -55996,7 +56282,7 @@
   {
    "rva_fn": "sub_527930",
    "ours": "logic::accuracy::shot_accuracy",
-   "at": "crates/kdgame/src/logic/combat/accuracy.rs:211",
+   "at": "crates/kdgame/src/logic/combat/accuracy.rs:260",
    "role": "Целиком `sub_527930`: конусный гейт, формула на дальности, которую он оставляет, зажим и усечение, в порядке оригинала. `cone_angle_degrees` — `+0x98` оружия. Нужное для настоящей стрельбы; [`shot_accuracy_percent`] — ср",
    "verified": "gold",
    "wired": true,
@@ -56173,7 +56459,7 @@
   {
    "rva_fn": "sub_527A10",
    "ours": "logic::accuracy::aim_range_after_cone",
-   "at": "crates/kdgame/src/logic/combat/accuracy.rs:201",
+   "at": "crates/kdgame/src/logic/combat/accuracy.rs:250",
    "role": "Дальность, на которой считается формула, когда конус сказал своё (`0x527A10`..`0x527A98`). Между порогами оригинал берёт не настоящую дальность: толкает точку прицела ОТ стрелка с коэффициентом `max_scatter / cone_radius",
    "verified": "none",
    "wired": true,
@@ -56184,7 +56470,7 @@
   {
    "rva_fn": "sub_527A98",
    "ours": "logic::accuracy::aim_range_after_cone",
-   "at": "crates/kdgame/src/logic/combat/accuracy.rs:201",
+   "at": "crates/kdgame/src/logic/combat/accuracy.rs:250",
    "role": "Дальность, на которой считается формула, когда конус сказал своё (`0x527A10`..`0x527A98`). Между порогами оригинал берёт не настоящую дальность: толкает точку прицела ОТ стрелка с коэффициентом `max_scatter / cone_radius",
    "verified": "none",
    "wired": true,
@@ -56690,7 +56976,7 @@
   {
    "rva_fn": "sub_528110",
    "ours": "level::scene::tactical::movement::REACT_PRB_FACTOR",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1310",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1314",
    "role": "`dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ({ДАН}, золотая таблица в заметке `sub_5275C0",
    "verified": "none",
    "wired": true,
@@ -61044,6 +61330,17 @@
    "noisy_symbol": true
   },
   {
+   "rva_fn": "sub_52FA00",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52FA00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_52FB50",
    "ours": "logic::pol::journal::NewsPool::len",
    "at": "crates/kdgame/src/logic/pol/journal.rs:550",
@@ -62047,7 +62344,7 @@
   {
    "rva_fn": "sub_531020",
    "ours": "level::scene::tactical::movement::REACT_PRB_FACTOR",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1310",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1314",
    "role": "`dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ({ДАН}, золотая таблица в заметке `sub_5275C0",
    "verified": "none",
    "wired": true,
@@ -65076,7 +65373,7 @@
    "rva_fn": "sub_5420A0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5420A0",
@@ -65084,13 +65381,13 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_542210",
-   "ours": "level::scene::ui::helper_window::GameScene::helper_form_of",
-   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:23",
-   "role": "Какую форму меню открыл экран (`MenuHelper` слушает коды 2/4/5 события 11 — `sub_542210`, `sub_542340`, `sub_5424E0`; код 1 — внутриигровое меню).",
-   "verified": "none",
+   "rva_fn": "sub_5420A0",
+   "ours": "logic::helper::MenuForm::code",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:148",
+   "role": "`{ДИЗ sub_5420A0..sub_5424E0}` код формы в событии 11; `{ПСК sub_50AE30}` тот же код — аргумент `a4` конструктора `MenuHelper`.",
+   "verified": "test",
    "wired": true,
-   "cited_as": "sub_542210",
+   "cited_as": "sub_5420A0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -65098,7 +65395,7 @@
    "rva_fn": "sub_542210",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_542210",
@@ -65107,20 +65404,9 @@
   },
   {
    "rva_fn": "sub_542340",
-   "ours": "level::scene::ui::helper_window::GameScene::helper_form_of",
-   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:23",
-   "role": "Какую форму меню открыл экран (`MenuHelper` слушает коды 2/4/5 события 11 — `sub_542210`, `sub_542340`, `sub_5424E0`; код 1 — внутриигровое меню).",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_542340",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_542340",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_542340",
@@ -65129,24 +65415,24 @@
   },
   {
    "rva_fn": "sub_5424E0",
-   "ours": "level::scene::ui::helper_window::GameScene::helper_form_of",
-   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:23",
-   "role": "Какую форму меню открыл экран (`MenuHelper` слушает коды 2/4/5 события 11 — `sub_542210`, `sub_542340`, `sub_5424E0`; код 1 — внутриигровое меню).",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_5424E0",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_5424E0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5424E0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5424E0",
+   "ours": "logic::helper::MenuForm::code",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:148",
+   "role": "`{ДИЗ sub_5420A0..sub_5424E0}` код формы в событии 11; `{ПСК sub_50AE30}` тот же код — аргумент `a4` конструктора `MenuHelper`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5424E0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -65164,7 +65450,7 @@
    "rva_fn": "sub_542BD0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_542BD0",
@@ -65196,7 +65482,7 @@
   {
    "rva_fn": "sub_5434F0",
    "ours": "level::scene::ui::helper_window::GameScene::open_helper_window",
-   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:63",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:91",
    "role": "≙ `sub_509150` + `sub_5434F0`: гейт `game.helper`, сброс флагов первого показа и окно.",
    "verified": "none",
    "wired": true,
@@ -65306,7 +65592,7 @@
   {
    "rva_fn": "sub_545650",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -67663,7 +67949,7 @@
   {
    "rva_fn": "sub_547CC0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -68049,7 +68335,7 @@
   {
    "rva_fn": "sub_548450",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -70876,7 +71162,7 @@
   {
    "rva_fn": "sub_54F6E0",
    "ours": "level::scene::ui::ingame_menu::GameScene::pump_ingame_menu",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:251",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:246",
    "role": "Одно событие ввода при поднятом внутриигровом меню. `Some(cmd)` — событие СЪЕДЕНО; съедено всё, кроме событий, которыми владеет окно (resize, focus, close): у оригинала менеджер ввода уровня не тикается вовсе, пока `Opti",
    "verified": "none",
    "wired": true,
@@ -70920,7 +71206,7 @@
   {
    "rva_fn": "sub_54F770",
    "ours": "level::scene::ui::ingame_menu::GameScene::pump_ingame_menu",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:251",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:246",
    "role": "Одно событие ввода при поднятом внутриигровом меню. `Some(cmd)` — событие СЪЕДЕНО; съедено всё, кроме событий, которыми владеет окно (resize, focus, close): у оригинала менеджер ввода уровня не тикается вовсе, пока `Opti",
    "verified": "none",
    "wired": true,
@@ -71447,6 +71733,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_550670",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_550670",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_550760",
    "ours": "level::scene::ui::hero_info",
    "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
@@ -71471,7 +71768,7 @@
   {
    "rva_fn": "sub_550850",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -71757,7 +72054,7 @@
   {
    "rva_fn": "sub_550B40",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:673",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:667",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -74443,10 +74740,21 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_55B060",
+   "ours": "level::scene::load::static_level::second_unit_rules",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_55B060",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_55B1F0",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_55B1F0",
@@ -74468,7 +74776,7 @@
    "rva_fn": "sub_55B24B",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x55B24B",
@@ -75891,7 +76199,7 @@
   {
    "rva_fn": "sub_55D7B0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -75969,7 +76277,7 @@
    "rva_fn": "sub_55DBF0",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_55DBF0",
@@ -77998,7 +78306,7 @@
   {
    "rva_fn": "sub_568070",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -78075,7 +78383,7 @@
   {
    "rva_fn": "sub_568180",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -79055,7 +79363,7 @@
   {
    "rva_fn": "sub_569E80",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1282",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1286",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -79352,7 +79660,7 @@
   {
    "rva_fn": "sub_56A420",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -79594,7 +79902,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -79913,7 +80221,7 @@
   {
    "rva_fn": "sub_56B270",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -80122,7 +80430,7 @@
   {
    "rva_fn": "sub_56B780",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -80144,7 +80452,7 @@
   {
    "rva_fn": "sub_56B830",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -80177,7 +80485,7 @@
   {
    "rva_fn": "sub_56B990",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -81742,7 +82050,7 @@
   {
    "rva_fn": "sub_56EBC0",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1282",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1286",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -81995,7 +82303,7 @@
   {
    "rva_fn": "sub_56EFF0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:154",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:160",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -82061,7 +82369,7 @@
   {
    "rva_fn": "sub_56F9F0",
    "ours": "level::scene::ui::ingame_menu::GameScene::close_ingame_menu",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:65",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:61",
    "role": "≙ хвост `FormMgr::pump`, снимающий оверлей, плюс `GameForm::on_enter` (`sub_56F9F0`), чьё первое действие — `sub_466610(gs, 8, 0)`.",
    "verified": "test",
    "wired": true,
@@ -90152,7 +90460,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -90604,7 +90912,7 @@
   {
    "rva_fn": "sub_5823E0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -90693,7 +91001,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -95099,7 +95407,7 @@
   {
    "rva_fn": "sub_597C10",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -95176,7 +95484,7 @@
   {
    "rva_fn": "sub_597C80",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:662",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -99412,7 +99720,7 @@
    "rva_fn": "sub_5A9F30",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5A9F30",
@@ -99422,7 +99730,7 @@
   {
    "rva_fn": "sub_5A9F30",
    "ours": "logic::helper::enabled",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:553",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:571",
    "role": "Гейт `game.helper` ≙ `sub_5A9F30` в начале `sub_509150`. {ВЫВ} Окна показываются, только когда в потоке запущена оболочка игры ([`shell_started`]): тесты, стенды и снимки без неё живут без подсказок, которые перехватили ",
    "verified": "test",
    "wired": true,
@@ -100556,7 +100864,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::tactical::movement::WalkReaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1302",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1306",
    "role": "Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `oper",
    "verified": "none",
    "wired": true,
@@ -109006,7 +109314,7 @@
   {
    "rva_fn": "sub_5BB8B0",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1282",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1286",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -110780,7 +111088,7 @@
   {
    "rva_fn": "sub_5BF570",
    "ours": "level::scene::tactical::movement::GameScene::halt_walk_at_hex",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1137",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1141",
    "role": "«Доехал и встал» перед не-давимым телом: общий хвост обрыва ходьбы, тот же финиш, что у [`Self::interrupt_walk_at_hex`], без чужих сообщений. `PassDrv` (`sub_5BF570`) отвечает «нельзя» — активность кончается штатно, тело",
    "verified": "none",
    "wired": true,
@@ -110945,7 +111253,7 @@
   {
    "rva_fn": "sub_5BFA80",
    "ours": "level::scene::tactical::movement::WalkReaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1302",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1306",
    "role": "Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `oper",
    "verified": "none",
    "wired": true,
@@ -111000,7 +111308,7 @@
   {
    "rva_fn": "sub_5BFE50",
    "ours": "level::scene::tactical::movement::WalkReaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1302",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1306",
    "role": "Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `oper",
    "verified": "none",
    "wired": true,
@@ -111296,10 +111604,32 @@
   },
   {
    "rva_fn": "sub_5C0720",
+   "ours": "core::config::RUN_ACCURACY_PENALTY_KEY",
+   "at": "crates/kdgame/src/core/config.rs:295",
+   "role": "YOLO: множитель (0..=300 %) штрафа точности за бег (`DecAccuracyDrv`, `sub_5C0720`): 100 — как у оригинала, 0 — бег точность не сбивает, см. [`crate::logic::accuracy::run_penalty_percent`].",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5C0720",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C0720",
    "ours": "level::scene::tactical::movement::GameScene::apply_run_accuracy_fall",
    "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1111",
    "role": "Слот 1 `DecAccuracyDrv` (`sub_5C0720`), на завершении активности движения (`a3 == 0`):",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C0720",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C0720",
+   "ours": "logic::accuracy::run_accuracy_fall",
+   "at": "crates/kdgame/src/logic/combat/accuracy.rs:200",
+   "role": "Штраф точности за бег — слот 1 `DecAccuracyDrv` (`{ДИЗ sub_5C0720}`, `0x5C0753`..`0x5C0784`):",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5C0720",
    "kind": "fn",
@@ -111324,6 +111654,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5C0720",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C0753",
+   "ours": "logic::accuracy::run_accuracy_fall",
+   "at": "crates/kdgame/src/logic/combat/accuracy.rs:200",
+   "role": "Штраф точности за бег — слот 1 `DecAccuracyDrv` (`{ДИЗ sub_5C0720}`, `0x5C0753`..`0x5C0784`):",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5C0753",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C0784",
+   "ours": "logic::accuracy::run_accuracy_fall",
+   "at": "crates/kdgame/src/logic/combat/accuracy.rs:200",
+   "role": "Штраф точности за бег — слот 1 `DecAccuracyDrv` (`{ДИЗ sub_5C0720}`, `0x5C0753`..`0x5C0784`):",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5C0784",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -122509,7 +122861,7 @@
   {
    "rva_fn": "sub_6332F0",
    "ours": "level::scene::ui::ingame_menu::GameScene::open_end_of_game_dialog",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:78",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:73",
    "role": "≙ хвост `LooseGameAct` (`0x6332F0`): модальное окно опций в режиме 2. `{ПСК}` `Screens::show(7)` + `setMode(2)` — та же дочь `GameScreen`, что `M` открывает в режиме 1 ([`Self::open_ingame_menu`]); `setMode(2)` переставл",
    "verified": "none",
    "wired": true,
@@ -124072,7 +124424,7 @@
   {
    "rva_fn": "sub_6514E4",
    "ours": "level::scene::ui::helper_window::IMAGES_DIR",
-   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:14",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:16",
    "role": "`{ДИЗ 0x6514E4}` каталог картинок строки таблицы.",
    "verified": "none",
    "wired": true,
@@ -124127,7 +124479,7 @@
   {
    "rva_fn": "sub_6561CC",
    "ours": "logic::helper::HELPER_PATH",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:35",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:44",
    "role": "`{ДИЗ 0x6561CC}` путь таблицы, как пишет образ.",
    "verified": "none",
    "wired": true,
@@ -124397,6 +124749,28 @@
    "wired": true,
    "cited_as": "sub_67B9D0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_67BDE0",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_67BDE0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_67BEA0",
+   "ours": "logic::helper",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:1",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_67BEA0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -129458,7 +129832,7 @@
    "rva_fn": "sub_6B1B63",
    "ours": "logic::helper",
    "at": "crates/kdgame/src/logic/ui/helper.rs:1",
-   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Помеченное расхождение с 1.64 — в `kdgame.exe` помощника нет, но данные KDR (`Scripts/Logic/helper.txt`, `Scripts/Interface/HelperScreen.txt`, `str_",
+   "role": "«Помощник» доремастера (`game.exe`): окна-подсказки по десяти событиям. Живёт ТОЛЬКО у КДР 1.8 ([`engine_has_helper`]); у ремастера и «Власти Закона» (`kdgame.exe` 1.64 и 2.1) его нет: подсистема в образе осталась мёртвы",
    "verified": "none",
    "wired": true,
    "cited_as": "0x6B1B63",
@@ -129485,6 +129859,28 @@
    "wired": true,
    "cited_as": "0x6BEB40",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6CAB50",
+   "ours": "level::scene::ui::helper_window",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6CAB50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6CAB8B",
+   "ours": "level::scene::ui::helper_window",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6CAB8B",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -129765,7 +130161,7 @@
   {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:666",
+   "at": "crates/kdgame/src/core/config.rs:669",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -131690,6 +132086,17 @@
   },
   {
    "rva_fn": "sub_70DB88",
+   "ours": "level::scene::ui::helper_window",
+   "at": "crates/kdgame/src/level/scene/ui/helper_window.rs:1",
+   "role": "Интерфейс: окно «Помощника» (`HelperScreen`), F1 и кадр менеджера. Автоматы — [`crate::logic::helper`]; разведка — `docs/spec-b3a-helper.md`. Окно бывает только у КДР 1.8 ([`crate::logic::helper::engine_has_helper`]): у ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DB88",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DB88",
    "ours": "shell::options_screen::input::OptionsScreenView::on_key",
    "at": "crates/kdgame/src/shell/options_screen/input.rs:259",
    "role": "Клавиша. Действуют только ОТПУСКАНИЯ и только при видимой панели сейвов: {ДИЗ} `sub_47FC00` и поле правки `sub_460BE0` читают массив отпусканий `0x70DB88`; клавиатуру панель получает, когда она видна (`sub_4BAD60` провер",
@@ -131779,7 +132186,7 @@
   {
    "rva_fn": "sub_70DBC7",
    "ours": "level::scene::ui::ingame_menu::GameScene::quicksave",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:223",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:218",
    "role": "F5 (DIK `0x3F`, `0x70DBC7`) — квиксейв (`sub_465200(shell, 0, 1)`). Слот записи — более СТАРЫЙ из `save0`/`save1` по mtime (`saves::quick_save_target`, ≙ `sub_4649F0`), подпись записи — `os_quicksave`; быстрого слота-фай",
    "verified": "none",
    "wired": true,
@@ -131790,7 +132197,7 @@
   {
    "rva_fn": "sub_70DBCB",
    "ours": "level::scene::ui::ingame_menu::GameScene::quickload",
-   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:229",
+   "at": "crates/kdgame/src/level/scene/ui/ingame_menu.rs:224",
    "role": "F9 (DIK `0x43`, `0x70DBCB`) — квиклоад (`sub_465200(shell, 0, 0)`). Источник — более СВЕЖИЙ из `save0`/`save1` (`saves::quick_load_source`): после F5 это только что записанный слот. Файл читается сразу: отказ — строка в ",
    "verified": "none",
    "wired": true,

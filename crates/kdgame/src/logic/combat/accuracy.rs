@@ -188,6 +188,55 @@ pub const ACCURACY_MAX: f32 = 100.0;
 /// ключа в `unit_inv.txt` НЕТ: это голая константа образа (читателя ключа в поставке не найдено, авторские значения конфига не затираем).
 pub const ACCURACY_RECOVERY_LIMIT: i32 = 20;
 
+/// Наибольшее значение ползунка YOLO `port.yolo.run_accuracy_penalty`, в процентах.
+pub const RUN_PENALTY_MAX_PERCENT: i64 = 300;
+
+/// Штраф точности за бег — слот 1 `DecAccuracyDrv` (`{ДИЗ sub_5C0720}`, `0x5C0753`..`0x5C0784`):
+/// `d = min(trunc((счётчик - 1) * accuracy_fall_factor), действующая_точность)`, с нулём снизу.
+/// `percent` — множитель YOLO `{ОТСТ решение владельца}`: `100` даёт ровно формулу оригинала
+/// (умножение на `1.0` точно), `0` — штрафа нет, `200` — вдвое больше. Восстановление
+/// ([`ACCURACY_RECOVERY_LIMIT`] за ход) не трогается: больший долг просто снимается дольше.
+#[must_use]
+pub fn run_accuracy_fall(
+    entered_hexes: u32,
+    fall_factor: f32,
+    percent: i64,
+    effective: i32,
+) -> i32 {
+    // `(счётчик - 1)`: первый вход гекса бесплатен; `trunc` — тот же `cvttss2si`.
+    let mut raw = (entered_hexes.max(1) - 1) as f32 * fall_factor;
+    if percent != 100 {
+        raw *= percent.clamp(0, RUN_PENALTY_MAX_PERCENT) as f32 / 100.0;
+    }
+    (raw.trunc() as i32).min(effective).max(0)
+}
+
+thread_local! {
+    /// Подмена для тестов одного потока: перекрывает и выключатель YOLO, и реестр. В бою `None`.
+    static RUN_PENALTY_OVERRIDE: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Шов тестов: закрепить ответ [`run_penalty_percent`] для ТЕКУЩЕГО потока (`None` — снять). Реестр процесса общий для потоков, поэтому тесты сцен задают множитель так.
+pub fn set_thread_run_penalty(forced: Option<i64>) {
+    RUN_PENALTY_OVERRIDE.with(|cell| cell.set(forced));
+}
+
+/// Действующий множитель штрафа за бег в процентах: `100` (как у оригинала), пока YOLO mode
+/// выключен; иначе ключ [`crate::core::config::RUN_ACCURACY_PENALTY_KEY`], зажатый в
+/// `0..=`[`RUN_PENALTY_MAX_PERCENT`]. Читается из реестра при каждом списании — правка в окне
+/// настроек доходит сразу.
+#[must_use]
+pub fn run_penalty_percent() -> i64 {
+    if let Some(forced) = RUN_PENALTY_OVERRIDE.with(std::cell::Cell::get) {
+        return forced.clamp(0, RUN_PENALTY_MAX_PERCENT);
+    }
+    if !crate::core::yolo::enabled() {
+        return 100;
+    }
+    crate::core::config::registry_int(crate::core::config::RUN_ACCURACY_PENALTY_KEY)
+        .clamp(0, RUN_PENALTY_MAX_PERCENT)
+}
+
 /// Радиус конуса на дальности цели: `distance * tan(angle)`, угол в ГРАДУСАХ. `angle_degrees` — `+0x98` оружия; `distance` — 2D (x, y) дальность от стрелка до точки прицела (высоту оригинал здесь игнорирует, в отличие от расстояния самой формулы).
 #[must_use]
 pub fn cone_radius(distance: f32, angle_degrees: f32) -> f32 {
@@ -511,6 +560,39 @@ mod tests {
         assert!(
             very_far < 0.0,
             "expected a negative percentage, got {very_far}"
+        );
+    }
+
+    /// Ползунок штрафа за бег: 100 % — формула `sub_5C0720` без изменений, 0 % — штрафа нет, 200 % — вдвое; потолок — действующая точность.
+    #[test]
+    fn the_run_penalty_slider_scales_the_fall() {
+        // 9 вошедших гексов при `accuracy_fall_factor = 1`: оригинал списывает 8.
+        assert_eq!(run_accuracy_fall(9, 1.0, 100, 60), 8);
+        assert_eq!(run_accuracy_fall(9, 1.0, 0, 60), 0);
+        assert_eq!(run_accuracy_fall(9, 1.0, 200, 60), 16);
+        assert_eq!(run_accuracy_fall(9, 1.0, 300, 60), 24);
+        // Сверх 300 % и ниже нуля — зажим.
+        assert_eq!(run_accuracy_fall(9, 1.0, 1000, 60), 24);
+        assert_eq!(run_accuracy_fall(9, 1.0, -50, 60), 0);
+        // Первый гекс бесплатен при любом множителе; потолок — действующая точность.
+        assert_eq!(run_accuracy_fall(1, 1.0, 300, 60), 0);
+        assert_eq!(run_accuracy_fall(30, 1.0, 200, 40), 40);
+        // Усечение к нулю, как `cvttss2si`: 3 * 1.5 = 4.5 -> 4.
+        assert_eq!(run_accuracy_fall(4, 1.5, 100, 60), 4);
+        assert_eq!(run_accuracy_fall(4, 1.5, 50, 60), 2);
+    }
+
+    #[test]
+    fn the_run_penalty_is_original_while_yolo_is_off() {
+        crate::core::yolo::set_thread_override(Some(false));
+        assert_eq!(run_penalty_percent(), 100);
+        crate::core::yolo::set_thread_override(None);
+        set_thread_run_penalty(Some(500));
+        assert_eq!(run_penalty_percent(), RUN_PENALTY_MAX_PERCENT);
+        set_thread_run_penalty(None);
+        assert_eq!(
+            crate::core::config::registered_default(crate::core::config::RUN_ACCURACY_PENALTY_KEY),
+            Some(crate::core::config::Setting::Int(100))
         );
     }
 }

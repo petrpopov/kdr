@@ -1,7 +1,8 @@
 //! Раздел «Клавиши» страницы «Управление»: действия реестра ([`options::keymap`]), переназначение захватом клавиши, предупреждение о спорах.
 //!
 //! Захват берёт ФИЗИЧЕСКУЮ клавишу (`physical_key`): игра читает положение клавиши, а не букву раскладки. egui не различает цифровую панель и основной ряд, поэтому клавиши панели (`Num +`, `Num Enter`, …) назначаются из списка.
-use super::{label_cell, OptionsApp};
+use super::rows::{self, Table};
+use super::OptionsApp;
 use crate::theme;
 use eframe::egui::{self, Key, RichText};
 use options::keymap::{self, ActionDef, Section, KEY_NAMES};
@@ -168,19 +169,14 @@ impl OptionsApp {
     }
 
     pub(super) fn keys_section(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(10.0);
+        ui.add_space(14.0);
         ui.horizontal(|ui| {
             ui.heading("Клавиши");
             super::help_link(ui, &keys_help_url(), "клавиши");
         });
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(format!(
-                "Нажмите «Назначить» и затем нужную клавишу (Esc — отмена); «+» добавляет вторую клавишу, «Из списка» нужна для клавиш цифровой панели. Если одна клавиша стоит на двух действиях, сработает то, что выше в списке — окно предупредит. Esc, Shift, Ctrl, Alt и клавиши внутри окон игры (подтверждения, ввод текста) не переназначаются. Файл: {}",
-                self.shown(&self.keys_path)
-            ))
-            .weak()
-            .small(),
+        rows::hint(
+            ui,
+            "«Назначить» — и нажмите клавишу (Esc — отмена), «+» — вторая клавиша, «Из списка» — клавиши цифровой панели. Esc, Shift, Ctrl и Alt не переназначаются.",
         );
         ui.add_space(6.0);
         self.poll_capture(&ui.ctx().clone());
@@ -217,16 +213,28 @@ impl OptionsApp {
                 }
             }
         });
-        ui.separator();
+        ui.add_space(6.0);
+        let layout = KeyLayout::for_width(ui.available_width() - 16.0, ui.spacing().item_spacing.x);
+        let mut table = Table::new();
+        if !layout.stacked {
+            table.columns(
+                ui,
+                &[
+                    (layout.name, "Действие"),
+                    (theme::KEY_CELL_WIDTH, "Клавиши"),
+                    (0.0, ""),
+                ],
+            );
+        }
         for def in section_defs(self.keys_tab, self.show_all) {
-            self.key_row(ui, def);
+            table.row(ui, |ui| self.key_row(ui, def, layout));
         }
         let conflicts = self.keymap.conflicts();
         if !conflicts.is_empty() {
             ui.add_space(8.0);
             ui.label(
                 RichText::new(format!(
-                    "Споров на одной клавише: {}. Игра применит верхнее действие списка.",
+                    "Одна клавиша на двух действиях: {}. Сработает верхнее в списке.",
                     conflicts.len()
                 ))
                 .color(crate::theme::WARN),
@@ -234,90 +242,151 @@ impl OptionsApp {
         }
     }
 
-    fn key_row(&mut self, ui: &mut egui::Ui, def: &'static ActionDef) {
-        let capturing_here = self.capturing.is_some_and(|(id, _)| id == def.id);
-        ui.horizontal(|ui| {
-            label_cell(ui, def.label);
-            ui.add_enabled_ui(def.live, |ui| {
-                let keys = self.keymap.keys(def.id);
-                let text = if capturing_here {
-                    "нажмите клавишу…".to_owned()
-                } else if keys.is_empty() {
-                    "—".to_owned()
-                } else {
-                    keys.iter()
-                        .map(|k| keymap::key_title(k))
-                        .collect::<Vec<_>>()
-                        .join("  /  ")
-                };
-                ui.add_sized(
-                    crate::theme::KEY_CELL,
-                    egui::Label::new(RichText::new(text).monospace()),
+    /// Строка таблицы клавиш: действие и подсказка | клавиши | кнопки. Кнопки стоят в постоянных
+    /// ячейках (пустая ячейка, если кнопка не нужна), поэтому колонки ровные во всех строках.
+    fn key_row(&mut self, ui: &mut egui::Ui, def: &'static ActionDef, layout: KeyLayout) {
+        let name_cell = |ui: &mut egui::Ui, this: &Self| {
+            ui.label(def.label);
+            rows::hint(ui, def.hint);
+            if !def.live {
+                ui.label(
+                    RichText::new("Заложено на будущее: игра эту клавишу пока не читает.")
+                        .color(crate::theme::MUTED)
+                        .small(),
                 );
-                if ui.button("Назначить").clicked() {
-                    self.capturing = Some((def.id, false));
-                }
-                if ui
-                    .small_button("+")
-                    .on_hover_text("Добавить вторую клавишу")
-                    .clicked()
-                {
-                    self.capturing = Some((def.id, true));
-                }
-                let mut picked: Option<&'static str> = None;
-                egui::ComboBox::from_id_salt(("key_list", def.id))
-                    .selected_text("Из списка")
-                    .show_ui(ui, |ui| {
-                        for name in KEY_NAMES {
-                            if ui
-                                .selectable_label(false, keymap::key_title(name))
-                                .clicked()
-                            {
-                                picked = Some(name);
-                            }
-                        }
-                    });
-                if let Some(name) = picked {
-                    self.assign(def.id, name, false);
-                }
-                if !self.keymap.keys(def.id).is_empty()
-                    && ui
-                        .small_button("✕")
-                        .on_hover_text("Убрать клавишу")
-                        .clicked()
-                {
-                    self.keymap.set(def.id, &[]);
-                }
-                if !self.keymap.is_default(def.id)
-                    && ui
-                        .small_button("↺")
-                        .on_hover_text("Вернуть клавиши по умолчанию")
-                        .clicked()
-                {
-                    self.keymap.reset(def.id);
-                }
-            });
-        });
-        if !def.hint.is_empty() {
-            ui.label(RichText::new(def.hint).weak().small());
-        }
-        if !def.live {
-            ui.label(
-                RichText::new("Заложено под будущую функцию: пока игра эту клавишу не читает.")
-                    .color(crate::theme::MUTED)
+            }
+            for (key, other) in this.keymap.conflicts_of(def.id) {
+                let other_label = keymap::find(other).map_or(other, |d| d.label);
+                ui.label(
+                    RichText::new(format!(
+                        "{} занята ещё и действием «{other_label}»",
+                        keymap::key_title(key)
+                    ))
+                    .color(crate::theme::WARN)
                     .small(),
-            );
+                );
+            }
+        };
+        if layout.stacked {
+            name_cell(ui, self);
+            ui.horizontal(|ui| self.key_controls(ui, def));
+            return;
         }
-        for (key, other) in self.keymap.conflicts_of(def.id) {
-            let other_label = keymap::find(other).map_or(other, |d| d.label);
-            ui.label(
-                RichText::new(format!(
-                    "Клавиша {} занята ещё и действием «{other_label}»",
-                    keymap::key_title(key)
-                ))
-                .color(crate::theme::WARN)
-                .small(),
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(layout.name, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(layout.name);
+                    ui.add_space(4.0);
+                    name_cell(ui, self);
+                },
             );
+            self.key_controls(ui, def);
+        });
+    }
+
+    /// Клавиши действия и кнопки «Назначить», «+», «Из списка», «×», «↺».
+    fn key_controls(&mut self, ui: &mut egui::Ui, def: &'static ActionDef) {
+        let capturing_here = self.capturing.is_some_and(|(id, _)| id == def.id);
+        ui.add_enabled_ui(def.live, |ui| {
+            let keys = self.keymap.keys(def.id);
+            let text = if capturing_here {
+                "нажмите клавишу…".to_owned()
+            } else if keys.is_empty() {
+                "—".to_owned()
+            } else {
+                keys.iter()
+                    .map(|k| keymap::key_title(k))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            };
+            let color = if capturing_here {
+                theme::ACCENT
+            } else {
+                theme::TEXT
+            };
+            egui::Frame::new()
+                .fill(theme::KEY_FILL)
+                .stroke(egui::Stroke::new(1.0, theme::ROW_LINE))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(6, 3))
+                .show(ui, |ui| {
+                    ui.set_width(theme::KEY_CELL_WIDTH - 12.0);
+                    ui.add(
+                        egui::Label::new(RichText::new(text).monospace().color(color)).truncate(),
+                    );
+                });
+            if ui.button("Назначить").clicked() {
+                self.capturing = Some((def.id, false));
+            }
+            if ui
+                .add_sized(SMALL_CELL, egui::Button::new("+"))
+                .on_hover_text("Добавить вторую клавишу")
+                .clicked()
+            {
+                self.capturing = Some((def.id, true));
+            }
+            let mut picked: Option<&'static str> = None;
+            egui::ComboBox::from_id_salt(("key_list", def.id))
+                .selected_text("Из списка")
+                .width(LIST_WIDTH)
+                .show_ui(ui, |ui| {
+                    for name in KEY_NAMES {
+                        if ui
+                            .selectable_label(false, keymap::key_title(name))
+                            .clicked()
+                        {
+                            picked = Some(name);
+                        }
+                    }
+                });
+            if let Some(name) = picked {
+                self.assign(def.id, name, false);
+            }
+            if self.keymap.keys(def.id).is_empty() {
+                ui.allocate_exact_size(SMALL_CELL.into(), egui::Sense::hover());
+            } else if ui
+                .add_sized(SMALL_CELL, egui::Button::new("×"))
+                .on_hover_text("Убрать клавишу")
+                .clicked()
+            {
+                self.keymap.set(def.id, &[]);
+            }
+            if !self.keymap.is_default(def.id)
+                && ui
+                    .add_sized(SMALL_CELL, egui::Button::new("↺"))
+                    .on_hover_text("Вернуть клавиши по умолчанию")
+                    .clicked()
+            {
+                self.keymap.reset(def.id);
+            }
+        });
+    }
+}
+
+/// Маленькие кнопки строки клавиш («+», «×», «↺»).
+const SMALL_CELL: [f32; 2] = [28.0, 26.0];
+/// Ширина списка «Из списка».
+const LIST_WIDTH: f32 = 96.0;
+/// Ширина кнопок строки клавиш вместе с ячейкой клавиш (без колонки действия).
+const CONTROLS_WIDTH: f32 = theme::KEY_CELL_WIDTH + 104.0 + 3.0 * SMALL_CELL[0] + LIST_WIDTH + 30.0;
+
+/// Раскладка таблицы клавиш под ширину страницы.
+#[derive(Clone, Copy, Debug)]
+struct KeyLayout {
+    /// Ширина колонки «Действие».
+    name: f32,
+    /// Узко: действие и подсказка строкой выше, кнопки под ними.
+    stacked: bool,
+}
+
+impl KeyLayout {
+    fn for_width(width: f32, spacing: f32) -> Self {
+        let name = width - CONTROLS_WIDTH - 6.0 * spacing;
+        Self {
+            name: name.max(0.0),
+            stacked: name < 150.0,
         }
     }
 }

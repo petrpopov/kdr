@@ -10,6 +10,11 @@ const KDR21_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster_2.1";
 
 /// Прогон сценария на игре `game_dir`: `(прошёл ли, весь вывод бина)`; `None` — игры нет.
 fn run_scenario(game_dir: &str, scenario: &str) -> Option<(bool, String)> {
+    run_scenario_with_out(game_dir, scenario).map(|(ok, text, _)| (ok, text))
+}
+
+/// [`run_scenario`] плюс каталог вывода прогона (снимки сценария с относительным путём).
+fn run_scenario_with_out(game_dir: &str, scenario: &str) -> Option<(bool, String, PathBuf)> {
     if !Path::new(game_dir).is_dir() {
         eprintln!("нет {game_dir} — пропуск");
         return None;
@@ -35,7 +40,22 @@ fn run_scenario(game_dir: &str, scenario: &str) -> Option<(bool, String)> {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    Some((output.status.success(), text))
+    Some((output.status.success(), text, out))
+}
+
+/// Первый файл с именем `name` под `dir` (каталог сценария внутри `--out`).
+fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_file(&path, name) {
+                return Some(found);
+            }
+        } else if path.file_name().is_some_and(|file| file == name) {
+            return Some(path);
+        }
+    }
+    None
 }
 
 /// ВЗ: правки КДР (`kdrport_update/kdr/`, там свой `trigger inc_nturns`) к ВЗ не подключаются,
@@ -88,6 +108,50 @@ fn power_of_law_capitalised_door_opens() {
         log.contains("click object \"armory_door\" at hex 10844 -- cursor manager Use"),
         "курсор над дверью — «использовать»:\n{log}"
     );
+}
+
+/// ВЗ, pd_5floor: решётка шахты вокруг стеклянной комнаты (`met_constr`) не залита красно-белой
+/// полосой `run_eff01`. Полоса лежит на второй стадии устройства в проходе маски
+/// (`sub_4B36B0` → `sub_4B4980`, `BLENDTEXTUREALPHA`, альфа — произведение, проверка альфы маски)
+/// и видна только огоньками; своим проходом (альфа 255) она красила всю поверхность. Замер кадра
+/// сверху: до правки красного и белого в окне шахты 21%, после — меньше 0.1%.
+#[test]
+fn power_of_law_shaft_lights_stay_on_the_mask() {
+    let Some((ok, log, out)) = run_scenario_with_out(VZ_DIR, "vz/vz_shaft_lights.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    let path = find_file(&out, "vz_shaft_lights.png").expect("снимок сценария");
+    let decoder = png::Decoder::new(std::fs::File::open(&path).expect("снимок открывается"));
+    let mut reader = decoder.read_info().expect("заголовок PNG");
+    let mut pixels = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut pixels).expect("кадр PNG");
+    let channels = info.color_type.samples();
+    let (width, height) = (info.width as usize, info.height as usize);
+    // Окно шахты в кадре 1280×720 позы сценария, пересчитанное на фактический размер снимка.
+    let (x0, x1) = (width * 340 / 1280, width * 560 / 1280);
+    let (y0, y1) = (height * 120 / 720, height * 340 / 720);
+    let (mut total, mut loud) = (0usize, 0usize);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let at = (y * width + x) * channels;
+            let (r, g, b) = (pixels[at], pixels[at + 1], pixels[at + 2]);
+            total += 1;
+            let red = r > 200 && g < 80 && b < 80;
+            let white = r > 230 && g > 230 && b > 230;
+            if red || white {
+                loud += 1;
+            }
+        }
+    }
+    let share = loud as f64 / total as f64;
+    assert!(
+        share < 0.01,
+        "решётка шахты залита красно-белым: {:.1}% окна ({})",
+        share * 100.0,
+        path.display()
+    );
+    let _ = std::fs::remove_dir_all(&out);
 }
 
 /// КДР 1.8: штурм `specops`/`armored_vechicle` из `__sys.act` ремастера на h_house не
@@ -343,4 +407,30 @@ fn preremaster_cursor_over_a_civilian_names_him() {
         log.contains("manager=Use kind=Some(CanUse)"),
         "курсор «использовать»:\n{log}"
     );
+}
+
+/// КДР 1.8: «Помощник» `game.exe` — новая игра открывает `new_game`, за ним подсказку игровой
+/// формы `game_menu`; `ok` и клавиши закрывают, закрытое не возвращается, F1 на тактическом
+/// экране повторяет подсказку формы, журнал показывает свою один раз.
+#[test]
+fn preremaster_helper_shows_its_hints_once_and_closes() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_helper.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert_eq!(
+        log.matches("помощник new_game (строка 2) показан").count(),
+        1,
+        "`new_game` ровно один раз:\n{log}"
+    );
+}
+
+/// Власть Закона: у `kdgame.exe` 1.64 «Помощника» нет — ни одного окна даже с живыми окнами.
+#[test]
+fn power_of_law_has_no_helper() {
+    let Some((ok, log)) = run_scenario(VZ_DIR, "vz/vz_no_helper.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(!log.contains("помощник"), "окно помощника у ВЗ:\n{log}");
 }

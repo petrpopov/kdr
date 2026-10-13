@@ -158,6 +158,13 @@ fn trade_round_passes() {
     run_pilot("trade_round.kdr", true);
 }
 
+/// КДР ремастер: у `kdgame.exe` «Помощника» нет — новая игра из меню и F1 не открывают ни одного
+/// окна подсказки даже с живыми окнами (`-helper`).
+#[test]
+fn remaster_has_no_helper() {
+    run_pilot("kdr_no_helper.kdr", true);
+}
+
 /// Ролики: три стартовые заставки, skip_film тем же вводом, что у игрока.
 #[test]
 fn films_passes() {

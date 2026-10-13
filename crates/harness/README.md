@@ -82,14 +82,14 @@ release / ≈ 0.9 мс в debug, т.е. `wait 1000 ticks` ≈ 0.13 с / 0.87 с 
 
 | Команда | Пример | Что делает |
 |---|---|---|
-| `launch <флаги>` | `launch -level h_house -rngseed 7 -nointro` | запуск игры; флаги те же, что у `kdgame` (`-level`, `-rngseed`, `-sandbox`, `-possess-any`, `-nointro`, `-nofilms`, …), плюс портовый `-notriggers` — пустая кампания: ни триггеров, ни квестов, ни вступительных сцен (живой бой без сюжетной обвязки: интро h_house само уводит отряд на china_town и держит кольцо актами). Первый шаг сценария |
+| `launch <флаги>` | `launch -level h_house -rngseed 7 -nointro` | запуск игры; флаги те же, что у `kdgame` (`-level`, `-rngseed`, `-sandbox`, `-possess-any`, `-nointro`, `-nofilms`, …), плюс портовый `-notriggers` — пустая кампания: ни триггеров, ни квестов, ни вступительных сцен (живой бой без сюжетной обвязки: интро h_house само уводит отряд на china_town и держит кольцо актами), и флаг прогонщика `-helper` — окна «Помощника» живут, как в запущенной игре (без него молчат; сами окна бывают только у КДР 1.8). Первый шаг сценария |
 | `click ui <имя>` | `click ui game` | клик по кнопке меню (имя виджета) или по виджету открытого экрана/HUD в игре; клик идёт полным пайплайном (`CursorPosition` → `MouseButton` через InputRouter) |
 | `click world <hex>` | `click world 4483` | клик по гексу карты (проекция гекса на экран; провал, если камера смотрит в другое место) |
 | `click body <имя> [alt]` | `click body toru alt` | клик по телу (проекция позиции на экран); `alt` держит Alt — курсор «использовать» |
 | `click object <имя>` | `click object BMachine` | ⭐ KDR-79: полный клик-тракт над объектом карты — курсор на гекс размещения, кадровая цепочка выбора менеджера, тактический клик; без камеры и луча |
 | `click icon <n>` | `click icon 0` | клик по `n`-му значку врага |
 | `click screen <x> <y>` | `click screen 547 273` | сырой клик в физические пиксели кадра |
-| `press <клавиша>` | `press Escape`, `press Y`, `press 3` | нажать и отпустить (Enter/Tab/Escape/Space/Alt/Ctrl/Shift/Home/F5/F9/стрелки, буквы и цифры) |
+| `press <клавиша>` | `press Escape`, `press Y`, `press 3` | нажать и отпустить (Enter/Tab/Escape/Space/Alt/Ctrl/Shift/Home/F1/F5/F9/стрелки, буквы и цифры) |
 | `wheel <n>` | `wheel 3` | колесо на `n` делений |
 | `skip_film` | | промотать ролик тем же вводом, что у игрока |
 
@@ -113,8 +113,12 @@ release / ≈ 0.9 мс в debug, т.е. `wait 1000 ticks` ≈ 0.13 с / 0.87 с 
   своя или докормленная группой — тот же ответ, что видит машина тела), `hp>=1`, `alive`;
 - `trace has <вид> [within <n> ticks] [actor~<подстрока>] [distinct>=<n>]` — событие в трассе.
   Виды: `shot_start`, `shot_hit`, `shot_done`, `walk_start`, `walk_end`, `turn_start`,
-  `turn_end`, `spawn`, `death`, `relation`, `screen`, ⭐ KDR-71 `game_over`. `actor~X` — актёр
+  `turn_end`, `spawn`, `death`, `relation`, `screen`, ⭐ KDR-71 `game_over`, `helper_show` /
+  `helper_close` (окно «Помощника» открыто / закрыто). `actor~X` — актёр
   с именем X **или из подкоманды X**; `distinct>=3` — не меньше трёх разных актёров;
+- `helper <имя>|none` — открыто окно «Помощника» с подсказкой `<имя>` (`new_game`, `game_menu`,
+  `journal_menu`, …) или окна нет; `click ui ok` / `click ui show_helper` при открытом окне бьют
+  в его виджеты;
 - `hp <имя|side> <оп> <n>` — минимум ОЗ среди живых тел под имя/сторону;
 - `camera at <hex>` — камера над гексом;
 - ⭐ KDR-68 `camera pivot <hex>` — точка наведения камеры (pivot) легла на гекс

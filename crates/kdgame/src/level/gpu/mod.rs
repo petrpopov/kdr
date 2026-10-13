@@ -15,7 +15,8 @@ use super::particle_pass::{
 };
 use super::particles::{ParticleSprite, ParticleSystem};
 use super::shader::{
-    AlphaGen, BlendFactor, BlendMode, CullMode, MaterialState, RgbGen, StageUvSet, TcModEntry,
+    AlphaGen, BlendFactor, BlendMode, CullMode, MaterialState, RgbGen, SecondUnitOp, StageUvSet,
+    TcModEntry,
 };
 use super::shadow_pass::{silhouette_edge_for_quality, ShadowPass, ShadowPassSetup};
 use super::skin_pass::{

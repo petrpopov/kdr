@@ -4,7 +4,7 @@
 //! установка, папка программы), `--all` (сразу
 //! «Показать все опции»), `--tab <видео|звук|управление|игра|камера|интерфейс|диагностика|yolo|моды|сейвы|запуск|устаревшее>`,
 //! `--section <персонажи|локации|предметы|деньги|json>` (секция вкладки «Сейвы»),
-//! `--screenshot <файл.png>` (снять окно и выйти), `--keys-md` (напечатать `docs/options-keys.md`).
+//! `--screenshot <файл.png>` (снять окно и выйти), `--size <ширина>x<высота>` (размер окна, для снимков), `--keys-md` (напечатать `docs/options-keys.md`).
 mod app;
 mod launcher;
 mod saves;
@@ -154,6 +154,7 @@ fn main() -> eframe::Result {
     let mut show_all = false;
     let mut tab: Option<Tab> = None;
     let mut plan = Plan::default();
+    let mut size = [980.0_f32, 700.0];
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--keys-md" => {
@@ -167,6 +168,13 @@ fn main() -> eframe::Result {
                 plan.saves_section = args.next().as_deref().and_then(parse_section);
             }
             "--screenshot" => plan.screenshot = args.next().map(PathBuf::from),
+            "--size" => {
+                if let Some((w, h)) = args.next().as_deref().and_then(|s| s.split_once('x')) {
+                    if let (Ok(w), Ok(h)) = (w.parse(), h.parse()) {
+                        size = [w, h];
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -192,7 +200,7 @@ fn main() -> eframe::Result {
     }
     let native = eframe::NativeOptions {
         viewport: viewport
-            .with_inner_size([980.0, 700.0])
+            .with_inner_size(size)
             .with_min_inner_size([760.0, 500.0]),
         ..Default::default()
     };

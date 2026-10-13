@@ -235,6 +235,10 @@ impl GameScene {
         if self.ui.screens.current() == crate::logic::screens::GameScreenState::HiddenMovement {
             return;
         }
+        // ≙ вход `sub_4BA970` (окно «Помощника», КДР 1.8): каждый ребёнок `GameScreen`, кроме `HelperScreen`, спрятан на время окна — ни HUD, ни открытого экрана, ни иконок; под окном только мир.
+        if self.helper_ui.window.is_some() {
+            return;
+        }
         match self.ui.screens.current_name().and_then(|name| {
             self.ui
                 .in_game_screens

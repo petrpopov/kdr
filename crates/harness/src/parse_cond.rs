@@ -38,6 +38,12 @@ pub(crate) fn parse_cond(tokens: &[String]) -> ParsedCond {
         "bodies" => parse_bodies_cond(tokens),
         "trace" => parse_trace_has(tokens),
         "hp" => parse_hp(tokens),
+        "helper" => {
+            let name = tokens
+                .get(1)
+                .ok_or(SyntaxError::Expected("жду `helper <имя>|none`"))?;
+            Ok((Cond::Helper(name.clone()), 2))
+        }
         "camera" => parse_camera(tokens),
         "selected" => {
             let name = word(tokens, 1, "жду `selected <имя>`")?;

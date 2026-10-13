@@ -154,6 +154,36 @@ pub struct SecondUnitRules {
     pub base_tcgen_blocks: bool,
 }
 
+/// Операция второй текстурной стадии устройства (`D3DTSS_COLOROP` стадии 1), которую `sub_4B4980` ставит сложенному слою по его `blendFunc`.
+///
+/// {ДИЗ sub_4B4980 `0x4B4980..0x4B4A89`} Для любого сложенного слоя: `COLOROP` — по таблице ниже, `COLORARG1 = TEXTURE`, `COLORARG2 = CURRENT`, `ALPHAOP = MODULATE` (`sub_491CE0(1, 4, 4)`; аргументы альфы — умолчания устройства `TEXTURE`/`CURRENT`). Значит альфа прохода — произведение альф обеих стадий, а проверка альфы и смешивание с кадром — состояния ПЕРВОЙ стадии (`sub_4B36B0` ставит `ALPHABLENDENABLE`/`SRCBLEND`/`DESTBLEND`/`ALPHATESTENABLE`/`ALPHAREF`/`ALPHAFUNC` только от неё).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SecondUnitOp {
+    /// `(DESTBLEND, SRCBLEND) = (ONE, ONE)` → `D3DTOP_ADD` (7).
+    Add,
+    /// `(SRCCOLOR, DESTCOLOR)` → `D3DTOP_MODULATE2X` (5).
+    Modulate2x,
+    /// `(INVSRCALPHA, SRCALPHA)` → `D3DTOP_BLENDTEXTUREALPHA` (13).
+    BlendTextureAlpha,
+    /// `(ZERO, DESTCOLOR)` или `(SRCCOLOR, ZERO)` → `D3DTOP_MODULATE` (4).
+    Modulate,
+}
+
+impl SecondUnitOp {
+    /// Операция по `blendFunc` слоя; `None` — пары нет в таблице `sub_4B4980` (такой слой не складывается).
+    #[must_use]
+    pub fn for_stage(stage: &RenderStage) -> Option<Self> {
+        let (_, source, destination) = stage.d3d_blend();
+        match (destination, source) {
+            (2, 2) => Some(Self::Add),
+            (3, 9) => Some(Self::Modulate2x),
+            (6, 5) => Some(Self::BlendTextureAlpha),
+            (1, 9) | (3, 1) => Some(Self::Modulate),
+            _ => None,
+        }
+    }
+}
+
 /// Одна упорядоченная рисуемая текстурная стадия [`ShaderDef`]: всё, чем её рисует многопроходный рендерер. Несёт то, чего одностадийному материалу не требовалось: `blendfunc`/alpha-test/depth КАЖДОЙ стадии (не только выбранной [`ShaderDef::base_material`]), адресацию `clampmap` (clamp) или `map` (repeat) и аргумент `tcGen`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RenderStage {
@@ -284,7 +314,7 @@ impl StageList {
             if stage.tcgen != TcGen::None {
                 return false;
             }
-            let (_, source, destination) = stage.d3d_blend();
+            let (_, source, _) = stage.d3d_blend();
             let (previous_enabled, previous_source, previous_destination) =
                 stages[candidate - 1].d3d_blend();
             if previous_enabled
@@ -298,10 +328,7 @@ impl StageList {
             {
                 return false;
             }
-            matches!(
-                (destination, source),
-                (2, 2) | (3, 9) | (6, 5) | (1, 9) | (3, 1)
-            )
+            SecondUnitOp::for_stage(stage).is_some()
         };
         let mut index = 0;
         while index < count {
