@@ -617,10 +617,37 @@ pub(super) fn emit(
             // `sub_580B60` → `sub_57F530`) ДО наград нового состояния (`sub_57B0F0`). Иначе
             // `samlee_08` (Start и Complete — оба `add_hero(dinara)`) выдавал Динару и тут же
             // снимал её — она пропадала из отряда (замечание владельца).
+            // `{ВЫВ ПОРТА}` решение владельца: временный спутник, которого награда того же задания
+            // берёт в отряд снова (`samlee_08`: `add_hero(dinara)` и в Start, и в Complete), просто
+            // остаётся — без снятия и повторного вопроса «Взять в отряд?». У game.exe он снимается
+            // и спрашивается заново (`sub_580B60` → `sub_57F530`, затем `sub_580930`).
+            let kept: Vec<&String> = quest
+                .escorts
+                .iter()
+                .filter(|hero| escorts && bonus.contains(&format!("add_hero({hero})")))
+                .collect();
             if escorts {
-                parts.extend(remove_escorts.iter().cloned());
+                parts.extend(
+                    remove_escorts
+                        .iter()
+                        .filter(|line| {
+                            !kept
+                                .iter()
+                                .any(|hero| **line == format!("remove_hero({hero})"))
+                        })
+                        .cloned(),
+                );
             }
-            parts.extend(bonus.iter().cloned());
+            parts.extend(
+                bonus
+                    .iter()
+                    .filter(|line| {
+                        !kept
+                            .iter()
+                            .any(|hero| **line == format!("add_hero({hero})"))
+                    })
+                    .cloned(),
+            );
             parts.extend(erase.clone());
             parts
         };

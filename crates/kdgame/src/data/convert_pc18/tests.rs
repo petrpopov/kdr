@@ -118,16 +118,16 @@ fn a_started_dependency_and_a_start_companion_use_the_running_counter() {
     ));
 }
 
-/// `samlee_08`: Start и Complete — оба `add_hero(dinara)`. `{ДИЗ sub_57B260}` снимает стартовые
-/// бонусы ДО наград нового состояния: Динара снимается и тут же вступает снова. Обратный порядок
-/// (снятие после наград) уводил её из отряда — замечание владельца.
+/// `samlee_08`: Start и Complete — оба `add_hero(dinara)`. У game.exe она снимается (`sub_57B260`)
+/// и спрашивается заново; `{ВЫВ ПОРТА}` решение владельца — спутник, которого награда берёт снова,
+/// просто остаётся в отряде: ни снятия, ни повторного вопроса.
 #[test]
-fn a_start_companion_is_removed_before_the_rewards_that_add_it_again() {
+fn a_start_companion_taken_again_by_the_reward_just_stays() {
     let files = sample_inputs();
     let output = convert(&reader(&files));
     let act = file(&output, "Scripts/acts/pc18_quests_1.act");
     assert!(
-        act.contains("on success\t:\tdec(pc18_run_samlee_08) & say(motty,samlee_08_success) & remove_hero(dinara) & add_hero(dinara) & give(antishocker) & exp(300) & eraserec(samlee_08q);"),
+        act.contains("on success\t:\tdec(pc18_run_samlee_08) & say(motty,samlee_08_success) & give(antishocker) & exp(300) & eraserec(samlee_08q);"),
         "{act}"
     );
 }
