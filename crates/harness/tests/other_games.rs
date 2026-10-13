@@ -191,6 +191,50 @@ fn preremaster_china_town_buses_drive_their_routes() {
     );
 }
 
+/// КДР 1.8, `Episode2::Scene2` на lift: Том уходит с уровня, шесть солдат сцены идут шагом к
+/// шести клеткам вокруг игрока (`kdr_surround`) и поворачиваются к нему (`kdr_face`).
+#[test]
+fn preremaster_lift_e2_scene2_soldiers_surround_the_player() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_lift_e2_scene2.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(log.contains("disappear(tom) -> 1"), "Том ушёл:\n{log}");
+    let walks = log
+        .lines()
+        .filter(|line| line.contains("MOVE body") && line.contains("\"soldier\""))
+        .count();
+    assert!(walks >= 6, "шесть солдат идут шагом ({walks}):\n{log}");
+    assert!(
+        log.contains("kdr_face(soldier) -> 6 body(ies) turned"),
+        "солдаты повернулись к игроку:\n{log}"
+    );
+}
+
+/// КДР 1.8, `Episode3::Scene2` на radar: пять specops сцены — и только они — на клетках
+/// `(54 + i / 5, 34 + i % 5)` (`kdr_place`).
+#[test]
+fn preremaster_radar_e3_scene2_places_the_scene_specops() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_radar_e3_scene2.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(
+        log.contains("kdr_place(specops,54,34) -> 5 body(ies) placed"),
+        "поставлены пять тел сцены:\n{log}"
+    );
+}
+
+/// КДР 1.8, `Episode3::Scene3` на cybercenter: gem гибнет без виновника (`sub_53C630(gem, 0)`).
+#[test]
+fn preremaster_cybercenter_e3_scene3_destroys_gem() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_cybercenter_e3_scene3.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(log.contains("act die(gem)"), "die(gem):\n{log}");
+}
+
 /// КДР 1.8 сквозь этапы 6–7: разговор с Бартоломью — реплика выдачи `start_game` (переводчик), затем
 /// триггер сцены переводчика (`pc18_sscenes.act`) и сцена `Episode1::Scene1` ручного файла: бег к
 /// клетке и уход на china_town.

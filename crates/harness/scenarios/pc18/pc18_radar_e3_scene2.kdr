@@ -1,0 +1,14 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), radar.
+# Сцена Episode3::Scene2 game.exe (предательство Хелен): пять specops из добавочной строки спавна
+# переставляются на первые пустые клетки (54+i/5, 34+i%5) (sub_5B92F0, глагол порта kdr_place).
+# Сцена ставится прямо швом `sandbox act` (условие запуска — переводчик, pc18_sscenes.act).
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level radar -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+expect level radar
+sandbox act pc18_scene_e3_scene2
+wait 600 ticks
+wait 300 ticks
+dump bodies

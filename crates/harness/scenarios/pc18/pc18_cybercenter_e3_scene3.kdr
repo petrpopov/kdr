@@ -1,0 +1,14 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), cybercenter.
+# Сцена Episode3::Scene3 game.exe (смерть mortimer): камера к машине gem, gem гибнет без виновника
+# (sub_53C630(gem, 0) = die(gem)), камера к игроку. Ветки tony/job (бег tony к месту смерти —
+# глагол порта kdr_runto) требуют tony в отряде и здесь не идут.
+# Сцена ставится прямо швом `sandbox act` (условие запуска — переводчик, pc18_sscenes.act).
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level cybercenter -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+expect level cybercenter
+expect bodies where sys_name=gem count>=1
+sandbox act pc18_scene_e3_scene3
+wait until bodies where sys_name=gem count==0 timeout 900

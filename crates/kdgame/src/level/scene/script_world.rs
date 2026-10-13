@@ -105,7 +105,44 @@ impl GameScene {
     /// пересобирает уровень из [`World::prepared`], не чаще раза за кадр.
     pub(in crate::level::scene) fn script_spawn(&mut self, sys_id: &str) -> usize {
         let rows = self.scripted_spawn_rows();
-        self.script_spawn_with_rows(sys_id, &rows)
+        let before: std::collections::BTreeSet<usize> = self.body_numbers().collect();
+        let placed = self.script_spawn_with_rows(sys_id, &rows);
+        let fresh: Vec<usize> = self
+            .body_numbers()
+            .filter(|number| !before.contains(number))
+            .collect();
+        self.world.last_spawnz = (sys_id.to_owned(), fresh);
+        placed
+    }
+
+    /// Тела глагола сцены 1.8 `who` ([`crate::logic::pol::act_port`]): поставленные последним
+    /// `spawnz(who)`, если он был, иначе все живые тела с этим `sys_id`.
+    pub(in crate::level::scene) fn script_group(&self, who: &str) -> Vec<usize> {
+        let (name, fresh) = &self.world.last_spawnz;
+        let alive: Vec<usize> = if name == who {
+            fresh
+                .iter()
+                .copied()
+                .filter(|&number| {
+                    self.try_body(number)
+                        .is_some_and(|placement| placement.sys_name == who)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let group = if alive.is_empty() {
+            self.bodies()
+                .filter(|(_, placement)| placement.sys_name == who)
+                .map(|(number, _)| number)
+                .collect()
+        } else {
+            alive
+        };
+        group
+            .into_iter()
+            .filter(|&number| !self.is_gone(number))
+            .collect()
     }
 
     /// Добавочные строки спавна ТОЛЬКО для `spawnz`: `Scripts/Spawn/scripted/<уровень>.txt`, формат
@@ -1338,10 +1375,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             return 0;
         };
         let turners: Vec<usize> = self
-            .bodies()
-            .filter(|(number, placement)| placement.sys_name == who && *number != target)
-            .map(|(number, _)| number)
-            .filter(|&number| !self.is_gone(number))
+            .script_group(who)
+            .into_iter()
+            .filter(|&number| number != target)
             .collect();
         let mut turned = 0;
         for body in turners {
@@ -1364,12 +1400,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// `y = [0x64D28C] = 34`), в пределах карты и пустой (`IsEmptyFunctor`) — тело ставится
     /// (`sub_5AEC30`), счётчик `i` общий на все тела и не сбрасывается; `i == 40` — конец.
     fn script_place(&mut self, who: &str, x: i32, y: i32) -> usize {
-        let bodies: Vec<usize> = self
-            .bodies()
-            .filter(|(_, placement)| placement.sys_name == who)
-            .map(|(number, _)| number)
-            .filter(|&number| !self.is_gone(number))
-            .collect();
+        let bodies = self.script_group(who);
         let mut i = 0_i32;
         let mut placed = 0;
         for body in bodies {
@@ -1420,10 +1451,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             return Vec::new();
         };
         let walkers: Vec<usize> = self
-            .bodies()
-            .filter(|(_, placement)| placement.sys_name == who)
-            .map(|(number, _)| number)
-            .filter(|&number| !self.is_gone(number))
+            .script_group(who)
+            .into_iter()
             .take(AROUND.len())
             .collect();
         let mut moves = Vec::new();

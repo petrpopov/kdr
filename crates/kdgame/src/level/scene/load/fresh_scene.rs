@@ -217,6 +217,7 @@ impl GameScene {
             use_busy_until: 0.0,
             implant_peace_clock: 0.0,
             respawn_crew: Vec::new(),
+            last_spawnz: (String::new(), Vec::new()),
             script_kill_queue: Vec::new(),
             // Тот же генератор, что отработал расстановку: один поток на весь запуск, не второй объект со своим зерном.
             rng: engine_rng,

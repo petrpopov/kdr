@@ -71,6 +71,10 @@ pub(in crate::level::scene) struct World {
     /// Экипажи исчезнувших носителей, ждущие нового корпуса того же скриптового переезда (`disappear`+`spawnz` одним актом) — [`RespawnCrew`].
     /// [`GameScene::pump_campaign`] чистит их видимым выбросом, если корпус не пришёл.
     pub(in crate::level::scene) respawn_crew: Vec<RespawnCrew>,
+    /// Тела, которые поставил последний `spawnz`, и его `sys_id`. Глаголы сцен 1.8
+    /// (`kdr_place`/`kdr_surround`/`kdr_face`, `crate::logic::pol::act_port`) ведут ТЕ тела, что
+    /// сцена `game.exe` создала сама (`sub_5AE1C0(name, 1)`), а не одноимённые тела карты.
+    pub(in crate::level::scene) last_spawnz: (String, Vec<usize>),
     /// Отложенные сценарные смерти (`die(X)`/`kill(A,B)`): акт идёт внутри `runtime::with`, а гибель рассылает оповещение через тот же `with` (реентрантно нельзя),
     /// поэтому заявка кладётся сюда и выполняется в [`GameScene::pump_campaign`] после прогона очереди.
     pub(in crate::level::scene) script_kill_queue: Vec<(String, Option<String>)>,
