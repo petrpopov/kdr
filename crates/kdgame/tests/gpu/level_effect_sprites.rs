@@ -325,7 +325,7 @@ fn border_visibility(rgba: &[u8], width: usize, height: usize, mode: BorderMode)
             BorderMode::Alpha => alpha,
             // `src_alpha one`: прибавляется цвет × альфа.
             BorderMode::AlphaAdditive => alpha * luma,
-            // `add` / `inv_dst_color one`: прибавляется цвет.
+            // `add` / `inv_dst_color one` (у устройства `INVSRCCOLOR ONE`, имена движок путает): прибавляется цвет.
             BorderMode::Additive => luma,
         };
         worst = worst.max(visible);

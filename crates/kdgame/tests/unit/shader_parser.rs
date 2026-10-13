@@ -358,7 +358,8 @@ fn blendfunc_argument_spellings_classify_as_the_census_documents() {
             "blendFunc DST_COLOR INV_SRC_COLOR",
             BlendMode::ModulateOpaqueFallback {
                 source: BlendFactor::DstColor,
-                destination: BlendFactor::InvSrcColor,
+                // {ДИЗ} движок путает имена: `INV_SRC_COLOR` = `D3DBLEND_INVDESTCOLOR`.
+                destination: BlendFactor::InvDstColor,
             },
         ),
         (
@@ -414,6 +415,46 @@ fn blendfunc_argument_spellings_classify_as_the_census_documents() {
     for (stage_body, expected) in cases {
         let state = material_state_for_stage(stage_body);
         assert_eq!(state.blend, expected, "{stage_body}");
+    }
+}
+
+#[test]
+fn inv_src_color_and_inv_dst_color_are_swapped_like_the_engine() {
+    // {ДИЗ} `ShdLexer`: `INV_SRC_COLOR` → токен 68, `INV_DST_COLOR` → 69; `sub_4F94F0`: 68 → 8,
+    // 69 → 7; `sub_4B2E00`: 7 → `D3DBLEND_INVSRCCOLOR`, 8 → `D3DBLEND_INVDESTCOLOR`. То же в 1.8 и
+    // 2.1. Слово `INV_SRC_COLOR` даёт устройству `1 − dst`, `INV_DST_COLOR` — `1 − src`.
+    let cases = [
+        (
+            "blendFunc ONE INV_SRC_COLOR",
+            BlendFactor::One,
+            BlendFactor::InvDstColor,
+        ),
+        (
+            "blendFunc ONE INV_DST_COLOR",
+            BlendFactor::One,
+            BlendFactor::InvSrcColor,
+        ),
+        (
+            "blendFunc INV_SRC_COLOR ONE",
+            BlendFactor::InvDstColor,
+            BlendFactor::One,
+        ),
+        (
+            "blendFunc inv_dst_color one",
+            BlendFactor::InvSrcColor,
+            BlendFactor::One,
+        ),
+    ];
+    for (stage_body, source, destination) in cases {
+        let state = material_state_for_stage(stage_body);
+        assert_eq!(
+            state.blend,
+            BlendMode::Blend {
+                source,
+                destination
+            },
+            "{stage_body}"
+        );
     }
 }
 

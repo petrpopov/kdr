@@ -409,6 +409,15 @@ pub(super) fn gen_directive<T: Copy>(
     }
 }
 
+/// Ключевое слово `blendFunc` → множитель, который движок ставит устройству.
+///
+/// {ДИЗ} Имена `INV_SRC_COLOR`/`INV_DST_COLOR` движок путает местами: лексер `ShdLexer` (таблицы
+/// DFA `0x6F4FE8`, действия `0x4F67D0`/`0x4F67E0`) даёт слову `INV_SRC_COLOR` токен 68, слову
+/// `INV_DST_COLOR` — 69; `sub_4F94F0` переводит 68 → 8, 69 → 7; `sub_4B2E00` (`0x4B3090`/`0x4B309D`)
+/// пишет 7 → `D3DBLEND_INVSRCCOLOR` (4), 8 → `D3DBLEND_INVDESTCOLOR` (10); `sub_4B36B0` ставит поле
+/// как есть (`SRCBLEND`/`DESTBLEND`). Итог: `INV_SRC_COLOR` = `1 − dst`, `INV_DST_COLOR` = `1 − src`.
+/// Так же у 1.8 (`game.exe` `sub_488450`, `sub_47ED40`) и у 2.1 (`sub_5A1E30`, `sub_55B6A0`) —
+/// развилки по версии нет. Подробно — `docs/render-tcmod-and-uv-sets.md` §3.
 pub(super) fn parse_blend_factor(word: &str) -> Option<BlendFactor> {
     if is_word(word, "one") {
         Some(BlendFactor::One)
@@ -417,7 +426,7 @@ pub(super) fn parse_blend_factor(word: &str) -> Option<BlendFactor> {
     } else if is_word(word, "src_color") {
         Some(BlendFactor::SrcColor)
     } else if is_word(word, "inv_src_color") {
-        Some(BlendFactor::InvSrcColor)
+        Some(BlendFactor::InvDstColor)
     } else if is_word(word, "src_alpha") {
         Some(BlendFactor::SrcAlpha)
     } else if is_word(word, "inv_src_alpha") {
@@ -425,7 +434,7 @@ pub(super) fn parse_blend_factor(word: &str) -> Option<BlendFactor> {
     } else if is_word(word, "dst_color") {
         Some(BlendFactor::DstColor)
     } else if is_word(word, "inv_dst_color") {
-        Some(BlendFactor::InvDstColor)
+        Some(BlendFactor::InvSrcColor)
     } else {
         None
     }
