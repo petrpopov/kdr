@@ -174,6 +174,18 @@ impl CursorPicture {
     }
 }
 
+/// Из какой строки `Cursors.txt` движок берёт общие на файл `font` и `text_size`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FontRow {
+    /// kdgame (`sub_478430`): читает обе колонки в цикле по строкам, побеждает ПОСЛЕДНЯЯ.
+    Last,
+    /// `game.exe` доремастера 1.8 (`MenuMgr::ic_MouseCursor`, ctor `sub_4D6120`): после цикла
+    /// `{ДИЗ}` `sub_46DDA0(file, 1, 9)` и `sub_46DDA0(file, 1, 10)` — ячейки ПЕРВОЙ строки данных.
+    /// `{ДАН}` в `Cursors.txt` 1.8 шрифт (`mila_s`) и размер (`200,30`) есть только у `CT_NORMAL`;
+    /// правило kdgame дало бы пустой шрифт, и подсказка курсора (имя тела под ним) не рисовалась.
+    First,
+}
+
 /// Весь `Scripts/Interface/Cursors.txt`, как его держит `MenuMgr::ic_MouseCursor`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CursorTable {
@@ -185,6 +197,13 @@ pub struct CursorTable {
 impl CursorTable {
     /// `sub_478430`: прочитать поставляемую таблицу. Колонки разрешаются ПО ИМЕНИ (`logic::table`), как `sub_5CC950` для любой другой таблицы, так что переставленный файл читается верно. # Errors: всё, что отвергает [`Table::parse`], или строка без одной из шести обязательных колонок.
     pub fn parse(bytes: &[u8]) -> Result<Self, TableError> {
+        Self::parse_with(bytes, FontRow::Last)
+    }
+
+    /// [`Self::parse`] с правилом движка для `font`/`text_size` ([`FontRow`]).
+    /// # Errors
+    /// Как у [`Self::parse`].
+    pub fn parse_with(bytes: &[u8], font_row: FontRow) -> Result<Self, TableError> {
         let table = Table::parse("Cursors.txt", bytes)?;
         let mut pictures = Vec::with_capacity(table.len());
         // `font` и `text_size` читаются в ОДНУ пару полей на файл внутри цикла по строкам: побеждает ПОСЛЕДНЯЯ строка на всю таблицу (`this+796` и `this+788/792`). Все строки данных несут одно и то же, но порт воспроизводит правило, а не совпадение.
@@ -205,8 +224,10 @@ impl CursorTable {
                     parse_pair(row.get("text_xy_4")),
                 ],
             });
-            font = row.get("font").unwrap_or_default().trim().to_owned();
-            text_size = parse_size(row.get("text_size"));
+            if font_row == FontRow::Last || pictures.len() == 1 {
+                font = row.get("font").unwrap_or_default().trim().to_owned();
+                text_size = parse_size(row.get("text_size"));
+            }
         }
         Ok(CursorTable {
             pictures,
@@ -355,6 +376,27 @@ CT_NORMAL\t1\t1\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\t32,42\tmila_s\t300,30
         assert_eq!(table.font(), "mila_s");
         // `CT_SWAP`, ПОСЛЕДНЯЯ строка, единственная строка данных с другим `text_size` (`300,31`): поэтому правило «побеждает последняя» вообще видно.
         assert_eq!(table.text_size(), (300, 31));
+    }
+
+    /// `Cursors.txt` 1.8 дословно по колонкам шрифта: шрифт и размер есть только у первой строки.
+    const PC18_HEAD: &[u8] =
+        b"name\tx\ty\twidth\theight\timage\ttext_xy_1\ttext_xy_2\ttext_xy_3\tfont\ttext_size\r\n\
+CT_NORMAL\t0\t0\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\tmila_s\t200,30\r\n\
+  CT_CANMOVE\t0\t0\t48\t48\tcanmovecursor\t30,23\t32,16\t0,42\t\t\r\n\
+  CT_PICKUP\t16\t16\t64\t64\tpickupcursor\t34,27\t34,39\t34,51\t\t\r\n";
+
+    #[test]
+    fn game_exe_takes_the_font_from_the_first_row_kdgame_from_the_last() {
+        let first = CursorTable::parse_with(PC18_HEAD, FontRow::First).expect("parses");
+        assert_eq!(first.font(), "mila_s");
+        assert_eq!(first.text_size(), (200, 30));
+        // Правило kdgame на тех же данных теряет шрифт — подсказка не рисовалась бы.
+        let last = CursorTable::parse_with(PC18_HEAD, FontRow::Last).expect("parses");
+        assert_eq!(last.font(), "");
+        // На поставке ремастера (все строки с шрифтом) правило 1.8 даёт тот же шрифт.
+        let shipped_first = CursorTable::parse_with(SHIPPED, FontRow::First).expect("parses");
+        assert_eq!(shipped_first.font(), "mila_s");
+        assert_eq!(shipped_first.text_size(), (300, 30));
     }
 
     #[test]

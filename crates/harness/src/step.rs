@@ -61,6 +61,7 @@ fn run_command(host: &mut Host, cmd: &Cmd, out_dir: &Path, sample_every: &mut u3
         }
         Cmd::ClickUi(name) => click_ui(host, name),
         Cmd::HoverWorld(hex) => hover_world(host, *hex),
+        Cmd::HoverBody(name) => hover_body(host, name),
         Cmd::ClickWorld(hex) => click_world(host, *hex),
         Cmd::ClickBody { name, alt } => click_body(host, name, *alt),
         Cmd::ClickObject(name) => click_object(host, name),
@@ -155,6 +156,50 @@ fn hover_world(host: &mut Host, hex: u32) -> StepResult {
     host.move_mouse(point);
     host.tick_frame();
     Ok(format!("курсор наведён на гекс {hex} -> ({point:?})"))
+}
+
+/// Высота наведения `hover body` над ногами: середина корпуса человека.
+const BODY_AIM_HEIGHT: f32 = 1.0;
+
+fn hover_body(host: &mut Host, name: &str) -> StepResult {
+    let Some(number) = host.body_name_number(name) else {
+        return Err(StepFailure(format!(
+            "тело под `{name}` не найдено среди живых"
+        )));
+    };
+    // Тело вне кадра — камера над его гексом (как `sandbox camera_to`), затем снова проекция.
+    let on_screen = |point: (f64, f64)| {
+        point.0 >= 0.0
+            && point.1 >= 0.0
+            && point.0 < f64::from(SURFACE.0)
+            && point.1 < f64::from(SURFACE.1)
+    };
+    if !host
+        .body_to_screen_at(number, BODY_AIM_HEIGHT)
+        .is_some_and(on_screen)
+    {
+        let hex = host
+            .game()
+            .and_then(|game| game.try_body(number))
+            .map(|placement| placement.hex);
+        if let (Some(hex), Some(game)) = (hex, host.game_mut()) {
+            game.debug_camera_to(hex);
+        }
+        host.tick_frame();
+    }
+    let Some(point) = host
+        .body_to_screen_at(number, BODY_AIM_HEIGHT)
+        .filter(|point| on_screen(*point))
+    else {
+        return Err(StepFailure(format!(
+            "тело #{number} не проецируется на экран"
+        )));
+    };
+    host.move_mouse(point);
+    host.tick_frame();
+    Ok(format!(
+        "курсор наведён на тело #{number} `{name}` -> ({point:?})"
+    ))
 }
 
 fn click_world(host: &mut Host, hex: u32) -> StepResult {

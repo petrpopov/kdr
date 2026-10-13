@@ -20,6 +20,8 @@ pub enum Cmd {
     /// на экран + [`Host::move_mouse`](crate::host::Host::move_mouse); после этого `press V` бросает гранату в точку
     /// под курсором, не трогая тактический клик.
     HoverWorld(u32),
+    /// `hover body <имя>` — курсор на экранную точку тела (как `click body`, без клика).
+    HoverBody(String),
     /// `click body <имя> [alt]` — клик по телу; `alt` держит Alt (курсор «использовать»).
     ClickBody { name: String, alt: bool },
     /// `click object <имя>` — полный клик над ОБЪЕКТОМ карты: курсор на гекс размещения, кадровая
@@ -270,6 +272,9 @@ pub enum Cond {
     Say { line: Option<String> },
     /// `message <подстрока>` — подстрока в последних сообщениях экрана (панель сообщений).
     Message(String),
+    /// `cursor hint~<подстрока>` — подсказка курсора этого кадра РИСУЕТСЯ (шрифт `Cursors.txt`
+    /// не пуст) и одна из её строк содержит подстроку.
+    CursorHint(String),
     /// `turn <player|enemy|civilian>` — чей ход.
     Turn(String),
     /// `level <имя>` — имя текущей карты (`debug_level_name`).

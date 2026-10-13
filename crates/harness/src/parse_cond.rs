@@ -61,6 +61,11 @@ pub(crate) fn parse_cond(tokens: &[String]) -> ParsedCond {
         }
         // `<вид> <подстрока> count<CMP><n>`.
         "ground" | "box" | "shelf" | "picture" | "scatter" => parse_listing_cond(tokens, head),
+        "cursor" => {
+            let hint = optional_tilde(tokens, "hint~", "жду `cursor hint~<подстрока>`")?
+                .ok_or(SyntaxError::Expected("жду `cursor hint~<подстрока>`"))?;
+            Ok((Cond::CursorHint(hint), 2))
+        }
         "message" => {
             let value = word(tokens, 1, "message жду подстроку")?;
             Ok((Cond::Message(value), 2))

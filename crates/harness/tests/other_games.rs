@@ -269,3 +269,17 @@ fn preremaster_first_phrase_stops_the_walk_and_starts_the_talk() {
         "наблюдатель и разговор вида 2:\n{log}"
     );
 }
+
+/// КДР 1.8: курсор над мирным NPC — «использовать» и имя тела подсказкой (шрифт `Cursors.txt`
+/// по правилу `game.exe`: первая строка).
+#[test]
+fn preremaster_cursor_over_a_civilian_names_him() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_cursor_hint.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(
+        log.contains("manager=Use kind=Some(CanUse)"),
+        "курсор «использовать»:\n{log}"
+    );
+}

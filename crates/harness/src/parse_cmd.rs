@@ -90,6 +90,7 @@ fn parse_hover(rest: &[String]) -> Parsed<Cmd> {
         .ok_or(SyntaxError::Expected("hover жду вид и адрес"))?;
     match kind.as_str() {
         "world" => Ok(Cmd::HoverWorld(parse_number(args.first())?)),
+        "body" => Ok(Cmd::HoverBody(arg(args, 0, "hover body жду имя")?)),
         other => Err(SyntaxError::HoverKind(other.to_owned())),
     }
 }

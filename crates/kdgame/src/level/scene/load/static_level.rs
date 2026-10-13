@@ -359,7 +359,15 @@ fn load_interface_sheet(
 /// `Cursors.txt`: двенадцать строк курсора; нечитаемый файл — пустая таблица и строка в лог.
 fn load_cursor_table(assets: &Assets) -> crate::logic::cursors::CursorTable {
     match assets.asset_bytes(crate::logic::cursors::LOGICAL_PATH) {
-        Ok(bytes) => match crate::logic::cursors::CursorTable::parse(&bytes) {
+        Ok(bytes) => match crate::logic::cursors::CursorTable::parse_with(
+            &bytes,
+            // Правило движка для общего шрифта подсказки (`cursors::FontRow`): 1.8 — первая строка.
+            if assets.game() == crate::core::game_dir::GameKind::PreRemaster18 {
+                crate::logic::cursors::FontRow::First
+            } else {
+                crate::logic::cursors::FontRow::Last
+            },
+        ) {
             Ok(table) => table,
             Err(error) => {
                 eprintln!("kdr interface: Cursors.txt unreadable: {error}");

@@ -536,7 +536,14 @@ impl Host {
     /// Позиция тела на экране — для `click body` (тот же анпроецирующий путь поймает его).
     #[must_use]
     pub fn body_to_screen(&self, number: usize) -> Option<(f64, f64)> {
-        let position = self.game()?.try_body(number)?.position;
+        self.body_to_screen_at(number, 0.0)
+    }
+
+    /// [`Self::body_to_screen`] на высоте `dz` над ногами тела (наведение на корпус, а не на гекс под ним).
+    #[must_use]
+    pub fn body_to_screen_at(&self, number: usize, dz: f32) -> Option<(f64, f64)> {
+        let mut position = self.game()?.try_body(number)?.position;
+        position[2] += dz;
         let game = self.game()?;
         let camera = game.camera();
         let aspect = SURFACE.0 as f32 / SURFACE.1 as f32;
