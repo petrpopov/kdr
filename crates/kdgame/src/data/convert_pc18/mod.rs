@@ -371,6 +371,13 @@ pub fn ensure(base: &Path, read: &Reader<'_>) -> Option<Converted> {
 
 /// [`ensure`] по списку кандидатов (первый, куда удалось записать, побеждает).
 pub fn ensure_in(candidates: &[PathBuf], fingerprint: u64, read: &Reader<'_>) -> Option<Converted> {
+    // Проверка метки и запись — одним куском: иначе второй поток (параллельные тесты, повторная
+    // сборка `Assets`) видит метку, снятую на время записи, и переводит заново. Второй экземпляр
+    // игры исключён замком экземпляра (`shell::instance`).
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let stamp = stamp_text(fingerprint);
     let id = stamp_id(fingerprint);
     for dir in candidates {
