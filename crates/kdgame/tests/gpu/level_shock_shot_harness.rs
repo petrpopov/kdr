@@ -402,7 +402,7 @@ pub(crate) struct DroneShot {
     pub target: [f32; 3],
 }
 
-/// Пары «дрон, цель» на redhot в 6–10 м друг от друга; цель не телепортируется: кости цели следуют за телом только при настоящем ходе. `KDR_DRONE_PAIR=дрон,цель` — одна пара.
+/// Пары «дрон, цель» на redhot в 6–10 м друг от друга (выстрел подвигает дрон на 4 м к цели, см. [`drone_shot_pair`]); цель не телепортируется: кости цели следуют за телом только при настоящем ходе. `KDR_DRONE_PAIR=дрон,цель` — одна пара.
 fn drone_pairs() -> Vec<(usize, usize)> {
     if let Ok(text) = std::env::var("KDR_DRONE_PAIR") {
         let (a, b) = text.split_once(',').expect("KDR_DRONE_PAIR=дрон,цель");
@@ -437,7 +437,17 @@ fn drone_shot_pair(dir: &str, (drone, target): (usize, usize)) -> Option<DroneSh
     scene.debug_mark_ever_seen(drone);
     scene.debug_mark_ever_seen(target);
     scene.body_mut(drone).current_mp = Some(500);
-    let hex = scene.body(drone).hex;
+    // Дальность машины — `sub_5283B0` код `4` (`patrol_drone`: `range 5.5`, целым 5): с места загрузки (6–10 м)
+    // дрон не достаёт цель, выстрел отказан. Дрон подвигается к цели на 4 м по той же линии и на своей высоте.
+    let (from, to) = (scene.body(drone).position, scene.body(target).position);
+    let (dx, dy) = (from[0] - to[0], from[1] - to[1]);
+    let reach = (dx * dx + dy * dy).sqrt();
+    if reach > 4.0 {
+        let k = 4.0 / reach;
+        scene.body_mut(drone).position = [to[0] + dx * k, to[1] + dy * k, from[2]];
+    }
+    // Гекс дрона после сдвига не обновлён — камера смотрит на гекс цели.
+    let hex = scene.body(target).hex;
     assert!(scene.debug_camera_to(hex));
     scene.debug_zoom_camera(2.0);
     // Поза тел обновляется тиком.
