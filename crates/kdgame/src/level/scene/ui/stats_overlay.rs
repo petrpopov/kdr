@@ -19,6 +19,8 @@ const FONT: &str = "msg_b";
 const MARGIN: i32 = 8;
 /// Белый с прозрачностью: читается поверх сцены и не закрывает её.
 const TEXT_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 0.7];
+/// Тень под текстом.
+const SHADOW_COLOR: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
 /// Как часто обновлять число кадров: чаще — цифры мельтешат.
 const FPS_PERIOD: Duration = Duration::from_millis(500);
 
@@ -168,14 +170,10 @@ impl GameScene {
         let x = (width - MARGIN - block_width).max(0);
         let top = ((height - line_height * lines.len() as i32) / 2).max(0);
         for (index, line) in lines.iter().enumerate() {
-            builder.line(
-                font_name,
-                line,
-                x,
-                top + line_height * index as i32,
-                TEXT_COLOR,
-                clip,
-            );
+            let y = top + line_height * index as i32;
+            // Тёмная тень на пиксель ниже и правее: белый текст читается и на светлых стенах.
+            builder.line(font_name, line, x + 1, y + 1, SHADOW_COLOR, clip);
+            builder.line(font_name, line, x, y, TEXT_COLOR, clip);
         }
     }
 
@@ -228,14 +226,26 @@ impl GameScene {
                         | crate::logic::people::PersonRole::Antihero
                 )
             );
-        let record = crate::logic::game_stats::Victim {
-            team: body.team.clone(),
-            faction_name: self
+        // Фракция — подкоманда (`subteam`, ключ `alignment.txt`, как у `EnemyDetector`, [`Self::engine_kill_side`]); у тела без неё — сторона.
+        let (team, faction_name) = if body.subteam.is_empty() {
+            let side = match body.team.as_str() {
+                "civilian" => "мирные жители",
+                "enemy" => "враги без фракции",
+                _ => "",
+            };
+            (body.team.clone(), side.to_owned())
+        } else {
+            let name = self
                 .world
                 .alignment
-                .get(&body.team)
+                .get(&body.subteam)
                 .map(|faction| faction.name.clone())
-                .unwrap_or_default(),
+                .unwrap_or_default();
+            (body.subteam.clone(), name)
+        };
+        let record = crate::logic::game_stats::Victim {
+            team,
+            faction_name,
             sys_name: body.sys_name.clone(),
             shown_name: self.shown_body_name(victim),
             kind,
@@ -267,7 +277,9 @@ impl GameScene {
                     .map(|(name, info)| (name, info.kind))
                     .collect(),
                 Err(error) => {
-                    eprintln!("kdr stats: tech.txt не прочитан ({error}): машины пойдут в «технику»");
+                    eprintln!(
+                        "kdr stats: tech.txt не прочитан ({error}): машины пойдут в «технику»"
+                    );
                     HashMap::new()
                 }
             };

@@ -44,7 +44,8 @@ pub enum VictimKind {
 /// Что известно об убитом в момент смерти.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Victim {
-    /// Команда тела (`alignment.txt`, столбец `subteam`); пусто — без фракции.
+    /// Фракция тела — подкоманда (`subteam` строки `ai.txt`, ключ `alignment.txt`); у тела без
+    /// подкоманды — его сторона (`enemy`, `civilian`); пусто — без фракции. Ключ разбивки.
     pub team: String,
     /// Отображаемое имя фракции (столбец `name` `alignment.txt`); пусто — показывается `team`.
     pub faction_name: String,
@@ -62,7 +63,7 @@ pub struct Victim {
 pub struct Tally {
     /// Отображаемое имя на момент последнего убийства.
     pub name: String,
-    /// Именной персонаж (показывается без «×1»).
+    /// Именной персонаж (показывается без «x1»; знака «×» в шрифтах игры нет — кодировка 1251).
     #[serde(default)]
     pub named: bool,
     pub count: u32,
@@ -74,7 +75,7 @@ pub struct GameStats {
     /// Всего убито отрядом.
     #[serde(default)]
     pub kills: u32,
-    /// По фракциям: ключ — команда тела.
+    /// По фракциям: ключ — подкоманда тела (или сторона, если подкоманды нет).
     #[serde(default)]
     pub by_faction: BTreeMap<String, Tally>,
     /// Люди.
@@ -120,7 +121,10 @@ impl GameStats {
             VictimKind::Robot => self.robots += 1,
             VictimKind::Vehicle => self.vehicles += 1,
         }
-        let character = self.by_character.entry(victim.sys_name.clone()).or_default();
+        let character = self
+            .by_character
+            .entry(victim.sys_name.clone())
+            .or_default();
         character.count += 1;
         character.named = victim.named;
         character.name = if victim.shown_name.trim().is_empty() {
@@ -184,7 +188,7 @@ impl GameStats {
                 if tally.named && tally.count == 1 {
                     tally.name.clone()
                 } else {
-                    format!("{} ×{}", tally.name, tally.count)
+                    format!("{} x{}", tally.name, tally.count)
                 }
             });
         }
@@ -283,11 +287,17 @@ mod tests {
         );
         assert_eq!(stats.value("who:cop"), Some(2));
         let lines = stats.lines();
-        assert!(lines.contains(&"  Полицейский ×2".to_owned()), "{lines:?}");
-        assert!(lines.contains(&"  Мотти".to_owned()), "именной без ×1: {lines:?}");
+        assert!(lines.contains(&"  Полицейский x2".to_owned()), "{lines:?}");
+        assert!(
+            lines.contains(&"  Мотти".to_owned()),
+            "именной без x1: {lines:?}"
+        );
         assert!(lines.contains(&"  Полиция 2".to_owned()), "{lines:?}");
         assert!(lines.contains(&"  без фракции 1".to_owned()), "{lines:?}");
-        assert!(lines.contains(&"  spider ×1".to_owned()), "без имени — sys_name: {lines:?}");
+        assert!(
+            lines.contains(&"  spider x1".to_owned()),
+            "без имени — sys_name: {lines:?}"
+        );
     }
 
     #[test]

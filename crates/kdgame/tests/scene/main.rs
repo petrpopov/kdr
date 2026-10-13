@@ -97,4 +97,5 @@ mod pc18_cameras_and_routes;
 mod perf_frame;
 mod saves_msav_extra;
 mod saves_msav_load;
+mod yolo_game_stats;
 mod yolo_implant_extraction;

@@ -1,0 +1,25 @@
+# Власть Закона (KDR_GAME_DIR=$KDR_STOCK_DIR): YOLO «статистика игры» на фракциях и именах ВЗ.
+# pd_5floor: player (Кэти, сторона игрока) убивает controller (сторона enemy, подкоманда htpd).
+# Счёт растёт во всех разбивках; убийство чужим (police убивает police_w) не засчитывается.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных ВЗ).
+
+launch -level pd_5floor -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 120 ticks
+dump bodies
+sandbox config port.yolo.enabled 1
+sandbox config port.yolo.game_stats 1
+
+expect stat kills == 0
+sandbox kill police_w police
+wait 2 ticks
+expect stat kills == 0
+sandbox kill controller player
+wait 2 ticks
+expect stat kills == 1
+expect stat faction:htpd == 1
+expect stat humans == 1
+expect stat who:controller == 1
+press F12
+wait 10 ticks
+screenshot vz_game_stats.png

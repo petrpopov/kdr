@@ -1,0 +1,40 @@
+# YOLO «статистика игры»: закрытое задание журнала даёт +1 к «Заданий выполнено».
+#
+# Задание — квест кампании, чьи акты пишут или стирают запись журнала (addrec/eraserec):
+# samlee___0 (_samlee.act, china_town) в «on success» стирает запись samlee___0q. Сюжет сдачи —
+# тот же, что у kdr91_quest_rewards (подход kdr77): получить квест, пополнить кошелёк, отдать
+# деньги. Счёт растёт в момент перехода квеста в Completed.
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+
+# -- разговор 1: samlee выдаёт квест (тот же подход, что у kdr77) ---------------------------
+sandbox teleport soldier_b 4910
+sandbox select soldier_b
+sandbox use_body samlee
+wait until trace has walk_end within 900 ticks timeout 1000
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+wait 100 ticks
+expect quest samlee___0 Started
+expect stat quests_completed == 0
+
+# -- кошелёк: money500 из item_sets.txt, чтобы сдача прошла (нужно >= 500 при старте 100) ---
+sandbox give_set money500
+expect money >= 600
+
+# -- разговор 2: вопрос «Вы желаете отдать предметы?», «да» -- квест закрывается -------------
+sandbox select soldier_b
+sandbox use_body samlee
+wait until trace has walk_end within 900 ticks timeout 1000
+wait until bring_question timeout 300
+press Y
+wait 100 ticks
+expect bring_question no
+expect quest samlee___0 Completed
+expect stat quests_completed == 1
+expect stat quests_failed == 0

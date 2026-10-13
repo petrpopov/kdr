@@ -141,6 +141,9 @@ pub enum SandboxCmd {
     /// `sandbox counter <имя> <n>` — записать счётчик кампании тем же писателем, что акты
     /// (`debug_set_campaign_counter`): у ВЗ так задаются «очки престижа» `rank`.
     Counter { name: String, value: i32 },
+    /// `sandbox config <ключ> <n>` — записать целый ключ в реестр настроек процесса (как правка в окне
+    /// настроек): так сценарий включает галки YOLO (`port.yolo.*`), не трогая файлы машины.
+    Config { key: String, value: i32 },
     /// `sandbox act <имя>` — поставить в очередь именованный акт кампании, как его ставит
     /// сработавший триггер ([`kdgame::level::scene::GameScene::debug_run_campaign_act`]).
     Act(String),
@@ -633,8 +636,10 @@ pub fn parse_key(name: &str) -> Result<winit::keyboard::KeyCode, SyntaxError> {
         "Up" => K::ArrowUp,
         "Down" => K::ArrowDown,
         "F1" => K::F1,
+        "F3" => K::F3,
         "F5" => K::F5,
         "F9" => K::F9,
+        "F12" => K::F12,
         _ => return Err(SyntaxError::UnknownKey(name.to_owned())),
     })
 }

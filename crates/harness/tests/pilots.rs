@@ -197,6 +197,18 @@ fn kdr99_window_reclose_passes() {
     run_pilot("kdr99_window_reclose.kdr", true);
 }
 
+/// YOLO «статистика игры»: убийство отрядом растёт в счёте партии во всех разбивках, F12/F3 показывают блок.
+#[test]
+fn yolo_game_stats_kill_passes() {
+    run_pilot("yolo_game_stats_kill.kdr", true);
+}
+
+/// YOLO «статистика игры»: сданное задание журнала (samlee___0) — «Заданий выполнено» +1.
+#[test]
+fn yolo_game_stats_quest_passes() {
+    run_pilot("yolo_game_stats_quest.kdr", true);
+}
+
 /// Ролики: три стартовые заставки, skip_film тем же вводом, что у игрока.
 #[test]
 fn films_passes() {
