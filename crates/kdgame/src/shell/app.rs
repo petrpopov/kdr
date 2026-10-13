@@ -13,7 +13,7 @@ use skin_ui::window::WindowPolicy;
 use std::rc::Rc;
 use video::ClipSource;
 
-/// Размер окна порта берётся из `system.cfg` порта ([`SystemConfig::window`], ключи `port.window.*`, {ОТСТ решение владельца}): оригинал размера окна не знал (`sub_46BCE0` закрепляет цель рендера 800×600, `system.video.width`/`height` не читал никто). Умолчание `1600×1200` — ровно `2 ×` холст 800×600: меню выводится через [`skin_ui::window::letterbox`], который округляет масштаб до целого, и при `1280×720` вышло бы `k = 1` с чёрными полями.
+/// Размер окна порта берётся из настроек порта ([`SystemConfig::window`], ключи `port.window.*` общего файла `port.cfg`, {ОТСТ решение владельца}): оригинал размера окна не знал (`sub_46BCE0` закрепляет цель рендера 800×600, `system.video.width`/`height` не читал никто). Умолчание — «по экрану» (решение владельца 2026-10-13): полный экран рисует кадр в родном разрешении монитора, окно — 4/5 экрана в его пропорциях (`skin_ui::window::screen_fit_size`); монитор не найден — запасной `1600×1200` ([`crate::core::config::WINDOW_FALLBACK_SIZE`]).
 /// Иконка окна и Dock: «синий кристалл» из ресурсов оригинального `kdgame.exe` (`assets/icons/README.md`), 64×64.
 const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../../../assets/icons/kdr-64.png");
 
@@ -24,7 +24,10 @@ fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy
         .fullscreen
         .unwrap_or(window.mode != WindowMode::Windowed);
     WindowPolicy {
-        initial_size: (window.width, window.height),
+        initial_size: window
+            .size
+            .unwrap_or(crate::core::config::WINDOW_FALLBACK_SIZE),
+        fit_screen: window.size.is_none(),
         logical_canvas: (800, 600),
         resizable: true,
         transparent: false,
@@ -35,8 +38,12 @@ fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy
     }
 }
 
-/// Размер и «развёрнуто» оконного окна при выходе ложатся в реестр, если игрок их менял рукой и настройка «запоминать размер» включена ({ОТСТ решение владельца}). Развёрнутое окно сохраняет только признак (его размер — весь рабочий стол); полноэкранное не трогает ничего.
-fn remember_window_state(config: &mut SystemConfig, state: Option<skin_ui::window::WindowState>) {
+/// Размер и «развёрнуто» оконного окна при выходе ложатся в реестр, если игрок их менял рукой и настройка «запоминать размер» включена ({ОТСТ решение владельца}). Развёрнутое окно сохраняет только признак (его размер — весь рабочий стол); полноэкранное не трогает ничего. Размер, с которым окно открылось (`opened`), не пишется: иначе «по экрану» после первого же выхода превращалось бы в число.
+fn remember_window_state(
+    config: &mut SystemConfig,
+    state: Option<skin_ui::window::WindowState>,
+    opened: Option<skin_ui::window::WindowState>,
+) {
     let window = config.window();
     let Some(state) = state else { return };
     if !window.remember_size || window.mode != WindowMode::Windowed {
@@ -46,7 +53,7 @@ fn remember_window_state(config: &mut SystemConfig, state: Option<skin_ui::windo
         crate::core::config::WINDOW_MAXIMIZED_KEY,
         i64::from(state.maximized),
     );
-    if !state.maximized {
+    if !state.maximized && opened.map(|o| o.logical_size) != Some(state.logical_size) {
         let (width, height) = state.logical_size;
         config.set_int(crate::core::config::WINDOW_WIDTH_KEY, i64::from(width));
         config.set_int(crate::core::config::WINDOW_HEIGHT_KEY, i64::from(height));
@@ -321,7 +328,11 @@ pub fn run() -> i32 {
         let mut registry = crate::core::config::registry()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        remember_window_state(&mut registry, skin_ui::window::last_window_state());
+        remember_window_state(
+            &mut registry,
+            skin_ui::window::last_window_state(),
+            skin_ui::window::opened_window_state(),
+        );
         // Со слиянием: правки `system.cfg` извне за время сеанса не затираются, пишутся ключи, которые менял сам игрок.
         if let Err(error) = crate::core::config_sync::save_registry(&mut registry) {
             eprintln!("kdr: could not write system.cfg on exit ({error})");
@@ -425,6 +436,7 @@ mod tests {
         let borderless = SystemConfig::parse("port.window.mode \"1\"\r\n");
         let expected = |fullscreen| WindowPolicy {
             initial_size: (1600, 1200),
+            fit_screen: true,
             logical_canvas: (800, 600),
             resizable: true,
             transparent: false,
@@ -456,6 +468,7 @@ mod tests {
         );
         let policy = window_policy(&LaunchOptions::default(), &config);
         assert_eq!(policy.initial_size, (2560, 1440));
+        assert!(!policy.fit_screen, "явный размер не подменяется экраном");
         assert!(policy.maximized && !policy.fullscreen && !policy.exclusive);
         let exclusive = SystemConfig::parse(
             "port.window.mode \"2\"\r\nport.window.width \"1920\"\r\nport.window.height \"1080\"\r\n",
@@ -497,32 +510,36 @@ mod tests {
                 maximized,
             })
         };
+        let opened = state((2048, 1152), false);
         let mut config = SystemConfig::default();
-        remember_window_state(&mut config, state((1920, 1000), false));
-        assert_eq!(
-            (config.window().width, config.window().height),
-            (1920, 1000)
-        );
-        remember_window_state(&mut config, state((2560, 1415), true));
+        // Окно «по экрану» никто не трогал: размер не пишется, остаётся «по экрану».
+        remember_window_state(&mut config, opened, opened);
+        assert_eq!(config.window().size, None);
+        remember_window_state(&mut config, state((1920, 1000), false), opened);
+        assert_eq!(config.window().size, Some((1920, 1000)));
+        remember_window_state(&mut config, state((2560, 1415), true), opened);
         assert!(config.window().maximized);
         assert_eq!(
-            config.window().width,
-            1920,
+            config.window().size,
+            Some((1920, 1000)),
             "развёрнутое окно размер не меняет"
         );
         let mut off = SystemConfig::parse("port.window.remember_size \"0\"\r\n");
-        remember_window_state(&mut off, state((1000, 700), false));
-        assert_eq!(off.window().width, 1600);
+        remember_window_state(&mut off, state((1000, 700), false), opened);
+        assert_eq!(off.window().size, None);
         let mut fullscreen = SystemConfig::parse("port.window.mode \"1\"\r\n");
-        remember_window_state(&mut fullscreen, state((1000, 700), false));
-        assert_eq!(fullscreen.window().width, 1600);
-        remember_window_state(&mut config, None);
+        remember_window_state(&mut fullscreen, state((1000, 700), false), opened);
+        assert_eq!(fullscreen.window().size, None);
+        remember_window_state(&mut config, None, opened);
     }
 
-    /// Окно по умолчанию — ЦЕЛОЕ кратное холсту, иначе меню открывается с чёрными полосами: `letterbox` округляет масштаб до целого, и при 1280×720 лист 800×600 вышел бы в ×1 с полосами по 240 px.
+    /// Умолчание — «по экрану» (размер берёт окно у монитора); запасной размер на случай, когда монитор не найден, — ЦЕЛОЕ кратное холсту, иначе меню открывается с чёрными полосами: `letterbox` округляет масштаб до целого, и при 1280×720 лист 800×600 вышел бы в ×1 с полосами по 240 px.
     #[test]
-    fn the_default_window_presents_the_menu_canvas_at_a_whole_scale_with_no_black_bars() {
+    fn the_default_is_by_screen_with_a_whole_scale_fallback() {
         let policy = window_policy(&LaunchOptions::default(), &SystemConfig::default());
+        assert!(policy.fit_screen);
+        let written = String::from_utf8(SystemConfig::default().serialize()).unwrap();
+        assert!(written.contains("port.window.width \"0\""), "{written}");
         let (cw, ch) = policy.logical_canvas;
         assert_eq!(policy.initial_size.0 % cw, 0);
         assert_eq!(policy.initial_size.1 % ch, 0);

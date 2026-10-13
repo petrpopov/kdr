@@ -154,9 +154,17 @@ pub fn user_dir_for(os: Os, env: &UserDirEnv) -> Option<PathBuf> {
     }
 }
 
-/// [`user_dir_for`] для этой ОС и настоящего окружения.
+/// Переменная окружения, подменяющая папку пользователя целиком (список установок, общие настройки
+/// порта `port.cfg`, `keys.cfg`, `launcher.cfg`): для ручных проверок и стендов, чтобы не трогать
+/// настоящие файлы владельца.
+pub const USER_DIR_ENV: &str = "KDR_USER_DIR";
+
+/// [`user_dir_for`] для этой ОС и настоящего окружения; непустой [`USER_DIR_ENV`] главнее.
 #[must_use]
 pub fn user_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os(USER_DIR_ENV).filter(|value| !value.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
     user_dir_for(Os::current(), &UserDirEnv::from_process())
 }
 

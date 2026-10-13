@@ -25,6 +25,7 @@ pub mod keymap;
 pub mod links;
 pub mod mod_scan;
 pub mod paths;
+pub mod port_config;
 pub mod settings;
 pub mod video_modes;
 pub mod wiki;

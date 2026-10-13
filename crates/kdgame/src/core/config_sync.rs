@@ -14,11 +14,17 @@
 //!   (файл против снимка), а игра не трогала (реестр против снимка), вливаются в реестр, и пишется
 //!   реестр. Итог: файл = свежий файл + собственные правки игры; на спорном ключе побеждает игра.
 //!
+//! Файлов два ({ДИЗ ПОРТА} решение владельца 2026-10-13, `options::port_config`): `system.cfg` игры
+//! (ключи игры) и общий `port.cfg` в папке пользователя (`port.*`). У каждого свой снимок и своя
+//! подписка; каждый видит и пишет только свои ключи. Пока общего файла нет — один `system.cfg` со всеми
+//! ключами, как раньше.
+//!
 //! Влитые из файла значения доходят до потребителей так же, как правки внутриигрового окна:
 //! читатели «по месту» смотрят реестр сами, а гамма, громкости и музыкальные темы — через
 //! [`crate::shell::live_settings`] (раз в кадр).
 use super::config::{self, SystemConfig};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use options::port_config::Scope;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -36,9 +42,9 @@ fn stamp_of(path: &Path) -> Option<Stamp> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
-fn read_config(path: &Path) -> Option<SystemConfig> {
+fn read_config(path: &Path, scope: Scope) -> Option<SystemConfig> {
     let bytes = std::fs::read(path).ok()?;
-    Some(SystemConfig::parse(&String::from_utf8_lossy(&bytes)))
+    Some(SystemConfig::parse(&String::from_utf8_lossy(&bytes)).restricted_to(scope))
 }
 
 /// Подписка на каталог файла: система поднимает флаг, кадр его снимает.
@@ -60,6 +66,8 @@ impl std::fmt::Debug for DirWatch {
 /// Снимок файла и признак его состояния; сам реестр передаётся в вызовы.
 #[derive(Debug)]
 pub struct FileSync {
+    /// Какие ключи этот файл видит и пишет.
+    scope: Scope,
     baseline: SystemConfig,
     stamp: Option<Stamp>,
     checked: Option<Instant>,
@@ -70,8 +78,15 @@ impl FileSync {
     /// `baseline` — то, что игра прочитала из файла; признак берётся с `path` сейчас.
     #[must_use]
     pub fn new(baseline: SystemConfig, path: &Path) -> Self {
+        Self::new_in(Scope::All, baseline, path)
+    }
+
+    /// [`Self::new`] для файла, который несёт только ключи `scope`.
+    #[must_use]
+    pub fn new_in(scope: Scope, baseline: SystemConfig, path: &Path) -> Self {
         Self {
-            baseline,
+            scope,
+            baseline: baseline.restricted_to(scope),
             stamp: stamp_of(path),
             checked: None,
             watch: None,
@@ -139,7 +154,7 @@ impl FileSync {
         }
         self.stamp = stamp;
         // Файл не читается (стёрт, занят): снимок остаётся, при выходе файл будет записан заново.
-        let Some(file) = read_config(path) else {
+        let Some(file) = read_config(path, self.scope) else {
             return Vec::new();
         };
         let external = file.differing_keys(&self.baseline);
@@ -155,16 +170,18 @@ impl FileSync {
     /// # Errors
     /// Ошибка ввода-вывода.
     pub fn write(&mut self, registry: &mut SystemConfig, path: &Path) -> std::io::Result<()> {
-        if let Some(fresh) = read_config(path) {
+        if let Some(fresh) = read_config(path, self.scope) {
             let foreign = fresh.differing_keys(&self.baseline);
-            let own = registry.differing_keys(&self.baseline);
+            let own = registry
+                .restricted_to(self.scope)
+                .differing_keys(&self.baseline);
             let take: Vec<String> = foreign.into_iter().filter(|k| !own.contains(k)).collect();
             registry.take_keys_from(&fresh, &take);
         }
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let bytes = registry.serialize();
+        let bytes = registry.serialize_in(self.scope);
         std::fs::write(path, &bytes)?;
         self.baseline = SystemConfig::parse(&String::from_utf8_lossy(&bytes));
         self.stamp = stamp_of(path);
@@ -172,29 +189,36 @@ impl FileSync {
     }
 }
 
-/// Процессное состояние. Порядок замков везде один: сначала реестр, потом это.
-static SYNC: Mutex<Option<FileSync>> = Mutex::new(None);
+/// Процессное состояние: файлы и их снимки (один `system.cfg` или `system.cfg` игры + общий `port.cfg`). Порядок замков везде один: сначала реестр, потом это.
+static SYNC: Mutex<Vec<(FileSync, std::path::PathBuf)>> = Mutex::new(Vec::new());
 
 /// Запоминает, что игра прочитала из файла (зовёт [`config::init_registry`]).
 pub(crate) fn begin(baseline: &SystemConfig) {
     // Без записи на диск (тесты, стенд) файл не наблюдается: не трогаем даже `config_dir`.
     if !config::writes_enabled() {
-        *SYNC.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        SYNC.lock().unwrap_or_else(|e| e.into_inner()).clear();
         return;
     }
-    let path = config::file_path();
-    let mut sync = FileSync::new(baseline.clone(), &path);
-    // Каталога ещё нет (первый запуск): создаём, чтобы было на что подписаться; файл появится при записи.
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+    let files = match config::port_file_path() {
+        Some(port) => vec![(Scope::Game, config::file_path()), (Scope::Port, port)],
+        None => vec![(Scope::All, config::file_path())],
+    };
+    let mut syncs = Vec::new();
+    for (scope, path) in files {
+        let mut sync = FileSync::new_in(scope, baseline.clone(), &path);
+        // Каталога ещё нет (первый запуск): создаём, чтобы было на что подписаться; файл появится при записи.
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if !sync.watch(&path) {
+            eprintln!(
+                "kdr config: no change notifications for {}, checking it once a second",
+                path.display()
+            );
+        }
+        syncs.push((sync, path));
     }
-    if !sync.watch(&path) {
-        eprintln!(
-            "kdr config: no change notifications for {}, checking it once a second",
-            path.display()
-        );
-    }
-    *SYNC.lock().unwrap_or_else(|e| e.into_inner()) = Some(sync);
+    *SYNC.lock().unwrap_or_else(|e| e.into_inner()) = syncs;
 }
 
 /// Кадровая проверка файла: ключи, сменившиеся в реестре из-за внешней правки. Запись на диск
@@ -207,10 +231,12 @@ pub fn poll_registry() -> Vec<String> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut guard = SYNC.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(sync) = guard.as_mut() else {
-        return Vec::new();
-    };
-    sync.poll(&mut registry, &config::file_path(), Instant::now())
+    let now = Instant::now();
+    let mut changed = Vec::new();
+    for (sync, path) in guard.iter_mut() {
+        changed.extend(sync.poll(&mut registry, path, now));
+    }
+    changed
 }
 
 /// Запись реестра в `system.cfg` со слиянием чужих правок; `registry` уже взят вызывающим. Запись на
@@ -223,10 +249,13 @@ pub fn save_registry(registry: &mut SystemConfig) -> std::io::Result<()> {
         return registry.save();
     }
     let mut guard = SYNC.lock().unwrap_or_else(|e| e.into_inner());
-    match guard.as_mut() {
-        Some(sync) => sync.write(registry, &config::file_path()),
-        None => registry.save(),
+    if guard.is_empty() {
+        return registry.save();
     }
+    for (sync, path) in guard.iter_mut() {
+        sync.write(registry, path)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -425,6 +454,47 @@ mod tests {
         sync.write(&mut registry, &path).unwrap();
         assert!(sync.poll(&mut registry, &path, Instant::now()).is_empty());
         assert_eq!(registry.int("game.type"), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Два файла: `system.cfg` игры видит и пишет только ключи игры, общий `port.cfg` — только `port.*`; правка одного не трогает другой.
+    #[test]
+    fn the_game_file_and_the_shared_port_file_each_keep_their_own_keys() {
+        let d = dir("split");
+        let (game, port) = (d.join("system.cfg"), d.join("port.cfg"));
+        // В файле игры остались прежние `port.*`: их больше не читают.
+        std::fs::write(&game, "game.type \"1\"\r\nport.ui.scale \"3\"\r\n").unwrap();
+        std::fs::write(&port, "port.ui.scale \"2\"\r\n").unwrap();
+        let mut registry = SystemConfig::parse(&std::fs::read_to_string(&game).unwrap());
+        registry.overlay_port(&SystemConfig::parse(
+            &std::fs::read_to_string(&port).unwrap(),
+        ));
+        assert_eq!(registry.int("port.ui.scale"), 2, "общий файл главнее");
+        let mut game_sync = FileSync::new_in(Scope::Game, registry.clone(), &game);
+        let mut port_sync = FileSync::new_in(Scope::Port, registry.clone(), &port);
+
+        // Окно правит общий файл: доходит через его снимок, файл игры молчит.
+        put(&port, "port.ui.scale \"4\"\r\n");
+        let t = Instant::now() + Duration::from_secs(10);
+        assert!(game_sync.poll(&mut registry, &game, t).is_empty());
+        assert_eq!(
+            port_sync.poll(&mut registry, &port, t),
+            vec!["port.ui.scale".to_owned()]
+        );
+        assert_eq!(registry.int("port.ui.scale"), 4);
+
+        // Выход игры: каждый файл — своими ключами.
+        registry.set_int("game.type", 3);
+        registry.set_int("port.yolo.enabled", 1);
+        game_sync.write(&mut registry, &game).unwrap();
+        port_sync.write(&mut registry, &port).unwrap();
+        let game_text = std::fs::read_to_string(&game).unwrap();
+        let port_text = std::fs::read_to_string(&port).unwrap();
+        assert!(game_text.contains("game.type \"3\""));
+        assert!(!game_text.contains("port."), "{game_text}");
+        assert!(port_text.contains("port.yolo.enabled \"1\""));
+        assert!(port_text.contains("port.ui.scale \"4\""));
+        assert!(!port_text.contains("game."), "{port_text}");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

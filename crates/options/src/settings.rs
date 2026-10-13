@@ -7,6 +7,7 @@
 //! по алфавиту, `key "value"\r\n`, дробные с шестью знаками. Чужие ключи (их знает только более новая
 //! игра или рукотворная правка) остаются в файле как есть (сырой текст значения).
 use crate::catalog::{self, Kind, Value, OPTIONS};
+use crate::port_config::Scope;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -183,8 +184,14 @@ impl Settings {
     /// Текст `system.cfg`: как пишет игра (`sub_48F120`) — все ключи по алфавиту, `key "value"\r\n`.
     #[must_use]
     pub fn serialize(&self) -> String {
+        self.serialize_in(Scope::All)
+    }
+
+    /// [`Self::serialize`] только для ключей `scope` (файл игры без `port.*`, общий файл — только они).
+    #[must_use]
+    pub fn serialize_in(&self, scope: Scope) -> String {
         let mut lines: BTreeMap<&str, String> = BTreeMap::new();
-        for (key, value) in &self.values {
+        for (key, value) in self.values.iter().filter(|(key, _)| scope.contains(key)) {
             let text = match value {
                 Value::Int(v) => v.to_string(),
                 Value::Float(v) => format!("{v:.6}"),
@@ -192,7 +199,7 @@ impl Settings {
             };
             lines.insert(key, text);
         }
-        for (key, raw) in &self.extras {
+        for (key, raw) in self.extras.iter().filter(|(key, _)| scope.contains(key)) {
             lines.insert(key, raw.clone());
         }
         let mut out = String::new();
@@ -226,8 +233,18 @@ impl Settings {
     /// открытое давно, не затирает чужие свежие значения своими устаревшими.
     #[must_use]
     pub fn merged_onto(&self, baseline: &Self, current: &Self) -> Self {
+        self.merged_onto_in(baseline, current, Scope::All)
+    }
+
+    /// [`Self::merged_onto`] только по ключам `scope`.
+    #[must_use]
+    pub fn merged_onto_in(&self, baseline: &Self, current: &Self, scope: Scope) -> Self {
         let mut out = current.clone();
-        for key in self.changed_keys(baseline) {
+        for key in self
+            .changed_keys(baseline)
+            .into_iter()
+            .filter(|key| scope.contains(key))
+        {
             match catalog::find(&key) {
                 Some(def) => {
                     out.values.insert(def.key, self.values[def.key].clone());
@@ -250,16 +267,79 @@ impl Settings {
         Ok(merged)
     }
 
+    /// Значения `port.*` берутся из `port` (общий файл порта), прежние `port.*` (в том числе чужие) убираются.
+    pub fn overlay_port(&mut self, port: &Self) {
+        for (key, value) in &port.values {
+            if Scope::Port.contains(key) {
+                self.values.insert(key, value.clone());
+            }
+        }
+        self.extras.retain(|key, _| !Scope::Port.contains(key));
+        for (key, raw) in &port.extras {
+            if Scope::Port.contains(key) {
+                self.extras.insert(key.clone(), raw.clone());
+            }
+        }
+    }
+
+    /// Читает настройки из файла игры и, если есть общий файл порта (`port`), берёт `port.*` из него
+    /// (приоритет общего файла, см. [`crate::port_config`]).
+    #[must_use]
+    pub fn load_split(game: &Path, port: Option<&Path>) -> Self {
+        let mut settings = Self::load(game);
+        if let Some(port) = port.filter(|path| path.is_file()) {
+            settings.overlay_port(&Self::load(port));
+        }
+        settings
+    }
+
+    /// [`Self::save_merged`] по двум файлам: ключи игры — в `game` (без `port.*`), `port.*` — в общий
+    /// `port`. Без общего файла (`None`) — всё в `game`, как раньше. Возвращает то, что теперь на диске
+    /// (в том же виде, что [`Self::load_split`]).
+    ///
+    /// # Errors
+    /// Ошибка ввода-вывода.
+    pub fn save_split(
+        &self,
+        game: &Path,
+        port: Option<&Path>,
+        baseline: &Self,
+    ) -> std::io::Result<Self> {
+        let Some(port) = port else {
+            return self.save_merged(game, baseline);
+        };
+        let game_merged = self.merged_onto_in(baseline, &Self::load(game), Scope::Game);
+        write_text(game, &game_merged.serialize_in(Scope::Game))?;
+        let port_merged = self.merged_onto_in(baseline, &Self::load(port), Scope::Port);
+        write_text(port, &port_merged.serialize_in(Scope::Port))?;
+        let mut out = game_merged;
+        out.overlay_port(&port_merged);
+        Ok(out)
+    }
+
+    /// Размер окна/кадра — «по экрану» ([`crate::port_config::BY_SCREEN`]).
+    #[must_use]
+    pub fn window_by_screen(&self) -> bool {
+        crate::port_config::size_is_by_screen(
+            self.int(crate::port_config::WINDOW_WIDTH_KEY),
+            self.int(crate::port_config::WINDOW_HEIGHT_KEY),
+        )
+    }
+
     /// Пишет файл, создавая каталог.
     ///
     /// # Errors
     /// Ошибка ввода-вывода.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(path, self.serialize())
+        write_text(path, &self.serialize())
     }
+}
+
+fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, text)
 }
 
 #[cfg(test)]
@@ -384,5 +464,65 @@ mod tests {
         let baseline = Settings::parse("game.type \"1\"\r\n");
         let current = Settings::parse("game.type \"2\"\r\n");
         assert_eq!(baseline.merged_onto(&baseline, &current), current);
+    }
+
+    #[test]
+    fn the_shared_port_file_wins_for_port_keys_and_takes_only_them() {
+        let dir = std::env::temp_dir().join(format!("opt-split-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (game, port) = (dir.join("game/system.cfg"), dir.join("user/port.cfg"));
+        Settings::parse(
+            "game.type \"1\"\r\nport.window.width \"1600\"\r\nport.window.height \"1200\"\r\nport.yolo.enabled \"0\"\r\n",
+        )
+        .save(&game)
+        .unwrap();
+        // Без общего файла — всё из файла игры.
+        assert_eq!(
+            Settings::load_split(&game, Some(&port)).int("port.window.width"),
+            1600
+        );
+        std::fs::create_dir_all(port.parent().unwrap()).unwrap();
+        std::fs::write(
+            &port,
+            "port.window.width \"2560\"\r\nport.window.height \"1440\"\r\n",
+        )
+        .unwrap();
+        let baseline = Settings::load_split(&game, Some(&port));
+        assert_eq!(
+            baseline.int("port.window.width"),
+            2560,
+            "общий файл главнее"
+        );
+        assert_eq!(baseline.int("game.type"), 1, "ключи игры — из файла игры");
+        assert!(!baseline.flag("port.yolo.enabled"));
+
+        let mut window = baseline.clone();
+        window.set("game.type", Value::Int(3));
+        window.set("port.yolo.enabled", Value::Int(1));
+        let written = window.save_split(&game, Some(&port), &baseline).unwrap();
+        assert_eq!(written, Settings::load_split(&game, Some(&port)));
+        let game_text = std::fs::read_to_string(&game).unwrap();
+        let port_text = std::fs::read_to_string(&port).unwrap();
+        assert!(game_text.contains("game.type \"3\""));
+        assert!(
+            !game_text.contains("port."),
+            "port.* из файла игры уходят: {game_text}"
+        );
+        assert!(port_text.contains("port.yolo.enabled \"1\""));
+        assert!(port_text.contains("port.window.width \"2560\""));
+        assert!(
+            !port_text.contains("game."),
+            "ключи игры в общий файл не идут"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zero_size_means_by_screen() {
+        assert!(Settings::defaults().window_by_screen());
+        assert!(
+            !Settings::parse("port.window.width \"1920\"\r\nport.window.height \"1080\"\r\n")
+                .window_by_screen()
+        );
     }
 }

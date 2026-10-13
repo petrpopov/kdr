@@ -133,7 +133,15 @@ impl eframe::App for Host {
                 eframe::App::ui(app.as_mut(), ui, frame);
                 if let Some(root) = app.take_new_root() {
                     options::migrate_legacy_layout(&root);
-                    self.state = self.options_for(root);
+                    let mut next = Box::new(OptionsApp::new(
+                        root,
+                        self.show_all,
+                        self.tab,
+                        self.plan.take().unwrap_or_default(),
+                    ));
+                    // Общие настройки порта одни на все игры: несохранённые правки едут в окно новой установки.
+                    next.adopt_unsaved_port_edits(app);
+                    self.state = HostState::Options(next);
                 }
             }
         }

@@ -1380,6 +1380,8 @@ use crate::scene::{
 pub struct WindowPolicy {
     /// Оконный режим: размер окна в логических точках. Полноэкранный: РАЗРЕШЕНИЕ КАДРА GPU-сцены ([`crate::frame_target`]); кадр рисуется в этом размере и растягивается на экран, режим монитора не меняется.
     pub initial_size: (u32, u32),
+    /// Размер «по экрану»: `initial_size` — только запасной (монитор не найден); настоящий размер берётся у монитора при создании окна ([`screen_fit_size`]).
+    pub fit_screen: bool,
     pub logical_canvas: (u32, u32),
     pub resizable: bool,
     pub transparent: bool,
@@ -1396,6 +1398,7 @@ impl Default for WindowPolicy {
     fn default() -> Self {
         Self {
             initial_size: (800, 600),
+            fit_screen: false,
             logical_canvas: (800, 600),
             resizable: false,
             transparent: true,
@@ -1681,6 +1684,44 @@ impl<S: SoundPlayer> SceneRuntime<S> {
     }
 
     /// Строка журнала о видеорежиме: режим, размер экрана, размер кадра. Пишется при старте и когда размеры поменялись (окно в оконном режиме не в счёт: его тянет рука).
+    /// Размер «по экрану»: монитор, на котором откроется окно (главный, иначе первый), и
+    /// [`screen_fit_size`]. Монитора нет — остаётся запасной `initial_size`. Один раз: дальше
+    /// окно ведёт ОС (пересоздание после `suspended` берёт уже найденный размер).
+    fn fit_policy_to_screen(&mut self, el: &ActiveEventLoop) {
+        self.policy.fit_screen = false;
+        let Some(monitor) = el
+            .primary_monitor()
+            .or_else(|| el.available_monitors().next())
+        else {
+            eprintln!(
+                "kdr video: размер по экрану — монитор не найден, {}x{}",
+                self.policy.initial_size.0, self.policy.initial_size.1
+            );
+            return;
+        };
+        let size = monitor.size();
+        let fitted = screen_fit_size(
+            self.policy.fullscreen,
+            (size.width, size.height),
+            monitor.scale_factor(),
+            self.policy.logical_canvas,
+        );
+        eprintln!(
+            "kdr video: размер по экрану — монитор {}x{} (масштаб {}), {} {}x{}",
+            size.width,
+            size.height,
+            monitor.scale_factor(),
+            if self.policy.fullscreen {
+                "кадр"
+            } else {
+                "окно"
+            },
+            fitted.0,
+            fitted.1
+        );
+        self.policy.initial_size = fitted;
+    }
+
     fn log_video(&mut self) {
         if self.video_kind == crate::frame_target::VideoKind::Windowed {
             return;
@@ -1919,6 +1960,40 @@ fn stretch_frame(
     pass.draw(0..3, 0..1);
 }
 
+/// Доля экрана под окно «по экрану» в оконном режиме: 4/5 по каждой стороне. Окно в пропорциях
+/// монитора (переход в полный экран не меняет форму картинки), с запасом под строку меню, Dock или
+/// панель задач и рамку окна, чтобы оно открылось целиком и не выглядело развёрнутым.
+pub const SCREEN_FIT_WINDOW_SHARE: (u32, u32) = (4, 5);
+
+/// Размер «по экрану» ({ДИЗ ПОРТА} решение владельца 2026-10-13). `monitor` — монитор в ФИЗИЧЕСКИХ
+/// пикселях, `scale` — его масштаб ОС.
+///
+/// * полный экран (без рамки и эксклюзивный): родное разрешение монитора, физические пиксели —
+///   кадр равен экрану, полос нет (эксклюзивный режим найдёт ровно этот режим монитора);
+/// * окно: [`SCREEN_FIT_WINDOW_SHARE`] от логического размера монитора, в его пропорциях, не меньше
+///   `min` (холст меню) и не больше самого экрана; логические точки, как `initial_size` окна.
+#[must_use]
+pub fn screen_fit_size(
+    fullscreen: bool,
+    monitor: (u32, u32),
+    scale: f64,
+    min: (u32, u32),
+) -> (u32, u32) {
+    if fullscreen {
+        return monitor;
+    }
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let logical = |px: u32| (f64::from(px) / scale).round() as u32;
+    let (sw, sh) = (logical(monitor.0), logical(monitor.1));
+    let (num, den) = SCREEN_FIT_WINDOW_SHARE;
+    let side = |screen: u32, floor: u32| (screen * num / den).max(floor.min(screen));
+    (side(sw, min.0), side(sh, min.1))
+}
+
 /// Какой полноэкранный режим просить у ОС. Режим монитора порт меняет только эксклюзивным режимом и только при ТОЧНОМ совпадении `initial_size` с режимом монитора (лучшая частота обновления): тогда кадр равен режиму. Нет такого режима — окно без рамки на весь рабочий стол, `initial_size` становится разрешением кадра, а причина идёт в журнал.
 fn fullscreen_for(
     el: &ActiveEventLoop,
@@ -1963,6 +2038,18 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
+/// Состояние оконного окна сразу после создания: с ним сравнивается состояние при выходе, чтобы
+/// запоминать только размер, который игрок поменял сам.
+static OPENED_WINDOW_STATE: Mutex<Option<WindowState>> = Mutex::new(None);
+
+/// Состояние окна при создании ([`OPENED_WINDOW_STATE`]); `None` — окна не было или оно полноэкранное.
+#[must_use]
+pub fn opened_window_state() -> Option<WindowState> {
+    *OPENED_WINDOW_STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// Состояние окна, пока оно было оконным; `None` — окна ещё не было или оно в полноэкранном режиме.
 #[must_use]
 pub fn last_window_state() -> Option<WindowState> {
@@ -1989,6 +2076,9 @@ fn note_window_state(window: &Window) {
 
 impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.policy.fit_screen {
+            self.fit_policy_to_screen(el);
+        }
         let (w, h) = self.policy.initial_size;
         // Оконной игре нужен настоящий заголовок: единственный путь к `WindowEvent::CloseRequested`
         // (в канвасе нет закрытия), нужен `Cmd+W`/кнопке светофора; полноэкранное
@@ -2048,6 +2138,9 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
         self.driver.note_graphics_recreated();
         if let Some(gfx) = &self.gfx {
             note_window_state(&gfx.window);
+            *OPENED_WINDOW_STATE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = last_window_state();
             let physical_size = gfx.window.inner_size();
             let physical_size = (physical_size.width, physical_size.height);
             self.surface_state.resize(physical_size);
@@ -2433,5 +2526,52 @@ mod supported_size_tests {
                 assert_eq!((native.width, native.height), (800, 600), "{surface:?}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod screen_fit_tests {
+    use super::screen_fit_size;
+
+    /// Полный экран «по экрану» — родное разрешение монитора: кадр равен экрану, без полос.
+    #[test]
+    fn fullscreen_takes_the_native_resolution() {
+        assert_eq!(
+            screen_fit_size(true, (2560, 1440), 1.0, (800, 600)),
+            (2560, 1440)
+        );
+        assert_eq!(
+            screen_fit_size(true, (3456, 2234), 2.0, (800, 600)),
+            (3456, 2234),
+            "масштаб ОС на кадр не влияет: кадр в физических пикселях"
+        );
+    }
+
+    /// Окно «по экрану» — 4/5 логического экрана в его пропорциях, не меньше холста меню.
+    #[test]
+    fn a_window_is_four_fifths_of_the_screen_in_its_proportions() {
+        assert_eq!(
+            screen_fit_size(false, (2560, 1440), 1.0, (800, 600)),
+            (2048, 1152)
+        );
+        // HiDPI: логический экран 1728×1117.
+        assert_eq!(
+            screen_fit_size(false, (3456, 2234), 2.0, (800, 600)),
+            (1382, 893)
+        );
+        // Маленький экран: не меньше холста, но и не больше экрана.
+        assert_eq!(
+            screen_fit_size(false, (1024, 700), 1.0, (800, 600)),
+            (819, 600)
+        );
+        assert_eq!(
+            screen_fit_size(false, (700, 500), 1.0, (800, 600)),
+            (700, 500)
+        );
+        // Битый масштаб — как 1.0.
+        assert_eq!(
+            screen_fit_size(false, (1920, 1080), 0.0, (800, 600)),
+            (1536, 864)
+        );
     }
 }

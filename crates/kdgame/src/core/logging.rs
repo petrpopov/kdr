@@ -142,6 +142,13 @@ fn header(
     text.push_str(&format!("запуск: {stamp} ({zone} время)\n"));
     text.push_str(&format!("каталог игры: {}\n", root.display()));
     text.push_str(&format!("system.cfg: {}\n", config::file_path().display()));
+    text.push_str(&format!(
+        "настройки порта (port.*, клавиши): {}\n",
+        config::port_file_path().map_or_else(
+            || "в system.cfg игры (общего port.cfg ещё нет)".to_owned(),
+            |path| path.display().to_string()
+        )
+    ));
     text.push_str(&format!("лог: {}\n", log_path.display()));
     text.push_str(&format!("аргументы: {}\n", args.join(" ")));
     text.push_str(&format!(
@@ -213,8 +220,10 @@ pub fn run_logged_parent() -> Option<i32> {
     }
     let root = crate::core::game_dir::base_dir();
     config::set_game_root(&root);
-    // Читается ТОЛЬКО файл, без `SystemConfig::load`: миграция профиля и прочие побочные действия — дело настоящего запуска.
-    let config_text = std::fs::read_to_string(config::file_path()).ok();
+    // Читается ТОЛЬКО файл, без `SystemConfig::load`: миграция профиля и прочие побочные действия — дело настоящего запуска. Ключ порта: из общего `port.cfg`, если он есть, иначе из `system.cfg` игры.
+    let config_text = config::port_file_path()
+        .or_else(|| Some(config::file_path()))
+        .and_then(|path| std::fs::read_to_string(path).ok());
     if !enabled_in(config_text.as_deref()) {
         return None;
     }

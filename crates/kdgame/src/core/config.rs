@@ -159,10 +159,13 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`LOADING_NATIVE_KEY`] — экран загрузки в родном размере по центру (`1`), иначе целым множителем, как до коммита `bad0311b`.
 pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (UI_SCALE_KEY, Setting::Int(0)),
-    (WINDOW_WIDTH_KEY, Setting::Int(WINDOW_DEFAULT_SIZE.0 as i64)),
+    (
+        WINDOW_WIDTH_KEY,
+        Setting::Int(options::port_config::BY_SCREEN),
+    ),
     (
         WINDOW_HEIGHT_KEY,
-        Setting::Int(WINDOW_DEFAULT_SIZE.1 as i64),
+        Setting::Int(options::port_config::BY_SCREEN),
     ),
     (WINDOW_MODE_KEY, Setting::Int(0)),
     (WINDOW_MAXIMIZED_KEY, Setting::Int(0)),
@@ -232,8 +235,8 @@ pub const WINDOW_MODE_KEY: &str = "port.window.mode";
 pub const WINDOW_MAXIMIZED_KEY: &str = "port.window.maximized";
 /// Ключ порта: запоминать размер окна, который игрок задал рукой, при выходе (режим «окно»).
 pub const WINDOW_REMEMBER_KEY: &str = "port.window.remember_size";
-/// Размер окна порта по умолчанию, в логических точках: ровно `2 ×` холст меню 800×600 (целый масштаб меню, без полей).
-pub const WINDOW_DEFAULT_SIZE: (u32, u32) = (1600, 1200);
+/// Запасной размер окна, если размер «по экрану», а монитор не найден: ровно `2 ×` холст меню 800×600 (целый масштаб меню, без полей). До 2026-10-13 это было умолчание ключей; теперь умолчание — «по экрану» ([`options::port_config::BY_SCREEN`], `0`).
+pub const WINDOW_FALLBACK_SIZE: (u32, u32) = (1600, 1200);
 /// Нижняя граница окна: меньше холста меню 800×600 и HUD уровня не помещаются.
 pub const WINDOW_MIN_SIZE: (u32, u32) = (800, 600);
 /// Верхняя граница ручного ввода (8K).
@@ -354,11 +357,11 @@ pub enum WindowMode {
     Exclusive,
 }
 
-/// Окно порта из `system.cfg`: размер в логических точках (на HiDPI окно в физических пикселях больше во столько раз, во сколько масштаб ОС), зажатый в [`WINDOW_MIN_SIZE`]..[`WINDOW_MAX_SIZE`].
+/// Окно порта из настроек: размер в логических точках (на HiDPI окно в физических пикселях больше во столько раз, во сколько масштаб ОС), зажатый в [`WINDOW_MIN_SIZE`]..[`WINDOW_MAX_SIZE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowConfig {
-    pub width: u32,
-    pub height: u32,
+    /// Явный размер `(ширина, высота)`; `None` — «по экрану» ({ДИЗ ПОРТА} решение владельца 2026-10-13: умолчание; ключ `0`), размер берёт окно у монитора (`skin_ui::window::screen_fit_size`).
+    pub size: Option<(u32, u32)>,
     pub mode: WindowMode,
     pub maximized: bool,
     pub remember_size: bool,
@@ -500,6 +503,45 @@ pub fn last_saved_text() -> Option<String> {
 #[doc(hidden)]
 pub fn forget_last_saved() {
     *LAST_SAVED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Папка общих настроек порта (`port.cfg`, `keys.cfg`; `options::port_config`), если общий файл уже есть; `None` — `port.*` и клавиши по-старому в [`config_dir`] игры. Папку пользователя можно подменить `KDR_USER_DIR`.
+#[must_use]
+pub fn port_dir() -> Option<PathBuf> {
+    options::port_config::active_dir_in(options::port_config::dir().as_deref())
+}
+
+/// Общий файл порта (`<папка пользователя>/port.cfg`), если он есть ([`port_dir`]).
+#[must_use]
+pub fn port_file_path() -> Option<PathBuf> {
+    port_dir().map(|dir| options::port_config::path_in(&dir))
+}
+
+/// Файл раскладки клавиш: общий (папка пользователя), если перенос сделан, иначе рядом с `system.cfg` игры.
+#[must_use]
+pub fn keys_file_path() -> PathBuf {
+    options::keymap::keys_path(&port_dir().unwrap_or_else(config_dir))
+}
+
+/// Один раз создаёт общий файл порта из настроек последней выбранной установки (`options::port_config::migrate_in`). Только при включённой записи.
+fn migrate_port_config() {
+    if !writes_enabled() {
+        return;
+    }
+    let root = GAME_ROOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(dir) = options::port_config::dir() else {
+        return;
+    };
+    match options::port_config::migrate_in(&dir, root.as_deref()) {
+        Ok(done) => {
+            if let Some(line) = done.describe(&options::port_config::path_in(&dir)) {
+                eprintln!("kdr: {line}");
+            }
+        }
+        Err(error) => eprintln!(
+            "kdr: общие настройки порта не созданы ({error}); port.* остаются в system.cfg игры"
+        ),
+    }
 }
 
 /// [`config_dir`]`().join("system.cfg")` — путь, который читает [`SystemConfig::load`] и пишет [`SystemConfig::save`].
@@ -697,9 +739,39 @@ impl SystemConfig {
             return last_saved_text().map_or_else(Self::default, |text| Self::parse(&text));
         }
         migrate_profile_config();
-        match std::fs::read_to_string(file_path()) {
+        migrate_port_config();
+        let mut config = match std::fs::read_to_string(file_path()) {
             Ok(s) => Self::parse(&s),
             Err(_) => Self::default(),
+        };
+        // Для `port.*` общий файл главнее файла игры (`options::port_config`).
+        if let Some(port) = port_file_path().and_then(|path| std::fs::read_to_string(path).ok()) {
+            config.overlay_port(&Self::parse(&port));
+        }
+        config
+    }
+
+    /// `port.*` берутся из `port` (общий файл), прежние `port.*` убираются.
+    pub fn overlay_port(&mut self, port: &SystemConfig) {
+        self.kv
+            .retain(|key, _| !options::port_config::is_port_key(key));
+        for (key, value) in &port.kv {
+            if options::port_config::is_port_key(key) {
+                self.kv.insert(key.clone(), value.clone());
+            }
+        }
+    }
+
+    /// Те же ключи, только из `scope` (сравнение снимков одного файла).
+    #[must_use]
+    pub(crate) fn restricted_to(&self, scope: options::port_config::Scope) -> SystemConfig {
+        SystemConfig {
+            kv: self
+                .kv
+                .iter()
+                .filter(|(key, _)| scope.contains(key))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
         }
     }
 
@@ -709,10 +781,17 @@ impl SystemConfig {
     /// `self`, если файл нёс ключ, иначе зарегистрированное умолчание ([`Self::int`]/[`Self::float`]/[`Self::text`]).
     #[must_use]
     pub fn serialize(&self) -> Vec<u8> {
+        self.serialize_in(options::port_config::Scope::All)
+    }
+
+    /// [`Self::serialize`] только для ключей `scope`: файл игры без `port.*`, общий файл — только они (`options::port_config`).
+    #[must_use]
+    pub fn serialize_in(&self, scope: options::port_config::Scope) -> Vec<u8> {
         let mut keys: Vec<&str> = DEFAULTS
             .iter()
             .chain(PORT_DEFAULTS)
             .map(|(key, _)| *key)
+            .filter(|key| scope.contains(key))
             .collect();
         // {ОТСТ решение владельца} Чужие ключи файла (их знает только более новая игра или `Options`, либо рукотворная правка) не теряются при записи: оригинал `sub_48F120` пишет только зарегистрированные, порт добавляет прочитанные незнакомые. Снятые с поддержки ключи ([`RETIRED_KEYS`]) в файл больше не попадают.
         let mut unknown: Vec<&str> = self
@@ -720,6 +799,7 @@ impl SystemConfig {
             .keys()
             .map(String::as_str)
             .filter(|key| registered_default(key).is_none() && !RETIRED_KEYS.contains(key))
+            .filter(|key| scope.contains(key))
             .collect();
         keys.append(&mut unknown);
         keys.sort_unstable();
@@ -751,7 +831,14 @@ impl SystemConfig {
         }
         let dir = config_dir();
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("system.cfg"), text)
+        match port_file_path() {
+            Some(port) => {
+                use options::port_config::Scope;
+                std::fs::write(dir.join("system.cfg"), self.serialize_in(Scope::Game))?;
+                std::fs::write(port, self.serialize_in(Scope::Port))
+            }
+            None => std::fs::write(dir.join("system.cfg"), text),
+        }
     }
 
     /// Тестовый шов: записать сериализацию по явному пути, минуя каталог игры.
@@ -876,15 +963,23 @@ impl SystemConfig {
         }
     }
 
-    /// Окно порта ([`WindowConfig`]): размер в логических точках, зажатый в границы, режим и флажки. Режим вне `0..=2` — окно.
+    /// Окно порта ([`WindowConfig`]): размер в логических точках, зажатый в границы («по экрану», если хоть одна сторона `0`), режим и флажки. Режим вне `0..=2` — окно.
     #[must_use]
     pub fn window(&self) -> WindowConfig {
         let clamp = |key: &str, min: u32, max: u32| {
             u32::try_from(self.int(key).clamp(i64::from(min), i64::from(max))).unwrap_or(min)
         };
+        let by_screen = options::port_config::size_is_by_screen(
+            self.int(WINDOW_WIDTH_KEY),
+            self.int(WINDOW_HEIGHT_KEY),
+        );
         WindowConfig {
-            width: clamp(WINDOW_WIDTH_KEY, WINDOW_MIN_SIZE.0, WINDOW_MAX_SIZE.0),
-            height: clamp(WINDOW_HEIGHT_KEY, WINDOW_MIN_SIZE.1, WINDOW_MAX_SIZE.1),
+            size: (!by_screen).then(|| {
+                (
+                    clamp(WINDOW_WIDTH_KEY, WINDOW_MIN_SIZE.0, WINDOW_MAX_SIZE.0),
+                    clamp(WINDOW_HEIGHT_KEY, WINDOW_MIN_SIZE.1, WINDOW_MAX_SIZE.1),
+                )
+            }),
             mode: match self.int(WINDOW_MODE_KEY) {
                 1 => WindowMode::Borderless,
                 2 => WindowMode::Exclusive,

@@ -62,10 +62,24 @@ pub struct Plan {
 
 /// Общий выключатель YOLO-функций (зеркало `kdgame::core::config::YOLO_ENABLED_KEY`).
 const YOLO_KEY: &str = "port.yolo.enabled";
+/// Ширина и высота окна/кадра (`0` — по экрану).
+const WIDTH_KEY: &str = options::port_config::WINDOW_WIDTH_KEY;
+const HEIGHT_KEY: &str = options::port_config::WINDOW_HEIGHT_KEY;
+
+/// Подпись размера в списке: `None` — «по экрану».
+fn size_label(size: Option<(u32, u32)>) -> String {
+    size.map_or_else(
+        || "По экрану (рекомендуется)".to_owned(),
+        |(w, h)| format!("{w}×{h}"),
+    )
+}
 
 pub struct OptionsApp {
     root: PathBuf,
     cfg_path: PathBuf,
+    /// Общий файл настроек порта (`port.*`, `options::port_config`), если перенос сделан; `None` —
+    /// всё в `cfg_path`, как раньше (и в тестах).
+    port_path: Option<PathBuf>,
     launcher_path: PathBuf,
     settings: Settings,
     saved: Settings,
@@ -113,7 +127,22 @@ impl OptionsApp {
     #[must_use]
     pub fn new(root: PathBuf, show_all: bool, tab: Option<Tab>, plan: Plan) -> Self {
         let cfg_path = options::config_path(Some(&root));
-        let mut app = Self::with_config_path(root, cfg_path, show_all, tab, plan);
+        // Общие настройки порта: при первом запуске — перенос из последней выбранной установки.
+        let user_dir = options::game_dir::user_dir();
+        if let Some(dir) = &user_dir {
+            match options::port_config::migrate_in(dir, Some(&root)) {
+                Ok(done) => {
+                    if let Some(line) = done.describe(&options::port_config::path_in(dir)) {
+                        eprintln!("kdrport-options: {line}");
+                    }
+                }
+                Err(error) => eprintln!(
+                    "kdrport-options: общие настройки порта не созданы ({error}); port.* остаются в system.cfg игры"
+                ),
+            }
+        }
+        let port_dir = options::port_config::active_dir_in(user_dir.as_deref());
+        let mut app = Self::with_paths(root, cfg_path, port_dir, show_all, tab, plan);
         app.root_game = options::detect_game(&app.root);
         app.use_installs_dir(options::game_dir::user_dir());
         app
@@ -186,7 +215,8 @@ impl OptionsApp {
         });
     }
 
-    /// То же с явным путём `system.cfg` (тесты не трогают настоящий файл игры).
+    /// То же с явным путём `system.cfg` и без общего файла порта (тесты не трогают настоящий файл игры).
+    #[cfg(test)]
     #[must_use]
     pub fn with_config_path(
         root: PathBuf,
@@ -195,9 +225,25 @@ impl OptionsApp {
         tab: Option<Tab>,
         plan: Plan,
     ) -> Self {
-        let launcher_path = cfg_path.with_file_name("launcher.cfg");
-        let settings = Settings::load(&cfg_path);
-        let keys_path = cfg_path.with_file_name(options::keymap::FILE_NAME);
+        Self::with_paths(root, cfg_path, None, show_all, tab, plan)
+    }
+
+    /// Явные пути: `system.cfg` игры и папка общих файлов порта (`port.cfg`, `keys.cfg`,
+    /// `launcher.cfg`); `port_dir` `None` — всё рядом с `system.cfg` игры.
+    #[must_use]
+    pub fn with_paths(
+        root: PathBuf,
+        cfg_path: PathBuf,
+        port_dir: Option<PathBuf>,
+        show_all: bool,
+        tab: Option<Tab>,
+        plan: Plan,
+    ) -> Self {
+        let port_path = port_dir.as_deref().map(options::port_config::path_in);
+        let shared_dir = port_dir.unwrap_or_else(|| cfg_path.with_file_name(""));
+        let launcher_path = shared_dir.join(options::port_config::LAUNCHER_FILE);
+        let settings = Settings::load_split(&cfg_path, port_path.as_deref());
+        let keys_path = shared_dir.join(options::keymap::FILE_NAME);
         let keymap = Keymap::load(&keys_path);
         let prefs = LaunchPrefs::load(&launcher_path);
         let mods = options::scan_mods(&root.to_string_lossy());
@@ -208,6 +254,7 @@ impl OptionsApp {
         Self {
             root,
             cfg_path,
+            port_path,
             launcher_path,
             saved: settings.clone(),
             settings,
@@ -246,7 +293,7 @@ impl OptionsApp {
         // Слияние: пишутся только ключи, изменённые в окне; запись игры за время, пока окно было открыто, не затирается.
         let result = self
             .settings
-            .save_merged(&self.cfg_path, &self.saved)
+            .save_split(&self.cfg_path, self.port_path.as_deref(), &self.saved)
             .map(|merged| {
                 self.settings = merged.clone();
                 self.saved = merged;
@@ -263,7 +310,15 @@ impl OptionsApp {
             Ok(()) => {
                 self.saved_keymap = self.keymap.clone();
                 self.saved_prefs = self.prefs.clone();
-                self.message = Some((format!("Сохранено: {}", self.shown(&self.cfg_path)), false));
+                let shared = self
+                    .port_path
+                    .as_ref()
+                    .map(|path| format!(" и {} (общие настройки порта)", path.display()))
+                    .unwrap_or_default();
+                self.message = Some((
+                    format!("Сохранено: {}{shared}", self.shown(&self.cfg_path)),
+                    false,
+                ));
                 true
             }
             Err(error) => {
@@ -389,38 +444,92 @@ impl OptionsApp {
         ui.add_space(4.0);
     }
 
-    /// Готовые размеры окна: список типовых и размера монитора; выбор ставит ширину и высоту разом.
+    /// Готовые размеры окна: «По экрану» (умолчание), список типовых и размера монитора; выбор ставит ширину и высоту разом.
     fn window_size_picker(&mut self, ui: &mut egui::Ui) {
-        let current = (
-            u32::try_from(self.settings.int("port.window.width")).unwrap_or(1600),
-            u32::try_from(self.settings.int("port.window.height")).unwrap_or(1200),
-        );
         let monitor = ui
             .ctx()
             .input(|input| input.viewport().monitor_size)
             .map(|size| (size.x.round() as u32, size.y.round() as u32));
-        let choices = options::window_size_choices(monitor, current);
+        let current = self.window_size();
+        let choices = options::window_size_choices(monitor, current.unwrap_or((1600, 1200)));
         let mut picked = current;
         label_cell(ui, "Размер окна из списка");
         egui::ComboBox::from_id_salt("window_size_presets")
-            .selected_text(format!("{}×{}", current.0, current.1))
+            .selected_text(size_label(current))
             .show_ui(ui, |ui| {
+                ui.selectable_value(&mut picked, None, size_label(None));
                 for size in &choices {
-                    ui.selectable_value(&mut picked, *size, format!("{}×{}", size.0, size.1));
+                    ui.selectable_value(&mut picked, Some(*size), size_label(Some(*size)));
                 }
             });
         if picked != current {
-            self.settings
-                .set("port.window.width", Value::Int(i64::from(picked.0)));
-            self.settings
-                .set("port.window.height", Value::Int(i64::from(picked.1)));
+            self.set_window_size(picked);
+        }
+    }
+
+    /// Размер окна/кадра из настроек; `None` — «по экрану».
+    fn window_size(&self) -> Option<(u32, u32)> {
+        (!self.settings.window_by_screen()).then(|| {
+            (
+                u32::try_from(self.settings.int(WIDTH_KEY)).unwrap_or(1600),
+                u32::try_from(self.settings.int(HEIGHT_KEY)).unwrap_or(1200),
+            )
+        })
+    }
+
+    /// Ставит ширину и высоту разом; `None` — «по экрану» (обе стороны `0`).
+    fn set_window_size(&mut self, size: Option<(u32, u32)>) {
+        let (w, h) = size.map_or(
+            (
+                options::port_config::BY_SCREEN,
+                options::port_config::BY_SCREEN,
+            ),
+            |(w, h)| (i64::from(w), i64::from(h)),
+        );
+        self.settings.set(WIDTH_KEY, Value::Int(w));
+        self.settings.set(HEIGHT_KEY, Value::Int(h));
+    }
+
+    /// Правки общих настроек порта, ещё не сохранённые в `from` (окно до смены установки), переносятся
+    /// сюда: смена установки в списке не теряет их и не плодит (общий файл один).
+    pub fn adopt_unsaved_port_edits(&mut self, from: &OptionsApp) {
+        for key in from.settings.changed_keys(&from.saved) {
+            if options::port_config::is_port_key(&key) && catalog::find(&key).is_some() {
+                self.settings.set(&key, from.settings.get(&key).clone());
+            }
+        }
+        if from.keymap != from.saved_keymap {
+            self.keymap = from.keymap.clone();
+        }
+        if from.prefs != from.saved_prefs {
+            self.prefs = from.prefs.clone();
         }
     }
 
     fn option_row(&mut self, ui: &mut egui::Ui, def: &'static OptionDef) {
-        if def.key == "port.window.width" {
+        if def.key == WIDTH_KEY {
             self.window_size_picker(ui);
             ui.add_space(6.0);
+        }
+        // «По экрану»: ширина и высота без ползунка (число появится, когда выбран размер из списка).
+        if matches!(def.key, WIDTH_KEY | HEIGHT_KEY) && self.settings.window_by_screen() {
+            ui.horizontal(|ui| {
+                label_cell(ui, def.label);
+                ui.label("по экрану");
+            });
+            if !def.hint.is_empty() {
+                ui.label(RichText::new(def.hint).weak().small());
+            }
+            if self.show_all {
+                ui.label(
+                    RichText::new(format!("{}  ·  по умолчанию по экрану (0)", def.key))
+                        .monospace()
+                        .weak()
+                        .small(),
+                );
+            }
+            ui.add_space(6.0);
+            return;
         }
         let blocked =
             catalog::inactive_while(def.key).filter(|(other, _)| self.settings.flag(other));
@@ -439,7 +548,12 @@ impl OptionsApp {
                     .on_hover_text("Вернуть значение по умолчанию")
                     .clicked()
             {
-                self.settings.reset(def.key);
+                if matches!(def.key, WIDTH_KEY | HEIGHT_KEY) {
+                    // Размер — пара: сброс одной стороны вернул бы «по экрану» и для другой.
+                    self.set_window_size(None);
+                } else {
+                    self.settings.reset(def.key);
+                }
             }
             if let Some(url) = catalog::help_url(def.key) {
                 help_link(ui, &url, def.key);
@@ -1154,6 +1268,97 @@ mod tests {
             56 - options::catalog::RETIRED_KEYS.len() + 30 + 1,
             "реестр без снятых с поддержки, тридцать порт-ключей и один чужой"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Две установки с общей папкой порта: настройки порта одни (окно второй игры видит правку,
+    /// сделанную в первой), ключи игры у каждой свои; клавиши и флаги запуска — в общей папке.
+    #[test]
+    fn port_settings_are_shared_between_installs_and_game_keys_are_not() {
+        let base = scratch("shared");
+        let user = base.join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(options::port_config::path_in(&user), "").unwrap();
+        let open = |game: &str| {
+            let root = base.join(game);
+            let cfg = root.join("kdrport_config").join("system.cfg");
+            OptionsApp::with_paths(root, cfg, Some(user.clone()), false, None, Plan::default())
+        };
+        let mut kdr = open("kdr");
+        assert!(kdr.settings.window_by_screen(), "умолчание — по экрану");
+        assert_eq!(kdr.keys_path, user.join("keys.cfg"));
+        assert_eq!(kdr.launcher_path, user.join("launcher.cfg"));
+        kdr.set_window_size(Some((2560, 1440)));
+        kdr.settings.set("game.type", Value::Int(0));
+        assert!(kdr.save());
+
+        let pc18 = open("pc18");
+        assert_eq!(
+            pc18.window_size(),
+            Some((2560, 1440)),
+            "один размер на все игры"
+        );
+        assert_eq!(pc18.settings.int("game.type"), 2, "ключ игры — свой");
+        let kdr_text = std::fs::read_to_string(&kdr.cfg_path).unwrap();
+        assert!(!kdr_text.contains("port."), "{kdr_text}");
+        let shared = std::fs::read_to_string(options::port_config::path_in(&user)).unwrap();
+        assert!(shared.contains("port.window.width \"2560\""), "{shared}");
+        assert!(!shared.contains("game."), "{shared}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Смена установки при несохранённых правках порта: правки едут в окно новой установки (не
+    /// теряются), а запись кладёт их один раз в общий файл.
+    #[test]
+    fn switching_installs_carries_unsaved_port_edits_once() {
+        let base = scratch("switch");
+        let user = base.join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(options::port_config::path_in(&user), "").unwrap();
+        let open = |game: &str| {
+            let root = base.join(game);
+            let cfg = root.join("kdrport_config").join("system.cfg");
+            OptionsApp::with_paths(root, cfg, Some(user.clone()), false, None, Plan::default())
+        };
+        let mut first = open("kdr");
+        first.settings.set(YOLO_KEY, Value::Int(1));
+        first.settings.set("game.type", Value::Int(0));
+        first.assign("run", "KeyU", false);
+        let mut second = open("vz");
+        second.adopt_unsaved_port_edits(&first);
+        assert!(second.settings.flag(YOLO_KEY));
+        assert_eq!(
+            second.settings.int("game.type"),
+            2,
+            "ключ игры не переезжает"
+        );
+        assert_eq!(second.keymap.keys("run"), ["KeyU"]);
+        assert!(second.dirty());
+        assert!(second.save());
+        let shared = std::fs::read_to_string(options::port_config::path_in(&user)).unwrap();
+        assert_eq!(shared.matches("port.yolo.enabled").count(), 1);
+        assert!(shared.contains("port.yolo.enabled \"1\""));
+        assert!(!second.cfg_path.with_file_name("keys.cfg").exists());
+        assert!(user.join("keys.cfg").is_file());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// «По экрану» в списке размеров: выбор числа и возврат к умолчанию; страница рисуется в обоих видах.
+    #[test]
+    fn the_size_list_offers_by_screen_as_the_default() {
+        let (mut app, dir) = app("by-screen", true);
+        assert_eq!(app.window_size(), None);
+        assert!(app.settings.is_default(WIDTH_KEY) && app.settings.is_default(HEIGHT_KEY));
+        let ctx = egui::Context::default();
+        for size in [None, Some((1920, 1080))] {
+            app.set_window_size(size);
+            assert_eq!(app.window_size(), size);
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.group_page(ui, catalog::Group::Video);
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(size_label(None), "По экрану (рекомендуется)");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
