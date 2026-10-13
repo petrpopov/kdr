@@ -555,7 +555,10 @@ mod tests {
     #[test]
     fn shipped_interface_art_loses_its_cyan_and_keeps_its_pixels() {
         // Env-gated on the real game dir; skips cleanly in CI.
-        let base = std::path::Path::new("/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked");
+        let Some(game) = kdr_test_paths::game_dir() else {
+            return;
+        };
+        let base = game.join("Data_unpacked");
         let video = base.join("datavz/Pictures/interface/MainMenu/video.tga");
         if !video.is_file() {
             return;
@@ -576,7 +579,10 @@ mod tests {
 
     #[test]
     fn a_shipped_all_zero_alpha_picture_comes_out_visible() {
-        let base = std::path::Path::new("/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked");
+        let Some(game) = kdr_test_paths::game_dir() else {
+            return;
+        };
+        let base = game.join("Data_unpacked");
         let flag =
             base.join("kdr_pictures/Pictures/Interface/JournalScreen/Levels/Flags/red_n.tga");
         if !flag.is_file() {
@@ -595,8 +601,10 @@ mod tests {
     #[test]
     fn decodes_real_shipped_tga() {
         // Env-gated on the real game dir; skips cleanly in CI.
-        let base =
-            std::path::Path::new("/Volumes/T7/Games/ParadiseCrackedRemaster/Launcher/images");
+        let Some(game) = kdr_test_paths::game_dir() else {
+            return;
+        };
+        let base = game.join("Launcher/images");
         let p = base.join("options.tga");
         if !p.exists() {
             return;

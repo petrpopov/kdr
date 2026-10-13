@@ -7,7 +7,7 @@
 //! (`innoextract`, `pyinstxtractor`) от него требовать не хотим. Всё на чистом Rust.
 //!
 //! Поддержаны ровно те форматы, что есть у наших установщиков (замер 2026-10-13,
-//! `/Volumes/T7/dist/Games/`):
+//! установщики владельца):
 //! * **Inno Setup, данные версии 5.5.0 (unicode)** — КДР 1.8.0 (`ParadiseCrackedSetup_rus_1.8.0.exe`)
 //!   и ВЗ 1.64 (`PowerOfLawMissionsSetup_rus_1.64.0.exe`), один файл без `setup-*.bin`; модуль
 //!   [`inno`];

@@ -17,6 +17,10 @@ pollster.workspace = true
 png.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+# Пути к данным игр для тестов (переменные окружения, одно место определения).
+kdr_test_paths = { path = "../test_paths" }
+
 [[bin]]
 name = "kdr-harness"
 path = "src/bin/kdr-harness.rs"

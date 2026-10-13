@@ -1,18 +1,18 @@
 //! HEADLESS WIRING GATE: build a SkinnedWindow from the SHIPPED Launcher profile + real TGA
 //! assets, WITHOUT running the GUI event loop. Verifies the model → skin_ui wiring and on-disk
-//! TGA loading. Env-gated on the game drive; skips cleanly when it is not mounted.
+//! TGA loading. Env-gated on `KDR_GAME_DIR`; skips cleanly without it.
 use startup::lsf::parse;
 use startup::strres::decode_cp1251;
 
 fn launcher() -> Option<std::path::PathBuf> {
-    let p = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster/Launcher");
+    let p = kdr_test_paths::game_dir()?.join("Launcher");
     p.exists().then_some(p)
 }
 
 #[test]
 fn build_wires_shipped_launcher() {
     let Some(dir) = launcher() else {
-        eprintln!("skip: game drive not mounted");
+        eprintln!("skip: no Launcher under KDR_GAME_DIR");
         return;
     };
     let raw = std::fs::read(dir.join("profile.lsf")).unwrap();
@@ -43,7 +43,7 @@ fn build_wires_shipped_launcher() {
 #[test]
 fn shipped_layout_resolves_targets_from_game_root() {
     let Some(dir) = launcher() else {
-        eprintln!("skip: game drive not mounted");
+        eprintln!("skip: no Launcher under KDR_GAME_DIR");
         return;
     };
     let root = startup::launch::game_root(&dir);

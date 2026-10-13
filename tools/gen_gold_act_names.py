@@ -52,9 +52,10 @@ import re
 import sys
 from pathlib import Path
 
-DEFAULT_ACTS = Path(
-    "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts"
-)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kdr_env import GAME_DIR, env_dir  # noqa: E402
+
+ACTS_UNDER_GAME = "Data_unpacked/kdr_scripts/Scripts/acts"
 GOLD = Path(__file__).resolve().parent.parent / "crates/kdgame/oracle/gold"
 
 # Якоря самопроверки: четыре живых дубликата из §1 отчёта R7, с файлами и строками, снятые
@@ -246,13 +247,15 @@ def write(path: Path, provenance: list[str], header: tuple[str, ...], rows: list
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--acts", type=Path, default=DEFAULT_ACTS)
+    parser.add_argument("--acts", type=Path, default=None)
     parser.add_argument(
         "--date",
         default="2026-08-18",
         help="дата снятия в шапке TSV (по умолчанию — день, когда таблица заведена)",
     )
     args = parser.parse_args()
+    if args.acts is None:
+        args.acts = env_dir(GAME_DIR) / ACTS_UNDER_GAME
     if not args.acts.is_dir():
         print(f"нет каталога скриптов: {args.acts}", file=sys.stderr)
         return 2

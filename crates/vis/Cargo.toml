@@ -10,5 +10,9 @@ repository.workspace = true
 storage = { path = "../storage" }
 mll_core = { path = "../mll_core" }
 
+[dev-dependencies]
+# Пути к данным игр для тестов (переменные окружения, одно место определения).
+kdr_test_paths = { path = "../test_paths" }
+
 [lints]
 workspace = true

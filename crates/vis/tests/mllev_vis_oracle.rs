@@ -12,10 +12,7 @@ use storage::repository::Repository;
 const TAG: &[u8] = b"MASCEV04\0";
 
 fn maps_dir() -> Option<PathBuf> {
-    let p = std::env::var("KDR_MAPS").unwrap_or_else(|_| {
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps".to_string()
-    });
-    let p = PathBuf::from(p);
+    let p = kdr_test_paths::game_subdir("KDR_MAPS", "Data_unpacked/kdr_maps/Maps")?;
     p.is_dir().then_some(p)
 }
 

@@ -6,7 +6,7 @@
 #
 # Offline dev tool — convert the game's Bink videos to H.264 Annex-B (.h264) + Vorbis (.ogg).
 # ffmpeg is used HERE ONLY (never linked into the game). Assets are NOT committed; outputs land
-# beside the .bik files in the game dir. Usage: GAME_DIR=/Volumes/T7/.../ParadiseCrackedRemaster \
+# beside the .bik files in the game dir. Usage: GAME_DIR=<папка игры> \
 #   tools/transcode_videos.sh
 set -euo pipefail
 GAME_DIR="${GAME_DIR:?set GAME_DIR to the game root}"

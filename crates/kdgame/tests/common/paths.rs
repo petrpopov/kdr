@@ -1,52 +1,73 @@
 //! Пути к данным игры и помощники, общие для тестов `kdgame`: интеграционных
-//! (`tests/common/mod.rs`) и внутри крейта (`crate::test_support::paths`, через `#[path]`), поэтому
-//! только `std`. Данные — по переменным окружения (умолчание — машина владельца):
+//! (`tests/common/mod.rs`) и внутри крейта (`crate::test_support::paths`, через `#[path]`).
+//! Данные — ТОЛЬКО по переменным окружения, имена определены в одном месте — крейт
+//! `kdr_test_paths` (`crates/test_paths`); умолчаний-путей машины нет (`docs/DEVELOPMENT.md`):
 //!
-//! | переменная      | что                                   | умолчание                                       |
-//! |-----------------|---------------------------------------|-------------------------------------------------|
-//! | `KDR_GAME_DIR`  | установка «Код Доступа: Рай»          | `/Volumes/T7/Games/ParadiseCrackedRemaster`     |
-//! | `KDR_STOCK_DIR` | сток 1.64 «Власть Закона: Перехват»   | `/Volumes/T7/Games/PowerOfLawMissions`          |
-//! | `KDR_MAPS`      | каталог `.mllev`                      | `<KDR_GAME_DIR>/Data_unpacked/kdr_maps/Maps`    |
-//! | `KDR_MODELS`    | каталог `.grid`                       | `<KDR_GAME_DIR>/Data_unpacked/kdr_maps/Models`  |
+//! | переменная            | что                                                   |
+//! |-----------------------|-------------------------------------------------------|
+//! | `KDR_GAME_DIR`        | установка «Код Доступа: Рай» (ремастер)               |
+//! | `KDR_REMASTER205_DIR` | ремастер 2.05                                         |
+//! | `KDR_REMASTER21_DIR`  | ремастер 2.1                                          |
+//! | `KDR_STOCK_DIR`       | сток 1.64 «Власть Закона: Полицейские истории»        |
+//! | `KDR_PC18_DIR`        | «Код Доступа: Рай» 1.8.0 до ремастера                 |
+//! | `KDR_MAPS`            | каталог `.mllev` (умолч. `<KDR_GAME_DIR>/Data_unpacked/kdr_maps/Maps`)   |
+//! | `KDR_MODELS`          | каталог `.grid` (умолч. `<KDR_GAME_DIR>/Data_unpacked/kdr_maps/Models`)  |
 //!
-//! Тесты с данными — в слоях `scene`/`corpus`/`gpu` (features, `tests/README.md`); без данных такой
-//! тест ПАДАЕТ с понятным сообщением ([`corpus_available`]), а не проходит молча.
+//! Тесты с данными — в слоях `scene`/`corpus`/`gpu` (features, `tests/README.md`); без
+//! `KDR_GAME_DIR` такой тест ПАДАЕТ с понятным сообщением ([`corpus_available`]), а не проходит
+//! молча. Другие установки (2.05, 2.1, ВЗ, 1.8) — по желанию: нет — тест пропускается с
+//! сообщением.
 
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 
-/// Где лежит установка игры у владельца, если `KDR_GAME_DIR` не задан.
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-/// Где лежит сток 1.64, если `KDR_STOCK_DIR` не задан.
-const DEFAULT_STOCK_DIR: &str = "/Volumes/T7/Games/PowerOfLawMissions";
-
 fn env_path(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name).map(PathBuf::from)
+    kdr_test_paths::var(name)
 }
 
-/// Корень установки игры: `KDR_GAME_DIR` или умолчание.
+/// Корень установки игры: `KDR_GAME_DIR`.
 ///
-/// Установки нет — паника с понятным сообщением ([`corpus_available`]): тест, которому нужна
-/// игра, не должен «проходить» без неё. Поэтому тесты без данных `game_dir()` не зовут.
+/// Переменной или установки нет — паника с понятным сообщением ([`corpus_available`]): тест,
+/// которому нужна игра, не должен «проходить» без неё. Поэтому тесты без данных `game_dir()` не
+/// зовут.
 pub fn game_dir() -> PathBuf {
-    let base = env_path("KDR_GAME_DIR").unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR));
+    let Some(base) = env_path(kdr_test_paths::GAME_DIR) else {
+        panic!(
+            "переменная KDR_GAME_DIR не задана. Тесты слоёв scene/corpus/gpu читают настоящую \
+             установку игры: задайте KDR_GAME_DIR (в окружении или в .cargo/config.toml вне \
+             репозитория, см. docs/DEVELOPMENT.md) или не включайте эти слои"
+        );
+    };
     corpus_available(&base);
     base
 }
 
-/// [`game_dir`] без паники: `None`, если установки нет (для помощников, которые обязаны
-/// работать и в слое без данных).
+/// [`game_dir`] без паники: `None`, если переменной или установки нет (для помощников, которые
+/// обязаны работать и в слое без данных).
 pub fn try_game_dir() -> Option<PathBuf> {
-    let base = env_path("KDR_GAME_DIR").unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR));
-    base.join("Data_unpacked/kdr_maps/Maps")
-        .is_dir()
-        .then_some(base)
+    env_path(kdr_test_paths::GAME_DIR)
+        .filter(|base| base.join("Data_unpacked/kdr_maps/Maps").is_dir())
 }
 
-/// Корень стока 1.64 (для сравнения с модом): `KDR_STOCK_DIR` или умолчание.
-pub fn stock_dir() -> PathBuf {
-    env_path("KDR_STOCK_DIR").unwrap_or_else(|| PathBuf::from(DEFAULT_STOCK_DIR))
+/// Сток 1.64 «Власти Закона» (`KDR_STOCK_DIR`); нет — `None` и строка «skip» в лог.
+pub fn stock_dir() -> Option<PathBuf> {
+    kdr_test_paths::stock_dir()
+}
+
+/// КДР 1.8.0 до ремастера (`KDR_PC18_DIR`); нет — `None` и строка «skip» в лог.
+pub fn pc18_dir() -> Option<PathBuf> {
+    kdr_test_paths::pc18_dir()
+}
+
+/// Ремастер 2.05 (`KDR_REMASTER205_DIR`); нет — `None` и строка «skip» в лог.
+pub fn remaster205_dir() -> Option<PathBuf> {
+    kdr_test_paths::remaster205_dir()
+}
+
+/// Ремастер 2.1 (`KDR_REMASTER21_DIR`); нет — `None` и строка «skip» в лог.
+pub fn remaster21_dir() -> Option<PathBuf> {
+    kdr_test_paths::remaster21_dir()
 }
 
 /// Каталог карт `.mllev`: `KDR_MAPS` или `<игра>/Data_unpacked/kdr_maps/Maps`.

@@ -3,15 +3,15 @@
 //! сейв. На данных «Кода Доступа: Рай» механика та же, но таблица званий пуста — показ остаётся
 //! пустым.
 //!
-//! Данные ВЗ берутся из `KDR_STOCK_DIR` (умолчание `/Volumes/T7/Games/PowerOfLawMissions`); нет
-//! каталога — тест ВЗ пропускается с сообщением (ВЗ на машине может не быть, это не «нет игры»).
+//! Данные ВЗ берутся из `KDR_STOCK_DIR`; нет переменной или каталога — тест ВЗ пропускается с
+//! сообщением (ВЗ на машине может не быть, это не «нет игры»).
 
 use super::*;
 use crate::logic::ranks::{RankTable, ADD_RANK_MESSAGE_KEY};
 
 /// Каталог ВЗ или `None` (с сообщением в лог): по таблице званий и паку данных.
 fn power_of_law_dir() -> Option<std::path::PathBuf> {
-    let dir = crate::test_support::paths::stock_dir();
+    let dir = crate::test_support::paths::stock_dir()?;
     let present = dir.join("Data").is_dir() && dir.join("PoLmis").is_dir();
     if !present {
         eprintln!("нет данных «Власти Закона» в {dir:?} — тест пропущен (KDR_STOCK_DIR)");

@@ -7,7 +7,7 @@ use kdgame::level::scene::import_original_save;
 
 fn main() {
     let game = std::env::var("KDR_GAME_DIR")
-        .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned());
+        .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)");
     let assets = Assets::new(game.into());
     let mut verbose = false;
     for path in std::env::args().skip(1) {

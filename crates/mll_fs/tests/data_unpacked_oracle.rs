@@ -7,13 +7,6 @@ use mll_fs::crc32::crc32;
 use mll_fs::pak::PakReader;
 use std::path::PathBuf;
 
-fn env_or(key: &str, dflt: &str) -> String {
-    std::env::var(key)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| dflt.to_string())
-}
-
 /// Документированное исключение диска: `Scripts/levels.txt` в kdr_scripts.pak согласован (13206
 /// байт; CRC сверен независимой реализацией ZipCrypto+inflate), а распакованная копия на диске —
 /// 13411 байт и отличается РОВНО ОДНОЙ лишней строкой `h_sandbox` — намеренная дельта
@@ -79,14 +72,12 @@ fn check_levels_txt(pak_bytes: &[u8], disk_bytes: &[u8]) -> Result<(), String> {
 
 #[test]
 fn kdr_scripts_byte_exact() {
-    let pak_dir = env_or(
-        "KDR_PAK_DIR",
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data",
-    );
-    let unp_dir = env_or(
-        "KDR_UNPACKED_DIR",
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked",
-    );
+    let Some(pak_dir) = kdr_test_paths::game_subdir("KDR_PAK_DIR", "Data") else {
+        return;
+    };
+    let Some(unp_dir) = kdr_test_paths::game_subdir("KDR_UNPACKED_DIR", "Data_unpacked") else {
+        return;
+    };
 
     let pak = PathBuf::from(&pak_dir).join("kdr_scripts.pak");
     let root = PathBuf::from(&unp_dir).join("kdr_scripts");

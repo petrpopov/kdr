@@ -77,7 +77,7 @@
 //! [`crate::logic::levels_dat`]. ОТСТУПЛЕНИЕ: скользящая модель оригинала (одна секция на последнюю
 //! покинутую карту, чтение при совпадении имени) упрощена. Разведка
 //! `docs/audit/recon-respawn-difficulty.md`; байты `tools/pe_disasm.py` по
-//! `~/Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe`.
+//! `$KDR_RECON_DIR/kdgame/bin/kdgame.exe`.
 
 use serde::{Deserialize, Serialize};
 

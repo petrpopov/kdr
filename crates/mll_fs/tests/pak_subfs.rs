@@ -29,25 +29,16 @@ fn subfs_read_iterate_readonly() {
     assert!(fs.delete_file(&FsPath::new("f.txt")).is_err());
 }
 
-fn env_or(key: &str, dflt: &str) -> String {
-    std::env::var(key)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| dflt.to_string())
-}
-
 #[test]
 fn subfs_case_insensitive_read_on_real_pak() {
     // Real pak entries are MIXED-case ("Scripts/acts/ann.act") but fs_path lowercases —
     // this proves the case-insensitive lookup finds them, byte-exact.
-    let pak_dir = env_or(
-        "KDR_PAK_DIR",
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data",
-    );
-    let unp_dir = env_or(
-        "KDR_UNPACKED_DIR",
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked",
-    );
+    let Some(pak_dir) = kdr_test_paths::game_subdir("KDR_PAK_DIR", "Data") else {
+        return;
+    };
+    let Some(unp_dir) = kdr_test_paths::game_subdir("KDR_UNPACKED_DIR", "Data_unpacked") else {
+        return;
+    };
     let pak_path = std::path::Path::new(&pak_dir).join("kdr_scripts.pak");
     let want_path = std::path::Path::new(&unp_dir).join("kdr_scripts/Scripts/acts/ann.act");
     if !pak_path.exists() || !want_path.exists() {

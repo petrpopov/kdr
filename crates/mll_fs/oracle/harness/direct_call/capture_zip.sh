@@ -11,10 +11,11 @@
 # oracle/KNOWN_DIVERGENCES.md. Capture on a fixed-offset (no-DST) host for a clean golden.
 set -euo pipefail
 RUNDIR="${1:-/tmp/dcall}"
-GAME="${KDR_GAME_DIR:-/Volumes/T7/Games/ParadiseCrackedRemaster}"
+# Папка игры: KDR_GAME_DIR из окружения или из ../.cargo/config.toml (tools/kdr_env.py); нет — ошибка.
+GAME="$(python3 "$(dirname "$0")/../../../../../tools/kdr_env.py" KDR_GAME_DIR)" || exit 1
 PAK="${KDR_PAK_NAME:-kdr_scripts.pak}"
 # Оригинальной DLL нужен сам пароль (порт хранит только ключи шифра): из приватного kdr-recon.
-RECON="${KDR_RECON_DIR:-$HOME/Developer/projects/main/kdr-recon}"
+RECON="$(python3 "$(dirname "$0")/../../../../../tools/kdr_env.py" KDR_RECON_DIR)" || exit 1
 PW="${KDR_PAK_PASSWORD:-$(sed -n 's/^- ремастер (КДР, 1\.x): `\([^`]*\)`.*/\1/p' "$RECON/PASSWORDS.md")}"
 WINE="${WINE:-/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine}"
 export WINEDEBUG=-all

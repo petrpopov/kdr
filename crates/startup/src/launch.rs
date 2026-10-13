@@ -90,7 +90,7 @@ mod tests {
     }
 
     /// Раскладка поставки в миниатюре: `StartUp.exe`/`Options.exe`/`kdgame.exe` в корне,
-    /// `profile.lsf` в `Launcher/` {ДАН: раскладка /Volumes/T7/Games/ParadiseCrackedRemaster}.
+    /// `profile.lsf` в `Launcher/` {ДАН: раскладка установленного ремастера}.
     /// `tag` разводит каталоги тестов: cargo гонит их в одном процессе (один pid).
     fn shipped_layout(tag: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("kdr_launch_{tag}_{}", std::process::id()));

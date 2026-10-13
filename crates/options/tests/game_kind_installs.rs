@@ -1,38 +1,25 @@
-//! Определение игры на настоящих установках (диск T7 машины разработчика). Нет каталога —
-//! проверка пропускается: тест не зависит от того, какие игры стоят на машине.
+//! Определение игры на настоящих установках (переменные окружения `kdr_test_paths`). Нет
+//! переменной или каталога — проверка пропускается: тест не зависит от того, какие игры стоят на
+//! машине.
 use options::game_kind::{detect, GameKind};
-use std::path::Path;
 
 const INSTALLS: &[(&str, GameKind)] = &[
-    (
-        "/Volumes/T7/Games/ParadiseCrackedRemaster",
-        GameKind::KdrRemaster,
-    ),
-    (
-        "/Volumes/T7/Games/ParadiseCrackedRemaster_2.05",
-        GameKind::KdrRemaster,
-    ),
-    (
-        "/Volumes/T7/Games/ParadiseCrackedRemaster_2.1",
-        GameKind::KdrRemaster21,
-    ),
-    ("/Volumes/T7/Games/PowerOfLawMissions", GameKind::PowerOfLaw),
-    (
-        "/Volumes/T7/Games/ParadiseCracked_1.8.0",
-        GameKind::PreRemaster18,
-    ),
+    (kdr_test_paths::GAME_DIR, GameKind::KdrRemaster),
+    (kdr_test_paths::REMASTER205_DIR, GameKind::KdrRemaster),
+    (kdr_test_paths::REMASTER21_DIR, GameKind::KdrRemaster21),
+    (kdr_test_paths::STOCK_DIR, GameKind::PowerOfLaw),
+    (kdr_test_paths::PC18_DIR, GameKind::PreRemaster18),
 ];
 
 #[test]
 fn every_install_on_the_developer_disk_is_recognised_by_its_paks() {
     let mut checked = 0;
-    for (dir, expected) in INSTALLS {
-        let root = Path::new(dir);
-        if !root.is_dir() {
-            eprintln!("нет {dir} — пропуск");
+    for (var, expected) in INSTALLS {
+        let Some(root) = kdr_test_paths::dir(var) else {
             continue;
-        }
-        let detection = detect(root);
+        };
+        let dir = root.display();
+        let detection = detect(&root);
         eprintln!("{dir}: {}", detection.describe());
         assert_eq!(detection.kind, *expected, "{dir}");
         assert_eq!(detection.by_key, Some(*expected), "{dir}: ключ паков");

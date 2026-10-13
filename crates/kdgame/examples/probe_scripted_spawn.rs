@@ -21,7 +21,7 @@ fn main() {
         .unwrap_or(200);
     let base = std::env::var_os("KDR_GAME_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"));
+        .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)");
     let assets = Assets::new(base);
     let grid = Grid::parse(&level, &assets.grid_bytes(&level).expect("grid")).expect("parse");
     let people = PeopleTables::load(&assets).expect("people");

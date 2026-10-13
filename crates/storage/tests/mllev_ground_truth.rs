@@ -17,13 +17,10 @@ use storage::repository::Repository;
 /// §3), NUL-terminated the way `IbinStream::read_cstr`/`ObinStream::write_cstr` frame strings.
 const TAG: &[u8] = b"MASCEV04\0";
 
-/// `$KDR_MAPS` override, else the default T7 drive path — `None` if neither is a directory (drive
-/// not mounted / running off the dev machine). Mirrors `mll_fs`'s `data_unpacked_oracle.rs`.
+/// `$KDR_MAPS` override, else `$KDR_GAME_DIR/Data_unpacked/kdr_maps/Maps` — `None` if neither is
+/// set or the directory is missing. Mirrors `mll_fs`'s `data_unpacked_oracle.rs`.
 fn maps_dir() -> Option<PathBuf> {
-    let p = std::env::var("KDR_MAPS").unwrap_or_else(|_| {
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps".to_string()
-    });
-    let p = PathBuf::from(p);
+    let p = kdr_test_paths::game_subdir("KDR_MAPS", "Data_unpacked/kdr_maps/Maps")?;
     p.is_dir().then_some(p)
 }
 

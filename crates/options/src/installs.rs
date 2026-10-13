@@ -9,8 +9,8 @@
 //! Формат — по строке на установку, поля через табуляцию:
 //! ```text
 //! # комментарий
-//! *<TAB>kdr<TAB>/Volumes/T7/Games/ParadiseCrackedRemaster
-//! <TAB>vz<TAB>/Volumes/T7/Games/PowerOfLawMissions
+//! *<TAB>kdr<TAB>/Games/ParadiseCrackedRemaster
+//! <TAB>vz<TAB>/Games/PowerOfLawMissions
 //! ```
 //! первое поле — `*` у последней выбранной (иначе пусто), второе — [`GameKind::id`], третье — путь.
 //! Строка без табуляций (правка руками) — это просто путь, игра не определена.

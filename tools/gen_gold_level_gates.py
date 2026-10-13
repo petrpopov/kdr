@@ -33,7 +33,8 @@ import argparse
 import sys
 from pathlib import Path
 
-DEFAULT_GAME_DIR = Path("/Volumes/T7/Games/ParadiseCrackedRemaster")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kdr_env import GAME_DIR, env_dir  # noqa: E402
 SCRIPTS = Path("Data_unpacked/kdr_scripts/Scripts")
 GOLD = Path(__file__).resolve().parent.parent / "crates/kdgame/oracle/gold"
 
@@ -93,9 +94,11 @@ class Levels:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--game-dir", type=Path, default=DEFAULT_GAME_DIR)
+    ap.add_argument("--game-dir", type=Path, default=None)
     args = ap.parse_args()
 
+    if args.game_dir is None:
+        args.game_dir = env_dir(GAME_DIR)
     path = args.game_dir / SCRIPTS / "levels.txt"
     if not path.is_file():
         print(f"нет {path}", file=sys.stderr)

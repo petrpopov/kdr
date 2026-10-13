@@ -128,13 +128,6 @@ fn parse_zip(line: &str) -> Option<ZipGolden> {
     })
 }
 
-fn env_or(key: &str, dflt: &str) -> String {
-    std::env::var(key)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| dflt.to_string())
-}
-
 // Наш zip_sub_fs (PakReader как SubFs) обязан воспроизвести file_exists / file_size / is_dir
 // ОРИГИНАЛА на каждом золотом пути (с настоящего kdr_scripts.pak); привязано к наличию pak. `date`
 // отдельно: оригинал трактует DOS-дату/время записи как ЛОКАЛЬНОЕ, поэтому его значение = наше
@@ -143,10 +136,9 @@ fn env_or(key: &str, dflt: &str) -> String {
 // TZ хоста.
 #[test]
 fn zip_metadata_matches_original_dll() {
-    let pak_dir = env_or(
-        "KDR_PAK_DIR",
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data",
-    );
+    let Some(pak_dir) = kdr_test_paths::game_subdir("KDR_PAK_DIR", "Data") else {
+        return;
+    };
     let pak_path = std::path::Path::new(&pak_dir).join("kdr_scripts.pak");
     if !pak_path.exists() {
         eprintln!("skipped: pak unavailable ({})", pak_path.display());

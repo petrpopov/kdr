@@ -5,8 +5,8 @@ Plain system python3 -- no idalib, no .venv-ida, no IDA process. That's the
 whole point: many agents can run this in parallel, instantly, without
 touching the (single-threaded, exclusive) IDA database.
 
-Corpus location: <cache-root>/<stem>/ (default cache-root: ~/Developer/projects/main/kdr-recon,
-override with $KDR_RECON_CACHE). <stem> is the binary's basename without
+Corpus location: <cache-root>/<stem>/ (cache-root: $KDR_RECON_DIR from the environment or
+../.cargo/config.toml, see tools/kdr_env.py; or --cache-root). <stem> is the binary's basename without
 extension, e.g. "kdgame" for kdgame.exe.
 
 Usage:
@@ -31,14 +31,16 @@ import json
 import os
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kdr_env import recon_root  # noqa: E402  (KDR_RECON_DIR: окружение или ../.cargo/config.toml)
 
-DEFAULT_CACHE_ROOT = os.environ.get("KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon"))
+# Корень корпуса: `KDR_RECON_DIR` (tools/kdr_env.py), умолчания-пути машины нет.
 
 
 def find_cache_dir(target, cache_root, cache_dir_override):
     if cache_dir_override:
         return os.path.abspath(cache_dir_override)
-    root = os.path.expanduser(cache_root)
+    root = os.path.expanduser(cache_root or recon_root())
     if target:
         stem = os.path.splitext(os.path.basename(target))[0]
         cand = os.path.join(root, stem)
@@ -241,7 +243,7 @@ def cmd_stats(args, cache_dir):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", help="binary stem or path (e.g. kdgame, or kdgame.exe)")
-    ap.add_argument("--cache-root", default=DEFAULT_CACHE_ROOT)
+    ap.add_argument("--cache-root", default=None)
     ap.add_argument("--cache-dir", help="use this corpus dir directly, skip stem lookup")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

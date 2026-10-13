@@ -1,9 +1,9 @@
 //! CLI прогонщика: `kdr-harness run <сценарий.kdr | каталог> [--all] [--out <каталог>]`.
 //!
 //! ```text
-//! KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
+//! KDR_GAME_DIR=<папка игры> \
 //!     cargo run -p kdr-harness -- run harness/scenarios/menu_start.kdr
-//! KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
+//! KDR_GAME_DIR=<папка игры> \
 //!     cargo run -p kdr-harness -- run harness/scenarios        # все *.kdr + index.html
 //! ```
 //! Отчёты — `<out>/<имя сценария>/`: `report.json`, `report.html`, `trace.jsonl`; для каталога —

@@ -16,7 +16,10 @@ fn ref_path() -> std::path::PathBuf {
 
 #[test]
 fn rendered_launcher_matches_reference() {
-    let dir = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster/Launcher");
+    let Some(game) = kdr_test_paths::game_dir() else {
+        return;
+    };
+    let dir = game.join("Launcher");
     let reference = ref_path();
     if !dir.exists() || !reference.exists() {
         eprintln!("skip: need game drive + committed reference PNG");

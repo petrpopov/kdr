@@ -216,9 +216,12 @@ mod tests {
     /// (22050 Гц, 441 600 сэмплов — столько же даёт эталонный декодер).
     #[test]
     fn decodes_bink_film_track() {
-        let path = "/Volumes/T7/Games/PowerOfLawMissions/PoLmis/Binks/tr.bik";
-        let Ok(bytes) = std::fs::read(path) else {
-            eprintln!("skip: нет {path}");
+        let Some(base) = kdr_test_paths::stock_dir() else {
+            return;
+        };
+        let path = base.join("PoLmis/Binks/tr.bik");
+        let Ok(bytes) = std::fs::read(&path) else {
+            eprintln!("skip: нет {}", path.display());
             return;
         };
         let d = decode_bytes(bytes, Some("bik")).unwrap();
@@ -235,9 +238,12 @@ mod tests {
     /// Ролик без звука (петли меню) — ошибка «пусто», а не паника.
     #[test]
     fn silent_bink_is_empty() {
-        let path = "/Volumes/T7/Games/ParadiseCrackedRemaster/binks-kdr/sign.bik";
-        let Ok(bytes) = std::fs::read(path) else {
-            eprintln!("skip: нет {path}");
+        let Some(base) = kdr_test_paths::game_dir() else {
+            return;
+        };
+        let path = base.join("binks-kdr/sign.bik");
+        let Ok(bytes) = std::fs::read(&path) else {
+            eprintln!("skip: нет {}", path.display());
             return;
         };
         assert!(matches!(

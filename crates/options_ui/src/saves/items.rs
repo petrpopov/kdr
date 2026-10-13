@@ -475,12 +475,10 @@ mod tests {
         assert_eq!(describe_item(&json!({"Money": 300})), "Money: 300");
     }
 
+    /// Папка игры (`KDR_GAME_DIR`); не задана — пустой путь: данных в нём нет, проверка
+    /// пропускается.
     fn game_root() -> std::path::PathBuf {
-        std::env::var_os("KDR_GAME_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")
-            })
+        kdr_test_paths::var(kdr_test_paths::GAME_DIR).unwrap_or_default()
     }
 
     /// Каталог читает настоящие таблицы игры (если данные есть) и знает все виды снаряжения.

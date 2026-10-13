@@ -189,7 +189,7 @@ fn main() {
 
     let base = PathBuf::from(
         std::env::var("KDR_GAME_DIR")
-            .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
+            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
     );
     let assets = Rc::new(Assets::new(base));
     // `load_debug`, а не `load_from_bytes` + отдельный `set_possess_any`: `give` должен дойти до самой `load_population` (док `DebugOptions::give`), что делает только эта точка входа, — и она заодно сворачивает `possess`, одним расхождением меньше с настоящей сессией `-possess-any`/`-give`, которое пришлось бы синхронизировать вручную.

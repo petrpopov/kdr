@@ -41,7 +41,8 @@ from pathlib import Path
 import capstone
 import pefile
 
-DEFAULT_EXE = Path.home() / "Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kdr_env import RECON_DIR, env_dir  # noqa: E402
 GOLD = Path(__file__).resolve().parent.parent / "crates/kdgame/oracle/gold"
 
 # VA источников. Все три — из `docs/audit/recon-script-01-grammar.md` §2.1.
@@ -237,13 +238,15 @@ def write(name: str, provenance: list[str], header: tuple[str, ...], rows: list[
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", type=Path, default=DEFAULT_EXE)
+    ap.add_argument("--exe", type=Path, default=None)
     ap.add_argument(
         "--date",
         default="2026-08-16",
         help="дата снятия в шапке TSV (по умолчанию — день, когда таблицы заведены)",
     )
     args = ap.parse_args()
+    if args.exe is None:
+        args.exe = env_dir(RECON_DIR) / "kdgame/bin/kdgame.exe"
     if not args.exe.is_file():
         print(f"нет бинарника: {args.exe}", file=sys.stderr)
         return 2

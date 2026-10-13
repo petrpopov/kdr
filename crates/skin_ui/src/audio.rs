@@ -227,11 +227,14 @@ mod tests {
     }
     #[test]
     fn decodes_real_wav() {
-        let p = Path::new("/Volumes/T7/Games/ParadiseCrackedRemaster/Launcher/sounds/pressed.wav");
+        let Some(game) = kdr_test_paths::game_dir() else {
+            return;
+        };
+        let p = game.join("Launcher/sounds/pressed.wav");
         if !p.exists() {
             return;
         }
-        let (s, rate, ch) = decode_wav(p).expect("decode");
+        let (s, rate, ch) = decode_wav(&p).expect("decode");
         assert!(!s.is_empty() && rate > 0 && ch >= 1);
     }
     #[test]

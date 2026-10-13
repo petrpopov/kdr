@@ -7,17 +7,18 @@ corpus file format is described in exactly ONE place.
 """
 import json
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kdr_env import recon_root  # noqa: E402  (KDR_RECON_DIR: окружение или ../.cargo/config.toml)
 from collections import namedtuple
 
-DEFAULT_CACHE_ROOT = os.environ.get(
-    "KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon")
-)
+# Корень корпуса: `KDR_RECON_DIR` (tools/kdr_env.py), умолчания-пути машины нет.
 
 Func = namedtuple("Func", "ea size segment status name demangled")
 
 
 def cache_dir_for(stem, cache_root=None):
-    return os.path.join(os.path.expanduser(cache_root or DEFAULT_CACHE_ROOT), stem)
+    return os.path.join(os.path.expanduser(cache_root or recon_root()), stem)
 
 
 def _read_tsv(path):

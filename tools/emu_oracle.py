@@ -71,7 +71,11 @@ from unicorn.x86_const import (
     UC_X86_REG_XMM7,
 )
 
-DEFAULT_BINARY = Path.home() / "Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe"
+def default_binary() -> Path:
+    """Копия kdgame.exe в корпусе: `$KDR_RECON_DIR/kdgame/bin/kdgame.exe` (tools/kdr_env.py)."""
+    from kdr_env import RECON_DIR, env_dir
+
+    return env_dir(RECON_DIR) / "kdgame/bin/kdgame.exe"
 
 #: Стек кладём заведомо в стороне от образа (образ живёт около 0x400000..0x720000).
 STACK_BASE = 0x0200_0000
@@ -121,8 +125,8 @@ class EmulationFailed(RuntimeError):
 class Emulator:
     """Один загруженный образ. Переиспользуй экземпляр: отображение стоит дороже прогона."""
 
-    def __init__(self, binary: Path | str = DEFAULT_BINARY) -> None:
-        self.path = Path(binary)
+    def __init__(self, binary: Path | str | None = None) -> None:
+        self.path = Path(binary) if binary is not None else default_binary()
         if not self.path.exists():
             raise FileNotFoundError(
                 f"{self.path} нет. Копия бинаря живёт в кэше recon; "
@@ -438,7 +442,7 @@ def _selftest() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", default=str(DEFAULT_BINARY))
+    parser.add_argument("--binary", default=None)
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args()
     if args.selftest:

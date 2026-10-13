@@ -63,7 +63,7 @@ that is DEFINED in the module the ledger points at.
 
 Usage:
     tools/check_exports.py <module.dll> <portmap.json> [<crate-src-dir>]
-    tools/check_exports.py /Volumes/T7/Games/ParadiseCrackedRemaster/mll_fs.dll \\
+    tools/check_exports.py $KDR_GAME_DIR/mll_fs.dll \\
         crates/mll_fs/oracle/portmap.json
 
 <crate-src-dir> defaults to "<portmap>/../../src" (the standard <crate>/oracle/portmap.json layout).

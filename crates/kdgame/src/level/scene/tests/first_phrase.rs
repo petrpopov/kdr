@@ -3,21 +3,14 @@
 //! начинается; NPC поворачивается к ходоку и говорит первую фразу. На ремастере колонки `first`
 //! нет — механизм выключен.
 //!
-//! Данные 1.8 — `/Volumes/T7/Games/ParadiseCracked_1.8.0`; нет каталога — тест пропускается с
-//! сообщением. Тексты не зашиты: строка окна сверяется с ключом из таблицы перевода.
+//! Данные 1.8 — `KDR_PC18_DIR`; нет переменной или каталога — тест пропускается с сообщением. Тексты не зашиты: строка окна сверяется с ключом из таблицы перевода.
 
 use super::*;
-
-const PC18_DIR: &str = "/Volumes/T7/Games/ParadiseCracked_1.8.0";
 
 /// h_house 1.8 с кампанией без триггеров ([`quiet_after_load`]): ни одно задание не отзовётся на
 /// разговор, и ответ NPC — его собственная фраза.
 fn pc18_h_house() -> Option<GameScene> {
-    let dir = std::path::PathBuf::from(PC18_DIR);
-    if !dir.is_dir() {
-        eprintln!("нет данных 1.8 в {PC18_DIR} — тест пропущен");
-        return None;
-    }
+    let dir = crate::test_support::paths::pc18_dir()?;
     crate::logic::pol::runtime::reset();
     crate::logic::campaign::reset();
     crate::logic::squad::roster::reset();

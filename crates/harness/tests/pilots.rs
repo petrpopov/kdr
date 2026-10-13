@@ -4,24 +4,21 @@
 use std::path::PathBuf;
 
 fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+    kdr_test_paths::var(kdr_test_paths::GAME_DIR).expect("corpus_available() проверил KDR_GAME_DIR")
 }
 
 fn corpus_available() -> bool {
-    let dir = game_dir();
+    let Some(dir) = kdr_test_paths::game_dir() else {
+        return false;
+    };
     let maps = dir.join("Data_unpacked/kdr_maps/Maps");
-    if dir.is_dir() && maps.is_dir() {
+    if maps.is_dir() {
         return true;
     }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR задан явно ({:?}), но это не похоже на установку игры",
-            dir
-        );
-    }
-    false
+    panic!(
+        "KDR_GAME_DIR задан явно ({:?}), но это не похоже на установку игры",
+        dir
+    );
 }
 
 fn scenario_text(name: &str) -> String {

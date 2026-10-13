@@ -1,5 +1,5 @@
 //! Spike: prove openh264 0.6 decodes our ffmpeg-transcoded Annex-B streams.
-//! Run: cargo run -p video --example spike -- /Volumes/T7/.../Video/intro.h264
+//! Run: cargo run -p video --example spike -- "$KDR_GAME_DIR/Video/intro.h264"
 use openh264::formats::YUVSource;
 
 fn main() {

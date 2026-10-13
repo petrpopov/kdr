@@ -12,5 +12,9 @@ symphonia.workspace = true
 bink = { path = "../bink" }
 cpal.workspace = true
 
+[dev-dependencies]
+# Пути к данным игр для тестов (переменные окружения, одно место определения).
+kdr_test_paths = { path = "../test_paths" }
+
 [lints]
 workspace = true

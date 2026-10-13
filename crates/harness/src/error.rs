@@ -11,6 +11,12 @@ pub enum HarnessError {
         .0.display()
     )]
     GameDirMissing(PathBuf),
+    /// `KDR_GAME_DIR` не задан: зашитого пути машины разработчика у прогонщика нет.
+    #[error(
+        "KDR_GAME_DIR не задан -- прогон сценариев требует KDR_GAME_DIR с реальными данными \
+         (см. docs/DEVELOPMENT.md)"
+    )]
+    GameDirNotSet,
     /// wgpu не нашёл адаптер.
     #[error("wgpu-адаптер не поднялся")]
     NoGpuAdapter,

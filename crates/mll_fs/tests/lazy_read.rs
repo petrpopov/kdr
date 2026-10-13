@@ -7,18 +7,8 @@ use std::io::Write;
 
 const PAK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/enc_tiny.pak");
 
-fn env_or(key: &str, dflt: &str) -> String {
-    std::env::var(key)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| dflt.to_string())
-}
-
-fn shipped_pak_dir() -> std::path::PathBuf {
-    std::path::PathBuf::from(env_or(
-        "KDR_PAK_DIR",
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data",
-    ))
+fn shipped_pak_dir() -> Option<std::path::PathBuf> {
+    kdr_test_paths::game_subdir("KDR_PAK_DIR", "Data")
 }
 
 /// A minimal STORED (method 0, unencrypted) zip, written by hand: local headers + data +
@@ -149,7 +139,9 @@ fn lazy_reader_serves_the_encrypted_fixture_byte_identically() {
 /// the game volume is not mounted (the crate's corpus-test convention).
 #[test]
 fn lazy_reader_matches_slurping_reader_on_shipped_paks_sampled() {
-    let dir = shipped_pak_dir();
+    let Some(dir) = shipped_pak_dir() else {
+        return;
+    };
     if !dir.is_dir() {
         eprintln!("skip: shipped paks unavailable at {}", dir.display());
         return;

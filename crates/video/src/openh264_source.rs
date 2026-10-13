@@ -176,14 +176,25 @@ mod tests {
     use super::*;
     use skin_ui::scene::FrameSource;
     use std::time::Duration;
-    const CLIP: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Video/intro.h264";
-    const BINK1: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/binks-kdr/bink1.h264";
+    /// Файл в папке игры (`KDR_GAME_DIR`); не задана — путь без папки, файла нет, тест
+    /// пропускается.
+    fn in_game(relative: &str) -> std::path::PathBuf {
+        kdr_test_paths::var(kdr_test_paths::GAME_DIR)
+            .unwrap_or_default()
+            .join(relative)
+    }
+    fn clip() -> std::path::PathBuf {
+        in_game("Video/intro.h264")
+    }
+    fn bink1() -> std::path::PathBuf {
+        in_game("binks-kdr/bink1.h264")
+    }
     #[test]
     fn decodes_frames_with_stable_dimensions() {
-        if !std::path::Path::new(CLIP).exists() {
+        if !clip().exists() {
             return; // env-gated: skip without the transcoded asset
         }
-        let mut s = Openh264Source::open(std::path::Path::new(CLIP)).expect("open");
+        let mut s = Openh264Source::open(&clip()).expect("open");
         let mut got = 0;
         let (mut w0, mut h0) = (0, 0);
         // pull ~20 frames at 15fps
@@ -205,21 +216,19 @@ mod tests {
     }
     #[test]
     fn reads_fps_sidecar() {
-        if !std::path::Path::new(CLIP).exists() {
+        if !clip().exists() {
             return;
         }
         // intro is 30fps → period ~33ms, not the 15fps default.
-        let s = Openh264Source::open(std::path::Path::new(CLIP)).expect("open");
+        let s = Openh264Source::open(&clip()).expect("open");
         assert_eq!(s.period, Duration::from_micros(1_000_000 / 30));
     }
     #[test]
     fn looping_source_never_finishes() {
-        if !std::path::Path::new(CLIP).exists() {
+        if !clip().exists() {
             return;
         }
-        let mut s = Openh264Source::open(std::path::Path::new(CLIP))
-            .expect("open")
-            .looping(true);
+        let mut s = Openh264Source::open(&clip()).expect("open").looping(true);
         // Drain more pulls than the clip has frames; a looping source must keep yielding.
         let mut got = 0;
         for _ in 0..500 {
@@ -297,10 +306,10 @@ mod tests {
     /// НАТИВНЫЕ размеры (bink1: 95×52, а не 96×52 потока; intro: 800×600 без изменений).
     #[test]
     fn native_dims_come_from_the_sibling_bik_header() {
-        if !std::path::Path::new(BINK1).exists() || !std::path::Path::new(CLIP).exists() {
+        if !bink1().exists() || !clip().exists() {
             return;
         }
-        let mut bink = Openh264Source::open(std::path::Path::new(BINK1)).expect("open bink1");
+        let mut bink = Openh264Source::open(&bink1()).expect("open bink1");
         let (_, w, h) = bink
             .next_rgba(Duration::from_millis(66))
             .expect("первый кадр");
@@ -309,7 +318,7 @@ mod tests {
             (95, 52),
             "нативные размеры из bink1.bik, без паддинга"
         );
-        let mut intro = Openh264Source::open(std::path::Path::new(CLIP)).expect("open intro");
+        let mut intro = Openh264Source::open(&clip()).expect("open intro");
         let (_, w, h) = intro
             .next_rgba(Duration::from_millis(66))
             .expect("первый кадр");

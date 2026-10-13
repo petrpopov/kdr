@@ -37,6 +37,8 @@ import csv
 import os
 import struct
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kdr_env import recon_root  # noqa: E402  (KDR_RECON_DIR: окружение или ../.cargo/config.toml)
 
 import pefile
 
@@ -100,12 +102,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", default="kdgame")
-    ap.add_argument("--cache-root", default=os.environ.get(
-        "KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon")))
+    ap.add_argument("--cache-root", default=None)
     ap.add_argument("--exe", help="path to the binary (default <cache>/bin/<target>.exe)")
     args = ap.parse_args()
 
-    cache = os.path.join(args.cache_root, args.target)
+    cache = os.path.join(args.cache_root or recon_root(), args.target)
     exe = args.exe or os.path.join(cache, "bin", f"{args.target}.exe")
     if not os.path.exists(exe):
         sys.exit(f"no binary at {exe}")

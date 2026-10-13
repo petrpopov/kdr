@@ -26,5 +26,9 @@ eframe = { version = "0.36", default-features = false, features = ["glow", "defa
 [build-dependencies]
 winresource = "0.1"
 
+[dev-dependencies]
+# Пути к данным игр для тестов (переменные окружения, одно место определения).
+kdr_test_paths = { path = "../test_paths" }
+
 [lints]
 workspace = true

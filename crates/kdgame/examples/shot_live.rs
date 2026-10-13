@@ -33,7 +33,7 @@ const PHASE: i32 = 0;
 fn main() {
     let base = PathBuf::from(
         std::env::var("KDR_GAME_DIR")
-            .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
+            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
     );
     let level = std::env::args()
         .nth(1)

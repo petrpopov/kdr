@@ -1,5 +1,9 @@
-import pefile, re
-pe = pefile.PE('/Users/petrpopov/Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe', fast_load=True)
+import pefile, re, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kdr_env import RECON_DIR, env_dir
+# Копия kdgame.exe в корпусе: $KDR_RECON_DIR/kdgame/bin/kdgame.exe (tools/kdr_env.py).
+pe = pefile.PE(str(env_dir(RECON_DIR) / 'kdgame/bin/kdgame.exe'), fast_load=True)
 base = pe.OPTIONAL_HEADER.ImageBase
 rows=[]
 for sec in pe.sections:

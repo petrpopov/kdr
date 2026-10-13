@@ -5,7 +5,8 @@
 # Then `capture_printf.sh` drives the harness to (re)generate the printf golden.
 set -euo pipefail
 cd "$(dirname "$0")"
-GAME="${KDR_GAME_DIR:-/Volumes/T7/Games/ParadiseCrackedRemaster}"
+# Папка игры: KDR_GAME_DIR из окружения или из ../.cargo/config.toml (tools/kdr_env.py); нет — ошибка.
+GAME="$(python3 ../../../../../tools/kdr_env.py KDR_GAME_DIR)" || exit 1
 OUT="${1:-/tmp/dcall_core}"
 
 i686-w64-mingw32-gcc -O2 -o harness.exe harness.c

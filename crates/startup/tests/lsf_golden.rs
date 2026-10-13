@@ -1,17 +1,17 @@
 //! ORACLE: parse the SHIPPED Launcher/profile.lsf and assert its exact model.
-//! Ground truth = the file itself (constants hand-verified from spec §2). Skips if drive absent.
+//! Ground truth = the file itself (constants hand-verified from spec §2). Skips without `KDR_GAME_DIR`.
 use startup::lsf::{parse, ActionFlags};
 use startup::strres::decode_cp1251;
 
 fn launcher() -> Option<std::path::PathBuf> {
-    let p = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster/Launcher");
+    let p = kdr_test_paths::game_dir()?.join("Launcher");
     p.exists().then_some(p)
 }
 
 #[test]
 fn shipped_profile_parses_exactly() {
     let Some(dir) = launcher() else {
-        eprintln!("skip: game drive not mounted");
+        eprintln!("skip: no Launcher under KDR_GAME_DIR");
         return;
     };
     let raw = std::fs::read(dir.join("profile.lsf")).unwrap();

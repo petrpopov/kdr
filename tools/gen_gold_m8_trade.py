@@ -15,7 +15,7 @@
   а читает `.data` по `0x684B14` — это ДОКАЗЫВАЕТ константу `0.7f` ИСПОЛНЕНИЕМ, а не чтением.
 
 ⚠️ Границы диапазонов сверены дизассемблером
-(`python3 tools/pe_disasm.py ~/Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe 0x57D420 0x57D4F0`), а не
+(`python3 tools/pe_disasm.py "$KDR_RECON_DIR"/kdgame/bin/kdgame.exe 0x57D420 0x57D4F0`), а не
 псевдокодом: заглушка/вход, поставленные на соседний адрес, дают ПРАВДОПОДОБНУЮ и неверную
 таблицу.
 
@@ -32,7 +32,6 @@
 
 from __future__ import annotations
 
-import os
 import struct
 import sys
 from pathlib import Path
@@ -43,9 +42,10 @@ from emu_oracle import SCRATCH_BASE, Emulator  # noqa: E402
 
 GOLD_DIR = Path(__file__).resolve().parent.parent / "crates/kdgame/oracle/gold"
 
-GAME_DIR = Path(
-    os.environ.get("KDR_GAME_DIR", "/Volumes/T7/Games/ParadiseCrackedRemaster")
-)
+from kdr_env import env_value  # noqa: E402
+
+# `$KDR_GAME_DIR` (окружение или ../.cargo/config.toml); не задан — пустой путь, main() скажет.
+GAME_DIR = Path(env_value("KDR_GAME_DIR") or "")
 LOGIC_DIR = GAME_DIR / "Data_unpacked/kdr_scripts/Scripts/Logic"
 
 #: `sub_57D420`'s fallback multiplier, in `.data`. Сверяется, а не выставляется.

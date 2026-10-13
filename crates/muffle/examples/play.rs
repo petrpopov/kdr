@@ -1,17 +1,27 @@
 //! Live smoke: real cpal output + real game data.
 //! Usage: cargo run -p muffle --example play [-- <data_root> <seng> <name>]
-//! Defaults: the mounted KDR Data_unpacked, interface.seng, effect CONSOLE.
+//! Defaults: `$KDR_GAME_DIR/Data_unpacked` (kdr_sounds, interface.seng), effect game_menu_click.
 
 use muffle::{CpalBackend, DirSource, Sound};
 use std::sync::Arc;
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let root = args.next().unwrap_or_else(|| {
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_sounds".into()
-    });
+    let unpacked = || {
+        kdr_test_paths::var(kdr_test_paths::GAME_DIR)
+            .expect(
+                "задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md) или пути аргументами",
+            )
+            .join("Data_unpacked")
+    };
+    let root = args
+        .next()
+        .unwrap_or_else(|| unpacked().join("kdr_sounds").to_string_lossy().into_owned());
     let seng = args.next().unwrap_or_else(|| {
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/Sound/interface.seng".into()
+        unpacked()
+            .join("kdr_scripts/Scripts/Sound/interface.seng")
+            .to_string_lossy()
+            .into_owned()
     });
     let name = args.next().unwrap_or_else(|| "game_menu_click".into());
 

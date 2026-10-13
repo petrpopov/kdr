@@ -43,7 +43,8 @@ time = { version = "0.3", default-features = false, features = ["std", "local-of
 options = { path = "../options" }
 
 [dev-dependencies]
-# (real-data golden tests read from the game dir)
+# Пути к данным игр для тестов и примеров (переменные окружения, одно место определения).
+kdr_test_paths = { path = "../test_paths" }
 
 [features]
 # internals -- слои (core/data/model/logic/level/shell) публичны: нужны тестам, примерам и harness.

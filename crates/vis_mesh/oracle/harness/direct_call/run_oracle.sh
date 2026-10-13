@@ -21,7 +21,8 @@ set -uo pipefail
 cd "$(dirname "$0")"
 HERE="$(pwd)"
 REPO="$(cd ../../../../.. && pwd)"
-GAME="${KDR_GAME_DIR:-/Volumes/T7/Games/ParadiseCrackedRemaster}"
+# Папка игры: KDR_GAME_DIR из окружения или из ../.cargo/config.toml (tools/kdr_env.py); нет — ошибка.
+GAME="$(python3 ../../../../../tools/kdr_env.py KDR_GAME_DIR)" || exit 1
 MAP="${1:-$GAME/Data_unpacked/kdr_maps/Maps/h_house.mllev}"
 COUNT="${2:-8}"
 RAYS="${3:-200}"

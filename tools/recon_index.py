@@ -67,6 +67,8 @@ import shutil
 import subprocess
 import sys
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kdr_env import recon_root  # noqa: E402  (KDR_RECON_DIR: окружение или ../.cargo/config.toml)
 
 import idapro  # MUST be first
 
@@ -80,9 +82,7 @@ import ida_xref
 import idautils
 import idc
 
-DEFAULT_CACHE_ROOT = os.environ.get(
-    "KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon")
-)
+# Корень корпуса: `KDR_RECON_DIR` (tools/kdr_env.py), умолчания-пути машины нет.
 PROGRESS_EVERY = 200
 
 # hexrays_failure_t.code is an MERR_* constant; .str is a human message that Hex-Rays
@@ -170,7 +170,7 @@ def extract_rtti(base):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", help="path to the ORIGINAL binary (.exe/.dll)")
-    ap.add_argument("--cache-root", default=DEFAULT_CACHE_ROOT, help=f"default: {DEFAULT_CACHE_ROOT}")
+    ap.add_argument("--cache-root", default=None, help="default: $KDR_RECON_DIR")
     ap.add_argument("--rebuild", action="store_true", help="wipe the cached db + corpus and start over")
     ap.add_argument("--limit", type=int, default=0, help="only decompile the first N functions (testing)")
     args = ap.parse_args()
@@ -181,7 +181,7 @@ def main():
         sys.exit(2)
 
     stem, ext = os.path.splitext(os.path.basename(target))
-    cache_dir = os.path.join(os.path.expanduser(args.cache_root), stem)
+    cache_dir = os.path.join(os.path.expanduser(args.cache_root or recon_root()), stem)
     bin_dir = os.path.join(cache_dir, "bin")
     code_dir = os.path.join(cache_dir, "code")
     failed_dir = os.path.join(cache_dir, "code_failed")

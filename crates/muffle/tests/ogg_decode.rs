@@ -3,7 +3,7 @@
 //! differ by ULPs — the user-chosen tolerant compare).
 //! The reference is clamped to [-1, 1] to match symphonia's normalized-PCM
 //! output (ffmpeg's raw f32le keeps Vorbis peaks > 1.0 unclamped).
-//! Env-gated: skips cleanly without /Volumes/T7 or ffmpeg.
+//! Env-gated: skips cleanly without game data (`KDR_GAME_DIR`/`KDR_DATA_UNPACKED`) or ffmpeg.
 
 use muffle::decode::decode_bytes;
 use std::process::Command;
@@ -31,8 +31,10 @@ fn ffmpeg_f32le(path: &std::path::Path) -> Option<Vec<f32>> {
 
 #[test]
 fn real_game_oggs_match_ffmpeg_within_eps() {
-    let root = std::env::var("KDR_DATA_UNPACKED")
-        .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked".into());
+    let Some(root) = kdr_test_paths::game_subdir("KDR_DATA_UNPACKED", "Data_unpacked") else {
+        return;
+    };
+    let root = root.to_string_lossy().into_owned();
     if !std::path::Path::new(&root).is_dir() {
         eprintln!("skip: {root} not mounted");
         return;

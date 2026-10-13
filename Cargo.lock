@@ -381,6 +381,9 @@ dependencies = [
 [[package]]
 name = "bink"
 version = "0.1.0"
+dependencies = [
+ "kdr_test_paths",
+]
 
 [[package]]
 name = "bit-set"
@@ -1949,6 +1952,7 @@ dependencies = [
  "bytemuck",
  "fs2",
  "glam",
+ "kdr_test_paths",
  "mll_core",
  "mll_fs",
  "muffle",
@@ -1986,6 +1990,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "kdgame",
+ "kdr_test_paths",
  "png 0.17.16",
  "pollster",
  "skin_ui",
@@ -1994,6 +1999,10 @@ dependencies = [
  "wgpu 22.1.0",
  "winit",
 ]
+
+[[package]]
+name = "kdr_test_paths"
+version = "0.1.0"
 
 [[package]]
 name = "khronos-egl"
@@ -2232,6 +2241,7 @@ dependencies = [
 name = "mll_fs"
 version = "0.1.0"
 dependencies = [
+ "kdr_test_paths",
  "miniz_oxide",
  "regex",
  "thiserror 2.0.19",
@@ -2253,6 +2263,7 @@ version = "0.1.0"
 dependencies = [
  "bink",
  "cpal",
+ "kdr_test_paths",
  "mll_fs",
  "symphonia",
 ]
@@ -2836,6 +2847,7 @@ dependencies = [
 name = "options"
 version = "0.1.0"
 dependencies = [
+ "kdr_test_paths",
  "mll_fs",
 ]
 
@@ -2846,6 +2858,7 @@ dependencies = [
  "eframe",
  "gamepick",
  "kdgame",
+ "kdr_test_paths",
  "open",
  "options",
  "png 0.17.16",
@@ -3516,6 +3529,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "fontdue",
+ "kdr_test_paths",
  "objc2 0.5.2",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
@@ -3650,6 +3664,7 @@ name = "startup"
 version = "0.1.0"
 dependencies = [
  "fs2",
+ "kdr_test_paths",
  "mll_core",
  "open",
  "options",
@@ -3668,6 +3683,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 name = "storage"
 version = "0.1.0"
 dependencies = [
+ "kdr_test_paths",
  "mll_core",
 ]
 
@@ -4197,6 +4213,7 @@ name = "video"
 version = "0.1.0"
 dependencies = [
  "bink",
+ "kdr_test_paths",
  "openh264",
  "skin_ui",
 ]
@@ -4205,6 +4222,7 @@ dependencies = [
 name = "vis"
 version = "0.1.0"
 dependencies = [
+ "kdr_test_paths",
  "mll_core",
  "storage",
 ]
@@ -4213,6 +4231,7 @@ dependencies = [
 name = "vis_mesh"
 version = "0.1.0"
 dependencies = [
+ "kdr_test_paths",
  "mll_core",
  "storage",
  "vis",

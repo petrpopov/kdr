@@ -64,18 +64,6 @@ mod tests {
     }
 
     #[test]
-    fn discovers_the_dev_mounted_root_last() {
-        let mounted = game_root("mounted");
-        let inputs = SearchInputs {
-            exe: Some(test_dir("executable").join("kdrport")),
-            cwd: Some(test_dir("cwd")),
-            dev_mounted: Some(mounted.clone()),
-            ..SearchInputs::default()
-        };
-        assert_eq!(resolve_base_dir(&inputs), mounted);
-    }
-
-    #[test]
     fn falls_back_to_the_env_dir_then_current_directory_when_nothing_is_a_game_root() {
         let cwd = test_dir("cwd");
         let env_dir = test_dir("env");

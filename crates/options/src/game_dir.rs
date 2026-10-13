@@ -13,7 +13,10 @@
 //! 2. последняя выбранная установка из списка пользователя (удачный выбор в окне запоминается);
 //!    остальные установки списка сами не выбираются: молча запустить другую игру нельзя;
 //! 3. папка программы (на macOS ещё папка, где лежит `.app`, и папки выше `Contents/MacOS`) и
-//!    текущая папка. В отладочной сборке в конце — зашитый путь машины разработчика.
+//!    текущая папка.
+//!
+//! Зашитых путей машины разработчика нет ни в какой сборке: разработчик задаёт `KDR_GAME_DIR`
+//! (см. `docs/DEVELOPMENT.md`).
 //!
 //! Список лежит в папке пользователя ([`user_dir_for`]), формат — [`crate::installs`]:
 //! * macOS `~/Library/Application Support/KDRPort/installs.txt`;
@@ -30,16 +33,6 @@ use crate::installs::Installs;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
-
-/// Зашитый путь машины разработчика (только отладочные сборки; в поставке его нет).
-#[cfg(debug_assertions)]
-const DEV_MOUNTED_DIR: Option<&str> = if cfg!(target_os = "macos") {
-    Some("/Volumes/T7/Games/ParadiseCrackedRemaster")
-} else {
-    None
-};
-#[cfg(not(debug_assertions))]
-const DEV_MOUNTED_DIR: Option<&str> = None;
 
 /// Почему выбранная папка не подходит. [`fmt::Display`] — понятная причина для окна.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,8 +205,6 @@ pub struct SearchInputs {
     pub exe: Option<PathBuf>,
     /// Текущая папка.
     pub cwd: Option<PathBuf>,
-    /// Зашитое место разработчика (отладочные сборки).
-    pub dev_mounted: Option<PathBuf>,
 }
 
 impl SearchInputs {
@@ -227,7 +218,6 @@ impl SearchInputs {
                 .map(PathBuf::from),
             exe: std::env::current_exe().ok(),
             cwd: std::env::current_dir().ok(),
-            dev_mounted: DEV_MOUNTED_DIR.map(PathBuf::from),
         }
     }
 }
@@ -279,9 +269,6 @@ pub fn candidates(inputs: &SearchInputs) -> Vec<PathBuf> {
         }
     }
     if let Some(path) = &inputs.cwd {
-        push(path.clone());
-    }
-    if let Some(path) = &inputs.dev_mounted {
         push(path.clone());
     }
     out
@@ -557,7 +544,6 @@ mod tests {
             env_dir: Some(env_dir.clone()),
             exe: Some(exe_dir.join("kdrport")),
             cwd: Some(cwd.clone()),
-            dev_mounted: None,
         };
         assert_eq!(find_game_root_in(&inputs), Some(env_dir));
         inputs.env_dir = None;
@@ -690,7 +676,6 @@ mod tests {
         let inputs = SearchInputs {
             env_dir: Some(PathBuf::from("/nonexistent/kdrport-env-strict")),
             cwd: Some(good.clone()),
-            dev_mounted: Some(good.clone()),
             ..SearchInputs::default()
         };
         assert_eq!(find_game_root_in(&inputs), None);

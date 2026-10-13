@@ -10,5 +10,9 @@ description = "Settings core of the port's Options (system.cfg store, Mods/ scan
 # Ключ шифра паков — главный признак игры (`game_kind`).
 mll_fs = { path = "../mll_fs" }
 
+[dev-dependencies]
+# Пути к данным игр для тестов (переменные окружения, одно место определения).
+kdr_test_paths = { path = "../test_paths" }
+
 [lints]
 workspace = true

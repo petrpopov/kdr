@@ -78,13 +78,16 @@ impl FrameSource for ClipSource {
 mod tests {
     use super::*;
 
-    const GAME: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
+    /// Папка игры (`KDR_GAME_DIR`); не задана — пустой путь, файлов в нём нет, тест пропускается.
+    fn game() -> std::path::PathBuf {
+        kdr_test_paths::var(kdr_test_paths::GAME_DIR).unwrap_or_default()
+    }
 
     /// Сквозной, по данным: `.bik` берётся первым, даже если рядом лежит `.h264`; родной
     /// размер bink1 — 95×52, темп — 15 к/с из заголовка.
     #[test]
     fn prefers_the_bik_and_reports_native_size() {
-        let path = Path::new(GAME).join("binks-kdr/bink1.bik");
+        let path = game().join("binks-kdr/bink1.bik");
         if !path.is_file() {
             eprintln!("skip: нет {}", path.display());
             return;
@@ -100,7 +103,7 @@ mod tests {
     /// Петля не кончается: тянем больше кадров, чем в ролике.
     #[test]
     fn looping_bink_never_finishes() {
-        let path = Path::new(GAME).join("binks-kdr/sign.bik");
+        let path = game().join("binks-kdr/sign.bik");
         if !path.is_file() {
             eprintln!("skip: нет {}", path.display());
             return;
@@ -120,7 +123,7 @@ mod tests {
     /// Без петли ролик кончается ровно на своём числе кадров.
     #[test]
     fn plain_bink_ends_after_its_frames() {
-        let path = Path::new(GAME).join("binks-kdr/sign.bik");
+        let path = game().join("binks-kdr/sign.bik");
         if !path.is_file() {
             eprintln!("skip: нет {}", path.display());
             return;

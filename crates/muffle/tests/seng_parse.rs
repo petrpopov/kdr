@@ -160,10 +160,12 @@ fn sabotage_mutated_corpus_must_fail() {
 /// Env-gated freshness: fixtures must be byte-identical to the real game files.
 #[test]
 fn fixtures_match_real_data_when_mounted() {
-    let root = std::env::var("KDR_SENG_DIR").unwrap_or_else(|_| {
-        "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/Sound"
-            .to_string()
-    });
+    let Some(root) =
+        kdr_test_paths::game_subdir("KDR_SENG_DIR", "Data_unpacked/kdr_scripts/Scripts/Sound")
+    else {
+        return;
+    };
+    let root = root.to_string_lossy().into_owned();
     if !std::path::Path::new(&root).is_dir() {
         eprintln!("skip: {root} not mounted");
         return;

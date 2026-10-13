@@ -31,6 +31,8 @@ import json
 import os
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kdr_env import recon_root  # noqa: E402  (KDR_RECON_DIR: окружение или ../.cargo/config.toml)
 
 _ADDR_NAME = re.compile(r"\bsub_[0-9A-Fa-f]{6}\b")
 _ADDR_HEX = re.compile(r"\b0[xX]([0-9A-Fa-f]{6})\b")
@@ -128,8 +130,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", default="kdgame")
-    ap.add_argument("--cache-root", default=os.environ.get(
-        "KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon")))
+    ap.add_argument("--cache-root", default=None)  # нет — $KDR_RECON_DIR
     ap.add_argument("--repo", default=os.path.dirname(
         os.path.dirname(os.path.abspath(__file__))))
     ap.add_argument("--crate", action="append",
@@ -137,7 +138,7 @@ def main():
     ap.add_argument("--out", default="docs/archive/port-coverage")
     args = ap.parse_args()
 
-    cache = os.path.join(args.cache_root, args.target)
+    cache = os.path.join(args.cache_root or recon_root(), args.target)
     repo = args.repo
     out = os.path.join(repo, args.out)
     os.makedirs(out, exist_ok=True)

@@ -34,10 +34,7 @@ fn is_shipped_map(path: &std::path::Path) -> bool {
 }
 
 fn game_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"));
-    base.is_dir().then_some(base)
+    kdr_test_paths::game_dir()
 }
 
 fn shipped_maps() -> Vec<PathBuf> {

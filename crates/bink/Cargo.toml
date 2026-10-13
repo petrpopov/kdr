@@ -8,5 +8,9 @@ description = "KDR — декодер роликов Bink 1 (BIKi): контей
 
 [dependencies]
 
+[dev-dependencies]
+# Пути к данным игр для тестов (переменные окружения, одно место определения).
+kdr_test_paths = { path = "../test_paths" }
+
 [lints]
 workspace = true

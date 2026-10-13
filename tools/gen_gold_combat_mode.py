@@ -28,11 +28,11 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
-DEFAULT_GAME_DIR = Path("/Volumes/T7/Games/ParadiseCrackedRemaster")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kdr_env import GAME_DIR, env_dir  # noqa: E402
 SCRIPTS = Path("Data_unpacked/kdr_scripts/Scripts")
 GOLD = Path(__file__).resolve().parent.parent / "crates/kdgame/oracle/gold"
 
@@ -169,7 +169,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--game-dir", type=Path, default=None)
     args = ap.parse_args()
-    game_dir = args.game_dir or Path(os.environ.get("KDR_GAME_DIR", DEFAULT_GAME_DIR))
+    game_dir = args.game_dir or env_dir(GAME_DIR)
     scripts = game_dir / SCRIPTS
     if not scripts.is_dir():
         print(f"нет каталога скриптов: {scripts}", file=sys.stderr)

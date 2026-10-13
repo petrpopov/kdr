@@ -1,7 +1,8 @@
 //! Проверки декодера на роликах самих игр. Без данных тесты пропускаются (печатают почему).
 //!
-//! Каталоги игр: `KDR_BINK_DIRS` (через `:`), иначе `KDR_GAME_DIR` и все известные установки на
-//! T7. Сверка с эталоном требует `ffmpeg` в PATH — он нужен ТОЛЬКО здесь, у разработчика, в
+//! Каталоги игр: `KDR_BINK_DIRS` (через `:`), иначе все установки из переменных `kdr_test_paths`
+//! (`KDR_GAME_DIR`, `KDR_REMASTER205_DIR`, `KDR_REMASTER21_DIR`, `KDR_STOCK_DIR`, `KDR_PC18_DIR`).
+//! Сверка с эталоном требует `ffmpeg` в PATH — он нужен ТОЛЬКО здесь, у разработчика, в
 //! поставку порта не входит: эталон декодируется в память и сравнивается покадрово.
 //!
 //! - [`every_game_film_decodes`] — каждый `.bik` всех игр: все кадры видео и весь звук без
@@ -17,21 +18,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const KNOWN: &[&str] = &[
-    "/Volumes/T7/Games/ParadiseCracked_1.8.0",
-    "/Volumes/T7/Games/ParadiseCrackedRemaster",
-    "/Volumes/T7/Games/ParadiseCrackedRemaster_2.05",
-    "/Volumes/T7/Games/ParadiseCrackedRemaster_2.1",
-    "/Volumes/T7/Games/PowerOfLawMissions",
-];
-
 fn game_dirs() -> Vec<PathBuf> {
     let list: Vec<PathBuf> = match std::env::var("KDR_BINK_DIRS") {
         Ok(s) => s.split(':').map(PathBuf::from).collect(),
-        Err(_) => std::env::var_os("KDR_GAME_DIR")
-            .map(PathBuf::from)
+        Err(_) => kdr_test_paths::installs()
             .into_iter()
-            .chain(KNOWN.iter().map(PathBuf::from))
+            .map(|(_, path)| path)
             .collect(),
     };
     list.into_iter().filter(|d| d.is_dir()).collect()

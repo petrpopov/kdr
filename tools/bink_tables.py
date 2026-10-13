@@ -6,7 +6,7 @@
 (поиск известного порядка обхода 0,1,8,9,2,3,... и соседних массивов), проверены сверкой
 декодера с эталоном. Запуск:
 
-    python3 tools/bink_tables.py /Volumes/T7/Games/ParadiseCrackedRemaster/binkw32.dll \
+    python3 tools/bink_tables.py $KDR_GAME_DIR/binkw32.dll \
         > crates/bink/src/tables.rs
 """
 import hashlib

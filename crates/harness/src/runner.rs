@@ -240,10 +240,10 @@ fn report_json(outcome: &RunOutcome) -> String {
 }
 
 fn boot_host(scenario: &Scenario) -> Result<Host, HarnessError> {
-    let game_dir = std::env::var_os("KDR_GAME_DIR").map_or_else(
-        || PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"),
-        PathBuf::from,
-    );
+    let game_dir = std::env::var_os("KDR_GAME_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .ok_or(HarnessError::GameDirNotSet)?;
     if !game_dir.is_dir() {
         return Err(HarnessError::GameDirMissing(game_dir));
     }

@@ -1,27 +1,19 @@
 //! Пролёты камеры `models/<карта>.cameras` и пути `LVLSPL` `.bsp` на настоящих данных. 1.8 и
-//! ремастер лежат на диске T7 машины разработчика; нет каталога — пропуск. Числа берутся из самих
+//! ремастер — по переменным окружения (`KDR_PC18_DIR`, `KDR_GAME_DIR`, `KDR_REMASTER205_DIR`);
+//! нет переменной или каталога — пропуск. Числа берутся из самих
 //! данных (`tests/README.md`), а не зашиваются.
 use kdgame::data::level::bsp;
 use kdgame::data::level::cameras;
 use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::hex::world_to_hex_coords;
-use std::path::PathBuf;
 
-const PC18: &str = "/Volumes/T7/Games/ParadiseCracked_1.8.0";
-const REMASTERS: &[&str] = &[
-    "/Volumes/T7/Games/ParadiseCrackedRemaster",
-    "/Volumes/T7/Games/ParadiseCrackedRemaster_2.05",
-];
+const PC18: &str = kdr_test_paths::PC18_DIR;
+const REMASTERS: &[&str] = &[kdr_test_paths::GAME_DIR, kdr_test_paths::REMASTER205_DIR];
 
-fn install(dir: &str) -> Option<Assets> {
-    let root = PathBuf::from(dir);
-    if root.is_dir() {
-        Some(Assets::with_mod(root, ""))
-    } else {
-        eprintln!("нет {dir} — пропуск");
-        None
-    }
+/// Установка из переменной `var`; нет — `None` (причина в логе).
+fn install(var: &str) -> Option<Assets> {
+    kdr_test_paths::dir(var).map(|root| Assets::with_mod(root, ""))
 }
 
 /// У 1.8 два файла пролётов; оба разбираются, у каждой камеры оба трека непусты, времена идут

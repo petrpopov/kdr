@@ -16,7 +16,9 @@ use std::rc::Rc;
 /// мониторы мигали.
 #[test]
 fn power_of_law_monitors_draw_both_noise_layers_in_one_pass() {
-    let base = stock_dir();
+    let Some(base) = stock_dir() else {
+        return;
+    };
     if !base.join("polmis.exe").is_file() && !base.join("Data/Scripts.pak").is_file() {
         eprintln!("skip: нет стока 1.64 в {base:?}");
         return;

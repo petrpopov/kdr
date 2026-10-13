@@ -1,24 +1,23 @@
 //! Сценарии на других играх движка (Власть Закона, КДР 1.8, КДР ремастер 2.1): бин `kdr-harness` запускается
 //! отдельным процессом со своим `KDR_GAME_DIR` (игра процесса одна, а тесты одного бинаря делят
-//! процесс). Нет каталога игры — тест пропускается.
+//! процесс). Каталоги — по переменным `KDR_STOCK_DIR`, `KDR_PC18_DIR`, `KDR_REMASTER21_DIR`
+//! (`kdr_test_paths`); нет переменной или каталога — тест пропускается.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const VZ_DIR: &str = "/Volumes/T7/Games/PowerOfLawMissions";
-const PC18_DIR: &str = "/Volumes/T7/Games/ParadiseCracked_1.8.0";
-const KDR21_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster_2.1";
+const VZ_DIR: &str = kdr_test_paths::STOCK_DIR;
+const PC18_DIR: &str = kdr_test_paths::PC18_DIR;
+const KDR21_DIR: &str = kdr_test_paths::REMASTER21_DIR;
 
-/// Прогон сценария на игре `game_dir`: `(прошёл ли, весь вывод бина)`; `None` — игры нет.
-fn run_scenario(game_dir: &str, scenario: &str) -> Option<(bool, String)> {
-    run_scenario_with_out(game_dir, scenario).map(|(ok, text, _)| (ok, text))
+/// Прогон сценария на игре из переменной `game_var`: `(прошёл ли, весь вывод бина)`; `None` —
+/// игры нет.
+fn run_scenario(game_var: &str, scenario: &str) -> Option<(bool, String)> {
+    run_scenario_with_out(game_var, scenario).map(|(ok, text, _)| (ok, text))
 }
 
 /// [`run_scenario`] плюс каталог вывода прогона (снимки сценария с относительным путём).
-fn run_scenario_with_out(game_dir: &str, scenario: &str) -> Option<(bool, String, PathBuf)> {
-    if !Path::new(game_dir).is_dir() {
-        eprintln!("нет {game_dir} — пропуск");
-        return None;
-    }
+fn run_scenario_with_out(game_var: &str, scenario: &str) -> Option<(bool, String, PathBuf)> {
+    let game_dir = kdr_test_paths::dir(game_var)?;
     let scenario_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("scenarios")
         .join(scenario);
@@ -32,7 +31,7 @@ fn run_scenario_with_out(game_dir: &str, scenario: &str) -> Option<(bool, String
         .arg(&scenario_path)
         .arg("--out")
         .arg(&out)
-        .env("KDR_GAME_DIR", game_dir)
+        .env("KDR_GAME_DIR", &game_dir)
         .output()
         .expect("kdr-harness запускается");
     let text = format!(

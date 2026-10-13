@@ -17,7 +17,7 @@
 //!
 //! В отличие от `turn_angle_for_1mp`, ни у одного из 21 ключа боевой математики поверх 11 ключей
 //! движения в загрузчике (`sub_531020`, `0x531020`–`0x53239F`) нет преобразования. `python3
-//! tools/pe_disasm.py ~/Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe 0x531020 0x532400` дизассемблирует
+//! tools/pe_disasm.py $KDR_RECON_DIR/kdgame/bin/kdgame.exe 0x531020 0x532400` дизассемблирует
 //! ВСЮ функцию, и поиск `mulss|divss|addss|subss|cvtsi2ss|cvttss2si` даёт ОДНО попадание —
 //! умножение `turn_angle_for_1mp` на `0x5313bd`. Остальные float-записи (19 ключей `f32`) — голый
 //! `call sub_41B580` (`stringstream >> float`) и `fstp`/`movss` в `dword_...`; `grenade_max_bounce`

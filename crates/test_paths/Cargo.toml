@@ -1,0 +1,13 @@
+[package]
+name = "kdr_test_paths"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Пути к данным игр для тестов и примеров: только из переменных окружения, без путей машины"
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

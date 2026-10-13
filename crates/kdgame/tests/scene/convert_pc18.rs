@@ -1,5 +1,5 @@
-//! Переводчик 1.8 на настоящих данных (`/Volumes/T7/Games/ParadiseCracked_1.8.0`; нет каталога —
-//! пропуск): перевод проходит, акты разбираются языком порта без отброшенных объявлений, ссылки
+//! Переводчик 1.8 на настоящих данных (`KDR_PC18_DIR`; нет переменной или
+//! каталога — пропуск): перевод проходит, акты разбираются языком порта без отброшенных объявлений, ссылки
 //! разрешаются (кроме заданий, которых нет в самих данных 1.8), ключи `say` есть в `locale.txt`,
 //! имена людей — в `locale2.txt`. Числа не зашиты: всё сверяется с входными таблицами.
 use kdgame::data::convert_pc18::{self, CONVERTED_DIR_NAME};
@@ -10,16 +10,8 @@ use kdgame::logic::pol::registry::RefKind;
 use kdgame::logic::pol::runtime::PolRuntime;
 use std::path::{Path, PathBuf};
 
-const PC18_DIR: &str = "/Volumes/T7/Games/ParadiseCracked_1.8.0";
-
 fn install() -> Option<PathBuf> {
-    let root = PathBuf::from(PC18_DIR);
-    if root.is_dir() {
-        Some(root)
-    } else {
-        eprintln!("нет {PC18_DIR} — пропуск");
-        None
-    }
+    crate::common::pc18_dir()
 }
 
 /// `.act` слоя перевода + НАСТОЯЩИЙ ручной `pc18_scenes.act` (`kdrport_update/pc18/`, этап 7):
@@ -173,16 +165,13 @@ fn a_second_start_reuses_the_stamp() {
 /// КДР и ВЗ переводчик не трогает.
 #[test]
 fn other_installs_have_no_converted_layer() {
-    for dir in [
-        "/Volumes/T7/Games/ParadiseCrackedRemaster",
-        "/Volumes/T7/Games/PowerOfLawMissions",
-    ] {
-        let root = PathBuf::from(dir);
+    let installs = [kdr_test_paths::GAME_DIR, kdr_test_paths::STOCK_DIR];
+    for root in installs.into_iter().filter_map(kdr_test_paths::var) {
         if !root.is_dir() {
             continue;
         }
         let assets = Assets::with_mod(root.clone(), "");
-        assert!(assets.converted().is_none(), "{dir}");
-        assert!(!root.join(CONVERTED_DIR_NAME).exists(), "{dir}");
+        assert!(assets.converted().is_none(), "{root:?}");
+        assert!(!root.join(CONVERTED_DIR_NAME).exists(), "{root:?}");
     }
 }

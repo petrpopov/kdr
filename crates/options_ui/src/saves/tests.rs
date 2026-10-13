@@ -28,9 +28,8 @@ fn fixture_root() -> Value {
 }
 
 fn real_saves() -> Vec<PathBuf> {
-    let root = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"));
+    // Не задан `KDR_GAME_DIR` — пустой путь: сейвов в нём нет, проверка на них пропускается.
+    let root = kdr_test_paths::var(kdr_test_paths::GAME_DIR).unwrap_or_default();
     list_saves(&root)
 }
 
@@ -341,10 +340,9 @@ fn msav_fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// Папка игры (`KDR_GAME_DIR`); не задана — пустой путь (данных нет, проверка пропускается).
 fn real_game_root() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+    kdr_test_paths::var(kdr_test_paths::GAME_DIR).unwrap_or_default()
 }
 
 #[test]

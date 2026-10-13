@@ -10,7 +10,7 @@
 //!
 //! ```text
 //! // Прогон из командной строки:
-//! //   KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
+//! //   KDR_GAME_DIR=<папка игры> \
 //! //   cargo run -p kdr-harness -- run harness/scenarios/kdr7_group_vision.kdr
 //! ```
 pub mod dsl;

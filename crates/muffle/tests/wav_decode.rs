@@ -108,8 +108,10 @@ fn hermetic_sabotage_detects_payload_flip() {
 /// Env-gated: sample-exact over the first 40 real game WAVs (sorted paths).
 #[test]
 fn real_game_wavs_sample_exact() {
-    let root = std::env::var("KDR_DATA_UNPACKED")
-        .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked".into());
+    let Some(root) = kdr_test_paths::game_subdir("KDR_DATA_UNPACKED", "Data_unpacked") else {
+        return;
+    };
+    let root = root.to_string_lossy().into_owned();
     if !std::path::Path::new(&root).is_dir() {
         eprintln!("skip: {root} not mounted");
         return;

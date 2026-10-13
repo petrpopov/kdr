@@ -34,6 +34,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recon_corpus  # noqa: E402  (shares the cache-dir resolution)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kdr_env import recon_root  # noqa: E402  (KDR_RECON_DIR: окружение или ../.cargo/config.toml)
 
 # Member accesses through `this`, kept as the LITERAL expression. Deliberately
 # not normalized to a byte offset: `(this + 6)` means +6 or +24 depending on the
@@ -117,8 +119,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", help="binary stem, e.g. kdgame")
-    ap.add_argument("--cache-root", default=os.environ.get(
-        "KDR_RECON_CACHE", os.path.expanduser("~/Developer/projects/main/kdr-recon")))
+    ap.add_argument("--cache-root", default=None)
     ap.add_argument("--cache-dir", help="use this corpus dir directly")
     ap.add_argument("--out", help="output dir (default <cache-dir>/classes)")
     ap.add_argument("--only", help="regex; emit only matching class names")
@@ -126,7 +127,7 @@ def main():
                     help="also emit STL/boost classes (off by default)")
     args = ap.parse_args()
 
-    cache = args.cache_dir or os.path.join(args.cache_root, args.target)
+    cache = args.cache_dir or os.path.join(args.cache_root or recon_root(), args.target)
     if not os.path.isdir(cache):
         sys.exit(f"no corpus at {cache}")
     out = args.out or os.path.join(cache, "classes")

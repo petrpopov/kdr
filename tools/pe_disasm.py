@@ -10,7 +10,7 @@ Use it whenever a claim rests on floating-point constants, __usercall, a lost `t
 ECX, or control flow -- Hex-Rays has lied to this project four times already.
 
 Usage:
-  python3 tools/pe_disasm.py ~/Developer/projects/main/kdr-recon/kdgame/bin/kdgame.exe 0x5C39D0 0x5C3A71
+  python3 tools/pe_disasm.py "$KDR_RECON_DIR"/kdgame/bin/kdgame.exe 0x5C39D0 0x5C3A71
 """
 import sys
 

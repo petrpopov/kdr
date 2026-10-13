@@ -114,7 +114,7 @@
 //!
 //! Отчёт разведки называл на коде `27` трёх подписчиков — `GameFormImp`, `sub_57F180`,
 //! `sub_582BA0`. По таблицам методов (`vtables.tsv:5813-5821`,
-//! `~/Developer/projects/main/kdr-recon/kdgame/classes/StrategyDetail__UsualFastAccessStrategy.c`) **обе функции —
+//! `$KDR_RECON_DIR/kdgame/classes/StrategyDetail__UsualFastAccessStrategy.c`) **обе функции —
 //! ОДНОГО класса `StrategyDetail::UsualFastAccessStrategy`** (таблицы `0x694AAC` и `0x694ACC`,
 //! множественное наследование `FastAccessStrategy` + `EntityObserver`):
 //! * `sub_57F180` — конструктор: `[ДИЗ 0x57F1C3: mov dword ptr [esi], 0x694aac]`, `[ДИЗ 0x57F1C9:
