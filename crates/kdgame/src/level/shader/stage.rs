@@ -75,7 +75,7 @@ impl ShaderStage {
             no_picmip: self.has_bare_directive("nopicmip"),
             rgb_gen: self.rgb_gen(),
             alpha_gen: self.alpha_gen(),
-            tcmod: self.dynamic_tcmod(),
+            tcmod: self.tcmod_chain(),
             zbias: self.zbias(),
         })
     }
@@ -102,11 +102,15 @@ impl ShaderStage {
         )
     }
 
-    /// Каждая директива `tcMod rotate`/`scroll` этой стадии в исходном порядке. `tcMod scale` исключён (его отдельно обрабатывает [`Self::accumulated_uv_scale`]); битая запись (неверное число аргументов, нечисловое значение) пропускается, а не отвергает всю стадию — по общей установке парсера «сохранить что можно по директиве, которую мы решили не моделировать точно».
-    pub(super) fn dynamic_tcmod(&self) -> Vec<TcModEntry> {
+    /// Вся цепочка `tcMod` стадии (`scale`/`rotate`/`scroll`) в исходном порядке ({ДИЗ sub_4FA280}: разбор дописывает записи в массив стадии по мере чтения). Битая запись (неверное число аргументов, нечисловое значение) пропускается, а не отвергает всю стадию — по общей установке парсера «сохранить что можно по директиве, которую мы решили не моделировать точно».
+    pub(super) fn tcmod_chain(&self) -> Vec<TcModEntry> {
         let mut entries = Vec::new();
         for directive in &self.directives {
             if !is_word(&directive.name, "tcmod") {
+                continue;
+            }
+            if let Some(scale_uv) = scale_values(directive) {
+                entries.push(TcModEntry::Scale { scale_uv });
                 continue;
             }
             match directive.arguments.as_slice() {

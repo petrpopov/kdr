@@ -452,7 +452,7 @@ pub(in crate::level::scene) fn load_skybox(
     let half_extent = skybox::half_extent(crate::level::camera::ClipPlanes::load(assets).far);
     let pieces = skybox::skybox_pieces([0.0, 0.0, 0.0], half_extent)
         .into_iter()
-        .map(|piece| (piece, Floor::Sky, None));
+        .map(|piece| (piece, Floor::Sky, None, SECOND_UV_AS_IS));
     match assemble_static_level(assets, pieces, bounds, &shader, None) {
         Ok(assembly) => Some(assembly),
         Err(error) => {

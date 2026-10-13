@@ -158,17 +158,17 @@ impl GpuLevel {
                 } else {
                     prepared_draw.model
                 };
-                let (tex_transform, color_multiplier) = if animated {
-                    evaluate_stage_animation(prepared_stage, clock_seconds)
-                } else {
-                    (IDENTITY_MAT4, [1.0, 1.0, 1.0, 1.0])
-                };
+                // У неанимированной стадии результат от часов не зависит (цепочка из одних `scale`, без волны).
+                let (tex_transform, color_multiplier) =
+                    evaluate_stage_animation(prepared_stage, clock_seconds);
+                let (uv_select, second_uv) = DrawUniform::uv_set_fields(prepared_stage.uv_set);
                 frame.queue.write_buffer(
                     &stage.uniform,
                     0,
                     bytemuck::bytes_of(&DrawUniform {
                         model,
-                        uv_scale: prepared_stage.uv_scale,
+                        uv_select,
+                        _reserved: 0.0,
                         alpha_ref: prepared_stage.alpha_test.unwrap_or(-1.0),
                         lightmap_enable: if !prepared_draw.folds_lightmap
                             || prepared_draw.state.lightmapped
@@ -179,6 +179,7 @@ impl GpuLevel {
                         },
                         tex_transform,
                         color_multiplier,
+                        second_uv,
                     }),
                 );
             }

@@ -775,3 +775,174 @@ fn polarity_is_voted_in_the_space_where_the_stored_normals_live() {
         );
     }
 }
+
+// Цепочка `tcMod`: матрица порта против дословной сборки `sub_4B3C80` (строчные векторы D3D, перенос в строке 2, вход `(u, v, 1, 0)`).
+
+fn apply_port(matrix: &[f32; 16], uv: [f32; 2]) -> [f32; 2] {
+    [
+        matrix[0] * uv[0] + matrix[4] * uv[1] + matrix[12],
+        matrix[1] * uv[0] + matrix[5] * uv[1] + matrix[13],
+    ]
+}
+
+type EngineMatrix = [[f32; 4]; 4];
+
+const ENGINE_IDENTITY: EngineMatrix = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
+
+/// `sub_4B64C0(out, a, b)`: `out = a · b`.
+fn engine_mul(a: &EngineMatrix, b: &EngineMatrix) -> EngineMatrix {
+    let mut out = [[0.0_f32; 4]; 4];
+    for (row, out_row) in out.iter_mut().enumerate() {
+        for (col, cell) in out_row.iter_mut().enumerate() {
+            *cell = (0..4).map(|k| a[row][k] * b[k][col]).sum();
+        }
+    }
+    out
+}
+
+/// Запись переноса `a4[8]`, `a4[9]` — строка 2.
+fn engine_translate(u: f32, v: f32) -> EngineMatrix {
+    let mut m = ENGINE_IDENTITY;
+    m[2][0] = u;
+    m[2][1] = v;
+    m
+}
+
+/// `sub_4B3C80` дословно: накопитель `acc = acc · a4` по записям в порядке файла.
+fn apply_engine(chain: &[TcModEntry], time: f32, uv: [f32; 2]) -> [f32; 2] {
+    let mut acc = ENGINE_IDENTITY;
+    for entry in chain {
+        match *entry {
+            TcModEntry::Rotate { degrees_per_second } => {
+                let angle = degrees_per_second * time * std::f32::consts::PI / 180.0;
+                // `sub_4B6840` — поворот вокруг Z в строчной форме D3DX: `[c s; -s c]`.
+                let mut rotation = ENGINE_IDENTITY;
+                rotation[0][0] = angle.cos();
+                rotation[0][1] = angle.sin();
+                rotation[1][0] = -angle.sin();
+                rotation[1][1] = angle.cos();
+                acc = engine_mul(&acc, &engine_translate(-0.5, -0.5));
+                acc = engine_mul(&acc, &rotation);
+                acc = engine_mul(&acc, &engine_translate(0.5, 0.5));
+            }
+            TcModEntry::Scale { scale_uv } => {
+                let mut m = ENGINE_IDENTITY;
+                m[0][0] = scale_uv[0];
+                m[1][1] = scale_uv[1];
+                m[2][0] = 0.5 - scale_uv[0] * 0.5;
+                m[2][1] = 0.5 - scale_uv[1] * 0.5;
+                acc = engine_mul(&acc, &m);
+            }
+            TcModEntry::Scroll { speed_uv } => {
+                acc = engine_mul(
+                    &acc,
+                    &engine_translate(speed_uv[0] * time, speed_uv[1] * time),
+                );
+            }
+        }
+    }
+    let input = [uv[0], uv[1], 1.0, 0.0];
+    [
+        (0..4).map(|k| input[k] * acc[k][0]).sum(),
+        (0..4).map(|k| input[k] * acc[k][1]).sum(),
+    ]
+}
+
+fn assert_uv_close(a: [f32; 2], b: [f32; 2]) {
+    assert!(
+        (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4,
+        "{a:?} != {b:?}"
+    );
+}
+
+#[test]
+fn tcmod_scale_scales_around_the_uv_centre() {
+    let matrix = tex_transform_matrix(
+        &[TcModEntry::Scale {
+            scale_uv: [2.0, 0.5],
+        }],
+        0.0,
+    );
+    assert_uv_close(apply_port(&matrix, [0.5, 0.5]), [0.5, 0.5]);
+    assert_uv_close(apply_port(&matrix, [0.0, 0.0]), [-0.5, 0.25]);
+    assert_uv_close(apply_port(&matrix, [1.0, 1.0]), [1.5, 0.75]);
+}
+
+#[test]
+fn tcmod_chain_matches_the_engine_in_every_order() {
+    let scale = TcModEntry::Scale {
+        scale_uv: [3.0, 0.25],
+    };
+    let scroll = TcModEntry::Scroll {
+        speed_uv: [0.1, -0.2],
+    };
+    let rotate = TcModEntry::Rotate {
+        degrees_per_second: 30.0,
+    };
+    let chains = [
+        vec![scale, scroll],
+        vec![scroll, scale],
+        vec![scale, rotate, scroll],
+        vec![rotate, scale],
+        vec![scroll, rotate, scale, scale],
+    ];
+    for chain in &chains {
+        for time in [0.0_f32, 0.7, 3.25] {
+            let matrix = tex_transform_matrix(chain, time);
+            for uv in [[0.0, 0.0], [0.3, 0.9], [-1.5, 2.25]] {
+                assert_uv_close(apply_port(&matrix, uv), apply_engine(chain, time, uv));
+            }
+        }
+    }
+    // Порядок важен: `scroll`, затем `scale` масштабирует и сдвиг.
+    let a = apply_port(&tex_transform_matrix(&[scroll, scale], 1.0), [0.0, 0.0]);
+    let b = apply_port(&tex_transform_matrix(&[scale, scroll], 1.0), [0.0, 0.0]);
+    assert!((a[0] - b[0]).abs() > 0.1);
+}
+
+#[test]
+fn a_scale_only_stage_has_no_per_frame_animation() {
+    let mut stage = PreparedStage {
+        source: StageSource::Texture(0),
+        blend: BlendMode::Opaque,
+        uv_scale: [4.0, 4.0],
+        alpha_test: None,
+        depth_write: true,
+        depth_equal: false,
+        clamp: false,
+        reflection: false,
+        no_mipmap: false,
+        rgb_gen: RgbGen::None,
+        alpha_gen: AlphaGen::None,
+        tcmod: vec![TcModEntry::Scale {
+            scale_uv: [4.0, 4.0],
+        }],
+        zbias: None,
+        uv_set: StageUvSet::Surface,
+    };
+    assert!(!stage.has_per_frame_animation());
+    stage.tcmod.push(TcModEntry::Scroll {
+        speed_uv: [0.0, 1.0],
+    });
+    assert!(stage.has_per_frame_animation());
+}
+
+#[test]
+fn uv_set_fields_select_the_second_set_with_its_file_remap() {
+    assert_eq!(
+        DrawUniform::uv_set_fields(StageUvSet::Surface),
+        (0.0, [1.0, 1.0, 0.0, 0.0])
+    );
+    assert_eq!(
+        DrawUniform::uv_set_fields(StageUvSet::Second {
+            scale: [2.0, 4.0],
+            offset: [-0.5, -0.25],
+        }),
+        (1.0, [2.0, 4.0, -0.5, -0.25])
+    );
+}

@@ -6,7 +6,8 @@ use crate::level::scene::*;
 use crate::logic::placement::PopulationPlacement;
 
 /// Куски геометрии с этажом и меткой анимируемой детали — вход `assemble_static_level`.
-pub(super) type PlacedPieces = Vec<(RenderPiece, Floor, Option<PartTag>)>;
+/// Куски уровня: этаж, метка размещения и пересчёт второго набора UV в координаты файла.
+pub(super) type PlacedPieces = Vec<(RenderPiece, Floor, Option<PartTag>, [f32; 4])>;
 
 /// Сетка, причина её отсутствия и запечатанная копия.
 type GridParts = (Option<Grid>, Option<String>, Option<SealedGrid>);
@@ -177,9 +178,9 @@ impl LoadStages<'_> {
             .fold(basis_bounds(basis), |bounds, (_, render, _)| {
                 obb_union(&bounds, &render.bounds)
             });
-        let mut pieces: Vec<(RenderPiece, Floor, Option<PartTag>)> = project_basis_geometry(basis)?
+        let mut pieces: PlacedPieces = project_basis_geometry(basis)?
             .into_iter()
-            .map(|(piece, floor)| (piece, floor, None))
+            .map(|(piece, floor, second_uv)| (piece, floor, None, second_uv))
             .collect();
         // У размещённых объектов нет метки этажа `general/basis`: им явный `Unassigned`, видимы при любом переключателе этажей.
         // Куски анимируемой детали метятся (сборка вернёт индексы дроу и локальные матрицы для выборки дорожки); метятся ВСЕ размещённые куски (дорожки `None` у статичных): сборке нужен дроу каждого размещения, чтобы разрушение нашло геометрию.
@@ -189,7 +190,7 @@ impl LoadStages<'_> {
                     .as_ref()
                     .and_then(|worlds| worlds.get(index).copied());
                 let part = PartTag { placement, local };
-                pieces.push((piece, Floor::Unassigned, Some(part)));
+                pieces.push((piece, Floor::Unassigned, Some(part), SECOND_UV_AS_IS));
             }
         }
         Ok(("general/basis", pieces, bounds))
@@ -207,7 +208,7 @@ impl LoadStages<'_> {
             obb_union(&bounds, &placed.render.bounds)
         });
         // Фолбэк не классифицирует этажи (`project_basis_geometry`): геометрия `Unassigned`, видима при любом `FloorVisibility`. Метки анимируемых деталей — как в главной ветке; метится КАЖДЫЙ размещённый кусок.
-        let mut pieces: Vec<(RenderPiece, Floor, Option<PartTag>)> = Vec::new();
+        let mut pieces: PlacedPieces = Vec::new();
         for placed in renders {
             let PlacedMeshes {
                 render,
@@ -219,7 +220,7 @@ impl LoadStages<'_> {
                     .as_ref()
                     .and_then(|worlds| worlds.get(index).copied());
                 let part = placement.map(|placement| PartTag { placement, local });
-                pieces.push((piece, Floor::Unassigned, part));
+                pieces.push((piece, Floor::Unassigned, part, SECOND_UV_AS_IS));
             }
         }
         Ok(("transient/floors", pieces, bounds))

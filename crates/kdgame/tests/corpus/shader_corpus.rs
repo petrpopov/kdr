@@ -4,7 +4,9 @@
 use crate::common::game_dir;
 use crate::common::measured::{fingerprint, Measured};
 use crate::common::shipped_corpus;
-use kdgame::level::shader::{BlendMode, MaterialState, ShaderFile, StageTexture, TcGen};
+use kdgame::level::shader::{
+    BlendMode, MaterialState, SecondUnitRules, ShaderFile, StageTexture, TcGen, TcModEntry,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -655,4 +657,112 @@ fn no_nolightmap_material_carries_a_lightmap_stage() {
         violations.len(),
         violations
     );
+}
+
+/// Цепочки `tcMod` и слои с картой на второй стадии устройства по всему эффективному корпусу —
+/// замер своей версии данных (`oracle/reference/shaders_uv/<отпечаток>`). 2.1 переписал масштабы
+/// грязи (`gryaza*`) примерно в 88 раз, так что числа у версий разные; инварианты общие.
+#[test]
+fn tcmod_chains_and_second_unit_map_layers_census() {
+    let base = game_dir();
+    if !base.is_dir() {
+        eprintln!(
+            "skip: canonical KDR shader corpus unavailable (game={})",
+            base.display()
+        );
+        return;
+    }
+    let corpus = shipped_shader_files(&base);
+    let rules = SecondUnitRules {
+        lightmap_bound: true,
+        skip_reflection: false,
+        base_tcgen_blocks: false,
+    };
+    // [стадий с tcMod, со scale, scale не последним при rotate/scroll, двух и больше scale]
+    let mut chain_census = [0usize; 4];
+    // Слой с картой, сложенный на вторую стадию: по паре `blendFunc`, и сколько из них со `scale`.
+    let mut second_unit_layers: BTreeMap<String, usize> = BTreeMap::new();
+    let mut second_unit_scaled = 0usize;
+    let mut chunks: Vec<Vec<u8>> = Vec::new();
+    for (logical, path) in &corpus.effective {
+        let bytes = fs::read(path).expect("shader bytes");
+        chunks.push(logical.clone().into_bytes());
+        chunks.push(bytes.clone());
+        let Ok(shader) = ShaderFile::parse_bytes(&bytes) else {
+            continue;
+        };
+        for definition in &shader.definitions {
+            let list = definition.stage_list();
+            for stage in &list.stages {
+                if stage.tcmod.is_empty() {
+                    continue;
+                }
+                chain_census[0] += 1;
+                let scales = stage
+                    .tcmod
+                    .iter()
+                    .filter(|entry| matches!(entry, TcModEntry::Scale { .. }))
+                    .count();
+                if scales > 0 {
+                    chain_census[1] += 1;
+                }
+                if stage.tcmod.iter().any(TcModEntry::is_dynamic)
+                    && !matches!(stage.tcmod.last(), Some(TcModEntry::Scale { .. }))
+                    && scales > 0
+                {
+                    chain_census[2] += 1;
+                }
+                if scales > 1 {
+                    chain_census[3] += 1;
+                }
+            }
+            let folded = list.second_unit_stages(rules);
+            assert_eq!(folded.len(), list.stages.len());
+            for (index, (stage, on_second)) in list.stages.iter().zip(&folded).enumerate() {
+                if !*on_second {
+                    continue;
+                }
+                // Инвариант правил: на вторую стадию идёт только стадия 1..=4 без `tcGen`.
+                assert!(
+                    (1..=4).contains(&index),
+                    "{}: index {index}",
+                    definition.name
+                );
+                assert_eq!(stage.tcgen, TcGen::None, "{}", definition.name);
+                assert!(!folded_after(&folded[..index]), "{}", definition.name);
+                if matches!(stage.texture, StageTexture::Map(_)) {
+                    let BlendMode::Blend {
+                        source,
+                        destination,
+                    } = stage.blend
+                    else {
+                        panic!("{}: folded opaque stage", definition.name);
+                    };
+                    *second_unit_layers
+                        .entry(format!("{source:?} {destination:?}"))
+                        .or_default() += 1;
+                    if stage
+                        .tcmod
+                        .iter()
+                        .any(|entry| matches!(entry, TcModEntry::Scale { .. }))
+                    {
+                        second_unit_scaled += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("tcmod_chain_census {chain_census:?}");
+    println!("second_unit_map_layers {second_unit_layers:?} scaled={second_unit_scaled}");
+    // Слои с картой на второй стадии есть в каждой поставке (грязь, отсветы ламп).
+    assert!(second_unit_layers.values().sum::<usize>() > 0);
+    let measured = Measured::new("shaders_uv", &fingerprint(chunks.iter().map(Vec::as_slice)));
+    measured.check("tcmod_chain_census", chain_census);
+    measured.check("second_unit_map_layers", &second_unit_layers);
+    measured.check("second_unit_map_layers_scaled", second_unit_scaled);
+}
+
+/// Проход сложен из двух стадий: сразу за сложенной стадией сложенной быть не может.
+fn folded_after(previous: &[bool]) -> bool {
+    previous.last().copied().unwrap_or(false)
 }
