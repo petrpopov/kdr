@@ -21,7 +21,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-use video::Openh264Source;
+use video::ClipSource;
 use winit::keyboard::KeyCode;
 
 mod ambient;

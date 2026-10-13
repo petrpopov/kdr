@@ -430,7 +430,7 @@
   {
    "rva_fn": "sub_4028F0",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -1223,7 +1223,7 @@
   {
    "rva_fn": "sub_403D20",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1285",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1284",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -6250,7 +6250,7 @@
   {
    "rva_fn": "sub_4315D0",
    "ours": "level::scene::script_world::GameScene::object_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1549",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1548",
    "role": "≙ `sub_4315D0(objects, name)` → `+372/+376/+380` записи.",
    "verified": "test",
    "wired": true,
@@ -8403,7 +8403,7 @@
   {
    "rva_fn": "sub_440010",
    "ours": "level::scene::script_world::GameScene::camera_spline",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1569",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1568",
    "role": "≙ `PoL::CamSplineAct::start` `sub_631F90`: пролёт уровня по имени, `hold == 0` — целиком, иначе",
    "verified": "test",
    "wired": true,
@@ -8491,7 +8491,7 @@
   {
    "rva_fn": "sub_440100",
    "ours": "level::scene::script_world::GameScene::camera_spline",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1569",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1568",
    "role": "≙ `PoL::CamSplineAct::start` `sub_631F90`: пролёт уровня по имени, `hold == 0` — целиком, иначе",
    "verified": "test",
    "wired": true,
@@ -8689,7 +8689,7 @@
   {
    "rva_fn": "sub_441260",
    "ours": "level::scene::script_world::GameScene::camera_spline",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1569",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1568",
    "role": "≙ `PoL::CamSplineAct::start` `sub_631F90`: пролёт уровня по имени, `hold == 0` — целиком, иначе",
    "verified": "test",
    "wired": true,
@@ -10841,7 +10841,7 @@
   {
    "rva_fn": "sub_448EA0",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1319",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1318",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -16616,7 +16616,7 @@
   {
    "rva_fn": "sub_469750",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:601",
+   "at": "crates/kdgame/src/data/vfs.rs:622",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -16627,7 +16627,7 @@
   {
    "rva_fn": "sub_46984E",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:601",
+   "at": "crates/kdgame/src/data/vfs.rs:622",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -16638,7 +16638,7 @@
   {
    "rva_fn": "sub_4698EB",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:601",
+   "at": "crates/kdgame/src/data/vfs.rs:622",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -16649,7 +16649,7 @@
   {
    "rva_fn": "sub_46A720",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -16892,7 +16892,7 @@
   {
    "rva_fn": "sub_46AF10",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -17091,7 +17091,7 @@
   {
    "rva_fn": "sub_46B900",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1285",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1284",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -17179,7 +17179,7 @@
   {
    "rva_fn": "sub_46BB21",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1285",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1284",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -17235,7 +17235,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "level::scene::script_world::GameScene::movie_playing",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1271",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1270",
    "role": "Вопрос акта «плёнка ещё идёт?» — порт вложенного цикла `sub_46BCE0`. `ShellState::movie` снимает сам тик кадра, когда плёнка доиграла или пропущена (Space/Esc; мышь цикл оригинала не читает; политика — внутри [`FilmScene",
    "verified": "test",
    "wired": true,
@@ -17423,7 +17423,7 @@
   {
    "rva_fn": "sub_46BF00",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:601",
+   "at": "crates/kdgame/src/data/vfs.rs:622",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -20195,7 +20195,7 @@
   {
    "rva_fn": "sub_477A90",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -20217,7 +20217,7 @@
   {
    "rva_fn": "sub_477B4C",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -20272,7 +20272,7 @@
   {
    "rva_fn": "sub_477BB8",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -20415,7 +20415,7 @@
   {
    "rva_fn": "sub_478300",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -21109,7 +21109,7 @@
   {
    "rva_fn": "sub_47B240",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1285",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1284",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -26758,7 +26758,7 @@
   {
    "rva_fn": "sub_4939E0",
    "ours": "level::scene::script_world::GameScene::camera_move_to",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1562",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1561",
    "role": "≙ `sub_494300(cameraman, point, seconds)` — `Cameraman::MoveTo` через `Self::center_camera_on_over`, то есть через тот же поиск [`crate::logic::camera_focus::choose_focus_direction`] (`sub_4939E0`), что и любой другой фо",
    "verified": "test",
    "wired": true,
@@ -27122,7 +27122,7 @@
   {
    "rva_fn": "sub_494300",
    "ours": "level::scene::script_world::GameScene::camera_move_to",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1562",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1561",
    "role": "≙ `sub_494300(cameraman, point, seconds)` — `Cameraman::MoveTo` через `Self::center_camera_on_over`, то есть через тот же поиск [`crate::logic::camera_focus::choose_focus_direction`] (`sub_4939E0`), что и любой другой фо",
    "verified": "test",
    "wired": true,
@@ -28971,7 +28971,7 @@
   {
    "rva_fn": "sub_4AAE60",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:700",
+   "at": "crates/kdgame/src/data/vfs.rs:721",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -29004,7 +29004,7 @@
   {
    "rva_fn": "sub_4AAF8F",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:700",
+   "at": "crates/kdgame/src/data/vfs.rs:721",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -29015,7 +29015,7 @@
   {
    "rva_fn": "sub_4AAFA2",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:700",
+   "at": "crates/kdgame/src/data/vfs.rs:721",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -29026,7 +29026,7 @@
   {
    "rva_fn": "sub_4AB005",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:700",
+   "at": "crates/kdgame/src/data/vfs.rs:721",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -29037,7 +29037,7 @@
   {
    "rva_fn": "sub_4AB030",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:700",
+   "at": "crates/kdgame/src/data/vfs.rs:721",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -29048,7 +29048,7 @@
   {
    "rva_fn": "sub_4AB4C0",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:593",
+   "at": "crates/kdgame/src/data/vfs.rs:614",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -29070,7 +29070,7 @@
   {
    "rva_fn": "sub_4AB920",
    "ours": "data::vfs::Assets::list_directory",
-   "at": "crates/kdgame/src/data/vfs.rs:364",
+   "at": "crates/kdgame/src/data/vfs.rs:385",
    "role": "≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не",
    "verified": "test",
    "wired": true,
@@ -29081,7 +29081,7 @@
   {
    "rva_fn": "sub_4AC820",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:593",
+   "at": "crates/kdgame/src/data/vfs.rs:614",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -31314,7 +31314,7 @@
   {
    "rva_fn": "sub_4B6C10",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:700",
+   "at": "crates/kdgame/src/data/vfs.rs:721",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -31325,7 +31325,7 @@
   {
    "rva_fn": "sub_4B6D40",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:700",
+   "at": "crates/kdgame/src/data/vfs.rs:721",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -31336,7 +31336,7 @@
   {
    "rva_fn": "sub_4B6EA0",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:700",
+   "at": "crates/kdgame/src/data/vfs.rs:721",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -36985,7 +36985,7 @@
   {
    "rva_fn": "sub_4F21C0",
    "ours": "data::vfs::Assets::sound_scripts",
-   "at": "crates/kdgame/src/data/vfs.rs:344",
+   "at": "crates/kdgame/src/data/vfs.rs:365",
    "role": "Все скрипты звука `.seng` из VFS как `(логический путь, текст)` по порядку путей. Оригинал скрипты звука по имени не называет: `sub_4F21C0` обходит список каталога и берёт каждую запись с расширением `\".seng\"`. Здесь — п",
    "verified": "test",
    "wired": true,
@@ -45262,7 +45262,7 @@
   {
    "rva_fn": "sub_5164E0",
    "ours": "level::scene::script_world::GameScene::entity_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1533",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1532",
    "role": "≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС:",
    "verified": "test",
    "wired": true,
@@ -49129,7 +49129,7 @@
   {
    "rva_fn": "sub_518BC0",
    "ours": "level::scene::script_world::GameScene::script_kill_by",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1514",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1513",
    "role": "kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170`: безусловная гибель с полным здоровьем. [`Self::debug_kill_body`] стоит на этом пути (`retire_dead_body` называет его скриптовой дверью `sub_631170`):",
    "verified": "none",
    "wired": true,
@@ -52187,7 +52187,7 @@
   {
    "rva_fn": "sub_5205F0",
    "ours": "level::scene::script_world::GameScene::entity_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1533",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1532",
    "role": "≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС:",
    "verified": "test",
    "wired": true,
@@ -57075,7 +57075,7 @@
   {
    "rva_fn": "sub_5287F0",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1730",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1729",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -57537,7 +57537,7 @@
   {
    "rva_fn": "sub_528D50",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1730",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1729",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -65625,7 +65625,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "level::scene::script_world::GameScene::script_move_finish",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1484",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1483",
    "role": "≙ половина восстановления `PoL::MovePersonAct::update` (`0x633AB0`): `sub_545F70`/`sub_545FC0`/`sub_5460C0` со своими сохранёнными `+52/+56/+60`, затем активность освобождается.",
    "verified": "test",
    "wired": true,
@@ -65812,7 +65812,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "level::scene::script_world::GameScene::script_move_finish",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1484",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1483",
    "role": "≙ половина восстановления `PoL::MovePersonAct::update` (`0x633AB0`): `sub_545F70`/`sub_545FC0`/`sub_5460C0` со своими сохранёнными `+52/+56/+60`, затем активность освобождается.",
    "verified": "test",
    "wired": true,
@@ -66043,7 +66043,7 @@
   {
    "rva_fn": "sub_5460C0",
    "ours": "level::scene::script_world::GameScene::script_move_finish",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1484",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1483",
    "role": "≙ половина восстановления `PoL::MovePersonAct::update` (`0x633AB0`): `sub_545F70`/`sub_545FC0`/`sub_5460C0` со своими сохранёнными `+52/+56/+60`, затем активность освобождается.",
    "verified": "test",
    "wired": true,
@@ -66583,7 +66583,7 @@
   {
    "rva_fn": "sub_546990",
    "ours": "level::scene::script_world::GameScene::entity_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1533",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1532",
    "role": "≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС:",
    "verified": "test",
    "wired": true,
@@ -71736,7 +71736,7 @@
   {
    "rva_fn": "sub_550FB0",
    "ours": "level::scene::script_world::GameScene::say_show",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1658",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1657",
    "role": "Вся первая половина `sub_62FCD0`/`sub_550FB0` — в `GameScene::show_say_window`, здесь шов.",
    "verified": "test",
    "wired": true,
@@ -74819,7 +74819,7 @@
   {
    "rva_fn": "sub_55C2E0",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1319",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1318",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -93316,7 +93316,7 @@
   {
    "rva_fn": "sub_589E10",
    "ours": "level::scene::script_world::GameScene::rejoin_offer",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1675",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1674",
    "role": "≙ `sub_5C6BF0` — предложение вступить, которое `sub_5D04B0` делает ПОСЛЕ сигнала `on_talk`: кто числится в ростере (счётчик `add_hero` положителен), но не в команде 4, при месте в отряде и достаточном звании получает «Вз",
    "verified": "test",
    "wired": true,
@@ -93327,7 +93327,7 @@
   {
    "rva_fn": "sub_589E10",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1730",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1729",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -93448,7 +93448,7 @@
   {
    "rva_fn": "sub_589FA2",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1730",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1729",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -93470,7 +93470,7 @@
   {
    "rva_fn": "sub_589FE9",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1730",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1729",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -100358,7 +100358,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1319",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1318",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -101487,7 +101487,7 @@
   {
    "rva_fn": "sub_5AEC30",
    "ours": "level::scene::script_world::GameScene::script_place",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1402",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1401",
    "role": "`kdr_place(who, x, y)` ≙ размещение `Episode3::Scene2` `game.exe` (`sub_5B92F0`): кандидат",
    "verified": "none",
    "wired": true,
@@ -101520,7 +101520,7 @@
   {
    "rva_fn": "sub_5AECF0",
    "ours": "level::scene::script_world::GameScene::script_surround",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1441",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1440",
    "role": "`kdr_surround(who, target)` ≙ `Episode2::Scene2` `game.exe` `sub_5B83A0`: шесть клеток от",
    "verified": "none",
    "wired": true,
@@ -101553,7 +101553,7 @@
   {
    "rva_fn": "sub_5AF790",
    "ours": "level::scene::script_world::GameScene::script_surround",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1441",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1440",
    "role": "`kdr_surround(who, target)` ≙ `Episode2::Scene2` `game.exe` `sub_5B83A0`: шесть клеток от",
    "verified": "none",
    "wired": true,
@@ -106429,7 +106429,7 @@
   {
    "rva_fn": "sub_5B7AA8",
    "ours": "level::scene::script_world::GameScene::script_surround",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1441",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1440",
    "role": "`kdr_surround(who, target)` ≙ `Episode2::Scene2` `game.exe` `sub_5B83A0`: шесть клеток от",
    "verified": "none",
    "wired": true,
@@ -106440,7 +106440,7 @@
   {
    "rva_fn": "sub_5B7CD3",
    "ours": "level::scene::script_world::GameScene::script_surround",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1441",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1440",
    "role": "`kdr_surround(who, target)` ≙ `Episode2::Scene2` `game.exe` `sub_5B83A0`: шесть клеток от",
    "verified": "none",
    "wired": true,
@@ -106649,7 +106649,7 @@
   {
    "rva_fn": "sub_5B83A0",
    "ours": "level::scene::script_world::GameScene::script_surround",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1441",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1440",
    "role": "`kdr_surround(who, target)` ≙ `Episode2::Scene2` `game.exe` `sub_5B83A0`: шесть клеток от",
    "verified": "none",
    "wired": true,
@@ -107233,7 +107233,7 @@
   {
    "rva_fn": "sub_5B92F0",
    "ours": "level::scene::script_world::GameScene::script_place",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1402",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1401",
    "role": "`kdr_place(who, x, y)` ≙ размещение `Episode3::Scene2` `game.exe` (`sub_5B92F0`): кандидат",
    "verified": "none",
    "wired": true,
@@ -107277,7 +107277,7 @@
   {
    "rva_fn": "sub_5B9470",
    "ours": "level::scene::script_world::GameScene::script_place",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1402",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1401",
    "role": "`kdr_place(who, x, y)` ≙ размещение `Episode3::Scene2` `game.exe` (`sub_5B92F0`): кандидат",
    "verified": "none",
    "wired": true,
@@ -107288,7 +107288,7 @@
   {
    "rva_fn": "sub_5B949F",
    "ours": "level::scene::script_world::GameScene::script_place",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1402",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1401",
    "role": "`kdr_place(who, x, y)` ≙ размещение `Episode3::Scene2` `game.exe` (`sub_5B92F0`): кандидат",
    "verified": "none",
    "wired": true,
@@ -112446,7 +112446,7 @@
   {
    "rva_fn": "sub_5C3960",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1285",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1284",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -114239,7 +114239,7 @@
   {
    "rva_fn": "sub_5C6A50",
    "ours": "level::scene::script_world::GameScene::entity_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1533",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1532",
    "role": "≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС:",
    "verified": "test",
    "wired": true,
@@ -114250,7 +114250,7 @@
   {
    "rva_fn": "sub_5C6A50",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1319",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1318",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -114459,7 +114459,7 @@
   {
    "rva_fn": "sub_5C6BF0",
    "ours": "level::scene::script_world::GameScene::rejoin_offer",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1675",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1674",
    "role": "≙ `sub_5C6BF0` — предложение вступить, которое `sub_5D04B0` делает ПОСЛЕ сигнала `on_talk`: кто числится в ростере (счётчик `add_hero` положителен), но не в команде 4, при месте в отряде и достаточном звании получает «Вз",
    "verified": "test",
    "wired": true,
@@ -114548,7 +114548,7 @@
   {
    "rva_fn": "sub_5C71A0",
    "ours": "level::scene::script_world::GameScene::squad_leave",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1730",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1729",
    "role": "Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики",
    "verified": "test",
    "wired": true,
@@ -116830,7 +116830,7 @@
   {
    "rva_fn": "sub_5D0020",
    "ours": "level::scene::script_world::GameScene::entity_position",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1533",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1532",
    "role": "≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС:",
    "verified": "test",
    "wired": true,
@@ -117138,7 +117138,7 @@
   {
    "rva_fn": "sub_5D04B0",
    "ours": "level::scene::script_world::GameScene::rejoin_offer",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1675",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1674",
    "role": "≙ `sub_5C6BF0` — предложение вступить, которое `sub_5D04B0` делает ПОСЛЕ сигнала `on_talk`: кто числится в ростере (счётчик `add_hero` положителен), но не в команде 4, при месте в отряде и достаточном звании получает «Вз",
    "verified": "test",
    "wired": true,
@@ -120836,7 +120836,7 @@
   {
    "rva_fn": "sub_62FCD0",
    "ours": "level::scene::script_world::GameScene::say_show",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1658",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1657",
    "role": "Вся первая половина `sub_62FCD0`/`sub_550FB0` — в `GameScene::show_say_window`, здесь шов.",
    "verified": "test",
    "wired": true,
@@ -121540,7 +121540,7 @@
   {
    "rva_fn": "sub_630BA0",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1285",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1284",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -121695,7 +121695,7 @@
   {
    "rva_fn": "sub_630F10",
    "ours": "level::scene::script_world::GameScene::script_shoot",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1496",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1495",
    "role": "≙ `sub_630F10`: настоящий выстрел `shooter → target` — тот же полный путь, что у игрока и ИИ (`Self::fire_between`, слот 7): камера выстрела, трассер, время полёта, урон, расход патронов.",
    "verified": "none",
    "wired": true,
@@ -121739,7 +121739,7 @@
   {
    "rva_fn": "sub_631170",
    "ours": "level::scene::script_world::GameScene::script_kill_by",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1514",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1513",
    "role": "kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170`: безусловная гибель с полным здоровьем. [`Self::debug_kill_body`] стоит на этом пути (`retire_dead_body` называет его скриптовой дверью `sub_631170`):",
    "verified": "none",
    "wired": true,
@@ -121750,7 +121750,7 @@
   {
    "rva_fn": "sub_631170",
    "ours": "level::scene::script_world::GameScene::script_shot_running",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1508",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1507",
    "role": "≙ `sub_631170`: активность выстрела ещё жива. Стрельба у сцены одна (`CombatInFlight::shot`) — её наличие и есть «ещё идёт».",
    "verified": "none",
    "wired": true,
@@ -122113,7 +122113,7 @@
   {
    "rva_fn": "sub_631F90",
    "ours": "level::scene::script_world::GameScene::camera_spline",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1569",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1568",
    "role": "≙ `PoL::CamSplineAct::start` `sub_631F90`: пролёт уровня по имени, `hold == 0` — целиком, иначе",
    "verified": "test",
    "wired": true,
@@ -122300,7 +122300,7 @@
   {
    "rva_fn": "sub_6332F0",
    "ours": "level::scene::script_world::GameScene::end_game",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1285",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1284",
    "role": "≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и",
    "verified": "test",
    "wired": true,
@@ -122432,7 +122432,7 @@
   {
    "rva_fn": "sub_6336F0",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1319",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1318",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -122443,7 +122443,7 @@
   {
    "rva_fn": "sub_633720",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1319",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1318",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -122498,7 +122498,7 @@
   {
    "rva_fn": "sub_633810",
    "ours": "level::scene::script_world::GameScene::script_move",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1319",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1318",
    "role": "≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг; порядок отказов оригинала: 1.",
    "verified": "test",
    "wired": true,
@@ -122641,7 +122641,7 @@
   {
    "rva_fn": "sub_633AB0",
    "ours": "level::scene::script_world::GameScene::script_move_finish",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1484",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1483",
    "role": "≙ половина восстановления `PoL::MovePersonAct::update` (`0x633AB0`): `sub_545F70`/`sub_545FC0`/`sub_5460C0` со своими сохранёнными `+52/+56/+60`, затем активность освобождается.",
    "verified": "test",
    "wired": true,
@@ -122652,7 +122652,7 @@
   {
    "rva_fn": "sub_633AB0",
    "ours": "level::scene::script_world::GameScene::script_move_running",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1475",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1474",
    "role": "≙ `activity->isRunning()` в `PoL::MovePersonAct::update` (`0x633AB0`). Пер-тельный слот `MovementState::active` стоит за актом `+64`: «идёт» = «у ЭТОГО тела есть живая ходьба».",
    "verified": "test",
    "wired": true,
@@ -123136,7 +123136,7 @@
   {
    "rva_fn": "sub_6341B0",
    "ours": "level::scene::script_world::GameScene::scene_gate_open",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1614",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1613",
    "role": "≙ `sub_6341B0` (`0x6341B0`): сцена ждёт ухода виджета `\"LoadingScreen\"`. Чтение функции целиком (и почему уровень порта отвечает «открыто») — [`crate::logic::script_scene::ScriptSceneMode::gate_open`].",
    "verified": "test",
    "wired": true,
@@ -123323,7 +123323,7 @@
   {
    "rva_fn": "sub_634B80",
    "ours": "level::scene::script_world::GameScene::enter_scene_mode",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1619",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1618",
    "role": "≙ `SceneLock::SceneLock` (`sub_634B80`): запущена ещё одна `sscene`. `game.world.anispeed`, которого просит режим, возвращается наружу и ставится через `Self::set_anispeed`: живая смена перемасштабирует ЗАМЕРЕННЫЕ скорос",
    "verified": "test",
    "wired": true,
@@ -123389,7 +123389,7 @@
   {
    "rva_fn": "sub_634BB0",
    "ours": "level::scene::script_world::GameScene::leave_scene_mode",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1640",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1639",
    "role": "≙ `SceneLock::~SceneLock` (`sub_634BB0`).",
    "verified": "test",
    "wired": true,
@@ -123841,7 +123841,7 @@
   {
    "rva_fn": "sub_64D288",
    "ours": "level::scene::script_world::GameScene::script_place",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1402",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1401",
    "role": "`kdr_place(who, x, y)` ≙ размещение `Episode3::Scene2` `game.exe` (`sub_5B92F0`): кандидат",
    "verified": "none",
    "wired": true,
@@ -123852,7 +123852,7 @@
   {
    "rva_fn": "sub_64D28C",
    "ours": "level::scene::script_world::GameScene::script_place",
-   "at": "crates/kdgame/src/level/scene/script_world.rs:1402",
+   "at": "crates/kdgame/src/level/scene/script_world.rs:1401",
    "role": "`kdr_place(who, x, y)` ≙ размещение `Episode3::Scene2` `game.exe` (`sub_5B92F0`): кандидат",
    "verified": "none",
    "wired": true,
@@ -126297,7 +126297,7 @@
   {
    "rva_fn": "sub_6862DC",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,

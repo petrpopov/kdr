@@ -1,5 +1,8 @@
 //! symphonia wrapper. WAV (PCM) + OGG/Vorbis -> interleaved f32, mirroring the
 //! original's pull decoders (RECON: WaveDecoder/OggDecoder, 0x3000-frame blocks).
+//!
+//! Плюс дорожка роликов `.bik` (Bink Audio, крейт `bink`): у оригинала её играет сам Bink мимо
+//! `ISound`, порт заводит её тем же односеансным потоком, что и `.ogg` перекодировки.
 
 use crate::pcm::{AudioFormat, DecodedPcm};
 use std::io::Cursor;
@@ -36,6 +39,56 @@ impl From<SymError> for DecodeError {
 
 /// Incremental packet-by-packet decoder over an in-memory file.
 pub struct PacketDecoder {
+    inner: Inner,
+}
+
+enum Inner {
+    Symphonia(SymphoniaDecoder),
+    Bink(Box<bink::Audio>),
+}
+
+impl PacketDecoder {
+    /// `ext` выбирает разборщик: `bik` — дорожка ролика Bink, остальное — symphonia.
+    pub fn new(bytes: Vec<u8>, ext: Option<&str>) -> Result<Self, DecodeError> {
+        if ext.is_some_and(|e| e.eq_ignore_ascii_case("bik")) {
+            let reader = bink::Reader::from_bytes(bytes)
+                .map_err(|e| DecodeError::Unsupported(e.to_string()))?;
+            let audio = bink::Audio::new(reader)
+                .map_err(|e| DecodeError::Unsupported(e.to_string()))?
+                .ok_or(DecodeError::Empty)?;
+            return Ok(Self {
+                inner: Inner::Bink(Box::new(audio)),
+            });
+        }
+        Ok(Self {
+            inner: Inner::Symphonia(SymphoniaDecoder::new(bytes, ext)?),
+        })
+    }
+
+    /// Source format (known after the first successful `next_chunk`, or from
+    /// the codec params when present).
+    pub fn format(&self) -> Option<AudioFormat> {
+        match &self.inner {
+            Inner::Symphonia(d) => d.format,
+            Inner::Bink(a) => Some(AudioFormat {
+                rate: a.sample_rate(),
+                channels: a.channels(),
+            }),
+        }
+    }
+
+    /// Decode the next packet -> interleaved f32 chunk. `Ok(None)` = EOF.
+    pub fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, DecodeError> {
+        match &mut self.inner {
+            Inner::Symphonia(d) => d.next_chunk(),
+            Inner::Bink(a) => a
+                .next_chunk()
+                .map_err(|e| DecodeError::Unsupported(e.to_string())),
+        }
+    }
+}
+
+struct SymphoniaDecoder {
     reader: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,
     track_id: u32,
@@ -43,8 +96,8 @@ pub struct PacketDecoder {
     format: Option<AudioFormat>,
 }
 
-impl PacketDecoder {
-    pub fn new(bytes: Vec<u8>, ext: Option<&str>) -> Result<Self, DecodeError> {
+impl SymphoniaDecoder {
+    fn new(bytes: Vec<u8>, ext: Option<&str>) -> Result<Self, DecodeError> {
         let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
         let mut hint = Hint::new();
         if let Some(e) = ext {
@@ -63,7 +116,7 @@ impl PacketDecoder {
         let track_id = track.id;
         let decoder = symphonia::default::get_codecs()
             .make(&track.codec_params, &DecoderOptions::default())?;
-        Ok(PacketDecoder {
+        Ok(SymphoniaDecoder {
             reader,
             decoder,
             track_id,
@@ -72,14 +125,7 @@ impl PacketDecoder {
         })
     }
 
-    /// Source format (known after the first successful `next_chunk`, or from
-    /// the codec params when present).
-    pub fn format(&self) -> Option<AudioFormat> {
-        self.format
-    }
-
-    /// Decode the next packet -> interleaved f32 chunk. `Ok(None)` = EOF.
-    pub fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, DecodeError> {
+    fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, DecodeError> {
         loop {
             let packet = match self.reader.next_packet() {
                 Ok(p) => p,
@@ -163,5 +209,40 @@ mod tests {
     #[test]
     fn garbage_is_an_error() {
         assert!(decode_bytes(vec![0u8; 64], Some("wav")).is_err());
+    }
+
+    /// Дорожка ролика `.bik` декодируется тем же входом, что `.ogg`: формат из заголовка
+    /// дорожки, длина — как у ролика. Данные: моно-DCT ролик ВЗ `PoLmis/Binks/tr.bik`
+    /// (22050 Гц, 441 600 сэмплов — столько же даёт эталонный декодер).
+    #[test]
+    fn decodes_bink_film_track() {
+        let path = "/Volumes/T7/Games/PowerOfLawMissions/PoLmis/Binks/tr.bik";
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("skip: нет {path}");
+            return;
+        };
+        let d = decode_bytes(bytes, Some("bik")).unwrap();
+        assert_eq!(
+            d.format,
+            AudioFormat {
+                rate: 22050,
+                channels: 1
+            }
+        );
+        assert_eq!(d.samples.len(), 441_600);
+    }
+
+    /// Ролик без звука (петли меню) — ошибка «пусто», а не паника.
+    #[test]
+    fn silent_bink_is_empty() {
+        let path = "/Volumes/T7/Games/ParadiseCrackedRemaster/binks-kdr/sign.bik";
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("skip: нет {path}");
+            return;
+        };
+        assert!(matches!(
+            PacketDecoder::new(bytes, Some("bik")),
+            Err(DecodeError::Empty)
+        ));
     }
 }

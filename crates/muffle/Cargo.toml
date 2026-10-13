@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 mll_fs = { path = "../mll_fs" }
 symphonia.workspace = true
+bink = { path = "../bink" }
 cpal.workspace = true
 
 [lints]

@@ -210,13 +210,13 @@ impl MenuScene {
                 }
                 WidgetKind::Video { clip, looping } => {
                     let clip_path = self.assets.clip(clip);
-                    if let Some(source) = Openh264Source::open(&clip_path) {
+                    if let Some(source) = ClipSource::open(&clip_path) {
                         self.videos.push(VideoWidget::new(
                             Box::new(source.looping(*looping)),
                             rect_tuple(widget),
                         ));
                     } else {
-                        // Отсутствующий/не перекодированный клип виджета — тот же канал, что у `play_film`.
+                        // Отсутствующий/нечитаемый клип виджета — тот же канал, что у `play_film`.
                         let note = format!(
                             "kdr: нет клипа {} ({}) -- виджет {} экрана {} без видео",
                             clip,

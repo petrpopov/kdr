@@ -31,15 +31,11 @@ Game data is not committed. Point the executable at the installed game:
 export KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster
 ```
 
-Before first run, convert the Bink files with the developer-only script:
-
-```bash
-export PATH="/opt/ffmpeg:$PATH" # this machine's working static ffmpeg
-tools/transcode_videos.sh "$KDR_GAME_DIR"
-```
-
-The script writes `.h264`, `.ogg`, and `.fps` files beside the `.bik` sources. ffmpeg is neither a
-runtime dependency nor shipped with the port.
+Films play straight from the game's `.bik` files (pure-Rust Bink decoder, `crates/bink`,
+`docs/bink-video.md`); no conversion step is needed. The old `tools/transcode_videos.sh`
+(`.h264`/`.ogg`/`.fps` beside the `.bik`) is legacy: those files are used only when the `.bik`
+itself is missing. ffmpeg is neither a runtime dependency nor shipped with the port; developers
+use it only as the reference in `cargo test -p bink --test reference`.
 
 ## Run
 

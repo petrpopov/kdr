@@ -4,7 +4,7 @@ use super::*;
 
 /// Один клип проигрывателя: картинка + (опционально) дорожка.
 ///
-/// У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, мимо `ISound`; ремастер положил её рядом готовым `.ogg` (`Video/<stem>.ogg`), а конвейер (`tools/transcode_videos.sh`) перегоняет её туда же. `audio` — ЛОГИЧЕСКИЙ путь для `muffle::Sound::play_stream_once`; `None` — немой клип (у `binks-kdr/*.bik` дорожек 0, петли меню через проигрыватель и не идут).
+/// У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, мимо `ISound`; порт отдаёт `muffle` сам `.bik` (`Video/<stem>.bik`, Bink Audio разбирает крейт `bink`), а без него — `.ogg` перекодировки (`Assets::film_audio`). `audio` — ЛОГИЧЕСКИЙ путь для `muffle::Sound::play_stream_once`; `None` — немой клип (у `binks-kdr/*.bik` дорожек 0, петли меню через проигрыватель и не идут).
 pub struct FilmClip {
     pub video: Box<dyn FrameSource>,
     pub audio: Option<String>,
@@ -186,7 +186,7 @@ impl FilmScene {
     }
 }
 
-/// Завести дорожку клипа; файла нет — клип немой (`.ogg` нет и у немых петель оригинала).
+/// Завести дорожку клипа; файла или дорожки нет — клип немой (как петли меню оригинала).
 pub(super) fn start_film_audio(audio: Option<String>) -> Option<muffle::StreamHandle> {
     crate::sound_with(|sound| sound.play_stream_once(&audio?)).flatten()
 }

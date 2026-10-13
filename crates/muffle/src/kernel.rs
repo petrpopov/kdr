@@ -234,7 +234,7 @@ impl Kernel {
         use crate::pcm::{ChunkSource, Resampler};
         use std::sync::atomic::{AtomicBool, Ordering};
 
-        let bytes = self.files.read(file).or_else(|| {
+        let mut bytes = self.files.read(file).or_else(|| {
             eprintln!("muffle: theme file not found: {file}");
             None
         })?;
@@ -247,7 +247,14 @@ impl Kernel {
         std::thread::Builder::new()
             .name("muffle-stream".into())
             .spawn(move || loop {
-                let mut pd = match PacketDecoder::new(bytes.clone(), ext.as_deref()) {
+                // Однократный поток отдаёт байты декодеру без копии: дорожка ролика `.bik`
+                // приходит целым файлом ролика (до 120 МБ у ВЗ).
+                let pass = if looped {
+                    bytes.clone()
+                } else {
+                    std::mem::take(&mut bytes)
+                };
+                let mut pd = match PacketDecoder::new(pass, ext.as_deref()) {
                     Ok(p) => p,
                     Err(e) => {
                         eprintln!("muffle: stream decode failed for {label}: {e}");

@@ -1224,8 +1224,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// ≙ `sub_46AF10` → `sub_46BCE0` — имя ролика без пути и расширения отдаётся плеер-листу; плеер
     /// КРУТИТСЯ ЗДЕСЬ (вложенный цикл оригинала). У порта цикла нет: плеер поднимается оверлеем
     /// `ShellState::movie`, акт ([`crate::logic::pol::world::ScriptWorld::movie_playing`]) и тик ждут
-    /// конца. Плёнка — [`FilmScene`] (`Openh264Source` + `.ogg`; `{ДАН}` все восемь поставочных
-    /// `.bik` несут `.h264`/`.fps`/`.ogg`); тема уровня срезана (`stop_theme` +
+    /// конца. Плёнка — [`FilmScene`] (`video::ClipSource` по самому `.bik` + его звуковая
+    /// дорожка); тема уровня срезана (`stop_theme` +
     /// [`MusicDirector::film_cut_theme`](crate::logic::music::MusicDirector::film_cut_theme)), возвращается `Self::resume_level_theme`; пометка
     /// просмотренности — ДО открытия, как верхний цикл `sub_46BCE0`
     /// ([`crate::logic::movies::mark_watched`]); неоткрываемый ролик — ВИДИМАЯ ошибка
@@ -1242,15 +1242,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         // ≙ верхний цикл `sub_46BCE0`: пометка просмотренности — до открытия файла, из КОПИИ имени с расширением, как в таблице роликов (`episode2.bik`).
         crate::logic::movies::mark_watched([format!("{name}.bik")]);
-        let Some(source) = video::Openh264Source::open(&self.level.assets.film(name)) else {
+        let Some(source) = video::ClipSource::open(&self.level.assets.film(name)) else {
             // Ошибка декодирования/отсутствия файла — ВИДИМАЯ: диагностический экран следующего кадра, а не «плёнка кончилась, играем дальше».
             let message = format!(
-                "kdr level {}: movie({name}): нет перекодированного ролика Video/{name}.h264",
+                "kdr level {}: movie({name}): ролик {name}.bik не открылся",
                 self.level.name
             );
             eprintln!("{message}");
-            self.world.gpu_error =
-                Some(format!("movie {name}: no transcoded .h264 beside the .bik"));
+            self.world.gpu_error = Some(format!("movie {name}: {name}.bik не открылся"));
             return;
         };
         // Тема уровня глохнет на время плёнки (`stop_theme`) + знание плеера о перерыве, чтобы после фильма она вернулась.

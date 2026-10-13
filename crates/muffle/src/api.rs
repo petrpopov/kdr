@@ -186,8 +186,8 @@ impl Sound {
     /// Односеансный поток произвольного файла — дорожка ролика; `None` — файла нет (ролик немой). У
     /// оригинала звук `.bik` играет сам Bink своим DirectSound-буфером МИМО `ISound`, поэтому голос
     /// заводится ВНЕ дерева групп (`usize::MAX`): ни мастер, ни группы, ни мьюты не действуют;
-    /// полная громкость, без зацикливания и 3D. Ремастер положил дорожки готовыми `.ogg` рядом с
-    /// `.h264`.
+    /// полная громкость, без зацикливания и 3D. Файл — сам `.bik` (Bink Audio разбирает крейт
+    /// `bink`) или `.ogg` старой перекодировки.
     pub fn play_stream_once(&mut self, file: &str) -> Option<StreamHandle> {
         let (source, ctl) = self.kernel.spawn_stream(file, false)?;
         let live = Arc::new(std::sync::atomic::AtomicUsize::new(1));

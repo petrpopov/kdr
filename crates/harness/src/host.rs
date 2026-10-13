@@ -134,15 +134,15 @@ impl Host {
         let initial = if plan.films.is_empty() {
             route_scene(assets.clone(), &plan.route, options, &config)
         } else {
-            // Дорожка `Video/<stem>.ogg` едёт вместе с клипом (или немой клип).
+            // Дорожка — звук самого `.bik` (или `.ogg` перекодировки) едет вместе с клипом.
             let sources: Vec<kdgame::shell::scenes::FilmClip> = plan
                 .films
                 .iter()
                 .filter_map(|name| {
-                    video::Openh264Source::open(&assets.film(name)).map(|source| {
-                        // Харнесс — ГОЛОВОЛОСТНЫЙ инструмент: сценарии транскодируют только
-                        // нужные им плёнки, отсутствующие тихо пропускаются (карточка ошибки
-                        // §A10 — поведение ЖИВОЙ игры, в прогонах она лишь тратит кадры).
+                    video::ClipSource::open(&assets.film(name)).map(|source| {
+                        // Харнесс — безголовый инструмент: неоткрывшиеся плёнки тихо
+                        // пропускаются (карточка ошибки §A10 — поведение ЖИВОЙ игры, в
+                        // прогонах она лишь тратит кадры).
                         kdgame::shell::scenes::FilmClip::playing(
                             Box::new(source),
                             Some(assets.film_audio(name)),

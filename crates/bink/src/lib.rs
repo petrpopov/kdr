@@ -89,23 +89,29 @@ impl<R: Read + Seek> Video<R> {
     }
 }
 
-/// Звук первой дорожки ролика: пакеты по кадрам, декодируемые по запросу.
-pub struct Audio<R> {
-    reader: Reader<R>,
+/// Звук первой дорожки ролика. Пакеты звука вынимаются из файла сразу при создании, сам
+/// файл не держится: у роликов звук — малая доля объёма (ролик ВЗ в 120 МБ несёт ~10 МБ звука).
+pub struct Audio {
+    packets: std::vec::IntoIter<Vec<u8>>,
     decoder: AudioDecoder,
-    next: usize,
 }
 
-impl<R: Read + Seek> Audio<R> {
+impl Audio {
     /// `None` — у ролика нет звука.
-    pub fn new(reader: Reader<R>) -> Result<Option<Self>> {
+    pub fn new<R: Read + Seek>(mut reader: Reader<R>) -> Result<Option<Self>> {
         let Some(track) = reader.header().audio.first().copied() else {
             return Ok(None);
         };
+        let mut packets = Vec::new();
+        for i in 0..reader.entries().len() {
+            let frame = reader.frame(i)?;
+            if let Some(a) = frame.audio.into_iter().next().filter(|a| !a.is_empty()) {
+                packets.push(a);
+            }
+        }
         Ok(Some(Self {
             decoder: AudioDecoder::new(&track)?,
-            reader,
-            next: 0,
+            packets: packets.into_iter(),
         }))
     }
 
@@ -121,14 +127,10 @@ impl<R: Read + Seek> Audio<R> {
     pub fn next_chunk(&mut self) -> Result<Option<Vec<f32>>> {
         let mut out = Vec::new();
         while out.is_empty() {
-            if self.next >= self.reader.entries().len() {
+            let Some(packet) = self.packets.next() else {
                 return Ok(None);
-            }
-            let packet = self.reader.frame(self.next)?;
-            self.next += 1;
-            if let Some(a) = packet.audio.first() {
-                self.decoder.decode_packet(a, &mut out)?;
-            }
+            };
+            self.decoder.decode_packet(&packet, &mut out)?;
         }
         Ok(Some(out))
     }

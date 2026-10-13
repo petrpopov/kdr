@@ -290,12 +290,20 @@ fn a_clip_without_audio_is_silent_by_design() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Логический путь дорожки: рядом с `<stem>.h264` лежит `<stem>.ogg` в `Video/`.
+/// Логический путь дорожки: есть `.bik` — звук из него самого; нет — `.ogg` перекодировки.
 #[test]
-fn film_audio_is_the_ogg_beside_the_transcode() {
+fn film_audio_is_the_bik_itself_or_the_transcoded_ogg() {
     let assets = Assets::new("/game".into());
     assert_eq!(assets.film_audio("intro"), "video/intro.ogg");
-    assert_eq!(assets.film_audio("episode1"), "video/episode1.ogg");
+
+    let root = std::env::temp_dir().join(format!("kdr-film-audio-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("Video")).unwrap();
+    std::fs::write(root.join("Video/episode1.bik"), b"BIKi").unwrap();
+    let assets = Assets::new(root.clone());
+    assert_eq!(assets.film_audio("episode1"), "video/episode1.bik");
+    assert_eq!(assets.film_audio("intro"), "video/intro.ogg");
+    assert_eq!(assets.film("episode1"), root.join("Video/episode1.bik"));
+    let _ = std::fs::remove_dir_all(root);
 }
 
 /// Карточка ошибки (на месте несуществующего ролика) ДЕРЖИТ очередь: кадров нет (`frames_shown` стоит), тик не двигает очередь (не Switch), мышь не работает, Space идёт дальше, Esc кончает всё. Оригинал на месте этой карточки бросает `CasusImprovisus` c `mainmenu_no_film`.

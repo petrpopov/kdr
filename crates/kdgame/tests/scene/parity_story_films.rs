@@ -1,11 +1,11 @@
 //! Сюжетные ролики с музыкой и возврат видеотеки. Снято с `PoL::MovieAct` `0x630350` → `sub_46AF10`
 //! → вложенный цикл проигрывателя `sub_46BCE0` и `47B240` (менеджер форм НЕ заменяет объекты при
-//! возврате); не запись запуска оригинала. `.ogg` ремастер положил рядом с каждым `.bik` (`{ДАН}` —
-//! все восемь). `movie(X[,L])` поднимает НАСТОЯЩИЙ полноэкранный ролик поверх живого уровня;
+//! возврате); не запись запуска оригинала. Плёнка — сам `.bik`, звук — его же дорожка Bink Audio
+//! (крейт `bink`). `movie(X[,L])` поднимает НАСТОЯЩИЙ полноэкранный ролик поверх живого уровня;
 //! акт-очередь стоит, пока плёнка не доиграла/не пропущена (Space — клип, Esc — вся очередь; мышь
 //! НЕ пропускает — цикл `sub_46BCE0` читает только `0x70DCC1`/`0x70DC89`, мышиный снимок не
 //! трогает); затем хвост очереди; смена карты — только после фильма; ошибка декодирования — видимая
-//! ошибка. `.ogg` играет, тема уровня на время заглушена и возвращается; видеотека возвращает в ТОТ
+//! ошибка. Дорожка ролика играет, тема уровня на время заглушена и возвращается; видеотека возвращает в ТОТ
 //! ЖЕ экран: выбранная строка переживает просмотр, тема меню не перезапускается.
 
 use crate::common::game_dir;
@@ -101,7 +101,7 @@ fn wait_for_movie(scene: &mut GameScene, ctx: &mut SceneCtx<'_>) -> bool {
 /// уезжает только после плёнки.
 #[test]
 fn story_movie_plays_holding_the_act_queue_then_the_tail_and_the_map_change() {
-    if !crate::common::paths::transcoded_videos_available() {
+    if !crate::common::paths::films_available() {
         return;
     }
     let _file = FILE_LOCK
@@ -222,7 +222,7 @@ fn arrive_at_lift_temp(source: &str, held: &mut SceneCtx<'_>) -> Box<dyn GpuScen
 /// роликом не показывает уровень.
 #[test]
 fn the_entry_movie_rises_before_the_arrived_level_is_ever_shown() {
-    if !crate::common::paths::transcoded_videos_available() {
+    if !crate::common::paths::films_available() {
         return;
     }
     let _file = FILE_LOCK
@@ -296,7 +296,7 @@ fn the_loading_screen_leaves_the_arrived_level_on_the_third_tick() {
 /// (`inc`) исполняется после фильма. Без смены карты: `movie(X)` без уровня.
 #[test]
 fn a_story_movie_cuts_the_level_theme_and_restores_it_after() {
-    if !crate::common::paths::transcoded_videos_available() {
+    if !crate::common::paths::films_available() {
         return;
     }
     let _file = FILE_LOCK
@@ -354,11 +354,11 @@ fn a_story_movie_cuts_the_level_theme_and_restores_it_after() {
     assert!(tail_ran, "хвост очереди исполнился после фильма");
 }
 
-/// Приёмка 2 (звук): с настоящим аудио-движком `.ogg` фильма действительно
-/// играет, пока плёнка на экране.
+/// Приёмка 2 (звук): с настоящим аудио-движком дорожка фильма (звук самого `.bik`)
+/// действительно играет, пока плёнка на экране.
 #[test]
-fn the_story_movies_ogg_track_really_plays_under_a_sound_engine() {
-    if !crate::common::paths::transcoded_videos_available() {
+fn the_story_movies_track_really_plays_under_a_sound_engine() {
+    if !crate::common::paths::films_available() {
         return;
     }
     let _file = FILE_LOCK
@@ -394,7 +394,7 @@ fn the_story_movies_ogg_track_really_plays_under_a_sound_engine() {
     muffle::Sound::shutdown();
     assert!(
         playing,
-        "дорожка Video/episode2.ogg обязана играть, пока сюжетный ролик на экране"
+        "дорожка Video/episode2.bik обязана играть, пока сюжетный ролик на экране"
     );
 }
 // Приёмка 3 — видеотека возвращается в ТОТ ЖЕ экран

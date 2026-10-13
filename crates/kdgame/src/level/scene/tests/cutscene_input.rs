@@ -134,7 +134,7 @@ fn a_busy_act_queue_without_a_cutscene_still_holds_the_keys_but_keeps_the_cursor
     assert_eq!(scene.ui.screens.current(), GameScreenState::Inventory);
 }
 
-/// `-nofilms` гасит и сюжетные ролики: `movie()` сценария не поднимает плёнку и не вешает очередь актов (без флага плёнка поднимается либо ошибкой «нет .h264»).
+/// `-nofilms` гасит и сюжетные ролики: `movie()` сценария не поднимает плёнку и не вешает очередь актов (без флага плёнка поднимается либо ошибкой «ролик не открылся»).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn nofilms_skips_the_story_movie_without_holding_the_queue() {

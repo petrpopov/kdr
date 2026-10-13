@@ -110,23 +110,16 @@ pub fn data_unpacked_dir() -> PathBuf {
     env_path("KDR_DATA_UNPACKED").unwrap_or_else(|| game_dir().join("Data_unpacked"))
 }
 
-/// Перекодированы ли ролики игры в `.h264`/`.ogg` (`tools/transcode_videos.sh`): это шаг
-/// установки порта, а не часть поставки игры, — в свежей распаковке (например, 2.05) их нет.
-/// `false` — печатает, почему тест пропущен.
-pub fn transcoded_videos_available() -> bool {
+/// Есть ли в каталоге игры её ролики `.bik` (сюжетный `episode2` и петля меню `bink1`). Порт
+/// играет их напрямую (крейт `bink`), перекодировка больше не нужна; ролики есть в любой
+/// установке КДР, `false` — только у неполного каталога (печатает, почему тест пропущен).
+pub fn films_available() -> bool {
     let base = game_dir();
-    let ready = [
-        "Video/episode2.h264",
-        "Video/episode2.ogg",
-        "binks-kdr/bink1.h264",
-    ]
-    .iter()
-    .all(|relative| base.join(relative).is_file());
+    let ready = ["Video/episode2.bik", "binks-kdr/bink1.bik"]
+        .iter()
+        .all(|relative| base.join(relative).is_file());
     if !ready {
-        eprintln!(
-            "skip: в {} нет перекодированных роликов (запустите tools/transcode_videos.sh)",
-            base.display()
-        );
+        eprintln!("skip: в {} нет роликов .bik игры", base.display());
     }
     ready
 }

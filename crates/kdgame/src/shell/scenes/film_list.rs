@@ -52,9 +52,9 @@ impl MenuScene {
 
     /// ≙ `sub_46AF10(имя)`: поставить ролик в очередь проигрывателя и вернуться СЮДА ЖЕ.
     ///
-    /// ОТСТУПЛЕНИЕ: оригинал играет `.bik` через Bink; порт — только офлайн-перекодированные
-    /// `.h264` рядом (`Assets::film`); без перекодировки `ok` ничего не делает (вместо чёрного
-    /// экрана): дефект конвейера данных (появится `episode1.h264` — заиграет без правки кода). Бит
+    /// Ролик — сам `.bik` игры (`Assets::film` → `video::ClipSource`, декодер `bink`; запасной
+    /// путь — перекодированный `.h264`). Файл не открылся — карточка ошибки, как исключение
+    /// `mainmenu_no_film` оригинала. Бит
     /// `game.movies` взводится ЗДЕСЬ, до попытки открыть файл ≙ верхний цикл `sub_46BCE0`, куда
     /// `sub_46AF10` входит первым ([`crate::logic::movies::mark_watched`]); пометка в
     /// проигрывателе, не в вызывающем (четвёртому месту не вспоминать маску). ≙ `47B240` не
@@ -70,9 +70,9 @@ impl MenuScene {
             .strip_suffix(".bik")
             .or_else(|| file.strip_suffix(".BIK"))
             .unwrap_or(file);
-        let Some(source) = Openh264Source::open(&self.assets.film(stem)) else {
+        let Some(source) = ClipSource::open(&self.assets.film(stem)) else {
             // Оригинал бросает исключение `mainmenu_no_film` (`sub_46BCE0` → `sub_5230E0` → CasusImprovisus); порт показывает карточку с той же локализованной строкой и ждёт Space/Esc — не падение (решение владельца).
-            eprintln!("kdr: нет перекодированного ролика для {file}");
+            eprintln!("kdr: ролик {file} не открылся");
             self.film = Some(FilmScene::overlay(vec![FilmClip::error_card(
                 self.strings.get("mainmenu_no_film").to_owned(),
                 stem,
@@ -114,10 +114,9 @@ impl MenuScene {
     /// (`GameScene::go_through_exit`) сюда не заходит, ролика нет (устройство оригинала).
     /// `sub_4028F0` — ленивый геттер синглтона `Interface` (`operator new(8)` -> `sub_46A720`,
     /// vtable `Interface::`vftable`` `0x6862DC`, поле `{0, 1.0f}`) `[ВЫВ по псевдокоду
-    /// 0x4028F0/0x46A720]`: «поднять видеоподсистему», наблюдаемого поведения нет. Дефект данных:
-    /// `ls <KDR_GAME_DIR>/Video/` `{ДАН}` — `episode1.bik` (63.7 МБ) есть, `episode1.h264` нет
-    /// (перекодированы три стартовые заставки): без файла загрузка идёт без ролика, подставлять
-    /// другой ролик нельзя.
+    /// 0x4028F0/0x46A720]`: «поднять видеоподсистему», наблюдаемого поведения нет. Ролик играет
+    /// прямо из `episode1.bik` (`{ДАН}` есть во всех установках КДР); нет файла (например, игра
+    /// без каталога `Video/`) — загрузка идёт без ролика, подставлять другой ролик нельзя.
     pub(super) fn entry_film(&self, requested_level: &str, target: SceneNode) -> SceneNode {
         let Ok(start_level) = self.assets.start_level() else {
             return target;
@@ -134,7 +133,7 @@ impl MenuScene {
         let stem = crate::logic::movies::NEW_GAME_FILM
             .strip_suffix(".bik")
             .unwrap_or(crate::logic::movies::NEW_GAME_FILM);
-        match Openh264Source::open(&self.assets.film(stem)) {
+        match ClipSource::open(&self.assets.film(stem)) {
             Some(source) => SceneNode::Canvas(Box::new(FilmScene::from_clips(
                 vec![FilmClip::playing(
                     Box::new(source),
@@ -143,10 +142,8 @@ impl MenuScene {
                 target,
             ))),
             None => {
-                // Документированный дефект данных (см. док функции): `episode1.h264` в поставке НЕТ, и показывать «Вставьте диск Б» на КАЖДОЙ новой игре до появления перекодировки хуже молчаливого пропуска — оригинал этот файл ИМЕЛ, его исключение `mainmenu_no_film` стреляло по-настоящему отсутствующему диску. Карточка ошибки живёт там, где отсутствие ненормально: бут-заставки и видеотека.
-                eprintln!(
-                    "kdr: нет перекодированного ролика Video/{stem}.h264 -- новая игра начинается без него"
-                );
+                // Ролика нет на диске (см. док функции): показывать «Вставьте диск Б» на КАЖДОЙ новой игре хуже молчаливого пропуска — исключение `mainmenu_no_film` оригинала стреляло по-настоящему отсутствующему диску. Карточка ошибки живёт там, где отсутствие ненормально: бут-заставки и видеотека.
+                eprintln!("kdr: ролик {stem}.bik не открылся -- новая игра начинается без него");
                 target
             }
         }

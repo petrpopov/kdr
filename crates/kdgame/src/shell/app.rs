@@ -11,7 +11,7 @@ use skin_ui::scene::SceneNode;
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use skin_ui::window::WindowPolicy;
 use std::rc::Rc;
-use video::Openh264Source;
+use video::ClipSource;
 
 /// Размер окна порта берётся из `system.cfg` порта ([`SystemConfig::window`], ключи `port.window.*`, {ОТСТ решение владельца}): оригинал размера окна не знал (`sub_46BCE0` закрепляет цель рендера 800×600, `system.video.width`/`height` не читал никто). Умолчание `1600×1200` — ровно `2 ×` холст 800×600: меню выводится через [`skin_ui::window::letterbox`], который округляет масштаб до целого, и при `1280×720` вышло бы `k = 1` с чёрными полями.
 /// Иконка окна и Dock: «синий кристалл» из ресурсов оригинального `kdgame.exe` (`assets/icons/README.md`), 64×64.
@@ -165,7 +165,7 @@ fn bring_audio_up(backend: Box<dyn muffle::Backend>, assets: &Assets, config: &S
 
 /// Плейлист стартовых заставок в том виде, в каком его получает проигрыватель оригинала: имена ФАЙЛОВ, а не логические имена плана.
 ///
-/// Здесь встречаются два словаря, и склейка хрупкая: план несёт логические имена (`Assets::film` клеит к ним `.h264`), а таблица `0x70BD08` хранит поставочные имена `.bik`, и сравнение в `sub_40C880` побайтовое. Разойдись они на символ — бит не взведётся, и никто не заметит. Отдельная функция, чтобы тест мерил именно её.
+/// Здесь встречаются два словаря, и склейка хрупкая: план несёт логические имена (`Assets::film` клеит к ним `.bik`), а таблица `0x70BD08` хранит поставочные имена `.bik`, и сравнение в `sub_40C880` побайтовое. Разойдись они на символ — бит не взведётся, и никто не заметит. Отдельная функция, чтобы тест мерил именно её.
 fn boot_playlist(plan: &BootPlan) -> Vec<String> {
     plan.films
         .iter()
@@ -279,7 +279,10 @@ pub fn run() -> i32 {
     } else {
         // Файл ролика не открылся — ВИДИМАЯ ошибка, не молчаливый пропуск. Оригинал бросает исключение `mainmenu_no_film` (`sub_46BCE0`: отказ `BinkOpen`/`sub_4BD190` → `sub_5230E0` → CasusImprovisus); порт ставит на место клипа КАРТОЧКУ с той же строкой (`str_res.txt`), держит до Space/Esc и идёт по маршруту дальше (решение владельца). Шрифт и строка грузятся лениво — только при отказе.
         let no_film_card = |name: &str| {
-            eprintln!("kdr: бут-ролик {name} не открылся (Video/{name}.h264)");
+            eprintln!(
+                "kdr: бут-ролик {name} не открылся ({})",
+                assets.film(name).display()
+            );
             let strings = std::fs::read(assets.asset("scripts/logic/str_res.txt"))
                 .ok()
                 .and_then(|bytes| {
@@ -298,10 +301,10 @@ pub fn run() -> i32 {
         let clips: Vec<FilmClip> = plan
             .films
             .iter()
-            .map(|name| match Openh264Source::open(&assets.film(name)) {
+            .map(|name| match ClipSource::open(&assets.film(name)) {
                 Some(source) => FilmClip::playing(
                     Box::new(source),
-                    // Дорожка `Video/<stem>.ogg` — или немой клип, если её нет.
+                    // Дорожка — звук самого `.bik` (или `.ogg` перекодировки, если `.bik` нет).
                     Some(assets.film_audio(name)),
                 ),
                 None => no_film_card(name),

@@ -2251,6 +2251,7 @@ dependencies = [
 name = "muffle"
 version = "0.1.0"
 dependencies = [
+ "bink",
  "cpal",
  "mll_fs",
  "symphonia",
@@ -4195,9 +4196,9 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "video"
 version = "0.1.0"
 dependencies = [
+ "bink",
  "openh264",
  "skin_ui",
- "symphonia",
 ]
 
 [[package]]

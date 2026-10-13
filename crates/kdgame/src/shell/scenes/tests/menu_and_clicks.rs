@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn assets_resolve_screens_films_and_transcoded_clips() {
+fn assets_resolve_screens_films_and_clips() {
     let base = std::path::PathBuf::from("/game");
     let assets = Assets::new(base.clone());
 
@@ -11,10 +11,11 @@ fn assets_resolve_screens_films_and_transcoded_clips() {
         assets.screen_file("MainMenu"),
         base.join("scripts/interface/MainMenu.txt")
     );
-    assert_eq!(assets.film("pub_logo"), base.join("Video/pub_logo.h264"));
+    // Файлов нет — пути к самим `.bik` (их и откроет `video::ClipSource`).
+    assert_eq!(assets.film("pub_logo"), base.join("Video/pub_logo.bik"));
     assert_eq!(
         assets.clip("binks-kdr/rain.bik"),
-        base.join("binks-kdr/rain.h264")
+        base.join("binks-kdr/rain.bik")
     );
 }
 
@@ -118,7 +119,7 @@ fn an_unreadable_screen_leaves_a_diagnostic_note() {
     );
 }
 
-/// Виджет-ролик с нечитаемым `.h264` тоже оставляет заметку с путём клипа — тот же канал, что у `play_film` без перекодированного ролика.
+/// Виджет-ролик без файла тоже оставляет заметку с путём клипа — тот же канал, что у `play_film` с неоткрывшимся роликом.
 #[test]
 fn a_missing_video_widget_clip_leaves_a_diagnostic_note() {
     let _audio = crate::test_support::audio_singleton();
@@ -145,7 +146,7 @@ fn a_missing_video_widget_clip_leaves_a_diagnostic_note() {
     let note = menu
         .screen_notes()
         .iter()
-        .find(|note| note.contains("binks-kdr/rain.h264"))
+        .find(|note| note.contains("binks-kdr/rain.bik"))
         .expect("нет заметки о нечитаемом клипе виджета");
     assert!(note.contains("rain"), "заметка называет виджет: {note}");
 
@@ -516,7 +517,7 @@ fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
     else {
         panic!("«Новая» обязана переключить на холст-сцену загрузки, а не грузить на месте");
     };
-    // Между «Новой» и загрузкой стоит ролик `episode1`, если он перекодирован (`MenuScene::entry_film` ≙ `sub_477A90`). Пропускает его ТОЛЬКО Space (цикл `sub_46BCE0` мышь не читает): `FilmScene::advance` отдаёт `Switch` на отложенную цель. Без `Video/episode1.h264` первым уже стоит держатель загрузки, и этот шаг — `Continue`, то есть ничего.
+    // Между «Новой» и загрузкой стоит ролик `episode1.bik` (`MenuScene::entry_film` ≙ `sub_477A90`). Пропускает его ТОЛЬКО Space (цикл `sub_46BCE0` мышь не читает): `FilmScene::advance` отдаёт `Switch` на отложенную цель. Без файла ролика первым уже стоит держатель загрузки, и этот шаг — `Continue`, то есть ничего.
     if let SceneCmd::Switch(SceneNode::Canvas(next)) = loading.on_event(
         UiEvent::Key {
             code: winit::keyboard::KeyCode::Space,
