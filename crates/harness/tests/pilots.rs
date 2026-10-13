@@ -162,6 +162,14 @@ fn remaster_has_no_helper() {
     run_pilot("kdr_no_helper.kdr", true);
 }
 
+/// KDR-104: Тролль в первом разговоре с деньгами — выдача, реплика `on pre_success`, вопрос
+/// «отдать?». Сценарий не был подключён ни к одному тесту, и регрессия `f6c4948d`
+/// (`settle_bring_claims` снимал заявку задания, выданного этим же разговором) прошла незамеченной.
+#[test]
+fn kdr104_bring_order_passes() {
+    run_pilot("kdr104_bring_order.kdr", true);
+}
+
 /// Ролики: три стартовые заставки, skip_film тем же вводом, что у игрока.
 #[test]
 fn films_passes() {

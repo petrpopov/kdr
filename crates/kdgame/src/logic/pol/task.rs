@@ -698,9 +698,16 @@ impl Registry {
     /// станет заявка, которую вопрос действительно ждёт. Зовёт владелец импульса
     /// ([`super::runtime::PolRuntime::talk`]) по окончании обхода, ДО ответа на вопрос болтовни: в
     /// очереди остаются только вопросы, которые встанут.
+    ///
+    /// ⚠️ Здесь снимаются только НЕПРОНЕСЁННЫЕ заявки, живость не проверяется. Задание, выданное
+    /// этим же разговором, ещё выключено: его `on start` (`inc(troll_money_started)`) ждёт в очереди
+    /// за окном реплики, и проверка живости снимала заявку как «неживую» — у Тролля (`kdr104`)
+    /// пропадали вторая реплика и вопрос (регрессия `f6c4948d`). Оригинал (`sub_625B20`) сперва
+    /// доигрывает очередь; живость перечитывает [`super::runtime::PolRuntime::pump_bring_deliveries`]
+    /// после неё.
     pub(super) fn settle_bring_claims(&mut self, carried: &mut dyn FnMut(&str) -> bool) {
         while let Some(head) = self.bring_claims.first() {
-            if self.bring_claim_alive(head.task) && carried(&head.item) {
+            if carried(&head.item) {
                 return;
             }
             eprintln!(

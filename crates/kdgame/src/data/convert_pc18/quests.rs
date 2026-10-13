@@ -613,15 +613,31 @@ pub(super) fn emit(
                 parts.extend(counter.iter().map(|c| format!("dec({c})")));
             }
             parts.extend(say);
-            parts.extend(bonus.iter().cloned());
+            // `{ДИЗ sub_57B260}`: стартовые бонусы снимаются (слот +4 списка `+8`; у `add_hero` —
+            // `sub_580B60` → `sub_57F530`) ДО наград нового состояния (`sub_57B0F0`). Иначе
+            // `samlee_08` (Start и Complete — оба `add_hero(dinara)`) выдавал Динару и тут же
+            // снимал её — она пропадала из отряда (замечание владельца).
             if escorts {
                 parts.extend(remove_escorts.iter().cloned());
             }
+            parts.extend(bonus.iter().cloned());
             parts.extend(erase.clone());
             parts
         };
         // Из состояния 1 уходят success и failure: там счётчик «идёт» и временные герои
         // (`sub_57B260`, слот 1 Start-бонусов). complons/failons идут мимо состояния 1.
+        // `{ДИЗ sub_57B260}` переход в состояние 3: СНАЧАЛА сообщение Complete, потом вопрос «отдать
+        // предметы?» (`BringItemsTask` vtable `0x65C42C`, слот `sub_580620`, `qqs_want_give_item`;
+        // «нет» — выход без наград, реплика прозвучит снова), и только затем `sub_57B0F0`: награды,
+        // изъятие (`sub_580710`), журнал. У машины порта `on success` идёт ПОСЛЕ «да» и изъятия,
+        // поэтому реплика задания с `bring` уходит в `on pre_success` (ждёт закрытия окна, затем
+        // вопрос) — замечание владельца «предмет отдаётся раньше, чем NPC говорит».
+        let has_bring = quest.tasks.iter().any(|task| task.starts_with("bring("));
+        let (pre_success_say, success_say) = if has_bring {
+            (success_say, None)
+        } else {
+            (None, success_say)
+        };
         let on_success = ending(success_say, &quest.complete_bonus, true);
         let on_failure = ending(failure_say, &quest.failed_bonus, true);
         let on_complons = ending(passed_ok_say, &quest.passed_ok_bonus, false);
@@ -668,6 +684,9 @@ pub(super) fn emit(
         }
         if let Some(remind) = &remind_say {
             field(&mut act, "on remind", remind);
+        }
+        if let Some(say) = &pre_success_say {
+            field(&mut act, "on pre_success", say);
         }
         for (hook, parts) in [("on complons", &on_complons), ("on failons", &on_failons)] {
             if !parts.is_empty() {

@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 /// 2 — ячейка `first phrase` = `-` больше не даёт ключа (первая фраза показывается в порте).
 /// 3 — строки таблиц сцен (`sscenes/episode*.txt`) все одноразовые (`strigger`): сыгранная сцена
 /// вычёркивает свою строку (`sub_5B3990` → `sub_5B2410`).
-pub const CONVERTER_VERSION: u32 = 3;
+pub const CONVERTER_VERSION: u32 = 4;
 
 /// Каталог вывода под корнем игры.
 pub const CONVERTED_DIR_NAME: &str = "kdrport_converted";

@@ -11,6 +11,7 @@ pub(crate) fn sample_inputs() -> HashMap<String, Vec<u8>> {
 Союз обездоленных.\tmainline_00\t\t\tbartolomiu\t-\t0,1,2,3\ttalk(moru)\tquest(start_game,gone)\t\texperience(200)\texperience(-100)\talignment(player,syndicate,NEUTRAL)\texperience(200)\tПомоги Мору\tНу что?\tПомоги же\tНу что, помог Мору?\tЗря\tНу что?\tБартоломью странный.\r\n\
 \tjob_join\tyes\tyes\t\t\t0;1;2;3\ttalk(job)\t\t\tadd_hero(job)\t\t\t\t\tЯ с тобой\t\t\t\t\t\r\n\
 \tsamlee_03\t\t\tsamlee\t\t0;1;2;3\tbring(money500)\tquest(1_06_quest,started)\tadd_hero(moru)\texpirirnece(100)\t\talignment(player,samlee,ENEMY)\t\tДенег\tСпасибо\t\t\t\t\t\r\n\
+Опасный противник.\tsamlee_08\t\t\tmotty\t-\t0,1,2,3\tdead(loris)\t\tadd_hero(dinara)\texperience(300), add_hero(dinara), give_items(antishocker)\t\t\texperience(300), add_hero(dinara), give_items(antishocker)\tЗа тобой охотятся\tМолодец\t\t\t\t\t\r\n\
 \t1_06_quest\tyes\t\t\t\t2\tkill(dawn)\t\t\t\t\t\t\t\t\t\t\t\t\t\r\n";
     let levels = "level\tepisode\tLevelName\r\nh_house\t0\tЖилая зона\r\nchina_town\t0\tКитайский квартал\r\nprison\t1\tТюрьма\r\n";
     let people =
@@ -99,7 +100,10 @@ fn a_started_dependency_and_a_start_companion_use_the_running_counter() {
     assert!(act.contains(
         "on start\t:\tinc(pc18_run_samlee_03) & say(samlee,samlee_03_start) & add_hero(moru);"
     ));
-    assert!(act.contains("on success\t:\tdec(pc18_run_samlee_03) & say(samlee,samlee_03_success) & remove_hero(moru);"));
+    // Задание с `bring`: реплика Complete — ДО вопроса «отдать?» и изъятия (`sub_57B260`), то
+    // есть в `on pre_success`; в `on success` реплики нет.
+    assert!(act.contains("on success\t:\tdec(pc18_run_samlee_03) & remove_hero(moru);"));
+    assert!(act.contains("on pre_success\t:\tsay(samlee,samlee_03_success);"));
     assert!(act.contains("task\t\t:\tbring(money500,samlee);"));
     let common = file(&output, "Scripts/acts/pc18_common.act");
     assert!(common.contains("counter pc18_run_q_1_06_quest;"));
@@ -110,8 +114,22 @@ fn a_started_dependency_and_a_start_companion_use_the_running_counter() {
     assert!(common.contains("condition pc18_e0_ph0123 = context(h_house,0) | context(h_house,1) | context(h_house,2) | context(h_house,3) | context(china_town,0) | context(china_town,1) | context(china_town,2) | context(china_town,3);"));
     assert!(common.contains("condition pc18_e0_ph2 = context(h_house,2) | context(china_town,2);"));
     assert!(common.contains(
-        "strigger pc18_leave_e0 = episode(1) : eraserec(start_gameq) & eraserec(mainline_00q)."
+        "strigger pc18_leave_e0 = episode(1) : eraserec(start_gameq) & eraserec(mainline_00q) & eraserec(samlee_08q)."
     ));
+}
+
+/// `samlee_08`: Start и Complete — оба `add_hero(dinara)`. `{ДИЗ sub_57B260}` снимает стартовые
+/// бонусы ДО наград нового состояния: Динара снимается и тут же вступает снова. Обратный порядок
+/// (снятие после наград) уводил её из отряда — замечание владельца.
+#[test]
+fn a_start_companion_is_removed_before_the_rewards_that_add_it_again() {
+    let files = sample_inputs();
+    let output = convert(&reader(&files));
+    let act = file(&output, "Scripts/acts/pc18_quests_1.act");
+    assert!(
+        act.contains("on success\t:\tdec(pc18_run_samlee_08) & say(motty,samlee_08_success) & remove_hero(dinara) & add_hero(dinara) & give(antishocker) & exp(300) & eraserec(samlee_08q);"),
+        "{act}"
+    );
 }
 
 #[test]

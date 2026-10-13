@@ -1,0 +1,48 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), china_town.
+# Замечание владельца 1: при сдаче предмета NPC сначала говорит, потом забирает предмет.
+# game.exe 1.8, sub_57B260 (переход в «выполнено»): сообщение Complete -> вопрос «отдать
+# предметы?» (BringItemsTask, слот sub_580620) -> награды и изъятие (sub_57B0F0, sub_580710).
+# Переводчик пишет реплику заданий с bring в `on pre_success` (до вопроса), не в `on success`.
+# Сам Ли, samlee_00 (bring(money500,samlee)): первый разговор — выдача, второй — с деньгами.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+sandbox god player on
+sandbox teleport_exit player 1
+press Enter
+expect exit_question
+press Y
+wait until level china_town timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+sandbox first_phrase_said samlee
+sandbox god player on
+sandbox mp 1000 player
+# Лавка Сам Ли за дверью door_02 (как в pc18_china_town_door_stays_open.kdr).
+sandbox teleport player 4076
+sandbox select player
+click object door_02
+wait until door door_02 open timeout 1200
+wait until door door_02 moving no timeout 5000
+sandbox mp 1000 player
+sandbox select player
+sandbox use_body samlee
+wait until say line~"Сам Ли:" timeout 3000
+press Escape
+wait 100 ticks
+expect quest samlee_00 Started
+sandbox give_set money500 player
+expect money >= 500
+sandbox mp 1000 player
+sandbox select player
+sandbox use_body samlee
+# Реплика Complete — ДО вопроса и изъятия.
+wait until say line~"Сам Ли: О, слава Богу" timeout 3000
+expect bring_question no
+expect quest samlee_00 Started
+press Escape
+wait until bring_question timeout 600
+press Y
+wait until quest samlee_00 Completed timeout 600
