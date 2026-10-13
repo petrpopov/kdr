@@ -5,7 +5,8 @@
 //!
 //! | переменная            | что                                                   |
 //! |-----------------------|-------------------------------------------------------|
-//! | `KDR_GAME_DIR`        | установка «Код Доступа: Рай» (ремастер)               |
+//! | `KDR_GAME_DIR`        | установка «Код Доступа: Рай», если задана явно        |
+//! | `KDR_REMASTER_DIR`    | то же, если `KDR_GAME_DIR` не задан (так — в `[env]`) |
 //! | `KDR_REMASTER205_DIR` | ремастер 2.05                                         |
 //! | `KDR_REMASTER21_DIR`  | ремастер 2.1                                          |
 //! | `KDR_STOCK_DIR`       | сток 1.64 «Власть Закона: Полицейские истории»        |
@@ -14,7 +15,7 @@
 //! | `KDR_MODELS`          | каталог `.grid` (умолч. `<KDR_GAME_DIR>/Data_unpacked/kdr_maps/Models`)  |
 //!
 //! Тесты с данными — в слоях `scene`/`corpus`/`gpu` (features, `tests/README.md`); без
-//! `KDR_GAME_DIR` такой тест ПАДАЕТ с понятным сообщением ([`corpus_available`]), а не проходит
+//! `KDR_GAME_DIR`/`KDR_REMASTER_DIR` такой тест ПАДАЕТ с понятным сообщением ([`corpus_available`]), а не проходит
 //! молча. Другие установки (2.05, 2.1, ВЗ, 1.8) — по желанию: нет — тест пропускается с
 //! сообщением.
 
@@ -26,7 +27,7 @@ fn env_path(name: &str) -> Option<PathBuf> {
     kdr_test_paths::var(name)
 }
 
-/// Корень установки игры: `KDR_GAME_DIR`.
+/// Корень установки игры: `KDR_GAME_DIR`, иначе `KDR_REMASTER_DIR`.
 ///
 /// Переменной или установки нет — паника с понятным сообщением ([`corpus_available`]): тест,
 /// которому нужна игра, не должен «проходить» без неё. Поэтому тесты без данных `game_dir()` не
@@ -34,9 +35,10 @@ fn env_path(name: &str) -> Option<PathBuf> {
 pub fn game_dir() -> PathBuf {
     let Some(base) = env_path(kdr_test_paths::GAME_DIR) else {
         panic!(
-            "переменная KDR_GAME_DIR не задана. Тесты слоёв scene/corpus/gpu читают настоящую \
-             установку игры: задайте KDR_GAME_DIR (в окружении или в .cargo/config.toml вне \
-             репозитория, см. docs/DEVELOPMENT.md) или не включайте эти слои"
+            "не заданы ни KDR_GAME_DIR, ни KDR_REMASTER_DIR. Тесты слоёв scene/corpus/gpu читают \
+             настоящую установку игры: задайте KDR_REMASTER_DIR в .cargo/config.toml вне \
+             репозитория (или KDR_GAME_DIR в окружении, см. docs/DEVELOPMENT.md) или не \
+             включайте эти слои"
         );
     };
     corpus_available(&base);

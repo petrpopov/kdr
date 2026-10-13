@@ -9,7 +9,6 @@ use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::load_spawn_table;
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
-use std::path::PathBuf;
 
 fn level_population_seed(level_name: &str) -> u32 {
     let mut hash: u32 = 0x811c_9dc5;
@@ -27,9 +26,7 @@ fn main() {
         .next()
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)");
+    let base = kdr_test_paths::require_game_dir();
     let assets = Assets::new(base);
     let grid_bytes = assets.grid_bytes(&level).expect("grid");
     let grid = Grid::parse(&level, &grid_bytes).expect("parse grid");

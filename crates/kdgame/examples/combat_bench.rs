@@ -2,8 +2,6 @@
 //!
 //! Использование: `cargo run -q -p kdgame --release --example combat_bench`
 
-use std::path::PathBuf;
-
 use glam::Vec3;
 use kdgame::data::Assets;
 use kdgame::logic::accuracy::{self, FireMode, ShotInputs};
@@ -27,10 +25,7 @@ const THROW_STRENGTH: i32 = 50;
 const TARGET_HP: i32 = 100;
 
 fn main() {
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let assets = Assets::new(base);
 
     let tables = ItemTables::load(&assets)

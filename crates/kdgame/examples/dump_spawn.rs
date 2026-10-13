@@ -58,10 +58,7 @@ fn cell(name: &str, cell: &ItemCell) -> Option<String> {
 }
 
 fn main() {
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let unpacked = base.join("Data_unpacked");
     let only = std::env::args().nth(1);
 

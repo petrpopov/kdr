@@ -20,10 +20,7 @@ fn names(table: &Table) -> BTreeSet<String> {
 }
 
 fn main() {
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let assets = Assets::new(base.clone());
 
     let mut known: BTreeSet<String> = BTreeSet::new();

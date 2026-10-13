@@ -27,8 +27,8 @@ fn corpus_available(base: &std::path::Path, level: &str) -> bool {
         .join(format!("Data_unpacked/kdr_maps/Maps/{level}.mllev"))
         .is_file();
     assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, а там нет Maps/{level}.mllev"
+        there || kdr_test_paths::var(kdr_test_paths::GAME_DIR).is_none(),
+        "KDR_GAME_DIR/KDR_REMASTER_DIR указывает на {base:?}, а там нет Maps/{level}.mllev"
     );
     there
 }

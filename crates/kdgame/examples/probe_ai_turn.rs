@@ -8,7 +8,6 @@ use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -24,10 +23,7 @@ fn main() {
         .next()
         .and_then(|value| value.parse().ok())
         .unwrap_or(1);
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let maps = base.join("Data_unpacked/kdr_maps/Maps");
     let assets = Rc::new(Assets::new(base));
     let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");

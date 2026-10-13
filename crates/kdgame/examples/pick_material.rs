@@ -4,7 +4,6 @@
 //!
 //! Использование: `cargo run -p kdgame --example pick_material --release -- <level> x,y,z,yawDeg,pitchDeg <pixel_x> <pixel_y> [width height]`
 
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use glam::{Mat4, Vec3, Vec4};
@@ -47,10 +46,7 @@ fn main() {
     let height: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(730.0);
     let parts: Vec<f32> = spec.split(',').map(|p| p.trim().parse().unwrap()).collect();
 
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let assets = Rc::new(Assets::new(base));
     // Карта — через файловую систему игры (паки, оверлеи, `.bsp` 1.8), как её грузит сама игра:
     // у «Власти Закона» и 1.8 каталога `Data_unpacked/kdr_maps` нет.

@@ -1,6 +1,6 @@
 //! Live smoke: real cpal output + real game data.
 //! Usage: cargo run -p muffle --example play [-- <data_root> <seng> <name>]
-//! Defaults: `$KDR_GAME_DIR/Data_unpacked` (kdr_sounds, interface.seng), effect game_menu_click.
+//! Defaults: `<KDR_GAME_DIR или KDR_REMASTER_DIR>/Data_unpacked` (kdr_sounds, interface.seng), effect game_menu_click.
 
 use muffle::{CpalBackend, DirSource, Sound};
 use std::sync::Arc;

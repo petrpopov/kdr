@@ -2,7 +2,6 @@
 //!
 //! Использование: `cargo run -p kdgame --example probe_bright --release -- <level> [x0 x1 y0 y1]`
 
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use glam::{Mat4, Vec3};
@@ -36,10 +35,7 @@ fn main() {
     let bounds: Vec<f32> = args.filter_map(|a| a.parse().ok()).collect();
     let region = (bounds.len() == 4).then(|| (bounds[0], bounds[1], bounds[2], bounds[3]));
 
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let maps = base.join("Data_unpacked/kdr_maps/Maps");
     let assets = Rc::new(Assets::new(base));
     let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");

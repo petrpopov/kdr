@@ -6,7 +6,7 @@
 
 use kdgame::level::assets::LevelAssets;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use kdgame::data::Assets;
 use kdgame::logic::grid::Grid;
@@ -75,10 +75,7 @@ fn population(assets: &Assets, people: &PeopleTables, level: &str) -> Vec<Placed
 }
 
 fn main() {
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let only = std::env::args().nth(1);
 
     let assets = Assets::new(base.clone());

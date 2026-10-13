@@ -6,7 +6,9 @@
 2. иначе из секции `[env]` ближайшего `.cargo/config.toml` выше репозитория (у владельца —
    родительский каталог репозитория; тот же файл, что видит `cargo test`).
 
-Переменные: KDR_GAME_DIR (КДР ремастер), KDR_REMASTER205_DIR, KDR_REMASTER21_DIR,
+Основная установка: KDR_GAME_DIR, если задан явно, иначе KDR_REMASTER_DIR (KDR_GAME_DIR в
+[env] не кладут: cargo подставил бы его и в `cargo run` игры, перебив выбор в окне настроек).
+Остальные: KDR_REMASTER205_DIR, KDR_REMASTER21_DIR,
 KDR_STOCK_DIR («Власть Закона» 1.64), KDR_PC18_DIR (КДР 1.8.0), KDR_PC_ORIGINAL_DIR (КДР 2002),
 KDR_RECON_DIR (корпус kdr-recon).
 Подробно — docs/DEVELOPMENT.md.
@@ -22,6 +24,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 GAME_DIR = "KDR_GAME_DIR"
+REMASTER_DIR = "KDR_REMASTER_DIR"
 REMASTER205_DIR = "KDR_REMASTER205_DIR"
 REMASTER21_DIR = "KDR_REMASTER21_DIR"
 STOCK_DIR = "KDR_STOCK_DIR"
@@ -55,12 +58,19 @@ def _cargo_config_env() -> dict:
     return found
 
 
-def env_value(name: str):
-    """Значение переменной (окружение, затем `.cargo/config.toml`) или None."""
+def _one(name: str):
     value = os.environ.get(name)
     if value:
         return value
     return _cargo_config_env().get(name) or None
+
+
+def env_value(name: str):
+    """Значение переменной (окружение, затем `.cargo/config.toml`) или None. Для KDR_GAME_DIR —
+    он сам, иначе KDR_REMASTER_DIR."""
+    if name == GAME_DIR:
+        return _one(GAME_DIR) or _one(REMASTER_DIR)
+    return _one(name)
 
 
 def env_dir(name: str, required: bool = True):
@@ -73,6 +83,8 @@ def env_dir(name: str, required: bool = True):
         return None
     if value:
         sys.exit(f"{name}={value}: каталога нет")
+    if name == GAME_DIR:
+        name = f"{GAME_DIR} (или {REMASTER_DIR})"
     sys.exit(
         f"переменная {name} не задана: задайте её в окружении или в .cargo/config.toml "
         f"секцией [env] вне репозитория (см. docs/DEVELOPMENT.md)"

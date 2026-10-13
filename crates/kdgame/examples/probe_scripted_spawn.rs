@@ -9,7 +9,6 @@ use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::load_spawn_table;
 use kdgame::logic::spawn_runtime::{spawn_by_sys_id, Occupancy};
-use std::path::PathBuf;
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -19,9 +18,7 @@ fn main() {
         .next()
         .and_then(|value| value.parse().ok())
         .unwrap_or(200);
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)");
+    let base = kdr_test_paths::require_game_dir();
     let assets = Assets::new(base);
     let grid = Grid::parse(&level, &assets.grid_bytes(&level).expect("grid")).expect("parse");
     let people = PeopleTables::load(&assets).expect("people");

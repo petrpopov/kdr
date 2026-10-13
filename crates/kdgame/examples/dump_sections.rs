@@ -5,7 +5,6 @@
 //! Использование: `cargo run -q -p kdgame --example dump_sections [level]` (без level — каждая поставочная карта)
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use kdgame::data::level::document::LevelDocument;
 
@@ -33,10 +32,7 @@ fn shape(path: &str) -> String {
 }
 
 fn main() {
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let maps = base.join("Data_unpacked/kdr_maps/Maps");
     let only = std::env::args().nth(1);
 

@@ -5,7 +5,6 @@
 //! Использование: `cargo run -q -p kdgame --example dump_container_items [level]`: без аргументов — одна сводная строка на поставочную карту, затем итоги корпуса; с `level` — каждый контейнер и терминал на этой карте с разрешённым содержимым.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use kdgame::data::level::document::LevelDocument;
 use kdgame::data::Assets;
@@ -53,10 +52,7 @@ fn describe(item: &ItemInstance<'_>) -> String {
 }
 
 fn main() {
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let maps = base.join("Data_unpacked/kdr_maps/Maps");
     let only = std::env::args().nth(1);
 

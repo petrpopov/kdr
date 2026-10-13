@@ -240,10 +240,23 @@ fn report_json(outcome: &RunOutcome) -> String {
 }
 
 fn boot_host(scenario: &Scenario) -> Result<Host, HarnessError> {
-    let game_dir = std::env::var_os("KDR_GAME_DIR")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .ok_or(HarnessError::GameDirNotSet)?;
+    // `KDR_GAME_DIR` (явный выбор), иначе `KDR_REMASTER_DIR` — его кладут в `[env]` cargo, где
+    // сам `KDR_GAME_DIR` задавать нельзя (перебил бы выбор игры в окне настроек при `cargo run`).
+    let env_path = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    let game_dir = match env_path("KDR_GAME_DIR") {
+        Some(dir) => dir,
+        None => {
+            let dir = env_path("KDR_REMASTER_DIR").ok_or(HarnessError::GameDirNotSet)?;
+            // Движок (журнал, снимки) ищет корень игры по `KDR_GAME_DIR`: процесс прогонщика
+            // один на игру, выставляем его здесь, а не через cargo.
+            std::env::set_var("KDR_GAME_DIR", &dir);
+            dir
+        }
+    };
     if !game_dir.is_dir() {
         return Err(HarnessError::GameDirMissing(game_dir));
     }

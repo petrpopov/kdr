@@ -3,9 +3,14 @@
 //! Значения задаёт разработчик — в окружении или в `.cargo/config.toml` секцией `[env]` вне
 //! репозитория (у владельца — в родительском каталоге, см. `docs/DEVELOPMENT.md`).
 //!
+//! Основная установка — `KDR_GAME_DIR`, если он задан ЯВНО, иначе `KDR_REMASTER_DIR`. Сам
+//! `KDR_GAME_DIR` в `[env]` класть нельзя: cargo подставил бы его и в `cargo run` игры и окна
+//! настроек, и он перебил бы установку, выбранную в окне. Поэтому в файле — `KDR_REMASTER_DIR`.
+//!
 //! | переменная            | что                                                   |
 //! |-----------------------|-------------------------------------------------------|
-//! | `KDR_GAME_DIR`        | «Код Доступа: Рай» ремастер — основная установка      |
+//! | `KDR_GAME_DIR`        | основная установка, если задана явно (как у игры)     |
+//! | `KDR_REMASTER_DIR`    | «Код Доступа: Рай» ремастер — основная по умолчанию   |
 //! | `KDR_REMASTER205_DIR` | ремастер 2.05                                         |
 //! | `KDR_REMASTER21_DIR`  | ремастер 2.1 (движок пересобран)                      |
 //! | `KDR_STOCK_DIR`       | «Власть Закона: Полицейские истории» 1.64 (сток)      |
@@ -20,8 +25,11 @@
 
 use std::path::PathBuf;
 
-/// «Код Доступа: Рай» ремастер — основная установка.
+/// Основная установка, заданная явно (та же переменная, что читает игра). Через [`var`] и
+/// остальные помощники имя `GAME_DIR` означает «`KDR_GAME_DIR`, иначе `KDR_REMASTER_DIR`».
 pub const GAME_DIR: &str = "KDR_GAME_DIR";
+/// «Код Доступа: Рай» ремастер — основная установка, если `KDR_GAME_DIR` не задан.
+pub const REMASTER_DIR: &str = "KDR_REMASTER_DIR";
 /// Ремастер 2.05.
 pub const REMASTER205_DIR: &str = "KDR_REMASTER205_DIR";
 /// Ремастер 2.1.
@@ -45,12 +53,40 @@ pub const INSTALLS: [(&str, &str); 5] = [
     (PC18_DIR, "«Код Доступа: Рай» 1.8.0"),
 ];
 
-/// Значение переменной как путь; пустое считается незаданным. Без проверки папки и без печати.
-#[must_use]
-pub fn var(name: &str) -> Option<PathBuf> {
+fn raw(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
+}
+
+/// Значение переменной как путь; пустое считается незаданным. Без проверки папки и без печати.
+/// Для [`GAME_DIR`] — `KDR_GAME_DIR`, иначе `KDR_REMASTER_DIR`.
+#[must_use]
+pub fn var(name: &str) -> Option<PathBuf> {
+    if name == GAME_DIR {
+        return raw(GAME_DIR).or_else(|| raw(REMASTER_DIR));
+    }
+    raw(name)
+}
+
+/// Как назвать переменную в сообщении о пропуске.
+fn shown(name: &str) -> String {
+    if name == GAME_DIR {
+        format!("{GAME_DIR} (или {REMASTER_DIR})")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// Основная установка для примеров и утилит: [`var`]`(GAME_DIR)`.
+///
+/// # Panics
+/// Если не заданы ни `KDR_GAME_DIR`, ни `KDR_REMASTER_DIR`.
+#[must_use]
+pub fn require_game_dir() -> PathBuf {
+    var(GAME_DIR).unwrap_or_else(|| {
+        panic!("задайте {GAME_DIR} или {REMASTER_DIR} — папка игры (см. docs/DEVELOPMENT.md)")
+    })
 }
 
 /// Папка из переменной `name`, если переменная задана и папка есть. Иначе печатает причину
@@ -59,6 +95,7 @@ pub fn var(name: &str) -> Option<PathBuf> {
 pub fn dir(name: &str) -> Option<PathBuf> {
     match var(name) {
         None => {
+            let name = shown(name);
             eprintln!("skip: переменная {name} не задана (путь к данным, см. docs/DEVELOPMENT.md)");
             None
         }
@@ -71,14 +108,14 @@ pub fn dir(name: &str) -> Option<PathBuf> {
 }
 
 /// Подкаталог основной установки: переменная `override_var` (если задана), иначе
-/// `<KDR_GAME_DIR>/<sub>`. Ни того, ни другого — печатает причину пропуска и отдаёт `None`.
+/// `<основная установка>/<sub>`. Ни того, ни другого — печатает причину пропуска и отдаёт `None`.
 /// Существование каталога не проверяется: тест сам решает, чего ему не хватает.
 #[must_use]
 pub fn game_subdir(override_var: &str, sub: &str) -> Option<PathBuf> {
     let found = var(override_var).or_else(|| var(GAME_DIR).map(|game| game.join(sub)));
     if found.is_none() {
         eprintln!(
-            "skip: не заданы ни {override_var}, ни {GAME_DIR} (путь к данным, см. docs/DEVELOPMENT.md)"
+            "skip: не заданы ни {override_var}, ни {GAME_DIR}/{REMASTER_DIR} (путь к данным, см. docs/DEVELOPMENT.md)"
         );
     }
     found
@@ -143,6 +180,7 @@ mod tests {
     fn names_are_distinct_and_prefixed() {
         let mut names: Vec<&str> = INSTALLS.iter().map(|(name, _)| *name).collect();
         names.push(RECON_DIR);
+        names.push(REMASTER_DIR);
         names.push(PC_ORIGINAL_DIR);
         for name in &names {
             assert!(name.starts_with("KDR_") && name.ends_with("_DIR"), "{name}");

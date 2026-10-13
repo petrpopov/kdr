@@ -5,15 +5,11 @@
 //! Использование: `cargo run -q -p kdgame --example dump_object_properties [level] [key]`: без аргументов — гистограмма ключей по всем поставочным картам; `level` — гистограмма ключей плюс примеры значений по ключам для этой карты; `level key` — каждое размещение на карте, несущее `key`, с его значением.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use kdgame::data::level::document::LevelDocument;
 
 fn main() {
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let maps = base.join("Data_unpacked/kdr_maps/Maps");
     let mut arguments = std::env::args().skip(1);
     let only = arguments.next();

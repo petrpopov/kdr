@@ -187,10 +187,7 @@ fn main() {
     let parts: Vec<f32> = spec.split(',').map(|p| p.trim().parse().unwrap()).collect();
     assert_eq!(parts.len(), 5, "pose is x,y,z,yawDeg,pitchDeg");
 
-    let base = PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)"),
-    );
+    let base = kdr_test_paths::require_game_dir();
     let assets = Rc::new(Assets::new(base));
     // `load_debug`, а не `load_from_bytes` + отдельный `set_possess_any`: `give` должен дойти до самой `load_population` (док `DebugOptions::give`), что делает только эта точка входа, — и она заодно сворачивает `possess`, одним расхождением меньше с настоящей сессией `-possess-any`/`-give`, которое пришлось бы синхронизировать вручную.
     let mut scene = GameScene::load_debug(

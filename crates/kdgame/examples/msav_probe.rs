@@ -6,9 +6,8 @@ use kdgame::data::Assets;
 use kdgame::level::scene::import_original_save;
 
 fn main() {
-    let game = std::env::var("KDR_GAME_DIR")
-        .expect("задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md)");
-    let assets = Assets::new(game.into());
+    let game = kdr_test_paths::require_game_dir();
+    let assets = Assets::new(game);
     let mut verbose = false;
     for path in std::env::args().skip(1) {
         if path == "-v" {

@@ -11,9 +11,10 @@ pub enum HarnessError {
         .0.display()
     )]
     GameDirMissing(PathBuf),
-    /// `KDR_GAME_DIR` не задан: зашитого пути машины разработчика у прогонщика нет.
+    /// Не заданы ни `KDR_GAME_DIR`, ни `KDR_REMASTER_DIR`: зашитого пути машины разработчика у
+    /// прогонщика нет.
     #[error(
-        "KDR_GAME_DIR не задан -- прогон сценариев требует KDR_GAME_DIR с реальными данными \
+        "не заданы ни KDR_GAME_DIR, ни KDR_REMASTER_DIR -- прогон сценариев требует папку игры \
          (см. docs/DEVELOPMENT.md)"
     )]
     GameDirNotSet,
