@@ -53,6 +53,13 @@ impl GameScene {
     pub(in crate::level::scene) fn blow_doors_open(&mut self, blast: &explosion::Blast) {
         // {ПСК sub_430BD0} Дверь открывает ТОТ ЖЕ отбор, что ломает мебель: бит разрушаемости, дистанция до коробки, затухание `1/d³` и прочность ниже доставленного урона. Дверь, которую взрыв «достаёт» радиусом, но не пробивает, стоит (`ForceOpen` зовётся только для имён из этого отбора).
         let breakable = self.blast_door_names(blast);
+        // {ДИЗ game.exe 1.8} У доремастера взрыв двери — то же разрушение, что у мебели:
+        // `sub_4A80A0` собирает пробитые имена и отдаёт каждое слушателю `DamagerImp::DSBridge`
+        // (слот 2 `sub_518CC0` → `sub_5015A0`: множество разрушенных `dword_6CDD90`), кусок
+        // `level_objects_data` секции карты в `levels.dat` уносит его, вход снимает объект снова
+        // (`sub_501400` → `sub_4AA0D0`). У kdgame каталог `levels.dat` не читается — взорванная
+        // дверь ремастера запирается каждый заход, в память она не идёт.
+        let remember_blown = self.keeps_doors_open();
         let Self {
             overlay:
                 GridOverlay {
@@ -102,6 +109,13 @@ impl GameScene {
             blown.push(name.clone());
             *grid_overlay_dirty = true;
             eprintln!("kdr level {level_name}: blast forced door {name:?} open (sub_4368E0)");
+            if remember_blown {
+                crate::logic::destroyed_memory::record_destroyed(level_name, &name);
+                eprintln!(
+                    "kdr level {level_name}: blown door {name:?} stays destroyed for the next \
+                     visit (levels.dat level_objects_data, sub_518CC0)"
+                );
+            }
             // Слот 2 `sounds=` объекта: «начал двигаться, и был закрыт» (`sub_426BD0`), играется одноразово в `lodinamic` (`sub_410060`).
             let slot = sound::object_motion_slot(0.0);
             let Some(group) = sound::object_slot_group(slot) else {
