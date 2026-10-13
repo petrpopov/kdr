@@ -285,6 +285,11 @@ pub enum Cond {
     /// `exit_question` / `exit_question no` — поднят ли модальный вопрос «выйти на
     /// уровень?» (`debug_exit_question_pending`).
     ExitQuestion { raised: bool },
+    /// `script_holds` / `script_holds no` — держит ли игру очередь актов сценария
+    /// (`PolRuntime::script_holds_the_game` ≙ `sub_5C2060`): пока она непуста, форма игрока не
+    /// тикается ({ДИЗ 0x510260}) — клавиши и клик по карте до игры не доходят. Сценарию, который
+    /// жмёт клавишу на свежей карте со стартовой катсценой, нужно `wait until script_holds no`.
+    ScriptHolds { raised: bool },
     /// `game_ended [win|lose|no]` — флаг конца игры ([`kdgame::level::scene::
     /// GameScene::debug_game_ended`]): поднят ли (`wingame`/`loosegame`), с уточнением исхода;
     /// `no` — игра ещё идёт.
@@ -972,6 +977,22 @@ mod tests {
             parse("expect exit_question yes").is_err(),
             "жду `no` или ничего"
         );
+    }
+
+    #[test]
+    fn script_holds_condition_parses() {
+        assert_eq!(
+            parse_one("expect script_holds"),
+            Cmd::Expect(Cond::ScriptHolds { raised: true })
+        );
+        assert_eq!(
+            parse_one("wait until script_holds no timeout 900"),
+            Cmd::WaitUntil {
+                cond: Cond::ScriptHolds { raised: false },
+                timeout: 900,
+            }
+        );
+        assert!(parse("expect script_holds yes").is_err());
     }
 
     // bring-квесты по именам наборов item_sets ----------------------------------

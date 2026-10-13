@@ -376,6 +376,8 @@ pub(crate) fn cond_text(cond: &Cond) -> String {
         }
         Cond::ExitQuestion { raised: false } => "exit_question no".to_owned(),
         Cond::ExitQuestion { raised: true } => "exit_question".to_owned(),
+        Cond::ScriptHolds { raised: false } => "script_holds no".to_owned(),
+        Cond::ScriptHolds { raised: true } => "script_holds".to_owned(),
         Cond::BringQuestion { raised: false } => "bring_question no".to_owned(),
         Cond::BringQuestion { raised: true } => "bring_question".to_owned(),
         Cond::RecruitQuestion { raised: false } => "recruit_question no".to_owned(),

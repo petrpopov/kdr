@@ -54,6 +54,10 @@ sandbox teleport_exit city_bus 3
 
 # -- (б) вопрос поднимается; N -- остаёмся -------------------------------------------------
 wait until turn player timeout 600
+# Стартовая сцена china_town (`job_join_call`: sscene enter … wait(1), sscene leave) ещё в
+# очереди актов, а пока очередь непуста, форма игрока не тикается — Enter до игры не доходит
+# ([ДИЗ 0x510260], `game_form_held_by_script`, a833d5c1). Ждём, пока скрипт отпустит игру.
+wait until script_holds no timeout 900
 press Enter
 expect exit_question
 press N
@@ -63,6 +67,13 @@ expect level china_town
 wait until turn player timeout 600
 
 # -- (а) тот же вопрос; Y -- уезжаем на h_house ---------------------------------------------
+# Старт хода ставит в очередь акты счётчиков (`inc(nturns)`, `inc(bus_turn_counter)`, …): они
+# играются по одному за кадр, и до опустевания очереди Enter снова мёртв.
+wait until script_holds no timeout 900
+# Тот же старт хода сыграл `china_train_01_move_1` (`disappear`/`spawnz` трамваев): носитель
+# с пассажиром переехал с зоны выхода на новую остановку. Возвращаем его на стык.
+sandbox team city_bus player
+sandbox teleport_exit city_bus 3
 press Enter
 expect exit_question
 press Y

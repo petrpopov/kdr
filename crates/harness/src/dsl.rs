@@ -130,6 +130,19 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             game_ended(game.debug_game_ended(), *raised, *win)
         }),
         Cond::ExitQuestion { raised } => with_game(host, |game| exit_question(game, *raised)),
+        Cond::ScriptHolds { raised } => with_game(host, |game| {
+            let holds = game.script_leads_the_game();
+            if holds == *raised {
+                Verdict::Pass
+            } else if holds {
+                Verdict::Fail(
+                    "очередь актов сценария непуста — форма игрока не тикается (sub_510260)"
+                        .to_owned(),
+                )
+            } else {
+                Verdict::Fail("очередь актов сценария пуста".to_owned())
+            }
+        }),
         Cond::BringQuestion { raised } => with_game(host, |game| bring_question(game, *raised)),
         Cond::RecruitQuestion { raised } => with_game(host, |game| recruit_question(game, *raised)),
         Cond::Ground {

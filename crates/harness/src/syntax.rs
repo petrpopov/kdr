@@ -40,7 +40,7 @@ pub enum SyntaxError {
     /// Неизвестное условие.
     #[error(
         "неизвестное условие `{0}` \
-         (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question|bring_question|quest|money|icons|game_ended|consistent)"
+         (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question|bring_question|script_holds|quest|money|icons|game_ended|consistent)"
     )]
     UnknownCondition(String),
     /// Неизвестный предикат условия `bodies`.

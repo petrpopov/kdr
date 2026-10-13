@@ -107,6 +107,9 @@ pub(crate) fn parse_cond(tokens: &[String]) -> ParsedCond {
         "recruit_question" => parse_question(tokens, "recruit_question", true, |raised| {
             Cond::RecruitQuestion { raised }
         }),
+        "script_holds" => parse_question(tokens, "script_holds", true, |raised| {
+            Cond::ScriptHolds { raised }
+        }),
         "door" => parse_door(tokens),
         "game_ended" => parse_game_ended(tokens),
         "quest" => {
