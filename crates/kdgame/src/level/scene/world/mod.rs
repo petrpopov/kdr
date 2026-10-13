@@ -4,6 +4,7 @@ mod bus_routes;
 mod carriers;
 mod death;
 mod figures;
+mod kept_doors;
 mod lifts;
 mod objects;
 

@@ -630,6 +630,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             return 0.0;
         };
         self.overlay.invalidate();
+        // Доремастер 1.8: дверь, открытую сценой, `game.exe` запоминает, как кликнутую
+        // (`sub_5B1690` вставляет имя в `dword_6CDD88`); у kdgame — нет (док выше).
+        if open {
+            crate::logic::door_memory::record_scripted_open(&key);
+        }
         eprintln!(
             "kdr level {}: {}({name}) -- {} ({seconds:.3}s, sub_4367F0)",
             self.level.name,

@@ -285,6 +285,20 @@ fn preremaster_e1_scene1_plays_on_the_first_talk_only() {
     );
 }
 
+/// КДР 1.8: дверь к Сам Ли, открытая кликом, открыта и на следующем заходе на china_town
+/// (`levels.dat` `game.exe`: `sub_501400` пишет открытость на уходе, `sub_516B80` ставит на входе).
+#[test]
+fn preremaster_a_clicked_door_stays_open_for_the_next_visit() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_china_town_door_stays_open.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(
+        log.contains("open as left last visit"),
+        "дверь открыта входом:\n{log}"
+    );
+}
+
 /// КДР 1.8: курсор над мирным NPC — «использовать» и имя тела подсказкой (шрифт `Cursors.txt`
 /// по правилу `game.exe`: первая строка).
 #[test]
