@@ -959,10 +959,20 @@ fn populate_with_rules(
                 // сажается пассажиром: маска курсора `0x0D` пускает `1` и не `2`. Табличная
                 // загрузка применяет team (`sub_549160`, {ДИЗ 0x54ECE0..0x54ECF3}). Скриптовые ЛЮДИ
                 // не трогаются: их сторона не разведана.
-                let word = if phase == -1 && entry.section == Section::Vehicles {
+                let scripted_vehicle = phase == -1 && entry.section == Section::Vehicles;
+                let word = if scripted_vehicle {
                     entity_word_for(entry.section, "none")
                 } else {
                     entity_word_for(entry.section, &entry.team)
+                };
+                // Строка-двойник стороны идёт за словом: у оригинала стороны два хозяина не
+                // имеют (только байт), и строка `enemy` при слове `1` делала скриптовый трамвай
+                // врагом для всех читателей строки (враждебность, кольцо ходов, туман). `none` — то же
+                // значение, что у ничьей техники табличной расстановки (`jeep` на china_town).
+                let team = if scripted_vehicle {
+                    "none".to_owned()
+                } else {
+                    entry.team.clone()
                 };
                 registry.add(word, placed.len());
                 placed.push(PlacedCharacter {
@@ -971,7 +981,7 @@ fn populate_with_rules(
                     hex,
                     position: grid.hexes[hex].center,
                     facing_degrees,
-                    team: entry.team.clone(),
+                    team,
                     label: entry.label.clone(),
                     zone: entry.zone.clone(),
                     record: entry.record,
