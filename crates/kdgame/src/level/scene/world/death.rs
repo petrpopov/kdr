@@ -161,6 +161,8 @@ impl GameScene {
             .try_body(index)
             .is_some_and(|placement| placement.corpse.is_none())
         {
+            // YOLO «статистика игры»: тем же сторожем «ровно раз на тело» и до раздевания (команда и вид ещё на записи).
+            self.record_kill_for_stats(index, killer);
             self.dispatch_manager_event(
                 ManagerEvent::SOMEBODY_DIED,
                 EventArg::Death {

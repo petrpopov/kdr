@@ -115,6 +115,8 @@ fn every_live_action_has_a_reader() {
         "helper_hint",
         "scene_dump",
         "console_toggle",
+        "fps_overlay",
+        "stats_overlay",
     ];
     for def in options::keymap::ACTIONS.iter().filter(|def| def.live) {
         let read = HotKey::from_id(def.id).is_some()

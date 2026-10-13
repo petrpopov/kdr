@@ -205,6 +205,8 @@ pub const ACTIONS: &[ActionDef] = &[
         ctrl: true,
         ..a("undo_move", S::Port, "Отменить ход (YOLO), Ctrl+", "Нужна галка «Отмена хода» на вкладке YOLO.", Press, Port, &["KeyZ"])
     },
+    a("fps_overlay", S::Port, "Счётчик кадров (YOLO)", "Показать или спрятать число кадров в секунду справа. Нужна галка «Счётчик кадров» на вкладке YOLO.", Press, Port, &["F3"]),
+    a("stats_overlay", S::Port, "Статистика игры (YOLO)", "Показать или спрятать справа счёт партии: убитые отрядом и закрытые задания. Нужна галка «Статистика игры» на вкладке YOLO.", Press, Port, &["F12"]),
     a("push_aside", S::Port, "Подвинуть (удерживать, YOLO)", "Удержание и щелчок по союзнику рядом. Нужна галка «Подвинуть союзника» на вкладке YOLO.", Hold, Port, &["KeyD"]),
     a("possess_any", S::Developer, "Управлять любым", "Управлять любым персонажем.", Press, Developer, &["KeyP"]),
     a("god_squad", S::Developer, "Неуязвимость отряда", "", Press, Developer, &["KeyQ"]),

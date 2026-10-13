@@ -459,6 +459,9 @@ pub struct SaveData {
     /// Список допущенных героев (`add_hero`/`force_add_hero`/`remove_hero`): `sys_id` и счётчик узла. {ДИЗ sub_5C2A50} секция `logic_scr_scenes` зовёт `sub_5CA090()` + `sub_5CAE80(поток, версия)`; читатель берёт слово-метку (≥ `0xFFFFFFFE`), число пар и пары «строка, i32». Без куска после загрузки никто не допущен и вербовка закрыта. `None` — файл без куска (старые сейвы: список пуст, как раньше).
     #[serde(default)]
     pub hero_roster: Option<Vec<(String, i32)>>,
+    /// YOLO «статистика игры» ([`crate::logic::game_stats`]): убитые отрядом и закрытые задания за партию. Кусок ПОРТА, у оригинала его нет; `None`/нет в файле (старый сейв порта, импорт `.sav`) — счёт с нуля.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_stats: Option<crate::logic::game_stats::GameStats>,
 }
 
 /// Незавершённые последствия извлечения импланта у одного тела ([`crate::logic::implant_fade`]).
@@ -516,6 +519,7 @@ impl SaveData {
             helper: None,
             implant_penalties: None,
             hero_roster: None,
+            game_stats: None,
         }
     }
 }
@@ -866,6 +870,7 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         // Кусок сцены (снимает `GameScene::snapshot`).
         implant_penalties: None,
         hero_roster: Some(crate::logic::squad::roster::peek(|roster| roster.saved())),
+        game_stats: Some(crate::logic::game_stats::snapshot()),
     })
 }
 
@@ -922,6 +927,8 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     if let Some(roster) = &data.hero_roster {
         crate::logic::squad::roster::with(|live| live.restore(roster));
     }
+    // Счёт партии ставится всегда: сейв без куска (старый сейв порта, импорт `.sav` оригинала) — нули, а не счёт той партии, что шла до загрузки.
+    crate::logic::game_stats::replace(data.game_stats.as_ref());
     Ok(())
 }
 

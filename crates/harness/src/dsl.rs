@@ -120,6 +120,16 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
                 None => Verdict::Fail(format!("счётчика {name} в кампании нет")),
             })
         }
+        Cond::Stat { name, cmp, value } => {
+            with_game(host, |game| match game.debug_game_stat(name) {
+                Some(have) if cmp.check(i64::from(have), i64::from(*value)) => Verdict::Pass,
+                Some(have) => Verdict::Fail(format!(
+                    "счёт партии {name} = {have}, а нужно {}{value}",
+                    cmp.symbol()
+                )),
+                None => Verdict::Fail(format!("в счёте партии нет величины {name}")),
+            })
+        }
         Cond::Widget {
             screen,
             widget,

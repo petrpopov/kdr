@@ -309,6 +309,10 @@ pub enum Cond {
     Rank { name: String, cmp: Cmp, value: i32 },
     /// `counter <имя> <cmp> <n>` — счётчик кампании (`debug_campaign_counter`).
     Counter { name: String, cmp: Cmp, value: i32 },
+    /// `stat <имя> <cmp> <n>` — счёт партии YOLO «статистика игры» (`debug_game_stat`): `kills`,
+    /// `humans`, `robots`, `vehicles`, `quests_completed`, `quests_failed`, `faction:<команда>`,
+    /// `who:<sys_name>`.
+    Stat { name: String, cmp: Cmp, value: i32 },
     /// `widget <экран> <виджет> <подстрока>` — текст виджета игрового экрана после кадровой
     /// подпитки (`debug_sync_screens` + `debug_screen_widget_text`); подстрока `""` — пусто.
     Widget {

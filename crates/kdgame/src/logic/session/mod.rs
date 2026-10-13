@@ -1,5 +1,6 @@
 //! Сессия: кампания, карты, спавн, ходы, сохранения.
 pub mod campaign;
+pub mod game_stats;
 pub mod hidden_movement;
 pub mod kills;
 pub mod levels;

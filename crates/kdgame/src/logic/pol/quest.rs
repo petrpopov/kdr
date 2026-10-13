@@ -529,11 +529,54 @@ impl Registry {
     /// Запись идёт ДО обработчика — он видит новое состояние.
     fn quest_set_state(&mut self, id: QuestId, from: QuestState, to: QuestState) {
         self.quest_node_mut(id).state = to;
+        // YOLO «статистика игры»: задание журнала закрыто успехом (`Completed`) или провалом (`Failed`).
+        if self.count_quest_outcomes
+            && matches!(to, QuestState::Completed | QuestState::Failed)
+            && self.quest_touches_journal(id)
+        {
+            crate::logic::game_stats::with(|stats| {
+                stats.record_quest(to == QuestState::Completed);
+            });
+        }
         if let Some(hook) = transition_hook(from, to) {
             self.quest_run_hook(id, hook);
         }
         self.quest_recalc_enabled(id);
         self.quest_publish_state(id);
+    }
+
+    /// Квест — задание журнала: хоть один его акт-обработчик пишет или стирает запись журнала (`addrec`/`eraserec`), считая акты, на которые он ссылается по имени. Решение порта для счёта партии ([`crate::logic::game_stats`]): у оригинала понятия «задание журнала» нет, служебные квесты (вербовка, приказы, отправка на миссию) журнала не касаются.
+    pub(super) fn quest_touches_journal(&self, id: QuestId) -> bool {
+        let mut stack: Vec<&super::ast::ActExpr> = self
+            .quest(id)
+            .acts
+            .iter()
+            .flatten()
+            .map(|act| &self.act(*act).body)
+            .collect();
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(expr) = stack.pop() {
+            match expr {
+                super::ast::ActExpr::Parallel(left, right)
+                | super::ast::ActExpr::Sequential(left, right) => {
+                    stack.push(left);
+                    stack.push(right);
+                }
+                super::ast::ActExpr::Verb(verb) => {
+                    if matches!(verb.kind, ActVerbKind::AddRec | ActVerbKind::EraseRec) {
+                        return true;
+                    }
+                }
+                super::ast::ActExpr::Ref(reference) => {
+                    if let Some(act) = self.act_by_name(&reference.name) {
+                        if visited.insert(act.index()) {
+                            stack.push(&self.act(act).body);
+                        }
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// Запустить поле-обработчик с двумя гейтами оригинала.

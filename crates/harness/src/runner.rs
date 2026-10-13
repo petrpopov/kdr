@@ -387,6 +387,7 @@ pub(crate) fn cond_text(cond: &Cond) -> String {
         Cond::Icons { cmp, value } => format!("icons {}{value}", cmp.symbol()),
         Cond::Rank { name, cmp, value } => format!("rank {name} {}{value}", cmp.symbol()),
         Cond::Counter { name, cmp, value } => format!("counter {name} {}{value}", cmp.symbol()),
+        Cond::Stat { name, cmp, value } => format!("stat {name} {}{value}", cmp.symbol()),
         Cond::Widget {
             screen,
             widget,
