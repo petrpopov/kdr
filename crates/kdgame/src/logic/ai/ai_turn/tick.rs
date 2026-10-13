@@ -305,7 +305,7 @@ impl AiSide {
                         let state = self
                             .nodes
                             .get(&body)
-                            .map_or(NodeState::Bus(BusState::Classify), |node| node.state());
+                            .map_or(NodeState::Bus(BusState::Drive), |node| node.state());
                         frame.actor = Some((body, state, sensed, false));
                     }
                 } else {

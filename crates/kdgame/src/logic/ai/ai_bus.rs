@@ -56,6 +56,14 @@
 //! Авторской страховки нет: в `AI-STATE-LOG-STRINGS.md` ноль строк; переходы прочитаны по
 //! псевдокоду с выборочной сверкой таблицы переходов, типа активности и `sub_510C20(5)`
 //! дизассемблером.
+//!
+//! # Маршрут КДР 1.8 (`SimpleBusRoute` `game.exe`)
+//!
+//! У доремастера 1.8 маршруты ЕСТЬ: секция `LVLSPL` `.bsp`, куски клеток в объекте уровня `+2180`
+//! (`crate::data::level::bsp::Route::cells_by_chunk`). Тот же класс `SimpleBusRoute` в `game.exe`
+//! (vtable `0x65773C`: слот 3 `sub_517050`, слот 4 `sub_517130`, слот 5 `sub_5172C0`) находит свой
+//! маршрут по имени (`sub_517570`: карта `+2180`, нет имени — исключение `CreateBusRoute`) — это и
+//! есть [`BusRoute`]. На ремастере кусков нет, швы отвечают как раньше.
 
 use crate::logic::ai_node::{Ticked, MAX_STEPS_PER_FRAME};
 
@@ -91,6 +99,103 @@ impl RouteCell {
             3 => Self::Terminus,
             _ => Self::Plain,
         }
+    }
+}
+
+/// Клетка маршрута — `(x, y)` сетки, как их хранит объект уровня `+2180` (пара `int`, 8 байт).
+pub type RouteXY = (i32, i32);
+
+/// `SimpleBusRoute` `game.exe` над кусками одного пути `LVLSPL`: три слота vtable, которые читает
+/// [`BusNode`]. Куски — в порядке хода: вход — первая клетка первого куска, конечная — последняя
+/// клетка последнего.
+#[derive(Debug, Clone, Copy)]
+pub struct BusRoute<'a> {
+    chunks: &'a [Vec<RouteXY>],
+}
+
+impl<'a> BusRoute<'a> {
+    #[must_use]
+    pub fn new(chunks: &'a [Vec<RouteXY>]) -> Self {
+        Self { chunks }
+    }
+
+    /// Слот 3, `sub_517050`: номер куска, на ПОСЛЕДНЕЙ клетке которого стоит автобус, — `{ДИЗ}`
+    /// `0x517050..0x51712A`: кусков нет или клетка не конец куска → `1`; конец последнего куска
+    /// (`N − 1`) → `3`; предпоследнего (`N − 2`) → `2`; конец любого другого → `0`.
+    #[must_use]
+    pub fn classify(&self, cell: RouteXY) -> RouteCell {
+        let n = self.chunks.len();
+        let Some(index) = self
+            .chunks
+            .iter()
+            .position(|chunk| chunk.last() == Some(&cell))
+        else {
+            return RouteCell::Parking;
+        };
+        if index + 1 == n {
+            RouteCell::Terminus
+        } else if index + 2 == n {
+            RouteCell::Stop
+        } else {
+            RouteCell::Plain
+        }
+    }
+
+    /// Слот 4, `sub_517130(a1, &out)`. `a1 != 0` (так зовёт состояние `5`, `0x50F2A9 push 1`) —
+    /// первая клетка первого куска. `a1 == 0` (так зовёт размещение конструктора `sub_50F590`,
+    /// `0x50F5B0 push 0`) — случайная: кусок `(int)((N − 1) · r₁)`, клетка в нём
+    /// `(int)((len − 2) · r₂)`, оба не меньше нуля (`cvttss2si` + `cmovs`), `r = rand() / [0x6615B0]`
+    /// `{ДИЗ 0x517156..0x5171F7}`. Второе значение — следующая клетка того же куска: курс автобуса
+    /// (`0x51721A..0x51728D`: разность центров клеток `i + 1` и `i` в `sub_6173BA`). `draw` — пара
+    /// `r₁, r₂`; `None` — вход.
+    #[must_use]
+    pub fn entry(&self, draw: Option<(f32, f32)>) -> Option<(RouteXY, Option<RouteXY>)> {
+        let (chunk, cell) = match draw {
+            None => (0, 0),
+            Some((r1, r2)) => {
+                let last = self.chunks.len().saturating_sub(1);
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    clippy::cast_precision_loss,
+                    reason = "(int)(float) оригинала, отрицательное зажато нулём"
+                )]
+                let chunk = ((last as f32 * r1) as i64).max(0) as usize;
+                let chunk = chunk.min(last);
+                let len = self.chunks.get(chunk).map_or(0, Vec::len);
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    clippy::cast_precision_loss,
+                    reason = "(int)(float) оригинала, отрицательное зажато нулём"
+                )]
+                let cell = ((len.saturating_sub(2) as f32 * r2) as i64).max(0) as usize;
+                (chunk, cell)
+            }
+        };
+        let cells = self.chunks.get(chunk)?;
+        let here = *cells.get(cell)?;
+        Some((here, cells.get(cell + 1).copied()))
+    }
+
+    /// Слот 5, `sub_5172C0(cell, &out)`, `{ДИЗ 0x5172C0..0x5174C2}`: куски по порядку; клетка —
+    /// ПОСЛЕДНЯЯ клетка куска `k` → весь кусок `k + 1` (`0x51742B`, `sub_4ADB60`); клетка внутри
+    /// куска → клетки ПОСЛЕ неё до конца куска (флаг `[ebp−0x49]`, `0x517369`); нигде → исключение
+    /// `"SimpleBusRoute: "` (у порта `None`). Оригинал разворачивает ответ (`0x517440..0x517470`):
+    /// путь движка хранится с конца; здесь — в порядке хода, как путь порта
+    /// (`crate::logic::path::PassField::path_to`). Кусок `k + 1` за последним оригинал читает за
+    /// концом вектора (до него не доходит: конец последнего куска — конечная); у порта `None`.
+    #[must_use]
+    pub fn next_leg(&self, cell: RouteXY) -> Option<Vec<RouteXY>> {
+        for (index, chunk) in self.chunks.iter().enumerate() {
+            if chunk.last() == Some(&cell) {
+                return self.chunks.get(index + 1).cloned();
+            }
+            if let Some(at) = chunk.iter().position(|&c| c == cell) {
+                return Some(chunk[at + 1..].to_vec());
+            }
+        }
+        None
     }
 }
 
@@ -200,6 +305,20 @@ impl BusNode {
     pub fn new() -> Self {
         Self {
             state: BusState::Classify,
+            wait: 0,
+            last_act: None,
+        }
+    }
+
+    /// Узел, каким его оставляет конструктор движка: `{ДИЗ 0x596C0E: mov dword ptr [esi + 4], 3}`
+    /// (kdgame `sub_596BD0`; у `game.exe` то же — `sub_50E7A0`) — состояние `3`, езда. Сам
+    /// конструктор ещё снимает автобус с карты и ставит его в случайную клетку маршрута
+    /// (`0x596C6B call 0x597C10`, `0x596C72 call 0x59A280`); у порта это делает загрузка уровня
+    /// (`GameScene::place_buses_on_routes`), узел строится лениво на первом ходу.
+    #[must_use]
+    pub fn constructed() -> Self {
+        Self {
+            state: BusState::Drive,
             wait: 0,
             last_act: None,
         }
@@ -620,6 +739,79 @@ mod tests {
             assert!(ticked.steps < MAX_STEPS_PER_FRAME, "and must not spin");
             assert_eq!(node.last_act(), None, "and must not move");
         }
+    }
+
+    /// Куски как у `train01` china_town 1.8 в миниатюре: три куска, следующий начинается с клетки
+    /// за концом предыдущего.
+    fn route() -> Vec<Vec<RouteXY>> {
+        vec![
+            vec![(0, 0), (1, 0), (2, 0)],
+            vec![(3, 0), (4, 0), (5, 0), (6, 0)],
+            vec![(7, 0), (8, 0)],
+        ]
+    }
+
+    #[test]
+    fn the_route_classifies_chunk_ends_like_sub_517050() {
+        let chunks = route();
+        let route = BusRoute::new(&chunks);
+        assert_eq!(route.classify((2, 0)), RouteCell::Plain, "конец куска 0");
+        assert_eq!(
+            route.classify((6, 0)),
+            RouteCell::Stop,
+            "конец предпоследнего"
+        );
+        assert_eq!(
+            route.classify((8, 0)),
+            RouteCell::Terminus,
+            "конец последнего"
+        );
+        assert_eq!(route.classify((4, 0)), RouteCell::Parking, "середина куска");
+        assert_eq!(route.classify((40, 9)), RouteCell::Parking, "вне маршрута");
+        assert_eq!(BusRoute::new(&[]).classify((0, 0)), RouteCell::Parking);
+    }
+
+    #[test]
+    fn the_next_leg_is_the_next_chunk_or_the_rest_of_this_one() {
+        let chunks = route();
+        let route = BusRoute::new(&chunks);
+        assert_eq!(
+            route.next_leg((2, 0)),
+            Some(vec![(3, 0), (4, 0), (5, 0), (6, 0)]),
+            "с конца куска — весь следующий, в порядке хода"
+        );
+        assert_eq!(route.next_leg((4, 0)), Some(vec![(5, 0), (6, 0)]));
+        assert_eq!(route.next_leg((0, 0)), Some(vec![(1, 0), (2, 0)]));
+        assert_eq!(route.next_leg((8, 0)), None, "за конечной куска нет");
+        assert_eq!(
+            route.next_leg((40, 9)),
+            None,
+            "вне маршрута — исключение у game.exe"
+        );
+    }
+
+    #[test]
+    fn the_entry_is_the_first_cell_and_the_draw_skips_the_last_chunk() {
+        let chunks = route();
+        let route = BusRoute::new(&chunks);
+        assert_eq!(route.entry(None), Some(((0, 0), Some((1, 0)))));
+        // r₁ = 0.99: (int)(2 · 0.99) = 1 — кусок 1; r₂ = 0.99: (int)(2 · 0.99) = 1.
+        assert_eq!(
+            route.entry(Some((0.99, 0.99))),
+            Some(((4, 0), Some((5, 0))))
+        );
+        // Последний кусок жребий не выбирает (N − 1), последнюю клетку куска тоже (len − 2).
+        for i in 0..100_u8 {
+            let r = f32::from(i) / 100.0;
+            let ((x, _), next) = route.entry(Some((r, r))).expect("клетка");
+            assert!(x < 7, "кусок 2 недостижим: {x}");
+            assert!(next.is_some(), "за клеткой входа всегда есть следующая");
+        }
+    }
+
+    #[test]
+    fn the_constructed_node_starts_driving() {
+        assert_eq!(BusNode::constructed().state(), BusState::Drive);
     }
 
     #[test]

@@ -242,7 +242,7 @@ impl AiSide {
         let node = match self
             .nodes
             .entry(body)
-            .or_insert_with(|| Node::Bus(BusNode::new()))
+            .or_insert_with(|| Node::Bus(BusNode::constructed()))
         {
             Node::Bus(node) => node,
             _ => return None,

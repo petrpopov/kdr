@@ -1101,6 +1101,7 @@ fn seat_restored_bodies(
             placement,
             drawn: drawn.get(index).copied().flatten(),
             drawn_parked: None,
+            off_map: false,
             stance_pools: stance_pools.get_mut(index).and_then(Option::take),
             stock: seat.stock,
             death_strategy: seat.death_strategy,

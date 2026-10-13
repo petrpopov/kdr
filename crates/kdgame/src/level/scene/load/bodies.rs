@@ -381,6 +381,7 @@ pub(in crate::level::scene) fn seat_bodies(
             body.placement = placement;
             body.drawn = drawn[index];
             body.drawn_parked = None;
+            body.off_map = false;
             body.stance_pools = stance_pools[index].take();
             // Часы уровня у новой карты свои: заказанное движение той карты не играет.
             body.playing = None;
@@ -394,6 +395,7 @@ pub(in crate::level::scene) fn seat_bodies(
             placement,
             drawn: drawn[index],
             drawn_parked: None,
+            off_map: false,
             stance_pools: stance_pools[index].take(),
             stock: trader_stock.remove(&index),
             // Свежепосаженное тело ничего не играет по заказу — инстанс стоит на строке слепка ([`SNAPSHOT_ACTION`]), это и значит `None`.

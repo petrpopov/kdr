@@ -637,6 +637,77 @@ impl AiWorld for GameScene {
         self.drop_all_passengers(body)
     }
 
+    /// Слот 3 `SimpleBusRoute` ([`crate::logic::ai_bus::BusRoute::classify`]). Без маршрута — `0`, как
+    /// отвечал шов до 1.8 (ремастер).
+    fn bus_cell_kind(&self, body: usize, cell: usize) -> ai_bus::RouteCell {
+        match (self.bus_route_of(body), self.route_xy_of_hex(cell)) {
+            (Some(route), Some(xy)) => route.classify(xy),
+            _ => ai_bus::RouteCell::Plain,
+        }
+    }
+
+    /// Слот 4 с `1` — первая клетка маршрута.
+    fn bus_entry_cell(&mut self, body: usize) -> Option<usize> {
+        let (cell, _) = self.bus_route_of(body)?.entry(None)?;
+        self.hex_of_route_xy(cell)
+    }
+
+    /// Слот 5 — нога маршрута в гексах, в порядке хода, без клетки, на которой автобус стоит
+    /// (путь порта её не включает). Вне маршрута у `game.exe` исключение `"SimpleBusRoute: "`
+    /// (`0x5174C4`); у порта `None` — узел сдаёт ход.
+    fn bus_next_leg(&mut self, body: usize, from: usize) -> Option<Vec<usize>> {
+        let route = self.bus_route_of(body)?;
+        let Some(leg) = self.route_xy_of_hex(from).and_then(|xy| route.next_leg(xy)) else {
+            eprintln!(
+                "kdr level {}: SimpleBusRoute: bus #{body} at hex {from} is off its route",
+                self.level.name
+            );
+            return None;
+        };
+        let path: Vec<usize> = leg
+            .into_iter()
+            .filter_map(|xy| self.hex_of_route_xy(xy))
+            .skip_while(|&hex| hex == from)
+            .collect();
+        (!path.is_empty()).then_some(path)
+    }
+
+    /// `sub_5977D0`: на собственном габарите автобуса нет никого, кроме него.
+    fn bus_lane_clear(&mut self, body: usize) -> bool {
+        self.bus_route_of(body).is_some()
+            && self
+                .body_hex(body)
+                .is_some_and(|hex| self.bus_footprint_free(body, hex))
+    }
+
+    fn bus_take_off_map(&mut self, body: usize) {
+        if self.bus_route_of(body).is_some() {
+            self.take_bus_off_map(body);
+        }
+    }
+
+    /// Хвост состояния `5` (`game.exe` `sub_50F270`): габарит на клетке входа занят — ещё ход
+    /// снаружи; свободен — поставить с курсом на вторую клетку маршрута.
+    fn bus_put_on_map(&mut self, body: usize, cell: usize) -> bool {
+        let Some(route) = self.bus_route_of(body) else {
+            return false;
+        };
+        let toward = route
+            .entry(None)
+            .and_then(|(_, next)| next)
+            .and_then(|xy| self.hex_of_route_xy(xy));
+        if !self.bus_footprint_free(body, cell) {
+            return false;
+        }
+        self.put_bus_on_hex(body, cell, toward);
+        true
+    }
+
+    /// `sub_5AD870(bus, &path, 0x42)` — ходьба ИИ по готовому пути.
+    fn bus_drive(&mut self, body: usize, path: &[usize]) -> bool {
+        self.bus_route_of(body).is_some() && self.start_ai_move(body, path)
+    }
+
     /// Домашняя клетка `sub_598390` — где поставили торгового бота. Движок читает её из потока сейва, у порта его нет — hex размещения (на свежезагруженном уровне — та же клетка, а другого порт не порождает).
     fn bot_home_cell(&self, body: usize) -> Option<usize> {
         self.try_body(body).map(|placement| placement.hex)

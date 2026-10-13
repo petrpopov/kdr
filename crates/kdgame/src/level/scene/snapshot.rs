@@ -117,6 +117,11 @@ pub struct Body {
     /// Инстанс фигуры, УБРАННЫЙ с карты посадкой в носитель ([`GameScene::park_figure`]): слот в `PreparedLevel::characters` и сам инстанс, чтобы высадка вернула фигуру на то же место плотного списка.
     pub(in crate::level::scene) drawn_parked:
         Option<(usize, crate::level::gpu::PlacedCharacterInstance)>,
+    /// Автобус 1.8 снят с карты на конечной маршрута (`sub_597C10`, у `game.exe` `sub_50F4B0`:
+    /// снять с сетки `sub_574EA0`, погасить видимость) и ждёт въезда ([`GameScene::bus_put_on_map`]).
+    /// Слово записи оригинал не трогает — узел ИИ продолжает тикать; у порта клетку такого тела не
+    /// занимает [`World::occupancy_by_hex`], фигура запаркована ([`GameScene::park_figure`]).
+    pub(in crate::level::scene) off_map: bool,
     /// Наборы клипов обеих стоек; `None` — за телом нет вида (техника, торговец, несобравшийся скин).
     pub(in crate::level::scene) stance_pools: Option<BodyPools>,
     /// Что этот торговец продаёт; `None` у всех, кто не прилавок. Экземпляры, а не `StockEntry { sys_name, count }`: ролл `TraderThingFactory` (`sub_54A260`) при посадке разворачивается в отдельные [`carried::Carried`] (заводское заполнение: пустой ствол, полная обойма, [`crate::logic::trade::assortment`]) ещё в [`load_population`], дальше полка живёт предметами: продажа (`sub_588B00` → `sub_517210`) дописывает проданные экземпляры, покупка (`sub_5888C0`) забирает ИМЕННО этот экземпляр с его состоянием. «Имя + счётчик» не хранит состояния и не отличает экземпляры.

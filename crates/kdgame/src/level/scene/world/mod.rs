@@ -1,5 +1,6 @@
 //! Мир сцены: объекты, лифты, техника, гибель.
 
+mod bus_routes;
 mod carriers;
 mod death;
 mod figures;
