@@ -1,6 +1,6 @@
 # kdgame.exe — dynamic lighting, gamma, and ambient recon (why the port renders too dark)
 
-Binary: `/Volumes/T7/Games/ParadiseCrackedRemaster/kdgame.exe` copied to
+Binary: `$KDR_GAME_DIR/kdgame.exe` copied to
 `/tmp/kdgame_lightrecon.exe` (idalib venv, `.venv-ida/bin/python tools/ida_dump.py` +
 `tools/pe_recon.py`, plus several ad-hoc idalib scripts written to `/tmp` for whole-.text
 vtable-offset scans and xref-closure scans that `ida_dump.py`'s env-var interface doesn't

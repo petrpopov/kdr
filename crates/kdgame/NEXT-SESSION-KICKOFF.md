@@ -7,7 +7,7 @@ below is decided. Do NOT re-plan or re-recon — just execute.
 > Continue the kdgame port on branch `feat/kdgame-m2.1-lightmaps`. Recon + plan are done (do NOT re-plan
 > or re-recon). Execute `docs/superpowers/plans/2026-07-28-kdgame-m2.1-lightmaps.md` with
 > `superpowers:executing-plans`, starting at Chunk 1 Task 1 Step 1 (the per-shape TexCoord2 decision
-> gate). T7 drive is mounted at /Volumes/T7/Games/ParadiseCrackedRemaster.
+> gate). The game is at $KDR_GAME_DIR.
 
 ## What is already true
 - **M2 (base-texture static level) is DONE, verified, merged & pushed to `main`** (`93978f9..eef32c7`).
@@ -49,8 +49,8 @@ one, stop and ask.
 ## Verify commands (drive mounted)
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-export KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster
-export KDR_MAPS=/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps
+export KDR_GAME_DIR=<папка игры>
+export KDR_MAPS=$KDR_GAME_DIR/Data_unpacked/kdr_maps/Maps
 cargo test --workspace && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p kdr-game --bin kdrport -- -nointro -nofilms -windowed -level h_house   # visual gate
 ```

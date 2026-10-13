@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), h_house.
 # Замечание владельца 2: сцена Episode1::Scene1 («разговор с bartolomiu») только при ПЕРВОМ
 # разговоре. game.exe: сыгранная сцена вычёркивает строку таблицы sscenes ({ДИЗ} деструктор
 # ScriptScene sub_5B3990 -> Eraser sub_5B1F10 -> sub_5B2410); переводчик пишет строку strigger.

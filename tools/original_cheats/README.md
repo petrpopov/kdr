@@ -57,7 +57,7 @@
 ## Запуск под wine (Mac)
 
 ```bash
-cd /Volumes/T7/Games/ParadiseCrackedRemaster   # чтобы лог лежался рядом с игрой
+cd $KDR_GAME_DIR   # чтобы лог лежался рядом с игрой
 wine /path/to/kdr/tools/original_cheats/build/kdr_trainer.exe &
 wine kdgame.exe                                  # как обычно
 ```

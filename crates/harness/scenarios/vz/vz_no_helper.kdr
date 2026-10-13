@@ -1,4 +1,4 @@
-# Власть Закона (KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions): у kdgame.exe 1.64 «Помощника»
+# Власть Закона (KDR_GAME_DIR=$KDR_STOCK_DIR): у kdgame.exe 1.64 «Помощника»
 # нет — классы и форма HelperScreen в образе остались, но менеджера, куска сейва `logic_helper` и
 # вызывающих показа нет (`docs/spec-b3a-helper.md`). Даже с живыми окнами (`-helper`) новая игра,
 # игровая форма и F1 не открывают ни одной подсказки; в трассе нет `helper_show`.

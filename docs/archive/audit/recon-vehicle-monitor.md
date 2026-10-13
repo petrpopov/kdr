@@ -1,6 +1,6 @@
 # Recon: чем наполняются панели ТЕХНИКИ (`VehicleMonitor`) вверху экрана
 
-Дата: 2026-08-13. Корпус: `kdgame.exe` 1.64 (`~/Developer/projects/main/kdr-recon/kdgame/`).
+Дата: 2026-08-13. Корпус: `kdgame.exe` 1.64 (`$KDR_RECON_DIR/kdgame/`).
 Разметка: **[ДИЗ]** — доказано `tools/pe_disasm.py`; **[ДАН]** — доказано файлами игры;
 **[ВЫВ]** — вывод из псевдокода Hex-Rays (гипотеза).
 

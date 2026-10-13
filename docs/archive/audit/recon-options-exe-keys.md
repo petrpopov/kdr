@@ -1,7 +1,7 @@
 # Recon: полный набор ключей `Options.exe`
 
 Цель разведки: имя / тип / дефолт каждого ключа, который знает `Options.exe`, и точный вид
-записи в `system.cfg`. Бинарник — `/Volumes/T7/Games/ParadiseCrackedRemaster/Options.exe`
+записи в `system.cfg`. Бинарник — `$KDR_GAME_DIR/Options.exe`
 (172 КБ), это **не** `kdgame.exe`.
 
 Разметка доказательности: **[ДИЗ]** — дизассемблер `tools/pe_disasm.py` по `Options.exe`;

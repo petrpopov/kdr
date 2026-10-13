@@ -20,7 +20,7 @@ seams · `api.rs` the `Sound` singleton · `backends/` cpal (prod) + capture
 (tests).
 
 ## Tests & oracle
-`cargo test -p muffle` — hermetic by default; with `/Volumes/T7` mounted the
+`cargo test -p muffle` — hermetic by default; with game data (`KDR_GAME_DIR`) set the
 env-gated oracles also run (golden `.seng` freshness, WAV sample-exact on real
 assets, OGG vs ffmpeg). Live smoke:
 `cargo run -p muffle --example play` (real speakers) and

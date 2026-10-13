@@ -10,7 +10,7 @@
 - **План:** `docs/superpowers/plans/2026-07-24-kdgame-boot-menu-milestone.md` (8 фаз / 18 задач, полный код в плане).
 - **Спека:** `docs/superpowers/specs/2026-07-24-kdgame-boot-menu-milestone-design.md`.
 - **Скилл-флоу:** `superpowers:executing-plans` (inline). TDD: тест → красный → код → зелёный → commit.
-- **Игра:** `/Volumes/T7/Games/ParadiseCrackedRemaster` (запуск: `KDR_GAME_DIR=<игра> cargo run -p kdr-game`).
+- **Игра:** `$KDR_GAME_DIR` (запуск: `KDR_GAME_DIR=<игра> cargo run -p kdr-game`).
 
 ## ⚠️ Окружение (грабли, уже решены — просто делай так)
 - `cargo` НЕ в PATH шелла: каждый Bash-вызов начинай с `export PATH="$HOME/.cargo/bin:$PATH"`.

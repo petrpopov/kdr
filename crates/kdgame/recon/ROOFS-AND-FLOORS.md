@@ -205,7 +205,7 @@ draw-time predicate itself:
 A standalone python probe (outer-archive parser identical in structure to
 `/tmp/kdr_mllev_outer_probe.py`, extended to decode `general/basis` faces/vertices and
 `general/floors`/`transient/floors` child names) was run over all 32 shipped
-`.mllev` files in `/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps/`.
+`.mllev` files in `$KDR_GAME_DIR/Data_unpacked/kdr_maps/Maps/`.
 Results, for every map without exception:
 - `general/floors` children == `['floor1', 'floor2']` (exactly 2, same names, every map).
 - `transient/floors` children == `['floor1', 'floor2']`, each with exactly one `basis`
@@ -322,7 +322,7 @@ Top 15 `flags==2` (upper-storey / roof) materials by face count:
 **B2. Shader resolution — all checked names resolve, with ordinary bodies.** Every
 `flags==2` material name above was looked up (ASCII-case-insensitively, matching the
 port's own `ShaderDef::name.eq_ignore_ascii_case`) in the matching per-level `.shader`
-file under `/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_textures/Shaders/`
+file under `$KDR_GAME_DIR/Data_unpacked/kdr_textures/Shaders/`
 (`h_house.shader`, `china_town.shader`, CRLF/CP1251 text). **All were found**, e.g.:
 
 ```

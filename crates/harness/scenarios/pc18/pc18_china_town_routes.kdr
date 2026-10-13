@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), china_town.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), china_town.
 # Карта грузится, пути LVLSPL (train01, train02) растеризуются в куски клеток при загрузке
 # (sub_4A57D0, карта +2180 уровня game.exe) — строки «LVLSPL … chunk(s)» в журнале.
 # Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).

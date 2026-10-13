@@ -3,7 +3,7 @@
 _idalib decompile of a /tmp copy (`/tmp/vis.dll`, image base `0x10000000`); exports/entry-points from the
 cached `pe_recon.py` pass (`/tmp/vis_recon/`); vtable/RTTI walk + targeted decompiles from
 `vis_recon.py`. Ground truth = real `.mllev` maps under
-`/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps`. Raw decompiles in `dump/`
+`$KDR_GAME_DIR/Data_unpacked/kdr_maps/Maps`. Raw decompiles in `dump/`
 (gitignored). This note is the durable artifact. Facts are from the decompile / real data — never guessed;
 open questions are marked as such._
 

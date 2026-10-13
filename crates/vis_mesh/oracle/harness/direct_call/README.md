@@ -79,7 +79,7 @@ wine /tmp/vis_mesh_dcall/load_spike.exe /tmp/vis_mesh_dcall
 ```
 
 `build.sh` copies the original DLLs from `$KDR_GAME_DIR`
-(default `/Volumes/T7/Games/ParadiseCrackedRemaster`) into the run dir. `load_spike.exe` and the copied
+(required; environment or `../.cargo/config.toml` via `tools/kdr_env.py`) into the run dir. `load_spike.exe` and the copied
 `*.dll` are git-ignored (`.gitignore`).
 
 ## Result (recorded 2026-07-24)

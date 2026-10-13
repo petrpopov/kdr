@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), china_town.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), china_town.
 # Автобусы 1.8 ездят движком порта: два тела city_bus_02 различаются меткой расстановки
 # (china_train1/2 → ai.txt bus(train01)/bus(train02)); конструктор BusNode ставит каждое в
 # случайную клетку своего маршрута LVLSPL (sub_50F590), на ходу мирных узел BusNode ведёт его

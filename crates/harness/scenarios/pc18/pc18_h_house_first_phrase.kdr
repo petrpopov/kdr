@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), h_house.
 # «Первая фраза» (FirstPhraseDrv game.exe 1.8, crates/kdgame/src/logic/ui/first_phrase.rs):
 # 1) Приказ идти: герой с места видит Бартоломью, у которого в phrases_1.txt есть первая фраза,
 #    ещё не сказанная, — ходьба не начинается (очки хода целы), Бартоломью поворачивается к герою.

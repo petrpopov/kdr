@@ -1,13 +1,13 @@
 # Доремастер «Код Доступа: Рай» 1.8.0: данные, `game.exe`, запуск в порте
 
-Разбор 2026-10-12. Установка: `/Volumes/T7/Games/ParadiseCracked_1.8.0` (паки `data/*.pak`,
+Разбор 2026-10-12. Установка: `$KDR_PC18_DIR` (паки `data/*.pak`,
 пароль в `kdr-recon/PASSWORDS.md`, ключ шифра уже в `crates/mll_fs/src/pak_keys.rs`). Корпус
 декомпиляции `game.exe` — `kdr-recon/game/` (`tools/recon_query.py --target game`).
 
 ## Запуск в порте
 
 ```
-KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0 cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed -level h_house -sandbox
+KDR_GAME_DIR=$KDR_PC18_DIR cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed -level h_house -sandbox
 ```
 
 Игру порт узнаёт по ключу шифра паков (`options::game_kind`). Карту 1.8 берёт из

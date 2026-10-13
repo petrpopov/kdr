@@ -159,7 +159,7 @@ tips_of_the_day { rectangle={287,263,477,434}, source=locale/tips.txt, font="Ari
 ## 7. Как воспроизвести recon
 
 ```bash
-cp "/Volumes/T7/Games/ParadiseCrackedRemaster/StartUp.exe" /tmp/StartUp.exe
+cp "$KDR_GAME_DIR/StartUp.exe" /tmp/StartUp.exe
 # 1) callers импортов реестра
 TARGET=/tmp/StartUp.exe OUTDIR=/tmp/su_reg \
   DUMP_IMPORTS=RegOpenKeyA,RegSetValueExA,RegQueryValueExA .venv-ida/bin/python tools/ida_dump.py

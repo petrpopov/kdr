@@ -6,7 +6,7 @@ depth, which is the scope of **Milestone 1** (see
 `docs/superpowers/specs/2026-07-24-kdgame-boot-menu-milestone-design.md`). Deeper per-subsystem
 recon happens just-in-time as each later milestone is planned._
 
-Binary: `/Volumes/T7/Games/ParadiseCrackedRemaster/kdgame.exe` (3.3 MB, x86-32, VS2012/MSVCR110,
+Binary: `$KDR_GAME_DIR/kdgame.exe` (3.3 MB, x86-32, VS2012/MSVCR110,
 image base `0x400000`, entry `0x64012f`). Work on a `/tmp` copy. Raw recon dumps in `recon/raw/`
 (regenerate with `TARGET=/tmp/kdgame_copy.exe OUTDIR=/tmp/kdgame_recon .venv-ida/bin/python
 tools/pe_recon.py`).

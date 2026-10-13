@@ -1,6 +1,6 @@
 # kdgame.exe — multipass stage loop, `tcGen reflection`, `clampmap`, sky/background (recon)
 
-Binary: `/Volumes/T7/Games/ParadiseCrackedRemaster/kdgame.exe` copied to
+Binary: `$KDR_GAME_DIR/kdgame.exe` copied to
 `/tmp/kdgame_m25recon.exe` (idalib venv, `.venv-ida/bin/python`). Builds on
 `crates/kdgame/recon/SHADER-RENDER-STATE.md` (addresses `sub_4B36B0` @ `0x4b36b0`,
 `sub_491C80/CC0/CE0/D30` render-state wrappers, the multi-stage depth rule). Answers Q1–Q5
@@ -442,7 +442,7 @@ content itself.** Three independent checks, all outside this port's own renderer
    `left`'s left edge — none connect; even the ground-to-sky horizon sits at a different image row in
    each face). The SAME non-continuity is present in the untouched, binary-identical stock ВЗ:ПИ 1.64
    engine's own equivalent asset (`Textures.sys/Environment/high_city/*.DDS`, extracted from
-   `/Volumes/T7/Games/PowerOfLawMissions/Data/Res.pak`, password `<пароль ВЗ, см. kdr-recon/PASSWORDS.md>` —
+   `$KDR_STOCK_DIR/Data/Res.pak`, password `<пароль ВЗ, см. kdr-recon/PASSWORDS.md>` —
    the ORIGINAL password, not KDR's patched one) — so each face was always an independently rendered
    per-direction establishing shot, never a sliced continuous cubemap, in the original game too.
    Recon Q4 above already established there is no dedicated sky-rendering code in `kdgame.exe` — a
@@ -474,7 +474,7 @@ faithful reproduction of pre-existing skybox art.
 `shaders.sys/environment_new/<set>` (never plain `environment`), and every `environment_new/<set>`
 `.shader` references the lowercase, unsuffixed texture name (e.g. `front.tga`), which on disk is
 always the 1024×1024 upscaled TGA — never the smaller `<Name>_.tga`/`<Name>.tga.old` siblings some
-sets also carry. Stock ВЗ:ПИ 1.64 (`/Volumes/T7/Games/PowerOfLawMissions`) ships NO
+sets also carry. Stock ВЗ:ПИ 1.64 (`$KDR_STOCK_DIR`) ships NO
 `environment_new` anywhere in its `.pak`s at all — only `Textures.sys/Environment/*` (capital E, no
 `_new`) as 512×512 DXT1 `.DDS` — and its own `Scripts.pak` `levels.txt` (the original ~16-level
 Power-of-Law-Missions campaign) references only that plain `environment` set. KDR's merged

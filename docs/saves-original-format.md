@@ -1,7 +1,7 @@
 # Сейвы оригинала: формат, состав, что делает порт и как сделать так же
 
 Разведка 2026-10-07 по `kdgame.exe` 1.64 (единственная правка KDR в коде — пароль паков, сейвы те
-же), recon-корпус `~/Developer/projects/main/kdr-recon/kdgame/`, `tools/pe_disasm.py` по копии `/tmp/kdgame_chk.exe`.
+же), recon-корпус `$KDR_RECON_DIR/kdgame/`, `tools/pe_disasm.py` по копии `/tmp/kdgame_chk.exe`.
 Сведено с прежней разведкой: `docs/archive/audit/recon-level-load-tree.md` § «Формат файла
 сохранения», `docs/archive/audit/2026-08-23-registry-04-death.md` (труп),
 `docs/archive/superpowers/specs/2026-09-20-saves-design.md` (проект сейвов порта).
@@ -202,7 +202,7 @@ vtable `0x68FDAC` `[ДАН]`) пишет/читает куски ниже. Пр�
 `crates/kdgame/tests/fixtures/msav/` (`save2..save6.sav`, `levels.dat`). Ниже — прежняя запись.
 
 Прежде на этом Mac их **не было**: `~/Library/Application Support/KDRemaster/` содержит только `system.cfg`;
-`/Volumes/T7/Games/ParadiseCrackedRemaster/saves/` — сейвы ПОРТА (JSON) и его
+`$KDR_GAME_DIR/saves/` — сейвы ПОРТА (JSON) и его
 `levels.dat` (`KRLEVELS`); в стоке `PowerOfLawMissions` сейвов нет. Виртуальная машина
 `Windows 11` (Parallels) сейчас приостановлена — не поднимал.
 

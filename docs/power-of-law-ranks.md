@@ -140,7 +140,7 @@ trigger trust_rank_inc = state_temp>2:inc(rank)&reset(state_temp).
 * `cargo test -p kdgame --features scene --lib level::scene::tests::ranks` — на ВЗ (`KDR_STOCK_DIR`,
   пропуск без каталога): `add_rank` из скрипта на `pd_5floor`, лента, лист и торговля, сейв;
   предел таблицы; запись героя; на КДР — звание растёт, показ пуст.
-* Прогонщик: `KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions target/debug/kdr-harness run
+* Прогонщик: `KDR_GAME_DIR=$KDR_STOCK_DIR target/debug/kdr-harness run
   crates/harness/scenarios/vz_ranks.kdr` — новая игра через меню → `pd_5floor`, «Звание:
   сержант» → «ст. сержант» → престиж 10 → офицер протокола → «мл. лейтенант».
 

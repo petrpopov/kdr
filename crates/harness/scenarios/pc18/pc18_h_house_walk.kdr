@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), h_house.
 # 1) Правки ремастера из kdrport_update/kdr/ к 1.8 не подключаются: штурма specops нет.
 # 2) Очки хода есть: у 1.8 нет Scripts/pol/unit_inv.txt, его даёт kdrport_update/pc18/
 #    (таблица ремастера); без него у тел нет очков хода и ходьба запрещена.

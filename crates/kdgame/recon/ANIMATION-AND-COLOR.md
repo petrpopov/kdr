@@ -1,6 +1,6 @@
 # kdgame.exe — `rgbGen`/`alphaGen`/`tcMod`/`zbias` recon (M2.6)
 
-Binary: `/Volumes/T7/Games/ParadiseCrackedRemaster/kdgame.exe` copied to `/tmp/kdgame_m26recon.exe`
+Binary: `$KDR_GAME_DIR/kdgame.exe` copied to `/tmp/kdgame_m26recon.exe`
 (idalib venv, `.venv-ida/bin/python tools/ida_dump.py`, plus three small ad-hoc idalib scripts for
 raw-disasm/xref work `ida_dump.py`'s env-var interface doesn't expose — those scripts were written
 to `/tmp` and are not part of this repo). Builds directly on `SHADER-RENDER-STATE.md` (render-state

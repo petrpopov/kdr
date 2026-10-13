@@ -50,7 +50,7 @@ Terminal** (Terminal.app / iTerm / Ghostty), then fully quit & reopen it.
 export WINEPREFIX="$HOME/.kdr_wineprefix"          # any dir you OWN (wine refuses /tmp)
 export WINEDEBUG=-all
 WINE="/opt/homebrew/bin/wine"                       # or Wine Stable.app/.../bin/wine
-cd "/Volumes/T7/Games/ParadiseCrackedRemaster"
+cd "$KDR_GAME_DIR"
 "$WINE" wineboot --init                             # once, to bootstrap the prefix
 "$WINE" StartUp.exe &                               # the shaped launcher window appears
 

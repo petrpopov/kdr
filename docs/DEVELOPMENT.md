@@ -88,6 +88,43 @@ python3 tools/check_layers.py        # слои kdgame не нарушены
 
 Тесты kdgame — только в отладочном профиле, `CARGO_TARGET_DIR` не задавать. Все слои (карты, корпус всех карт, видеокарта) и что им нужно — в [`crates/kdgame/tests/README.md`](../crates/kdgame/tests/README.md). Полный прогон `cargo test --workspace` долгий.
 
+### Где лежат данные игр: переменные окружения
+
+В репозитории нет путей машины разработчика: тесты, примеры (`crates/*/examples`), прогонщик сценариев (`kdr-harness`) и скрипты `tools/` берут папки игр **только** из переменных окружения. Имена определены в одном месте — крейт `crates/test_paths` (`kdr_test_paths`), для скриптов — `tools/kdr_env.py`.
+
+| переменная | что |
+|---|---|
+| `KDR_GAME_DIR` | «Код Доступа: Рай» ремастер — основная установка (её же читает игра, см. раздел 5) |
+| `KDR_REMASTER205_DIR` | ремастер 2.05 |
+| `KDR_REMASTER21_DIR` | ремастер 2.1 |
+| `KDR_STOCK_DIR` | «Власть Закона: Полицейские истории» 1.64 |
+| `KDR_PC18_DIR` | «Код Доступа: Рай» 1.8.0 (до ремастера) |
+| `KDR_PC_ORIGINAL_DIR` | «Код Доступа: Рай» первого издания (2002), только проверка ключей паков |
+| `KDR_RECON_DIR` | корпус декомпиляции (приватный репозиторий `kdr-recon`) |
+
+Частные переопределения (`KDR_MAPS`, `KDR_MODELS`, `KDR_DATA_UNPACKED`, `KDR_PAK_DIR`, `KDR_UNPACKED_DIR`, `KDR_SENG_DIR`, `KDR_BINK_DIRS`) по умолчанию считаются от `KDR_GAME_DIR`.
+
+Нет переменной — тест, которому нужна эта установка, пропускается и печатает `skip: переменная … не задана`. Исключение — слои `scene`/`corpus`/`gpu` крейта `kdgame`: им без `KDR_GAME_DIR` включаться незачем, они падают с понятным сообщением. Примеры и `kdr-harness` без `KDR_GAME_DIR` останавливаются с ошибкой; скрипты `tools/` — тоже (`tools/kdr_env.py`).
+
+**Чтобы не экспортировать руками**, значения кладутся в `.cargo/config.toml` секцией `[env]` в каталоге **выше** репозитория (cargo ищет `.cargo/config.toml` в текущем каталоге и во всех родительских, так что файл в родительском каталоге действует на все проекты внутри, включая рабочие копии `git worktree`). Сам файл в репозиторий не попадает. Пример `<родитель репозитория>/.cargo/config.toml`:
+
+```toml
+[env]
+KDR_GAME_DIR = "/путь/к/ParadiseCrackedRemaster"
+KDR_REMASTER205_DIR = "/путь/к/ParadiseCrackedRemaster_2.05"
+KDR_REMASTER21_DIR = "/путь/к/ParadiseCrackedRemaster_2.1"
+KDR_STOCK_DIR = "/путь/к/PowerOfLawMissions"
+KDR_PC18_DIR = "/путь/к/ParadiseCracked_1.8.0"
+KDR_PC_ORIGINAL_DIR = "/путь/к/ParadiseCracked"
+KDR_RECON_DIR = "/путь/к/kdr-recon"
+```
+
+Переменная, заданная в окружении, главнее значения из файла. Скрипты `tools/` (их запускает не cargo) читают тот же файл сами через `tools/kdr_env.py`; shell-скрипты — так же: `GAME="$(python3 tools/kdr_env.py KDR_GAME_DIR)"`.
+
+Учтите: `[env]` действует и на `cargo run`, поэтому `cargo run -p kdr-game` при заданном там `KDR_GAME_DIR` всегда открывает эту папку (переменная главнее запомненной установки). Чтобы запустить другую игру — задайте `KDR_GAME_DIR` явно в команде или запускайте через окно настроек.
+
+Проверить, что тесты обходятся без данных: `env -u KDR_GAME_DIR … cargo test` не помогает (cargo снова подставит значение из файла) — временно переименуйте `.cargo/config.toml`.
+
 ## 4. Устройство репозитория
 
 ```
@@ -105,6 +142,7 @@ crates/
   startup/        окно запуска (аналог StartUp.exe)
   game/           итоговая программа kdrport
   harness/        прогонщик сценариев без окна (снимки, проверки)
+  test_paths/     пути к данным игр для тестов (переменные окружения, раздел 3)
 kdrport_update/   правки данных игры, которые порт кладёт поверх паков
 docs/ tools/ ci/ packaging/ .woodpecker/
 ```

@@ -1,4 +1,4 @@
-# Сток ВЗ (KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions): постоянный сток-тест
+# Сток ВЗ (KDR_GAME_DIR=$KDR_STOCK_DIR): постоянный сток-тест
 # меню — клики по ВСЕМ ПЯТИ кнопкам MainMenu стоковой поставки (game/cinematic/
 # options/credits/exit, [ДАН] Scripts/Interface/MainMenu.txt) с ожиданиями форм.
 # Вход через те же hit-test'ы, что и у живого окна.

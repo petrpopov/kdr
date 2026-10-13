@@ -217,7 +217,7 @@ field in `LightmapAtlas::declared_size_mismatch`, so all 32 maps load.
 
 ### Remaster authors' source lightmaps (`R4.13/Grid.zip` → `LM.7z`) — not the shipped atlas
 
-The remaster team's archive (`/Volumes/T7/R4.13/Grid.zip`, `Grid/LM.7z`, files dated
+The remaster team's archive (`<архив ремастера R4.13>/Grid.zip`, `Grid/LM.7z`, files dated
 2019-10) holds 960 BMPs under `LM/<level>/<level>N.bmp` for 29 levels (+ an empty `done`),
 plus `<level>.zi` — a plain ZIP of the same BMPs. They are **per-object chart sheets**
 (16²..256², 24-bit, unused texels filled pure green `(51,255,51)`), not 1024² atlas pages.

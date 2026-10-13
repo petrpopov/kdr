@@ -1,4 +1,4 @@
-# Сток ВЗ (KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions): звания
+# Сток ВЗ (KDR_GAME_DIR=$KDR_STOCK_DIR): звания
 # (docs/power-of-law-ranks.md). Новая игра через меню -> pd_5floor (startlevel.txt);
 # у игрока звание из people.txt (`rank` = 4, «сержант» в scripts/ranks.txt), лист
 # персонажа пишет имя звания; глагол add_rank (тот же вход, что у скрипта) поднимает его

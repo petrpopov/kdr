@@ -41,7 +41,7 @@ Spike go/no-go: `SPIKE-RESULT.md`. Paths in the commands below are relative to t
 ```bash
 # (run from the repo root)
 # Stage 1 — remap (only if the target/addresses change). tools/ + .venv-ida are shared (repo root):
-cp "/Volumes/T7/Games/ParadiseCrackedRemaster/Options.exe" /tmp/orig_options.exe
+cp "$KDR_GAME_DIR/Options.exe" /tmp/orig_options.exe
 TARGET=/tmp/orig_options.exe MAP_OUT=crates/options/oracle/map/Options.json MAP_BINARY=Options.exe \
   MAP_TARGETS='DefaultConfig=0x407C20,setInt=0x406D90,setFloat=0x406F50,setStr=0x406BC0,save=0x406380,load=0x404B40' \
   MAP_NOTES='load=UNVERIFIED: low-level file-slurp thiscall(this,FILE*,const char*); NOT the config parser' \

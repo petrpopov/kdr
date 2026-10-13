@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), h_house.
 # Сквозная проверка этапов 6-7: разговор с Бартоломью -> триггер переводчика pc18_ss_e0_0
 # (scripts/sscenes/episode0.txt, «use bartolomiu» на h_house) -> сцена Episode1::Scene1 из
 # kdrport_update/pc18/Scripts/acts/pc18_scenes.act: герой бежит к клетке (8,15), камера следом,

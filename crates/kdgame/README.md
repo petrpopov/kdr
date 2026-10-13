@@ -28,7 +28,7 @@ deferred visual oracle) are in `oracle/KNOWN_DIVERGENCES.md`.
 Game data is not committed. Point the executable at the installed game:
 
 ```bash
-export KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster
+export KDR_GAME_DIR=<папка игры>
 ```
 
 Films play straight from the game's `.bik` files (pure-Rust Bink decoder, `crates/bink`,
@@ -41,11 +41,11 @@ use it only as the reference in `cargo test -p bink --test reference`.
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game
-KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game -- -nointro
+KDR_GAME_DIR=<папка игры> cargo run -p kdr-game
+KDR_GAME_DIR=<папка игры> cargo run -p kdr-game -- -nointro
 
 # Straight into a level (use --release; a map is 10k-33k triangles)
-KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
+KDR_GAME_DIR=<папка игры> \
   cargo run -p kdr-game --release -- -nointro -nofilms -windowed -level h_house
 ```
 

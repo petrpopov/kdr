@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), lift.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), lift.
 # Сцена Episode2::Scene2 game.exe (предательство Тома): шесть soldier в зоне syndicate, Том уходит
 # с уровня (sub_5B0B80 = disappear), камера к солдатам; солдаты идут ШАГОМ к шести клеткам вокруг
 # игрока (sub_5B83A0, глагол порта kdr_surround) и поворачиваются к нему (kdr_face).

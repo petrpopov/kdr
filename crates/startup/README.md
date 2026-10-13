@@ -31,7 +31,7 @@ launch the game / open websites, single-instance guarded, close on the `close`/`
 
 ```bash
 # Run the launcher against a Launcher directory (contains profile.lsf + images/ + sounds/ + locale/):
-cargo run -p startup -- "/Volumes/T7/Games/ParadiseCrackedRemaster/Launcher"
+cargo run -p startup -- "$KDR_GAME_DIR/Launcher"
 
 # Emit an importable install.reg (HKLM install key) instead of running — registry stays clean by
 # default; this is the ONLY way the port ever touches the registry, and only on request:

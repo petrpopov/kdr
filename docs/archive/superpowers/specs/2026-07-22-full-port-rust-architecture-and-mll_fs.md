@@ -248,8 +248,8 @@ cargo test -p mll_fs
 **2. Full check — including the differential oracle vs the ORIGINAL `mll_fs.dll` on real paks.**
 Expect `20 passed; 0 failed`:
 ```bash
-KDR_PAK_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster/Data \
-KDR_UNPACKED_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked \
+KDR_PAK_DIR=$KDR_GAME_DIR/Data \
+KDR_UNPACKED_DIR=$KDR_GAME_DIR/Data_unpacked \
 KDR_PAK_PASSWORD='<пароль ремастера, см. kdr-recon/PASSWORDS.md>' \
 cargo test -p mll_fs
 ```
@@ -271,7 +271,7 @@ module:
   (in the module the ledger names) → *does the map point at real code, not wishful text?* Rows whose
   `ours` is `(subsumed) …` name no concrete symbol and are reported as such.
 ```bash
-tools/check_exports.py /Volumes/T7/Games/ParadiseCrackedRemaster/mll_fs.dll \
+tools/check_exports.py $KDR_GAME_DIR/mll_fs.dll \
     crates/mll_fs/oracle/portmap.json          # 3rd arg = crate src dir; defaults to <portmap>/../../src
 ```
 **Exit 0 / `PASS`** = both sides complete. It fails (exit 1), naming the gap, if a new/uncovered

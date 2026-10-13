@@ -18,7 +18,7 @@ for a byte-exact round-trip.
 
 ## Tests & oracle
 `cargo test -p vis` — hermetic by default (unit round-trips + `tests/synthetic_roundtrip.rs` for all
-13 classes). With `/Volumes/T7` mounted (or `$KDR_MAPS` set) the env-gated
+13 classes). With `<диск с играми>` mounted (or `$KDR_MAPS` set) the env-gated
 `tests/mllev_vis_oracle.rs` restores the 32 real `.mllev` maps through the **typed** factories and
 asserts byte-exact re-serialization of the 7 golden classes (+ depth walk + sabotage). The shipped
 `[Vis.Shape]` OptionSets are all **non-empty** and round-trip byte-exact — empirical proof that the

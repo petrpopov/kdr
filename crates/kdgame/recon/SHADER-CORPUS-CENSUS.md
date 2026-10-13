@@ -516,7 +516,7 @@ corpus.** This is a measured negative result, not a failure to search: the corpu
 `LiftGround1_4Shad` in both `lift.shader` and `lift_temp.shader`, and `RP_GroundShad` in
 `radar.shader`), but none of them is spelled `groundfon` nor any close variant of it. If a
 `groundfon` material is expected to exist, it is not present in this game build's shipped data
-under `/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked`.
+under `$KDR_GAME_DIR/Data_unpacked`.
 
 ---
 

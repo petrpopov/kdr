@@ -22,7 +22,7 @@ Per the M2.7 plan, one bounded attempt was made before deferring, widened to cov
 copies since the DLLs are byte-identical (`CLAUDE.md`'s diff finding):
 
 1. **Both the KDR remaster (`kdgame.exe`) and the stock ВЗ:ПИ 1.64 install
-   (`/Volumes/T7/Games/PowerOfLawMissions`'s `polmis.exe`) were tried**, not just the
+   (`$KDR_STOCK_DIR`'s `polmis.exe`) were tried**, not just the
    previously-blocked KDR copy — since the engine is proven byte-identical, a frame from either is
    a valid engine reference.
 2. **The previously-known blocker (`oracle/reference/README.md`, `HANDOFF.md`) still

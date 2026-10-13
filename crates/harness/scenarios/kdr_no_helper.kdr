@@ -1,4 +1,4 @@
-# КДР ремастер (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster): у kdgame.exe 1.64 (и 2.1)
+# КДР ремастер (KDR_GAME_DIR=$KDR_GAME_DIR): у kdgame.exe 1.64 (и 2.1)
 # «Помощника» нет — классы и форма HelperScreen в образе остались мёртвым кодом: менеджера,
 # куска сейва `logic_helper` и вызывающих показа нет (`docs/spec-b3a-helper.md`). Даже с живыми
 # окнами (`-helper`) новая игра из меню, вступительная сцена, F1 и журнал не открывают ни одной

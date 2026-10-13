@@ -177,7 +177,7 @@ _Method: `python3 tools/recon_query.py --target kdgame func sub_43BB80` (and `su
 kdgame recon corpus (idalib/Hex-Rays 9.4, not re-run live). A Python byte-follower mirroring those
 reads (`/tmp/skel_follow.py`, scratch, not committed — this document + `src/model/skel.rs` +
 `tests/model_skel.rs` are the durable artifacts) confirmed the layout against
-`find /Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked -iname '*.SKEL'`. The quaternion
+`find $KDR_GAME_DIR/Data_unpacked -iname '*.SKEL'`. The quaternion
 component-order claim was additionally hand-traced instruction-by-instruction from `sub_440200`'s
 decompile (integer index swaps only — the specific class of Hex-Rays output this project's other
 recon has NOT caught lying, as opposed to float immediates / SSE loops, which have)._

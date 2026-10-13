@@ -1,4 +1,4 @@
-# Власть Закона (KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions), pd_5floor.
+# Власть Закона (KDR_GAME_DIR=$KDR_STOCK_DIR), pd_5floor.
 # Ближайшие к Кэти двери (armory_door, store_door) несут `Use=uo_autodoor` с ЗАГЛАВНОЙ буквы
 # (карты ВЗ так пишут ключи: `Use`, `HitPoints`). Оригинал переводит ключ и значение свойства
 # в нижний регистр до сравнений (ReadVars sub_42B440: tolower 0x42B7D5 / 0x42B844), порт искал

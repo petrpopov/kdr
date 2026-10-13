@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), prison.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), prison.
 # Пролёт Camera01 из models/prison.cameras (сцена Episode2::Scene1, вход в тюрьму): глагол
 # camspline ставит камеру на ключи файла; пролёт 10.9 с, после него камера свободна.
 # Сцена ставится прямо швом `sandbox act` (условие запуска — переводчик, pc18_sscenes.act).

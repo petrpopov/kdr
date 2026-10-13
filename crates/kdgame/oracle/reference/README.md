@@ -9,7 +9,7 @@ The absolute `/tmp` artifact paths below are local run evidence only and are not
 `../map/LevelLoad.json`. The original Wine attempt on 2026-07-25 did not yield a trace:
 
 ```text
-cd /Volumes/T7/Games/ParadiseCrackedRemaster
+cd $KDR_GAME_DIR
 /Applications/Wine Stable.app/Contents/Resources/wine/bin/wine \
   kdgame.exe -nointro -nofilms -windowed -level h_house
 # exit 5; /tmp/kdr-task11-original-wine.log
@@ -36,7 +36,7 @@ are byte-identical, `CLAUDE.md`'s diff finding) since the earlier attempts above
 copy. Non-interactive Parallels launch (`prlctl exec`, session 0/SYSTEM, no interactive desktop)
 of a `\\Mac\Home`-shared copy of each exe:
 
-- `polmis.exe` (stock ВЗ:ПИ 1.64, `/Volumes/T7/Games/PowerOfLawMissions`) and `kdgame.exe` (KDR)
+- `polmis.exe` (stock ВЗ:ПИ 1.64, `$KDR_STOCK_DIR`) and `kdgame.exe` (KDR)
   **crash identically**: Windows Error Reporting logged `Exception code: 0xc0000005`,
   `Fault offset: 0x001231ea`, module time stamp `0x55901c15` (`2015-06-28 16:08:53` UTC -- the same
   build date `CLAUDE.md`'s PE-timestamp diff already established independently) for BOTH binaries,
@@ -60,8 +60,8 @@ of a `\\Mac\Home`-shared copy of each exe:
 Command (the mounted proprietary corpus stays outside the checkout):
 
 ```bash
-KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
-KDR_MAPS=/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps \
+KDR_GAME_DIR=<папка игры> \
+KDR_MAPS=$KDR_GAME_DIR/Data_unpacked/kdr_maps/Maps \
 cargo test -p kdgame --test level_corpus -- --nocapture
 ```
 
@@ -106,7 +106,7 @@ port's diagnostic checkerboard.
 
 ## Native launch evidence (macOS)
 
-All three launches used `KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p
+All three launches used `KDR_GAME_DIR=<папка игры> cargo run -p
 kdr-game --bin kdrport -- -nointro -nofilms -windowed -level <name>` and were bounded background runs,
 then terminated cleanly. Their screenshots are outside the repo:
 

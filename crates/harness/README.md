@@ -6,10 +6,10 @@ offscreen-рендер делается только по команде `screen
 
 ```bash
 # прогон сценария (требует KDR_GAME_DIR с реальными данными):
-KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
+KDR_GAME_DIR=<папка игры> \
     cargo run -p kdr-harness -- run crates/harness/scenarios/menu_start.kdr
 # прогон ВСЕХ сценариев каталога по порядку + сводный index.html:
-KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
+KDR_GAME_DIR=<папка игры> \
     cargo run -p kdr-harness -- run crates/harness/scenarios/
 # отчёты: harness/scenarios/out/<имя>/report.json + report.html + trace.jsonl;
 # для каталога ещё harness/scenarios/out/index.html; итог -- в stdout по-русски

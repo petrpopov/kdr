@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), h_house.
 # Переводчик 1.8 (docs/preremaster-convert-spec.md, этапы 5-6): имена из колонок таблиц 1.8
 # (locale2.txt перевода), задания quests_1.txt -> pc18_quests_1.act + реплики в locale.txt.
 # 1) Имя героя на листе персонажа не пустое: people.player.name 1.8 «Хакер».

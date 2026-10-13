@@ -56,10 +56,10 @@ cargo fmt -p storage --check && cargo clippy -p storage --all-targets -- -D warn
 ### Ground-truth oracle (primary — no original DLL needed)
 `tests/mllev_ground_truth.rs` reads real `.mllev` map files and byte-compares `Repository::restore`
 → re-`store` to the original bytes — the `storage` analogue of `mll_fs`'s
-`data_unpacked_oracle.rs`. Env-gated (`KDR_MAPS`, defaulting to the mounted T7 drive path); skips
+`data_unpacked_oracle.rs`. Env-gated (`KDR_MAPS`, defaulting to `$KDR_GAME_DIR/Data_unpacked/kdr_maps/Maps`); skips
 cleanly when the game data isn't present.
 ```bash
-KDR_MAPS=/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps \
+KDR_MAPS=$KDR_GAME_DIR/Data_unpacked/kdr_maps/Maps \
   cargo test -p storage --test mllev_ground_truth
 ```
 Current results: **32/32 maps** have their first mesh repository round-trip byte-exact, and **all

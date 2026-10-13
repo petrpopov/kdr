@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), h_house.
 # Сцена Episode1::Scene1 game.exe (kdrport_update/pc18/Scripts/acts/pc18_scenes.act): герой бежит
 # к клетке на гекс (8,15), камера следом, потом уход на china_town (выход этого гекса).
 # Условие запуска (разговор с bartolomiu) пишет переводчик (pc18_sscenes.act); здесь сцена

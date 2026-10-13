@@ -1,6 +1,6 @@
 # kdgame.exe — `.shader` text → Direct3D7 render state (recon)
 
-Binary: `/Volumes/T7/Games/ParadiseCrackedRemaster/kdgame.exe` copied to
+Binary: `$KDR_GAME_DIR/kdgame.exe` copied to
 `/tmp/kdgame_shaderrecon.exe` (do not edit in place — IDA writes `.id0/.id1/.id2/.nam/.til`
 sidecar files next to the copy). Recon done with the headless idalib venv
 (`tools/ida_dump.py`, `tools/pe_recon.py`) plus ad-hoc idalib scripts (raw byte scans,

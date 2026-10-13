@@ -15,11 +15,12 @@
 - Пошаговая отладка в lldb: `--profile debugging` (без оптимизаций, полная отладочная информация).
 
 ## Тулчейн
-- IDA Pro 9.4 headless (idalib): venv `.venv-ida`, шаблон `tools/ida_headless_test.py`, декомпиляция `tools/ida_dump.py`. Только по копии в /tmp; не запускать два idalib-процесса на один бинарник. Recon kdgame через граф/корпус (`docs/archive/RECON-CHEATSHEET.md`), не grep. Корпус (`~/Developer/projects/main/kdr-recon`) — отдельный приватный репозиторий `github.com/petrpopov/kdr-recon` (база IDA там сжатая, `kdgame.exe.i64.zst`); в этот репозиторий не коммитить.
+- IDA Pro 9.4 headless (idalib): venv `.venv-ida`, шаблон `tools/ida_headless_test.py`, декомпиляция `tools/ida_dump.py`. Только по копии в /tmp; не запускать два idalib-процесса на один бинарник. Recon kdgame через граф/корпус (`docs/archive/RECON-CHEATSHEET.md`), не grep. Корпус (`$KDR_RECON_DIR`) — отдельный приватный репозиторий `github.com/petrpopov/kdr-recon` (база IDA там сжатая, `kdgame.exe.i64.zst`); в этот репозиторий не коммитить.
 - Windows-кросс: mingw-w64 (`i686-w64-mingw32-*`). Оракл модуля: `<модуль>/faithful/oracle/` (DLL под wine direct-call, exe через Frida).
-- Запуск: `KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed -level h_house`
+- Запуск: `KDR_GAME_DIR=<папка игры> cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed -level h_house`
 
 ## Данные
-- Сток для сравнения: `/Volumes/T7/Games/PowerOfLawMissions/`.
+- Пути к играм — только переменные окружения (`KDR_GAME_DIR`, `KDR_REMASTER205_DIR`, `KDR_REMASTER21_DIR`, `KDR_STOCK_DIR`, `KDR_PC18_DIR`, `KDR_RECON_DIR`; описание — `docs/DEVELOPMENT.md`). Значения машины владельца — в `../.cargo/config.toml` секцией `[env]` (вне репозитория; cargo подставляет сам, скрипты читают через `tools/kdr_env.py`). Путей машины в репозиторий не писать.
+- Сток для сравнения: `$KDR_STOCK_DIR/`.
 - Пароли паков: у каждой версии свой, лежат в `kdr-recon/PASSWORDS.md`; порт хранит только ключи шифра (`crates/mll_fs/src/pak_keys.rs`, генерирует `kdr-recon/tools/pak_keys.py`) и подбирает ключ к паку сам. Распаковать вручную: `unzip -P '<pw>' file.pak -d out/`.
 - Память: engram (проект `kdr`) + `~/.claude/projects/-Users-petrpopov-Developer-projects-main-kdr/memory/`.

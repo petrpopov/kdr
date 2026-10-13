@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house, -sandbox.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), h_house, -sandbox.
 # Вне боя очки хода видны (таблица unit_inv ремастера из kdrport_update/pc18/), герой ходит по
 # клику, а очки не тратятся (бой выключен, ход остаётся у игрока).
 # Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).

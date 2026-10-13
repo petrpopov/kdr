@@ -1,4 +1,4 @@
-# Власть Закона (KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions): правки КДР из
+# Власть Закона (KDR_GAME_DIR=$KDR_STOCK_DIR): правки КДР из
 # kdrport_update/kdr/ (наш __sys.act с `trigger inc_nturns`) к ВЗ не подключаются — у ВЗ свой
 # `inc_nturns` в 0_trigger.act. Проверка — в журнале прогона строка
 # `kdr pol: trigger inc_nturns fired` ровно одна на начало хода (раньше было две).

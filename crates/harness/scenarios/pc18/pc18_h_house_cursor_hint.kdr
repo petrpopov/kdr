@@ -1,4 +1,4 @@
-# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), h_house.
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), h_house.
 # Курсор над мирным NPC: менеджер «использовать» (CT_CANUSE) и имя тела строкой подсказки.
 # Шрифт подсказки game.exe 1.8 берёт из ПЕРВОЙ строки Cursors.txt ({ДИЗ} ctor sub_4D6120:
 # sub_46DDA0(file,1,9)); в данных 1.8 шрифт есть только у CT_NORMAL. С правилом kdgame
