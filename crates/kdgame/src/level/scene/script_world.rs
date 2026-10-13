@@ -1488,6 +1488,27 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         Some(duration)
     }
 
+    fn all_floors_shown(&self) -> bool {
+        self.world.floor_visibility == FloorVisibility::All
+    }
+
+    /// Тот же байт, что клавиша `Home` ([`crate::level::gpu::FloorVisibility`]), второй писатель —
+    /// `PoL::CamSplineAct` (через слот 76 уровня, граф вызовов его не видит).
+    fn show_all_floors(&mut self, all: bool) {
+        let wanted = if all {
+            FloorVisibility::All
+        } else {
+            FloorVisibility::GroundOnly
+        };
+        if self.world.floor_visibility != wanted {
+            self.world.floor_visibility = wanted;
+            eprintln!(
+                "kdr level {}: floors {wanted:?} (camspline)",
+                self.level.name
+            );
+        }
+    }
+
     /// ≙ `sub_6341B0` (`0x6341B0`): сцена ждёт ухода виджета `"LoadingScreen"`. Чтение функции целиком (и почему уровень порта отвечает «открыто») — [`crate::logic::script_scene::ScriptSceneMode::gate_open`].
     fn scene_gate_open(&self) -> bool {
         crate::logic::script_scene::ScriptSceneMode::gate_open(self.ui.screens)

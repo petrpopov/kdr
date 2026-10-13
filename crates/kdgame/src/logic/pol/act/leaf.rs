@@ -32,7 +32,10 @@ impl LeafAct {
             },
             ActVerbKind::CamFocus => Timing::CamFocus { started_at: 0.0 },
             // `cam` и `camspline` — один узел 42 (`CAMSPLINE_ACT`), один класс.
-            ActVerbKind::CamSpline | ActVerbKind::Cam => Timing::CamSpline { ends_at: 0.0 },
+            ActVerbKind::CamSpline | ActVerbKind::Cam => Timing::CamSpline {
+                ends_at: 0.0,
+                all_floors_before: false,
+            },
             // Конструктор `PoL::CamFollowAct` оставляет `+24` (сущность) пустым — и здесь так же.
             ActVerbKind::CamFollow => Timing::CamFollow { attached: false },
             // Конструктор `PoL::DoorAct` `sub_62FF20` оставляет `+24` (остаток) нулём, его заполняет `start`.
@@ -91,10 +94,18 @@ impl Act for LeafAct {
                 };
             }
             // `CamSplineAct::start` 0x631F90: пролёт уровня оператору, конец = сейчас + длина.
-            Timing::CamSpline { ends_at } => {
+            Timing::CamSpline {
+                ends_at,
+                all_floors_before,
+            } => {
+                *all_floors_before = ctx.world().all_floors_shown();
                 if let Some(seconds) = crate::logic::pol::act_cam::spline_start(&self.args, ctx) {
                     *ends_at = ctx.time + seconds;
                 }
+                // Хвост `start` безусловный, и при пустом пролёте тоже: `{ДИЗ}` слот 76 уровня
+                // (`sub_420A40`, `mov byte ptr [0x70c048], al`) с `1` — на время пролёта видны все
+                // этажи, крыши тоже.
+                ctx.world().show_all_floors(true);
             }
             // `CamFollowAct::start` 0x631E70 ищет тело ОДИН раз и помнит, нашёл ли; наведение — в
             // каждом `update`.
@@ -152,9 +163,15 @@ impl Act for LeafAct {
                 }
             }
             // `CamSplineAct::update` 0x632150: `now − end >= 0` → готов.
-            Timing::CamSpline { ends_at } => {
+            Timing::CamSpline {
+                ends_at,
+                all_floors_before,
+            } => {
                 if ctx.time - *ends_at >= 0.0 {
                     self.done = true;
+                    // `sub_632150`: тот же слот 76 со значением `+32`, снятым в `start`.
+                    let before = *all_floors_before;
+                    ctx.world().show_all_floors(before);
                 }
             }
             // `CamFollowAct::update` 0x631EA0 наводит КАЖДЫЙ кадр и `done` не ставит — проверки

@@ -190,6 +190,16 @@ pub trait ScriptWorld {
         None
     }
 
+    /// Слот 72 уровня kdgame (`sub_41E3E0`: `mov al, [0x70c048]`) — рисуются ли все этажи (крыши),
+    /// тот же байт, что переключает `Home`. Читает `PoL::CamSplineAct::start` (`sub_631F90`).
+    fn all_floors_shown(&self) -> bool {
+        false
+    }
+
+    /// Слот 76 уровня kdgame (`sub_420A40`: `mov [0x70c048], al`): показать все этажи или только
+    /// нижний. `PoL::CamSplineAct` ставит `1` на время пролёта и возвращает прежнее на конце.
+    fn show_all_floors(&mut self, _all: bool) {}
+
     /// ≙ `PoL::MovePersonAct::start` (`0x633810`), все семь шагов:
     ///
     /// 1. найти тело по `sys_id` (`sub_5C6A50`, обход сущностей уровня, сравнивающий

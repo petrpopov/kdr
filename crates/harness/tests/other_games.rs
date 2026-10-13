@@ -138,6 +138,13 @@ fn preremaster_prison_plays_camera01() {
         log.contains("camspline(Camera01, 0)"),
         "пролёт поставлен:\n{log}"
     );
+    // `CamSplineAct` (`sub_631F90`/`sub_632150`): на время пролёта видны все этажи, на конце —
+    // прежнее (на входе в уровень — только нижний).
+    let shown = log.find("floors All (camspline)").expect("крыши на пролёт");
+    let back = log
+        .find("floors GroundOnly (camspline)")
+        .expect("крыши снова сняты");
+    assert!(shown < back, "сначала показ, потом возврат");
 }
 
 /// КДР 1.8: пути `LVLSPL` `china_town` читаются при загрузке карты и режутся на куски клеток.
