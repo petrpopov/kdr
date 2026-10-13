@@ -91,10 +91,16 @@ fn a_named_condition_with_a_constant_body_is_true_from_the_start() {
 #[test]
 fn the_port_scene_verbs_parse_as_verbs() {
     let script =
-        parse(b"x = kdr_face(a,b) & kdr_place(a,54,34) & kdr_surround(a,b) & kdr_runto(a,b);");
+        parse(b"x = kdr_face(a,b) & kdr_place(a,54,34) & kdr_surround(a,b) & kdr_runto(a,b) & kdr_vanish(a,heroes);");
     assert!(script.skipped.is_empty(), "{:?}", script.skipped);
     let text = format!("{script:?}");
-    for verb in ["KdrFace", "KdrPlace", "KdrSurround", "KdrRunTo"] {
+    for verb in [
+        "KdrFace",
+        "KdrPlace",
+        "KdrSurround",
+        "KdrRunTo",
+        "KdrVanish",
+    ] {
         assert!(text.contains(verb), "{verb} не разобран: {text}");
     }
     let plain = format!("{:?}", parse(b"x = face & place;"));
@@ -158,6 +164,34 @@ fn e1_scene7_plays_once_when_both_of_its_rows_fire_in_one_frame() {
     settle(&mut runtime);
     let fired = runtime.fired().to_vec();
     assert_eq!(times_fired(&runtime, "pc18_e1_scene7_run"), 1, "{fired:?}");
+}
+
+/// Ролики `FinalVideo` и проводы эпизода переводчика ждут `episode(N)`. Эпизод кампании
+/// приходит на вход в уровень (`enter_level_in_episode`); раньше его писали только сейв и импорт
+/// `.sav`, и `episode(1)` в живой игре был ложен всегда — `e2_1.bik` не играл (замечание
+/// владельца «ни один ролик не показался»).
+#[test]
+fn the_episode_one_finalvideo_row_fires_on_entering_lift_in_episode_one() {
+    let rows = "strigger pc18_ss_e0_1 = context(lift) & episode(1) & pc18_guard_e1_finalvideo : pc18_scene_e1_finalvideo.\r\n";
+    let mut runtime = PolRuntime::from_sources(vec![
+        ("pc18_scenes.act".to_owned(), scenes_file()),
+        ("pc18_sscenes.act".to_owned(), rows.as_bytes().to_vec()),
+    ]);
+    let party = ["player".to_owned()];
+    runtime.enter_level_in_episode("lift", Some(0), 0, &party);
+    settle(&mut runtime);
+    assert_eq!(
+        times_fired(&runtime, "pc18_ss_e0_1"),
+        0,
+        "эпизод 0 — ролика нет"
+    );
+    runtime.enter_level_in_episode("cityhall", Some(0), 0, &party);
+    settle(&mut runtime);
+    runtime.enter_level_in_episode("lift", Some(1), 0, &party);
+    settle(&mut runtime);
+    let fired = runtime.fired().to_vec();
+    assert_eq!(times_fired(&runtime, "pc18_ss_e0_1"), 1, "{fired:?}");
+    assert_eq!(runtime.registry().episode(), 1);
 }
 
 /// Замечание владельца 2: сцена `Episode1::Scene1` («разговор с bartolomiu») — только на первом

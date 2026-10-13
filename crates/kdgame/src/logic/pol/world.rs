@@ -224,6 +224,16 @@ pub trait ScriptWorld {
         0
     }
 
+    /// `kdr_vanish(who, heroes|traders)` (глагол порта): снять тела `who` с уровня, как
+    /// [`Self::disappear`], и внести имя в список убитых героев (`trader == false`) или торговцев
+    /// — расстановка его больше не ставит ни на одной карте до конца партии
+    /// (`DoNotSpawnKilledEntityRule`). `{ДИЗ}` сцены `game.exe` 1.8 убирают тела так:
+    /// `sub_5B03E0` (E1 scene7, Мору и Томас: `0x5B048F`/`0x5B049C` — список героев `0x6CDE0C`)
+    /// и `sub_5B0B80` (E2 scene2, Том: `0x5B0C2F` — список торговцев). Ответ — сколько тел снято.
+    fn script_vanish(&mut self, who: &str, _trader: bool) -> usize {
+        self.disappear(who)
+    }
+
     /// `kdr_place(who, x, y)` (глагол порта): тела `who` по очереди на свободные клетки
     /// `(x + i / 5, y + i % 5)`, `i` от 0 до 39 общий на всех — размещение `sub_5AEC30` сцены
     /// `Episode3::Scene2` `game.exe`. Ответ — сколько тел поставлено.

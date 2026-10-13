@@ -76,7 +76,11 @@ trigger pc18_e1_scene6_run = pc18_e1_scene6_go > 0 :
   moru проходит дверь depot_s (x=15, y 22..26), затем решётку depot01a ({ДАН} гекс (4,26),
   снаружи (4,25), внутри у tomas (4,27)); диалог moru/tomas; moru бежит к (24,3), через 1 с
   tomas к (24,4) {ДИЗ: 24,3 / 24,4 в sub_5B6A50; оба гекса - выход Joint 0x1}; игрок говорит
-  episode1.scene7.hacker; moru и tomas уходят с уровня (sub_5B0510). Гексы подхода к дверям -
+  episode1.scene7.hacker; moru и tomas уходят НАВСЕГДА: sub_5B03E0 {ДИЗ 0x5B048F/0x5B049C}
+  вносит каждого в список убитых героев (0x6CDE0C, DeadListImp1<IsHeroCondition>) и снимает с
+  уровня - расстановка их больше не ставит ни на одной карте, это kdr_vanish(X,heroes) {ВЫВ ПОРТА}
+  (простой disappear возвращал Томаса на freezone и Мору на china_town - замечание владельца).
+  Не перенесено: Мору выкладывает вещи на землю (sub_5B0510 -> sub_5A2FC0). Гексы подхода к дверям -
   {ВЫВ} по сетке 1.8 (у game.exe - "дойти до двери и пройти", sub_5AF2C0). ***/
 condition pc18_guard_e1_scene7 = dead(lor) & alive(moru) & alive(player) & pc18_e1_scene7_done = 0;
 pc18_scene_e1_scene7 = inc(pc18_e1_scene7_go);
@@ -92,7 +96,7 @@ trigger pc18_e1_scene7_run = pc18_e1_scene7_go > 0 :
 	& say(moru,ss_e1_scene7_moru3)
 	& (run(moru,24,3) | camfollow(moru) | (wait(1) & run(tomas,24,4)))
 	& say(player,ss_e1_scene7_hacker))
-	& disappear(moru) & disappear(tomas).
+	& kdr_vanish(moru,heroes) & kdr_vanish(tomas,heroes).
 
 /*** VideoScriptScene e2_1 - уход cityhall -> lift (sub_5B6FF0, sub_5B1B90): ролик и всё. ***/
 condition pc18_guard_e1_finalvideo = 1;
@@ -115,14 +119,15 @@ pc18_scene_e2_scene1 = sscene(camspline(Camera01)
   зоны syndicate {ДАН lift.grid}, камера к ним за 1 с (0x3F800000). Строку спавна soldier
   (пустая фаза, зона syndicate, 6 тел, метка s_a) пишет переводчик в переведённый
   Scripts/spawn/lift.txt. Том уходит с уровня: sub_5B0B80 {ДИЗ} снимает его с сетки (sub_574EA0),
-  из менеджеров и удаляет сущность (sub_53F870) - это disappear(tom).
+  из менеджеров и удаляет сущность (sub_53F870), а до того вносит его в список убитых торговцев
+  {ДИЗ 0x5B0C2F} - лавка Тома больше не расставляется: kdr_vanish(tom,traders) {ВЫВ ПОРТА}.
   Камера дошла - каждый солдат идёт ШАГОМ (sub_5AECF0, режим 2; не бегом) к своей клетке вокруг
   игрока (0,+1) (+2,0) (+1,+2) (-1,-1) (-2,-1) (-1,+1) {ДИЗ sub_5B83A0, 0x5B7AA8..0x5B7CD3},
   недоступная клетка пропускается (sub_5AF790); все встали - камера к игроку за 1 с, солдаты
   поворачиваются к нему (sub_5AF800). Групповая ходьба и поворот - глаголы порта kdr_surround,
   kdr_face {ВЫВ ПОРТА}. ***/
 condition pc18_guard_e2_scene2 = 1;
-pc18_scene_e2_scene2 = sscene(spawnz(soldier) & disappear(tom) & (camfocus(soldier) | wait(1))
+pc18_scene_e2_scene2 = sscene(spawnz(soldier) & kdr_vanish(tom,traders) & (camfocus(soldier) | wait(1))
 	& kdr_surround(soldier,player)
 	& (camfocus(player) | wait(1)) & kdr_face(soldier,player));
 

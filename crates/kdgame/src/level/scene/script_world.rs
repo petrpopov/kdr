@@ -1432,6 +1432,24 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         turned
     }
 
+    /// `kdr_vanish(who, heroes|traders)` — {ВЫВ ПОРТА}: имя в список убитых (как `sub_5B03E0` /
+    /// `sub_5B0B80` `game.exe` 1.8 — сперва запись, потом снятие), затем [`Self::disappear`].
+    fn script_vanish(&mut self, who: &str, trader: bool) -> usize {
+        crate::logic::kills::with(|kills| {
+            if trader {
+                kills.dead_traders.record_death(who);
+            } else {
+                kills.dead_heroes.record_death(who);
+            }
+        });
+        eprintln!(
+            "kdr level {}: kdr_vanish({who}) -- в списке убитых {}, расстановка его больше не ставит",
+            self.level.name,
+            if trader { "торговцев" } else { "героев" }
+        );
+        self.disappear(who)
+    }
+
     /// `kdr_place(who, x, y)` ≙ размещение `Episode3::Scene2` `game.exe` (`sub_5B92F0`): кандидат
     /// `i` = `(x + i / 5, y + i % 5)` `{ДИЗ 0x5B9470..0x5B949F}` (там `x = [0x64D288] = 54`,
     /// `y = [0x64D28C] = 34`), в пределах карты и пустой (`IsEmptyFunctor`) — тело ставится

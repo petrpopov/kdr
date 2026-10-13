@@ -11,6 +11,7 @@
 //! | `kdr_place(who, x, y)` | E3 scene2 `sub_5B92F0` → `sub_5AEC30` | на клетки столбцов по пять |
 //! | `kdr_surround(who, target)` | E2 scene2 `sub_5B83A0` → `sub_5AECF0` | шагом к шести клеткам у цели |
 //! | `kdr_runto(who, target)` | E3 scene3 `sub_5BA200` → `sub_5AF050` | бег к телу / месту смерти ([`super::act_move`]) |
+//! | `kdr_vanish(who, heroes\|traders)` | E1 scene7 `sub_5B03E0`, E2 scene2 `sub_5B0B80` | `disappear` + запись в список убитых героев/торговцев |
 
 use super::act::ActCtx;
 use super::ast::{ActVerbKind, Arg};
@@ -44,6 +45,12 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
                 .and_then(|v| i32::try_from(v).ok());
             if let (Some(who), Some(x), Some(y)) = (ident(args, 0), x, y) {
                 ctx.world().script_place(who, x, y);
+            }
+        }
+        ActVerbKind::KdrVanish => {
+            if let (Some(who), Some(list)) = (ident(args, 0), ident(args, 1)) {
+                ctx.world()
+                    .script_vanish(who, list.eq_ignore_ascii_case("traders"));
             }
         }
         _ => {}

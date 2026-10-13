@@ -189,6 +189,7 @@ pub enum TokenKind {
     KdrPlace = 401,
     KdrSurround = 402,
     KdrRunTo = 403,
+    KdrVanish = 404,
     /// `}` — same.
     RCurly = 251,
 }
@@ -323,11 +324,12 @@ pub const KEYWORDS: [(&str, TokenKind); 103] = [
 /// Ключевые слова ПОРТА `{ВЫВ ПОРТА}` — глаголы постановочных сцен КДР 1.8 (`game.exe` ставил их
 /// кодом сцен, у языка актов kdgame/ремастера их нет; разбор — `docs/preremaster-convert-spec.md`,
 /// раздел 7). Приставка `kdr_` — чтобы ни одно имя в данных игр не стало ключевым словом.
-pub const PORT_KEYWORDS: [(&str, TokenKind); 4] = [
+pub const PORT_KEYWORDS: [(&str, TokenKind); 5] = [
     ("kdr_face", TokenKind::KdrFace),
     ("kdr_place", TokenKind::KdrPlace),
     ("kdr_surround", TokenKind::KdrSurround),
     ("kdr_runto", TokenKind::KdrRunTo),
+    ("kdr_vanish", TokenKind::KdrVanish),
 ];
 
 /// Таблица ключевых слов с учётом РЕГИСТРА; `None` — обычный идентификатор.

@@ -258,6 +258,9 @@ pub enum ActVerbKind {
     /// `kdr_runto(who, target)` — глагол порта: `who` бежит к клетке тела `target` или к месту его
     /// смерти.
     KdrRunTo,
+    /// `kdr_vanish(who, heroes|traders)` — глагол порта: `disappear(who)` плюс запись имени в список
+    /// убитых героев или торговцев — тело больше не расставляется до конца партии.
+    KdrVanish,
 }
 
 // condition expressions -- the left-hand side of `:`

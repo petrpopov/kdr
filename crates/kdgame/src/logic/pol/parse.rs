@@ -205,6 +205,7 @@ pub const ACT_VERBS: &[ActVerbSig] = &[
         IDENT2,
     ),
     sig(TokenKind::KdrRunTo, ActVerbKind::KdrRunTo, 403, IDENT2),
+    sig(TokenKind::KdrVanish, ActVerbKind::KdrVanish, 404, IDENT2),
 ];
 
 const fn sig(

@@ -1,0 +1,58 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), freezone.
+# Замечание владельца 2: Томас, убежавший в сцене Episode1::Scene7, снова стоял во freezone на
+# следующем заходе. game.exe 1.8: конец сцены (sub_5B6A50) и пропуск (sub_5B6860) убирают Мору и
+# Томаса через sub_5B03E0 — сперва имя в список убитых героев (0x5B048F/0x5B049C, 0x6CDE0C), потом
+# снятие с уровня; расстановка (DoNotSpawnKilledEntityRule) их больше не ставит. Порт:
+# kdr_vanish(X,heroes) в pc18_scenes.act (простой disappear возвращал обоих).
+# Сцена запускается своим счётчиком (pc18_e1_scene7_go), как её запускает строка таблицы.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+sandbox god player on
+sandbox teleport_exit player 1
+press Enter
+expect exit_question
+press Y
+wait until level china_town timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+sandbox teleport_exit player 1
+wait until turn player timeout 3000
+press Enter
+expect exit_question
+press Y
+wait until level freezone timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+expect bodies where sys_name=tomas count>=1
+sandbox counter pc18_e1_scene7_go 1
+# Мору в отряде нет — его реплики молча пропускаются; остаются Томас, Томас, Хакер.
+wait until say line~"Томас:" timeout 3000
+press Escape
+wait until say line~"Томас:" timeout 3000
+press Escape
+wait until say line~"Хакер:" timeout 3000
+press Escape
+wait until bodies where sys_name=tomas count==0 timeout 3000
+expect counter pc18_e1_scene7_done == 1
+# Уход на china_town (выход 1 freezone) и обратно (выход 1 china_town).
+sandbox teleport_exit player 1
+wait until turn player timeout 3000
+press Enter
+expect exit_question
+press Y
+wait until level china_town timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+expect bodies where sys_name=moru count==0
+sandbox teleport_exit player 1
+wait until turn player timeout 3000
+press Enter
+expect exit_question
+press Y
+wait until level freezone timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+expect bodies where sys_name=tomas count==0
