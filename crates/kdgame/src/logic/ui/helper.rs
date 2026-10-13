@@ -792,7 +792,10 @@ mod tests {
         let checks = helpers.begin_show(journal[0]);
         helpers.finish_show(journal[0], checks);
         helpers.event(&HelperEvent::FormEntered(MenuForm::Game));
-        assert!(helpers.tick(false).is_empty(), "галка снята — не возвращается");
+        assert!(
+            helpers.tick(false).is_empty(),
+            "галка снята — не возвращается"
+        );
     }
 
     #[test]
