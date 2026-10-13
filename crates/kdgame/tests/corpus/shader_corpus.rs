@@ -380,7 +380,7 @@ const EXPECTED_TOP_PATTERNS: &[(&str, usize)] = &[
         382,
     ),
     (
-        "opaque(map) -> blend(DstColor,InvSrcColor)(map) -> blend(DstColor,SrcColor)(lightmap)",
+        "opaque(map) -> blend(DstColor,InvDstColor)(map) -> blend(DstColor,SrcColor)(lightmap)",
         123,
     ),
     (

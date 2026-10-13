@@ -1,6 +1,6 @@
 {
-    "blend(InvDstColor,One)": 3,
     "blend(InvSrcAlpha,SrcAlpha)": 7,
+    "blend(InvSrcColor,One)": 3,
     "blend(One,One)": 180,
     "blend(SrcAlpha,InvSrcAlpha)": 280,
     "blend(SrcAlpha,One)": 20,
