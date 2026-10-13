@@ -302,3 +302,66 @@ fn the_console_key_opens_the_console_without_developer_mode() {
     crate::core::dev_mode::set_console_thread_override(None);
     crate::core::dev_mode::set_thread_override(None);
 }
+
+/// Ссылки вывода консоли: `about` печатает адреса, кадр раскладывает их прямоугольники, наведение подсвечивает, а щелчок (нажать и отпустить на той же ссылке, с дрожью курсора между ними) открывает адрес в браузере.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn console_links_highlight_under_the_cursor_and_a_click_opens_them() {
+    crate::core::dev_mode::set_thread_override(Some(true));
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(scene.console_open());
+    enter_line(&mut scene, &mut ctx, "about");
+    let _ = crate::core::browser::take_opened();
+
+    scene.input.cursor_screen = Some((799.0, 599.0));
+    let plain = scene.interface_overlay(800, 600);
+    let links = scene.debug.console.links.borrow().clone();
+    let github = links
+        .iter()
+        .find(|link| link.url == options::links::GITHUB_URL)
+        .unwrap_or_else(|| panic!("ссылка на страницу проекта нарисована: {links:?}"))
+        .rect;
+    assert!(
+        links
+            .iter()
+            .any(|link| link.url == options::links::RELEASES_URL),
+        "{links:?}"
+    );
+
+    // Наведение меняет кадр: подчёркивание ссылки.
+    let inside = ((github[0] + 3) as f32, (github[1] + 3) as f32);
+    scene.input.cursor_screen = Some(inside);
+    let hovered = scene.interface_overlay(800, 600);
+    assert_eq!(
+        hovered.quads.len(),
+        plain.quads.len() + 1,
+        "под курсором у ссылки появляется подчёркивание"
+    );
+
+    // Нажали на ссылке, курсор дрогнул в её пределах, отпустили — адрес открыт.
+    scene.on_event(mouse_event(true), &mut ctx);
+    scene.input.cursor_screen = Some((inside.0 + 1.0, inside.1));
+    scene.on_event(mouse_event(false), &mut ctx);
+    assert_eq!(
+        crate::core::browser::take_opened(),
+        [options::links::GITHUB_URL.to_owned()]
+    );
+    assert!(
+        scene.console_open(),
+        "щелчок по ссылке консоль не закрывает"
+    );
+
+    // Нажали мимо, отпустили на ссылке — не щелчок.
+    scene.input.cursor_screen = Some((799.0, 599.0));
+    scene.on_event(mouse_event(true), &mut ctx);
+    scene.input.cursor_screen = Some(inside);
+    scene.on_event(mouse_event(false), &mut ctx);
+    assert!(crate::core::browser::take_opened().is_empty());
+    crate::core::dev_mode::set_thread_override(None);
+}
