@@ -1,0 +1,16 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0), china_town.
+# Автобусы 1.8 ездят движком порта: два тела city_bus_02 различаются меткой расстановки
+# (china_train1/2 → ai.txt bus(train01)/bus(train02)); конструктор BusNode ставит каждое в
+# случайную клетку своего маршрута LVLSPL (sub_50F590), на ходу мирных узел BusNode ведёт его
+# по кускам маршрута (SimpleBusRoute game.exe, sub_5172C0). china_town 1.8 сразу в бою.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level china_town -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+expect level china_town
+sandbox god player on
+end_turn
+wait until trace has walk_start actor~city_bus_02 timeout 3000
+wait until turn player timeout 3000
+end_turn
+wait until turn player timeout 3000

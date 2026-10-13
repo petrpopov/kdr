@@ -155,6 +155,35 @@ fn preremaster_china_town_reads_its_bus_routes() {
     }
 }
 
+/// КДР 1.8: автобусы `china_town` ездят по своим маршрутам `LVLSPL` узлом `BusNode` порта. Два тела
+/// `city_bus_02` — разные маршруты (метки `china_train1/2` → `bus(train01)`/`bus(train02)`):
+/// каждое ставится на свой путь и едет по клеткам своего куска.
+#[test]
+fn preremaster_china_town_buses_drive_their_routes() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_china_town_bus.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert_eq!(
+        log.matches("placed on its route at").count(),
+        2,
+        "оба автобуса на маршрутах:\n{log}"
+    );
+    let moves: Vec<&str> = log
+        .lines()
+        .filter(|line| line.contains("MOVE body") && line.contains("city_bus_02"))
+        .collect();
+    let bodies: std::collections::BTreeSet<&str> = moves
+        .iter()
+        .filter_map(|line| line.split("MOVE body ").nth(1)?.split(' ').next())
+        .collect();
+    assert_eq!(bodies.len(), 2, "едут оба автобуса:\n{}", moves.join("\n"));
+    assert!(
+        !log.contains("SimpleBusRoute:"),
+        "автобус не сходит с маршрута:\n{log}"
+    );
+}
+
 /// КДР 1.8 сквозь этапы 6–7: разговор с Бартоломью — реплика выдачи `start_game` (переводчик), затем
 /// триггер сцены переводчика (`pc18_sscenes.act`) и сцена `Episode1::Scene1` ручного файла: бег к
 /// клетке и уход на china_town.

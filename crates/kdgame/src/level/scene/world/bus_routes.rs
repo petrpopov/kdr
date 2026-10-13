@@ -103,7 +103,7 @@ impl GameScene {
         record.off_map = true;
         self.park_figure(body);
         eprintln!(
-            "kdr level {}: bus #{body} leaves the map (route terminus)",
+            "kdr level {}: bus #{body} taken off the map",
             self.level.name
         );
     }
