@@ -67,6 +67,15 @@ pub(crate) fn parse_cond(tokens: &[String]) -> ParsedCond {
         }
         // `<вид> <подстрока> count<CMP><n>`.
         "ground" | "box" | "shelf" | "picture" | "scatter" => parse_listing_cond(tokens, head),
+        // `cursor kind <Вид>` — какой вид курсора рисует кадр (`Normal`, `CanUse`, `CanMove`…).
+        "cursor" if tokens.get(1).map(String::as_str) == Some("kind") => {
+            let kind = word(tokens, 2, "жду `cursor kind <вид>`")?;
+            Ok((Cond::CursorKind(kind), 3))
+        }
+        // `cursor nohint` — ни одной строки подсказки под курсором.
+        "cursor" if tokens.get(1).map(String::as_str) == Some("nohint") => {
+            Ok((Cond::CursorNoHint, 2))
+        }
         "cursor" => {
             let hint = optional_tilde(tokens, "hint~", "жду `cursor hint~<подстрока>`")?
                 .ok_or(SyntaxError::Expected("жду `cursor hint~<подстрока>`"))?;

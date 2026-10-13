@@ -80,7 +80,7 @@ impl GameScene {
     pub(in crate::level::scene) fn push_mode_on(&self) -> bool {
         self.input.push_held
             && self.world.selected.is_some()
-            && !self.game_form_under_menu()
+            && !self.game_form_under_modal()
             && !self.player_input_locked()
             && self.cursor.manager != CursorManager::Menu
             && yolo_on(crate::core::config::YOLO_PUSH_ALLY_KEY)

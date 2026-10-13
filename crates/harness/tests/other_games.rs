@@ -441,6 +441,17 @@ fn preremaster_helper_shows_its_hints_once_and_closes() {
     );
 }
 
+/// КДР 1.8, замечание владельца: окно «Помощника» поверх бойца не делает курсор «активным»
+/// (`sub_4BA970`: `sub_4D5F30(0, …)` перед вложенным циклом — стрелка без подсказок), клик в мир
+/// под окном не проходит; то же под вопросом «выйти на уровень?».
+#[test]
+fn preremaster_helper_window_blinds_the_world_cursor() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_helper_modal_cursor.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+}
+
 /// Власть Закона: у `kdgame.exe` 1.64 «Помощника» нет — ни одного окна даже с живыми окнами.
 #[test]
 fn power_of_law_has_no_helper() {

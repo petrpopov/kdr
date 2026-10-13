@@ -310,6 +310,17 @@ impl GameScene {
         self.cursor_hint_lines()
     }
 
+    /// Шов: какой вид курсора рисует этот кадр — тот же `Self::cursor_kind`, что кладёт картинку в кадр (`Self::cursor_quad`), после кадровой цепочки `Self::refresh_cursor_manager` при кадре `width × height`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_drawn_cursor_kind(
+        &mut self,
+        width: i32,
+        height: i32,
+    ) -> crate::logic::cursors::CursorKind {
+        self.refresh_cursor_manager(width, height);
+        self.cursor_kind()
+    }
+
     /// Шов: шрифт подсказки курсора (`Cursors.txt`, правило движка — `cursors::FontRow`). Пустой — строки подсказки не рисуются вовсе.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

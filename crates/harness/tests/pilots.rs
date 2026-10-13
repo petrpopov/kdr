@@ -178,6 +178,12 @@ fn kdr8_exit_passes() {
     run_pilot("kdr8_exit.kdr", true);
 }
 
+/// Модальное окно реплики слепит курсор над миром: над телом под окном — стрелка без подсказки.
+#[test]
+fn kdr_modal_cursor_passes() {
+    run_pilot("kdr_modal_cursor.kdr", true);
+}
+
 /// KDR-87: разговор с первого клика — вплотную, издалека, и при оборванном подходе вплотную.
 #[test]
 fn kdr87_talk_first_click_passes() {

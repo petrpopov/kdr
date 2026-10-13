@@ -99,9 +99,27 @@ impl GameScene {
     /// курсора `sub_47B860` не трогает, в отличие от `case 0/8/9`: курсор рисуется, но это стрелка.
     /// Итог, который повторяет порт: пока меню поднято — стрелка, без подсказок, без цели под курсором
     /// (пик пуст, значит нет и подсветки гекса/маршрута).
+    ///
+    /// Так же стоит форма под каждым МОДАЛЬНЫМ окном уровня — все они вложенные циклы, и каждый
+    /// перед циклом сам переводит курсор в стрелку без подсказок:
+    /// * «Помощник» 1.8 — `{ПСК game.exe sub_4BA970}` `sub_4D5F30(0, 0, 0, 0)` перед циклом
+    ///   `sub_48C4B0` (у `game.exe` это `sub_47B760` `kdgame`: состояние `0`, три пустые строки);
+    /// * окно реплики — `{ПСК sub_45D720}` `sub_47B760(0, 0, 0, 0, 0)` (показ `DialogScreen`);
+    /// * вопросы да/нет (выход на уровень, найм, «отдать предметы?», увольнение, удаление
+    ///   импланта) — `sub_550A90` → `sub_46B260` → `sub_47A9C0` → `{ПСК sub_4764D0}`
+    ///   `sub_47B760(0, 0, 0, 0, 0)`;
+    /// * окно конца игры — тот же диалог меню (режим 2).
+    ///
+    /// Замечание владельца на 1.8: окно Помощника поверх бойца, а курсор «активный», как при
+    /// наведении на бойца — порт спрашивал мир под окном. Ввод (клики, клавиши) эти окна и раньше
+    /// глотали сами (`Self::pump_modals`), протекал только вид курсора, подсказка и цель под ним.
     #[must_use]
-    pub(in crate::level::scene) fn game_form_under_menu(&self) -> bool {
+    pub(in crate::level::scene) fn game_form_under_modal(&self) -> bool {
         self.shell.options.is_some()
+            || self.shell.game_ended.is_some()
+            || self.helper_ui.window.is_some()
+            || self.say.window.is_some()
+            || self.questions.any_open()
     }
 
     /// ≙ `GameForm::updateCursor` (`0x570DA0`) — цепочка `sub_56ED30` КАЖДЫЙ КАДР:
@@ -142,7 +160,7 @@ impl GameScene {
     /// Вывод, не дизассемблер: пока идёт активность ([`Self::player_input_locked`]), `sub_570DA0` не выполняется, а `GameForm::runManager` (`sub_56AE20`) начинал её с `sub_47B760(0, nullptr, …)` — сброса в `CT_NORMAL` без подсказок. Что рисует на её протяжении слот 1 `ActivityInputManager` (`sub_569E80`, «picks a CURSOR SHAPE and nothing else»), не прочитано, поэтому порт держит стрелку.
     #[must_use]
     pub(in crate::level::scene) fn cursor_kind(&self) -> CursorKind {
-        if self.player_input_locked() || self.game_form_under_menu() {
+        if self.player_input_locked() || self.game_form_under_modal() {
             return CursorKind::Normal;
         }
         // YOLO «подвинуть» (E5): зажатая клавиша перекрывает цепочку курсора.
@@ -222,7 +240,7 @@ impl GameScene {
         use crate::logic::cursors::{HINT_REFUSAL, HINT_TEXT};
         let mut lines: [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] =
             Default::default();
-        if self.player_input_locked() || self.game_form_under_menu() {
+        if self.player_input_locked() || self.game_form_under_modal() {
             return lines;
         }
         // YOLO «подвинуть» (E5): подпись режима вместо подписей цепочки.

@@ -1,0 +1,54 @@
+# КДР 1.8 (KDR_GAME_DIR=$KDR_PC18_DIR), h_house: окно «Помощника» модально и для курсора.
+# Замечание владельца: окно лежит поверх бойца, а курсор «активный», как при наведении на бойца.
+# game.exe 1.8, sub_4BA970: перед вложенным циклом окна sub_4D5F30(0, 0, 0, 0) — курсор в
+# состояние 0 (стрелка CT_NORMAL) без подсказок; кадр формы игрока (выбор менеджера курсора) под
+# окном не идёт. Под окном: стрелка, подсказки нет, цели под курсором нет; после закрытия — снова
+# «использовать» и имя.
+# `-helper` — окна живут, как в запущенной игре (`new_game` приходит при входе на уровень).
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms -helper
+wait screen game timeout 3000
+wait 300 ticks
+expect helper new_game
+sandbox first_phrase_said bartolomiu
+sandbox freeze_ai on
+sandbox teleport_near player bartolomiu
+sandbox select player
+wait 60 ticks
+hover body bartolomiu
+wait 5 ticks
+dump cursor
+expect cursor kind Normal
+expect cursor nohint
+# Клик в мир под окном не проходит: окно ест кнопку и остаётся открытым.
+click body bartolomiu
+wait 30 ticks
+expect helper new_game
+# Закрыли все подсказки — курсор над Бартоломью снова «использовать» с именем.
+press Escape
+wait 3 ticks
+press Escape
+wait 3 ticks
+expect helper none
+hover body bartolomiu
+wait 5 ticks
+dump cursor
+expect cursor kind CanUse
+expect cursor hint~"Бартоломью"
+# Вопрос «выйти на уровень?» — тот же вложенный цикл (sub_550A90 → … → sub_47B760(0, …)):
+# под ним над Бартоломью тоже стрелка без подсказки.
+sandbox teleport_exit player 1
+press Enter
+expect exit_question
+sandbox teleport_near player bartolomiu
+hover body bartolomiu
+wait 5 ticks
+dump cursor
+expect cursor kind Normal
+expect cursor nohint
+press N
+expect exit_question no
+hover body bartolomiu
+wait 5 ticks
+expect cursor kind CanUse
