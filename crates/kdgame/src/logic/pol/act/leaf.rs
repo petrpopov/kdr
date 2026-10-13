@@ -40,6 +40,9 @@ impl LeafAct {
             ActVerbKind::CamFollow => Timing::CamFollow { attached: false },
             // Конструктор `PoL::DoorAct` `sub_62FF20` оставляет `+24` (остаток) нулём, его заполняет `start`.
             ActVerbKind::Open | ActVerbKind::Close => Timing::Door { remaining: 0.0 },
+            ActVerbKind::KdrSurround => Timing::Group {
+                moves: [None; crate::logic::pol::act_port::SURROUND_BODIES],
+            },
             // Конструктор `PoL::MovePersonAct` оставляет `+64` (активность) пустым, `start` заполняет.
             verb if crate::logic::pol::act_move::is_move_verb(verb) => {
                 Timing::Move { started: None }
@@ -123,6 +126,9 @@ impl Act for LeafAct {
                 let started = crate::logic::pol::act_move::move_start(self.verb, &self.args, ctx);
                 self.timing = Timing::Move { started };
             }
+            Timing::Group { moves } => {
+                *moves = crate::logic::pol::act_port::surround_start(&self.args, ctx);
+            }
             // `PoL::SayAct` не переопределяет `start` (слот 5 базовый), вся работа в слоте 6.
             Timing::Instant | Timing::Wait { .. } | Timing::Say { .. } | Timing::Recruit { .. } => {
             }
@@ -143,6 +149,7 @@ impl Act for LeafAct {
             // `open`/`close` отсутствуют — их работа в `start`.
             crate::logic::pol::act_world::perform(self.verb, &self.args, ctx);
             crate::logic::pol::act_entity::perform(self.verb, &self.args, ctx);
+            crate::logic::pol::act_port::perform(self.verb, &self.args, ctx);
         }
         // `ready` ложно только пока многотактный глагол кампании (первый такт `wingame`/`movie(X,
         // level)`) ещё идёт.
@@ -192,6 +199,9 @@ impl Act for LeafAct {
             Timing::Move { started } => {
                 let started = *started;
                 self.done = crate::logic::pol::act_move::move_update(started, ctx);
+            }
+            Timing::Group { moves } => {
+                self.done = crate::logic::pol::act_port::surround_update(moves, ctx);
             }
             // Показать окно и держать очередь, пока игрок не закроет. Единственная ветвь, что может
             // не завершиться в первом `update`

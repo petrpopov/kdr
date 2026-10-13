@@ -55,13 +55,14 @@ pc18_scene_e1_scene4 = sscene((camfocus(loris) | wait(2)) & wait(1) & (camfocus(
   Только если chill есть (sub_5AD3D0("chill")). chill проходит двери mhdoor_2l, mhdoor_5r,
   mhdoor_4l (каждую открывает) и подходит к troy; troy говорит episode1.scene6.troy.
   {ДАН} troy стоит на (53,70) (зона governor), chill на (60,71); подход - соседний гекс (54,70).
-  {ВЫВ} поворот chill к troy не переносится (глагола нет), порт ведёт маршрут сам. ***/
+  Поворот chill к troy - глагол порта kdr_face {ВЫВ ПОРТА} (в языке актов поворота нет). ***/
 condition pc18_guard_e1_scene6 = alive(chill);
 pc18_scene_e1_scene6 = inc(pc18_e1_scene6_go);
 trigger pc18_e1_scene6_run = pc18_e1_scene6_go > 0 :
 	reset(pc18_e1_scene6_go) & sscene(camfocus(chill)
 	& open(mhdoor_2l) & open(mhdoor_5r) & open(mhdoor_4l)
 	& (run(chill,54,70) | camfollow(chill))
+	& kdr_face(chill,troy)
 	& camfocus(troy)
 	& say(troy,ss_e1_scene6_troy)).
 
@@ -106,11 +107,17 @@ pc18_scene_e2_scene1 = sscene(camspline(Camera01)
   sub_5B7900/79A0/83A0/8320). Предательство Тома: 6 тел soldier на первые свободные гексы
   зоны syndicate {ДАН lift.grid}, камера к ним за 1 с (0x3F800000). Строку спавна soldier
   (пустая фаза, зона syndicate, 6 тел, метка s_a) пишет переводчик в переведённый
-  Scripts/spawn/lift.txt.
-  {ВЫВ} шаги «бежать к игроку и повернуться» не переносятся: цель вычисляется от игрока, тела
-  одного имени не адресуются по одному; дальше их ведёт ИИ. sub_5B0B80 (tom) не разобран. ***/
+  Scripts/spawn/lift.txt. Том уходит с уровня: sub_5B0B80 {ДИЗ} снимает его с сетки (sub_574EA0),
+  из менеджеров и удаляет сущность (sub_53F870) - это disappear(tom).
+  Камера дошла - каждый солдат идёт ШАГОМ (sub_5AECF0, режим 2; не бегом) к своей клетке вокруг
+  игрока (0,+1) (+2,0) (+1,+2) (-1,-1) (-2,-1) (-1,+1) {ДИЗ sub_5B83A0, 0x5B7AA8..0x5B7CD3},
+  недоступная клетка пропускается (sub_5AF790); все встали - камера к игроку за 1 с, солдаты
+  поворачиваются к нему (sub_5AF800). Групповая ходьба и поворот - глаголы порта kdr_surround,
+  kdr_face {ВЫВ ПОРТА}. ***/
 condition pc18_guard_e2_scene2 = 1;
-pc18_scene_e2_scene2 = sscene(spawnz(soldier) & (camfocus(soldier) | wait(1)));
+pc18_scene_e2_scene2 = sscene(spawnz(soldier) & disappear(tom) & (camfocus(soldier) | wait(1))
+	& kdr_surround(soldier,player)
+	& (camfocus(player) | wait(1)) & kdr_face(soldier,player));
 
 /*** Episode2::Scene3 - смерть rg в science (sub_5B8C20, слот 4 sub_5B8DB0):
   открыть door_01, камера к двери за 1 с. ***/
@@ -133,28 +140,38 @@ trigger pc18_e3_scene1_run = pc18_e3_scene1_go > 0 :
 	| open(door_entr_01) | open(door_entr_02) | open(door_entr_03) | open(door_entr_04)).
 
 /*** Episode3::Scene2 - разговор с helen в radar (sub_5B92F0, слоты sub_5B96F0/97B0/9AB0/9A20).
-  Предательство Хелен: 5 тел specops ставятся на (54+i/5, 34-i%5), идут шагом на 6 гексов западнее,
-  затем бегут к (15,36), (24,9), (25,20), (46,50), (46,65) {ДИЗ таблица 0x6C0570}.
-  {ВЫВ ПОРТА, с потерей} зоны там нет, глагола «поставить на гекс» нет: строка спавна
-  (Scripts/Spawn/scripted/radar.txt) ставит их в зону specops 1.8; дальше их ведёт ИИ. ***/
+  Предательство Хелен: 5 тел specops ставятся на первые пустые клетки (54+i/5, 34+i%5), i от 0
+  до 39 общий {ДИЗ 0x5B9470..0x5B949F: x = [0x64D288] = 54, y = [0x64D28C] = 34 + i%5 - прежняя
+  запись «34-i%5» была неверна}, идут шагом на 6 гексов западнее, затем бегут к (15,36), (24,9),
+  (25,20), (46,50), (46,65) {ДИЗ таблица 0x6C0570}.
+  Зоны там нет: строка спавна (Scripts/Spawn/scripted/radar.txt) ставит их в зону specops 1.8,
+  глагол порта kdr_place {ВЫВ ПОРТА} переставляет на клетки game.exe. {ВЫВ, с потерей} шаг на
+  6 гексов и бег по таблице не переносятся - тела одного имени не адресуются по одному; дальше их
+  ведёт ИИ. ***/
 condition pc18_guard_e3_scene2 = 1;
 pc18_scene_e3_scene2 = inc(pc18_e3_scene2_go);
 trigger pc18_e3_scene2_run = pc18_e3_scene2_go > 0 :
-	reset(pc18_e3_scene2_go) & sscene(spawnz(specops) & (camfocus(specops) | wait(1))).
+	reset(pc18_e3_scene2_go) & sscene(spawnz(specops) & kdr_place(specops,54,34)
+	& (camfocus(specops) | wait(1))).
 
 /*** Episode3::Scene3 - смерть mortimer (ctor sub_5B9E00, sub_5B9F50, слоты sub_5BA110/A200/A1B0).
-  Пауза 1 с, камера к машине gem, пауза, игрок: hacker1; если есть tony - tony подходит к месту
-  смерти, tony1, hacker2, tony2; если ещё и job - job, tony3. Ветвление - отдельными триггерами
-  по счётчику (в сцене его нет). {ВЫВ} подход tony не переносится (цель - место смерти);
-  sub_53C630(gem,0) не разобран. ***/
+  {ДИЗ/ПСК sub_5BA200} Пауза 1 с, камера к машине gem за 1 с; дошла - sub_53C630(gem,0):
+  событие 6, оповещение 3 без виновника, стратегия гибели, событие 5, при «удалить» - снять
+  сущность (sub_53F870), то есть gem гибнет без убийцы = die(gem); пауза 1 с, камера к игроку за
+  1 с, игрок: hacker1; если tony в отряде (sub_5AD3D0, sub_5AD600) - tony БЕЖИТ (sub_5AF050) к
+  клетке места смерти mortimer (её запоминает ctor sub_5B9E00, sub_4A0FA0) - глагол порта
+  kdr_runto {ВЫВ ПОРТА}, затем tony1, hacker2, tony2; если ещё и job - job, tony3. Ветвление -
+  отдельными триггерами по счётчику (в сцене его нет). ***/
 condition pc18_guard_e3_scene3 = 1;
-pc18_scene_e3_scene3 = sscene(wait(1) & (camfocus(gem) | wait(1)) & say(player,ss_e3_scene3_hacker1))
+pc18_scene_e3_scene3 = sscene(wait(1) & (camfocus(gem) | wait(1)) & die(gem) & wait(1)
+	& (camfocus(player) | wait(1)) & say(player,ss_e3_scene3_hacker1))
 	& inc(pc18_e3_scene3_said);
 strigger pc18_e3_scene3_tony = pc18_e3_scene3_said > 0 & hero(tony) & nohero(job) :
-	sscene(say(tony,ss_e3_scene3_tony1) & say(player,ss_e3_scene3_hacker2)
-	& say(tony,ss_e3_scene3_tony2)).
+	sscene(kdr_runto(tony,mortimer) & say(tony,ss_e3_scene3_tony1)
+	& say(player,ss_e3_scene3_hacker2) & say(tony,ss_e3_scene3_tony2)).
 strigger pc18_e3_scene3_tony_job = pc18_e3_scene3_said > 0 & hero(tony) & hero(job) :
-	sscene(say(tony,ss_e3_scene3_tony1) & say(player,ss_e3_scene3_hacker2)
+	sscene(kdr_runto(tony,mortimer) & say(tony,ss_e3_scene3_tony1)
+	& say(player,ss_e3_scene3_hacker2)
 	& say(tony,ss_e3_scene3_tony2) & say(job,ss_e3_scene3_job) & say(tony,ss_e3_scene3_tony3)).
 
 /*** Episode3::Scene4 - смерть gann в spaceport (sub_5BA7C0, слот 4 sub_5B8DB0):

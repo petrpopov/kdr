@@ -1317,56 +1317,128 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                     return None;
                 }
             },
+            MoveTarget::Body(name) => {
+                let Some((x, y)) = self.script_target_cell(name) else {
+                    eprintln!(
+                        "kdr level {}: script move: no body or death place named {name:?}",
+                        self.level.name
+                    );
+                    return None;
+                };
+                (x, y)
+            }
         };
-        // Шаг 3. Границы — по `dword_70FC4C+4`/`+8`.
-        let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
-            eprintln!(
-                "kdr level {}: script move: ({x},{y}) is off the map",
-                self.level.name
-            );
-            return None;
+        self.script_move_body(body, sys_id, x, y, gait)
+    }
+
+    /// `kdr_face(who, target)` — {ВЫВ ПОРТА}: поворот сразу, без активности поворота (у порта она
+    /// одна на сцену, а телу шесть).
+    fn script_face(&mut self, who: &str, target: &str) -> usize {
+        let Some(target) = self.body_by_sys_name(target) else {
+            return 0;
         };
-        let Some(target_hex) = grid.index(x, y) else {
-            eprintln!(
-                "kdr level {}: script move: ({x},{y}) is off a {}x{} map",
-                self.level.name, grid.width, grid.height
-            );
-            return None;
+        let turners: Vec<usize> = self
+            .bodies()
+            .filter(|(number, placement)| placement.sys_name == who && *number != target)
+            .map(|(number, _)| number)
+            .filter(|&number| !self.is_gone(number))
+            .collect();
+        let mut turned = 0;
+        for body in turners {
+            if let Some(heading) = self.facing_from_body_to(body, target) {
+                if let Some(placement) = self.try_body_mut(body) {
+                    placement.facing_degrees = heading.to_degrees();
+                    turned += 1;
+                }
+            }
+        }
+        eprintln!(
+            "kdr level {}: kdr_face({who}) -> {turned} body(ies) turned",
+            self.level.name
+        );
+        turned
+    }
+
+    /// `kdr_place(who, x, y)` ≙ размещение `Episode3::Scene2` `game.exe` (`sub_5B92F0`): кандидат
+    /// `i` = `(x + i / 5, y + i % 5)` `{ДИЗ 0x5B9470..0x5B949F}` (там `x = [0x64D288] = 54`,
+    /// `y = [0x64D28C] = 34`), в пределах карты и пустой (`IsEmptyFunctor`) — тело ставится
+    /// (`sub_5AEC30`), счётчик `i` общий на все тела и не сбрасывается; `i == 40` — конец.
+    fn script_place(&mut self, who: &str, x: i32, y: i32) -> usize {
+        let bodies: Vec<usize> = self
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == who)
+            .map(|(number, _)| number)
+            .filter(|&number| !self.is_gone(number))
+            .collect();
+        let mut i = 0_i32;
+        let mut placed = 0;
+        for body in bodies {
+            while i < 40 {
+                let (cx, cy) = (x + i / 5, y + i % 5);
+                i += 1;
+                let (Ok(ux), Ok(uy)) = (usize::try_from(cx), usize::try_from(cy)) else {
+                    continue;
+                };
+                let Some(hex) = self.world.grid.as_ref().and_then(|grid| grid.index(ux, uy)) else {
+                    continue;
+                };
+                if self
+                    .occupancy_by_hex()
+                    .get(hex)
+                    .copied()
+                    .flatten()
+                    .is_some()
+                {
+                    continue;
+                }
+                self.place_body_on_hex(body, hex);
+                placed += 1;
+                break;
+            }
+        }
+        eprintln!(
+            "kdr level {}: kdr_place({who},{x},{y}) -> {placed} body(ies) placed",
+            self.level.name
+        );
+        placed
+    }
+
+    /// `kdr_surround(who, target)` ≙ `Episode2::Scene2` `game.exe` `sub_5B83A0`: шесть клеток от
+    /// клетки цели `{ДИЗ 0x5B7AA8..0x5B7CD3}` — `(0,+1) (+2,0) (+1,+2) (−1,−1) (−2,−1) (−1,+1)`, тело
+    /// `i` идёт к клетке `i` ШАГОМ (`sub_5AECF0`, режим 2), если клетка в карте и до неё есть путь
+    /// (`sub_5AF790`), иначе стоит.
+    fn script_surround(
+        &mut self,
+        who: &str,
+        target: &str,
+    ) -> Vec<crate::logic::pol::world::ScriptMove> {
+        const AROUND: [(i32, i32); 6] = [(0, 1), (2, 0), (1, 2), (-1, -1), (-2, -1), (-1, 1)];
+        let Some((tx, ty)) = self
+            .body_by_sys_name(target)
+            .and_then(|body| self.route_xy_of_hex(self.body(body).hex))
+        else {
+            return Vec::new();
         };
-        // Шаг 4. Уже там.
-        let start_hex = self.body(body).hex;
-        if start_hex == target_hex {
-            eprintln!(
-                "kdr level {}: script move: {sys_id} already stands on ({x},{y})",
-                self.level.name
-            );
-            return None;
+        let walkers: Vec<usize> = self
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == who)
+            .map(|(number, _)| number)
+            .filter(|&number| !self.is_gone(number))
+            .take(AROUND.len())
+            .collect();
+        let mut moves = Vec::new();
+        for (body, (dx, dy)) in walkers.into_iter().zip(AROUND) {
+            if let Some(handle) = self.script_move_body(
+                body,
+                who,
+                tx + dx,
+                ty + dy,
+                crate::logic::pol::world::MoveGait::Walk,
+            ) {
+                moves.push(handle);
+            }
         }
-        // Шаг 5. Маршрут. Перед `sub_55C2E0` идёт `sub_55C270(entity, 0, 0, 3)` — свежая волна, что и есть пересчёт поля здесь.
-        // Занятость walker-ная: скриптовая езда техники (и пеший скрипт) строится той же волной, что приказ игрока (полоса корпуса — [`Self::cut_path_at_swept_blockade`], враги не занимают клетки ТЕХНИКЕ игрока), [`Self::walker_occupancy`].
-        let sealed = self.world.sealed_grid.as_ref()?;
-        let occupancy = self.walker_occupancy(body, self.body(body));
-        let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
-        let sealed = self.world.sealed_grid.as_ref()?;
-        let path = field.path_to(sealed, target_hex).unwrap_or_default();
-        if path.is_empty() {
-            eprintln!(
-                "kdr level {}: script move: hex {target_hex} is unreachable from {start_hex} for \
-                 {sys_id} -- the act finishes, silently, as the original's does",
-                self.level.name
-            );
-            return None;
-        }
-        // «Доехал и встал»: полоса корпуса — тот же постфильтр, что у приказа игрока.
-        let path = self.cut_path_at_swept_blockade(body, path);
-        // Шаг 6. Строка походки и то, что она вытеснила.
-        let saved = self.script_apply_gait(body, gait)?;
-        // Шаг 7. Активность. При (диагностируемых) отказах `start_move_along` — нет снимка движения, нет замеряемой скорости клипа — параметры возвращаются сразу, чтобы не ходившее тело не осталось сидеть до конца уровня.
-        if !self.start_move_along(body, &path, activity::MASK_MOVE_SCRIPT) {
-            self.script_restore_gait(saved);
-            return None;
-        }
-        Some(saved)
+        moves
     }
 
     /// ≙ `activity->isRunning()` в `PoL::MovePersonAct::update` (`0x633AB0`). Пер-тельный слот `MovementState::active` стоит за актом `+64`: «идёт» = «у ЭТОГО тела есть живая ходьба».
@@ -1669,5 +1741,78 @@ impl GameScene {
             self.world.squad.len()
         );
         true
+    }
+}
+
+impl GameScene {
+    /// Клетка тела `name`, а без живого тела — клетка места его смерти
+    /// ([`crate::logic::pol::death_place`]).
+    fn script_target_cell(&self, name: &str) -> Option<(i32, i32)> {
+        if let Some(body) = self.body_by_sys_name(name).filter(|&b| !self.is_gone(b)) {
+            return self.route_xy_of_hex(self.body(body).hex);
+        }
+        let point = crate::logic::pol::death_place::of(name)?;
+        Some(crate::logic::hex::world_to_hex_coords(point[0], point[1]))
+    }
+
+    /// Шаги 3–7 `PoL::MovePersonAct::start` для уже найденного тела.
+    fn script_move_body(
+        &mut self,
+        body: usize,
+        sys_id: &str,
+        x: i32,
+        y: i32,
+        gait: crate::logic::pol::world::MoveGait,
+    ) -> Option<crate::logic::pol::world::ScriptMove> {
+        let grid = self.world.grid.as_ref()?;
+        // Шаг 3. Границы — по `dword_70FC4C+4`/`+8`.
+        let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
+            eprintln!(
+                "kdr level {}: script move: ({x},{y}) is off the map",
+                self.level.name
+            );
+            return None;
+        };
+        let Some(target_hex) = grid.index(x, y) else {
+            eprintln!(
+                "kdr level {}: script move: ({x},{y}) is off a {}x{} map",
+                self.level.name, grid.width, grid.height
+            );
+            return None;
+        };
+        // Шаг 4. Уже там.
+        let start_hex = self.body(body).hex;
+        if start_hex == target_hex {
+            eprintln!(
+                "kdr level {}: script move: {sys_id} already stands on ({x},{y})",
+                self.level.name
+            );
+            return None;
+        }
+        // Шаг 5. Маршрут. Перед `sub_55C2E0` идёт `sub_55C270(entity, 0, 0, 3)` — свежая волна, что и есть пересчёт поля здесь.
+        // Занятость walker-ная: скриптовая езда техники (и пеший скрипт) строится той же волной, что приказ игрока (полоса корпуса — [`Self::cut_path_at_swept_blockade`], враги не занимают клетки ТЕХНИКЕ игрока), [`Self::walker_occupancy`].
+        let sealed = self.world.sealed_grid.as_ref()?;
+        let occupancy = self.walker_occupancy(body, self.body(body));
+        let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
+        let sealed = self.world.sealed_grid.as_ref()?;
+        let path = field.path_to(sealed, target_hex).unwrap_or_default();
+        if path.is_empty() {
+            eprintln!(
+                "kdr level {}: script move: hex {target_hex} is unreachable from {start_hex} for \
+                 {sys_id} -- the act finishes, silently, as the original's does",
+                self.level.name
+            );
+            return None;
+        }
+        // «Доехал и встал»: полоса корпуса — тот же постфильтр, что у приказа игрока.
+        let path = self.cut_path_at_swept_blockade(body, path);
+        // Шаг 6. Строка походки и то, что она вытеснила.
+        let saved = self.script_apply_gait(body, gait)?;
+        // Шаг 7. Активность. При (диагностируемых) отказах `start_move_along` — нет снимка движения, нет замеряемой скорости клипа — параметры возвращаются сразу, чтобы не ходившее тело не осталось сидеть до конца уровня.
+        if !self.start_move_along(body, &path, activity::MASK_MOVE_SCRIPT) {
+            self.script_restore_gait(saved);
+            return None;
+        }
+        Some(saved)
     }
 }

@@ -1,4 +1,4 @@
-use super::super::lex::KEYWORDS;
+use super::super::lex::{KEYWORDS, PORT_KEYWORDS};
 use super::super::parse::ACT_VERBS;
 use super::*;
 
@@ -19,6 +19,7 @@ fn every_verb_spells_itself_the_way_the_lexer_does() {
     for row in ACT_VERBS {
         let expected = KEYWORDS
             .iter()
+            .chain(PORT_KEYWORDS.iter())
             .find(|(_, token)| *token == row.token)
             .map(|(text, _)| *text)
             .unwrap_or_else(|| panic!("{:?} has no keyword in the lexer table", row.token));

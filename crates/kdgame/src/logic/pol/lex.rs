@@ -183,6 +183,12 @@ pub enum TokenKind {
     String = 246,
     /// `{` — lexes, and no parser rule matches it.
     LCurly = 250,
+    /// Глаголы ПОРТА (`{ВЫВ ПОРТА}`), которых у языка оригинала нет: [`PORT_KEYWORDS`]. Номера вне
+    /// таблицы `off_7097F8` (0..=263).
+    KdrFace = 400,
+    KdrPlace = 401,
+    KdrSurround = 402,
+    KdrRunTo = 403,
     /// `}` — same.
     RCurly = 251,
 }
@@ -314,12 +320,23 @@ pub const KEYWORDS: [(&str, TokenKind); 103] = [
     ("quest_end_task_failed", TokenKind::QuestEndTaskFailed),
 ];
 
+/// Ключевые слова ПОРТА `{ВЫВ ПОРТА}` — глаголы постановочных сцен КДР 1.8 (`game.exe` ставил их
+/// кодом сцен, у языка актов kdgame/ремастера их нет; разбор — `docs/preremaster-convert-spec.md`,
+/// раздел 7). Приставка `kdr_` — чтобы ни одно имя в данных игр не стало ключевым словом.
+pub const PORT_KEYWORDS: [(&str, TokenKind); 4] = [
+    ("kdr_face", TokenKind::KdrFace),
+    ("kdr_place", TokenKind::KdrPlace),
+    ("kdr_surround", TokenKind::KdrSurround),
+    ("kdr_runto", TokenKind::KdrRunTo),
+];
+
 /// Таблица ключевых слов с учётом РЕГИСТРА; `None` — обычный идентификатор.
-/// Линейный скан по 103 строкам: так сохраняется порядок оригинала, а корпус — 300 КБ текста.
+/// Линейный скан по 103 строкам оригинала, затем по [`PORT_KEYWORDS`].
 #[must_use]
 pub fn keyword(word: &str) -> Option<TokenKind> {
     KEYWORDS
         .iter()
+        .chain(PORT_KEYWORDS.iter())
         .find(|(literal, _)| *literal == word)
         .map(|(_, kind)| *kind)
 }

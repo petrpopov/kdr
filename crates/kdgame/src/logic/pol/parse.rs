@@ -195,6 +195,16 @@ pub const ACT_VERBS: &[ActVerbSig] = &[
         263,
         &[Param::IdentOrString],
     ),
+    // Глаголы порта `{ВЫВ ПОРТА}` (`lex::PORT_KEYWORDS`); номера узлов вне таблицы оригинала.
+    sig(TokenKind::KdrFace, ActVerbKind::KdrFace, 400, IDENT2),
+    sig(TokenKind::KdrPlace, ActVerbKind::KdrPlace, 401, IDENT_INT2),
+    sig(
+        TokenKind::KdrSurround,
+        ActVerbKind::KdrSurround,
+        402,
+        IDENT2,
+    ),
+    sig(TokenKind::KdrRunTo, ActVerbKind::KdrRunTo, 403, IDENT2),
 ];
 
 const fn sig(

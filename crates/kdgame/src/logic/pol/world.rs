@@ -28,6 +28,9 @@ pub enum MoveTarget<'a> {
     /// `walkz(who, zone)` / `runz` / `crawlz` — ИМЯ помеченной клетки сетки, разрешается
     /// `sub_633720` ([`crate::logic::grid::Grid::named_cell`]); неизвестное имя молча кончает акт.
     Zone(&'a str),
+    /// `kdr_runto(who, target)` (глагол порта) — клетка тела `target`, а если его нет — клетка
+    /// места его смерти ([`super::death_place`]).
+    Body(&'a str),
 }
 
 /// Какая из трёх походок — индекс, который `PoL::MovePersonAct` держит в `+32` и использует как `3
@@ -199,6 +202,26 @@ pub trait ScriptWorld {
     /// Слот 76 уровня kdgame (`sub_420A40`: `mov [0x70c048], al`): показать все этажи или только
     /// нижний. `PoL::CamSplineAct` ставит `1` на время пролёта и возвращает прежнее на конце.
     fn show_all_floors(&mut self, _all: bool) {}
+
+    /// `kdr_face(who, target)` (глагол порта): все тела `who` повернуть к телу `target` — поворот
+    /// `sub_5AF800` в сценах `game.exe` (E2 scene2). Ответ — сколько тел повернулось.
+    fn script_face(&mut self, _who: &str, _target: &str) -> usize {
+        0
+    }
+
+    /// `kdr_place(who, x, y)` (глагол порта): тела `who` по очереди на свободные клетки
+    /// `(x + i / 5, y + i % 5)`, `i` от 0 до 39 общий на всех — размещение `sub_5AEC30` сцены
+    /// `Episode3::Scene2` `game.exe`. Ответ — сколько тел поставлено.
+    fn script_place(&mut self, _who: &str, _x: i32, _y: i32) -> usize {
+        0
+    }
+
+    /// `kdr_surround(who, target)` (глагол порта): тела `who` (до шести) идут шагом к шести
+    /// клеткам вокруг тела `target` (`Episode2::Scene2` `game.exe`, `sub_5B83A0`); недоступная
+    /// клетка пропускается. Ответ — прогулки, которые начались.
+    fn script_surround(&mut self, _who: &str, _target: &str) -> Vec<ScriptMove> {
+        Vec::new()
+    }
 
     /// ≙ `PoL::MovePersonAct::start` (`0x633810`), все семь шагов:
     ///

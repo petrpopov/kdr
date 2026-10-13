@@ -254,6 +254,11 @@ pub(super) enum Timing {
     /// `camspline(N[, t])`/`cam(N[, t])` — `PoL::CamSplineAct`: готов, когда часы дошли до `ends_at`
     /// (`sub_632150`: `now − end >= 0`). `start` (`sub_631F90`) кладёт `now + длина`; пролёта нет —
     /// поле конструктора (`0`), и акт кончается на первом `update`.
+    /// `kdr_surround` (глагол порта): прогулки группы; готов, когда встали все.
+    Group {
+        moves: [Option<crate::logic::pol::world::ScriptMove>;
+            crate::logic::pol::act_port::SURROUND_BODIES],
+    },
     CamSpline {
         ends_at: f32,
         /// `+32` акта: флаг «все этажи» уровня, каким его застал `start` (`sub_631F90`, слот 72

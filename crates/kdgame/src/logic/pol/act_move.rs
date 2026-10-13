@@ -47,16 +47,28 @@ use super::world::{MoveGait, MoveTarget, ScriptMove};
 /// Какую строку походки просит глагол и имя ли его цель; `None` для чужого глагола (недостижимо:
 /// [`super::act::LeafAct`] строит тайминг движения только для шести).
 #[must_use]
-fn shape(verb: ActVerbKind) -> Option<(MoveGait, bool)> {
+fn shape(verb: ActVerbKind) -> Option<(MoveGait, Form)> {
     match verb {
-        ActVerbKind::Walk => Some((MoveGait::Walk, false)),
-        ActVerbKind::Run => Some((MoveGait::Run, false)),
-        ActVerbKind::Crawl => Some((MoveGait::Crawl, false)),
-        ActVerbKind::WalkZ => Some((MoveGait::Walk, true)),
-        ActVerbKind::RunZ => Some((MoveGait::Run, true)),
-        ActVerbKind::CrawlZ => Some((MoveGait::Crawl, true)),
+        ActVerbKind::Walk => Some((MoveGait::Walk, Form::Cell)),
+        ActVerbKind::Run => Some((MoveGait::Run, Form::Cell)),
+        ActVerbKind::Crawl => Some((MoveGait::Crawl, Form::Cell)),
+        ActVerbKind::WalkZ => Some((MoveGait::Walk, Form::Zone)),
+        ActVerbKind::RunZ => Some((MoveGait::Run, Form::Zone)),
+        ActVerbKind::CrawlZ => Some((MoveGait::Crawl, Form::Zone)),
+        // Глагол порта `{ВЫВ ПОРТА}`: бег к ТЕЛУ (или месту его смерти) — `game.exe` E3 scene3
+        // `sub_5BA200`: `sub_5AF050` (бег) tony к клетке места смерти mortimer, запомненной
+        // конструктором сцены `sub_5B9E00` (`sub_4A0FA0` от позиции тела).
+        ActVerbKind::KdrRunTo => Some((MoveGait::Run, Form::Body)),
         _ => None,
     }
+}
+
+/// Форма цели глагола: пара координат, имя помеченной клетки или имя тела.
+#[derive(Clone, Copy)]
+enum Form {
+    Cell,
+    Zone,
+    Body,
 }
 
 #[must_use]
@@ -71,17 +83,20 @@ pub fn is_move_verb(verb: ActVerbKind) -> bool {
 /// молчаливый отказ (конструктор оригинала сохранил бы пустой `sys_id`, который `sub_5C6A50` не
 /// найдёт).
 pub fn move_start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> Option<ScriptMove> {
-    let (gait, zonal) = shape(verb)?;
+    let (gait, form) = shape(verb)?;
     let who = args
         .first()
         .and_then(Arg::as_ident)
         .filter(|s| !s.is_empty())?;
-    let target = if zonal {
-        MoveTarget::Zone(
-            args.get(1)
-                .and_then(Arg::as_ident)
-                .filter(|s| !s.is_empty())?,
-        )
+    let named = || {
+        args.get(1)
+            .and_then(Arg::as_ident)
+            .filter(|s| !s.is_empty())
+    };
+    let target = if let Form::Zone = form {
+        MoveTarget::Zone(named()?)
+    } else if let Form::Body = form {
+        MoveTarget::Body(named()?)
     } else {
         // Обе координаты в каждом вызове — `INTEGER`; `walk` с дробью в `Arg::Int` не разберётся и
         // отвергается, а не округляется.

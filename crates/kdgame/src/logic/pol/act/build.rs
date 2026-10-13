@@ -209,6 +209,10 @@ pub const fn verb_keyword(kind: ActVerbKind) -> &'static str {
         ActVerbKind::CamFollow => "camfollow",
         ActVerbKind::Alignment => "alignment",
         ActVerbKind::Print => "print",
+        ActVerbKind::KdrFace => "kdr_face",
+        ActVerbKind::KdrPlace => "kdr_place",
+        ActVerbKind::KdrSurround => "kdr_surround",
+        ActVerbKind::KdrRunTo => "kdr_runto",
     }
 }
 

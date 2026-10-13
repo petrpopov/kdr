@@ -246,6 +246,18 @@ pub enum ActVerbKind {
     Alignment,
     /// `print` → `PRINT_ACT` (263)
     Print,
+    /// `kdr_face(who, target)` — глагол порта: все тела `who` поворачиваются к телу `target`
+    /// ([`crate::logic::pol::act_port`]).
+    KdrFace,
+    /// `kdr_place(who, x, y)` — глагол порта: тела `who` по очереди на свободные клетки столбцов
+    /// по пять от `(x, y)`.
+    KdrPlace,
+    /// `kdr_surround(who, target)` — глагол порта: тела `who` идут шагом к шести клеткам вокруг
+    /// `target`.
+    KdrSurround,
+    /// `kdr_runto(who, target)` — глагол порта: `who` бежит к клетке тела `target` или к месту его
+    /// смерти.
+    KdrRunTo,
 }
 
 // condition expressions -- the left-hand side of `:`

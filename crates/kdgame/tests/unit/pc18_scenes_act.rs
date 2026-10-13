@@ -85,3 +85,21 @@ fn a_named_condition_with_a_constant_body_is_true_from_the_start() {
         runtime.fired()
     );
 }
+
+/// Глаголы порта для сцен 1.8 (`kdr_face`, `kdr_place`, `kdr_surround`, `kdr_runto`) разбираются
+/// как глаголы; без приставки слово остаётся именем.
+#[test]
+fn the_port_scene_verbs_parse_as_verbs() {
+    let script =
+        parse(b"x = kdr_face(a,b) & kdr_place(a,54,34) & kdr_surround(a,b) & kdr_runto(a,b);");
+    assert!(script.skipped.is_empty(), "{:?}", script.skipped);
+    let text = format!("{script:?}");
+    for verb in ["KdrFace", "KdrPlace", "KdrSurround", "KdrRunTo"] {
+        assert!(text.contains(verb), "{verb} не разобран: {text}");
+    }
+    let plain = format!("{:?}", parse(b"x = face & place;"));
+    assert!(
+        !plain.contains("KdrFace") && !plain.contains("KdrPlace"),
+        "без приставки — имена: {plain}"
+    );
+}
