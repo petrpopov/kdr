@@ -9,6 +9,12 @@ scope for this pass (deferred, per instruction).
 
 ## Q1 — the multipass stage loop — RESOLVED (separate draw calls, with one hardware-multitexture fold-in for the lightmap pair)
 
+> **Поправка 2026-10-13 (`docs/render-tcmod-and-uv-sets.md`).** `D3DTSS` 12 — это `ADDRESS`, не
+> `TEXCOORDINDEX` (тот — 11). `TEXCOORDINDEX` ставит `sub_4B4A90` (`0x4B4AAC`): номер стадии
+> устройства, так что сложенный на вторую стадию слой с картой читает второй набор UV (UV
+> лайтмапа). Сложение не только для пары база+лайтмап: `sub_4B4980` смотрит лишь на пары
+> `blendFunc`, в поставке на вторую стадию уходят 143 слоя с картой (грязь, отсветы).
+
 **The draw-side call graph** (all four levels decompiled directly, addresses below):
 
 ```

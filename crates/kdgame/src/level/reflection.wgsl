@@ -37,17 +37,16 @@ struct CameraUniform {
 
 struct DrawUniform {
     model: mat4x4<f32>,
-    // Unused by this shader: a reflection UV is generated, not read off the vertex and scaled.
+    // Unused by this shader: a reflection UV is generated, not read off the vertex.
     // Present so the Rust `DrawUniform` layout matches every other level shader's.
-    uv_scale: vec2<f32>,
+    uv_select: f32,
+    reserved: f32,
     // Fragment discards when `alpha <= alpha_ref` (design doc §3); `-1.0` disables the test.
     alpha_ref: f32,
-    // Unused by this shader; present for the same layout-parity reason as `uv_scale`.
+    // Unused by this shader; present for the same layout-parity reason as `uv_select`.
     lightmap_enable: f32,
-    // M2.6: see `base_texture.wgsl`'s identical field. Applied to the device-generated reflection
-    // UV rather than a stored vertex UV -- the shipped corpus does not combine `tcGen reflection`
-    // with a dynamic `tcMod`/wave `rgbGen`/`alphaGen`, so this is the identity/no-op default in
-    // every material observed, kept here only for uniform-layout parity and future-proofing.
+    // The stage's `tcMod` chain (see `base_texture.wgsl`), applied to the generated reflection
+    // vector. 460 shipped reflection stages carry a `tcMod scale`.
     tex_transform: mat4x4<f32>,
     color_multiplier: vec4<f32>,
 };
@@ -91,7 +90,11 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     // The eye is the view-space origin, so `position_view` IS the eye-to-vertex vector already.
     let incident = safe_normalize(position_view);
     let reflected = reflect(incident, normal_view);
-    output.uv = (draw.tex_transform * vec4<f32>(reflected.xy, 0.0, 1.0)).xy;
+    // D3D7 feeds the 3-component camera-space reflection vector into the texture matrix as
+    // (x, y, z, 1), so the row-2 "translation" the engine writes (`a4[8]`, `a4[9]` in `sub_4B3C80`)
+    // is multiplied by z, not by 1. That translation sits in glam's translation column here, hence
+    // z goes into w. D3D camera space looks down +z; the port's right-handed view looks down -z.
+    output.uv = (draw.tex_transform * vec4<f32>(reflected.x, reflected.y, 0.0, -reflected.z)).xy;
     return output;
 }
 

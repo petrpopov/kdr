@@ -356,11 +356,14 @@ pub(super) fn create_draw(
     let front_face = effective_front_face(draw.floor, draw.polarity);
     let mut stages = Vec::with_capacity(draw.stages.len());
     for stage in &draw.stages {
+        let (tex_transform, color_multiplier) = evaluate_stage_animation(stage, 0.0);
+        let (uv_select, second_uv) = DrawUniform::uv_set_fields(stage.uv_set);
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("level stage transform"),
             contents: bytemuck::bytes_of(&DrawUniform {
                 model: draw.model,
-                uv_scale: stage.uv_scale,
+                uv_select,
+                _reserved: 0.0,
                 // Нет alphaFunc или неразобранное написание отключает отбрасывание.
                 alpha_ref: stage.alpha_test.unwrap_or(-1.0),
                 // `nolightmap` подаёт нейтральное гамма-значение вместо второй перестановки конвейера — осмысленно только для свёрнутого конвейера, остальные шейдеры поле игнорируют. `draw.folds_lightmap` истинно ровно для единственной [`PreparedStage`], которую несёт унаследованный draw.
@@ -369,9 +372,10 @@ pub(super) fn create_draw(
                 } else {
                     0.0
                 },
-                // Значение при создании у ОБОИХ — всегда неанимированное по умолчанию: `GpuLevel::render` пересчитывает и переписывает их каждый кадр для draw'а [`Floor::Sky`] или стадии с [`PreparedStage::has_per_frame_animation`] ДО первого настоящего draw-вызова любого кадра, так что записанное здесь для таких стадий никогда не сэмплируется; живым как есть оно остаётся лишь у (подавляющего большинства) стадий, которые ни то ни другое.
-                tex_transform: IDENTITY_MAT4,
-                color_multiplier: [1.0, 1.0, 1.0, 1.0],
+                // Значение при создании — неанимированное: цепочка из одних `scale` от часов не зависит и пишется здесь раз и навсегда; `GpuLevel::render` пересчитывает и переписывает оба поля каждый кадр для draw'а [`Floor::Sky`] или стадии с [`PreparedStage::has_per_frame_animation`] ДО первого настоящего draw-вызова любого кадра.
+                tex_transform,
+                color_multiplier,
+                second_uv,
             }),
             // `COPY_DST` позволяет `GpuLevel::render` переписывать этот uniform каждый кадр — поле `model` draw'а [`Floor::Sky`], чтобы куб оставался центрированным на текущей позиции камеры, и `tex_transform`/`color_multiplier` любой стадии с динамическим состоянием `rgbGen`/`alphaGen`/`tcMod`. Uniform любого другого draw пишется один раз здесь и больше не трогается, так что им это ничего не стоит.
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,

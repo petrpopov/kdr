@@ -382,6 +382,17 @@ struct Slot {
 }
 
 impl Slot {
+    /// Обратное к [`Self::map`]: атласные UV → исходные UV лайтмапа материала, `(scale.u, scale.v, offset.u, offset.v)`.
+    fn unmap(self, atlas: (u32, u32)) -> [f32; 4] {
+        let (w, h) = (self.w.max(1) as f32, self.h.max(1) as f32);
+        [
+            atlas.0 as f32 / w,
+            atlas.1 as f32 / h,
+            -(self.x as f32) / w,
+            -(self.y as f32) / h,
+        ]
+    }
+
     fn map(self, uv: [f32; 2], atlas: (u32, u32)) -> [f32; 2] {
         [
             (self.x as f32 + uv[0] * self.w as f32) / atlas.0 as f32,
@@ -487,6 +498,21 @@ fn build_basis(
         (Some(atlas), slots, Some(white))
     };
     let atlas_size = atlas.as_ref().map_or((1, 1), |a| (a.width, a.height));
+    // Без лайтмапов (`LVLLMS` нет) UV1 обнуляется ниже, и вернуть исходные нечем: тождество.
+    let lightmap_uv_to_file: Vec<[f32; 4]> = (0..geometry.names.len() as u32)
+        .map(|material| {
+            let lit = geometry
+                .material_flags
+                .get(material as usize)
+                .is_some_and(|f| f & MAT_HAS_LIGHTMAP != 0);
+            slots
+                .get(&material)
+                .copied()
+                .filter(|_| lit)
+                .or(white)
+                .map_or([1.0, 1.0, 0.0, 0.0], |slot| slot.unmap(atlas_size))
+        })
+        .collect();
     let mut remap: HashMap<(u32, u32), u32> = HashMap::new();
     let mut vertices: Vec<BasisVertex> = Vec::with_capacity(geometry.vertices.len());
     let mut normal_sum: Vec<[f32; 3]> = Vec::with_capacity(geometry.vertices.len());
@@ -566,6 +592,7 @@ fn build_basis(
             trailer_bytes: 0,
             sanitized_uvs: 0,
             sanitized_lightmap_uvs: 0,
+            lightmap_uv_to_file,
         },
         atlas,
     )
@@ -1179,6 +1206,27 @@ mod tests {
             ("LVLOBJ", obj),
             ("LVLSND", snd),
         ])
+    }
+
+    #[test]
+    fn the_atlas_uv1_maps_back_to_the_materials_own_lightmap_uv() {
+        // Слой, сложенный на вторую стадию, у `game.exe` читает исходный UV1 материала, а не
+        // атласный: обратный пересчёт обязан вернуть ровно то, что лежало в файле.
+        let doc = LevelDocument::parse("t", &sample()).expect("bsp разбирается");
+        let basis = doc.basis.as_ref().expect("геометрия");
+        let to_file = basis.lightmap_uv_to_file(0);
+        for (vertex, source) in basis.vertices[..3]
+            .iter()
+            .zip([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+        {
+            let [u, v] = vertex.lightmap_uv;
+            let file = [u * to_file[0] + to_file[2], v * to_file[1] + to_file[3]];
+            assert!(
+                (file[0] - source[0]).abs() < 1e-5 && (file[1] - source[1]).abs() < 1e-5,
+                "{file:?} != {source:?}"
+            );
+        }
+        assert_eq!(basis.lightmap_uv_to_file.len(), basis.names.len());
     }
 
     #[test]

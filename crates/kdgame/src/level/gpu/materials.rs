@@ -93,7 +93,7 @@ pub struct ParticleMaterial {
 pub struct ParticleStage {
     pub rgb_gen: RgbGen,
     pub alpha_gen: AlphaGen,
-    /// Динамические `tcMod rotate`/`scroll` по порядку источника.
+    /// Цепочка `tcMod` по порядку источника (`scale`/`rotate`/`scroll`).
     pub tcmod: Vec<TcModEntry>,
 }
 
@@ -114,7 +114,7 @@ impl ParticleStage {
     pub fn is_animated(&self) -> bool {
         matches!(self.rgb_gen, RgbGen::Wave(_))
             || matches!(self.alpha_gen, AlphaGen::Wave(_))
-            || !self.tcmod.is_empty()
+            || self.tcmod.iter().any(TcModEntry::is_dynamic)
     }
 
     /// Вычисляет покадровые величины стадии.
