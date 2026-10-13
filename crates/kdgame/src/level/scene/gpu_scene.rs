@@ -88,6 +88,12 @@ impl GpuScene for GameScene {
             self.audio.sound.reap();
             return SceneCmd::Redraw;
         }
+        // «Помощник» (КДР 1.8): окно — вложенный модальный цикл `sub_4BA970` (`sub_48C4B0`), кадр уровня внутри него не идёт; мир стоит, пока окно открыто. Камера выше — то же отступление, что у меню.
+        if self.helper_ui.window.is_some() {
+            self.update_listener();
+            self.audio.sound.reap();
+            return SceneCmd::Redraw;
+        }
         // Пауза отладочного порта (`pause`/`step`): кадр логики не идёт, камера и рисование живут, как под меню выше.
         if !crate::core::debug_port::logic_gate() {
             self.update_listener();

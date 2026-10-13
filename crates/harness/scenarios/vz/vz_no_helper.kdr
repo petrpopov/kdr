@@ -1,0 +1,16 @@
+# Власть Закона (KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions): у kdgame.exe 1.64 «Помощника»
+# нет — классы и форма HelperScreen в образе остались, но менеджера, куска сейва `logic_helper` и
+# вызывающих показа нет (`docs/spec-b3a-helper.md`). Даже с живыми окнами (`-helper`) новая игра,
+# игровая форма и F1 не открывают ни одной подсказки; в трассе нет `helper_show`.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных ВЗ).
+
+launch -level pd_5floor -rngseed 7 -nointro -nofilms -helper
+wait screen game timeout 3000
+wait 60 ticks
+expect level pd_5floor
+expect helper none
+press F1
+wait 3 ticks
+expect helper none
+expect trace has helper_show no
+screenshot vz_no_helper

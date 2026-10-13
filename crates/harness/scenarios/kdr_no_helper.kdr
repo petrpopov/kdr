@@ -1,0 +1,23 @@
+# КДР ремастер (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster): у kdgame.exe 1.64 (и 2.1)
+# «Помощника» нет — классы и форма HelperScreen в образе остались мёртвым кодом: менеджера,
+# куска сейва `logic_helper` и вызывающих показа нет (`docs/spec-b3a-helper.md`). Даже с живыми
+# окнами (`-helper`) новая игра из меню, вступительная сцена, F1 и журнал не открывают ни одной
+# подсказки; в трассе нет `helper_show`.
+# Запуск: crates/harness/tests/pilots.rs.
+
+launch -rngseed 4242 -nointro -helper
+wait screen MainMenu timeout 600
+click ui game
+wait screen GameMenu timeout 300
+click ui new
+wait screen film timeout 100
+skip_film
+wait screen game timeout 3000
+expect level h_house
+wait 300 ticks
+expect helper none
+press F1
+wait 3 ticks
+expect helper none
+expect trace has helper_show no
+screenshot kdr_no_helper

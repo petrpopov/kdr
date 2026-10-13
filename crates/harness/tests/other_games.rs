@@ -376,3 +376,29 @@ fn preremaster_cursor_over_a_civilian_names_him() {
         "курсор «использовать»:\n{log}"
     );
 }
+
+/// КДР 1.8: «Помощник» `game.exe` — новая игра открывает `new_game`, за ним подсказку игровой
+/// формы `game_menu`; `ok` и клавиши закрывают, закрытое не возвращается, F1 на тактическом
+/// экране повторяет подсказку формы, журнал показывает свою один раз.
+#[test]
+fn preremaster_helper_shows_its_hints_once_and_closes() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_helper.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert_eq!(
+        log.matches("помощник new_game (строка 2) показан").count(),
+        1,
+        "`new_game` ровно один раз:\n{log}"
+    );
+}
+
+/// Власть Закона: у `kdgame.exe` 1.64 «Помощника» нет — ни одного окна даже с живыми окнами.
+#[test]
+fn power_of_law_has_no_helper() {
+    let Some((ok, log)) = run_scenario(VZ_DIR, "vz/vz_no_helper.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+    assert!(!log.contains("помощник"), "окно помощника у ВЗ:\n{log}");
+}

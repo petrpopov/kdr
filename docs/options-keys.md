@@ -11,7 +11,7 @@
 | `game.camera_speed` | float | 0.5…5 | 1.5 | 1 | Камера | R: sub_402CF0, sub_47FED0; W: sub_409DD0 | применяется |
 | `game.dynamic_lights` | bool | 0/1 | 1 | = | Игровой процесс | R: sub_41EF70, sub_47FFE0, sub_414F30; W: sub_409E70 | применяется: Настоящих ламп у оригинала нет (SetLight не вызывается): «динамический свет» — декали dynlight/flash_dynlight (смешивание one one) с временем жизни. Флаг пишется в уровень (sub_41EF70, поле +2268); читает его покадровое обновление декалей sub_414F30: у dmark и blood включает перекраску вершин и спад по SwitchTime; у splash линейный спад идёт всегда. Порт читает флаг при создании декали (particles/factory.rs). Проекции декалей на геометрию (sub_424360) у порта нет — это отдельная задача. |
 | `game.environment` | bool | 0/1 | 1 | = | Игровой процесс | R: sub_4133C0, sub_47FFE0; W: sub_409F70 | применяется |
-| `game.helper` | bool | 0/1 | 1 | = | Игровой процесс | R: sub_509150; W: sub_4D4000, sub_5AB340 | применяется: Помощник вернул ключу жизнь (доремастер, `game.exe`): sub_509150 читает его перед каждым показом, sub_4D4000 пишет 1 при новой игре. В `kdgame.exe` 1.64 ключ только регистрируется. Помечено расхождение с 1.64. |
+| `game.helper` | bool | 0/1 | 1 | = | Игровой процесс | R: sub_509150; W: sub_4D4000, sub_5AB340 | применяется: Живой только у доремастера (`game.exe`): sub_509150 читает его перед каждым показом, sub_4D4000 пишет 1 при новой игре. В `kdgame.exe` 1.64 ключ читает лишь мёртвый код помощника (sub_522910(8) из sub_52FA00) и пишет новая игра (sub_47A1F0): менеджера помощников в образе нет (docs/spec-b3a-helper.md). |
 | `game.hidden_movement.civilian_humans_traders.move` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_409E50 | применяется |
 | `game.hidden_movement.civilian_humans_traders.shoot` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_409E30 | применяется |
 | `game.hidden_movement.civilian_vehicles.move` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_40A280 | применяется |
@@ -55,6 +55,7 @@
 | `port.yolo.music_peace_only` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала такого нет (sub_50E110). Читает logic::audio::music. |
 | `port.yolo.pathfinding` | int | 0…2 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала один способ (sub_55A080 + sub_55A720). Проверка в коде — logic::path::PathAlgo::configured(). |
 | `port.yolo.push_ally` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала такой возможности нет (его режим «обмен» Swap не подключён и меняет предметы, а не двигает тело). |
+| `port.yolo.run_accuracy_penalty` | int | 0…300 | 100 | — | YOLO | — | применяется: Ключ порта: множитель штрафа DecAccuracyDrv (sub_5C0720: (клеток-1) × accuracy_fall_factor из unit_inv.txt); восстановление 20 за ход (sub_530710, 0x703EF4) не меняется. Читает logic::accuracy::run_penalty_percent. |
 | `port.yolo.scanner_mode` | int | 0…1 | 0 | — | YOLO | — | применяется: Ключ порта: доремастер game.exe sub_58F7D0/sub_58F930; 1.64 — sub_56B5D0/sub_5303D0. |
 | `port.yolo.undo_move` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала отмены хода нет. |
 | `port.yolo.voice_command_chance` | int | 0…100 | 100 | — | YOLO | — | применяется: Ключ порта: множитель шанса клетки move command / attack command (sub_445AD0). Действует при YOLO mode. |

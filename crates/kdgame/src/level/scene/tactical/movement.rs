@@ -1119,10 +1119,14 @@ impl GameScene {
         let Some(placement) = self.try_body_mut(walker) else {
             return;
         };
-        // `(счётчик - 1)`: первый вход гекса бесплатен; `trunc` — тот же `cvttss2si`.
-        let raw = (entered_hexes.max(1) - 1) as f32 * factor;
+        // Формула и множитель YOLO — [`crate::logic::accuracy::run_accuracy_fall`]; это ЕДИНСТВЕННОЕ место списания, ход ИИ и игрока проходят через него одинаково.
         let effective = placement.effective_accuracy() as i32;
-        let fall = (raw.trunc() as i32).min(effective).max(0);
+        let fall = crate::logic::accuracy::run_accuracy_fall(
+            entered_hexes,
+            factor,
+            crate::logic::accuracy::run_penalty_percent(),
+            effective,
+        );
         placement.run_accuracy_debt += fall;
         let debt = placement.run_accuracy_debt;
         self.note_trace(

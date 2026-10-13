@@ -1,0 +1,50 @@
+# КДР 1.8 (KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCracked_1.8.0): «Помощник» доремастерного game.exe.
+# Новая игра из меню: окно `new_game` («Общее введение»), за ним `game_menu` («Основы управления
+# камерой» — подсказка ИГРОВОЙ формы, код 1 `sub_5420A0`). Окно по центру, с рамкой и картинкой,
+# под ним спрятаны HUD и открытый экран (`sub_4BA970`). Закрывают `ok` и четыре клавиши по
+# отпусканию; первая галка при первом показе снята, поэтому подсказка второй раз не приходит.
+# F1 на игровом экране повторяет подсказку игровой формы; журнал показывает свою один раз.
+# `-helper` — флаг прогонщика: окна живут, как в запущенной игре.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -rngseed 4242 -nointro -helper
+wait screen MainMenu timeout 600
+click ui game
+wait screen GameMenu timeout 300
+click ui new
+wait screen game timeout 1800
+wait 5 ticks
+expect helper new_game
+screenshot helper_new_game
+# `ok` закрывает отпусканием над собой; следующая подсказка — игровой формы.
+click ui ok
+wait 2 ticks
+expect helper game_menu
+press Escape
+wait 2 ticks
+expect helper none
+# Закрытые подсказки не возвращаются.
+wait 200 ticks
+expect helper none
+# F1 на тактическом экране — подсказка игровой формы снова.
+press F1
+wait 2 ticks
+expect helper game_menu
+press Enter
+wait 2 ticks
+expect helper none
+# Журнал: своя подсказка один раз, под окном журнал спрятан.
+press J
+wait 3 ticks
+expect helper journal_menu
+screenshot helper_over_journal
+press Space
+wait 2 ticks
+expect helper none
+expect screen JournalScreen
+press Escape
+wait 3 ticks
+press J
+wait 3 ticks
+expect helper none
+expect screen JournalScreen

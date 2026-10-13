@@ -84,7 +84,7 @@ pub enum Setting {
 /// | `game.cursor_refreshtime` | registered (`0.15`), dead |
 /// | `game.show_fos` | registered (`0`), dead |
 /// | `game.show_banner` | registered (`0`), dead |
-/// | `game.helper` | `kdgame.exe` 1.64: пишется, не читается; ЖИВОЙ у «Помощника» доремастера (`sub_509150` читает перед показом, `sub_4D4000` пишет 1 при новой игре), см. `logic::helper` |
+/// | `game.helper` | `kdgame.exe` 1.64: пишется новой игрой (`sub_47A1F0`), читает его только мёртвый код помощника (`sub_522910(8)`); ЖИВОЙ у «Помощника» доремастера (`sub_509150` читает перед показом, `sub_4D4000` пишет 1 при новой игре), см. `logic::helper` |
 ///
 /// `game.movies` — битовая маска просмотренных роликов (`sub_40C790` проверяет бит `i`,
 /// `sub_40C880` пишет `sub_48FC80("game.movies", (1 << i) | old)`), не опция. `system.sound.*` не
@@ -190,6 +190,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (VOICE_LAZY_PLAYER_CHANCE_KEY, Setting::Int(100)),
     (VOICE_MISS_CHANCE_KEY, Setting::Int(100)),
     (VOICE_ONE_AT_A_TIME_KEY, Setting::Int(0)),
+    (RUN_ACCURACY_PENALTY_KEY, Setting::Int(100)),
     (YOLO_PUSH_ALLY_KEY, Setting::Int(0)),
     (YOLO_UNDO_MOVE_KEY, Setting::Int(0)),
     (PATHFINDING_KEY, Setting::Int(0)),
@@ -290,6 +291,8 @@ pub const VOICE_LAZY_PLAYER_CHANCE_KEY: &str = "port.yolo.voice_lazy_player_chan
 pub const VOICE_MISS_CHANCE_KEY: &str = "port.yolo.voice_miss_chance";
 /// YOLO: фоновые реплики (lazy, приказ, промах) не начинаются, пока кто-то говорит.
 pub const VOICE_ONE_AT_A_TIME_KEY: &str = "port.yolo.voice_one_at_a_time";
+/// YOLO: множитель (0..=300 %) штрафа точности за бег (`DecAccuracyDrv`, `sub_5C0720`): 100 — как у оригинала, 0 — бег точность не сбивает, см. [`crate::logic::accuracy::run_penalty_percent`].
+pub const RUN_ACCURACY_PENALTY_KEY: &str = "port.yolo.run_accuracy_penalty";
 /// Ключ порта: YOLO «подвинуть союзника» (E5), см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].
 pub const YOLO_PUSH_ALLY_KEY: &str = "port.yolo.push_ally";
 /// Ключ порта: YOLO «отмена хода» (E4), см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].
