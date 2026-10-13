@@ -89,7 +89,7 @@ pub const HELP: &[Help] = &[
     h("game.camera_speed", Now, "", "Как быстро камера едет от края экрана или клавиш.", &[("system.input.sensitivity", "чувствительность мыши отвечает только за поворот камеры мышью, а не за её движение")]),
     h("game.dynamic_lights", Now, "Для новых следов и вспышек.", "Светлые пятна от вспышек и взрывов, которые тают, и плавное появление и исчезновение следов. Настоящих ламп в игре нет.", &[("game.marks_on_walls", "если следы на стенах выключены, нечему проявляться и таять")]),
     h("game.environment", NextMap, "", "Выключено — за краем карты пусто.", &[]),
-    h("game.helper", Now, "Новая игра включает подсказки заново.", "Окна-подсказки для новичка: новая игра, меню, первый враг.", &[]),
+    h("game.helper", Now, "Новая игра включает подсказки заново.", "Окна-подсказки для новичка в КДР 1.8: новая игра, игровой экран, журнал, первый враг. В ремастере и «Власти Закона» их нет.", &[]),
     h("game.hidden_movement.civilian_humans_traders.move", Now, "", HIDDEN_NOTE, &[("game.hidden_movement.civilian_humans_traders.shoot", "то же про стрельбу")]),
     h("game.hidden_movement.civilian_humans_traders.shoot", Now, "", HIDDEN_NOTE, &[("game.hidden_movement.civilian_humans_traders.move", "то же про движение")]),
     h("game.hidden_movement.civilian_vehicles.move", Now, "", HIDDEN_NOTE, &[("game.hidden_movement.civilian_vehicles.shoot", "то же про стрельбу")]),

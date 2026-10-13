@@ -18,6 +18,7 @@ mod textbox_scroll;
 mod trade;
 mod widgets;
 
+pub(in crate::level::scene) use self::helper_window::HelperForm;
 pub use self::helper_window::HelperWindowView;
 pub(in crate::level::scene) use self::implant_extraction::*;
 pub(in crate::level::scene) use self::journal::*;

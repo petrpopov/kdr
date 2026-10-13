@@ -341,6 +341,10 @@ impl GameScene {
         width: i32,
         height: i32,
     ) -> Option<[i32; 4]> {
+        // Окно «Помощника» — над всем и ест весь ввод: его виджеты первыми.
+        if self.helper_ui.window.is_some() {
+            return self.helper_widget_rect(widget, width, height);
+        }
         if let Some(view) = self.shell.options.as_mut() {
             if let Some(rect) = view.visible_button_rect(widget, width, height) {
                 return Some(rect);

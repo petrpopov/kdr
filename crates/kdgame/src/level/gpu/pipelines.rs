@@ -8,6 +8,7 @@ pub(super) fn create_shader_module(device: &wgpu::Device, file_name: &str) -> wg
         "lightmap.wgsl" => include_str!("../lightmap.wgsl"),
         "stage_lightmap.wgsl" => include_str!("../stage_lightmap.wgsl"),
         "reflection.wgsl" => include_str!("../reflection.wgsl"),
+        "folded_pair.wgsl" => include_str!("../folded_pair.wgsl"),
         other => unreachable!("no such level shader module: {other}"),
     };
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -27,6 +28,18 @@ pub(super) fn create_pipeline_layout(
     })
 }
 
+/// Раскладка конвейера прохода двух текстур ([`ShaderKind::FoldedPair`]): та же, что у остальных, но группа текстур — [`Layouts::pair`].
+pub(super) fn create_pair_pipeline_layout(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+) -> wgpu::PipelineLayout {
+    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("level texture pair"),
+        bind_group_layouts: &[&layouts.camera, &layouts.pair, &layouts.draw],
+        push_constant_ranges: &[],
+    })
+}
+
 /// Скомпилированные модули, которые может выбрать [`PipelineKey::shader`].
 pub(super) struct Shaders<'a> {
     pub(super) texture: &'a wgpu::ShaderModule,
@@ -34,20 +47,28 @@ pub(super) struct Shaders<'a> {
     pub(super) stage_lightmap: Option<&'a wgpu::ShaderModule>,
     /// Компилируется безусловно (в отличие от двух выше): материал `tcGen reflection` не зависит от наличия у уровня атласа лайтмапа.
     pub(super) reflection: &'a wgpu::ShaderModule,
+    /// Проход двух текстур; компилируется безусловно (слой бывает и текстурой, и атласом).
+    pub(super) folded_pair: &'a wgpu::ShaderModule,
 }
 
 /// Строит по одному конвейеру на каждый различный ключ из `keys`, с дедупликацией. Зовётся один раз в [`GpuLevel::create`]: основные конвейеры потом перестраивать не нужно, потому что их целевой формат ([`LEVEL_COLOR_FORMAT`]) постоянен (решение о пространстве смешивания).
 pub(super) fn build_pipelines(
     device: &wgpu::Device,
     pipeline_layout: &wgpu::PipelineLayout,
+    pair_pipeline_layout: &wgpu::PipelineLayout,
     shaders: &Shaders<'_>,
     keys: impl IntoIterator<Item = PipelineKey>,
 ) -> HashMap<PipelineKey, wgpu::RenderPipeline> {
     let mut pipelines = HashMap::new();
     for key in keys {
+        let layout = if key.shader == ShaderKind::FoldedPair {
+            pair_pipeline_layout
+        } else {
+            pipeline_layout
+        };
         pipelines
             .entry(key)
-            .or_insert_with(|| create_pipeline_variant(device, shaders, pipeline_layout, key));
+            .or_insert_with(|| create_pipeline_variant(device, shaders, layout, key));
     }
     pipelines
 }
@@ -69,6 +90,7 @@ pub(super) fn create_pipeline_variant(
             .stage_lightmap
             .expect("stage-lightmap pipeline requested without a lightmapped level"),
         ShaderKind::Reflection => shaders.reflection,
+        ShaderKind::FoldedPair => shaders.folded_pair,
     };
     let blend = blend_state(key.blend);
     let cull_mode = match key.cull {

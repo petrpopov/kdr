@@ -93,14 +93,53 @@ pub struct PreparedStage {
     pub zbias: Option<i32>,
     /// Какой набор UV вершины читает стадия ([`StageUvSet`]): второй — у слоя с картой, который оригинал складывает на вторую стадию устройства. Для `$lightmap` и отражения не значимо (свои шейдеры).
     pub uv_set: StageUvSet,
+    /// Слой, который рисуется В ТОМ ЖЕ проходе на второй текстурной стадии устройства ([`SecondLayer`]); `None` — проход одной текстуры.
+    pub second: Option<SecondLayer>,
+}
+
+/// Слой, сложенный с предыдущей стадией в один проход (`sub_4B36B0` → `sub_4B4980`): его цвет смешивается с цветом первой стадии операцией [`SecondUnitOp`], альфы перемножаются, а проверку альфы, смешивание с кадром и глубину проход берёт у первой стадии ({ДИЗ} док [`SecondUnitOp`]).
+///
+/// Порт складывает в один проход не каждый такой слой, а только те, где отдельный проход дал бы другой кадр: первая стадия смешивается с кадром или проверяет альфу. {ВЫВ} При непрозрачной первой стадии без проверки альфы отдельный проход слоя со своим `blendFunc` даёт то же, что операция второй стадии: `ONE ONE` = `ADD`, `DST_COLOR SRC_COLOR` = `2·t·b` = `MODULATE2X`, `DST_COLOR ZERO` = `MODULATE`, `SRC_ALPHA INV_SRC_ALPHA` = `BLENDTEXTUREALPHA`. Так у порта уже рисуются почти все сложенные слои, и кадр у них не меняется.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SecondLayer {
+    /// Текстура слоя или атлас лайтмапа.
+    pub source: StageSource,
+    pub op: SecondUnitOp,
+    /// `blendFunc` слоя как в файле: смешиванием прохода не служит, нужен трассерам ([`super::state::trace_blocks`]) — чтобы сложение в один проход не меняло, что луч считает сплошным.
+    pub blend: BlendMode,
+    /// `clampmap` слоя.
+    pub clamp: bool,
+    /// Набор UV слоя-текстуры; у атласа — всегда второй набор вершины как есть.
+    pub uv_set: StageUvSet,
+    /// Цепочка `tcMod` слоя (у атласа матрицы нет: `sub_4B4BC0`, тип 3).
+    pub tcmod: Vec<TcModEntry>,
+    /// `nomipmap` слоя ([`PreparedStage::no_mipmap`]).
+    pub no_mipmap: bool,
 }
 
 impl PreparedStage {
-    /// Нужен ли [`DrawUniform`] стадии покадровый пересчёт от игровых часов: волновой `rgbGen`/`alphaGen` или любой динамический `tcMod`. [`RgbGen::Vertex`]/[`AlphaGen::Vertex`] и `zbias` покадровой записи НЕ требуют (вершинный цвет статичен в GPU-данных, `zbias` — состояние depth-bias пайплайна).
+    /// Нужен ли [`DrawUniform`] стадии покадровый пересчёт от игровых часов: волновой `rgbGen`/`alphaGen` или любой динамический `tcMod` — свой или слоя на второй стадии. [`RgbGen::Vertex`]/[`AlphaGen::Vertex`] и `zbias` покадровой записи НЕ требуют (вершинный цвет статичен в GPU-данных, `zbias` — состояние depth-bias пайплайна).
     pub(super) fn has_per_frame_animation(&self) -> bool {
         matches!(self.rgb_gen, RgbGen::Wave(_))
             || matches!(self.alpha_gen, AlphaGen::Wave(_))
             || self.tcmod.iter().any(TcModEntry::is_dynamic)
+            || self
+                .second
+                .as_ref()
+                .is_some_and(|second| second.tcmod.iter().any(TcModEntry::is_dynamic))
+    }
+
+    /// Все текстуры пула, которые сэмплирует проход стадии: своя и слоя на второй стадии.
+    pub(super) fn sampled_textures(&self) -> impl Iterator<Item = usize> + '_ {
+        let own = match self.source {
+            StageSource::Texture(index) => Some(index),
+            StageSource::Lightmap => None,
+        };
+        let second = self.second.as_ref().and_then(|second| match second.source {
+            StageSource::Texture(index) => Some(index),
+            StageSource::Lightmap => None,
+        });
+        own.into_iter().chain(second)
     }
 }
 
@@ -127,6 +166,8 @@ pub struct StageInput<S: AsRef<str>> {
     pub zbias: Option<i32>,
     /// Набор UV: [`PreparedStage::uv_set`].
     pub uv_set: StageUvSet,
+    /// `Some(op)` — стадия рисуется не своим проходом, а на второй стадии устройства в проходе предыдущей ([`PreparedStage::second`]).
+    pub fold: Option<SecondUnitOp>,
 }
 
 /// Текстурная половина [`StageInput`].

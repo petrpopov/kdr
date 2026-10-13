@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use glam::{Mat4, Vec3, Vec4};
 use kdgame::data::vfs::Assets;
+use kdgame::level::assets::LevelAssets;
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::scene::GameScene;
 
@@ -50,9 +51,10 @@ fn main() {
         std::env::var("KDR_GAME_DIR")
             .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
     );
-    let maps = base.join("Data_unpacked/kdr_maps/Maps");
     let assets = Rc::new(Assets::new(base));
-    let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");
+    // Карта — через файловую систему игры (паки, оверлеи, `.bsp` 1.8), как её грузит сама игра:
+    // у «Власти Закона» и 1.8 каталога `Data_unpacked/kdr_maps` нет.
+    let bytes = assets.level_bytes(&level).expect("read level");
     let scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
     let prepared = scene.prepared();
 

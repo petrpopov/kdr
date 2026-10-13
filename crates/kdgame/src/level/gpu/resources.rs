@@ -5,6 +5,8 @@ use super::*;
 pub(super) struct Layouts {
     pub(super) camera: wgpu::BindGroupLayout,
     pub(super) texture: wgpu::BindGroupLayout,
+    /// Группа прохода двух текстур ([`ShaderKind::FoldedPair`]): база 0/1 и слой второй стадии 2/3 — всегда четыре привязки, есть атлас у уровня или нет.
+    pub(super) pair: wgpu::BindGroupLayout,
     pub(super) draw: wgpu::BindGroupLayout,
 }
 
@@ -25,6 +27,15 @@ impl Layouts {
             label: Some("level texture layout"),
             entries: &texture_entries,
         });
+        let pair = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("level texture pair layout"),
+            entries: &[
+                texture_entry(0),
+                sampler_entry(1),
+                texture_entry(2),
+                sampler_entry(3),
+            ],
+        });
         // Фрагментный шейдер теперь читает ещё `draw.alpha_ref`/`draw.lightmap_enable`.
         let draw = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("level draw layout"),
@@ -33,6 +44,7 @@ impl Layouts {
         Self {
             camera,
             texture,
+            pair,
             draw,
         }
     }
@@ -282,6 +294,7 @@ pub(super) fn create_texture(
     let wrap_bind_group = build_bind_group("level texture (wrap)", sampler);
     let clamp_bind_group = build_bind_group("level texture (clamp)", clamp_sampler);
     Ok(GpuTexture {
+        view: texture.create_view(&Default::default()),
         _texture: texture,
         wrap_bind_group,
         clamp_bind_group,
@@ -334,10 +347,64 @@ pub(super) fn create_plain_texture(
     Ok(texture)
 }
 
+/// Что нужно [`create_draw`], чтобы собрать группу прохода двух текстур: текстуры пула, сэмплеры и атлас.
+pub(super) struct PairSources<'a> {
+    pub(super) layout: &'a wgpu::BindGroupLayout,
+    pub(super) textures: &'a [GpuTexture],
+    pub(super) repeat: &'a wgpu::Sampler,
+    pub(super) clamp: &'a wgpu::Sampler,
+    pub(super) lightmap: Option<&'a LightmapBinding<'a>>,
+}
+
+impl PairSources<'_> {
+    /// Группа `(база, слой)`; `None`, если слою-атласу не с чем сэмплировать (у уровня нет атласа) или индекс вне пула.
+    fn bind_group(
+        &self,
+        device: &wgpu::Device,
+        stage: &PreparedStage,
+        second: &SecondLayer,
+    ) -> Option<wgpu::BindGroup> {
+        let StageSource::Texture(base) = stage.source else {
+            return None;
+        };
+        let sampler = |clamp: bool| if clamp { self.clamp } else { self.repeat };
+        let (second_view, second_sampler) = match second.source {
+            StageSource::Texture(index) => (&self.textures.get(index)?.view, sampler(second.clamp)),
+            StageSource::Lightmap => {
+                let lightmap = self.lightmap?;
+                (lightmap.view, lightmap.sampler)
+            }
+        };
+        Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("level texture pair"),
+            layout: self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.textures.get(base)?.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler(stage.clamp)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(second_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(second_sampler),
+                },
+            ],
+        }))
+    }
+}
+
 pub(super) fn create_draw(
     device: &wgpu::Device,
     draw: &PreparedDraw,
     layout: &wgpu::BindGroupLayout,
+    pair: &PairSources<'_>,
     limits: &wgpu::Limits,
     lightmapped: bool,
 ) -> Result<GpuDraw, GpuError> {
@@ -356,27 +423,21 @@ pub(super) fn create_draw(
     let front_face = effective_front_face(draw.floor, draw.polarity);
     let mut stages = Vec::with_capacity(draw.stages.len());
     for stage in &draw.stages {
-        let (tex_transform, color_multiplier) = evaluate_stage_animation(stage, 0.0);
-        let (uv_select, second_uv) = DrawUniform::uv_set_fields(stage.uv_set);
+        // `nolightmap` подаёт нейтральное гамма-значение вместо второй перестановки конвейера — осмысленно только для свёрнутого конвейера, остальные шейдеры поле игнорируют. `draw.folds_lightmap` истинно ровно для единственной [`PreparedStage`], которую несёт унаследованный draw.
+        let lightmap_enable = if !draw.folds_lightmap || draw.state.lightmapped {
+            1.0
+        } else {
+            0.0
+        };
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("level stage transform"),
-            contents: bytemuck::bytes_of(&DrawUniform {
-                model: draw.model,
-                uv_select,
-                _reserved: 0.0,
-                // Нет alphaFunc или неразобранное написание отключает отбрасывание.
-                alpha_ref: stage.alpha_test.unwrap_or(-1.0),
-                // `nolightmap` подаёт нейтральное гамма-значение вместо второй перестановки конвейера — осмысленно только для свёрнутого конвейера, остальные шейдеры поле игнорируют. `draw.folds_lightmap` истинно ровно для единственной [`PreparedStage`], которую несёт унаследованный draw.
-                lightmap_enable: if !draw.folds_lightmap || draw.state.lightmapped {
-                    1.0
-                } else {
-                    0.0
-                },
-                // Значение при создании — неанимированное: цепочка из одних `scale` от часов не зависит и пишется здесь раз и навсегда; `GpuLevel::render` пересчитывает и переписывает оба поля каждый кадр для draw'а [`Floor::Sky`] или стадии с [`PreparedStage::has_per_frame_animation`] ДО первого настоящего draw-вызова любого кадра.
-                tex_transform,
-                color_multiplier,
-                second_uv,
-            }),
+            // Значение при создании — неанимированное: цепочка из одних `scale` от часов не зависит и пишется здесь раз и навсегда; `GpuLevel::render` пересчитывает и переписывает uniform каждый кадр для draw'а [`Floor::Sky`] или стадии с [`PreparedStage::has_per_frame_animation`] ДО первого настоящего draw-вызова любого кадра.
+            contents: bytemuck::bytes_of(&DrawUniform::for_stage(
+                draw.model,
+                stage,
+                lightmap_enable,
+                0.0,
+            )),
             // `COPY_DST` позволяет `GpuLevel::render` переписывать этот uniform каждый кадр — поле `model` draw'а [`Floor::Sky`], чтобы куб оставался центрированным на текущей позиции камеры, и `tex_transform`/`color_multiplier` любой стадии с динамическим состоянием `rgbGen`/`alphaGen`/`tcMod`. Uniform любого другого draw пишется один раз здесь и больше не трогается, так что им это ничего не стоит.
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
@@ -406,6 +467,10 @@ pub(super) fn create_draw(
             ),
             uniform,
             bind_group,
+            pair_bind_group: stage
+                .second
+                .as_ref()
+                .and_then(|second| pair.bind_group(device, stage, second)),
         });
     }
     Ok(GpuDraw {

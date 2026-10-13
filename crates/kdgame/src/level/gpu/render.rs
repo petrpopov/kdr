@@ -159,28 +159,21 @@ impl GpuLevel {
                     prepared_draw.model
                 };
                 // У неанимированной стадии результат от часов не зависит (цепочка из одних `scale`, без волны).
-                let (tex_transform, color_multiplier) =
-                    evaluate_stage_animation(prepared_stage, clock_seconds);
-                let (uv_select, second_uv) = DrawUniform::uv_set_fields(prepared_stage.uv_set);
+                let lightmap_enable =
+                    if !prepared_draw.folds_lightmap || prepared_draw.state.lightmapped {
+                        1.0
+                    } else {
+                        0.0
+                    };
                 frame.queue.write_buffer(
                     &stage.uniform,
                     0,
-                    bytemuck::bytes_of(&DrawUniform {
+                    bytemuck::bytes_of(&DrawUniform::for_stage(
                         model,
-                        uv_select,
-                        _reserved: 0.0,
-                        alpha_ref: prepared_stage.alpha_test.unwrap_or(-1.0),
-                        lightmap_enable: if !prepared_draw.folds_lightmap
-                            || prepared_draw.state.lightmapped
-                        {
-                            1.0
-                        } else {
-                            0.0
-                        },
-                        tex_transform,
-                        color_multiplier,
-                        second_uv,
-                    }),
+                        prepared_stage,
+                        lightmap_enable,
+                        clock_seconds,
+                    )),
                 );
             }
         }
@@ -528,13 +521,19 @@ impl GpuLevel {
                     draw: prepared.draws[index].name.clone(),
                 });
             };
-            pass.set_pipeline(pipeline);
             let texture = &self.textures[stage.texture];
-            let texture_bind_group = if stage.clamp {
+            let texture_bind_group = if stage.pipeline_key.shader == ShaderKind::FoldedPair {
+                // Группы пары нет только у слоя-атласа без атласа — план куска такого не складывает.
+                let Some(pair) = &stage.pair_bind_group else {
+                    continue;
+                };
+                pair
+            } else if stage.clamp {
                 &texture.clamp_bind_group
             } else {
                 &texture.wrap_bind_group
             };
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(1, texture_bind_group, &[]);
             pass.set_bind_group(2, &stage.bind_group, &[]);
             pass.draw_indexed(0..draw.indices, 0, 0..1);

@@ -1278,26 +1278,22 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
     assert!(kdgame::level::gpu::rgba8_bytes_per_row(u32::MAX).is_err());
     limits = wgpu::Limits::downlevel_defaults();
     // Место под `CameraUniform` (32 * 4 = 128 байт: своя view-матрица рядом с view-projection),
-    // `DrawUniform` (40 * 4 = 160: с `tex_transform`/`color_multiplier`) и вершинный буфер фикстуры
-    // из 3 вершин (3 * size_of::<GpuVertex>() = 120), но не под негабаритные случаи ниже.
-    limits.max_buffer_size = 176;
+    // `DrawUniform` (68 * 4 = 272: с `tex_transform`/`color_multiplier` и полями слоя второй
+    // стадии) и вершинный буфер фикстуры из 3 вершин (3 * size_of::<GpuVertex>() = 120), но не под
+    // негабаритные случаи ниже.
+    limits.max_buffer_size = 272;
     let mut oversized_vertex = prepared.clone();
+    // 7 * 40 = 280 байт, больше 272.
     Arc::make_mut(&mut oversized_vertex.draws)[0]
         .vertices
-        .extend([
-            GpuVertex {
+        .extend(
+            [GpuVertex {
                 position: [0.0; 3],
                 uv: [0.0; 2],
                 lm_uv: [0.0, 0.0],
                 normal: [0.0, 0.0, 1.0],
-            },
-            GpuVertex {
-                position: [0.0; 3],
-                uv: [0.0; 2],
-                lm_uv: [0.0, 0.0],
-                normal: [0.0, 0.0, 1.0],
-            },
-        ]);
+            }; 4],
+        );
     assert!(matches!(
         kdgame::level::gpu::validate_gpu_requirements(&oversized_vertex, 1, 1, &limits),
         Err(kdgame::level::gpu::GpuError::LimitExceeded {
@@ -1306,7 +1302,7 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
         })
     ));
     let mut oversized_index = prepared.clone();
-    // 90 * size_of::<u16>() = 180 bytes, over the 176-byte limit above.
+    // 90 * size_of::<u32>() = 360 байт, больше 272.
     Arc::make_mut(&mut oversized_index.draws)[0].indices = vec![0; 90];
     assert!(matches!(
         kdgame::level::gpu::validate_gpu_requirements(&oversized_index, 1, 1, &limits),
@@ -1660,6 +1656,121 @@ fn offscreen_multiply_is_base_times_light_times_two() {
         lit_texel[2] > base[2],
         "a lightmap value above 128 must brighten"
     );
+}
+
+/// Слой на второй стадии устройства рисуется в проходе первой стадии ({ДИЗ sub_4B36B0 →
+/// sub_4B4980}): `BLENDTEXTUREALPHA` берёт цвет слоя, альфы перемножаются, проверку альфы и
+/// смешивание с кадром делает состояние первой стадии. Первая стадия — маска с проверкой альфы
+/// (левая половина альфа 0, правая 255), слой — красный с альфой 255, как `met_constr` ВЗ.
+/// Левая половина остаётся фоном; отдельным проходом слой залил бы её красным.
+#[test]
+fn a_folded_layer_draws_only_where_the_first_stage_passes_its_alpha_test() {
+    use kdgame::level::gpu::{StageInput, StageTextureInput};
+    use kdgame::level::shader::{AlphaGen, RgbGen, SecondUnitOp, StageUvSet};
+    let (device, queue) = test_device();
+    let target = (64, 64, wgpu::TextureFormat::Rgba8Unorm);
+    let piece = RenderPiece {
+        name: "mask quad".into(),
+        positions: vec![
+            Point3([-0.9, 4.0, -0.9]),
+            Point3([0.9, 4.0, -0.9]),
+            Point3([-0.9, 4.0, 0.9]),
+            Point3([0.9, 4.0, 0.9]),
+        ],
+        normals: vec![],
+        tex_coords: vec![
+            Point2([0.0, 0.0]),
+            Point2([1.0, 0.0]),
+            Point2([0.0, 1.0]),
+            Point2([1.0, 1.0]),
+        ],
+        lightmap_uv: vec![],
+        indices: vec![0, 1, 2, 2, 1, 3],
+        material_name: Some("met_constr".into()),
+        world: identity(),
+    };
+    let alpha_blend = BlendMode::Blend {
+        source: BlendFactor::SrcAlpha,
+        destination: BlendFactor::InvSrcAlpha,
+    };
+    let stage = |key: &'static str, texture: DecodedTexture, alpha_test, fold| StageInput {
+        texture: StageTextureInput::Map { key, texture },
+        blend: alpha_blend,
+        uv_scale: [1.0, 1.0],
+        alpha_test,
+        depth_write: false,
+        depth_equal: false,
+        clamp: true,
+        reflection: false,
+        no_mipmap: true,
+        rgb_gen: RgbGen::None,
+        alpha_gen: AlphaGen::None,
+        tcmod: Vec::new(),
+        zbias: None,
+        uv_set: StageUvSet::Surface,
+        fold,
+    };
+    // Маска 2×1: слева альфа 0, справа 255 (цвет у обеих — серый).
+    let mask = DecodedTexture::new(2, 1, vec![90, 90, 90, 0, 90, 90, 90, 255]).unwrap();
+    let red = DecodedTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap();
+    let render_with = |fold: Option<SecondUnitOp>| {
+        let prepared = PreparedLevel::from_multistage_pieces(
+            [(
+                piece.clone(),
+                MaterialState {
+                    blend: alpha_blend,
+                    alpha_test: Some(0.5),
+                    ..opaque_state()
+                },
+                vec![
+                    stage("mask.tga", mask.clone(), Some(0.5), None),
+                    stage("run.tga", red.clone(), None, fold),
+                ],
+                Floor::Unassigned,
+            )],
+            Obb3::aabb([0.0; 3], [1.0; 3]),
+        )
+        .unwrap();
+        let mut gpu = create_gpu(&device, &queue, &prepared, target.0, target.1, target.2);
+        let pixels = render(
+            &device,
+            &queue,
+            &prepared,
+            &test_camera(&prepared.bounds),
+            target,
+            &mut gpu,
+        );
+        (prepared.draws[0].stages.len(), pixels)
+    };
+    let row = target.1 as usize / 2 * target.0 as usize;
+    let is_red = |pixel: [u8; 4]| pixel[0] > 200 && pixel[1] < 40 && pixel[2] < 40;
+    let red_columns = |pixels: &[[u8; 4]]| {
+        (0..target.0 as usize)
+            .filter(|&x| is_red(pixels[row + x]))
+            .collect::<Vec<_>>()
+    };
+
+    // Слой своим проходом красит всю поверхность — то, что было до правки; по нему же видно,
+    // где в кадре квадрат.
+    let (stages, separate) = render_with(None);
+    assert_eq!(stages, 2);
+    let quad = red_columns(&separate);
+    let (&left, &right) = (quad.first().unwrap(), quad.last().unwrap());
+    assert!(right - left >= 4, "квадрат в кадре: {quad:?}");
+
+    let (stages, folded) = render_with(Some(SecondUnitOp::BlendTextureAlpha));
+    assert_eq!(stages, 1, "слой ушёл во вторую стадию прохода маски");
+    assert!(
+        !is_red(folded[row + left]),
+        "маска отсекла левую половину: {:?}",
+        folded[row + left]
+    );
+    assert!(
+        is_red(folded[row + right]),
+        "справа маска пропустила слой: {:?}",
+        folded[row + right]
+    );
+    assert!(red_columns(&folded).len() < quad.len());
 }
 
 // `effective_cull`/`effective_front_face` теперь разрешают `cull back`/`cull front` на draw
