@@ -160,7 +160,16 @@ impl GameScene {
     /// Вывод, не дизассемблер: пока идёт активность ([`Self::player_input_locked`]), `sub_570DA0` не выполняется, а `GameForm::runManager` (`sub_56AE20`) начинал её с `sub_47B760(0, nullptr, …)` — сброса в `CT_NORMAL` без подсказок. Что рисует на её протяжении слот 1 `ActivityInputManager` (`sub_569E80`, «picks a CURSOR SHAPE and nothing else»), не прочитано, поэтому порт держит стрелку.
     #[must_use]
     pub(in crate::level::scene) fn cursor_kind(&self) -> CursorKind {
-        if self.player_input_locked() || self.game_form_under_modal() {
+        // {ОТСТ добавка порта}: открытая консоль глотает щелчки мира — над ней стрелка, над ссылкой её вывода «можно использовать».
+        if self.console_open() {
+            return if self.console_link_under_cursor().is_some() {
+                CursorKind::CanUse
+            } else {
+                CursorKind::Normal
+            };
+        }
+        // YOLO «приказы нескольким бойцам»: курсор спрашивает ту же проверку, что щелчок под ним ([`Self::cursor_input_locked`]; выключено — [`Self::player_input_locked`]).
+        if self.cursor_input_locked() || self.game_form_under_modal() {
             return CursorKind::Normal;
         }
         // YOLO «подвинуть» (E5): зажатая клавиша перекрывает цепочку курсора.
@@ -240,7 +249,7 @@ impl GameScene {
         use crate::logic::cursors::{HINT_REFUSAL, HINT_TEXT};
         let mut lines: [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] =
             Default::default();
-        if self.player_input_locked() || self.game_form_under_modal() {
+        if self.cursor_input_locked() || self.game_form_under_modal() {
             return lines;
         }
         // YOLO «подвинуть» (E5): подпись режима вместо подписей цепочки.
@@ -377,7 +386,9 @@ impl GameScene {
             ));
         }
         let sealed = self.world.sealed_grid.as_ref()?;
-        let occupancy = self.walker_occupancy(actor, placement);
+        let mut occupancy = self.walker_occupancy(actor, placement);
+        // YOLO «приказы нескольким бойцам»: цена — по тому же пути, что построит приказ ([`Self::reserve_concurrent_routes`]).
+        self.reserve_concurrent_routes(actor, &mut occupancy);
         let field = PassField::compute(sealed, placement.hex, occupant_lookup(&occupancy));
         let hexes = i64::from(field.distance(target)?);
         let mut price = hexes * i64::from(movement.mp_per_hex);

@@ -87,7 +87,9 @@ pub fn yolo_section(key: &str) -> &'static str {
         "port.sound.hover_fallback" => "Звук",
         "port.debug.enabled" | "port.log.enabled" => "Отладка и журнал",
         "port.console.enabled" => "Консоль",
-        "port.yolo.pathfinding" | "port.yolo.run_accuracy_penalty" => "Тактика",
+        "port.yolo.pathfinding"
+        | "port.yolo.run_accuracy_penalty"
+        | "port.yolo.concurrent_orders" => "Тактика",
         _ => "Затеи YOLO",
     }
 }
@@ -425,6 +427,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.carry_transport", G::Yolo, Basic, K::Bool, D::Int(0),
         "Транспорт едет с отрядом", "Машины и роботы, в которых ехал отряд, переезжают с ним на следующую карту.",
         "Ключ порта: у 1.64 заход на карту сносит технику (sub_5107C0), доремастерный game.exe её не сносил и ставил в тот же цикл посадки (sub_55A360)."),
+    p("port.yolo.concurrent_orders", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Приказы нескольким бойцам", "Пока один боец идёт, другому можно сразу приказать идти или стрелять.",
+        "Ключ порта: у оригинала ввод заперт, пока играет любая активность (sub_569F30, GameForm+0x10). Читает level::scene::tactical::concurrent_orders."),
     p("port.yolo.enabled", G::Yolo, Basic, K::Bool, D::Int(0),
         "YOLO mode", "Включает разделы «Тактика» и «Затеи YOLO». Остальное на вкладке от него не зависит.",
         "Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled()."),
@@ -787,7 +792,7 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(real.len(), original + 31, "плюс тридцать один ключ порта");
+        assert_eq!(real.len(), original + 32, "плюс тридцать два ключа порта");
     }
 
     #[test]

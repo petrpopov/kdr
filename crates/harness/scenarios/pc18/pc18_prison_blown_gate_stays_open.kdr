@@ -1,0 +1,45 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR), prison.
+# Замечание владельца: ворота тюрьмы (door_entr_01), выбитые гранатой, при новом заходе на карту
+# снова целы. game.exe 1.8: взрыв (sub_4A80A0) отдаёт пробитое имя слушателю DamagerImp::DSBridge
+# (слот 2 sub_518CC0 -> sub_5015A0: множество разрушенных dword_6CDD90), уход пишет его в кусок
+# level_objects_data секции карты в levels.dat (sub_55B390(1) -> sub_501400), вход по каждому
+# имени открывает клетки и стирает объект (sub_501400 -> sub_4AA0D0). У ремастера каталог
+# levels.dat не читается (sub_524390/sub_524090), там выбитая дверь запирается каждый заход.
+# Отряда на prison при прямом запуске нет: боец — propper, переведённый в команду игрока.
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level prison -rngseed 7 -nointro -nofilms
+wait screen game timeout 3000
+wait 300 ticks
+sandbox freeze_ai on
+sandbox team propper player
+sandbox teleport propper 2471
+sandbox god propper on
+sandbox select propper
+sandbox arm propper army_grenade
+sandbox mp 1000 propper
+expect door door_entr_01 shut
+# Ctrl-клик по земле у ворот: бросок в точку.
+sandbox camera_to 2461
+press Ctrl down
+click world 2461
+press Ctrl up
+wait until door door_entr_01 open timeout 1500
+# Уход на science (выход 2 prison) и обратно (выход 3 science).
+sandbox teleport_exit propper 2
+wait until turn player timeout 3000
+press Enter
+expect exit_question
+press Y
+wait until level science timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+sandbox teleport_exit propper 3
+wait until turn player timeout 3000
+press Enter
+expect exit_question
+press Y
+wait until level prison timeout 3000
+wait screen game timeout 3000
+wait 300 ticks
+expect door door_entr_01 open

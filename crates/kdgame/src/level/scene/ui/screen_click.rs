@@ -327,9 +327,8 @@ impl GameScene {
             }
             // Не `end_turn_current` напрямую: конец хода — ещё и «уйти с карты» ([`Self::request_end_turn`]). Кнопка панели и `Enter` идут одним путём: у оригинала обе поднимают одно состояние `6` формы (`sub_56A420` для клавиши, `GameScreenController` для кнопки), решение — `sub_569F30` в одном месте.
             HudAction::EndTurn => {
-                if !self.player_input_locked() {
-                    self.request_end_turn();
-                }
+                // YOLO «приказы нескольким бойцам»: посреди ходьб конец хода откладывается ([`Self::press_end_turn`]); выключено — как раньше.
+                self.press_end_turn();
             }
             HudAction::SelectAimshot => self.set_selected_fire_mode(accuracy::FireMode::Aimed),
             HudAction::SelectSnapshot => self.set_selected_fire_mode(accuracy::FireMode::Snapshot),

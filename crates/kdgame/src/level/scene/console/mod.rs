@@ -42,6 +42,28 @@ pub(in crate::level::scene) struct Console {
     /// На сколько строк вывод отмотан вверх от конца.
     pub(in crate::level::scene) scroll: usize,
     pub(in crate::level::scene) registry: Registry,
+    /// Ссылки, нарисованные последним кадром (прямоугольники в пикселях кадра): по ним щелчок находит адрес.
+    pub(in crate::level::scene) links: std::cell::RefCell<Vec<LinkHit>>,
+    /// Ссылка, на которой нажали левую кнопку; открывается, если на ней же и отпустили.
+    pressed_link: Option<String>,
+}
+
+/// Нарисованный кусок ссылки консоли и её полный адрес.
+#[derive(Clone, Debug)]
+pub(in crate::level::scene) struct LinkHit {
+    pub(in crate::level::scene) rect: crate::level::ui::Rect,
+    pub(in crate::level::scene) url: String,
+}
+
+/// Адрес ссылки под точкой кадра.
+fn link_at(links: &[LinkHit], x: i32, y: i32) -> Option<&str> {
+    links
+        .iter()
+        .find(|link| {
+            let [left, top, right, bottom] = link.rect;
+            x >= left && x < right && y >= top && y < bottom
+        })
+        .map(|link| link.url.as_str())
 }
 
 impl Console {
@@ -55,6 +77,8 @@ impl Console {
             lines: Vec::new(),
             scroll: 0,
             registry: Registry::builtin(),
+            links: std::cell::RefCell::new(Vec::new()),
+            pressed_link: None,
         }
     }
 
@@ -256,17 +280,44 @@ impl GameScene {
                 }
                 Some(SceneCmd::Redraw)
             }
-            // Отпускание левой кнопки идёт в мир: оно лишь снимает нажатую кнопку, поднятую до консоли.
+            // Нажатие на ссылке вывода запоминает её; само нажатие, как любое, миру не достаётся.
             UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Pressed,
+            } => {
+                self.debug.console.pressed_link = self.console_link_under_cursor();
+                Some(SceneCmd::Continue)
+            }
+            // Отпускание левой кнопки идёт в мир: оно лишь снимает нажатую кнопку, поднятую до консоли. Отпустили на той же ссылке, где нажали, — адрес открывается в браузере.
+            UiEvent::MouseButton {
+                button,
                 state: UiElementState::Released,
-                ..
-            } => None,
+            } => {
+                if *button == UiMouseButton::Left {
+                    let pressed = self.debug.console.pressed_link.take();
+                    if let Some(url) =
+                        pressed.filter(|url| self.console_link_under_cursor().as_ref() == Some(url))
+                    {
+                        match crate::core::browser::open_url(&url) {
+                            Ok(()) => self.console_say(format!("открыто в браузере: {url}")),
+                            Err(error) => self.console_say(format!("ошибка: {error}")),
+                        }
+                    }
+                }
+                None
+            }
             UiEvent::MouseButton { .. } | UiEvent::MouseDown | UiEvent::MouseUp => {
                 Some(SceneCmd::Continue)
             }
             // Окно, фокус, положение курсора и модификаторы идут своим ходом.
             _ => None,
         }
+    }
+
+    /// Адрес ссылки консоли под курсором (по прямоугольникам последнего кадра).
+    pub(in crate::level::scene) fn console_link_under_cursor(&self) -> Option<String> {
+        let (x, y) = self.input.cursor_screen?;
+        link_at(&self.debug.console.links.borrow(), x as i32, y as i32).map(str::to_owned)
     }
 
     /// Клавиша при открытой консоли.
