@@ -58,7 +58,7 @@ fn new_game_resolves_startlevel_from_real_asset_api() {
 
 #[test]
 fn direct_level_wins_over_startlevel_and_load() {
-    let plan = BootPlan::from(&options(&["-level", "bar", "-load", "save1"]));
+    let plan = BootPlan::from(&options(&["-level", "bar", "-load", "save1"]), &[]);
     assert_eq!(
         plan.route,
         Route::IntoGame(GameRoute::DirectLevel("bar".to_owned()))
@@ -92,7 +92,7 @@ fn load_from_bytes_does_not_reread_the_level_asset() {
 
 #[test]
 fn load_route_is_explicitly_deferred_to_m8() {
-    let plan = BootPlan::from(&options(&["-load", "save1"]));
+    let plan = BootPlan::from(&options(&["-load", "save1"]), &[]);
     assert_eq!(
         plan.route,
         Route::IntoGame(GameRoute::DeferredLoad("save1".to_owned()))

@@ -276,7 +276,7 @@ pub fn run() -> i32 {
     // Раз в кадр: внешние правки `system.cfg` и применение гаммы/громкостей, сменившихся в реестре (меню и уровень).
     skin_ui::window::install_frame_hook(crate::shell::live_settings::on_frame);
     let policy = window_policy(&options, &config);
-    let plan = BootPlan::from(&options);
+    let plan = BootPlan::from(&options, &crate::logic::movies::boot_films());
     // ≙ верхний цикл `sub_46BCE0`: проигрыватель помечает КАЖДОЕ имя плейлиста просмотренным ДО открытия хоть одного файла, и стартовые заставки идут туда же (`sub_46B020` -> `sub_46BCE0`). Без этого маска `game.movies` не растёт и меню «Ролики» остаётся пустым.
     //
     // Именно `plan.films`, а не `FILM_SEQUENCE`: `-nointro`/`-nofilms` проигрыватель не зовут, помечать нечего.
@@ -389,7 +389,10 @@ mod tests {
     /// Мерится точным значением маски на чистом снимке, минуя процессный реестр: расстыковка словарей (`intro` против `intro.bik`, регистр, пробел) даёт `0`.
     #[test]
     fn the_three_boot_films_land_on_bits_zero_one_and_two() {
-        let plan = BootPlan::from(&LaunchOptions::default());
+        let plan = BootPlan::from(
+            &LaunchOptions::default(),
+            &crate::logic::movies::boot_films(),
+        );
         assert_eq!(
             boot_playlist(&plan),
             vec!["pub_logo.bik", "mist_logo.bik", "intro.bik"]
@@ -403,7 +406,10 @@ mod tests {
     /// Обратная сторона: `-nointro`/`-nofilms` проигрыватель не зовут, и маска не растёт.
     #[test]
     fn a_launch_without_films_marks_nothing() {
-        let plan = BootPlan::from(&LaunchOptions::from_args(["-nointro".to_owned()]));
+        let plan = BootPlan::from(
+            &LaunchOptions::from_args(["-nointro".to_owned()]),
+            &crate::logic::movies::boot_films(),
+        );
         assert!(boot_playlist(&plan).is_empty());
 
         let mut config = SystemConfig::default();

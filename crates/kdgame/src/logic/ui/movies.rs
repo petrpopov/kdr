@@ -161,7 +161,16 @@ pub fn boot_films() -> [&'static str; 3] {
     })
 }
 
-/// Ролик новой игры: запись 3 таблицы (`episode1.bik` у kdgame, `e1_1.bik` у 1.8).
+/// Единственный ролик, который движок крутит САМ, вне меню роликов. `{ДИЗ 0x477BAE..0x477BB8}` —
+/// хвост условия в `sub_477A90` (ctor состояния `Internal`, переход «меню → игра»):
+///
+/// ```text
+/// 0x00477ba9  e842adf8ff   call 0x4028f0        ; синглтон Interface (видео)
+/// 0x00477bae  68302b6800   push 0x682b30        ; 'episode1.bik'
+/// 0x00477bb3  e85833ffff   call 0x46af10        ; проигрыватель, плейлист из одного имени
+/// ```
+///
+/// Запись 3 таблицы (`episode1.bik` у kdgame, `e1_1.bik` у 1.8), бит 3 маски. Условие входа — [`plays_on_entering`].
 #[must_use]
 pub fn new_game_film() -> &'static str {
     movies()[3].file
@@ -183,18 +192,6 @@ pub fn new_game_film_level(start_level: impl FnOnce() -> Option<String>) -> Opti
 /// ⛔ Не настройка: `crate::core::config::DEFAULTS` помечает `game.movies` как прогресс в файле
 /// настроек. Экран роликов только ЧИТАЕТ её; пишет [`mark_watched`].
 pub const MOVIES_KEY: &str = "game.movies";
-
-/// Единственный ролик, который движок крутит САМ, вне меню роликов. `{ДИЗ 0x477BAE..0x477BB8}` —
-/// хвост условия в `sub_477A90` (ctor состояния `Internal`, переход «меню → игра»):
-///
-/// ```text
-/// 0x00477ba9  e842adf8ff   call 0x4028f0        ; синглтон Interface (видео)
-/// 0x00477bae  68302b6800   push 0x682b30        ; 'episode1.bik'
-/// 0x00477bb3  e85833ffff   call 0x46af10        ; проигрыватель, плейлист из одного имени
-/// ```
-///
-/// Запись `MOVIES[3]`, бит 3 маски. Условие входа — [`plays_on_entering`].
-pub const NEW_GAME_FILM: &str = MOVIES[3].file;
 
 /// `-nofilms` ({ОТСТ решение владельца}, окно запуска «Пропускать ролики в игре»): сюжетные ролики не играются. Касается ролика входа в новую игру и `movie()` сценария; видеотека меню («Ролики») — выбор игрока, она играет всегда. Стартовые заставки гасит и `-nointro` ([`crate::core::boot::BootPlan`]).
 static SKIP_STORY_FILMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -376,8 +373,8 @@ mod tests {
         assert!(plays_on_entering("H_House", "h_house"));
         assert!(!plays_on_entering("china_town", "h_house"));
         assert!(!plays_on_entering("h_house2", "h_house"));
-        assert_eq!(NEW_GAME_FILM, "episode1.bik");
-        assert_eq!(index_of(NEW_GAME_FILM), Some(3));
+        assert_eq!(MOVIES[3].file, "episode1.bik");
+        assert_eq!(index_of(MOVIES[3].file), Some(3));
     }
 
     /// Восемь записей ровно (192 байта / 24), восьмая несёт опечатку оригинала; мутант, «чинящий»

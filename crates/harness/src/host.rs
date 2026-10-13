@@ -130,7 +130,7 @@ impl Host {
         kdgame::core::config::init_registry(config.clone());
         kdgame::core::config::install_gamma_sink(skin_ui::window::set_present_gamma);
         kdgame::core::config::set_engine_gamma(config.video().gamma);
-        let plan = BootPlan::from(options);
+        let plan = BootPlan::from(options, &kdgame::logic::movies::boot_films());
         // Просмотренность стартовых роликов ставится ДО их открытия — та же проводка,
         // что у `shell::app::boot_playlist` + `mark_watched`.
         kdgame::logic::movies::mark_watched(plan.films.iter().map(|film| format!("{film}.bik")));

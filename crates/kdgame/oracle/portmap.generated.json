@@ -18,10 +18,10 @@
   "entries": 12094,
   "distinct_addresses": 5204,
   "distinct_symbols": 3542,
-  "wired_false": 181,
+  "wired_false": 175,
   "verified_gold": 562,
-  "verified_test": 5490,
-  "verified_none": 6042,
+  "verified_test": 5486,
+  "verified_none": 6046,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -418,15 +418,14 @@
   },
   {
    "rva_fn": "sub_4028F0",
-   "ours": "logic::movies::NEW_GAME_FILM",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:197",
+   "ours": "logic::movies::new_game_film",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:175",
    "role": "Единственный ролик, который движок крутит САМ, вне меню роликов. `{ДИЗ 0x477BAE..0x477BB8}` —",
-   "verified": "test",
-   "wired": false,
+   "verified": "none",
+   "wired": true,
    "cited_as": "0x4028f0",
-   "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_4028F0",
@@ -2029,7 +2028,7 @@
   {
    "rva_fn": "sub_40C790",
    "ours": "logic::movies::watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:297",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:294",
    "role": "≙ `sub_40C790`: индексы записей [`MOVIES`] со взведённым битом маски, в порядке таблицы.",
    "verified": "test",
    "wired": true,
@@ -2062,7 +2061,7 @@
   {
    "rva_fn": "sub_40C880",
    "ours": "logic::movies::index_of",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:243",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:240",
    "role": "≙ поиск внутри `sub_40C880` (`0x40C880`): номер записи по имени файла. `[ВЫВ по псевдокоду",
    "verified": "test",
    "wired": true,
@@ -2073,7 +2072,7 @@
   {
    "rva_fn": "sub_40C880",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -2084,7 +2083,7 @@
   {
    "rva_fn": "sub_40C880",
    "ours": "logic::movies::mark_watched_in",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:251",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:248",
    "role": "≙ `sub_40C880` целиком по переданному снимку настроек: read-modify-write маски.",
    "verified": "test",
    "wired": true,
@@ -16936,24 +16935,23 @@
   },
   {
    "rva_fn": "sub_46AF10",
-   "ours": "logic::movies::NEW_GAME_FILM",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:197",
-   "role": "Единственный ролик, который движок крутит САМ, вне меню роликов. `{ДИЗ 0x477BAE..0x477BB8}` —",
-   "verified": "test",
-   "wired": false,
-   "cited_as": "0x46af10",
-   "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
-  },
-  {
-   "rva_fn": "sub_46AF10",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_46AF10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46AF10",
+   "ours": "logic::movies::new_game_film",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:175",
+   "role": "Единственный ролик, который движок крутит САМ, вне меню роликов. `{ДИЗ 0x477BAE..0x477BB8}` —",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x46af10",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -17039,7 +17037,7 @@
    "ours": "logic::movies::boot_films",
    "at": "crates/kdgame/src/logic/ui/movies.rs:156",
    "role": "Стартовые заставки игры запуска (логические имена, `Assets::film`) — первые три записи",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_46B020",
    "kind": "fn",
@@ -17048,7 +17046,7 @@
   {
    "rva_fn": "sub_46B020",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -17391,7 +17389,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -17513,7 +17511,7 @@
   {
    "rva_fn": "sub_46BD9E",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -17524,7 +17522,7 @@
   {
    "rva_fn": "sub_46BDE0",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -19559,7 +19557,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "core::boot::MenuAction",
-   "at": "crates/kdgame/src/core/boot.rs:63",
+   "at": "crates/kdgame/src/core/boot.rs:64",
    "role": "Действия, которые может запустить кнопка меню (привязываются по `name` виджета в оболочке).",
    "verified": "test",
    "wired": true,
@@ -19581,7 +19579,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "core::boot::MenuAction",
-   "at": "crates/kdgame/src/core/boot.rs:63",
+   "at": "crates/kdgame/src/core/boot.rs:64",
    "role": "Действия, которые может запустить кнопка меню (привязываются по `name` виджета в оболочке).",
    "verified": "test",
    "wired": true,
@@ -20284,20 +20282,8 @@
   },
   {
    "rva_fn": "sub_477A90",
-   "ours": "logic::movies::NEW_GAME_FILM",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:197",
-   "role": "Единственный ролик, который движок крутит САМ, вне меню роликов. `{ДИЗ 0x477BAE..0x477BB8}` —",
-   "verified": "test",
-   "wired": false,
-   "cited_as": "sub_477A90",
-   "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
-  },
-  {
-   "rva_fn": "sub_477A90",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -20307,8 +20293,19 @@
   },
   {
    "rva_fn": "sub_477A90",
+   "ours": "logic::movies::new_game_film",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:175",
+   "role": "Единственный ролик, который движок крутит САМ, вне меню роликов. `{ДИЗ 0x477BAE..0x477BB8}` —",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_477A90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477A90",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:232",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:229",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -20330,7 +20327,7 @@
   {
    "rva_fn": "sub_477B4C",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:232",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:229",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -20352,7 +20349,7 @@
   {
    "rva_fn": "sub_477B86",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:232",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:229",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -20363,7 +20360,7 @@
   {
    "rva_fn": "sub_477BA7",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:232",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:229",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -20373,27 +20370,25 @@
   },
   {
    "rva_fn": "sub_477BAE",
-   "ours": "logic::movies::NEW_GAME_FILM",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:197",
+   "ours": "logic::movies::new_game_film",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:175",
    "role": "Единственный ролик, который движок крутит САМ, вне меню роликов. `{ДИЗ 0x477BAE..0x477BB8}` —",
-   "verified": "test",
-   "wired": false,
+   "verified": "none",
+   "wired": true,
    "cited_as": "0x477BAE",
-   "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_477BB8",
-   "ours": "logic::movies::NEW_GAME_FILM",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:197",
+   "ours": "logic::movies::new_game_film",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:175",
    "role": "Единственный ролик, который движок крутит САМ, вне меню роликов. `{ДИЗ 0x477BAE..0x477BB8}` —",
-   "verified": "test",
-   "wired": false,
+   "verified": "none",
+   "wired": true,
    "cited_as": "0x477BB8",
-   "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_477BB8",
@@ -20409,7 +20404,7 @@
   {
    "rva_fn": "sub_477BBB",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:232",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:229",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -20530,7 +20525,7 @@
   {
    "rva_fn": "sub_478300",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:232",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:229",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -20674,7 +20669,7 @@
   {
    "rva_fn": "sub_4799F0",
    "ours": "core::boot::next_menu",
-   "at": "crates/kdgame/src/core/boot.rs:100",
+   "at": "crates/kdgame/src/core/boot.rs:101",
    "role": "Граф меню оригинала, ключ — ПАРА (активная форма, нажатая кнопка).",
    "verified": "test",
    "wired": true,
@@ -20718,7 +20713,7 @@
   {
    "rva_fn": "sub_479E10",
    "ours": "core::boot::next_menu",
-   "at": "crates/kdgame/src/core/boot.rs:100",
+   "at": "crates/kdgame/src/core/boot.rs:101",
    "role": "Граф меню оригинала, ключ — ПАРА (активная форма, нажатая кнопка).",
    "verified": "test",
    "wired": true,
@@ -20751,7 +20746,7 @@
   {
    "rva_fn": "sub_47A1F0",
    "ours": "core::boot::MenuAction",
-   "at": "crates/kdgame/src/core/boot.rs:63",
+   "at": "crates/kdgame/src/core/boot.rs:64",
    "role": "Действия, которые может запустить кнопка меню (привязываются по `name` виджета в оболочке).",
    "verified": "test",
    "wired": true,
@@ -20762,7 +20757,7 @@
   {
    "rva_fn": "sub_47A1F0",
    "ours": "core::boot::next_menu",
-   "at": "crates/kdgame/src/core/boot.rs:100",
+   "at": "crates/kdgame/src/core/boot.rs:101",
    "role": "Граф меню оригинала, ключ — ПАРА (активная форма, нажатая кнопка).",
    "verified": "test",
    "wired": true,
@@ -20839,7 +20834,7 @@
   {
    "rva_fn": "sub_47A5E0",
    "ours": "core::boot::MenuAction",
-   "at": "crates/kdgame/src/core/boot.rs:63",
+   "at": "crates/kdgame/src/core/boot.rs:64",
    "role": "Действия, которые может запустить кнопка меню (привязываются по `name` виджета в оболочке).",
    "verified": "test",
    "wired": true,
@@ -20850,7 +20845,7 @@
   {
    "rva_fn": "sub_47A5E0",
    "ours": "core::boot::Transition",
-   "at": "crates/kdgame/src/core/boot.rs:85",
+   "at": "crates/kdgame/src/core/boot.rs:86",
    "role": "Что сцена меню делает с действием при данном активном экране.",
    "verified": "test",
    "wired": true,
@@ -20861,7 +20856,7 @@
   {
    "rva_fn": "sub_47A5E0",
    "ours": "core::boot::next_menu",
-   "at": "crates/kdgame/src/core/boot.rs:100",
+   "at": "crates/kdgame/src/core/boot.rs:101",
    "role": "Граф меню оригинала, ключ — ПАРА (активная форма, нажатая кнопка).",
    "verified": "test",
    "wired": true,
@@ -20872,7 +20867,7 @@
   {
    "rva_fn": "sub_47A64C",
    "ours": "core::boot::next_menu",
-   "at": "crates/kdgame/src/core/boot.rs:100",
+   "at": "crates/kdgame/src/core/boot.rs:101",
    "role": "Граф меню оригинала, ключ — ПАРА (активная форма, нажатая кнопка).",
    "verified": "test",
    "wired": true,
@@ -21257,7 +21252,7 @@
   {
    "rva_fn": "sub_47B240",
    "ours": "core::boot::Transition",
-   "at": "crates/kdgame/src/core/boot.rs:85",
+   "at": "crates/kdgame/src/core/boot.rs:86",
    "role": "Что сцена меню делает с действием при данном активном экране.",
    "verified": "test",
    "wired": true,
@@ -22951,7 +22946,7 @@
   {
    "rva_fn": "sub_4811A0",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -25749,7 +25744,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -25914,7 +25909,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "logic::movies::mark_watched_in",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:251",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:248",
    "role": "≙ `sub_40C880` целиком по переданному снимку настроек: read-modify-write маски.",
    "verified": "test",
    "wired": true,
@@ -26090,7 +26085,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -26101,7 +26096,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "logic::movies::mark_watched_in",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:251",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:248",
    "role": "≙ `sub_40C880` целиком по переданному снимку настроек: read-modify-write маски.",
    "verified": "test",
    "wired": true,
@@ -30164,7 +30159,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "logic::movies::mark_watched",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:286",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:283",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — место, где бит взводится НА САМОМ ДЕЛЕ. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -34446,7 +34441,7 @@
   {
    "rva_fn": "sub_4C7610",
    "ours": "logic::movies::new_game_film_level",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:174",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:183",
    "role": "Уровень, на входе в который играет ролик новой игры. kdgame сравнивает со стартовым уровнем",
    "verified": "none",
    "wired": true,
@@ -34470,7 +34465,7 @@
    "ours": "logic::movies::boot_films",
    "at": "crates/kdgame/src/logic/ui/movies.rs:156",
    "role": "Стартовые заставки игры запуска (логические имена, `Assets::film`) — первые три записи",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4C7910",
    "kind": "fn",
@@ -34843,7 +34838,7 @@
   {
    "rva_fn": "sub_4D4100",
    "ours": "logic::movies::new_game_film_level",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:174",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:183",
    "role": "Уровень, на входе в который играет ролик новой игры. kdgame сравнивает со стартовым уровнем",
    "verified": "none",
    "wired": true,
@@ -125409,7 +125404,7 @@
   {
    "rva_fn": "sub_681258",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:232",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:229",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -126277,15 +126272,14 @@
   },
   {
    "rva_fn": "sub_682B30",
-   "ours": "logic::movies::NEW_GAME_FILM",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:197",
+   "ours": "logic::movies::new_game_film",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:175",
    "role": "Единственный ролик, который движок крутит САМ, вне меню роликов. `{ДИЗ 0x477BAE..0x477BB8}` —",
-   "verified": "test",
-   "wired": false,
+   "verified": "none",
+   "wired": true,
    "cited_as": "0x682b30",
-   "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_682B98",
@@ -131762,7 +131756,7 @@
   {
    "rva_fn": "sub_70BD14",
    "ours": "logic::movies::index_of",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:243",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:240",
    "role": "≙ поиск внутри `sub_40C880` (`0x40C880`): номер записи по имени файла. `[ВЫВ по псевдокоду",
    "verified": "test",
    "wired": true,
@@ -131949,7 +131943,7 @@
   {
    "rva_fn": "sub_70D3F8",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:232",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:229",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,
@@ -131960,7 +131954,7 @@
   {
    "rva_fn": "sub_70D404",
    "ours": "logic::movies::plays_on_entering",
-   "at": "crates/kdgame/src/logic/ui/movies.rs:232",
+   "at": "crates/kdgame/src/logic/ui/movies.rs:229",
    "role": "≙ условие `sub_477A90` перед `episode1.bik`: ролик крутится, только когда запрошенный уровень",
    "verified": "test",
    "wired": true,

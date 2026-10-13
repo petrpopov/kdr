@@ -39,11 +39,12 @@ pub struct BootPlan {
 }
 
 impl BootPlan {
-    pub fn from(o: &LaunchOptions) -> BootPlan {
+    /// `boot_films` — заставки игры (`logic::movies::boot_films`): `core` не знает таблицу роликов.
+    pub fn from(o: &LaunchOptions, boot_films: &[&'static str]) -> BootPlan {
         let films = if o.no_intro || o.no_films {
             Vec::new()
         } else {
-            crate::logic::movies::boot_films().to_vec()
+            boot_films.to_vec()
         };
         let route = if let Some(level) = &o.level {
             Route::IntoGame(GameRoute::DirectLevel(level.clone()))
@@ -122,6 +123,7 @@ pub fn next_menu(current: &str, action: MenuAction) -> Transition {
 
 #[cfg(test)]
 mod tests {
+    const FILMS: [&str; 3] = ["pub_logo", "mist_logo", "intro"];
     use super::*;
     use crate::core::cli::LaunchOptions;
     fn opts() -> LaunchOptions {
@@ -130,39 +132,39 @@ mod tests {
 
     #[test]
     fn films_play_in_faithful_order_by_default() {
-        let p = BootPlan::from(&opts());
+        let p = BootPlan::from(&opts(), &FILMS);
         assert_eq!(p.films, vec!["pub_logo", "mist_logo", "intro"]);
     }
     #[test]
     fn nointro_skips_films() {
         let mut o = opts();
         o.no_intro = true;
-        assert!(BootPlan::from(&o).films.is_empty());
+        assert!(BootPlan::from(&o, &FILMS).films.is_empty());
     }
     #[test]
     fn nofilms_skips_films() {
         let mut o = opts();
         o.no_films = true;
-        assert!(BootPlan::from(&o).films.is_empty());
+        assert!(BootPlan::from(&o, &FILMS).films.is_empty());
     }
     #[test]
     fn level_or_load_routes_into_game() {
         let mut o = opts();
         o.level = Some("h_house".into());
         assert_eq!(
-            BootPlan::from(&o).route,
+            BootPlan::from(&o, &FILMS).route,
             Route::IntoGame(GameRoute::DirectLevel("h_house".into()))
         );
         let mut o2 = opts();
         o2.load = Some("s1".into());
         assert_eq!(
-            BootPlan::from(&o2).route,
+            BootPlan::from(&o2, &FILMS).route,
             Route::IntoGame(GameRoute::DeferredLoad("s1".into()))
         );
     }
     #[test]
     fn default_routes_to_menu() {
-        assert_eq!(BootPlan::from(&opts()).route, Route::MainMenu);
+        assert_eq!(BootPlan::from(&opts(), &FILMS).route, Route::MainMenu);
     }
     /// Таблица переходов `0x47A64C` у `sub_47A5E0`, все пять кодов.
     #[test]
