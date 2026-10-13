@@ -33,7 +33,8 @@ use std::path::{Path, PathBuf};
 
 /// Версия вывода переводчика. Поднимать при ЛЮБОМ изменении выходных файлов (сейвы 1.8 держат
 /// номера узлов реестра актов).
-pub const CONVERTER_VERSION: u32 = 1;
+/// 2 — ячейка `first phrase` = `-` больше не даёт ключа (первая фраза показывается в порте).
+pub const CONVERTER_VERSION: u32 = 2;
 
 /// Каталог вывода под корнем игры.
 pub const CONVERTED_DIR_NAME: &str = "kdrport_converted";

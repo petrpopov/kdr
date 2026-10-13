@@ -347,6 +347,8 @@ impl GameScene {
         // Активности тел: ходьба (мувер `sub_4507D0` каждой сущности), поворот на месте — `RotateActivity`, выстрел — `ShootActivity`: у оригинала все в слоте узла `+0x10`, `sub_5B8750` тикает любую раз за кадр.
         self.advance_active_movement(dt.as_secs_f32());
         self.advance_active_rotation(dt.as_secs_f32());
+        // Держащий `FirstPhraseDrv` (1.8): повороты NPC к ходоку и разговоры по первой фразе.
+        self.advance_first_phrase(dt.as_secs_f32());
         self.advance_active_shot(dt.as_secs_f32());
         // И каждая ЛЕТЯЩАЯ граната — `sub_5BC8F0`, слот 1 `ThrowActivity`: объект сам отвечает, играет ли ещё.
         self.advance_active_throw(dt.as_secs_f32());

@@ -127,6 +127,14 @@ pub struct SaveCampaign {
     /// Контейнеры `EnemyDetector` (`this+68`/`this+80`, писатель `sub_575330`): «убил члена фракции
     /// → вся фракция враг», поверх уровней — [`crate::logic::alignment::RuntimeEnemies`].
     pub enemy_detector: SaveEnemyDetector,
+    /// Кусок `logic_first_phrase` `game.exe` 1.8 (`sub_55DBF0`) плюс множество «уже говорили»
+    /// куска заданий: [`crate::logic::first_phrase::FirstPhraseMemory`]. Пустое не пишется; у
+    /// сейвов без поля — пусто.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::logic::first_phrase::FirstPhraseMemory::is_empty"
+    )]
+    pub first_phrase: crate::logic::first_phrase::FirstPhraseMemory,
 }
 
 /// Кусок `logic_enemy_detector` (`sub_50EC10`, кусок 235): оба контейнера

@@ -74,6 +74,11 @@ impl GameScene {
         if !self.resolve_own_walk_conflict(index, mask) {
             return false;
         }
+        // `FirstPhraseDrv` (1.8, бит `0x400`): кого ходок видит уже на старте, тот в очереди, и слот 2
+        // отказывает в первом шаге (`sub_5BB8B0`) — ходьбы нет, NPC поворачивается и говорит.
+        if self.first_phrase_watch_start(index, mask) {
+            return false;
+        }
         self.commit_walk(index, path, mask, plan, camera_follows, drivers);
         true
     }
@@ -535,6 +540,10 @@ impl GameScene {
                     // Активность закрыта гейтом — слот освободился.
                     return false;
                 }
+                // Тот же вопрос слота 2 у `FirstPhraseDrv` (1.8): замечен NPC с несказанной первой фразой.
+                if self.first_phrase_gate(walker) {
+                    return false;
+                }
                 return true;
             }
             let active = self.movement.active.remove(slot);
@@ -636,6 +645,9 @@ impl GameScene {
         self.overlay.invalidate();
         // Сдвинувшееся тело меняет, кто кого видит: `sub_5C3A80` подписан у оригинала на ровно это событие ([`Self::recompute_combat_mode`]: насколько грубо «в конце ходьбы» это замещает).
         self.refresh_combat_mode();
+        // Слот 1 `FirstPhraseDrv` (`a3 == 0`): ходьба кончилась — последний взгляд и, если очередь
+        // непуста, драйвер держит активность ради поворотов и разговоров.
+        self.first_phrase_walk_ended(index);
         // Гейт 4: подход завершён. У оригинала это слот 6 `EntityUseManager` (`sub_56FD70`), висящий на завершении `MoveActivity`. Отложенная торговля снимается, чем бы ни кончился подход (одна цель — один клик),
         // но только если дошёл ИМЕННО тот боец: пер-тельный слот (`Self::active_movements`), чужие ходьбы хвост не трогает.
         self.finish_approaches(index, ApproachEnd::Arrived);
@@ -1160,6 +1172,7 @@ impl GameScene {
         self.set_body_facing(walker, facing);
         self.overlay.invalidate();
         self.refresh_combat_mode();
+        self.first_phrase_walk_ended(walker);
         self.finish_approaches(walker, ApproachEnd::Interrupted);
     }
 

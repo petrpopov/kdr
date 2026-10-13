@@ -3,6 +3,7 @@ pub mod credits;
 pub mod cursor;
 pub mod cursor_manager;
 pub mod cursors;
+pub mod first_phrase;
 pub mod flags;
 pub mod handbook;
 pub mod helper;

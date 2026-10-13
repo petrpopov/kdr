@@ -166,6 +166,12 @@ pub const DRV_SPOT_MESSAGE: u32 = 0x8000;
 /// нет; незавершённый бег не списывает.
 pub const DRV_ACCURACY_FALL: u32 = 0x800;
 
+/// Бит `0x400` слова фабрики — `FirstPhraseDrv` «первой фразы»; есть только у `game.exe` 1.8
+/// ({ДИЗ `sub_4EEF80`}: `test 0x400` → `operator new(0x28)` + `sub_4E8150`). Из слов ходьбы его
+/// несёт лишь слово игрока `0x8FBB`. У kdgame класса нет; порт включает драйвер по данным
+/// (колонка `first`, [`crate::logic::first_phrase`]).
+pub const DRV_FIRST_PHRASE: u32 = 0x400;
+
 /// ПОСЛЕДНИЙ аргумент `sub_5AD870`, а не декоратор: `MoveActivity+76` (`sub_5BB5D0`: `*((_BYTE *)this + 76) = a6`, заполняется
 /// `(mask & 0x80000) != 0`), флаг «принудительный ходок», выбирающий слот 7 сущности вместо слота 8.
 ///
@@ -782,6 +788,11 @@ mod tests {
         // Декоратор точности бега едет на слове ИГРОКА одного: ходьба ИИ и скрипта штрафа за бег не списывает при любой походке («условия фабрики»).
         assert_eq!(MASK_MOVE_PLAYER & DRV_ACCURACY_FALL, DRV_ACCURACY_FALL);
         assert_eq!(MASK_MOVE & DRV_ACCURACY_FALL, 0);
+        // Первая фраза (1.8) — тоже только слово игрока: ИИ и скрипт NPC не заговаривают.
+        assert_eq!(MASK_MOVE_PLAYER & DRV_FIRST_PHRASE, DRV_FIRST_PHRASE);
+        assert_eq!(MASK_MOVE & DRV_FIRST_PHRASE, 0);
+        assert_eq!(MASK_MOVE_REMEMBERED & DRV_FIRST_PHRASE, 0);
+        assert_eq!(MASK_MOVE_SCRIPT & DRV_FIRST_PHRASE, 0);
         assert_eq!(MASK_MOVE_REMEMBERED & DRV_ACCURACY_FALL, 0);
         assert_eq!(MASK_MOVE_SCRIPT & DRV_ACCURACY_FALL, 0);
     }

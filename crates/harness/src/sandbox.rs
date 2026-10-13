@@ -37,6 +37,7 @@ pub(crate) fn run_sandbox(host: &mut Host, cmd: &SandboxCmd) -> StepResult {
         SandboxCmd::Team { name, team } => set_team(host, name, team),
         SandboxCmd::Wisdom { name, value } => wisdom(host, name, *value),
         SandboxCmd::AddRank(name) => add_rank(host, name),
+        SandboxCmd::FirstPhraseSaid(name) => first_phrase_said(host, name),
         SandboxCmd::Counter { name, value } => set_counter(host, name, *value),
         SandboxCmd::Act(name) => run_act(host, name),
         SandboxCmd::UseObject(name) => use_object(host, name),
@@ -419,6 +420,12 @@ fn add_rank(host: &mut Host, name: &str) -> StepResult {
     Ok(format!(
         "add_rank({name}): было {before:?}, стало {after:?}"
     ))
+}
+
+fn first_phrase_said(host: &mut Host, name: &str) -> StepResult {
+    let game = game_mut_or(host, "sandbox живёт в игре")?;
+    game.debug_mark_first_phrase_said(name);
+    Ok(format!("первая фраза `{name}` отмечена сказанной"))
 }
 
 fn set_counter(host: &mut Host, name: &str, value: i32) -> StepResult {

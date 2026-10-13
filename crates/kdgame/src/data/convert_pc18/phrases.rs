@@ -18,6 +18,8 @@ const EPISODES: usize = 4;
 /// Колонки фаз в порядке номеров.
 const PHASE_COLUMNS: [&str; 4] = ["phase0", "phase1", "phase2", "phase3"];
 const FIRST_COLUMN: &str = "first phrase";
+/// Ячейка «первой фразы нет» (`0x655D6C`, строка `"-"`).
+const NO_FIRST_PHRASE: &str = "-";
 /// Вторая строка файла — повтор заголовка с этим именем.
 const HEADER_REPEAT: &str = "entity_type";
 /// Разделитель фраз в ячейке.
@@ -87,15 +89,20 @@ pub(super) fn random_phrases(read: &Reader<'_>, locale: &mut LocaleRows, log: &m
                 );
                 continue;
             }
-            let first = first_at.map_or_else(Vec::new, |at| {
-                bucket(
-                    Sheet::cell(row, at),
-                    &format!("pc18_phr_{file_no}_{name}_first"),
-                    locale,
-                    log,
-                    &file,
-                )
-            });
+            // `{ДИЗ sub_4FD4B0 0x4FD87A..0x4FD8BF}`: «первая фраза есть» = строка найдена И ячейка
+            // колонки 5 не равна `"-"` (точное сравнение `std::string::compare`). Прочерк — не
+            // фраза: ключа нет, у порта это и значит «фразы нет».
+            let first = first_at
+                .filter(|&at| Sheet::cell(row, at) != NO_FIRST_PHRASE)
+                .map_or_else(Vec::new, |at| {
+                    bucket(
+                        Sheet::cell(row, at),
+                        &format!("pc18_phr_{file_no}_{name}_first"),
+                        locale,
+                        log,
+                        &file,
+                    )
+                });
             let first = first.join(".");
             let mut wrote = false;
             for (phase, at) in phase_at.iter().enumerate() {

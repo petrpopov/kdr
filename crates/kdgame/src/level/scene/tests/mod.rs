@@ -36,6 +36,7 @@ mod death;
 mod debug_port;
 mod difficulty;
 mod doors;
+mod first_phrase;
 mod floor_height;
 mod grid_overlay;
 mod hero_return;

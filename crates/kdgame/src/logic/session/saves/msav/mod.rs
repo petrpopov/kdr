@@ -296,6 +296,8 @@ fn import_logic(
         difficulty: Some(spawner.difficulty),
         alignment_overrides: Vec::<SaveAlignment>::new(),
         enemy_detector: SaveEnemyDetector::default(),
+        // `.sav` kdgame куска `logic_first_phrase` не несёт (механизм только у `game.exe` 1.8).
+        first_phrase: Default::default(),
     });
     report.done("logic_spawner");
 

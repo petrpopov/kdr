@@ -460,6 +460,7 @@ impl GameScene {
             reaction: None,
             script_tickets: BTreeMap::new(),
             next_script_ticket: 1,
+            first_phrase: None,
         }
     }
 

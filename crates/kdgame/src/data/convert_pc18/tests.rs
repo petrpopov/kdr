@@ -16,7 +16,7 @@ pub(crate) fn sample_inputs() -> HashMap<String, Vec<u8>> {
     let people =
         "sys_name\tname\tdescription\r\nbartolomiu\tБартоломью\tБродяга\r\n\tбез имени\t-\r\n";
     let traders = "sys_name\tdoshi\tsamlee\r\nproperties\t\t\r\nname\tДоши\tСам Ли\r\n";
-    let phrases_1 = "sys_name\tphase0\tphase1\tphase2\tphase3\tfirst phrase\r\nentity_type\tphase0\tphase1\tphase2\tphase3\tfirst phrase\r\nstreet_trader\t$(units/st/lazy_01) Хот доги## Подходим $(units/st/lazy_02)\t\t\t\tЭй ты\r\nguard\tСтой\t\t\t\t\r\nguard\tдубль\t\t\t\t\r\n";
+    let phrases_1 = "sys_name\tphase0\tphase1\tphase2\tphase3\tfirst phrase\r\nentity_type\tphase0\tphase1\tphase2\tphase3\tfirst phrase\r\nstreet_trader\t$(units/st/lazy_01) Хот доги## Подходим $(units/st/lazy_02)\t\t\t\tЭй ты\r\nguard\tСтой\t\t\t\t-\r\nguard\tдубль\t\t\t\t\r\n";
     let ssphrases = "name\tcontent\r\nepisode1.scene6.troy\tНу что скажешь, герой? $(script_scenes/guard/ssphrase_01)\r\n";
     let episode0 = "scene\tstart level\texit to level\tkill\tuse\tquest finished\tobject\tlevel\tto level\tquest\tphase\r\nscene1\t\t\t\tx\t\tbartolomiu\th_house\t\t\t\r\nfinalvideo\t\tx\t\t\t\t\tcityhall\tlift\t\t\r\nscene9\tx\t\t\t\t\t\th_house\t\t\t\r\n";
     let episode1 = "scene\tstart level\texit to level\tkill\tuse\tquest finished\tobject\tlevel\tto level\tquest\tphase\r\nscene2\t\t\t\t\tx\t\tlift\t\t1_11_quest\t\r\n";
@@ -154,7 +154,9 @@ fn chatter_rows_carry_episode_phase_and_first_phrase() {
         "street_trader\t0\tpc18_phr_1_street_trader_0_0.pc18_phr_1_street_trader_0_1\t0\tpc18_phr_1_street_trader_first_0\r\n"
     ));
     assert!(!table.contains("entity_type"));
+    // Прочерк в `first phrase` — фразы нет: ни ключа в таблице, ни строки в `locale.txt`.
     assert!(table.contains("guard\t0\tpc18_phr_1_guard_0_0\t0\t\r\n"));
+    assert!(!file(&output, "Scripts/pol/locale.txt").contains("pc18_phr_1_guard_first"));
     assert!(output.log.lines().iter().any(|line| line.contains("guard")));
 }
 

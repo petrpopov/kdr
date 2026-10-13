@@ -196,6 +196,7 @@ release / ≈ 0.9 мс в debug, т.е. `wait 1000 ticks` ≈ 0.13 с / 0.87 с 
 | `sandbox act <имя>` | поставить в очередь именованный акт кампании (`имя = …;`), как его ставит сработавший триггер (`debug_run_campaign_act`): проверка сцены без её условия запуска (`scenarios/pc18/pc18_e1_scene1.kdr`) |
 | `sandbox add_rank <имя>` | глагол скрипта `add_rank(<имя>)` тем же входом (`debug_add_rank`): звание +1 до предела `scripts/ranks.txt`, строка ленты `pol_add_rank` |
 | `sandbox use_body <имя>` | тестовый шов клика по телу без курсора |
+| `sandbox first_phrase_said <имя>` | КДР 1.8: первая фраза имени уже сказана (`debug_mark_first_phrase_said`) — ходьба мимо такого NPC не останавливается |
 | `sandbox wisdom <имя> <n>` | ⭐ KDR-72 мудрость тела (`people.txt::wisdom`); `n >= 100` гарантирует успех броска взлома при закреплённом зерне |
 | `sandbox hack <цель>` | ⭐ KDR-72 взлом цели выделенным телом (`debug_hack`); перед ним ставит актёра ВПЛОТНУЮ ПО ГЕКСАМ (`debug_stand_beside`, волна `sub_56DA70`) — позиция из `teleport_near` гейт близости не проходит, а ходьба человека в headless не продвигается |
 | `sandbox open_trade_with <имя>` | открыть прилавок с конкретным торговцем |

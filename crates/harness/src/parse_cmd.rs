@@ -221,6 +221,9 @@ fn parse_sandbox(rest: &[String]) -> Parsed<SandboxCmd> {
             value: parse_number(args.get(1))?,
         },
         "add_rank" => SandboxCmd::AddRank(arg(args, 0, "add_rank жду <имя>")?),
+        "first_phrase_said" => {
+            SandboxCmd::FirstPhraseSaid(arg(args, 0, "first_phrase_said жду <имя>")?)
+        }
         "counter" => SandboxCmd::Counter {
             name: arg(args, 0, "counter жду <имя> <n>")?,
             value: parse_number(args.get(1))?,

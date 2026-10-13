@@ -71,6 +71,10 @@ pub struct Campaign {
     enemy_detector: crate::logic::alignment::RuntimeEnemies,
     /// `dword_70FD70`: сырое `game.type` кампании (0..3, всё прочее — как 3). Слот 5 `GetDifficulty` `0x549F10` отдаёт его расстановке; пишут слот 6 (новая игра) и чтение куска сейва.
     difficulty: i32,
+    /// «Первая фраза» 1.8: множества «сказана» и «уже говорили» ([`crate::logic::first_phrase`]).
+    /// Глобальны, как менеджер `game.exe` (`FirstPhraseManagerImp`, синглтон `dword_6CDD5C`),
+    /// стираются сменой эпизода ([`Self::enter_level`]), едут в сейве.
+    first_phrase: crate::logic::first_phrase::FirstPhraseMemory,
 }
 
 impl Default for Campaign {
@@ -86,6 +90,7 @@ impl Default for Campaign {
             enemy_detector: Default::default(),
             // Зарегистрированное умолчание `game.type` (`sub_48FC80("game.type", 2)`).
             difficulty: 2,
+            first_phrase: Default::default(),
         }
     }
 }
@@ -256,6 +261,11 @@ impl Campaign {
     pub fn enter_level(&mut self, name: &str, levels: &LevelTable) {
         let row = levels.get(name);
         let episode = row.map_or(self.episode, |entry| entry.episode);
+        // Событие 1 спавнера несёт байт «эпизод сменился» (`sub_58D610`: `v51[0] = dword_6CBAB0 !=
+        // эпизод`); подписчик `sub_4FDB30` менеджера первой фразы по нему стирает «сказанные».
+        if self.episode != episode {
+            self.first_phrase.reset();
+        }
         if row.is_some() && self.episode == episode {
             // Фаза остаётся.
         } else {
@@ -296,6 +306,17 @@ impl Campaign {
         &mut self.enemy_detector
     }
 
+    /// Память первой фразы 1.8 на чтение.
+    #[must_use]
+    pub fn first_phrase(&self) -> &crate::logic::first_phrase::FirstPhraseMemory {
+        &self.first_phrase
+    }
+
+    /// Память первой фразы 1.8 на запись.
+    pub fn first_phrase_mut(&mut self) -> &mut crate::logic::first_phrase::FirstPhraseMemory {
+        &mut self.first_phrase
+    }
+
     /// Снять кампанию в сериализуемый снимок [`crate::logic::saves::SaveCampaign`]: кусок `logic_spawner` (слот 1 `sub_54AE70`) плюс отношения менеджера фракций; порядок полей повторяет порядок записи куска.
     #[must_use]
     pub fn saved(&self) -> crate::logic::saves::SaveCampaign {
@@ -322,6 +343,7 @@ impl Campaign {
                 name_to_subteams: self.enemy_detector.name_pairs(),
                 subteam_to_names: self.enemy_detector.subteam_pairs(),
             },
+            first_phrase: self.first_phrase.clone(),
         }
     }
 
@@ -352,6 +374,7 @@ impl Campaign {
             &saved.enemy_detector.name_to_subteams,
             &saved.enemy_detector.subteam_to_names,
         );
+        self.first_phrase = saved.first_phrase.clone();
     }
 
     /// Перезаписать ТОЛЬКО рантайм-контейнеры обид из сейва: хвост тракта лоада.
@@ -431,6 +454,29 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
             row("china_town", 0, ["freezone", "cityhall", "none"]),
             row("prison", 1, ["gigamarket", "science", "none"]),
         ])
+    }
+
+    /// Первая фраза 1.8: память едет в сейве (и через JSON), смена уровня внутри эпизода её не
+    /// трогает, смена эпизода стирает (`sub_4FDB30`, байт события 1 спавнера).
+    #[test]
+    fn the_first_phrase_memory_rides_the_save_and_dies_with_the_episode() {
+        let levels = two_episodes();
+        let mut campaign = Campaign::new();
+        campaign.enter_level("h_house", &levels);
+        campaign.first_phrase_mut().mark_said("bartolomiu");
+        campaign.first_phrase_mut().meet("bartolomiu");
+        let json = serde_json::to_string(&campaign.saved()).expect("json");
+        let saved: crate::logic::saves::SaveCampaign = serde_json::from_str(&json).expect("json");
+        let mut restored = Campaign::new();
+        restored.apply_saved(&saved);
+        assert_eq!(restored.first_phrase(), campaign.first_phrase());
+        restored.enter_level("china_town", &levels);
+        assert!(
+            restored.first_phrase().said.contains("bartolomiu"),
+            "тот же эпизод"
+        );
+        restored.enter_level("prison", &levels);
+        assert!(restored.first_phrase().is_empty(), "новый эпизод");
     }
 
     /// Слот 6 (`0x54BF90`): новая игра ставит сложность и очищает список запрещённых; умолчание — 2 («Реальность»).
