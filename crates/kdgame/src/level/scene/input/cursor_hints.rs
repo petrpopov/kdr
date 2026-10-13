@@ -142,6 +142,14 @@ impl GameScene {
     /// Вывод, не дизассемблер: пока идёт активность ([`Self::player_input_locked`]), `sub_570DA0` не выполняется, а `GameForm::runManager` (`sub_56AE20`) начинал её с `sub_47B760(0, nullptr, …)` — сброса в `CT_NORMAL` без подсказок. Что рисует на её протяжении слот 1 `ActivityInputManager` (`sub_569E80`, «picks a CURSOR SHAPE and nothing else»), не прочитано, поэтому порт держит стрелку.
     #[must_use]
     pub(in crate::level::scene) fn cursor_kind(&self) -> CursorKind {
+        // {ОТСТ добавка порта}: открытая консоль глотает щелчки мира — над ней стрелка, над ссылкой её вывода «можно использовать».
+        if self.console_open() {
+            return if self.console_link_under_cursor().is_some() {
+                CursorKind::CanUse
+            } else {
+                CursorKind::Normal
+            };
+        }
         // YOLO «приказы нескольким бойцам»: курсор спрашивает ту же проверку, что щелчок под ним ([`Self::cursor_input_locked`]; выключено — [`Self::player_input_locked`]).
         if self.cursor_input_locked() || self.game_form_under_menu() {
             return CursorKind::Normal;

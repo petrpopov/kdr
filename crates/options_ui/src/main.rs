@@ -192,6 +192,7 @@ impl eframe::App for Host {
 }
 
 fn main() -> eframe::Result {
+    options::init_build_version!();
     let mut args = std::env::args().skip(1);
     let mut game_dir: Option<PathBuf> = None;
     let mut show_all = false;

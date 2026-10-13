@@ -1,0 +1,10 @@
+[package]
+name = "build_version"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Build-script helper: commit and release tag of the build for the version line (options::links::version)"
+
+[lints]
+workspace = true

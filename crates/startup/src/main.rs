@@ -21,6 +21,7 @@ pub fn export_reg(base: &Path) -> std::io::Result<PathBuf> {
 }
 
 fn main() {
+    options::init_build_version!();
     // `--export-reg [dir]`: emit install.reg (no window). Registry stays clean by default.
     let mut args = std::env::args();
     let _exe = args.next();

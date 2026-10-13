@@ -25,6 +25,8 @@ eframe = { version = "0.36", default-features = false, features = ["glow", "defa
 
 [build-dependencies]
 winresource = "0.1"
+# Коммит и метка выпуска для строки версии.
+build_version = { path = "../build_version" }
 
 [dev-dependencies]
 # Пути к данным игр для тестов (переменные окружения, одно место определения).

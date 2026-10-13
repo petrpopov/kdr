@@ -19,6 +19,7 @@ const PICK_FLAG: &str = "--pick-game-dir";
 const UNPACK_FLAG: &str = "--unpack-installer";
 
 fn main() {
+    options::init_build_version!();
     if std::env::args().nth(1).as_deref() == Some(UNPACK_FLAG) {
         let args: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(unpack_installer(&args));
