@@ -122,6 +122,7 @@
 | Отряд больше шести | В отряде может быть больше шести бойцов: второй столбик портретов, опыт делится на весь отряд, у выходов с карты дорисовываются дополнительные клетки | `port.yolo.big_squad`, клавиши +/− | `level/scene/bodies/squad.rs`, `level/scene/level_exit.rs`, `level/scene/ui/hud_state.rs` | `8c09493e`, `f8a55b44`, `39419c4d`, `669a306c` |
 | Техника едет с отрядом | Взломанная техника переходит с отрядом на другую карту, как в доремастере | `port.yolo.carry_transport` | `level/scene/load/stages.rs`, `level/scene/load/bodies.rs` | `d46be10d` |
 | Извлечение имплантов | Имплант можно вынуть: игра спрашивает подтверждение, боец теряет ход, три хода характеристики снижены и постепенно восстанавливаются | `port.yolo.implant_extraction` | `level/scene/ui/implant_extraction.rs`, `logic/units/implant_fade.rs`, `core/yolo_gear.rs` | `026235a3`, `680b06ab`, `39e370f3` |
+| Штраф точности за бег | Ползунок 0–300 %: насколько бег сбивает точность бойца отряда (100 % — как в оригинале, 0 % — без потери, больше 100 % — сильнее и дольше восстанавливается) | `port.yolo.run_accuracy_penalty` | `logic/combat/accuracy.rs` (`run_accuracy_fall`), `level/scene/tactical/movement.rs` | — |
 | Сканер как в первом издании | Пока сканер в руке, он постоянно показывает тела сквозь стены в конусе (вместо импульса из 1.64) | `port.yolo.scanner_mode` = 1 | `level/scene/tactical/scanner.rs`, `core/yolo_gear.rs` | `7922c6ca` |
 
 Пути в таблице указаны от `crates/kdgame/src/`.

@@ -421,3 +421,55 @@ fn cycle_to_player(scene: &mut GameScene, max_frames: usize) -> bool {
     scene.debug_end_turn();
     tick_until_side(scene, Side::Player, max_frames)
 }
+
+/// YOLO `port.yolo.run_accuracy_penalty`: та же настоящая пробежка с ползунком `percent`; возвращает (входы маршрута, долг после пробежки, действующая точность).
+fn run_with_penalty(percent: Option<i64>) -> (usize, i32, i32) {
+    kdgame::logic::accuracy::set_thread_run_penalty(percent);
+    let mut scene = load_china_town();
+    let walker = prepare_runner(&mut scene);
+    // Короткая пробежка (8 клеток): долгий маршрут через всю карту дольше и не нужен для проверки множителя.
+    let target = {
+        let sealed: &SealedGrid = scene.debug_sealed_grid().expect("china_town has a grid");
+        let field = PassField::compute(sealed, 4938, |_| None);
+        (0..sealed.hexes.len())
+            .find(|&hex| field.distance(hex) == Some(8))
+            .expect("a hex 8 steps away")
+    };
+    scene.set_gait(walker, Gait::Run);
+    let route = run_to(&mut scene, walker, target);
+    kdgame::logic::accuracy::set_thread_run_penalty(None);
+    let placement = scene.body(walker);
+    (
+        route.len(),
+        placement.run_accuracy_debt,
+        placement.effective_accuracy() as i32,
+    )
+}
+
+/// Ползунок штрафа за бег: 100 % — ровно как без него (формула `sub_5C0720`), 0 % — бег точность не сбивает, 200 % — вдвое (с потолком в действующую точность).
+#[test]
+fn the_yolo_run_penalty_slider_scales_the_real_run() {
+    let (entered, debt_original, after_original) = run_with_penalty(None);
+    assert!(entered >= 3, "маршрут честной длины, got {entered}");
+    let fall = expected_fall(entered, TRADER_ACCURACY);
+    assert!(fall > 0, "пробежка без множителя штрафует");
+    assert_eq!(debt_original, fall);
+    assert_eq!(after_original, TRADER_ACCURACY - fall);
+
+    let (entered_100, debt_100, after_100) = run_with_penalty(Some(100));
+    assert_eq!(entered_100, entered, "тот же маршрут");
+    assert_eq!(
+        (debt_100, after_100),
+        (debt_original, after_original),
+        "100 % — как в оригинале"
+    );
+
+    let (_, debt_0, after_0) = run_with_penalty(Some(0));
+    assert_eq!(debt_0, 0, "0 % — бег не сбивает точность");
+    assert_eq!(after_0, TRADER_ACCURACY);
+
+    let (_, debt_200, after_200) = run_with_penalty(Some(200));
+    let doubled = (2 * fall).min(TRADER_ACCURACY);
+    assert_eq!(debt_200, doubled, "200 % — штраф вдвое");
+    assert_eq!(after_200, TRADER_ACCURACY - doubled);
+}

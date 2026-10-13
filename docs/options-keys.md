@@ -55,6 +55,7 @@
 | `port.yolo.music_peace_only` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала такого нет (sub_50E110). Читает logic::audio::music. |
 | `port.yolo.pathfinding` | int | 0…2 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала один способ (sub_55A080 + sub_55A720). Проверка в коде — logic::path::PathAlgo::configured(). |
 | `port.yolo.push_ally` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала такой возможности нет (его режим «обмен» Swap не подключён и меняет предметы, а не двигает тело). |
+| `port.yolo.run_accuracy_penalty` | int | 0…300 | 100 | — | YOLO | — | применяется: Ключ порта: множитель штрафа DecAccuracyDrv (sub_5C0720: (клеток-1) × accuracy_fall_factor из unit_inv.txt); восстановление 20 за ход (sub_530710, 0x703EF4) не меняется. Читает logic::accuracy::run_penalty_percent. |
 | `port.yolo.scanner_mode` | int | 0…1 | 0 | — | YOLO | — | применяется: Ключ порта: доремастер game.exe sub_58F7D0/sub_58F930; 1.64 — sub_56B5D0/sub_5303D0. |
 | `port.yolo.undo_move` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала отмены хода нет. |
 | `port.yolo.voice_command_chance` | int | 0…100 | 100 | — | YOLO | — | применяется: Ключ порта: множитель шанса клетки move command / attack command (sub_445AD0). Действует при YOLO mode. |
