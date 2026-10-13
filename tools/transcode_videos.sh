@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# УСТАРЕЛО (2026-10): порт играет ролики `.bik` игры напрямую — декодер Bink на чистом Rust
+# (crates/bink, docs/bink-video.md). Перекодировка для игры БОЛЬШЕ НЕ НУЖНА; `.h264` рядом с
+# `.bik` порт берёт только как запасной путь, когда самого `.bik` нет или он не разбирается.
+# Скрипт оставлен для таких каталогов и для сравнения.
+#
 # Offline dev tool — convert the game's Bink videos to H.264 Annex-B (.h264) + Vorbis (.ogg).
 # ffmpeg is used HERE ONLY (never linked into the game). Assets are NOT committed; outputs land
 # beside the .bik files in the game dir. Usage: GAME_DIR=/Volumes/T7/.../ParadiseCrackedRemaster \
@@ -15,13 +20,15 @@ convert() { # <src.bik> <dst-base>
   # пробуем его, а следом встроенный `vorbis` — он помечен экспериментальным и требует `-strict -2`.
   # ⚠️ Молчаливый `|| true` тут уже подвёл: на homebrew-сборке он проглатывал
   # `Unknown encoder 'libvorbis'`, и `.ogg` не появлялись без единого слова. Теперь провал ЗАМЕТЕН.
-  # ⛔ И честная оговорка: сам порт `.ogg` НЕ ЧИТАЕТ — ролики в нём немые. Файлы пишутся впрок.
+  # Порт читает `.ogg` только если рядом нет `.bik` (звук ролика берётся из самого `.bik`).
   ffmpeg -y -v error -i "$1" -vn -c:a libvorbis "$2.ogg" 2>/dev/null \
     || ffmpeg -y -v error -i "$1" -vn -c:a vorbis -strict -2 "$2.ogg" 2>/dev/null \
     || echo "  ! звук не перегнан: $1 (нет аудиодорожки или нет кодировщика vorbis)" >&2
-  # sidecar fps (raw Annex-B has no container timing; clips range 10..30 fps): "30/1" → "30"
+  # sidecar fps (raw Annex-B has no container timing; clips range 10..30 fps): "30/1" → "30".
+  # Дробные частоты («1199/50» у pub_logo ВЗ, «100000/3333» у buka 1.8) округляются: прежний
+  # `cut -d/ -f1` записывал числитель — «1199 к/с».
   ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate \
-    -of default=nw=1:nk=1 "$1" | cut -d/ -f1 > "$2.fps"
+    -of default=nw=1:nk=1 "$1" | awk -F/ '{ d = ($2 == "" ? 1 : $2); printf "%d\n", $1 / d + 0.5 }' > "$2.fps"
 }
 # ⛔ Здесь стоял список из трёх имён — `pub_logo mist_logo intro`, то есть только
 # заставки загрузки. Из-за него пять сюжетных роликов (`episode1..4`, `add_final`)

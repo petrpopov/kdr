@@ -36,7 +36,7 @@ rustup default 1.97.1
 | Windows | Visual Studio Build Tools (см. выше) |
 
 ### Необязательно
-- **ffmpeg** — один раз перекодировать ролики Bink в H.264 (`tools/transcode_videos.sh`); без этого вместо роликов показывается карточка с именем файла. macOS: `brew install ffmpeg`, Ubuntu: `sudo apt install ffmpeg`, Windows: <https://ffmpeg.org/download.html>.
+- **ffmpeg** (по желанию) — только эталон для сверки декодера роликов (`cargo test -p bink --test reference`); игре он не нужен: ролики `.bik` порт играет сам. macOS: `brew install ffmpeg`, Ubuntu: `sudo apt install ffmpeg`, Windows: <https://ffmpeg.org/download.html>.
 - **Python 3** — проверки `tools/check_wiring.py` и `tools/check_layers.py`.
 - **Сборка под Windows с Mac или Linux:** `rustup target add x86_64-pc-windows-gnu` и mingw-w64 (macOS: `brew install mingw-w64`, Ubuntu: `sudo apt install gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64`).
 
@@ -97,7 +97,8 @@ crates/
   mll_core/ storage/ muffle/ vis/ vis_mesh/   модули движка (бывшие DLL оригинала)
   kdgame/         игра: логика, уровни, интерфейс, бой, ИИ, сценарии, сейвы
   skin_ui/        окно, ввод, вывод на экран (winit + wgpu), звук
-  video/          ролики (H.264 через openh264)
+  bink/           декодер роликов Bink 1 и Bink Audio (чистый Rust)
+  video/          ролики: `.bik` через bink, запасной путь — `.h264` через openh264
   options/        каталог настроек, раскладка клавиш, поиск папки игры, справка
   options_ui/     окно настроек kdrport-options (egui)
   gamepick/       окно выбора папки игры

@@ -924,8 +924,8 @@ strigger pc18_e1_scene7 = context(freezone) & dead(lor) & alive(moru) :
   lift (у 1.8 — до); простейшее;
 - (б) расширить `on_leave_level` целью (изменение языка, не перевод).
 Ремастер {ДАН}: отдельная карта `lift_temp` + `movie(episode2,lift)` — НЕ переводим (карты нет).
-Плюс: порт играет `Video/<имя>.h264` (`shell/scenes/film*.rs`) — для 1.8 нужен перекод
-`video/e2_1.bik` (каталог строчными) тем же `tools/transcode_videos.sh`.
+Плюс: порт играет `video/<имя>.bik` напрямую (`Assets::film` ищет без учёта регистра каталога,
+декодер `crates/bink`; ролики 1.8 проверены сверкой с эталоном) — перекодировка не нужна.
 
 ### E2 scene1 — вход в prison (`sub_5B70E0`, слоты 2/3/4 `sub_5B73A0`/`sub_5B7440`/`sub_5B74D0`)
 
@@ -1299,7 +1299,7 @@ n × { имя до NUL; u32 kind; u32 npts; npts × { f32 p[3]; f32 t[3]; u8 fla
 | строки spawn для сцен | ручной добавочный файл (только для `spawnz`) | `kdrport_update/pc18/Scripts/Spawn/scripted/<карта>.txt` |
 | тела 13 сцен + проверки классов | ручной | `kdrport_update/pc18/Scripts/acts/pc18_scenes.act` |
 | системные счётчики, нужные сценам (`nturns` и т.п., если сцены их используют) | ручной | `kdrport_update/pc18/Scripts/acts/pc18_sys.act` |
-| ролики `e2_1`/`e3_1`/`e4_1.bik` → `Video/<имя>.h264` | `tools/transcode_videos.sh` (не переводчик) | каталог игры |
+| ролики `e2_1`/`e3_1`/`e4_1.bik` | играются напрямую (`crates/bink`), перевод не нужен | каталог игры |
 | `.cameras` | порт (читатель + `camspline`), не переводчик — сделано | — |
 | автобусы `LVLSPL` | порт читает пути и куски; движение — открыто (8.2) | — |
 | `unit_inv.txt`, `camera.txt`, `grenade.txt`, `loadprogress.txt` | ручные, этап 4 | `kdrport_update/pc18/Scripts/pol/` |
