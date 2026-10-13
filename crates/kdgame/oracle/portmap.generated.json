@@ -21026,7 +21026,7 @@
   {
    "rva_fn": "sub_47AB80",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_quad",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:184",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:192",
    "role": "≙ `sub_47AB80`: путь картинки курсора и прямоугольник, куда её положить ([`crate::level::cursor_draw::cursor_blit`] поверх [`CursorState::table`]). `None`, когда рисовать нечего: мышь ещё не приходила, `Cursors.txt` не п",
    "verified": "none",
    "wired": true,
@@ -21180,7 +21180,7 @@
   {
    "rva_fn": "sub_47AF90",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:220",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:228",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -57201,7 +57201,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:220",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:228",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -59379,7 +59379,7 @@
   {
    "rva_fn": "sub_52B5B0",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:220",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:228",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -76580,7 +76580,7 @@
   {
    "rva_fn": "sub_55F580",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:220",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:228",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -76977,7 +76977,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:220",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:228",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -77065,7 +77065,7 @@
   {
    "rva_fn": "sub_5625DD",
    "ours": "level::scene::input::cursor_hints::GameScene::action_price_with_approach",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:382",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:390",
    "role": "«Цена с подходом» — форма, снятая с курсора взлома (`0x5625DD`: `cost_shown = (dword_70FFD0[3*id] − 1) * mp_per_cell + цена действия`). Волна — [`Self::blocker_toward`], та же, что у подхода взлома; целая (стояние вплотн",
    "verified": "none",
    "wired": true,
@@ -77076,7 +77076,7 @@
   {
    "rva_fn": "sub_5625DD",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:220",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:228",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -77164,7 +77164,7 @@
   {
    "rva_fn": "sub_563700",
    "ours": "level::scene::input::cursor_hints::GameScene::move_price_line",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:349",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:357",
    "role": "Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков з",
    "verified": "none",
    "wired": true,
@@ -82517,7 +82517,7 @@
   {
    "rva_fn": "sub_56F360",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:220",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:228",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -83784,7 +83784,7 @@
   {
    "rva_fn": "sub_572470",
    "ours": "level::scene::input::cursor_hints::GameScene::move_price_line",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:349",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:357",
    "role": "Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков з",
    "verified": "none",
    "wired": true,
@@ -83817,7 +83817,7 @@
   {
    "rva_fn": "sub_572636",
    "ours": "level::scene::input::cursor_hints::GameScene::move_price_line",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:349",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:357",
    "role": "Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков з",
    "verified": "none",
    "wired": true,
@@ -83850,7 +83850,7 @@
   {
    "rva_fn": "sub_572690",
    "ours": "level::scene::input::cursor_hints::GameScene::move_price_line",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:349",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:357",
    "role": "Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков з",
    "verified": "none",
    "wired": true,
@@ -103043,7 +103043,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:220",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:228",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -112844,7 +112844,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::input::cursor_hints::GameScene::move_price_line",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:349",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:357",
    "role": "Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков з",
    "verified": "none",
    "wired": true,
