@@ -415,6 +415,16 @@ fn preremaster_cursor_over_a_civilian_names_him() {
     );
 }
 
+/// КДР 1.8, замечание владельца «точность всегда 0»: пробежка вне боя точность не снимает
+/// (писатель канала `sub_518C80` пишет только в бою), на листе остаётся база `people.txt`.
+#[test]
+fn preremaster_running_outside_combat_keeps_accuracy() {
+    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_run_accuracy_peace.kdr") else {
+        return;
+    };
+    assert!(ok, "сценарий провален:\n{log}");
+}
+
 /// КДР 1.8: «Помощник» `game.exe` — новая игра открывает `new_game`, за ним подсказку игровой
 /// формы `game_menu`; `ok` и клавиши закрывают, закрытое не возвращается, F1 на тактическом
 /// экране повторяет подсказку формы, журнал показывает свою один раз.

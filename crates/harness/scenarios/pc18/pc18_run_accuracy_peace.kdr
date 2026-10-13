@@ -1,0 +1,24 @@
+# КДР 1.8 (KDR_GAME_DIR=$KDR_PC18_DIR), h_house, вне боя (-sandbox).
+# Замечание владельца: точность бойцов на листе всегда 0, выстрелы дальше пары клеток — 0 %.
+# Причина: порт копил долг точности за бег и вне боя, а вне боя ход не сдаётся — долг не
+# возвращался. В оригинале писатель канала точности (sub_518C80) пишет только в бою.
+# Пробежка на 13 клеток вне боя точность не трогает: на листе по-прежнему 40 (people.txt 1.8).
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -level h_house -rngseed 7 -nointro -nofilms -sandbox
+wait screen game timeout 3000
+wait 300 ticks
+sandbox first_phrase_said bartolomiu
+sandbox teleport player 2735
+sandbox select player
+# Бег (кнопка/клавиша R): в бою штраф снимается только за бег.
+press R
+wait 2 ticks
+sandbox camera_to 3420
+wait 3 ticks
+click world 3420
+wait until trace has walk_end actor~player timeout 900
+press I
+wait screen InventoryScreen timeout 300
+wait 3 ticks
+expect widget InventoryScreen accuracy "40"
