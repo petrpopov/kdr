@@ -1,6 +1,7 @@
 use kdgame::level::shader::{
     AlphaGen, BaseMaterial, BlendFactor, BlendMode, CullMode, MaterialState, RenderStage, RgbGen,
-    SecondUnitRules, ShaderFile, StageTexture, TcGen, TcModEntry, UnmodeledDirectives, WaveSpec,
+    SecondUnitOp, SecondUnitRules, ShaderFile, StageTexture, TcGen, TcModEntry,
+    UnmodeledDirectives, WaveSpec,
 };
 use kdgame::level::wave::{WaveFunc, WaveParams};
 
@@ -1040,6 +1041,38 @@ fn a_modulate2x_map_layer_after_an_opaque_base_goes_to_the_second_unit() {
         list.second_unit_stages(basis_rules()),
         vec![false, true, false]
     );
+}
+
+#[test]
+fn the_met_constr_running_strip_folds_onto_the_mask_pass_as_blend_texture_alpha() {
+    // «Власть Закона» `pd_5floor.shader` `met_constr`: решётка (альфа, проверка), лайтмап, маска
+    // (альфа, проверка), бегущая полоса `SRC_ALPHA INV_SRC_ALPHA`. Лайтмап за смешиваемой
+    // решёткой не складывается (у неё `DESTBLEND = INVSRCALPHA`, а у лайтмапа `SRCBLEND` не
+    // `SRCALPHA`); полоса складывается на вторую стадию прохода маски с BLENDTEXTUREALPHA.
+    let file = parse(
+        "met_constr\n{\n {\n  map textures/power_of_law/tile/pd_met_constr_alpha.dds\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n  AlphaFunc GE128\n  depthWrite\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n {\n  map textures/power_of_law/f_x/pd_met_constr_mask.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n  AlphaFunc GE128\n  nomipmap\n }\n {\n  map textures/power_of_law/f_x/run_eff01.tga\n  tcMod scroll 0 0.25\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n }\n}\n",
+    );
+    let list = file.definition("met_constr").unwrap().stage_list();
+    assert_eq!(
+        list.second_unit_stages(basis_rules()),
+        vec![false, false, false, true]
+    );
+    assert_eq!(
+        SecondUnitOp::for_stage(&list.stages[3]),
+        Some(SecondUnitOp::BlendTextureAlpha)
+    );
+    // Таблица `sub_4B4980` целиком: пары вне неё не складываются.
+    let op = |blend: &str| {
+        let file = parse(&format!(
+            "m {{\n {{\n  map a.tga\n  blendFunc {blend}\n }}\n}}\n"
+        ));
+        SecondUnitOp::for_stage(&file.definition("m").unwrap().stage_list().stages[0])
+    };
+    assert_eq!(op("ONE ONE"), Some(SecondUnitOp::Add));
+    assert_eq!(op("DST_COLOR SRC_COLOR"), Some(SecondUnitOp::Modulate2x));
+    assert_eq!(op("DST_COLOR ZERO"), Some(SecondUnitOp::Modulate));
+    assert_eq!(op("ZERO SRC_COLOR"), Some(SecondUnitOp::Modulate));
+    assert_eq!(op("DST_COLOR INV_SRC_COLOR"), None);
 }
 
 #[test]

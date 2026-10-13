@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12015,
-  "distinct_addresses": 5161,
-  "distinct_symbols": 3527,
+  "entries": 12024,
+  "distinct_addresses": 5164,
+  "distinct_symbols": 3531,
   "wired_false": 175,
   "verified_gold": 562,
-  "verified_test": 5474,
-  "verified_none": 5979,
+  "verified_test": 5481,
+  "verified_none": 5981,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -408,7 +408,7 @@
   {
    "rva_fn": "sub_402790",
    "ours": "level::gpu::resources::texture_extra_mips",
-   "at": "crates/kdgame/src/level/gpu/resources.rs:126",
+   "at": "crates/kdgame/src/level/gpu/resources.rs:138",
    "role": "Уровни mip ПОСЛЕ нулевого для прохода вне `gpu` (частицы): та же цепочка и то же ограничение, что у текстур уровня, как кортежи `(ширина, высота, RGBA8)`. Оригинал строит цепочку для любой текстуры (`system.video.mipmap`",
    "verified": "none",
    "wired": true,
@@ -3274,7 +3274,7 @@
   {
    "rva_fn": "sub_416BB0",
    "ours": "level::gpu::state::draw_is_transparent",
-   "at": "crates/kdgame/src/level/gpu/state.rs:227",
+   "at": "crates/kdgame/src/level/gpu/state.rs:238",
    "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
    "verified": "none",
    "wired": true,
@@ -3296,7 +3296,7 @@
   {
    "rva_fn": "sub_418000",
    "ours": "level::gpu::state::draw_is_transparent",
-   "at": "crates/kdgame/src/level/gpu/state.rs:227",
+   "at": "crates/kdgame/src/level/gpu/state.rs:238",
    "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
    "verified": "none",
    "wired": true,
@@ -22221,7 +22221,7 @@
    "rva_fn": "sub_480040",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_480040",
@@ -22353,7 +22353,7 @@
    "rva_fn": "sub_4806D0",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4806D0",
@@ -26358,6 +26358,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_491CE0",
+   "ours": "level::shader::types::SecondUnitOp",
+   "at": "crates/kdgame/src/level/shader/types.rs:161",
+   "role": "Операция второй текстурной стадии устройства (`D3DTSS_COLOROP` стадии 1), которую `sub_4B4980` ставит сложенному слою по его `blendFunc`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_491CE0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_491D30",
    "ours": "logic::facing",
    "at": "crates/kdgame/src/logic/motion/facing.rs:1",
@@ -29125,7 +29136,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "level::gpu::pipelines::BlitUniform",
-   "at": "crates/kdgame/src/level/gpu/pipelines.rs:138",
+   "at": "crates/kdgame/src/level/gpu/pipelines.rs:160",
    "role": "Собственный uniform прохода present/blit: sRGB ли реальный `frame.format` вызывающего, и значит нужна ли байт-сохраняющая пред-коррекция `gamma_to_linear`, которую `present_blit.wgsl` применяет перед автоматическим sRGB-",
    "verified": "none",
    "wired": true,
@@ -30863,7 +30874,7 @@
   {
    "rva_fn": "sub_4B2E00",
    "ours": "level::gpu::state::draw_is_transparent",
-   "at": "crates/kdgame/src/level/gpu/state.rs:227",
+   "at": "crates/kdgame/src/level/gpu/state.rs:238",
    "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
    "verified": "none",
    "wired": true,
@@ -30885,7 +30896,7 @@
   {
    "rva_fn": "sub_4B2E00",
    "ours": "level::shader::types::RenderStage::d3d_blend",
-   "at": "crates/kdgame/src/level/shader/types.rs:196",
+   "at": "crates/kdgame/src/level/shader/types.rs:226",
    "role": "Пара полей, по которой `sub_4B4980` решает сложение: `(SRCBLEND, DESTBLEND)` в нумерации `D3DBLEND` и включено ли смешивание (`ALPHABLENDENABLE`). Стадия без `blendFunc` или с `ONE ZERO` — выключено. {ДИЗ sub_4B2E00: `AL",
    "verified": "none",
    "wired": true,
@@ -30917,6 +30928,28 @@
   },
   {
    "rva_fn": "sub_4B36B0",
+   "ours": "level::gpu::types::SecondLayer",
+   "at": "crates/kdgame/src/level/gpu/types.rs:104",
+   "role": "Слой, сложенный с предыдущей стадией в один проход (`sub_4B36B0` → `sub_4B4980`): его цвет смешивается с цветом первой стадии операцией [`SecondUnitOp`], альфы перемножаются, а проверку альфы, смешивание с кадром и глуби",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B36B0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B36B0",
+   "ours": "level::scene::load::static_level::needs_single_pass",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:647",
+   "role": "Нужно ли слою на второй стадии рисоваться в ОДНОМ проходе с первой стадией `base`, а не своим.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B36B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B36B0",
    "ours": "level::shader::stage::parse_blend_factor",
    "at": "crates/kdgame/src/level/shader/stage.rs:421",
    "role": "Ключевое слово `blendFunc` → множитель, который движок ставит устройству.",
@@ -30928,8 +30961,19 @@
   },
   {
    "rva_fn": "sub_4B36B0",
+   "ours": "level::shader::types::SecondUnitOp",
+   "at": "crates/kdgame/src/level/shader/types.rs:161",
+   "role": "Операция второй текстурной стадии устройства (`D3DTSS_COLOROP` стадии 1), которую `sub_4B4980` ставит сложенному слою по его `blendFunc`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B36B0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B36B0",
    "ours": "level::shader::types::StageList::second_unit_stages",
-   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "at": "crates/kdgame/src/level/shader/types.rs:297",
    "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
    "verified": "test",
    "wired": true,
@@ -30951,7 +30995,7 @@
   {
    "rva_fn": "sub_4B3900",
    "ours": "level::shader::types::StageList::second_unit_stages",
-   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "at": "crates/kdgame/src/level/shader/types.rs:297",
    "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
    "verified": "test",
    "wired": true,
@@ -30973,7 +31017,7 @@
   {
    "rva_fn": "sub_4B3AB0",
    "ours": "level::shader::types::StageList::second_unit_stages",
-   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "at": "crates/kdgame/src/level/shader/types.rs:297",
    "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
    "verified": "test",
    "wired": true,
@@ -30995,7 +31039,7 @@
   {
    "rva_fn": "sub_4B3C80",
    "ours": "level::gpu::state::tex_transform_matrix",
-   "at": "crates/kdgame/src/level/gpu/state.rs:132",
+   "at": "crates/kdgame/src/level/gpu/state.rs:138",
    "role": "Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.",
    "verified": "test",
    "wired": true,
@@ -31017,7 +31061,7 @@
   {
    "rva_fn": "sub_4B3EE1",
    "ours": "level::gpu::state::tex_transform_matrix",
-   "at": "crates/kdgame/src/level/gpu/state.rs:132",
+   "at": "crates/kdgame/src/level/gpu/state.rs:138",
    "role": "Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.",
    "verified": "test",
    "wired": true,
@@ -31028,7 +31072,7 @@
   {
    "rva_fn": "sub_4B41E0",
    "ours": "level::gpu::state::quantize_wave_byte",
-   "at": "crates/kdgame/src/level/gpu/state.rs:123",
+   "at": "crates/kdgame/src/level/gpu/state.rs:129",
    "role": "`clamp_round(value * 255.0, 0, 255)`, воспроизведено долей `[0.0, 1.0]` от 255 (байтовое квантование `sub_4B41E0`), чтобы множитель с CPU совпадал с байтовой точностью `D3DCOLOR` оригинала, а не пропускал сырое незажатое",
    "verified": "none",
    "wired": true,
@@ -31094,7 +31138,7 @@
   {
    "rva_fn": "sub_4B4560",
    "ours": "level::gpu::resources::texture_extra_mips",
-   "at": "crates/kdgame/src/level/gpu/resources.rs:126",
+   "at": "crates/kdgame/src/level/gpu/resources.rs:138",
    "role": "Уровни mip ПОСЛЕ нулевого для прохода вне `gpu` (частицы): та же цепочка и то же ограничение, что у текстур уровня, как кортежи `(ширина, высота, RGBA8)`. Оригинал строит цепочку для любой текстуры (`system.video.mipmap`",
    "verified": "none",
    "wired": true,
@@ -31104,8 +31148,19 @@
   },
   {
    "rva_fn": "sub_4B4980",
+   "ours": "level::gpu::types::SecondLayer",
+   "at": "crates/kdgame/src/level/gpu/types.rs:104",
+   "role": "Слой, сложенный с предыдущей стадией в один проход (`sub_4B36B0` → `sub_4B4980`): его цвет смешивается с цветом первой стадии операцией [`SecondUnitOp`], альфы перемножаются, а проверку альфы, смешивание с кадром и глуби",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4980",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4980",
    "ours": "level::shader::types::RenderStage::d3d_blend",
-   "at": "crates/kdgame/src/level/shader/types.rs:196",
+   "at": "crates/kdgame/src/level/shader/types.rs:226",
    "role": "Пара полей, по которой `sub_4B4980` решает сложение: `(SRCBLEND, DESTBLEND)` в нумерации `D3DBLEND` и включено ли смешивание (`ALPHABLENDENABLE`). Стадия без `blendFunc` или с `ONE ZERO` — выключено. {ДИЗ sub_4B2E00: `AL",
    "verified": "none",
    "wired": true,
@@ -31115,8 +31170,30 @@
   },
   {
    "rva_fn": "sub_4B4980",
+   "ours": "level::shader::types::SecondUnitOp",
+   "at": "crates/kdgame/src/level/shader/types.rs:161",
+   "role": "Операция второй текстурной стадии устройства (`D3DTSS_COLOROP` стадии 1), которую `sub_4B4980` ставит сложенному слою по его `blendFunc`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4980",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4980",
+   "ours": "level::shader::types::SecondUnitOp::for_stage",
+   "at": "crates/kdgame/src/level/shader/types.rs:175",
+   "role": "Операция по `blendFunc` слоя; `None` — пары нет в таблице `sub_4B4980` (такой слой не складывается).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4980",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4980",
    "ours": "level::shader::types::StageList::folds_to_lightmap_pair",
-   "at": "crates/kdgame/src/level/shader/types.rs:240",
+   "at": "crates/kdgame/src/level/shader/types.rs:270",
    "role": "Является ли материал быстрым сложенным путём: последовательность РОВНО непрозрачная `map`-стадия с повторяющейся адресацией, затем стадия `$lightmap` со смешиванием `dst_color src_color` — двухстадийный multitexture-fold",
    "verified": "test",
    "wired": true,
@@ -31127,7 +31204,7 @@
   {
    "rva_fn": "sub_4B4980",
    "ours": "level::shader::types::StageList::second_unit_stages",
-   "at": "crates/kdgame/src/level/shader/types.rs:267",
+   "at": "crates/kdgame/src/level/shader/types.rs:297",
    "role": "Какие стадии оригинал рисует на ВТОРОЙ текстурной стадии устройства — сложенными с предыдущей в один проход. `true` по индексу стадии этого списка.",
    "verified": "test",
    "wired": true,
@@ -31147,10 +31224,21 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4B4A89",
+   "ours": "level::shader::types::SecondUnitOp",
+   "at": "crates/kdgame/src/level/shader/types.rs:161",
+   "role": "Операция второй текстурной стадии устройства (`D3DTSS_COLOROP` стадии 1), которую `sub_4B4980` ставит сложенному слою по его `blendFunc`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4B4A89",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4B4A90",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4B4A90",
@@ -31172,7 +31260,7 @@
    "rva_fn": "sub_4B4AAC",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x4B4AAC",
@@ -31226,7 +31314,7 @@
   {
    "rva_fn": "sub_4B64C0",
    "ours": "level::gpu::state::tex_transform_matrix",
-   "at": "crates/kdgame/src/level/gpu/state.rs:132",
+   "at": "crates/kdgame/src/level/gpu/state.rs:138",
    "role": "Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.",
    "verified": "test",
    "wired": true,
@@ -74443,10 +74531,21 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_55B060",
+   "ours": "level::scene::load::static_level::second_unit_rules",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_55B060",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_55B1F0",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_55B1F0",
@@ -74468,7 +74567,7 @@
    "rva_fn": "sub_55B24B",
    "ours": "level::scene::load::static_level::second_unit_rules",
    "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
-   "role": "Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).",
+   "role": "Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x55B24B",

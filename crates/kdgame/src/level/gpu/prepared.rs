@@ -96,6 +96,25 @@ impl PreparedLevel {
                     }
                     StageTextureInput::Lightmap => StageSource::Lightmap,
                 };
+                // Слой на второй стадии устройства — в проход предыдущей стадии (`sub_4B36B0`).
+                // Без предыдущей или к уже сложенной паре он идёт своим проходом, как раньше.
+                if let Some(op) = input.fold {
+                    if let Some(base) = stages
+                        .last_mut()
+                        .filter(|base: &&mut PreparedStage| base.second.is_none())
+                    {
+                        base.second = Some(SecondLayer {
+                            source,
+                            op,
+                            blend: input.blend,
+                            clamp: input.clamp,
+                            uv_set: input.uv_set,
+                            tcmod: input.tcmod,
+                            no_mipmap: input.no_mipmap,
+                        });
+                        continue;
+                    }
+                }
                 stages.push(PreparedStage {
                     source,
                     blend: input.blend,
@@ -111,6 +130,7 @@ impl PreparedLevel {
                     tcmod: input.tcmod,
                     zbias: input.zbias,
                     uv_set: input.uv_set,
+                    second: None,
                 });
             }
             // §2: каждой стадии после первой принудительно выключается ZWRITEENABLE поверх её собственного разрешения `depthwrite`/blend.
@@ -344,6 +364,13 @@ impl PreparedLevel {
                 if let StageSource::Texture(index) = &mut stage.source {
                     *index = remap[*index];
                 }
+                if let Some(SecondLayer {
+                    source: StageSource::Texture(index),
+                    ..
+                }) = &mut stage.second
+                {
+                    *index = remap[*index];
+                }
             }
             draws.push(draw);
         }
@@ -454,6 +481,7 @@ pub(super) fn prepare_draw(
             tcmod: scale_chain(uv_scale),
             zbias: None,
             uv_set: StageUvSet::Surface,
+            second: None,
         }],
         folds_lightmap: true,
         polarity: geometry.polarity,

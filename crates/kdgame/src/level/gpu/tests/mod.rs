@@ -924,8 +924,28 @@ fn a_scale_only_stage_has_no_per_frame_animation() {
         }],
         zbias: None,
         uv_set: StageUvSet::Surface,
+        second: None,
     };
     assert!(!stage.has_per_frame_animation());
+    // Бегущий слой на второй стадии анимирует проход, даже когда своя стадия неподвижна.
+    stage.second = Some(SecondLayer {
+        source: StageSource::Texture(1),
+        op: SecondUnitOp::BlendTextureAlpha,
+        blend: BlendMode::Opaque,
+        clamp: false,
+        uv_set: StageUvSet::SECOND_AS_IS,
+        tcmod: vec![TcModEntry::Scroll {
+            speed_uv: [0.0, 0.25],
+        }],
+        no_mipmap: false,
+    });
+    assert!(stage.has_per_frame_animation());
+    assert_eq!(stage.sampled_textures().collect::<Vec<_>>(), vec![0, 1]);
+    let uniform = DrawUniform::for_stage(Mat4::IDENTITY.to_cols_array(), &stage, 1.0, 2.0);
+    // BLENDTEXTUREALPHA = 2, второй набор UV = 1; сдвиг слоя за 2 с — 0.5 по V.
+    assert_eq!(uniform.layer_params, [2.0, 1.0, 0.0, 0.0]);
+    assert!((uniform.layer_transform[13] - 0.5).abs() < 1e-6);
+    stage.second = None;
     stage.tcmod.push(TcModEntry::Scroll {
         speed_uv: [0.0, 1.0],
     });

@@ -156,7 +156,7 @@ impl PreparedLevel {
                 });
             }
             for stage in &draw.stages {
-                if let StageSource::Texture(index) = stage.source {
+                for index in stage.sampled_textures() {
                     if index >= self.textures.len() {
                         return Err(GpuError::TextureReference {
                             draw: draw.name.clone(),

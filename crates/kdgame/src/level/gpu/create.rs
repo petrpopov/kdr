@@ -36,7 +36,23 @@ impl GpuLevel {
         let draws = prepared
             .draws
             .iter()
-            .map(|draw| create_draw(frame.device, draw, &layouts.draw, &limits, lightmapped))
+            .map(|draw| {
+                let pair = PairSources {
+                    layout: &layouts.pair,
+                    textures: &textures,
+                    repeat: &samplers.repeat,
+                    clamp: &samplers.clamp,
+                    lightmap: lightmap_binding.as_ref(),
+                };
+                create_draw(
+                    frame.device,
+                    draw,
+                    &layouts.draw,
+                    &pair,
+                    &limits,
+                    lightmapped,
+                )
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let live_pipelines = pipelines.len() as u64;
         let ground_floor = prepared
@@ -148,12 +164,15 @@ fn create_level_pipelines(
         lightmapped.then(|| create_shader_module(device, "stage_lightmap.wgsl"));
     // Компилируется безусловно: материал `tcGen reflection` не зависит от наличия у уровня атласа лайтмапа.
     let reflection_shader = create_shader_module(device, "reflection.wgsl");
+    let folded_pair_shader = create_shader_module(device, "folded_pair.wgsl");
     let pipeline_layout = create_pipeline_layout(device, layouts);
+    let pair_pipeline_layout = create_pair_pipeline_layout(device, layouts);
     let shaders = Shaders {
         texture: &texture_shader,
         folded_lightmap: folded_lightmap_shader.as_ref(),
         stage_lightmap: stage_lightmap_shader.as_ref(),
         reflection: &reflection_shader,
+        folded_pair: &folded_pair_shader,
     };
     let keys: Vec<PipelineKey> = prepared
         .draws
@@ -173,7 +192,13 @@ fn create_level_pipelines(
             })
         })
         .collect();
-    build_pipelines(device, &pipeline_layout, &shaders, keys)
+    build_pipelines(
+        device,
+        &pipeline_layout,
+        &pair_pipeline_layout,
+        &shaders,
+        keys,
+    )
 }
 
 /// Юниформ камеры и его bind group.

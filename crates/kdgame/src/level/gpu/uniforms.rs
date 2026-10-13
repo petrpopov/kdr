@@ -73,10 +73,71 @@ pub(super) struct DrawUniform {
     pub(super) color_multiplier: [f32; 4],
     /// Пересчёт второго набора UV в координаты файла уровня: `(scale.u, scale.v, offset.u, offset.v)`; у `.mllev` — `(1, 1, 0, 0)`. Значим только при [`Self::uv_select`] `= 1`.
     pub(super) second_uv: [f32; 4],
+    /// Цепочка `tcMod` слоя на второй стадии устройства ([`PreparedStage::second`]); единичная у прохода одной текстуры. Читает только `folded_pair.wgsl`; поля ниже добавлены в КОНЕЦ, остальные шейдеры объявляют префикс той же раскладки.
+    pub(super) layer_transform: [f32; 16],
+    /// Пересчёт второго набора UV для слоя-текстуры: `(scale.u, scale.v, offset.u, offset.v)`.
+    pub(super) layer_uv: [f32; 4],
+    /// `(операция, откуда UV слоя, 0, 0)`: операция — [`SecondUnitOp`] (`0` ADD, `1` MODULATE2X, `2` BLENDTEXTUREALPHA, `3` MODULATE); UV — `0` первый набор, `1` второй с [`Self::layer_uv`], `2` атлас лайтмапа (второй набор как есть).
+    pub(super) layer_params: [f32; 4],
 }
 
 impl DrawUniform {
     /// `uv_select`/`second_uv` для набора UV стадии.
+    /// Uniform стадии на показании часов `clock_seconds` — общий для создания и покадровой перезаписи.
+    pub(super) fn for_stage(
+        model: [f32; 16],
+        stage: &PreparedStage,
+        lightmap_enable: f32,
+        clock_seconds: f32,
+    ) -> Self {
+        let (tex_transform, color_multiplier) = evaluate_stage_animation(stage, clock_seconds);
+        let (uv_select, second_uv) = Self::uv_set_fields(stage.uv_set);
+        let (layer_transform, layer_uv, layer_params) = match &stage.second {
+            None => (
+                Mat4::IDENTITY.to_cols_array(),
+                [1.0, 1.0, 0.0, 0.0],
+                [0.0; 4],
+            ),
+            Some(second) => {
+                let op = match second.op {
+                    SecondUnitOp::Add => 0.0,
+                    SecondUnitOp::Modulate2x => 1.0,
+                    SecondUnitOp::BlendTextureAlpha => 2.0,
+                    SecondUnitOp::Modulate => 3.0,
+                };
+                let (from, layer_uv, transform) = match second.source {
+                    // Атлас: второй набор как есть, без матрицы (`sub_4B4BC0`, тип 3).
+                    StageSource::Lightmap => {
+                        (2.0, [1.0, 1.0, 0.0, 0.0], Mat4::IDENTITY.to_cols_array())
+                    }
+                    StageSource::Texture(_) => {
+                        let (select, layer_uv) = Self::uv_set_fields(second.uv_set);
+                        (
+                            select,
+                            layer_uv,
+                            tex_transform_matrix(&second.tcmod, clock_seconds),
+                        )
+                    }
+                };
+                (transform, layer_uv, [op, from, 0.0, 0.0])
+            }
+        };
+        Self {
+            model,
+            uv_select,
+            _reserved: 0.0,
+            // Нет alphaFunc или неразобранное написание отключает отбрасывание.
+            alpha_ref: stage.alpha_test.unwrap_or(-1.0),
+            lightmap_enable,
+            tex_transform,
+            color_multiplier,
+            second_uv,
+            layer_transform,
+            layer_uv,
+            layer_params,
+        }
+    }
+
     pub(super) fn uv_set_fields(uv_set: StageUvSet) -> (f32, [f32; 4]) {
         match uv_set {
             StageUvSet::Surface => (0.0, [1.0, 1.0, 0.0, 0.0]),
@@ -98,6 +159,8 @@ pub(super) struct GpuStageDraw {
     /// Uniform каждого draw пишется один раз при создании и больше не меняется, КРОМЕ draw'а [`Floor::Sky`]: [`GpuLevel::render`] каждый кадр переписывает здесь только его поле `model`, чтобы куб оставался центрированным на текущей позиции камеры (док `Floor::Sky`).
     pub(super) uniform: wgpu::Buffer,
     pub(super) bind_group: wgpu::BindGroup,
+    /// Группа текстур прохода двух текстур ([`ShaderKind::FoldedPair`]): база в привязках 0/1, слой второй стадии (текстура или атлас) — в 2/3. `None` у прохода одной текстуры — тогда берётся группа [`GpuTexture`].
+    pub(super) pair_bind_group: Option<wgpu::BindGroup>,
 }
 
 pub(super) struct GpuDraw {
@@ -115,6 +178,8 @@ pub(super) struct GpuDraw {
 /// Два варианта GPU-bind group декодированной текстуры: одинаковые view текстуры и (когда у уровня есть атлас) одинаковые view/сэмплер атласа, различающиеся только сэмплером базовой текстуры — repeat (`map`) или clamp-to-edge (`clampmap`). Оба строятся заранее, чтобы выбор сэмплера на стадию не давал перестановки конвейера.
 pub(super) struct GpuTexture {
     pub(super) _texture: wgpu::Texture,
+    /// View всех mip-уровней — для групп прохода двух текстур, которые собираются по паре текстур.
+    pub(super) view: wgpu::TextureView,
     pub(super) wrap_bind_group: wgpu::BindGroup,
     pub(super) clamp_bind_group: wgpu::BindGroup,
 }
@@ -141,6 +206,8 @@ pub(super) enum ShaderKind {
     StageLightmap,
     /// Стадия `tcGen reflection` общего многопроходного draw (`reflection.wgsl`): вершинный шейдер выводит собственный UV из вектора отражения в пространстве вида вместо хранимого UV вершины, затем сэмплирует обычную именованную текстуру. Приоритетнее [`Self::Texture`]/[`Self::StageLightmap`] для стадии с [`PreparedStage::reflection`]; в поставочном корпусе она не сочетается с [`StageSource::Lightmap`] в одной стадии.
     Reflection,
+    /// Проход двух текстур (`folded_pair.wgsl`): стадия и слой, сложенный с ней на вторую стадию устройства ([`PreparedStage::second`]), одним draw-вызовом с состоянием первой стадии. Своя раскладка группы текстур (всегда четыре привязки), поэтому и своя раскладка конвейера.
+    FoldedPair,
 }
 
 /// Часть состояния стадии, которая действительно меняет `wgpu::RenderPipeline`. `alpha_test` — uniform на стадию, а не перестановка конвейера; `trans`/`nonsolid`/`clamp` до конвейера не доходят (`clamp` вместо этого выбирает bind group). Сворачивает [`BlendMode::ModulateOpaqueFallback`] в [`PipelineBlend::Opaque`], поскольку унаследованный одностадийный путь рисует его непрозрачным (осознанное исключение). `front_face` меняется по [`FrontFacePolarity`] draw'а у draw'ов [`Floor::Unassigned`] — в отличие от остальных полей, он не фиксирован на весь проход рендера; см. [`effective_front_face`]. `zbias` входит в ключ, а не uniform на draw, поскольку [`wgpu::DepthStencilState::bias`] — свойство времени конвейера в wgpu, как и собственный `SetRenderState(D3DRENDERSTATE_ZBIAS, ...)` оригинала; отображение порта и почему оно принято — [`depth_bias_for`] (оригинал оставляет смысл внеспецификационного `-1` драйверу D3D7).

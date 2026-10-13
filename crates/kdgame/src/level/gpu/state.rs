@@ -68,13 +68,19 @@ pub(super) fn pipeline_key_for_stage(
     front_face: wgpu::FrontFace,
     floor: Floor,
 ) -> PipelineKey {
-    PipelineKey {
-        shader: shader_kind_for(
+    // Проход двух текстур: план куска складывает слой только к стадии-карте без отражения.
+    let shader = if stage.second.is_some() && !folds_lightmap && !stage.reflection {
+        ShaderKind::FoldedPair
+    } else {
+        shader_kind_for(
             folds_lightmap,
             lightmap_present,
             stage.source,
             stage.reflection,
-        ),
+        )
+    };
+    PipelineKey {
+        shader,
         blend: pipeline_blend(stage.blend),
         cull,
         front_face,
@@ -203,6 +209,16 @@ pub(super) fn texture_no_mipmap_flags(draws: &[PreparedDraw], texture_count: usi
                     }
                 }
             }
+            if let Some(SecondLayer {
+                source: StageSource::Texture(index),
+                no_mipmap: true,
+                ..
+            }) = stage.second
+            {
+                if let Some(flag) = flags.get_mut(index) {
+                    *flag = true;
+                }
+            }
         }
     }
     flags
@@ -214,12 +230,7 @@ pub(super) fn texture_indices_sampled_by_draws(
 ) -> std::collections::HashSet<usize> {
     draws
         .iter()
-        .flat_map(|draw| {
-            draw.stages.iter().filter_map(|stage| match stage.source {
-                StageSource::Texture(index) => Some(index),
-                StageSource::Lightmap => None,
-            })
-        })
+        .flat_map(|draw| draw.stages.iter().flat_map(PreparedStage::sampled_textures))
         .collect()
 }
 
@@ -233,17 +244,25 @@ pub(super) fn draw_is_transparent(state: &MaterialState, stages: &[PreparedStage
 
 /// Что для ТРАССЕРОВ лучей «прозрачно». Отличается от [`draw_is_transparent`] (порядок отрисовки) одним случаем: мультипроходная модуляция `DstColor×SrcColor` — это НЕПРОЗРАЧНАЯ геометрия с добивочными проходами (умножение на уже нарисованный кадр: свет/детализация, `general_multipass`), а не альфа-смесь. Иначе такие draw'ы целиком выпадали из трасс (`opaque_triangles`): улица верхнего города lift исчезала из игровой трассы, 1272 из 1276 вертикальных лучей над ходовыми гексами давали Miss, и клики по земле умирали. Рендер (4545/5038) по-прежнему сортирует такие draw'ы прозрачной очередью — трогаются только трассеры.
 pub(super) fn trace_blocks(state: &MaterialState, stages: &[PreparedStage]) -> bool {
+    let blocks = |blend: &BlendMode| match blend {
+        BlendMode::Opaque => true,
+        // Модуляция умножением — под проходом сплошная геометрия.
+        BlendMode::Blend {
+            source: BlendFactor::DstColor,
+            ..
+        }
+        | BlendMode::ModulateOpaqueFallback { .. } => true,
+        // Альфа-смесь — настоящая прозрачность (стекло и прочее).
+        BlendMode::Blend { .. } => false,
+    };
+    // Слой на второй стадии судится по своему `blendFunc` из файла, как когда он был отдельным проходом: сложение в один проход — дело рендера, трассеры от него не меняются.
     !state.trans
-        && stages.iter().any(|stage| match &stage.blend {
-            BlendMode::Opaque => true,
-            // Модуляция умножением — под проходом сплошная геометрия.
-            BlendMode::Blend {
-                source: BlendFactor::DstColor,
-                ..
-            }
-            | BlendMode::ModulateOpaqueFallback { .. } => true,
-            // Альфа-смесь — настоящая прозрачность (стекло и прочее).
-            BlendMode::Blend { .. } => false,
+        && stages.iter().any(|stage| {
+            blocks(&stage.blend)
+                || stage
+                    .second
+                    .as_ref()
+                    .is_some_and(|second| blocks(&second.blend))
         })
 }
 

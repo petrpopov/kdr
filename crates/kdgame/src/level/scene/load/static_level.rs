@@ -3,7 +3,7 @@
 use crate::core::game_dir::GameKind;
 use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
-use crate::level::shader::{SecondUnitRules, StageList, StageUvSet};
+use crate::level::shader::{SecondUnitOp, SecondUnitRules, StageList, StageUvSet};
 use crate::level::ui_overlays::HiddenMovementDraw;
 use crate::logic::placement::PopulationPlacement;
 
@@ -630,15 +630,22 @@ struct PieceContext {
     second_uv_to_file: [f32; 4],
 }
 
-/// Набор UV слоя с картой, который оригинал складывает на вторую стадию устройства, по версии движка; `None` — версия читает им первый набор (ремастер 2.1).
+/// Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.
 ///
-/// {ДИЗ} 1.64 (`sub_4B4A90` `0x4B4AAC`: `TEXCOORDINDEX = номер стадии`) — КДР ремастер 1.x/2.05 и «Власть Закона»; 1.8 (`game.exe` `sub_480040`) — то же, плюс проверка `tcGen` у первой стадии (`sub_4806D0`); 2.1 (`sub_55B1F0` `0x55B24B`: `push 0`) — всегда первый набор. Неузнанные данные — как сток 1.64.
-fn second_unit_rules(game: GameKind) -> Option<bool> {
+/// {ДИЗ} 1.64 (`sub_4B4A90` `0x4B4AAC`: `TEXCOORDINDEX = номер стадии`) — КДР ремастер 1.x/2.05 и «Власть Закона»; 1.8 (`game.exe` `sub_480040`) — то же, плюс проверка `tcGen` у первой стадии (`sub_4806D0`); 2.1 (`sub_55B1F0` `0x55B24B`: `push 0`) — всегда первый набор, правила сложения те же (`sub_55B060`). Неузнанные данные — как сток 1.64.
+fn second_unit_rules(game: GameKind) -> (bool, bool) {
     match game {
-        GameKind::KdrRemaster21 => None,
-        GameKind::PreRemaster18 => Some(true),
-        GameKind::KdrRemaster | GameKind::PowerOfLaw | GameKind::Unknown => Some(false),
+        GameKind::KdrRemaster21 => (false, false),
+        GameKind::PreRemaster18 => (true, true),
+        GameKind::KdrRemaster | GameKind::PowerOfLaw | GameKind::Unknown => (false, true),
     }
+}
+
+/// Нужно ли слою на второй стадии рисоваться в ОДНОМ проходе с первой стадией `base`, а не своим.
+///
+/// {ДИЗ sub_4B36B0} Проход сложенной пары смешивается с кадром и проверяет альфу по состояниям первой стадии, а альфа пары — произведение альф ([`SecondUnitOp`]). {ВЫВ} Отдельный проход слоя с его `blendFunc` даёт тот же кадр, только когда первая стадия пишет цвет как есть: без смешивания и без проверки альфы (док [`crate::level::gpu::SecondLayer`]). Иначе отдельный проход красит всю поверхность, а не то, что пропустила первая стадия: у `met_constr` («Власть Закона», `pd_5floor`) бегущая полоса `run_eff01` (альфа 255) заливала всю решётку шахты красно-белым вместо огоньков по маске.
+fn needs_single_pass(base: &RenderStage) -> bool {
+    matches!(base.blend, BlendMode::Blend { .. }) || base.alpha_test.is_some()
 }
 
 /// План одного куска: legacy-текстура или многопроходный набор стадий, плюс состояние материала,
@@ -670,50 +677,71 @@ fn plan_piece(
     }
     // Второй набор UV у слоя, сложенного на вторую стадию устройства: считается по ПОЛНОМУ списку (номера стадий — как в блоке материала движка), до того как порт выбросит то, что не рисует.
     let carries_lightmap_uv = !piece.lightmap_uv.is_empty();
-    let second_unit = second_unit_rules(assets.game()).map(|base_tcgen_blocks| {
-        stage_list.second_unit_stages(SecondUnitRules {
-            lightmap_bound: carries_lightmap_uv,
-            skip_reflection: !reflection,
-            base_tcgen_blocks,
-        })
+    let (base_tcgen_blocks, reads_second_set) = second_unit_rules(assets.game());
+    let second_unit = stage_list.second_unit_stages(SecondUnitRules {
+        lightmap_bound: carries_lightmap_uv,
+        skip_reflection: !reflection,
+        base_tcgen_blocks,
     });
     let second_set = StageUvSet::Second {
         scale: [second_uv_to_file[0], second_uv_to_file[1]],
         offset: [second_uv_to_file[2], second_uv_to_file[3]],
     };
-    let mut stages: Vec<(RenderStage, StageUvSet)> = stage_list
+    // Первая стадия прохода сложенного слоя `index` — ближайшая предыдущая, которую перебор рисует (`sub_4B4CA0` перешагивает отражение при `system.video.reflection = 0`).
+    let pass_base = |index: usize| {
+        stage_list.stages[..index]
+            .iter()
+            .rev()
+            .find(|stage| reflection || stage.tcgen != TcGen::Reflection)
+    };
+    let fold_ops: Vec<Option<SecondUnitOp>> = (0..stage_list.stages.len())
+        .map(|index| {
+            if !second_unit.get(index).copied().unwrap_or(false) {
+                return None;
+            }
+            let base = pass_base(index)?;
+            // Проход двух текстур порта: первая стадия — карта без `tcGen` (так у всех сложенных пар поставок).
+            let base_drawable =
+                matches!(base.texture, StageTexture::Map(_)) && base.tcgen == TcGen::None;
+            if !base_drawable || !needs_single_pass(base) {
+                return None;
+            }
+            SecondUnitOp::for_stage(&stage_list.stages[index])
+        })
+        .collect();
+    let mut stages: Vec<(RenderStage, StageUvSet, Option<SecondUnitOp>)> = stage_list
         .stages
         .into_iter()
+        .zip(fold_ops)
         .enumerate()
-        .map(|(index, stage)| {
-            let folded = second_unit
-                .as_ref()
-                .is_some_and(|flags| flags.get(index).copied().unwrap_or(false));
-            let uv_set = if folded && matches!(stage.texture, StageTexture::Map(_)) {
-                second_set
-            } else {
-                StageUvSet::Surface
-            };
-            (stage, uv_set)
+        .map(|(index, (stage, fold))| {
+            let folded = second_unit.get(index).copied().unwrap_or(false);
+            let uv_set =
+                if folded && reads_second_set && matches!(stage.texture, StageTexture::Map(_)) {
+                    second_set
+                } else {
+                    StageUvSet::Surface
+                };
+            (stage, uv_set, fold)
         })
         .collect();
     // {ДИЗ sub_4B2E00/sub_4B4CA0} `system.video.reflection = 0` кладёт флаг `byte_70E799`, а перебор проходов материала (`sub_4B4CA0`) пропускает проход с `tcGen reflection`: у порта такой проход не попадает в план куска.
     if !reflection {
-        stages.retain(|(stage, _)| stage.tcgen != TcGen::Reflection);
+        stages.retain(|(stage, _, _)| stage.tcgen != TcGen::Reflection);
     }
     // Модулирует ли запечённый атлас материал, решает наличие `$lightmap` ПРОХОДА, а не `surfaceparam nolightmap` — тот подсказка оффлайн-запекальщику, не состояние рендера (`MaterialState::lightmapped` несёт surfaceparam и пересекается с этим). Различие невидимо для стен и полов `general/basis` (почти все несут проход) и решающе для размещённых объектов, у которых второго набора UV НЕТ: каждый шипнутый `[Vis.Shape]` владеет ровно одним `TexCoord2`, их `lm_uv` занулён, и модуляция брала бы один произвольный тексель атласа, затемняя каждый предмет, вывеску и ящик уровня на константу. Оригинал так не может: его `$lightmap` читает `TEXCOORDINDEX = 1`, которого у этих мешей нет.
     let has_lightmap_stage = stages
         .iter()
-        .any(|(stage, _)| matches!(stage.texture, StageTexture::Lightmap));
+        .any(|(stage, _, _)| matches!(stage.texture, StageTexture::Lightmap));
     // Вторая половина того же вопроса, снятая разведкой (аннотация на `0x4B3900`): КАКУЮ геометрию оригинал вообще готов отдать атласу. Три драйвера отрисовки проходов не эквивалентны: `general/basis` идёт в `sub_4B4020`, рисующий каждый проход, включая тип 3 (`$lightmap`); меши идут в `sub_4B3900`/`sub_4B40D0`, оба пропускают проход типа 3 целиком И ставят материалу `+1836` в `-1` — флаг, по которому `sub_4B36B0` отказывает и свёрнутой паре base+lightmap. Размещённый объект не получает атлас ни одним путём, как бы ни был записан его материал. Зеркалить раздел драйверов порту не нужно: `general/basis` — единственный контейнер со вторым набором UV, поэтому пустой `lightmap_uv` — ровно геометрия, которую оригинал рисовал бы через драйвер мешей.
     let folds =
         definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
     // Проход с ЛЮБЫМ динамическим состоянием (`rgbGen`/`alphaGen` wave/vertex, динамический `tcMod`, `zbias`) заставляет идти общим многопроходным путём, даже когда он ЕДИНСТВЕННЫЙ проход: `MaterialState` legacy-пути не может нести это состояние (то же рассуждение, что для `tcGen reflection`). Поэтому одинарный анимированный материал вроде `NS_Dragon_signShad` из `china_town.shader` (вращающаяся вывеска, один проход, только `tcMod rotate`) действительно анимируется.
-    let any_dynamic = stages.iter().any(|(stage, _)| stage.has_dynamic_state());
+    let any_dynamic = stages.iter().any(|(stage, _, _)| stage.has_dynamic_state());
     // Слой, читающий второй набор UV, legacy-путь не несёт: у него один набор на материал.
     let any_second_set = stages
         .iter()
-        .any(|(_, uv_set)| !matches!(uv_set, StageUvSet::Surface));
+        .any(|(_, uv_set, _)| !matches!(uv_set, StageUvSet::Surface));
     let plan = if folds || (stages.len() <= 1 && !any_dynamic && !any_second_set) {
         if folds {
             tally.folded_count = tally.folded_count.saturating_add(1);
@@ -757,7 +785,7 @@ fn plan_piece(
         tally.general_multipass_count = tally.general_multipass_count.saturating_add(1);
         tally.material_count = tally.material_count.saturating_add(1);
         let mut stage_inputs = Vec::with_capacity(stages.len());
-        for (stage, uv_set) in stages {
+        for (stage, uv_set, fold) in stages {
             let texture = match stage.texture {
                 StageTexture::Map(name) => match assets.texture_rgba(&name) {
                     Ok(texture) => StageTextureInput::Map { key: name, texture },
@@ -792,6 +820,7 @@ fn plan_piece(
                 tcmod: stage.tcmod,
                 zbias: stage.zbias,
                 uv_set,
+                fold,
             });
         }
         PiecePlan::Multistage { stage_inputs }
