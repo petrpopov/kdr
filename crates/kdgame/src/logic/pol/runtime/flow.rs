@@ -10,6 +10,22 @@ impl PolRuntime {
     /// уведомит, пока `hero`-сторона ещё ложна). Смена уровня всегда фронт — это и значит «вход на
     /// уровень».
     pub fn enter_level(&mut self, level: &str, phase: i32, heroes: &[String]) {
+        self.enter_level_in_episode(level, None, phase, heroes);
+    }
+
+    /// [`Self::enter_level`] с эпизодом кампании: эпизод ставится ПЕРВЫМ (`episode(N)`,
+    /// [`crate::logic::pol::registry::Registry::set_episode`]), затем герои и контекст. `None` —
+    /// эпизод не трогать (тесты, стенды без кампании).
+    pub fn enter_level_in_episode(
+        &mut self,
+        level: &str,
+        episode: Option<i32>,
+        phase: i32,
+        heroes: &[String],
+    ) {
+        if let Some(episode) = episode {
+            self.registry.set_episode(episode);
+        }
         for hero in heroes {
             self.registry.set_hero(hero, true);
         }

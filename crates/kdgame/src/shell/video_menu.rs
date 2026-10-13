@@ -76,7 +76,7 @@
 
 use crate::data::str_res::StringTable;
 use crate::data::vfs::Assets;
-use crate::logic::movies::{watched, Movie, MOVIES};
+use crate::logic::movies::{movies, watched, Movie};
 use crate::model::font::Font;
 use crate::model::text::{layout_paragraph, HAlign, Paragraph, VAlign};
 use crate::shell::loading_screen::{draw_paragraph, load_font};
@@ -133,7 +133,7 @@ pub struct VideoMenuImpView {
     rows: [Rect; ROWS],
     /// Коробки подсветки: строка, расширенная назад на `−5`/`+3`.
     highlights: [Rect; ROWS],
-    /// Индексы [`MOVIES`], отобранные маской, в порядке таблицы ≙ плотный вектор `+21..+22`.
+    /// Индексы [`movies`], отобранные маской, в порядке таблицы ≙ плотный вектор `+21..+22`.
     entries: Vec<usize>,
     /// Подписи отобранных строк, разрешённые через `str_res.txt` ≙ `sub_5230E0`.
     labels: Vec<String>,
@@ -241,7 +241,7 @@ impl VideoMenuImpView {
         let entries = watched(mask);
         let labels: Vec<String> = entries
             .iter()
-            .map(|&index| strings.get(MOVIES[index].key).to_owned())
+            .map(|&index| strings.get(movies()[index].key).to_owned())
             .collect();
 
         let mut view = VideoMenuImpView {
@@ -295,7 +295,7 @@ impl VideoMenuImpView {
         self.entries.len()
     }
 
-    /// Индексы [`MOVIES`], попавшие в список.
+    /// Индексы [`movies`], попавшие в список.
     #[must_use]
     #[cfg(test)]
     pub fn entries(&self) -> &[usize] {
@@ -319,7 +319,9 @@ impl VideoMenuImpView {
     /// Запись под выбором; `None`, когда выбор на пустой строке.
     #[must_use]
     pub fn selected_movie(&self) -> Option<&'static Movie> {
-        self.entries.get(self.selected).map(|&index| &MOVIES[index])
+        self.entries
+            .get(self.selected)
+            .map(|&index| &movies()[index])
     }
 
     /// ≙ `sub_4774C0` и ветка `"ok"` у `sub_476D50` — одна проверка `selected < count`.

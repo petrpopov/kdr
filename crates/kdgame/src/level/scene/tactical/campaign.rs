@@ -17,13 +17,15 @@ impl GameScene {
             .collect();
         let phase = crate::logic::campaign::peek(crate::logic::campaign::Campaign::phase)
             .unwrap_or_else(|| i32::try_from(self.level.campaign_phase.unwrap_or(0)).unwrap_or(0));
+        // Эпизод для `episode(N)` (перевод 1.8: ролики `FinalVideo`, проводы эпизода).
+        let episode = crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode);
         let level = self.level.name.clone();
         eprintln!(
-            "kdr pol: entering level {level} phase {phase} with {} hero(es): {heroes:?}",
+            "kdr pol: entering level {level} episode {episode:?} phase {phase} with {} hero(es): {heroes:?}",
             heroes.len(),
         );
         crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
-            campaign.enter_level(&level, phase, &heroes);
+            campaign.enter_level_in_episode(&level, episode, phase, &heroes);
         });
         // ≙ событие 1 наблюдателя спавнера (`UsualLevelEnter` `sub_5107C0`, `{ДИЗ 0x54E267}`): пул новостей перечитывается из news.txt по (episode, phase) кампании (`sub_52E960`→`sub_52EC30`). Без этого J на старте уровня показывал пустой лист — порт наполнял пул только актами add_news, которых в стартовых скриптах нет.
         crate::logic::pol::runtime::refresh_news_if_loaded();

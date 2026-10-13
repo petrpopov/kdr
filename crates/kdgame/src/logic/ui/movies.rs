@@ -92,6 +92,93 @@ pub const MOVIES: [Movie; 8] = [
     },
 ];
 
+/// Таблица `game.exe` 1.8 (доремастер): те же восемь записей, другие ключи и файлы. `{ДАН}`
+/// строки `0x653694..0x653740` лежат парами «ключ, файл» (`vmi_buka_logo`/`buka.bik` …
+/// `vmi_final`/`outro.bik`; `tools/recon_query.py --target game strings "vmi_"`), те же пары — в
+/// `Scripts/Logic/str_res.txt` 1.8. `{ДИЗ}` файлы зовут: заставки `sub_4C7910` (`buka`,
+/// `mistland`, `intro`), новая игра `sub_4D4100` (`e1_1.bik`), сцены `FinalVideo`
+/// `sub_5B6FF0`/`sub_5B8E00`/`sub_5BA900` (`e2_1`/`e3_1`/`e4_1`), финал `sub_4F1E90` (`outro`).
+pub const MOVIES_PC18: [Movie; 8] = [
+    Movie {
+        key: "vmi_buka_logo",
+        file: "buka.bik",
+    },
+    Movie {
+        key: "vmi_mistland_logo",
+        file: "mistland.bik",
+    },
+    Movie {
+        key: "vmi_intro",
+        file: "intro.bik",
+    },
+    Movie {
+        key: "vmi_episode1",
+        file: "e1_1.bik",
+    },
+    Movie {
+        key: "vmi_episode2",
+        file: "e2_1.bik",
+    },
+    Movie {
+        key: "vmi_episode3",
+        file: "e3_1.bik",
+    },
+    Movie {
+        key: "vmi_episode4",
+        file: "e4_1.bik",
+    },
+    Movie {
+        key: "vmi_final",
+        file: "outro.bik",
+    },
+];
+
+/// Доремастер ли запущен (игра процесса, [`crate::core::game_dir::game_kind`]).
+fn preremaster() -> bool {
+    crate::core::game_dir::game_kind() == Some(crate::core::game_dir::GameKind::PreRemaster18)
+}
+
+/// Таблица роликов игры запуска: у 1.8 — [`MOVIES_PC18`], у kdgame (ремастер, ВЗ) — [`MOVIES`].
+/// Игра не задана (тесты) — таблица kdgame.
+#[must_use]
+pub fn movies() -> &'static [Movie; 8] {
+    if preremaster() {
+        &MOVIES_PC18
+    } else {
+        &MOVIES
+    }
+}
+
+/// Стартовые заставки игры запуска (логические имена, `Assets::film`) — первые три записи
+/// таблицы: kdgame `[pub_logo, mist_logo, intro]` (`sub_46B020`), 1.8 `[buka, mistland, intro]`
+/// (`sub_4C7910`).
+#[must_use]
+pub fn boot_films() -> [&'static str; 3] {
+    let table = movies();
+    [0, 1, 2].map(|index| {
+        let file = table[index].file;
+        file.strip_suffix(".bik").unwrap_or(file)
+    })
+}
+
+/// Ролик новой игры: запись 3 таблицы (`episode1.bik` у kdgame, `e1_1.bik` у 1.8).
+#[must_use]
+pub fn new_game_film() -> &'static str {
+    movies()[3].file
+}
+
+/// Уровень, на входе в который играет ролик новой игры. kdgame сравнивает со стартовым уровнем
+/// (`startlevel.txt`, см. [`plays_on_entering`]); `game.exe` 1.8 — с литералом: `{ДИЗ sub_4D4100}`
+/// `_stricmp("h_house", уровень) == 0` → `sub_4C7610("e1_1.bik")`.
+#[must_use]
+pub fn new_game_film_level(start_level: impl FnOnce() -> Option<String>) -> Option<String> {
+    if preremaster() {
+        Some("h_house".to_owned())
+    } else {
+        start_level()
+    }
+}
+
 /// Ключ реестра, в котором лежит маска просмотренного.
 /// ⛔ Не настройка: `crate::core::config::DEFAULTS` помечает `game.movies` как прогресс в файле
 /// настроек. Экран роликов только ЧИТАЕТ её; пишет [`mark_watched`].
@@ -154,7 +241,7 @@ pub fn plays_on_entering(requested_level: &str, start_level: &str) -> bool {
 /// `None`: оригинал доходит до конца диапазона и возвращается, реестр не тронув.
 #[must_use]
 pub fn index_of(file: &str) -> Option<usize> {
-    MOVIES.iter().position(|movie| movie.file == file)
+    movies().iter().position(|movie| movie.file == file)
 }
 
 /// ≙ `sub_40C880` целиком по переданному снимку настроек: read-modify-write маски.
@@ -208,7 +295,7 @@ pub fn mark_watched<S: AsRef<str>>(files: impl IntoIterator<Item = S>) {
 /// на экране — позиция в НЁМ, а не номер ролика; диалогу нужны оба номера.
 #[must_use]
 pub fn watched(mask: i64) -> Vec<usize> {
-    (0..MOVIES.len())
+    (0..movies().len())
         .filter(|index| mask >> index & 1 != 0)
         .collect()
 }

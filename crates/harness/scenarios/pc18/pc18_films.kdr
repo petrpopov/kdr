@@ -1,0 +1,19 @@
+# КДР 1.8 до ремастера (KDR_GAME_DIR=$KDR_PC18_DIR): ролики.
+# Замечание владельца 5: «ни один ролик не показался» — порт звал ролики именами kdgame
+# (pub_logo, mist_logo, episode1.bik). У game.exe 1.8 свои: заставки buka, mistland, intro
+# (sub_4C7910), новая игра — e1_1.bik на входе в h_house (sub_4D4100).
+# Запуск: crates/harness/tests/other_games.rs (пропускается без данных 1.8).
+
+launch -rngseed 4242
+wait screen film timeout 600
+expect screen film
+skip_film
+wait screen MainMenu timeout 600
+click ui game
+wait screen GameMenu timeout 300
+click ui new
+wait screen film timeout 100
+skip_film
+wait screen loading timeout 300
+wait screen game timeout 3000
+expect screen game

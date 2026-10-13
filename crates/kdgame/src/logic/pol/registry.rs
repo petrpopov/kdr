@@ -679,6 +679,23 @@ impl Registry {
         }
     }
 
+    /// Эпизод кампании для `episode(N)` С уведомлением (как [`Self::set_context`]). Ставит вход на
+    /// уровень ([`super::PolRuntime::enter_level`]) — до контекста, чтобы
+    /// `context(lift) & episode(1)` брал фронт от входа на уровень уже с верным эпизодом. Без
+    /// этого `episode(N)` в живой игре был ложен всегда: эпизод писали только загрузка сейва и
+    /// импорт `.sav` (на 1.8 не играли ролики `FinalVideo`, не срабатывали проводы эпизода).
+    /// Изменения нет — пересчёта нет. Сейчас `episode(…)` есть только в переводе 1.8.
+    pub fn set_episode(&mut self, episode: i32) {
+        if self.episode == episode {
+            return;
+        }
+        self.episode = episode;
+        let nodes = self.episode_leaves.clone();
+        for id in nodes {
+            self.cond_recompute(id);
+        }
+    }
+
     pub(super) fn context_leaves(&self) -> &[CondId] {
         &self.context_leaves
     }

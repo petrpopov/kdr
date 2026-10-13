@@ -118,7 +118,10 @@ impl MenuScene {
     /// прямо из `episode1.bik` (`{ДАН}` есть во всех установках КДР); нет файла (например, игра
     /// без каталога `Video/`) — загрузка идёт без ролика, подставлять другой ролик нельзя.
     pub(super) fn entry_film(&self, requested_level: &str, target: SceneNode) -> SceneNode {
-        let Ok(start_level) = self.assets.start_level() else {
+        // 1.8: литерал `h_house` и `e1_1.bik` (`sub_4D4100`), см. [`crate::logic::movies::new_game_film_level`].
+        let Some(start_level) =
+            crate::logic::movies::new_game_film_level(|| self.assets.start_level().ok())
+        else {
             return target;
         };
         if !crate::logic::movies::plays_on_entering(requested_level, &start_level) {
@@ -129,10 +132,9 @@ impl MenuScene {
             return target;
         }
         // ≙ `sub_46AF10(имя)` -> `sub_46BCE0`: сперва пометка, потом открытие файла. Порядок важен — см. [`crate::logic::movies::mark_watched`], следствие 2.
-        crate::logic::movies::mark_watched([crate::logic::movies::NEW_GAME_FILM]);
-        let stem = crate::logic::movies::NEW_GAME_FILM
-            .strip_suffix(".bik")
-            .unwrap_or(crate::logic::movies::NEW_GAME_FILM);
+        let film = crate::logic::movies::new_game_film();
+        crate::logic::movies::mark_watched([film]);
+        let stem = film.strip_suffix(".bik").unwrap_or(film);
         match ClipSource::open(&self.assets.film(stem)) {
             Some(source) => SceneNode::Canvas(Box::new(FilmScene::from_clips(
                 vec![FilmClip::playing(
