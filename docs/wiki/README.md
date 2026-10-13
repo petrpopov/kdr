@@ -100,6 +100,7 @@
 - [`port.yolo.music_peace_only`](yolo.md#portyolomusic_peace_only) — Всегда мирная музыка
 - [`port.yolo.pathfinding`](yolo.md#portyolopathfinding) — Поиск пути
 - [`port.yolo.push_ally`](yolo.md#portyolopush_ally) — Подвинуть союзника
+- [`port.yolo.run_accuracy_penalty`](yolo.md#portyolorun_accuracy_penalty) — Штраф точности за бег, %
 - [`port.yolo.scanner_mode`](yolo.md#portyoloscanner_mode) — Сканер
 - [`port.yolo.undo_move`](yolo.md#portyoloundo_move) — Отмена хода
 - [`port.yolo.voice_command_chance`](yolo.md#portyolovoice_command_chance) — Реплики при команде, % от обычного
