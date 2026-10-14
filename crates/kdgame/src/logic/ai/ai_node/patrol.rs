@@ -157,7 +157,6 @@ impl PatrolNode {
     }
 
     /// `sub_576700(this+25)`: push в набор; повтор — no-op, как у `std::set`.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn push_ignored(&mut self, target: usize) {
         let live = &self.ignored_targets[..self.ignored_len];
         if !live.contains(&target) && self.ignored_len < IGNORED_TARGETS_CAP {

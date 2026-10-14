@@ -3,6 +3,32 @@
 use crate::level::scene::*;
 use crate::logic::placement::PopulationPlacement;
 
+/// Радиус диска запасного хода «подойдем поближе»: `sub_5B47D0(клетка тела, 6, ...)` — `push 6` у всех четырёх вызывающих {ПСК `sub_5A00D0`, `sub_5A5B10`, `sub_5A9000`, `sub_5AB170`}.
+const APPROACH_DISC_RADIUS: i32 = 6;
+
+/// Итог [`GameScene::ai_approach_plan`]: маршруты, а не клетки, — пустой маршрут у движка значит «фаза 3».
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::level::scene) enum ApproachPlan {
+    /// Нет сетки или тела.
+    Nowhere,
+    /// Волна упёрлась во врага: половина маршрута к клетке упора (может быть пустой — тело уже стоит на ней).
+    Enemy(Vec<usize>),
+    /// Ни в кого не упёрлась: маршрут к КАЖДОЙ достигнутой клетке диска; ход выбирает одну жребием.
+    Disc(Vec<Vec<usize>>),
+}
+
+impl ApproachPlan {
+    /// Найдёт ли подход непустой маршрут хоть при каком жребии.
+    #[must_use]
+    pub(in crate::level::scene) fn has_route(&self) -> bool {
+        match self {
+            Self::Nowhere => false,
+            Self::Enemy(path) => !path.is_empty(),
+            Self::Disc(routes) => routes.iter().any(|route| !route.is_empty()),
+        }
+    }
+}
+
 impl GameScene {
     /// Враг, в которого стреляло бы тело, — БЛИЖАЙШЕЕ враждебное тело из видимых сейчас.
     /// ⚠️ «Ближайший» — собственное правило порта: оригинал выбирает через `EnemyComparator` (vtable `0x695B94`) и сестёр `*WeaponComparator`, ни один не прочитан, что они взвешивают (дистанция, здоровье, угроза, укрытие), неизвестно; дистанция среди них точно есть.
@@ -63,6 +89,37 @@ impl GameScene {
         )
     }
 
+    /// Отказ линии огня по паре ещё держится ([`CombatInFlight::line_refusals`]).
+    #[must_use]
+    pub(in crate::level::scene) fn ai_line_refused(&self, body: usize, target: usize) -> bool {
+        let (Some(shooter), Some(victim)) = (self.try_body(body), self.try_body(target)) else {
+            return false;
+        };
+        self.inflight.line_refusals.iter().any(|refusal| {
+            refusal.shooter == body
+                && refusal.target == target
+                && refusal.still_holds(shooter.position, victim.position)
+        })
+    }
+
+    /// Развилка синхронного отказа фабрики у ходячих людей {ПСК `sub_5A00D0`, `sub_5A5B10`, ветка `sub_5B71A0 == 0`}: `sub_527160(тело, цель) != 0 || sub_5B56C0(тело, sub_5B5280(тело)) <= 2` — фаза `3`. Урон — [`Self::ai_damage_at`]; клетки на текущие ОД — [`ai_node::mp_radius_hexes`] (`sub_5B56C0` делит на цену гекса `sub_516510`).
+    #[must_use]
+    pub(in crate::level::scene) fn ai_refused_shot_ends_turn(
+        &self,
+        body: usize,
+        target: usize,
+    ) -> bool {
+        let Some(placement) = self.try_body(body) else {
+            return true;
+        };
+        let mp_per_hex = placement
+            .movement
+            .as_ref()
+            .map_or(0, |movement| movement.mp_per_hex);
+        self.ai_damage_at(body, target) != 0
+            || ai_node::mp_radius_hexes(placement.current_mp.unwrap_or(0), mp_per_hex) <= 2
+    }
+
     /// Может ли `body` выстрелить в `target` СЕЙЧАС — выстрел, на который хватает ОД и патронов. Это [`crate::logic::ai_node::Inputs::aimed_at_target`]. Обработчик оригинала доворачивает тело на цель за несколько кадров и затем стреляет; восстановленного шага доворота для ИИ у порта нет, «прицелен» значит «гейты фабрики не откажут».
     /// Линии огня в самом вопросе нет — ставить обратно нельзя: прежняя редакция ходила лучом «глаза → глаза» через [`shot::line_of_fire`] и отвечала «нет» на геометрию между телами. У оригинала предпроверки ПЕРЕД фабрикой нет: после доворота на 6° фабрика `sub_5B71A0` ставит выстрел ВСЕГДА (отказы — «нет оружия/патронов» и цена хода),
     /// а линию спрашивает ПЕРВАЯ пуля очереди внутри активности (`sub_5BA230` → `sub_5BDCA0` → `sub_5B9540`; у порта [`Self::fire_one_bullet`]): отказ обрывает очередь без трат. Дверь перед фабрикой кормила баг «Лорис не стреляет, топчется»: обе клетки `patrol_prefers` вне дальности → отход, линия через стену комнаты → отказ, «подойдём поближе» → снова отход.
@@ -73,11 +130,7 @@ impl GameScene {
             return false;
         };
         // Первая пуля очереди уже отказала по линии стрельбы (стена) — узел не стреляет в ту же стену, пока тела не сдвинулись: у оригинала это ветка «нет линии огня - добавляем врага в список игнорирования».
-        if self.inflight.line_refusals.iter().any(|refusal| {
-            refusal.shooter == body
-                && refusal.target == target
-                && refusal.still_holds(shooter.position, victim.position)
-        }) {
+        if self.ai_line_refused(body, target) {
             return false;
         }
         let Some((weapon, _ammo)) = Self::body_weapon(shooter, &self.level.item_tables) else {
@@ -144,15 +197,67 @@ impl GameScene {
         Self::machine_out_of_reach(shooter, victim.position)
     }
 
-    /// Достижимый гекс, который сближает `body` с `target` НАИБОЛЕЕ, и маршрут к нему. `None`, когда тело уже настолько близко, насколько позволяет его поле проходимости, — это и значит «маршрута нет» для [`crate::logic::ai_node::Inputs::route_available`].
-    /// ⚠️ Идёт ПРЯМО НА цель, чего не делает ни один компаратор. Достигается одним путём — веткой interrupt `1` `AssaultEnemyNode` «подойдем поближе», которая реально маршрутизирует на врага (`sub_5A5B10`); каждый лист, выбирающий, ГДЕ СТОЯТЬ, идёт через [`Self::ai_reposition_route`].
+    /// Куда идёт «подойдем поближе» — ветка прерывания `1` («нет линии огня», врагов вне игнор-списка не осталось) у четырёх ходячих классов: `sub_5A00D0` (патруль), `sub_5A5B10` (штурм), `sub_5A9000`, `sub_5AB170` (их машины), одним и тем же телом {ДИЗ/ПСК: те же вызовы в том же порядке у всех четырёх}.
+    /// 1. `sub_55C270(тело, 0, 0, 1)` — волна от тела ([`PassField::compute`]); занятые клетки волна не проходит, а пишет в таблицу упоров `dword_70FFD0` (у порта [`PassField::blocker`]).
+    /// 2. Обход ВСЕГО набора видимых врагов `sub_5B4950` (цель, только что ушедшая в игнор, в нём тоже) по возрастанию номера (`std::set`): первый, в кого волна упёрлась (`sub_55CC20`: `rec[0] != -1`), даёт клетку `sub_55CAA0` — свободную клетку, ОТКУДА волна в него упёрлась (`+80/+84`). Маршрут к ней `sub_55C2E0` режется пополам `sub_530FD0` ([`ai_node::half_route`]).
+    /// 3. Ни в кого не упёрлась — диск радиуса `6` вокруг САМОГО тела (`sub_5B47D0(клетка тела, 6)`), достигнутые клетки (`sub_5B54F0(..., 1)`), одна СЛУЧАЙНАЯ (`sub_5B54A0` → `sub_510C20(n)`), маршрут к ней целиком, без резки.
+    ///
+    /// Пустой маршрут — фаза `3`, ход сдан (у вызывающего — `false`). Прежде порт шёл к ближайшей к цели достижимой клетке и пускал подход только при «клетка цели достижима» — а клетку цели занимает сама цель, волна её не проходит, и подход не случался никогда (лог 2026-10-14: полиция china_town сдавала ход с 51 ОД, когда линию закрывал свой охранник).
+    /// Порядок обхода — номера тел порта, а не номера сущностей движка {ВЫВ}: та же оговорка, что у [`Self::group_visible_hostiles`].
     #[must_use]
-    pub(in crate::level::scene) fn ai_route_toward(
-        &self,
-        body: usize,
-        target: usize,
-    ) -> Option<(usize, Vec<usize>)> {
-        self.ai_route(body, target, true)
+    pub(in crate::level::scene) fn ai_approach_plan(&self, body: usize) -> ApproachPlan {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
+            return ApproachPlan::Nowhere;
+        };
+        let Some(mover) = self.try_body(body) else {
+            return ApproachPlan::Nowhere;
+        };
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let mut seen = self
+            .visible_bodies_matching(body, |other| self.hostile_between(body, other))
+            .unwrap_or_default();
+        seen.sort_unstable();
+        let reached = seen.into_iter().find_map(|enemy| {
+            u32::try_from(enemy)
+                .ok()
+                .and_then(|id| field.blocker(id))
+                .map(|blocker| blocker.from)
+        });
+        if let Some(cell) = reached {
+            let path = field.path_to(sealed, cell).unwrap_or_default();
+            return ApproachPlan::Enemy(ai_node::half_route(&path));
+        }
+        let Some((x, y)) = sealed.coords(mover.hex) else {
+            return ApproachPlan::Nowhere;
+        };
+        #[expect(
+            clippy::cast_possible_wrap,
+            reason = "grid coordinates are file-bounded (57x77 on the largest shipped map)"
+        )]
+        let disc = ai_node::candidate_disc(
+            (x as i32, y as i32),
+            APPROACH_DISC_RADIUS,
+            sealed.width,
+            sealed.height,
+        );
+        let cells: Vec<usize> = ai_node::keep_reachable(
+            &disc,
+            |(x, y)| {
+                sealed
+                    .index(x, y)
+                    .is_some_and(|hex| field.distance(hex).is_some())
+            },
+            true,
+        )
+        .into_iter()
+        .filter_map(|(x, y)| sealed.index(x, y))
+        .collect();
+        let routes = cells
+            .iter()
+            .map(|&cell| field.path_to(sealed, cell).unwrap_or_default())
+            .collect();
+        ApproachPlan::Disc(routes)
     }
 
     /// `|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,
