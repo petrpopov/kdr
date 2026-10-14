@@ -1392,6 +1392,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Несколько установок одной игры (разные версии ремастера в разных папках): каждая добавляется
+    /// через «Добавить каталог игры…», узнаётся как ремастер и остаётся в списке отдельной строкой.
+    #[test]
+    fn several_remaster_installs_are_all_recognised_and_kept() {
+        let (mut app, dir) = app("several-remasters", false);
+        let user = dir.join("user");
+        app.use_installs_dir(Some(user.clone()));
+        let versions: Vec<PathBuf> = ["remaster_a", "remaster_b", "remaster_c"]
+            .iter()
+            .map(|name| dir.join(name))
+            .collect();
+        for path in &versions {
+            make_game(path);
+            app.change_game_dir(path.clone());
+            assert!(app.message.is_none(), "{:?}", app.message);
+        }
+        let saved = Installs::load(&user);
+        assert_eq!(saved.items().len(), versions.len());
+        for (item, path) in saved.items().iter().zip(&versions) {
+            assert!(same(&item.path, path));
+            assert_eq!(item.game, GameKind::KdrRemaster);
+        }
+        assert!(same(&saved.last().unwrap().path, &versions[2]));
+        let rows = app.install_rows();
+        assert_eq!(
+            rows.len(),
+            versions.len() + 1,
+            "открытый каталог + три ремастера"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     fn same(a: &std::path::Path, b: &std::path::Path) -> bool {
         options::installs::same_path(a, b)
     }
