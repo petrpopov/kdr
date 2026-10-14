@@ -610,6 +610,10 @@ fn tick_assault_node(
     if move_points_spent {
         ins.interrupt = Interrupt::OutOfMovePoints;
     }
+    // Ветка кода `1` спрашивает маршрут «подойдем поближе», а не «клетка цели достижима» (`Sensed::approach_route`).
+    if ins.interrupt == Interrupt::NoLineOfFire {
+        ins.route_available = sensed.approach_route;
+    }
     // `sub_5A44A0` отказывается ПОДНЯТЬ флаг «в меня стреляли» в состояниях 2, 3 или 4: подстреленное при атаке тело не должно его помнить.
     if ins.shot_at
         && matches!(
@@ -711,6 +715,10 @@ fn tick_patrol_node(
     // Код 7 из канала, как у двух других классов.
     if move_points_spent {
         ins.interrupt = Interrupt::OutOfMovePoints;
+    }
+    // Ветка кода `1` спрашивает маршрут «подойдем поближе» (`Sensed::approach_route`), как у штурмового класса.
+    if ins.interrupt == Interrupt::NoLineOfFire {
+        ins.route_available = sensed.approach_route;
     }
     let before = node.state();
     let ticked = node.tick(&ins);

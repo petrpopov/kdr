@@ -204,6 +204,7 @@ fn an_assault_body_without_a_line_of_fire_approaches_instead() {
         s.aimed_at_target = false;
         s.assault = true;
     });
+    world.line_refused.insert(1);
     let mut side = AiSide::new(2);
     // `thinkFixed` тратит первый кадр на перевод узла в `thinkAttack` (`AssaultNode::tick_fixed` воспроизводит «ставит состояние 2 и продолжает думать»); подход делает кадр ПОСЛЕ.
     side.tick(&mut world);
@@ -215,14 +216,14 @@ fn an_assault_body_without_a_line_of_fire_approaches_instead() {
     assert_eq!(world.approached, vec![(1, 5)]);
 }
 
-/// ОТКАЗ выстрела при живом маршруте: то же «подойдем поближе»: первый отказ падает к подходу, ход не сдаётся.
+/// Отказ ЛИНИЕЙ огня (тело или стена на линии; у движка — прерывание `1` первой пули): «подойдем поближе», ход не сдаётся.
 #[test]
-fn a_first_refused_shot_still_approaches_instead_of_giving_up() {
+fn a_shot_refused_by_the_line_still_approaches_instead_of_giving_up() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 5);
     world.refuse_fire.insert(1);
+    world.line_refused.insert(1);
     world.sensed.entry(1).and_modify(|s| {
         s.assault = true;
-        s.route_to_target = true;
     });
     let mut side = AiSide::new(2);
     side.tick(&mut world); // thinkFixed -> Attack
@@ -232,26 +233,64 @@ fn a_first_refused_shot_still_approaches_instead_of_giving_up() {
     assert_eq!(world.approached, vec![(1, 5)]);
 }
 
-/// Повторный отказ выстрела В ТОМ ЖЕ ХОДУ: ход сдан. Падение к `None` держало кадр до сторожа бюджета и складывало ходы в цикл «топчется туда-сюда» (Лорис на h_house).
+/// Отказ ФАБРИКИ (ОД на брошенный режим), когда урон доходит или идти некуда: фаза `3` {ПСК `sub_5A5B10`, ветка `sub_5B71A0 == 0`} — ход сдан, к цели не идут.
 #[test]
-fn a_second_refused_shot_in_one_turn_gives_the_turn_up() {
+fn a_factory_refused_shot_within_damage_reach_gives_the_turn_up() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 5);
     world.refuse_fire.insert(1);
     world.sensed.entry(1).and_modify(|s| {
         s.assault = true;
-        s.route_to_target = true;
     });
     let mut side = AiSide::new(2);
     side.tick(&mut world); // thinkFixed -> Attack
     side.begin_turn();
-    let first = side.tick(&mut world);
-    assert_eq!(first.acted, Some(Act::Approach { body: 1, target: 5 }));
-    // Кадр после подхода: выстрел отказывает ВТОРОЙ раз за ход.
-    let second = side.tick(&mut world);
-    assert_eq!(second.acted, Some(Act::GaveUp { body: 1 }));
-    assert!(
-        second.done,
-        "сдавший ход тело не держит: сторона должна доиграться"
+    let tick = side.tick(&mut world);
+    assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
+    assert!(world.approached.is_empty());
+}
+
+/// Отказ фабрики, когда урон не доходит и ОД хватает больше чем на две клетки: фаза `1` — кадр спустя тело ЗАНОВО выбирает клетку обстрела; повторный отказ в том же ходу сдаёт ход.
+#[test]
+fn a_factory_refused_shot_out_of_damage_reach_repicks_the_firing_cell_once() {
+    let run = |repick: bool| {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.refuse_fire.insert(1);
+        if repick {
+            world.refused_shot_repicks.insert(1);
+        }
+        world.sensed.entry(1).and_modify(|s| {
+            s.patrols = true;
+        });
+        let mut side = AiSide::new(2);
+        let mut acts = Vec::new();
+        for _ in 0..12 {
+            let tick = side.tick(&mut world);
+            if let Some(act) = tick.acted {
+                acts.push(act);
+                if matches!(act, Act::GaveUp { .. }) {
+                    break;
+                }
+            }
+        }
+        assert!(world.approached.is_empty());
+        (world.reposition_calls.len(), acts)
+    };
+    let (ends_picks, ends_acts) = run(false);
+    let (repick_picks, repick_acts) = run(true);
+    assert_eq!(
+        ends_acts.last(),
+        Some(&Act::GaveUp { body: 1 }),
+        "{ends_acts:?}"
+    );
+    assert_eq!(
+        repick_acts.last(),
+        Some(&Act::GaveUp { body: 1 }),
+        "{repick_acts:?}"
+    );
+    assert_eq!(
+        repick_picks,
+        ends_picks + 1,
+        "phase 1 must reopen the firing-cell pick exactly once before the turn is given up"
     );
 }
 
@@ -628,4 +667,58 @@ fn a_standing_body_with_nowhere_to_retarget_keeps_the_list_and_gives_up() {
         }
         other => panic!("expected the fixed leaf, got {other:?}"),
     }
+}
+
+/// Лог 2026-10-14 (china_town): полицейский-патруль повёрнут на цель, выстрел отказан (линию закрыл свой охранник), а ход сдан с 51 ОД — подход гейтился «клетка цели достижима», а её занимает сама цель. У движка ветка кода `1` гейта нет: подход идёт по маршруту «подойдем поближе» ([`Sensed::approach_route`]).
+#[test]
+fn a_patrol_whose_shot_is_refused_approaches_even_though_the_target_cell_is_occupied() {
+    let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+    world.refuse_fire.insert(1);
+    // Линию закрыл свой охранник.
+    world.line_refused.insert(1);
+    world.sensed.entry(1).and_modify(|s| {
+        s.patrols = true;
+        // Клетку цели занимает цель: волна туда не входит никогда.
+        s.route_to_target = false;
+        s.approach_route = true;
+    });
+    let mut side = AiSide::new(2);
+    let mut acted = None;
+    for _ in 0..8 {
+        let tick = side.tick(&mut world);
+        if tick.acted.is_some() {
+            acted = tick.acted;
+            if matches!(acted, Some(Act::Approach { .. } | Act::GaveUp { .. })) {
+                break;
+            }
+        }
+    }
+    assert_eq!(acted, Some(Act::Approach { body: 1, target: 5 }));
+    assert_eq!(world.approached, vec![(1, 5)]);
+}
+
+/// Линия закрыта, но подходить некуда (маршрут пуст): ход сдан, как фаза `3` движка.
+#[test]
+fn a_patrol_with_no_approach_route_gives_its_turn_up() {
+    let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+    world.refuse_fire.insert(1);
+    world.line_refused.insert(1);
+    world.sensed.entry(1).and_modify(|s| {
+        s.patrols = true;
+        s.route_to_target = true;
+        s.approach_route = false;
+    });
+    let mut side = AiSide::new(2);
+    let mut acted = None;
+    for _ in 0..8 {
+        let tick = side.tick(&mut world);
+        if tick.acted.is_some() {
+            acted = tick.acted;
+            if matches!(acted, Some(Act::Approach { .. } | Act::GaveUp { .. })) {
+                break;
+            }
+        }
+    }
+    assert_eq!(acted, Some(Act::GaveUp { body: 1 }));
+    assert!(world.approached.is_empty());
 }

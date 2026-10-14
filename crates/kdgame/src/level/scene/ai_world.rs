@@ -1,5 +1,6 @@
 //! Реализация `AiWorld` для `GameScene`.
 
+use crate::level::scene::ai_bridge::ApproachPlan;
 use crate::level::scene::*;
 
 /// Сцена ТАК, как её видит ИИ — мир, которым думает дерево поведения компьютерной стороны. Всё здесь — чтение или действие, которое у сцены уже было; трейт нужен, чтобы [`crate::logic::ai_turn`] тестировался таблицей чисел, а не уровнем, и чтобы у ИИ не выросли собственные правила стрельбы и ходьбы.
@@ -60,6 +61,11 @@ impl AiWorld for GameScene {
             // Шестиградусная проверка угла движка, отдельно от «могу ли стрелять» (`Sensed::turned_onto_target`). Тело без цели считается повёрнутым: поле не держит поворот открытым для тела, которому не во что целиться.
             turned_onto_target: target.is_none_or(|target| self.is_aimed_at(body, target)),
             // `route_to_target` — настоящая достижимость цели волной [`Self::ai_hex_reachable`] (PassField от тела), а не «есть движение и ОД»; флуд только для тел с целью и живым бюджетом.
+            // «подойдем поближе» найдёт маршрут ([`Self::ai_approach_plan`]): единственный вопрос ветки прерывания `1` у ходячих классов. Волна — только для тел с целью и живым бюджетом.
+            approach_route: target.is_some()
+                && placement.movement.is_some()
+                && placement.current_mp.unwrap_or(0) > 0
+                && self.ai_approach_plan(body).has_route(),
             route_to_target: target.is_some()
                 && placement.movement.is_some()
                 && placement.current_mp.unwrap_or(0) > 0
@@ -206,6 +212,14 @@ impl AiWorld for GameScene {
         self.ai_can_fire(body, target)
     }
 
+    fn line_refused(&self, body: usize, target: usize) -> bool {
+        self.ai_line_refused(body, target)
+    }
+
+    fn refused_shot_ends_turn(&self, body: usize, target: usize) -> bool {
+        self.ai_refused_shot_ends_turn(body, target)
+    }
+
     /// Повторный вопрос по цели дальности машины — [`Self::ai_out_of_reach`], как у `sense`.
     fn out_of_reach(&self, body: usize, target: usize) -> bool {
         self.ai_out_of_reach(body, target)
@@ -258,13 +272,25 @@ impl AiWorld for GameScene {
         self.ai_arm_grenade(body, target)
     }
 
-    fn approach(&mut self, body: usize, target: usize) -> bool {
-        let Some((_hex, path)) = self.ai_route_toward(body, target) else {
-            return false;
+    /// «подойдем поближе» ([`Self::ai_approach_plan`]): `target` в выборе не участвует — движок обходит весь набор видимых врагов, и цель в нём одна из.
+    fn approach(&mut self, body: usize, _target: usize) -> bool {
+        let path = match self.ai_approach_plan(body) {
+            ApproachPlan::Nowhere => return false,
+            ApproachPlan::Enemy(path) => path,
+            ApproachPlan::Disc(mut routes) => {
+                if routes.is_empty() {
+                    return false;
+                }
+                // `sub_5B54A0` → `sub_510C20(n)`: жребий целочисленного потока по числу клеток диска.
+                let n = u32::try_from(routes.len()).unwrap_or(u32::MAX);
+                let pick = self.world.rng.next_below(n) as usize;
+                routes.swap_remove(pick.min(routes.len() - 1))
+            }
         };
-        // `sub_530FD0(&route, begin, begin + n/2)` — вызывающий «подойдем поближе» (`Assault::thinkAttack`, interrupt `1`) стирает ПОЛОВИНУ маршрута. У оригинала путь в векторе лежит target-first, стирается дальняя (целевая) половина,
-        // тело идёт по ближним `ceil(n/2)` клеткам и встаёт на середине маршрута; [`ai_node::half_route`] переносит это в порядок хранения порта.
-        self.start_ai_move(body, &ai_node::half_route(&path))
+        if path.is_empty() {
+            return false;
+        }
+        self.start_ai_move(body, &path)
     }
 
     /// `sub_5B6D80` — «встать», да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после исчерпания ignore-набора. Тот же [`Self::set_stance`], что у кнопки позы: SimpleStand, цена по `unit_inv`, отказ при нехватке ОД. `true` — стойка сменилась.

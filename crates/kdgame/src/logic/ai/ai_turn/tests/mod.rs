@@ -16,6 +16,10 @@ struct FakeWorld {
     bodies: Vec<usize>,
     sensed: BTreeMap<usize, Sensed>,
     refuse_fire: BTreeSet<usize>,
+    /// Тела, чей выстрел отказан ЛИНИЕЙ огня ([`AiWorld::line_refused`]); остальные отказы `refuse_fire` — отказы фабрики.
+    line_refused: BTreeSet<usize>,
+    /// Тела, у которых отказ фабрики НЕ кончает ход ([`AiWorld::refused_shot_ends_turn`] = `false`, фаза `1`).
+    refused_shot_repicks: BTreeSet<usize>,
     refuse_approach: BTreeSet<usize>,
     refuse_flee: BTreeSet<usize>,
     refuse_wander: BTreeSet<usize>,
@@ -197,6 +201,7 @@ impl FakeWorld {
                     // Фейковые тела стартуют уже повёрнутыми на цель: эти тесты про машину поворотов, а не про угловой гейт, у которого свои тесты ниже.
                     turned_onto_target: true,
                     route_to_target: true,
+                    approach_route: true,
                     at_home: true,
                     mood: Mood::Normal,
                     patrols: false,
@@ -353,6 +358,12 @@ impl AiWorld for FakeWorld {
             self.hands.insert(body, "grenade");
         }
         Some(has)
+    }
+    fn line_refused(&self, body: usize, _target: usize) -> bool {
+        self.line_refused.contains(&body)
+    }
+    fn refused_shot_ends_turn(&self, body: usize, _target: usize) -> bool {
+        !self.refused_shot_repicks.contains(&body)
     }
     fn fire(&mut self, body: usize, target: usize) -> bool {
         if self.refuse_fire.contains(&body) {

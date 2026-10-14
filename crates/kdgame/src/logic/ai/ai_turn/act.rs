@@ -87,6 +87,10 @@ impl AiSide {
         if !sensed.tech && world.roll_fire_mode(body) {
             aimed = world.aimed_at(body, target);
         }
+        // Ходячие ЛЮДИ (`patrol` — `sub_5A00D0`, `assault` — `sub_5A5B10`) различают, ЧТО отказало: фабрика или линия огня.
+        if (sensed.patrols || sensed.assault) && !sensed.tech {
+            return self.walker_shot(world, body, target, sensed, from_base, aimed);
+        }
         if aimed && world.fire(body, target) {
             return Some(Act::Fire { body, target });
         }
@@ -111,7 +115,7 @@ impl AiSide {
         }
         // «подойдем поближе» с half-route (`sub_530FD0`) у ШТУРМОВИКА и ПАТРУЛЯ (callers `sub_530FD0`: `5A5B10`, `5A00D0`, `5A9000`, `5AB170`); фиксированный лист маршрута в коде 1 не строит вовсе.
         if (sensed.assault || sensed.patrols)
-            && sensed.route_to_target
+            && sensed.approach_route
             && world.approach(body, target)
         {
             return Some(Act::Approach { body, target });
@@ -140,13 +144,67 @@ impl AiSide {
         }
         // Подход недоступен (маршрут пуст или тело уже вплотную), ретаргета нет: прежний `None` держал `phase = Working` до сторожа бюджета кадра и складывал ход за ходом в цикл «топчется туда-сюда». Честный конец: узел переиграет попытку со свежего хода.
         eprintln!(
-            "kdr ai: body #{body} gives up its turn: target #{target} seen, aimed={}, turned={}, route_to_target={}, assault={}, patrols={}, next_target={:?} -- no shot, no approach, no retarget",
+            "kdr ai: body #{body} gives up its turn: target #{target} seen, aimed={}, turned={}, approach_route={}, assault={}, patrols={}, next_target={:?} -- no shot, no approach, no retarget",
             aimed,
             sensed.turned_onto_target,
-            sensed.route_to_target,
+            sensed.approach_route,
             sensed.assault,
             sensed.patrols,
             sensed.next_target,
+        );
+        self.spent.insert(body);
+        Some(Act::GaveUp { body })
+    }
+
+    /// Хвост `thinkAttack` ходячих людей после доворота, гранаты и броска режима — две разные развилки отказа {ПСК `sub_5A00D0`, `sub_5A5B10`; одинаковы у обоих}:
+    /// * синхронный отказ фабрики `sub_5B71A0` (ОД на брошенный режим, патроны): урон `sub_527160` доходит до цели ИЛИ ОД хватает не больше чем на две клетки (`sub_5B56C0(sub_5B5280) <= 2`) — фаза `3`, ход сдан; иначе фаза `1` — следующий проход заново выбирает клетку обстрела (`sub_59FD00`/`sub_5A5730`) и бросает режим. Повторный отказ в том же ходу сдаёт ход: у порта нет второго действия, которое разорвало бы круг;
+    /// * линия огня (у движка — первая пуля очереди, прерывание `1`): цель в игнор-список (`sub_576700`); есть другая видимая цель — перенацеливание; нет — «подойдем поближе» ([`AiWorld::approach`]); пустой маршрут — фаза `3`.
+    ///
+    /// Прежде любой отказ вёл к подходу, а подход гейтился «клетка цели достижима» — её занимает цель, поэтому на деле любой отказ сдавал ход (лог 2026-10-14, полиция china_town).
+    fn walker_shot(
+        &mut self,
+        world: &mut dyn AiWorld,
+        body: usize,
+        target: usize,
+        sensed: &Sensed,
+        from_base: bool,
+        aimed: bool,
+    ) -> Option<Act> {
+        if !world.line_refused(body, target) {
+            if aimed && world.fire(body, target) {
+                return Some(Act::Fire { body, target });
+            }
+            // Отказ телом на линии мир записывает как отказ линии (у движка это та же первая пуля), поэтому вопрос задаётся заново.
+            if !world.line_refused(body, target) {
+                if self.fire_refused.insert(body) && !world.refused_shot_ends_turn(body, target) {
+                    // Фаза `1`: тот же проход начинается заново — выбор клетки обстрела, доворот, бросок режима, выстрел. Повтор глубже одного уровня не идёт: второй отказ уже в `fire_refused`.
+                    self.repositioned.remove(&body);
+                    return self.attack_chain(world, body, sensed, from_base);
+                }
+                eprintln!(
+                    "kdr ai: body #{body} gives up its turn: the shot at #{target} was refused by the shot factory (move points / ammunition) and the target is within damage reach or two hexes is all it can walk (sub_5A00D0 / sub_5A5B10 phase 3)"
+                );
+                self.spent.insert(body);
+                return Some(Act::GaveUp { body });
+            }
+        }
+        match self.nodes.get_mut(&body) {
+            Some(Node::Assault(node)) => node.push_ignored(target),
+            Some(Node::Patrol(node)) => node.push_ignored(target),
+            _ => {}
+        }
+        if sensed.next_target.is_some() {
+            return Some(Act::Retarget {
+                body,
+                ignored: target,
+            });
+        }
+        if sensed.approach_route && world.approach(body, target) {
+            return Some(Act::Approach { body, target });
+        }
+        eprintln!(
+            "kdr ai: body #{body} gives up its turn: no line of fire at #{target}, no other target in sight, and no route to come closer (approach_route={})",
+            sensed.approach_route
         );
         self.spent.insert(body);
         Some(Act::GaveUp { body })

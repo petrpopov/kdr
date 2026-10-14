@@ -582,6 +582,10 @@ impl GameScene {
                     Some(target_index),
                     format!("{rejected:?}"),
                 );
+                // Тело на линии: у движка это отказ ПЕРВОЙ ПУЛИ (`sub_5B9540`, шаг 2), т.е. прерывание `1` «нет линии огня», а не отказ фабрики; ИИ должен узнать его так же, как стену ([`Self::refuse_line_of_fire`]).
+                if matches!(rejected, attack::ShotRejected::Blocked(_)) {
+                    let _ = self.remember_line_refusal(shooter_index, target_index);
+                }
                 return None;
             }
             Ok(pull) => pull,
@@ -1229,6 +1233,26 @@ impl GameScene {
         })
     }
 
+    /// Запомнить отказ линии огня по паре ([`CombatInFlight::line_refusals`]); `false` — одного из тел нет.
+    fn remember_line_refusal(&mut self, shooter: usize, target: usize) -> bool {
+        let (Some(shooter_at), Some(target_at)) = (
+            self.try_body(shooter).map(|body| body.position),
+            self.try_body(target).map(|body| body.position),
+        ) else {
+            return false;
+        };
+        self.inflight
+            .line_refusals
+            .retain(|known| !(known.shooter == shooter && known.target == target));
+        self.inflight.line_refusals.push(LineRefusal {
+            shooter,
+            target,
+            shooter_at,
+            target_at,
+        });
+        true
+    }
+
     /// Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `AmmoDec` — патрон отказанной пули цел, уже вылетевшие остаются.
     /// ОД оригинал платит на хвосте активности и только если вылетела хоть одна пуля (`UpdateMPDrv`, бит `4` в `sub_5BBE30`): списанные на спуске ([`ActiveShot::mp_paid`]) возвращаются, лишь когда не вылетело ничего.
     /// Стороне игрока (`sub_516670 == 4`, `{ДИЗ sub_5BDCA0}`) `sub_5B9760` шлёт событие `19` (реплика `no line of fire`, свой гейт — `human_sound_strategy`) и строку `str_res["no_lof"]` с именем стрелка (`sub_52B5B0`) в ленту (`sub_56E350`); прочим — тишина.
@@ -1245,21 +1269,9 @@ impl GameScene {
                 body.current_mp = body.current_mp.map(|mp| mp + refund);
             }
         }
-        let (Some(shooter_at), Some(target_at)) = (
-            self.try_body(shooter).map(|body| body.position),
-            self.try_body(target).map(|body| body.position),
-        ) else {
+        if !self.remember_line_refusal(shooter, target) {
             return;
-        };
-        self.inflight
-            .line_refusals
-            .retain(|known| !(known.shooter == shooter && known.target == target));
-        self.inflight.line_refusals.push(LineRefusal {
-            shooter,
-            target,
-            shooter_at,
-            target_at,
-        });
+        }
         eprintln!(
             "kdr level {}: shot {shooter} -> {target} refused: no line of fire (level geometry \
              between the muzzle and every shot bone) -- no round, no move points spent",
