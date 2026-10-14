@@ -22,6 +22,8 @@ steps:
       # Сборщик local подменяет HOME на временный каталог: rustup и cargo ищем по абсолютным путям.
       RUSTUP_HOME: /Users/devtest/.rustup
       CARGO_HOME: /Users/devtest/.cargo
+      # Машина слабая и нужна для другого: сборка в 2 потока, чтобы не вешала систему.
+      CARGO_BUILD_JOBS: "2"
     commands:
       - mkdir -p "/Users/devtest/kdr-ci/cache/target" && ln -sfn "/Users/devtest/kdr-ci/cache/target" target
       - cargo build --locked -p kdr-game -p options_ui

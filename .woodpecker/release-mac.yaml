@@ -25,6 +25,8 @@ steps:
       # Сборщик local подменяет HOME на временный каталог: rustup и cargo ищем по абсолютным путям.
       RUSTUP_HOME: /Users/devtest/.rustup
       CARGO_HOME: /Users/devtest/.cargo
+      # Машина слабая и нужна для другого: сборка в 2 потока, чтобы не вешала систему.
+      CARGO_BUILD_JOBS: "2"
       GH_TOKEN:
         from_secret: github_token
     commands:
