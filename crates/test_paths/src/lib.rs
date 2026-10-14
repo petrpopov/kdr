@@ -11,12 +11,12 @@
 //! |-----------------------|-------------------------------------------------------|
 //! | `KDR_GAME_DIR`        | основная установка, если задана явно (как у игры)     |
 //! | `KDR_REMASTER_DIR`    | «Код Доступа: Рай» ремастер — основная по умолчанию   |
-//! | `KDR_REMASTER205_DIR` | ремастер 2.05                                         |
-//! | `KDR_REMASTER21_DIR`  | ремастер 2.1 (движок пересобран)                      |
 //! | `KDR_STOCK_DIR`       | «Власть Закона: Полицейские истории» 1.64 (сток)      |
-//! | `KDR_PC18_DIR`        | «Код Доступа: Рай» 1.8.0 до ремастера                 |
-//! | `KDR_PC_ORIGINAL_DIR` | «Код Доступа: Рай» первого издания (2002)             |
+//! | `KDR_PC18_DIR`        | «Код Доступа: Рай» до ремастера                       |
 //! | `KDR_RECON_DIR`       | корпус декомпиляции (приватный репозиторий kdr-recon) |
+//!
+//! Игр три — ремастер, доремастер, «Власть Закона»; на каждую одна переменная. Версии внутри игры
+//! (2.04/2.05/2.1 ремастера) отдельных переменных не получают: тесты гоняются на той, что задана.
 //!
 //! Нет переменной или папки — помощники `*_dir()` печатают, почему тест пропущен, и отдают
 //! `None`.
@@ -30,27 +30,18 @@ use std::path::PathBuf;
 pub const GAME_DIR: &str = "KDR_GAME_DIR";
 /// «Код Доступа: Рай» ремастер — основная установка, если `KDR_GAME_DIR` не задан.
 pub const REMASTER_DIR: &str = "KDR_REMASTER_DIR";
-/// Ремастер 2.05.
-pub const REMASTER205_DIR: &str = "KDR_REMASTER205_DIR";
-/// Ремастер 2.1.
-pub const REMASTER21_DIR: &str = "KDR_REMASTER21_DIR";
 /// «Власть Закона: Полицейские истории» 1.64 (сток).
 pub const STOCK_DIR: &str = "KDR_STOCK_DIR";
-/// «Код Доступа: Рай» 1.8.0 до ремастера.
+/// «Код Доступа: Рай» до ремастера.
 pub const PC18_DIR: &str = "KDR_PC18_DIR";
-/// «Код Доступа: Рай» первого издания (2002): только проверка ключей паков, в [`INSTALLS`] не
-/// входит (порт эту версию не запускает).
-pub const PC_ORIGINAL_DIR: &str = "KDR_PC_ORIGINAL_DIR";
 /// Корпус декомпиляции (kdr-recon).
 pub const RECON_DIR: &str = "KDR_RECON_DIR";
 
 /// Все установки игр: имя переменной и что в ней.
-pub const INSTALLS: [(&str, &str); 5] = [
+pub const INSTALLS: [(&str, &str); 3] = [
     (GAME_DIR, "«Код Доступа: Рай» ремастер"),
-    (REMASTER205_DIR, "ремастер 2.05"),
-    (REMASTER21_DIR, "ремастер 2.1"),
     (STOCK_DIR, "«Власть Закона» 1.64"),
-    (PC18_DIR, "«Код Доступа: Рай» 1.8.0"),
+    (PC18_DIR, "«Код Доступа: Рай» до ремастера"),
 ];
 
 fn raw(name: &str) -> Option<PathBuf> {
@@ -127,25 +118,13 @@ pub fn game_dir() -> Option<PathBuf> {
     dir(GAME_DIR)
 }
 
-/// Ремастер 2.05 (`KDR_REMASTER205_DIR`).
-#[must_use]
-pub fn remaster205_dir() -> Option<PathBuf> {
-    dir(REMASTER205_DIR)
-}
-
-/// Ремастер 2.1 (`KDR_REMASTER21_DIR`).
-#[must_use]
-pub fn remaster21_dir() -> Option<PathBuf> {
-    dir(REMASTER21_DIR)
-}
-
 /// Сток «Власти Закона» 1.64 (`KDR_STOCK_DIR`).
 #[must_use]
 pub fn stock_dir() -> Option<PathBuf> {
     dir(STOCK_DIR)
 }
 
-/// КДР 1.8.0 до ремастера (`KDR_PC18_DIR`).
+/// КДР до ремастера (`KDR_PC18_DIR`).
 #[must_use]
 pub fn pc18_dir() -> Option<PathBuf> {
     dir(PC18_DIR)
@@ -181,7 +160,6 @@ mod tests {
         let mut names: Vec<&str> = INSTALLS.iter().map(|(name, _)| *name).collect();
         names.push(RECON_DIR);
         names.push(REMASTER_DIR);
-        names.push(PC_ORIGINAL_DIR);
         for name in &names {
             assert!(name.starts_with("KDR_") && name.ends_with("_DIR"), "{name}");
         }

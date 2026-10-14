@@ -96,12 +96,11 @@ python3 tools/check_layers.py        # слои kdgame не нарушены
 |---|---|
 | `KDR_GAME_DIR` | основная установка, если задана ЯВНО (в команде или в shell); её же читает игра, см. раздел 5 |
 | `KDR_REMASTER_DIR` | «Код Доступа: Рай» ремастер — основная установка, если `KDR_GAME_DIR` не задан |
-| `KDR_REMASTER205_DIR` | ремастер 2.05 |
-| `KDR_REMASTER21_DIR` | ремастер 2.1 |
 | `KDR_STOCK_DIR` | «Власть Закона: Полицейские истории» 1.64 |
-| `KDR_PC18_DIR` | «Код Доступа: Рай» 1.8.0 (до ремастера) |
-| `KDR_PC_ORIGINAL_DIR` | «Код Доступа: Рай» первого издания (2002), только проверка ключей паков |
+| `KDR_PC18_DIR` | «Код Доступа: Рай» до ремастера |
 | `KDR_RECON_DIR` | корпус декомпиляции (приватный репозиторий `kdr-recon`) |
+
+Игр три — ремастер, доремастер, «Власть Закона», на каждую одна переменная. Версии внутри игры (2.04/2.05/2.1 ремастера и т.п.) отдельных переменных не получают: проверить другую версию — указать её папку в той же переменной.
 
 Частные переопределения (`KDR_MAPS`, `KDR_MODELS`, `KDR_DATA_UNPACKED`, `KDR_PAK_DIR`, `KDR_UNPACKED_DIR`, `KDR_SENG_DIR`, `KDR_BINK_DIRS`) по умолчанию считаются от основной установки.
 
@@ -112,11 +111,8 @@ python3 tools/check_layers.py        # слои kdgame не нарушены
 ```toml
 [env]
 KDR_REMASTER_DIR = "/путь/к/ParadiseCrackedRemaster"
-KDR_REMASTER205_DIR = "/путь/к/ParadiseCrackedRemaster_2.05"
-KDR_REMASTER21_DIR = "/путь/к/ParadiseCrackedRemaster_2.1"
 KDR_STOCK_DIR = "/путь/к/PowerOfLawMissions"
 KDR_PC18_DIR = "/путь/к/ParadiseCracked_1.8.0"
-KDR_PC_ORIGINAL_DIR = "/путь/к/ParadiseCracked"
 KDR_RECON_DIR = "/путь/к/kdr-recon"
 ```
 

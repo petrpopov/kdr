@@ -7,16 +7,14 @@
 //! |-----------------------|-------------------------------------------------------|
 //! | `KDR_GAME_DIR`        | установка «Код Доступа: Рай», если задана явно        |
 //! | `KDR_REMASTER_DIR`    | то же, если `KDR_GAME_DIR` не задан (так — в `[env]`) |
-//! | `KDR_REMASTER205_DIR` | ремастер 2.05                                         |
-//! | `KDR_REMASTER21_DIR`  | ремастер 2.1                                          |
 //! | `KDR_STOCK_DIR`       | сток 1.64 «Власть Закона: Полицейские истории»        |
-//! | `KDR_PC18_DIR`        | «Код Доступа: Рай» 1.8.0 до ремастера                 |
+//! | `KDR_PC18_DIR`        | «Код Доступа: Рай» до ремастера                       |
 //! | `KDR_MAPS`            | каталог `.mllev` (умолч. `<KDR_GAME_DIR>/Data_unpacked/kdr_maps/Maps`)   |
 //! | `KDR_MODELS`          | каталог `.grid` (умолч. `<KDR_GAME_DIR>/Data_unpacked/kdr_maps/Models`)  |
 //!
 //! Тесты с данными — в слоях `scene`/`corpus`/`gpu` (features, `tests/README.md`); без
 //! `KDR_GAME_DIR`/`KDR_REMASTER_DIR` такой тест ПАДАЕТ с понятным сообщением ([`corpus_available`]), а не проходит
-//! молча. Другие установки (2.05, 2.1, ВЗ, 1.8) — по желанию: нет — тест пропускается с
+//! молча. Другие игры (ВЗ, доремастер) — по желанию: нет — тест пропускается с
 //! сообщением.
 
 #![allow(dead_code)]
@@ -57,19 +55,9 @@ pub fn stock_dir() -> Option<PathBuf> {
     kdr_test_paths::stock_dir()
 }
 
-/// КДР 1.8.0 до ремастера (`KDR_PC18_DIR`); нет — `None` и строка «skip» в лог.
+/// КДР до ремастера (`KDR_PC18_DIR`); нет — `None` и строка «skip» в лог.
 pub fn pc18_dir() -> Option<PathBuf> {
     kdr_test_paths::pc18_dir()
-}
-
-/// Ремастер 2.05 (`KDR_REMASTER205_DIR`); нет — `None` и строка «skip» в лог.
-pub fn remaster205_dir() -> Option<PathBuf> {
-    kdr_test_paths::remaster205_dir()
-}
-
-/// Ремастер 2.1 (`KDR_REMASTER21_DIR`); нет — `None` и строка «skip» в лог.
-pub fn remaster21_dir() -> Option<PathBuf> {
-    kdr_test_paths::remaster21_dir()
 }
 
 /// Каталог карт `.mllev`: `KDR_MAPS` или `<игра>/Data_unpacked/kdr_maps/Maps`.

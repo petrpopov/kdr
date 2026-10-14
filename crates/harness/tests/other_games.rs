@@ -1,13 +1,13 @@
-//! Сценарии на других играх движка (Власть Закона, КДР 1.8, КДР ремастер 2.1): бин `kdr-harness` запускается
+//! Сценарии на других играх движка (Власть Закона, КДР до ремастера) и меню ремастера: бин `kdr-harness` запускается
 //! отдельным процессом со своим `KDR_GAME_DIR` (игра процесса одна, а тесты одного бинаря делят
-//! процесс). Каталоги — по переменным `KDR_STOCK_DIR`, `KDR_PC18_DIR`, `KDR_REMASTER21_DIR`
+//! процесс). Каталоги — по переменным `KDR_STOCK_DIR`, `KDR_PC18_DIR`, `KDR_GAME_DIR`
 //! (`kdr_test_paths`); нет переменной или каталога — тест пропускается.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const VZ_DIR: &str = kdr_test_paths::STOCK_DIR;
 const PC18_DIR: &str = kdr_test_paths::PC18_DIR;
-const KDR21_DIR: &str = kdr_test_paths::REMASTER21_DIR;
+const REMASTER_DIR: &str = kdr_test_paths::GAME_DIR;
 
 /// Прогон сценария на игре из переменной `game_var`: `(прошёл ли, весь вывод бина)`; `None` —
 /// игры нет.
@@ -169,17 +169,17 @@ fn preremaster_h_house_walks_and_has_no_remaster_assault() {
     );
 }
 
-/// КДР ремастер 2.1: меню, новая игра, h_house. Игра определена как 2.1; все шрифты экранов, в
-/// том числе новые `mila_s_n`/`smallest_n`/`smallest_nt`, читаются.
+/// КДР ремастер (любая версия, в том числе 2.1): меню, новая игра, h_house. Игра определена как
+/// ремастер; все шрифты экранов (у 2.1 — и новые `mila_s_n`/`smallest_n`/`smallest_nt`) читаются.
 #[test]
-fn remaster_2_1_starts_a_new_game() {
-    let Some((ok, log)) = run_scenario(KDR21_DIR, "kdr21/kdr21_new_game.kdr") else {
+fn remaster_starts_a_new_game() {
+    let Some((ok, log)) = run_scenario(REMASTER_DIR, "kdr21/kdr21_new_game.kdr") else {
         return;
     };
     assert!(ok, "сценарий провален:\n{log}");
     assert!(
-        log.contains("ремастер 2.1"),
-        "игра определена как 2.1:\n{log}"
+        log.contains("ремастер"),
+        "игра определена как ремастер:\n{log}"
     );
     assert!(
         !log.contains("interface font"),
