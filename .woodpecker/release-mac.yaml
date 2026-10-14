@@ -36,3 +36,11 @@ steps:
       - for b in kdrport kdrport-options; do lipo -create -output target/universal/$b target/x86_64-apple-darwin/release/$b target/aarch64-apple-darwin/release/$b; done
       - ci/package.sh macos "$CI_COMMIT_TAG" target/universal
       - ci/upload-release.sh dist/KDRPort-*.dmg
+
+  # Очистка кэша сборки после каждой второй сборки (и сразу, если он больше 40 ГБ).
+  - name: cleanup target cache
+    image: bash
+    when:
+      - status: [success, failure]
+    commands:
+      - 'c=/Users/devtest/kdr-ci/cache/target; mkdir -p "$c"; n=$(cat "$c/.kdr_builds" 2>/dev/null || echo 0); n=$((n+1)); size=$(du -sm "$c" | cut -f1); echo "сборок с очистки: $n, кэш: $size МБ"; if [ $((n % 2)) -eq 0 ] || [ "$size" -gt 40000 ]; then find "$c" -mindepth 1 -delete; n=0; echo "кэш очищен"; fi; echo $n > "$c/.kdr_builds"'

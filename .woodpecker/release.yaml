@@ -37,3 +37,13 @@ steps:
       - ci/package.sh linux "$CI_COMMIT_TAG" target/release
       - ci/package.sh windows "$CI_COMMIT_TAG" target/x86_64-pc-windows-gnu/release
       - ci/upload-release.sh dist/KDRPort-*.tar.gz dist/KDRPort-*.zip
+
+  # Очистка кэша сборки после каждой второй сборки (и сразу, если он больше 20 ГБ): на main диск 50 ГБ.
+  - name: cleanup target cache
+    image: kdr-ci-linux:1
+    volumes:
+      - /var/lib/kdr-ci/target-linux:/woodpecker/src/github.com/petrpopov/kdr/target
+    when:
+      - status: [success, failure]
+    commands:
+      - 'n=$(cat target/.kdr_builds 2>/dev/null || echo 0); n=$((n+1)); size=$(du -sm target | cut -f1); echo "сборок с очистки: $n, кэш: $size МБ"; if [ $((n % 2)) -eq 0 ] || [ "$size" -gt 20000 ]; then find target -mindepth 1 -delete; n=0; echo "кэш очищен"; fi; echo $n > target/.kdr_builds'
