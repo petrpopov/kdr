@@ -1,6 +1,7 @@
 //! Какая игра лежит в каталоге — только по данным, без исполняемых файлов.
 //!
-//! Решение владельца 2026-10-12: на имя `kdgame.exe`/`polmis.exe`/`game.exe` опираться нельзя —
+//! Игр три: «Код Доступа: Рай» ремастер, «Код Доступа: Рай» до ремастера, «Власть Закона». Версии
+//! внутри игры (сколько бы их ни было) отдельной игрой не считаются. Исполняемые файлы не нужны —
 //! распаковщик установщика кладёт только данные. Признаки по силе:
 //! 1. **ключ шифра паков** `Data/*.pak` ([`mll_fs::PakReader::open_lazy_known`] подбирает ключ из
 //!    [`mll_fs::pak_keys::KNOWN_KEYS`], у каждой версии свой пароль). В одном каталоге бывают паки
@@ -17,13 +18,11 @@ use std::path::{Path, PathBuf};
 /// Игра на движке порта.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GameKind {
-    /// «Код Доступа: Рай» ремастер 1.x / 2.05 (`.mllev` + `.act`).
+    /// «Код Доступа: Рай» ремастер, любая версия (`.mllev` + `.act`).
     KdrRemaster,
-    /// Ремастер 2.1: та же игра, своя правка данных (новые шрифты `*_n`, баланс).
-    KdrRemaster21,
     /// «Власть Закона: Полицейские истории» 1.64 (`.mllev` + `.act`, дополнение `PoLmis/`).
     PowerOfLaw,
-    /// «Код Доступа: Рай» доремастер 1.8.0 (`.bsp` + таблицы заданий).
+    /// «Код Доступа: Рай» до ремастера (`.bsp` + таблицы заданий).
     PreRemaster18,
     /// Данные не узнаны.
     Unknown,
@@ -31,21 +30,15 @@ pub enum GameKind {
 
 impl GameKind {
     /// Все узнаваемые игры (без [`Self::Unknown`]).
-    pub const KNOWN: [Self; 4] = [
-        Self::KdrRemaster,
-        Self::KdrRemaster21,
-        Self::PowerOfLaw,
-        Self::PreRemaster18,
-    ];
+    pub const KNOWN: [Self; 3] = [Self::KdrRemaster, Self::PowerOfLaw, Self::PreRemaster18];
 
     /// Название для журнала и окон.
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
             Self::KdrRemaster => "«Код Доступа: Рай» ремастер",
-            Self::KdrRemaster21 => "«Код Доступа: Рай» ремастер 2.1",
             Self::PowerOfLaw => "«Власть Закона: Полицейские истории»",
-            Self::PreRemaster18 => "«Код Доступа: Рай» 1.8 (до ремастера)",
+            Self::PreRemaster18 => "«Код Доступа: Рай» до ремастера",
             Self::Unknown => "неизвестная игра",
         }
     }
@@ -55,9 +48,8 @@ impl GameKind {
     pub const fn short_title(self) -> &'static str {
         match self {
             Self::KdrRemaster => "КДР ремастер",
-            Self::KdrRemaster21 => "КДР ремастер 2.1",
             Self::PowerOfLaw => "Власть Закона",
-            Self::PreRemaster18 => "КДР 1.8 (доремастер)",
+            Self::PreRemaster18 => "КДР доремастер",
             Self::Unknown => "неизвестная игра",
         }
     }
@@ -67,16 +59,19 @@ impl GameKind {
     pub const fn id(self) -> &'static str {
         match self {
             Self::KdrRemaster => "kdr",
-            Self::KdrRemaster21 => "kdr21",
             Self::PowerOfLaw => "vz",
             Self::PreRemaster18 => "pc18",
             Self::Unknown => "unknown",
         }
     }
 
-    /// Обратно к [`Self::id`]; незнакомая метка — [`Self::Unknown`].
+    /// Обратно к [`Self::id`]; незнакомая метка — [`Self::Unknown`]. Старая метка `kdr21` из прежних
+    /// `installs.txt` читается как ремастер.
     #[must_use]
     pub fn from_id(id: &str) -> Self {
+        if id == "kdr21" {
+            return Self::KdrRemaster;
+        }
         Self::KNOWN
             .into_iter()
             .find(|kind| kind.id() == id)
@@ -84,31 +79,30 @@ impl GameKind {
     }
 
     /// Подкаталоги `kdrport_update/`, которые подключаются этой игре, по ВОЗРАСТАНИЮ приоритета
-    /// (поздний побеждает). `common` — всем; 2.1 — та же игра, что ремастер, и ошибки данных
-    /// ремастера в 2.1 не исправлены (`__sys.act` 2.1 побайтно равен 1.x, акты тюрьмы те же,
-    /// картинок Помощника так же нет — разбор 2.1 от 2026-10-12), поэтому ей `kdr` и
-    /// поверх свой `kdr21`. Неизвестной игре — только `common`.
+    /// (поздний побеждает): `common` и каталог игры. Неизвестной игре — только `common`.
     #[must_use]
     pub const fn update_subdirs(self) -> &'static [&'static str] {
         match self {
             Self::KdrRemaster => &["common", "kdr"],
-            Self::KdrRemaster21 => &["common", "kdr", "kdr21"],
             Self::PowerOfLaw => &["common", "vz"],
             Self::PreRemaster18 => &["common", "pc18"],
             Self::Unknown => &["common"],
         }
     }
 
-    /// Игра по метке ключа шифра из [`mll_fs::pak_keys::KNOWN_KEYS`]. Новая версия в таблице
-    /// ключей без строки здесь даёт `None` — это ловит тест.
+    /// Игра по метке ключа шифра из [`mll_fs::pak_keys::KNOWN_KEYS`]: метка начинается с имени
+    /// игры («доремастер», «Власть Закона», «ремастер»), версия после него значения не имеет. Метка
+    /// другого вида даёт `None` — это ловит тест.
     #[must_use]
     pub fn from_key_label(label: &str) -> Option<Self> {
-        match label {
-            "доремастер (ParadiseCracked 2002)" => Some(Self::PreRemaster18),
-            "Власть Закона 1.64 (сток)" => Some(Self::PowerOfLaw),
-            "ремастер (КДР, 1.x)" => Some(Self::KdrRemaster),
-            "ремастер 2.1 (движок пересобран)" => Some(Self::KdrRemaster21),
-            _ => None,
+        if label.starts_with("доремастер") {
+            Some(Self::PreRemaster18)
+        } else if label.starts_with("Власть Закона") {
+            Some(Self::PowerOfLaw)
+        } else if label.starts_with("ремастер") {
+            Some(Self::KdrRemaster)
+        } else {
+            None
         }
     }
 }
@@ -128,6 +122,10 @@ pub struct Detection {
     pub by_key: Option<GameKind>,
     /// Игра по содержимому каталогов (`None` — признаков нет).
     pub by_content: Option<GameKind>,
+    /// Данные собраны под пересобранный движок ремастера: слой на второй текстурной стадии берёт
+    /// первый набор UV, а не второй. Признак — ключ шифра большинства паков (у пересобранного
+    /// движка свой пароль); без паков — `false`, правила движка 1.64.
+    pub second_stage_first_uv: bool,
 }
 
 impl Detection {
@@ -151,6 +149,11 @@ impl Detection {
             (None, None) => "признаков нет",
         };
         let mut text = format!("игра: {} ({source})", self.kind);
+        if self.second_stage_first_uv {
+            text.push_str(
+                "; данные пересобранного движка: вторая текстурная стадия по первому набору UV",
+            );
+        }
         if let Some(conflict) = self.conflict() {
             text.push_str("; ");
             text.push_str(&conflict);
@@ -162,12 +165,14 @@ impl Detection {
 /// Определяет игру в каталоге `root` (см. модуль).
 #[must_use]
 pub fn detect(root: &Path) -> Detection {
-    let by_key = detect_by_pak_keys(root);
+    let keys = pak_key_votes(root);
+    let by_key = keys.as_ref().map(|votes| votes.game);
     let by_content = detect_by_content(root);
     Detection {
         kind: by_key.or(by_content).unwrap_or(GameKind::Unknown),
         by_key,
         by_content,
+        second_stage_first_uv: keys.is_some_and(|votes| votes.rebuilt_engine),
     }
 }
 
@@ -187,13 +192,28 @@ pub fn data_dir(root: &Path) -> Option<PathBuf> {
         .or_else(|| join_ci(root, "data").filter(|dir| dir.is_dir()))
 }
 
+/// Метка ключа шифра паков пересобранного движка ремастера ([`Detection::second_stage_first_uv`]).
+const REBUILT_ENGINE_MARK: &str = "движок пересобран";
+
+/// Итог голосования паков `Data/`.
+struct KeyVotes {
+    game: GameKind,
+    /// Среди паков этой игры больше открытых ключом пересобранного движка.
+    rebuilt_engine: bool,
+}
+
 /// Игра по ключу шифра паков `Data/`: метка каждого пака, побеждает большинство; при равенстве —
 /// первая в порядке [`GameKind::KNOWN`]. Паки без зашифрованных записей и неоткрываемые не
 /// голосуют.
 #[must_use]
 pub fn detect_by_pak_keys(root: &Path) -> Option<GameKind> {
+    pak_key_votes(root).map(|votes| votes.game)
+}
+
+fn pak_key_votes(root: &Path) -> Option<KeyVotes> {
     let dir = data_dir(root)?;
     let mut votes = [0usize; GameKind::KNOWN.len()];
+    let mut rebuilt = [0usize; GameKind::KNOWN.len()];
     let mut entries: Vec<PathBuf> = std::fs::read_dir(&dir)
         .ok()?
         .filter_map(Result::ok)
@@ -222,6 +242,9 @@ pub fn detect_by_pak_keys(root: &Path) -> Option<GameKind> {
         if let Some(kind) = GameKind::from_key_label(label) {
             if let Some(slot) = GameKind::KNOWN.iter().position(|k| *k == kind) {
                 votes[slot] += 1;
+                if label.contains(REBUILT_ENGINE_MARK) {
+                    rebuilt[slot] += 1;
+                }
             }
         }
     }
@@ -229,11 +252,11 @@ pub fn detect_by_pak_keys(root: &Path) -> Option<GameKind> {
     if best == 0 {
         return None;
     }
-    GameKind::KNOWN
-        .iter()
-        .zip(votes)
-        .find(|(_, count)| *count == best)
-        .map(|(kind, _)| *kind)
+    let slot = votes.iter().position(|count| *count == best)?;
+    Some(KeyVotes {
+        game: GameKind::KNOWN[slot],
+        rebuilt_engine: rebuilt[slot] * 2 > votes[slot],
+    })
 }
 
 /// Игра по содержимому каталогов — для распакованной установки без паков. Пути ищутся без
@@ -241,8 +264,7 @@ pub fn detect_by_pak_keys(root: &Path) -> Option<GameKind> {
 /// * 1.8 — карты `models/*.bsp` и задания `scripts/quests/quests_1.txt` (у ремастера карты
 ///   `.mllev`, таблиц заданий нет);
 /// * ВЗ — карта `Maps/pd_5floor.mllev` и каталог дополнения `PoLmis`;
-/// * КДР — `Maps/h_house.mllev`; 2.1 от 1.x отличают новые шрифты `fonts/mila_s_n.mlf` (у 1.x
-///   только `mila_s`; отчёт сравнения 2.1, все экраны с текстом переведены на `*_n`).
+/// * КДР ремастер — `Maps/h_house.mllev`.
 #[must_use]
 pub fn detect_by_content(root: &Path) -> Option<GameKind> {
     let has = |path: &str| join_ci(root, path).is_some_and(|p| p.is_file());
@@ -265,13 +287,7 @@ pub fn detect_by_content(root: &Path) -> Option<GameKind> {
         return Some(GameKind::PowerOfLaw);
     }
     if has("maps/h_house.mllev") {
-        return Some(
-            if has("fonts/mila_s_n.mlf") || has("pictures/fonts/mila_s_n.mlf") {
-                GameKind::KdrRemaster21
-            } else {
-                GameKind::KdrRemaster
-            },
-        );
+        return Some(GameKind::KdrRemaster);
     }
     None
 }
@@ -317,6 +333,11 @@ mod tests {
     }
 
     #[test]
+    fn an_old_kdr21_install_label_reads_as_the_remaster() {
+        assert_eq!(GameKind::from_id("kdr21"), GameKind::KdrRemaster);
+    }
+
+    #[test]
     fn every_known_pak_key_names_a_game() {
         for (label, _) in mll_fs::pak_keys::KNOWN_KEYS {
             assert!(
@@ -345,7 +366,11 @@ mod tests {
         touch(&kdr, "fonts/mila_s.mlf");
         assert_eq!(detect_by_content(&kdr), Some(GameKind::KdrRemaster));
         touch(&kdr, "Fonts/mila_s_n.mlf");
-        assert_eq!(detect_by_content(&kdr), Some(GameKind::KdrRemaster21));
+        assert_eq!(
+            detect_by_content(&kdr),
+            Some(GameKind::KdrRemaster),
+            "версия ремастера — не отдельная игра"
+        );
 
         let empty = scratch("empty");
         assert_eq!(detect(&empty).kind, GameKind::Unknown);
@@ -357,6 +382,7 @@ mod tests {
             kind: GameKind::PowerOfLaw,
             by_key: Some(GameKind::PowerOfLaw),
             by_content: Some(GameKind::KdrRemaster),
+            second_stage_first_uv: false,
         };
         let text = detection.conflict().expect("расхождение");
         assert!(text.contains("Власть Закона") && text.contains("ремастер"));
@@ -365,10 +391,7 @@ mod tests {
 
     #[test]
     fn update_subdirs_start_with_common_and_end_with_the_game() {
-        assert_eq!(
-            GameKind::KdrRemaster21.update_subdirs(),
-            ["common", "kdr", "kdr21"]
-        );
+        assert_eq!(GameKind::KdrRemaster.update_subdirs(), ["common", "kdr"]);
         assert_eq!(GameKind::PowerOfLaw.update_subdirs(), ["common", "vz"]);
         assert_eq!(GameKind::PreRemaster18.update_subdirs(), ["common", "pc18"]);
         assert_eq!(GameKind::Unknown.update_subdirs(), ["common"]);

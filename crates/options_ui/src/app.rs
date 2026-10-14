@@ -1363,7 +1363,7 @@ mod tests {
         let gone = dir.join("unplugged");
         let mut list = Installs::default();
         list.add(&other, GameKind::PowerOfLaw);
-        list.select(&gone, GameKind::KdrRemaster21);
+        list.select(&gone, GameKind::KdrRemaster);
         list.save(&user).unwrap();
         app.use_installs_dir(Some(user.clone()));
         let rows = app.install_rows();
@@ -1389,6 +1389,86 @@ mod tests {
         assert_eq!(saved.items().len(), 1);
         assert!(saved.last().is_none());
         assert_eq!(app.install_rows().len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Несколько установок одной игры (разные версии ремастера в разных папках): каждая добавляется
+    /// через «Добавить каталог игры…», узнаётся как ремастер и остаётся в списке отдельной строкой.
+    #[test]
+    fn several_remaster_installs_are_all_recognised_and_kept() {
+        let (mut app, dir) = app("several-remasters", false);
+        let user = dir.join("user");
+        app.use_installs_dir(Some(user.clone()));
+        let versions: Vec<PathBuf> = ["remaster_a", "remaster_b", "remaster_c"]
+            .iter()
+            .map(|name| dir.join(name))
+            .collect();
+        for path in &versions {
+            make_game(path);
+            app.change_game_dir(path.clone());
+            assert!(app.message.is_none(), "{:?}", app.message);
+        }
+        let saved = Installs::load(&user);
+        assert_eq!(saved.items().len(), versions.len());
+        for (item, path) in saved.items().iter().zip(&versions) {
+            assert!(same(&item.path, path));
+            assert_eq!(item.game, GameKind::KdrRemaster);
+        }
+        assert!(same(&saved.last().unwrap().path, &versions[2]));
+        let rows = app.install_rows();
+        assert_eq!(
+            rows.len(),
+            versions.len() + 1,
+            "открытый каталог + три ремастера"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// То же для доремастера и «Власти Закона»: по две папки каждой игры, все узнаются и остаются.
+    #[test]
+    fn several_preremaster_and_power_of_law_installs_are_all_kept() {
+        let (mut app, dir) = app("several-other-games", false);
+        let user = dir.join("user");
+        app.use_installs_dir(Some(user.clone()));
+        let make_preremaster = |root: &std::path::Path| {
+            std::fs::create_dir_all(root.join("data")).unwrap();
+            std::fs::create_dir_all(root.join("models")).unwrap();
+            std::fs::write(root.join("models").join("h_house.bsp"), b"").unwrap();
+            std::fs::create_dir_all(root.join("scripts").join("quests")).unwrap();
+            std::fs::write(
+                root.join("scripts").join("quests").join("quests_1.txt"),
+                b"",
+            )
+            .unwrap();
+        };
+        let make_power_of_law = |root: &std::path::Path| {
+            std::fs::create_dir_all(root.join("Data")).unwrap();
+            std::fs::create_dir_all(root.join("Maps")).unwrap();
+            std::fs::write(root.join("Maps").join("pd_5floor.mllev"), b"").unwrap();
+            std::fs::create_dir_all(root.join("PoLmis")).unwrap();
+        };
+        let expected = [
+            ("pc_a", GameKind::PreRemaster18),
+            ("pc_b", GameKind::PreRemaster18),
+            ("vz_a", GameKind::PowerOfLaw),
+            ("vz_b", GameKind::PowerOfLaw),
+        ];
+        for (name, game) in expected {
+            let path = dir.join(name);
+            if game == GameKind::PowerOfLaw {
+                make_power_of_law(&path);
+            } else {
+                make_preremaster(&path);
+            }
+            app.change_game_dir(path);
+            assert!(app.message.is_none(), "{name}: {:?}", app.message);
+        }
+        let saved = Installs::load(&user);
+        assert_eq!(saved.items().len(), expected.len());
+        for (item, (name, game)) in saved.items().iter().zip(expected) {
+            assert!(same(&item.path, &dir.join(name)));
+            assert_eq!(item.game, game, "{name}");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -630,14 +630,13 @@ struct PieceContext {
     second_uv_to_file: [f32; 4],
 }
 
-/// Правила второй стадии устройства по версии движка: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.
+/// Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.
 ///
-/// {ДИЗ} 1.64 (`sub_4B4A90` `0x4B4AAC`: `TEXCOORDINDEX = номер стадии`) — КДР ремастер 1.x/2.05 и «Власть Закона»; 1.8 (`game.exe` `sub_480040`) — то же, плюс проверка `tcGen` у первой стадии (`sub_4806D0`); 2.1 (`sub_55B1F0` `0x55B24B`: `push 0`) — всегда первый набор, правила сложения те же (`sub_55B060`). Неузнанные данные — как сток 1.64.
-fn second_unit_rules(game: GameKind) -> (bool, bool) {
+/// {ДИЗ} 1.64 (`sub_4B4A90` `0x4B4AAC`: `TEXCOORDINDEX = номер стадии`) — ремастер и «Власть Закона»; доремастер (`game.exe` `sub_480040`) — то же, плюс проверка `tcGen` у первой стадии (`sub_4806D0`); пересобранный движок ремастера (`sub_55B1F0` `0x55B24B`: `push 0`) — всегда первый набор, правила сложения те же (`sub_55B060`); его данные узнаются по ключу паков ([`options::game_kind::Detection::second_stage_first_uv`]). Неузнанные данные — как 1.64.
+fn second_unit_rules(game: GameKind, first_uv: bool) -> (bool, bool) {
     match game {
-        GameKind::KdrRemaster21 => (false, false),
         GameKind::PreRemaster18 => (true, true),
-        GameKind::KdrRemaster | GameKind::PowerOfLaw | GameKind::Unknown => (false, true),
+        GameKind::KdrRemaster | GameKind::PowerOfLaw | GameKind::Unknown => (false, !first_uv),
     }
 }
 
@@ -677,7 +676,8 @@ fn plan_piece(
     }
     // Второй набор UV у слоя, сложенного на вторую стадию устройства: считается по ПОЛНОМУ списку (номера стадий — как в блоке материала движка), до того как порт выбросит то, что не рисует.
     let carries_lightmap_uv = !piece.lightmap_uv.is_empty();
-    let (base_tcgen_blocks, reads_second_set) = second_unit_rules(assets.game());
+    let (base_tcgen_blocks, reads_second_set) =
+        second_unit_rules(assets.game(), assets.game_detection().second_stage_first_uv);
     let second_unit = stage_list.second_unit_stages(SecondUnitRules {
         lightmap_bound: carries_lightmap_uv,
         skip_reflection: !reflection,

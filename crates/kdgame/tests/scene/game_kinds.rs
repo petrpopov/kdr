@@ -6,30 +6,39 @@ use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use std::path::PathBuf;
 
-const INSTALLS: &[(&str, GameKind, &str)] = &[
-    (kdr_test_paths::GAME_DIR, GameKind::KdrRemaster, "h_house"),
+/// Переменная, игры, которыми установка может оказаться, и карта.
+const INSTALLS: &[(&str, &[GameKind], &str)] = &[
     (
-        kdr_test_paths::REMASTER21_DIR,
-        GameKind::KdrRemaster21,
+        kdr_test_paths::GAME_DIR,
+        &[GameKind::KdrRemaster],
         "h_house",
     ),
-    (kdr_test_paths::STOCK_DIR, GameKind::PowerOfLaw, "pd_5floor"),
-    (kdr_test_paths::PC18_DIR, GameKind::PreRemaster18, "h_house"),
+    (
+        kdr_test_paths::STOCK_DIR,
+        &[GameKind::PowerOfLaw],
+        "pd_5floor",
+    ),
+    (
+        kdr_test_paths::PC18_DIR,
+        &[GameKind::PreRemaster18],
+        "h_house",
+    ),
 ];
 
 #[test]
 fn each_install_reports_its_game_and_finds_maps_in_its_format() {
-    for (var, kind, level) in INSTALLS {
+    for (var, kinds, level) in INSTALLS {
         let Some(root) = kdr_test_paths::dir(var) else {
             continue;
         };
         let dir = root.display().to_string();
         let assets = Assets::with_mod(root, "");
-        assert_eq!(assets.game(), *kind, "{dir}");
+        let kind = assets.game();
+        assert!(kinds.contains(&kind), "{dir}: {kind:?}");
         assert!(assets.has_level(level), "{dir}: {level}");
         let bytes = assets.level_bytes(level).expect("карта читается");
         let magic = &bytes[..4];
-        if *kind == GameKind::PreRemaster18 {
+        if kind == GameKind::PreRemaster18 {
             assert_eq!(magic, b"MSAV", "{dir}: у 1.8 карта .bsp");
         } else {
             assert_ne!(magic, b"MSAV", "{dir}: карта .mllev");

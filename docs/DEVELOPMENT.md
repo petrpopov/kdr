@@ -1,191 +1,134 @@
 # KDRPort — для разработчика
 
-> Описание порта для игроков — в [README](../README.md); справка по настройкам — [docs/wiki](wiki/README.md). Пути ниже — от корня репозитория.
+Описание для игроков — [README](../README.md), справка по настройкам — [docs/wiki](wiki/README.md). Пути — от корня репозитория.
 
-KDRPort — переписанный с нуля на Rust движок «Код Доступа: Рай» (ремастер на движке «Власть Закона» 1.64). Исходников оригинала нет: поведение восстановлено по исполняемым файлам и данным и сверено с оригиналом. Это не замена DLL один в один, а новая программа, которая ведёт себя как оригинал (по духу как DevilutionX для Diablo).
+KDRPort — движок «Код Доступа: Рай», переписанный на Rust. Исходников оригинала нет: поведение восстановлено по исполняемым файлам и данным и сверено с оригиналом.
 
-Правила работы с модулями и пометки доказательств: [`docs/00-canonical-module-flow.md`](00-canonical-module-flow.md). Очередь задач: [`notebook-todo.md`](../notebook-todo.md). Слои тестов: [`crates/kdgame/tests/README.md`](../crates/kdgame/tests/README.md).
+Порядок работы с модулями — [`docs/00-canonical-module-flow.md`](00-canonical-module-flow.md), задачи — [`notebook-todo.md`](../notebook-todo.md), слои тестов — [`crates/kdgame/tests/README.md`](../crates/kdgame/tests/README.md).
 
 ## 1. Что поставить
 
-### Rust
-Нужен Rust через **rustup** — официальный установщик: <https://rustup.rs> (документация: <https://www.rust-lang.org/ru/tools/install>).
-
-- **macOS / Linux:**
-  ```bash
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-  ```
-- **Windows:** скачать и запустить `rustup-init.exe` со страницы <https://rustup.rs>. Он попросит поставить **Visual Studio Build Tools** (компонент «Разработка классических приложений на C++») — <https://visualstudio.microsoft.com/ru/visual-cpp-build-tools/>.
-
-После установки появятся `cargo` (сборка и тесты) и `rustc`. Проверка: `cargo --version`.
-
-Версия, на которой собирается сервер сборок, — **1.97.1**. Поставить её и сделать основной:
+**Rust** через [rustup](https://rustup.rs). Версия сервера сборок — 1.97.1:
 ```bash
 rustup toolchain install 1.97.1 --component clippy rustfmt
 rustup default 1.97.1
 ```
+На Windows rustup попросит Visual Studio Build Tools (компонент «Разработка классических приложений на C++»).
 
-### Системные пакеты
-Часть зависимостей собирает код на C (декодер видео openh264, звук на Linux), поэтому нужен компилятор C:
+**Компилятор C** (openh264, звук на Linux):
 
-| Система | Что поставить |
+| Система | Пакеты |
 |---|---|
-| macOS | Command Line Tools: `xcode-select --install` |
+| macOS | `xcode-select --install` |
 | Ubuntu / Debian | `sudo apt install build-essential pkg-config libasound2-dev` |
 | Fedora | `sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel` |
-| Windows | Visual Studio Build Tools (см. выше) |
+| Windows | Visual Studio Build Tools |
 
-### Необязательно
-- **ffmpeg** (по желанию) — только эталон для сверки декодера роликов (`cargo test -p bink --test reference`); игре он не нужен: ролики `.bik` порт играет сам. macOS: `brew install ffmpeg`, Ubuntu: `sudo apt install ffmpeg`, Windows: <https://ffmpeg.org/download.html>.
-- **Python 3** — проверки `tools/check_wiring.py` и `tools/check_layers.py`.
-- **Сборка под Windows с Mac или Linux:** `rustup target add x86_64-pc-windows-gnu` и mingw-w64 (macOS: `brew install mingw-w64`, Ubuntu: `sudo apt install gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64`).
+**По желанию:** Python 3 (проверки в `tools/`); ffmpeg (только сверка декодера роликов, `cargo test -p bink --test reference`); для сборки под Windows с Mac/Linux — `rustup target add x86_64-pc-windows-gnu` и mingw-w64.
 
-## 2. Как собрать и запустить
-
-Репозиторий — одно рабочее пространство cargo: корневой `Cargo.toml` перечисляет крейты в `crates/`.
+## 2. Сборка и запуск
 
 ```bash
 git clone https://github.com/petrpopov/kdr.git && cd kdr
+cargo build                                          # всё, отладочная сборка
+cargo build --release -p kdr-game -p options_ui      # target/release/kdrport, kdrport-options
 
-# Собрать всё (отладочная сборка, target/debug)
-cargo build
+KDR_GAME_DIR=/путь/к/игре cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed
+# сразу на карту:  ... -- -nointro -nofilms -windowed -level h_house
 
-# Собрать программы для игры (оптимизированная сборка, target/release)
-cargo build --release -p kdr-game -p options_ui
-#   target/release/kdrport          — игра
-#   target/release/kdrport-options  — окно настроек
-
-# Запустить игру с указанной папкой игры
-KDR_GAME_DIR=/путь/к/ParadiseCrackedRemaster \
-  cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed
-
-# Сразу на карту (отладочный режим порта)
-KDR_GAME_DIR=... cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed -level h_house
+cargo build --release --target x86_64-pc-windows-gnu -p kdr-game -p options_ui   # Windows с Mac/Linux
+cargo build --profile debugging -p kdr-game                                       # для отладчика
 ```
 
-Нужна установленная игра — папка, где лежат `kdgame.exe` и `Data/`. Без `KDR_GAME_DIR` игра ищет её сама и при неудаче открывает окно выбора папки (см. раздел 5). На Windows вместо `KDR_GAME_DIR=... cargo run` в PowerShell: `$env:KDR_GAME_DIR="C:\Games\..."; cargo run ...`.
-
-Флаги командной строки описаны в [docs/wiki/launch-flags.md](wiki/launch-flags.md).
-
-**Сборка под Windows с Mac/Linux:**
-```bash
-cargo build --release --target x86_64-pc-windows-gnu -p kdr-game -p options_ui
-```
-
-**Пошаговая отладка** (lldb/gdb, без оптимизаций): `cargo build --profile debugging -p kdr-game`.
+Папка игры — та, где лежит `Data/`. Без `KDR_GAME_DIR` порт ищет игру сам (раздел 5). Флаги запуска — [docs/wiki/launch-flags.md](wiki/launch-flags.md).
 
 ## 3. Тесты и проверки
 
 ```bash
-cargo test -p kdgame                 # быстрые тесты игры, без данных игры (секунды)
-cargo test -p kdgame --features scene   # плюс тесты на настоящих картах (нужна игра, KDR_GAME_DIR)
+cargo test -p kdgame                     # быстрые, без данных игры
+cargo test -p kdgame --features scene    # на настоящих картах (нужна игра)
 cargo test -p options -p options_ui -p skin_ui
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
-python3 tools/check_wiring.py        # каждый модуль логики подключён к игре
-python3 tools/check_layers.py        # слои kdgame не нарушены
+python3 tools/check_wiring.py            # каждый модуль логики подключён к игре
+python3 tools/check_layers.py            # зависимости слоёв kdgame идут только вниз
 ```
 
-Тесты kdgame — только в отладочном профиле, `CARGO_TARGET_DIR` не задавать. Все слои (карты, корпус всех карт, видеокарта) и что им нужно — в [`crates/kdgame/tests/README.md`](../crates/kdgame/tests/README.md). Полный прогон `cargo test --workspace` долгий.
+Тесты kdgame — только в отладочном профиле, `CARGO_TARGET_DIR` не задавать.
 
-### Где лежат данные игр: переменные окружения
+### Пути к данным игр
 
-В репозитории нет путей машины разработчика: тесты, примеры (`crates/*/examples`), прогонщик сценариев (`kdr-harness`) и скрипты `tools/` берут папки игр **только** из переменных окружения. Имена определены в одном месте — крейт `crates/test_paths` (`kdr_test_paths`), для скриптов — `tools/kdr_env.py`.
+Тесты, примеры, `kdr-harness` и скрипты `tools/` берут папки игр только из переменных окружения (имена — `crates/test_paths`, для скриптов — `tools/kdr_env.py`). Одна переменная на игру:
 
 | переменная | что |
 |---|---|
-| `KDR_GAME_DIR` | основная установка, если задана ЯВНО (в команде или в shell); её же читает игра, см. раздел 5 |
+| `KDR_GAME_DIR` | основная установка, если задана явно; её же читает игра |
 | `KDR_REMASTER_DIR` | «Код Доступа: Рай» ремастер — основная установка, если `KDR_GAME_DIR` не задан |
-| `KDR_REMASTER205_DIR` | ремастер 2.05 |
-| `KDR_REMASTER21_DIR` | ремастер 2.1 |
-| `KDR_STOCK_DIR` | «Власть Закона: Полицейские истории» 1.64 |
-| `KDR_PC18_DIR` | «Код Доступа: Рай» 1.8.0 (до ремастера) |
-| `KDR_PC_ORIGINAL_DIR` | «Код Доступа: Рай» первого издания (2002), только проверка ключей паков |
-| `KDR_RECON_DIR` | корпус декомпиляции (приватный репозиторий `kdr-recon`) |
+| `KDR_PC18_DIR` | «Код Доступа: Рай» до ремастера |
+| `KDR_STOCK_DIR` | «Власть Закона: Полицейские истории» |
+| `KDR_RECON_DIR` | корпус декомпиляции (`kdr-recon`) |
 
-Частные переопределения (`KDR_MAPS`, `KDR_MODELS`, `KDR_DATA_UNPACKED`, `KDR_PAK_DIR`, `KDR_UNPACKED_DIR`, `KDR_SENG_DIR`, `KDR_BINK_DIRS`) по умолчанию считаются от основной установки.
+Нет переменной — тест пропускается с сообщением `skip: …`; слои `scene`/`corpus`/`gpu` без основной установки падают.
 
-Нет переменной — тест, которому нужна эта установка, пропускается и печатает `skip: переменная … не задана`. Исключение — слои `scene`/`corpus`/`gpu` крейта `kdgame`: им без основной установки включаться незачем, они падают с понятным сообщением. Примеры и `kdr-harness` без неё останавливаются с ошибкой (харнесс, взяв папку из `KDR_REMASTER_DIR`, сам выставляет `KDR_GAME_DIR` своему процессу — движку); скрипты `tools/` — тоже (`tools/kdr_env.py`).
-
-**Чтобы не экспортировать руками**, значения кладутся в `.cargo/config.toml` секцией `[env]` в каталоге **выше** репозитория (cargo ищет `.cargo/config.toml` в текущем каталоге и во всех родительских, так что файл в родительском каталоге действует на все проекты внутри, включая рабочие копии `git worktree`). Сам файл в репозиторий не попадает. Пример `<родитель репозитория>/.cargo/config.toml`:
+Значения удобно положить в `.cargo/config.toml` в каталоге **выше** репозитория (cargo читает его для всех вложенных проектов, скрипты — через `tools/kdr_env.py`):
 
 ```toml
 [env]
 KDR_REMASTER_DIR = "/путь/к/ParadiseCrackedRemaster"
-KDR_REMASTER205_DIR = "/путь/к/ParadiseCrackedRemaster_2.05"
-KDR_REMASTER21_DIR = "/путь/к/ParadiseCrackedRemaster_2.1"
+KDR_PC18_DIR = "/путь/к/ParadiseCracked"
 KDR_STOCK_DIR = "/путь/к/PowerOfLawMissions"
-KDR_PC18_DIR = "/путь/к/ParadiseCracked_1.8.0"
-KDR_PC_ORIGINAL_DIR = "/путь/к/ParadiseCracked"
 KDR_RECON_DIR = "/путь/к/kdr-recon"
 ```
 
-Переменная, заданная в окружении, главнее значения из файла. Скрипты `tools/` (их запускает не cargo) читают тот же файл сами через `tools/kdr_env.py`; shell-скрипты — так же: `GAME="$(python3 tools/kdr_env.py KDR_GAME_DIR)"`.
-
-**`KDR_GAME_DIR` в `[env]` не класть.** `[env]` действует и на `cargo run`: игра и окно настроек берут `KDR_GAME_DIR` первым, и заданный там путь перебивал бы установку, выбранную в окне настроек. Поэтому основной ремастер в файле — `KDR_REMASTER_DIR`; тесты, примеры, харнесс и скрипты берут `KDR_GAME_DIR`, если он задан явно, иначе `KDR_REMASTER_DIR`. `cargo run -p kdr-game` без переменных в shell открывает запомненную установку.
-
-Проверить, что тесты обходятся без данных: `env -u KDR_REMASTER_DIR … cargo test` не помогает (cargo снова подставит значение из файла) — временно переименуйте `.cargo/config.toml`.
+`KDR_GAME_DIR` в этот файл не класть: cargo подставит его и в `cargo run`, и он перебьёт установку, выбранную в окне настроек.
 
 ## 4. Устройство репозитория
 
 ```
-Cargo.toml        рабочее пространство
 crates/
-  mll_fs/         файловая система: паки (zip), диск, приоритеты
-  mll_core/ storage/ muffle/ vis/ vis_mesh/   модули движка (бывшие DLL оригинала)
-  kdgame/         игра: логика, уровни, интерфейс, бой, ИИ, сценарии, сейвы
-  skin_ui/        окно, ввод, вывод на экран (winit + wgpu), звук
-  bink/           декодер роликов Bink 1 и Bink Audio (чистый Rust)
-  video/          ролики: `.bik` через bink, запасной путь — `.h264` через openh264
-  options/        каталог настроек, раскладка клавиш, поиск папки игры, справка
-  options_ui/     окно настроек kdrport-options (egui)
-  gamepick/       окно выбора папки игры
-  startup/        окно запуска (аналог StartUp.exe)
-  game/           итоговая программа kdrport
-  harness/        прогонщик сценариев без окна (снимки, проверки)
-  test_paths/     пути к данным игр для тестов (переменные окружения, раздел 3)
-kdrport_update/   правки данных игры, которые порт кладёт поверх паков
+  mll_fs/                                     файловая система: паки, диск, приоритеты
+  mll_core/ storage/ muffle/ vis/ vis_mesh/   модули движка (бывшие DLL)
+  kdgame/      игра: логика, уровни, интерфейс, бой, ИИ, сценарии, сейвы
+  skin_ui/     окно, ввод, вывод на экран (winit + wgpu), звук
+  bink/        декодер роликов Bink
+  video/       ролики (.bik, запасной путь .h264)
+  options/     настройки, клавиши, поиск папки игры, справка
+  options_ui/  окно настроек kdrport-options
+  gamepick/    окно выбора папки игры
+  startup/     окно запуска (аналог StartUp.exe)
+  game/        программа kdrport
+  harness/     прогонщик сценариев без окна
+  test_paths/  пути к данным игр для тестов
+kdrport_update/   правки данных игры поверх паков
 docs/ tools/ ci/ packaging/ .woodpecker/
 ```
 
-## 5. Папка игры, папки порта и поставка
+## 5. Папки и поставка
 
-Порт называется **KDRPort**: программы `kdrport` и `kdrport-options`, в папке игры свои папки `kdrport_config/` (настройки игры: `system.cfg` без `port.*`), `kdrport_update/` (обновления), `kdrport_logs/` (журналы), `.kdrport_cache/` (кэш). Сейвы — в общей `saves/` (файлы порта `.json`).
+В папке игры порт заводит `kdrport_config/` (`system.cfg`), `kdrport_update/`, `kdrport_logs/`, `.kdrport_cache/`; сейвы — в `saves/` (`.json`).
 
-Игровых данных в поставке нет. Порт ищет установленную игру (узнаётся по данным `Data/`, exe не нужен) так: `KDR_GAME_DIR`, затем последняя выбранная установка из списка `installs.txt` (macOS `~/Library/Application Support/KDRPort/`, Windows `%APPDATA%\KDRPort\`, Linux `~/.config/kdrport/`; прежний `game_dir.txt` переносится, код — `crates/options/src/installs.rs`), папка программы (на macOS ещё папка, где лежит `.app`), текущая папка. Не нашёл — окно выбора папки. Код: `crates/options/src/game_dir.rs`, окно — `crates/gamepick`. Старые имена папок (`kdr_config`, `kdr_update`, `logs`) переименовываются при запуске.
+Порядок поиска игры: `KDR_GAME_DIR` → последняя выбранная установка (`installs.txt`) → папка программы (на macOS и папка `.app`) → текущая папка → окно выбора.
 
-Пакеты выпуска (`ci/package.sh windows|linux|macos <метка> <папка программ>`): `KDRPort-<метка>-windows-x86_64.zip`, `KDRPort-<метка>-linux-x86_64.tar.gz`, `KDRPort-<метка>-macos.dmg` (`KDRPort.app` + `KDRPort Options.app`, `tools/make_macos_app.sh`).
+Папка пользователя KDRPort (`installs.txt`, `port.cfg`, `keys.cfg`, `launcher.cfg`): macOS `~/Library/Application Support/KDRPort/`, Windows `%APPDATA%\KDRPort\`, Linux `~/.config/kdrport/`. `KDR_USER_DIR` подменяет её целиком.
 
-## 6. Сервер сборок и выпуски
+Пакеты (`ci/package.sh windows|linux|macos <метка> <папка>`): zip для Windows, tar.gz для Linux, dmg с `KDRPort.app` и `KDRPort Options.app` для macOS. Данных игры в поставке нет.
 
-Сборки идут не на GitHub Actions, а на своём сервере (Woodpecker, `https://ci.ezheg.xyz`): описания в `.woodpecker/`.
-- **Каждый пуш в `master` и pull request** — проверки на Linux (форматирование, `check_wiring`, `check_layers`, clippy, тесты) и Mac (clippy, тесты x86_64, сборка arm), сборка под Windows.
-- **Метка `v*`** (`git tag v0.2.0 && git push origin v0.2.0`) — пакеты для трёх систем выкладываются черновиком в [Releases](https://github.com/petrpopov/kdr/releases); опубликовать — кнопкой Publish.
+## 6. Сборки и выпуски
 
-Сборщик Linux берёт код из копии репозитория на сервере (скачивание с GitHub оттуда очень медленное), поэтому у `origin` два адреса для `git push`: сначала копия на сервере, потом GitHub. Коммит, которого нет в копии (например, слияние на сайте GitHub), на Linux не соберётся.
+Сервер сборок — Woodpecker (`https://ci.ezheg.xyz`), описания в `.woodpecker/`.
+- Пуш в `master` и pull request: проверки на Linux и Mac, сборка под Windows.
+- Метка `v*`: пакеты для трёх систем выкладываются черновиком в [Releases](https://github.com/petrpopov/kdr/releases).
+
+У `origin` два адреса для `git push`: копия на сервере сборок и GitHub. Linux собирается из копии, поэтому коммит, сделанный только на GitHub, там не соберётся.
 
 ## 7. Журналы
 
-Каждый запуск `kdrport` пишет журнал: `<папка игры>/kdrport_logs/kdr_ГГГГ-ММ-ДД_ЧЧ-ММ-СС.log` (хранятся последние 20). В шапке — версия, система, пути и аргументы; падение видно по последней строке `process finished: killed by signal …`. **Если что-то сломалось — пришлите всю папку `kdrport_logs/`.** Выключить: флаг `-nolog` или «Диагностика → Писать журнал запуска» в `kdrport-options` (`port.log.enabled "0"`). Устройство: `kdrport` запускает сам себя дочерним процессом и копирует его вывод в файл и консоль (`crates/kdgame/src/core/logging.rs`).
+Каждый запуск пишет `<игра>/kdrport_logs/kdr_ГГГГ-ММ-ДД_ЧЧ-ММ-СС.log` (последние 20): версия, система, пути, аргументы, код выхода. При ошибке присылайте папку `kdrport_logs/` целиком. Выключить: `-nolog` или `port.log.enabled "0"`.
 
-## 8. Снимки экрана для README и проверки вида
+## 8. Снимки экрана
 
-Картинки в `docs/images/` сняты с порта, без правки руками:
+- Живое окно: `KDR_FRAME_SHOTS=<папка>` (кадр раз в `KDR_FRAME_SHOTS_EVERY` секунд, по умолчанию 5).
+- Без окна: команда `screenshot <файл.png>` в сценарии `kdr-harness` (`crates/harness/README.md`).
+- Окно настроек: `kdrport-options --tab <вкладка> --screenshot <файл.png>`.
 
-- **Живое окно игры** — переменная `KDR_FRAME_SHOTS=<папка>`: каждые `KDR_FRAME_SHOTS_EVERY` секунд (по умолчанию 5) кадр, уходящий на экран, пишется в `<папка>/frame_NNN.png`. Работает и при заблокированном экране. Код: `crates/skin_ui/src/frame_shots.rs`.
-  ```bash
-  KDR_FRAME_SHOTS=/tmp/shots KDR_FRAME_SHOTS_EVERY=3 KDR_GAME_DIR=... \
-      cargo run -p kdr-game --bin kdrport --release -- -nointro -nofilms -windowed
-  ```
-- **Сценарии без окна** — команда `screenshot <файл.png>` прогонщика `kdr-harness` (кадр 1280×720), см. `crates/harness/README.md`.
-- **Окно настроек** — `kdrport-options --tab <вкладка> --screenshot <файл.png>`.
-
-Настройки порта (`port.*`, `keys.cfg`, `launcher.cfg`) общие для всех игр и лежат в папке пользователя рядом с `installs.txt` (`port.cfg`, код — `crates/options/src/port_config.rs`); для `port.*` общий файл главнее `system.cfg` игры, при первом запуске он создаётся из `system.cfg` последней выбранной установки. Переменная `KDR_USER_DIR` подменяет папку пользователя целиком (список установок и общие настройки) — для ручных проверок, чтобы не трогать свои файлы. Тесты и стенд файлов машины не читают: запись (и чтение) настроек включает только настоящий запуск игры.
-
-Перед запуском на настоящей папке игры сохраните `kdr_config/` и `kdrport_config/`: запуск переносит старые папки на новые имена, при выходе переписывает `system.cfg` игры (после переноса уже без `port.*`) и может записать размер окна. Удобнее собрать «теневую» папку из символических ссылок на содержимое игры со своей `kdrport_config/system.cfg`.
-
-## 9. Метод
-
-Для каждого модуля: разведка исполняемого файла (IDA, idalib) → переписать на Rust поведение → сверить с оригиналом (байт в байт, где есть эталон; вызовом исходной DLL, где важно поведение на краях). В каждом крейте ведётся таблица соответствия: экспорт оригинала → символ порта → чем проверено → состояние.
-
-Все модули движка (`mll_fs`, `mll_core`, `storage`, `muffle`, `vis`, `vis_mesh`) и программы (`kdgame` → `kdrport`, `Options` → `kdrport-options`, `StartUp` → `startup`) перенесены и подключены. Что открыто и что ждёт проверки глазами — в [`notebook-todo.md`](../notebook-todo.md).
+Перед запуском на настоящей папке игры сохраните `kdrport_config/`: порт переписывает `system.cfg` при выходе.

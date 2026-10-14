@@ -1,5 +1,5 @@
 //! Пролёты камеры `models/<карта>.cameras` и пути `LVLSPL` `.bsp` на настоящих данных. 1.8 и
-//! ремастер — по переменным окружения (`KDR_PC18_DIR`, `KDR_GAME_DIR`, `KDR_REMASTER205_DIR`);
+//! ремастер — по переменным окружения (`KDR_PC18_DIR`, `KDR_GAME_DIR`);
 //! нет переменной или каталога — пропуск. Числа берутся из самих
 //! данных (`tests/README.md`), а не зашиваются.
 use kdgame::data::level::bsp;
@@ -9,7 +9,7 @@ use kdgame::level::assets::LevelAssets;
 use kdgame::logic::hex::world_to_hex_coords;
 
 const PC18: &str = kdr_test_paths::PC18_DIR;
-const REMASTERS: &[&str] = &[kdr_test_paths::GAME_DIR, kdr_test_paths::REMASTER205_DIR];
+const REMASTERS: &[&str] = &[kdr_test_paths::GAME_DIR];
 
 /// Установка из переменной `var`; нет — `None` (причина в логе).
 fn install(var: &str) -> Option<Assets> {

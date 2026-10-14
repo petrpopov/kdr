@@ -1,7 +1,7 @@
 //! Таблица [`mll_fs::pak_keys::KNOWN_KEYS`] открывает паки КАЖДОЙ версии игры без пароля: доремастер,
-//! Власть Закона 1.64, ремастер, ремастер 2.1 (и промежуточные 1.8.0 / 2.05), включая паки модов.
-//! Установки — все заданные переменные `kdr_test_paths` (`KDR_GAME_DIR`, `KDR_REMASTER205_DIR`,
-//! `KDR_REMASTER21_DIR`, `KDR_STOCK_DIR`, `KDR_PC18_DIR`) и первое издание `KDR_PC_ORIGINAL_DIR`; ни одной — тест пропускается с
+//! Власть Закона, ремастер (любой из известных ключей), включая паки модов.
+//! Установки — все заданные переменные `kdr_test_paths` (`KDR_GAME_DIR`, `KDR_STOCK_DIR`,
+//! `KDR_PC18_DIR`): проверяется та версия каждой игры, что задана; ни одной — тест пропускается с
 //! сообщением.
 use mll_fs::pak::PakReader;
 use std::path::{Path, PathBuf};
@@ -26,12 +26,7 @@ fn paks_under(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn known_keys_open_every_game_version() {
-    let mut installs = kdr_test_paths::installs();
-    if let Some(original) =
-        kdr_test_paths::var(kdr_test_paths::PC_ORIGINAL_DIR).filter(|path| path.is_dir())
-    {
-        installs.push((kdr_test_paths::PC_ORIGINAL_DIR, original));
-    }
+    let installs = kdr_test_paths::installs();
     if installs.is_empty() {
         eprintln!("skip: не задана ни одна установка игры (см. docs/DEVELOPMENT.md)");
         return;

@@ -215,9 +215,7 @@ fn level_formats(game: crate::core::game_dir::GameKind) -> LevelFormats {
     use crate::core::game_dir::GameKind;
     match game {
         GameKind::PreRemaster18 => LevelFormats::Bsp,
-        GameKind::KdrRemaster | GameKind::KdrRemaster21 | GameKind::PowerOfLaw => {
-            LevelFormats::Mllev
-        }
+        GameKind::KdrRemaster | GameKind::PowerOfLaw => LevelFormats::Mllev,
         GameKind::Unknown => LevelFormats::Either,
     }
 }

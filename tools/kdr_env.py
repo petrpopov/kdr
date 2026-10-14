@@ -8,9 +8,8 @@
 
 Основная установка: KDR_GAME_DIR, если задан явно, иначе KDR_REMASTER_DIR (KDR_GAME_DIR в
 [env] не кладут: cargo подставил бы его и в `cargo run` игры, перебив выбор в окне настроек).
-Остальные: KDR_REMASTER205_DIR, KDR_REMASTER21_DIR,
-KDR_STOCK_DIR («Власть Закона» 1.64), KDR_PC18_DIR (КДР 1.8.0), KDR_PC_ORIGINAL_DIR (КДР 2002),
-KDR_RECON_DIR (корпус kdr-recon).
+Остальные: KDR_STOCK_DIR («Власть Закона» 1.64), KDR_PC18_DIR (КДР до ремастера),
+KDR_RECON_DIR (корпус kdr-recon). Игр три — на каждую одна переменная, версий не различаем.
 Подробно — docs/DEVELOPMENT.md.
 
 Из Python:   from kdr_env import env_dir; game = env_dir("KDR_GAME_DIR")
@@ -25,11 +24,8 @@ REPO = Path(__file__).resolve().parent.parent
 
 GAME_DIR = "KDR_GAME_DIR"
 REMASTER_DIR = "KDR_REMASTER_DIR"
-REMASTER205_DIR = "KDR_REMASTER205_DIR"
-REMASTER21_DIR = "KDR_REMASTER21_DIR"
 STOCK_DIR = "KDR_STOCK_DIR"
 PC18_DIR = "KDR_PC18_DIR"
-PC_ORIGINAL_DIR = "KDR_PC_ORIGINAL_DIR"
 RECON_DIR = "KDR_RECON_DIR"
 
 _LINE = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\{[^}]*?value\s*=\s*)?"([^"]*)"')
