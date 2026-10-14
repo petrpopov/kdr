@@ -1424,6 +1424,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// То же для доремастера и «Власти Закона»: по две папки каждой игры, все узнаются и остаются.
+    #[test]
+    fn several_preremaster_and_power_of_law_installs_are_all_kept() {
+        let (mut app, dir) = app("several-other-games", false);
+        let user = dir.join("user");
+        app.use_installs_dir(Some(user.clone()));
+        let make_preremaster = |root: &std::path::Path| {
+            std::fs::create_dir_all(root.join("data")).unwrap();
+            std::fs::create_dir_all(root.join("models")).unwrap();
+            std::fs::write(root.join("models").join("h_house.bsp"), b"").unwrap();
+            std::fs::create_dir_all(root.join("scripts").join("quests")).unwrap();
+            std::fs::write(
+                root.join("scripts").join("quests").join("quests_1.txt"),
+                b"",
+            )
+            .unwrap();
+        };
+        let make_power_of_law = |root: &std::path::Path| {
+            std::fs::create_dir_all(root.join("Data")).unwrap();
+            std::fs::create_dir_all(root.join("Maps")).unwrap();
+            std::fs::write(root.join("Maps").join("pd_5floor.mllev"), b"").unwrap();
+            std::fs::create_dir_all(root.join("PoLmis")).unwrap();
+        };
+        let expected = [
+            ("pc_a", GameKind::PreRemaster18),
+            ("pc_b", GameKind::PreRemaster18),
+            ("vz_a", GameKind::PowerOfLaw),
+            ("vz_b", GameKind::PowerOfLaw),
+        ];
+        for (name, game) in expected {
+            let path = dir.join(name);
+            if game == GameKind::PowerOfLaw {
+                make_power_of_law(&path);
+            } else {
+                make_preremaster(&path);
+            }
+            app.change_game_dir(path);
+            assert!(app.message.is_none(), "{name}: {:?}", app.message);
+        }
+        let saved = Installs::load(&user);
+        assert_eq!(saved.items().len(), expected.len());
+        for (item, (name, game)) in saved.items().iter().zip(expected) {
+            assert!(same(&item.path, &dir.join(name)));
+            assert_eq!(item.game, game, "{name}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     fn same(a: &std::path::Path, b: &std::path::Path) -> bool {
         options::installs::same_path(a, b)
     }
