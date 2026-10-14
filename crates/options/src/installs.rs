@@ -291,7 +291,8 @@ mod tests {
         assert_eq!(list.items()[0].game_label(), "игра не определена");
         // Две отметки «*» (правка руками) — побеждает первая.
         assert_eq!(list.last().unwrap().path, Path::new("/d"));
-        assert_eq!(list.last().unwrap().game, GameKind::KdrRemaster21);
+        // Старая метка `kdr21` — ремастер.
+        assert_eq!(list.last().unwrap().game, GameKind::KdrRemaster);
     }
 
     #[test]

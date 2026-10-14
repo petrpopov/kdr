@@ -22,7 +22,7 @@ const CACHE_DIR_NAME: &str = ".kdrport_cache";
 /// Девелоперская распаковка паков ремастера. Не источник VFS оригинала (в стоковой установке её нет) и здесь тоже намеренно не источник.
 const UNPACKED_DIR_NAME: &str = "Data_unpacked";
 
-/// Каталог добавочных файлов порта: внутри подкаталоги по играм — `common/` (всем), `kdr/`, `kdr21/`, `vz/`, `pc18/` ([`options::game_kind::GameKind::update_subdirs`]); пути в каждом — как в игре (`Pictures/...`, `Scripts/...`). Приоритет — выше обычных файлов рабочего каталога, паков `polmis` и `Data`, ниже файлов и паков активного мода (раздел «Приоритет данных» в `docs/data-priority.md`). {ВЫВ ПОРТА}: в оригинале слоя нет, это способ поставлять «файлы обновления поверх игры». Файлы прямо в корне `kdrport_update/` (раскладка до разделения по играм) не читаются: правки КДР ломали ВЗ и 1.8.
+/// Каталог добавочных файлов порта: внутри подкаталоги по играм — `common/` (всем), `kdr/`, `vz/`, `pc18/` ([`options::game_kind::GameKind::update_subdirs`]); пути в каждом — как в игре (`Pictures/...`, `Scripts/...`). Приоритет — выше обычных файлов рабочего каталога, паков `polmis` и `Data`, ниже файлов и паков активного мода (раздел «Приоритет данных» в `docs/data-priority.md`). {ВЫВ ПОРТА}: в оригинале слоя нет, это способ поставлять «файлы обновления поверх игры». Файлы прямо в корне `kdrport_update/` (раскладка до разделения по играм) не читаются: правки КДР ломали ВЗ и 1.8.
 pub const UPDATE_DIR_NAME: &str = options::paths::UPDATE_SUBDIR;
 
 /// Каталоги добавочных файлов по ВОЗРАСТАНИЮ приоритета: для каждого корня `kdrport_update` (сначала поставка — `extra_update`, от дальнего к ближнему, последним `<игра>/kdrport_update`) — его подкаталоги игры `game` в порядке [`options::game_kind::GameKind::update_subdirs`]. Существование не проверяется.
@@ -1202,23 +1202,21 @@ mod vfs_order_tests {
         assert!(b.read_bytes("scripts/acts/__sys.act").is_none());
     }
 
-    /// Порядок слоёв: корни поставки, затем `<игра>/kdrport_update`; в каждом — `common`, затем каталоги игры (у 2.1 ещё и `kdr`).
+    /// Порядок слоёв: корни поставки, затем `<игра>/kdrport_update`; в каждом — `common`, затем каталог игры.
     #[test]
     fn update_layers_order_roots_then_game_subdirs() {
         let layers = update_layers(
             &[PathBuf::from("/exe/kdrport_update")],
             Path::new("/g"),
-            options::GameKind::KdrRemaster21,
+            options::GameKind::KdrRemaster,
         );
         assert_eq!(
             layers,
             [
                 "/exe/kdrport_update/common",
                 "/exe/kdrport_update/kdr",
-                "/exe/kdrport_update/kdr21",
                 "/g/kdrport_update/common",
                 "/g/kdrport_update/kdr",
-                "/g/kdrport_update/kdr21",
             ]
             .map(PathBuf::from)
         );

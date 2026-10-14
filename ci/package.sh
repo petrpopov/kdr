@@ -21,7 +21,7 @@ rm -rf "$stage" && mkdir -p "$stage"
 fill_folder() { # папка расширение-программ
   mkdir -p "$1"
   cp "$bindir/kdrport$2" "$bindir/kdrport-options$2" "$1/"
-  # Добавочные файлы по играм (common/kdr/kdr21/vz/pc18); порт берёт common и каталог своей игры.
+  # Добавочные файлы по играм (common/kdr/vz/pc18); порт берёт common и каталог своей игры.
   cp -R kdrport_update "$1/"
   cp packaging/README-release.md "$1/README.md"
   cp LICENSE "$1/LICENSE"

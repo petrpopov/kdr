@@ -6,7 +6,7 @@
 #
 # В пакете: Contents/MacOS/<программа>, Contents/Resources/<иконка>.icns (собирается здесь из PNG
 # assets/icons через sips + iconutil), Contents/Resources/kdrport_update (только у игры; внутри —
-# каталоги по играм common/kdr/kdr21/vz/pc18),
+# каталоги по играм common/kdr/vz/pc18),
 # Contents/Info.plist. Пакеты подписываются «пустой» (ad-hoc) подписью, если есть codesign.
 # Игру приложение ищет само: запомненный путь, KDR_GAME_DIR, папка рядом с .app (`options::game_dir`).
 set -eu

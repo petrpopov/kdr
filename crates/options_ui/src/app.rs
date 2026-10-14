@@ -1363,7 +1363,7 @@ mod tests {
         let gone = dir.join("unplugged");
         let mut list = Installs::default();
         list.add(&other, GameKind::PowerOfLaw);
-        list.select(&gone, GameKind::KdrRemaster21);
+        list.select(&gone, GameKind::KdrRemaster);
         list.save(&user).unwrap();
         app.use_installs_dir(Some(user.clone()));
         let rows = app.install_rows();

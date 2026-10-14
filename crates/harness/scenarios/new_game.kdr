@@ -1,0 +1,17 @@
+# КДР ремастер, любая версия (KDR_GAME_DIR): меню кликами -> «game» -> «new» -> h_house.
+# Экраны, шрифты и карта грузятся; ролик новой игры `episode1.bik` проматывается, как игроком.
+# Проверку журнала делает crates/harness/tests/other_games.rs.
+
+launch -rngseed 4242 -nointro
+wait screen MainMenu timeout 600
+expect screen menu
+click ui game
+wait screen GameMenu timeout 300
+click ui new
+wait screen film timeout 100
+skip_film
+wait screen game timeout 3000
+expect screen game
+expect level h_house
+wait 120 ticks
+expect turn player

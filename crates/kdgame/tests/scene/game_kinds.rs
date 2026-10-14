@@ -6,11 +6,11 @@ use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use std::path::PathBuf;
 
-/// Переменная, игры, которыми установка может оказаться (под ремастером — любая его версия), и карта.
+/// Переменная, игры, которыми установка может оказаться, и карта.
 const INSTALLS: &[(&str, &[GameKind], &str)] = &[
     (
         kdr_test_paths::GAME_DIR,
-        &[GameKind::KdrRemaster, GameKind::KdrRemaster21],
+        &[GameKind::KdrRemaster],
         "h_house",
     ),
     (

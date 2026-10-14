@@ -3,12 +3,9 @@
 //! машине.
 use options::game_kind::{detect, GameKind};
 
-/// Переменная и игры, которыми установка может оказаться: под ремастером — любая его версия.
+/// Переменная и игры, которыми установка может оказаться.
 const INSTALLS: &[(&str, &[GameKind])] = &[
-    (
-        kdr_test_paths::GAME_DIR,
-        &[GameKind::KdrRemaster, GameKind::KdrRemaster21],
-    ),
+    (kdr_test_paths::GAME_DIR, &[GameKind::KdrRemaster]),
     (kdr_test_paths::STOCK_DIR, &[GameKind::PowerOfLaw]),
     (kdr_test_paths::PC18_DIR, &[GameKind::PreRemaster18]),
 ];

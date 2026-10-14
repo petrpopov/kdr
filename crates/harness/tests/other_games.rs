@@ -169,11 +169,10 @@ fn preremaster_h_house_walks_and_has_no_remaster_assault() {
     );
 }
 
-/// КДР ремастер (любая версия, в том числе 2.1): меню, новая игра, h_house. Игра определена как
-/// ремастер; все шрифты экранов (у 2.1 — и новые `mila_s_n`/`smallest_n`/`smallest_nt`) читаются.
+/// КДР ремастер, любая версия: меню, новая игра, h_house; игра определена как ремастер, шрифты читаются.
 #[test]
 fn remaster_starts_a_new_game() {
-    let Some((ok, log)) = run_scenario(REMASTER_DIR, "kdr21/kdr21_new_game.kdr") else {
+    let Some((ok, log)) = run_scenario(REMASTER_DIR, "new_game.kdr") else {
         return;
     };
     assert!(ok, "сценарий провален:\n{log}");
