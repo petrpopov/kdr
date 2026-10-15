@@ -188,11 +188,11 @@ fn a_hit_delivered_through_the_world_sends_the_civilian_running() {
     world.flee_cell = Some(70);
     world.civilian_hits.insert(
         1,
-        CivilianAttacker {
+        Some(CivilianAttacker {
             faction: 4,
             away: [0.0, -1.0, 0.0],
             weapon_nearby: false,
-        },
+        }),
     );
     let mut side = AiSide::new(8);
 

@@ -371,6 +371,11 @@ impl AiWorld for GameScene {
         }
     }
 
+    /// Непустой ли маршрут погони — та же волна, что у [`Self::ai_hex_reachable`].
+    fn hex_reachable(&self, body: usize, hex: usize) -> bool {
+        self.ai_hex_reachable(body, hex)
+    }
+
     /// Гейт `thinkPursuit` патруля: курс на клетку против курса тела, 6° ([`activity::is_turned_onto`]).
     fn faces_hex(&self, body: usize, hex: usize) -> bool {
         self.ai_facing_to_hex(body, hex).is_none_or(|wanted| {
@@ -550,7 +555,7 @@ impl AiWorld for GameScene {
         None
     }
 
-    fn take_civilian_hit(&mut self, body: usize) -> Option<ai_node::CivilianAttacker> {
+    fn take_civilian_hit(&mut self, body: usize) -> Option<Option<ai_node::CivilianAttacker>> {
         self.try_body_mut(body)?.civilian_hit.take()
     }
 

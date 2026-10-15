@@ -5,6 +5,7 @@ mod cursor_and_budget;
 mod frame_and_shots;
 mod mixed_sides;
 mod patrol_and_civilian;
+mod patrol_memory;
 mod peaceful_bodies;
 mod rearm_gate;
 mod stance_and_kit;
@@ -44,8 +45,12 @@ struct FakeWorld {
     stands_on: BTreeMap<usize, usize>,
     /// Гекс, который [`AiWorld::patrol_draw`] выдаст следующим.
     next_draw: usize,
-    /// Точки, к которым [`AiWorld::patrol_walk`] отказывается строить маршрут: случай пустого маршрута.
+    /// Точки, к которым [`AiWorld::patrol_walk`] отказывается строить маршрут: случай пустого маршрута. Тот же ответ даёт [`AiWorld::hex_reachable`].
     unreachable: BTreeSet<usize>,
+    /// Тела, которые НЕ смотрят на клетку погони ([`AiWorld::faces_hex`]); доворот ([`AiWorld::turn_toward_hex`]) их отсюда убирает.
+    looking_away: BTreeSet<usize>,
+    /// Каждый поставленный доворот к клетке.
+    looked_toward: Vec<(usize, usize)>,
     /// Какие тела выбирали точку и в какие точки реально пошли.
     draws: Vec<usize>,
     walked_to: Vec<(usize, usize)>,
@@ -68,7 +73,7 @@ struct FakeWorld {
     /// Клетка, которую выдаёт `sub_5B59A0`.
     interest_cell: Option<usize>,
     /// Попадания, ожидающие доставки гражданскому узлу.
-    civilian_hits: BTreeMap<usize, CivilianAttacker>,
+    civilian_hits: BTreeMap<usize, Option<CivilianAttacker>>,
     /// Клетка, которую каждый триггер отдаёт, когда узел его потребляет.
     pursuit_cells: BTreeMap<(usize, PursuitTrigger), usize>,
     /// Какие триггеры потреблены, по порядку: флаг должен браться ровно один раз.
@@ -483,7 +488,7 @@ impl AiWorld for FakeWorld {
     fn civilian_interest_cell(&mut self, _body: usize) -> Option<usize> {
         self.interest_cell
     }
-    fn take_civilian_hit(&mut self, body: usize) -> Option<CivilianAttacker> {
+    fn take_civilian_hit(&mut self, body: usize) -> Option<Option<CivilianAttacker>> {
         self.civilian_hits.remove(&body)
     }
 
@@ -522,6 +527,22 @@ impl AiWorld for FakeWorld {
     fn alert_allies(&mut self, body: usize, target: usize, range: f32) {
         self.alerted.push((body, target));
         self.alert_ranges.push(range);
+    }
+
+    fn hex_reachable(&self, _body: usize, hex: usize) -> bool {
+        !self.unreachable.contains(&hex)
+    }
+
+    fn faces_hex(&self, body: usize, _hex: usize) -> bool {
+        !self.looking_away.contains(&body)
+    }
+
+    fn turn_toward_hex(&mut self, body: usize, hex: usize) -> bool {
+        if !self.looking_away.remove(&body) {
+            return false;
+        }
+        self.looked_toward.push((body, hex));
+        true
     }
 
     fn take_pursuit_trigger(&mut self, body: usize, which: PursuitTrigger) -> Option<usize> {

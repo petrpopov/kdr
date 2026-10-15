@@ -530,7 +530,7 @@ impl GameScene {
 
     /// `sub_598AB0` — событие `5` наблюдателя `CivilianNode`: «кто-то ударил МЕНЯ». Единственное чувство гражданского во всём движке: `sub_59AD60` декодирует два события — `5` (это) и `6` (шум в `10.0`, заставляет заговорить и не меняет состояния); ни обработчика смерти, зрения или тревоги союзника в классе нет,
     /// пока пуля не попала в гражданского, он не знает о бое. Поднимается только для тел, что реально ведут `CivilianNode`: попадание в любое другое читать некому.
-    /// ⚠️ Зовёт ТОЛЬКО путь выстрела: гражданского, задетого гранатой или взрывом, не извещают — те пути не разрешают единственное тело «кто это сделал», как [`Self::fire_between`] (ОТСТУПЛЕНИЕ).
+    /// ⚠️ Со стрелком зовёт ТОЛЬКО путь выстрела: гражданского, задетого гранатой или взрывом, не извещают — те пути не разрешают единственное тело «кто это сделал», как [`Self::fire_between`] (ОТСТУПЛЕНИЕ). Огонь на земле — [`Self::note_civilian_hit_without_attacker`].
     pub(in crate::level::scene) fn note_civilian_hit(&mut self, shooter: usize, victim: usize) {
         if !matches!(
             self.try_body(victim).map(|p| &p.behaviour),
@@ -549,12 +549,27 @@ impl GameScene {
             return;
         };
         if let Some(placement) = self.try_body_mut(victim) {
-            placement.civilian_hit = Some(ai_node::CivilianAttacker {
+            placement.civilian_hit = Some(Some(ai_node::CivilianAttacker {
                 faction,
                 away,
                 // `sub_597BA0` в момент попадания — в порте всегда false (`AiWorld::civilian_weapon_nearby`).
                 weapon_nearby: false,
-            });
+            }));
+        }
+    }
+
+    /// То же событие `5`, но от удара БЕЗ хозяина — огонь на земле. Оба ожога идут через `EntityDamagerImp` слот 2 (`sub_584A50`): {ДИЗ 0x5308FC `push 0xF`} (тело стоит в огне в начале хода, `sub_530710`) и {ДИЗ 0x5BF4E6 `push 0x2F`} (шаг по огню, `sub_5BF2B0`); слот пишет флаги в `[edi+0x2C]` и НОЛЬ атакующего в `[edi+0x30]` {ДИЗ 0x584A63, 0x584A66}.
+    /// У обоих флагов взведён бит `8`, и человеческий слот урона `sub_584D60` рассылает событие {ДИЗ 0x584F32 `test byte [ebx+0x28],8` / 0x584F38 атакующий `[ebx+0x2C]` / 0x584F41 `call 0x52B9D0` / 0x584F4A `push 5`} с нулевым атакующим. `sub_598AB0` при `a2 == 0` всё равно ставит счётчик испуга и бег ({ПСК sub_598AB0}, [`ai_node::CivilianNode::on_hit`] с `None`).
+    /// Уже припаркованный удар со стрелком не затирается: у движка `on_hit(None)` после `on_hit(стрелок)` не снимает ни фракцию, ни направление, а доставка у порта одна на ход.
+    pub(in crate::level::scene) fn note_civilian_hit_without_attacker(&mut self, victim: usize) {
+        let Some(placement) = self.try_body_mut(victim) else {
+            return;
+        };
+        if !matches!(placement.behaviour, ai_table::Behaviour::RandomNpc(_)) {
+            return;
+        }
+        if placement.civilian_hit.is_none() {
+            placement.civilian_hit = Some(None);
         }
     }
 

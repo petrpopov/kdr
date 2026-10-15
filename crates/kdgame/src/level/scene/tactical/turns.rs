@@ -677,6 +677,8 @@ impl GameScene {
                 burn.health_after.current - burn.health_before,
                 burn.health_after,
             );
+            // Бит `8` флагов `0xF`: событие `5` шины с нулевым атакующим ([`Self::note_civilian_hit_without_attacker`]).
+            self.note_civilian_hit_without_attacker(index);
             self.note_trace(
                 "turn_ground_fire",
                 None,

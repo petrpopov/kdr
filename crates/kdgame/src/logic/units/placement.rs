@@ -301,7 +301,7 @@ pub struct PopulationPlacement {
     /// Событие `5` наблюдателя `CivilianNode` (`sub_59AD60` → `sub_598AB0`) — единственное чувство гражданского, ждущее передачи узлу.
     /// Ничего другого он не замечает (ни смерть соседа, ни проходящего врага, ни тревогу другого узла): `sub_59AD60` декодирует ровно два события, второе (`6`, шум в `10.0`) лишь заставляет ГОВОРИТЬ, подсистемы разговора у порта нет.
     /// Глаза гражданскому не давать.
-    pub civilian_hit: Option<ai_node::CivilianAttacker>,
+    pub civilian_hit: Option<Option<ai_node::CivilianAttacker>>,
     /// Режим огня СЛЕДУЮЩЕГО выстрела тела — состояние, которое пишут кнопки `GameFormDetail::WeaponSelector` (`Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`) и читает `sub_516640` (`*(this + 21)`) для очереди `sub_537FF0` (`mode == 2`).
     /// На ТЕЛЕ, как у оригинала: `sub_5BA9C0` читает режим с стреляющей сущности, не с интерфейса. [`crate::logic::accuracy::FireMode::Aimed`] при загрузке: `sub_5B9E60` копирует то, что сущность уже несёт, загрузка режим не пишет, порт стартует с режима своего переключателя.
     /// Множители быстрого/очереди ([`crate::logic::accuracy::FireMode`]) и их цены ([`crate::logic::shot::mp_cost`]) достижимы только через это поле (`crate::level::scene::GameScene::fire_between`).

@@ -60,6 +60,8 @@ pub struct PatrolNode {
     pub(super) last_enemy_seen: Option<usize>,
     pub(super) patient: Option<usize>,
     pub(super) last_trigger: Option<PursuitTrigger>,
+    /// Триггер, по которому узел ВОШЁЛ в погоню в этом тике и чью клетку ещё не забрали (consume-проводка тика, [`Self::take_entered_trigger`]).
+    pub(super) trigger_pending: bool,
     pub(super) ignored_targets: [usize; IGNORED_TARGETS_CAP],
     pub(super) ignored_len: usize,
 }
@@ -81,6 +83,7 @@ impl PatrolNode {
             last_enemy_seen: None,
             patient: None,
             last_trigger: None,
+            trigger_pending: false,
             ignored_targets: [0; IGNORED_TARGETS_CAP],
             ignored_len: 0,
         }
@@ -181,8 +184,18 @@ impl PatrolNode {
         }
     }
 
+    /// Триггер погони, по которому узел вошёл в неё с прошлого вызова, — один раз. Отдельно от [`Self::last_trigger`]: вход в погоню без триггера («враг скрылся», `thinkAttack`) клетку триггера не забирает, а вход по триггеру из самой погони (на точке погони — сдача в `thinkPatrol`, тот же тик) — забирает.
+    pub fn take_entered_trigger(&mut self) -> Option<PursuitTrigger> {
+        if std::mem::take(&mut self.trigger_pending) {
+            self.last_trigger
+        } else {
+            None
+        }
+    }
+
     pub(super) fn enter_pursuit(&mut self, trigger: PursuitTrigger) {
         self.last_trigger = Some(trigger);
+        self.trigger_pending = true;
         self.state = PatrolState::Pursuit;
         self.phase = TurnPhase::Working;
     }
@@ -254,6 +267,8 @@ impl PatrolNode {
             self.last_enemy_seen = Some(hex);
         }
         if !inputs.target_found {
+            // {ДИЗ 0x5A0B31..0x5A0B4B}: `+80/+84 = +92/+96`, `state = 6`, `phase = 2` — и всё: флаги триггеров («в меня стреляли» `+76`, «мне сообщили» `+44`) эта ветка не читает и не гасит. Прежде порт оставлял здесь триггер ПРОШЛОЙ погони, и проводка тика затирала место врага клеткой давнего стрелка.
+            self.last_trigger = None;
             self.patrol_target = self.last_enemy_seen;
             self.state = PatrolState::Pursuit;
             self.phase = TurnPhase::Working;
@@ -400,18 +415,15 @@ impl PatrolNode {
             return false;
         }
         if inputs.at_remembered_position || self.patrol_target.is_none() {
+            // «никого не догнал»: `state = 0`, `phase = 2` {ПСК sub_5A1E80}; следующий проход диспетчера — `thinkPatrol` со всеми его вопросами (цель, триггеры, лечение, сбор), а не сразу нога патруля. У порта тот же тик: `true` — повтор диспетчера.
             self.state = PatrolState::Patrol;
             self.phase = TurnPhase::Working;
-            return false;
+            return true;
         }
-        if inputs.route_available {
-            self.phase = TurnPhase::Working;
-            false
-        } else {
-            self.patrol_target = None;
-            self.phase = TurnPhase::Working;
-            true
-        }
+        // «идем в заданную точку»: маршрут `sub_55C2E0` к `+80/+84` строит НОГА (`act`), а не вопрос «достижима ли цель»: у тела в погоне цели в виду нет, и прежний `route_available` (достижимость ЦЕЛИ) был всегда ложью — погоня сбрасывалась в патруль в начале каждого хода, без шага и без поворота к месту, где видели врага.
+        // Пустой маршрут у движка пишет в `+80/+84` СВОЮ клетку (`sub_5B5370`), и следующий проход идёт веткой «стоим на клетке погони» — поворот к `+92/+96`; у порта это делает та же нога ([`crate::logic::ai::ai_turn::AiSide`], `PatrolState::Pursuit`).
+        self.phase = TurnPhase::Working;
+        false
     }
 
     /// Один кадр диспетчера `sub_59F910`: та же петля, что у двух других классов.
