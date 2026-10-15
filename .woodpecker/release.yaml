@@ -6,15 +6,16 @@ when:
 
 labels:
   platform: linux/amd64
+  host: main
 
 # С main скачивание репозитория с GitHub по git режется почти до нуля, поэтому код берётся из копии
-# /var/lib/kdr-ci/mirror.git на самом сервере: `git push` отправляет коммиты сначала туда, потом на GitHub
+# /var/lib/ci/kdr/mirror.git на самом сервере: `git push` отправляет коммиты сначала туда, потом на GitHub
 # (второй push-адрес у origin). Если коммита в копии нет — шаг падает с подсказкой.
 clone:
   - name: clone (из копии на сервере)
     image: kdr-ci-linux:1
     volumes:
-      - /var/lib/kdr-ci/mirror.git:/mirror.git:ro
+      - /var/lib/ci/kdr/mirror.git:/mirror.git:ro
     commands:
       - git config --global --add safe.directory '*'
       - git init -q .
@@ -26,8 +27,8 @@ steps:
   - name: release linux + windows
     image: kdr-ci-linux:1
     volumes:
-      - /var/lib/kdr-ci/cargo-registry:/usr/local/cargo/registry
-      - /var/lib/kdr-ci/target-linux:/woodpecker/src/github.com/petrpopov/kdr/target
+      - /var/lib/ci/kdr/cargo-registry:/usr/local/cargo/registry
+      - /var/lib/ci/kdr/target-linux:/woodpecker/src/github.com/petrpopov/kdr/target
     environment:
       GH_TOKEN:
         from_secret: github_token
@@ -42,7 +43,7 @@ steps:
   - name: cleanup target cache
     image: kdr-ci-linux:1
     volumes:
-      - /var/lib/kdr-ci/target-linux:/woodpecker/src/github.com/petrpopov/kdr/target
+      - /var/lib/ci/kdr/target-linux:/woodpecker/src/github.com/petrpopov/kdr/target
     when:
       - status: [success, failure]
     commands:

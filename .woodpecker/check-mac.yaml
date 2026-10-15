@@ -7,6 +7,7 @@ when:
 
 labels:
   platform: darwin/amd64
+  host: mbp15
 
 # На Mac нет git-lfs, а LFS в репозитории не используется.
 clone:
@@ -25,7 +26,7 @@ steps:
       # Машина слабая и нужна для другого: сборка в 2 потока, чтобы не вешала систему.
       CARGO_BUILD_JOBS: "2"
     commands:
-      - mkdir -p "/Users/devtest/kdr-ci/cache/target" && ln -sfn "/Users/devtest/kdr-ci/cache/target" target
+      - mkdir -p "/Users/devtest/ci/cache/target" && ln -sfn "/Users/devtest/ci/cache/target" target
       - cargo build --locked -p kdr-game -p options_ui
       - cargo build --locked --target aarch64-apple-darwin -p kdr-game -p options_ui
 
@@ -35,4 +36,4 @@ steps:
     when:
       - status: [success, failure]
     commands:
-      - 'c=/Users/devtest/kdr-ci/cache/target; mkdir -p "$c"; n=$(cat "$c/.kdr_builds" 2>/dev/null || echo 0); n=$((n+1)); size=$(du -sm "$c" | cut -f1); echo "сборок с очистки: $n, кэш: $size МБ"; if [ $((n % 2)) -eq 0 ] || [ "$size" -gt 40000 ]; then find "$c" -mindepth 1 -delete; n=0; echo "кэш очищен"; fi; echo $n > "$c/.kdr_builds"'
+      - 'c=/Users/devtest/ci/cache/target; mkdir -p "$c"; n=$(cat "$c/.kdr_builds" 2>/dev/null || echo 0); n=$((n+1)); size=$(du -sm "$c" | cut -f1); echo "сборок с очистки: $n, кэш: $size МБ"; if [ $((n % 2)) -eq 0 ] || [ "$size" -gt 40000 ]; then find "$c" -mindepth 1 -delete; n=0; echo "кэш очищен"; fi; echo $n > "$c/.kdr_builds"'
