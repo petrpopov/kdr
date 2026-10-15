@@ -3,7 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// `sub_56B700` — переключатель липкого режима взлома (`GameForm+40` бит 2), клавиша `H`. Бит — ЕДИНСТВЕННЫЙ способ выбрать `HackCursorMgr`: цепочка выбора `sub_56ED30` его породить не может (док модуля [`crate::logic::cursor_manager`]).
+    /// `sub_56B700` — переключатель липкого режима взлома (`GameForm+40` бит 2). Зовут его кнопка HUD (`sub_56DEE0`, команда `2`), `Esc` (`sub_56A420`, только снять) и клик взлома; клавиша `H` бит НЕ трогает — она удерживаемая половина того же предиката `hack()` (`byte_70DCAB`, [`cursor_manager::adviser`]).
     pub fn toggle_hack_mode(&mut self) {
         self.world.hack_mode = hack::toggle_hack_mode(self.world.hack_mode);
         eprintln!(

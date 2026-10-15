@@ -35,7 +35,6 @@ pub(in crate::level::scene) enum HotKey {
     TacticalCursor,
     PossessAny,
     PersonCamera,
-    HackMode,
     Medikit,
     PickUp,
     /// YOLO (E4): отменить последний приказ идти выбранного ([`GameScene::undo_last_move`]).
@@ -93,7 +92,7 @@ impl HotKey {
             "tactical_cursor" => Self::TacticalCursor,
             "possess_any" => Self::PossessAny,
             "person_camera" => Self::PersonCamera,
-            "hack_mode" => Self::HackMode,
+            // `hack_mode` — не горячая клавиша: `H` у оригинала только УДЕРЖИВАЕТСЯ (`byte_70DCAB`, предикат `hack()` адвайзера, защёлка в [`GameScene::latch_input`]); липкий бит `4` взводит кнопка HUD (`sub_56DEE0`, команда `2` → `sub_56B700`), а `sub_56A420` его только СНИМАЕТ по отпусканию Esc.
             "medikit" => Self::Medikit,
             "pick_up" => Self::PickUp,
             "undo_move" => Self::UndoMove,
@@ -455,6 +454,11 @@ impl GameScene {
             self.open_screen(crate::logic::screens::GameScreenState::None);
             return SceneCmd::Redraw;
         }
+        // `sub_56A420` (`byte_70DB89`): при выбранном бойце сначала снимается липкий взлом (бит `4` → `sub_56B700`), и только следующий `Esc` снимает выбор.
+        if self.world.selected.is_some() && self.world.hack_mode {
+            self.toggle_hack_mode();
+            return SceneCmd::Redraw;
+        }
         if self.world.selected.is_some() {
             self.deselect();
             return SceneCmd::Redraw;
@@ -483,7 +487,6 @@ impl GameScene {
             | HotKey::TacticalCursor
             | HotKey::PossessAny
             | HotKey::PersonCamera
-            | HotKey::HackMode
             | HotKey::Medikit
             | HotKey::PickUp
             | HotKey::UndoMove
@@ -646,8 +649,6 @@ impl GameScene {
             // `[ebp-9]` = `byte_70DA9D` = DIK `0x15` (`0x70DA9D - 0x70DA88`), физическая позиция `Y`. Узел — `Self::toggle_person_camera`.
             // Тот же байт читает окно «Взять %s в команду?» как «да» (`shell::question_box`): конфликта нет — вопрос модален и ест ввод, экран вопроса перехватывает событие раньше сцены.
             HotKey::PersonCamera => self.toggle_person_camera(),
-            // `H`: липкий режим взлома — родной (`gs_tip_special` «Взломать (Заж. H)»).
-            HotKey::HackMode => self.toggle_hack_mode(),
             // `K`: аптечка. У оригинала горячей клавиши нет (это действие инвентаря).
             HotKey::Medikit => {
                 if let Some(index) = self.world.selected {

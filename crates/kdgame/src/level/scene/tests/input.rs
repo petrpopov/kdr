@@ -1488,3 +1488,45 @@ fn a_medikit_in_hand_over_an_enemy_refuses_the_attack_cursor_and_says_nothing() 
         );
     }
 }
+
+/// `H` — удерживаемая клавиша взлома, не переключатель: у оригинала её читает только массив удержания (`byte_70DCAB`, `DIK_H 0x23`) в предикате `hack()` адвайзера, а липкий бит `4` взводит кнопка HUD (`sub_56DEE0`, команда `2` → `sub_56B700`). Обработчик клавиш `sub_56A420` бит только СНИМАЕТ — по `Esc`, раньше снятия выбора.
+/// Краснеет на прежнем поведении: нажатие `H` взводило липкий бит, и курсор взлома оставался после отпускания.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_hack_cursor_lasts_only_while_h_is_held_and_esc_drops_the_sticky_bit_first() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    let hero = scene
+        .player_squad_people()
+        .map(|(number, _)| number)
+        .next()
+        .expect("на h_house за игрока стоит Хакер");
+    assert!(scene.debug_select(hero));
+    let hack_now = |scene: &GameScene| {
+        crate::logic::cursor_manager::adviser(scene.input.held_keys, scene.sticky_modes()).hack
+    };
+
+    scene.on_event(key_event(KeyCode::KeyH, true), &mut ctx);
+    assert!(hack_now(&scene), "зажатая `H` даёт курсор взлома");
+    assert!(
+        !scene.debug_hack_mode(),
+        "липкий бит нажатие `H` не трогает"
+    );
+    scene.on_event(key_event(KeyCode::KeyH, false), &mut ctx);
+    assert!(!hack_now(&scene), "отпустил `H` -- курсор взлома ушёл");
+
+    // Липкий бит — кнопка HUD; `Esc` снимает его, выбор остаётся до следующего `Esc`.
+    scene.toggle_hack_mode();
+    assert!(hack_now(&scene));
+    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert!(!scene.debug_hack_mode(), "`Esc` снял липкий взлом");
+    assert_eq!(
+        scene.world.selected,
+        Some(hero),
+        "выбор снимает только следующий `Esc`"
+    );
+}

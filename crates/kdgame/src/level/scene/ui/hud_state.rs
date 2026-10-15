@@ -31,7 +31,7 @@ impl GameScene {
         })
     }
 
-    /// Липкая половина предикатов adviser'а — `GameForm+0x28`, битовое поле, которое переключают кнопки режимов HUD. Сегодня у порта может быть поднят только бит 2 (`STICKY_HACK`): клавиша `H` подключена ([`Self::toggle_hack_mode`]), две другие кнопки живут на HUD, которого нет. `selected_can_act` — `GameForm+0x30 != nullptr && sel->vtable[5]()` оригинала.
+    /// Липкая половина предикатов adviser'а — `GameForm+0x28`, битовое поле, которое переключают кнопки режимов HUD. Сегодня у порта может быть поднят только бит 2 (`STICKY_HACK`): его взводит кнопка HUD ([`Self::toggle_hack_mode`], `sub_56DEE0` команда `2`), а не клавиша: `H` — удерживаемая половина (`HeldKeys::hack`). `selected_can_act` — `GameForm+0x30 != nullptr && sel->vtable[5]()` оригинала.
     #[must_use]
     pub(in crate::level::scene) fn sticky_modes(&self) -> cursor_manager::StickyModes {
         cursor_manager::StickyModes {

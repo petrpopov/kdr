@@ -173,7 +173,7 @@ pub const ACTIONS: &[ActionDef] = &[
     a("fast_access", S::Fire, "Руки / быстрый доступ", "Переключает руки и ячейки быстрого доступа.", Press, Original, &["KeyB"]),
     a("prev_item", S::Fire, "Предыдущий предмет быстрого доступа", "", Press, Original, &["BracketLeft"]),
     a("next_item", S::Fire, "Следующий предмет быстрого доступа", "", Press, Original, &["BracketRight"]),
-    a("hack_mode", S::Fire, "Взлом (удерживать)", "Удержание — курсор взлома, нажатие — режим взлома до отмены.", Hold, Original, &["KeyH"]),
+    a("hack_mode", S::Fire, "Взлом (удерживать)", "Пока зажата — курсор взлома. Режим до отмены включает кнопка на панели, снимает Esc.", Hold, Original, &["KeyH"]),
     a("swap_modifier", S::Fire, "Обмен (удерживать)", "Удержание — курсор обмена предметами.", Hold, Original, &["KeyG"]),
     a("journal", S::Screens, "Журнал", "", Press, Original, &["KeyJ"]),
     a("inventory", S::Screens, "Инвентарь", "", Press, Original, &["KeyI"]),

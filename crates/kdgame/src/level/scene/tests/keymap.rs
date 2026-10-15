@@ -111,6 +111,7 @@ fn every_live_action_has_a_reader() {
         "show_labels",
         "show_zones",
         "swap_modifier",
+        "hack_mode",
         "push_aside",
         "helper_hint",
         "scene_dump",
