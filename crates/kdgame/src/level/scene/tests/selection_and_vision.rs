@@ -1339,3 +1339,51 @@ fn a_body_that_left_sight_is_hidden_again_on_the_enemy_turn() {
         "на чужом ходу вне зрения тело снова скрыто"
     );
 }
+
+/// Взломанная машина в отряде: перебор `N` её не выбирает, а инвентарь `I` для неё не открывается. Оба гейта оригинала — один даункаст `AsHuman()` (слот 5: `sub_514BB0` у человека, `sub_4ED350` = `NULL` у `VehicleEntity`): `sub_570C70` не ставит машину в панель отряда, которую листает `GameFormHeroScroller` (`sub_56DD20`), а `sub_56A420` зовёт `sub_56B270` только при `sel->vtable[5]() != 0`.
+/// Краснеет на прежнем поведении: перебор шёл по всем телам команды игрока, а `I` открывал пустой инвентарь дрона.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_hacked_machine_is_skipped_by_the_squad_scroller_and_has_no_inventory() {
+    let Some((mut scene, machine)) = r6_h_house_with_a_bus() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    assert!(scene.body(machine).is_vehicle);
+    assert!(scene.recruit_into_player_squad(machine));
+    let people = scene.squad_panel_order();
+    assert!(!people.is_empty(), "на h_house за игрока стоит Хакер");
+
+    for _ in 0..(people.len() + 3) * 2 {
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::KeyN, false), &mut ctx);
+        assert_ne!(
+            scene.world.selected,
+            Some(machine),
+            "перебор `N` выбрал машину"
+        );
+        assert!(scene
+            .world
+            .selected
+            .is_some_and(|body| people.contains(&body)));
+    }
+
+    assert!(
+        scene.debug_select(machine),
+        "машину отряда выбрать можно -- кликом"
+    );
+    scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
+    assert_eq!(
+        scene.ui.screens.current(),
+        crate::logic::screens::GameScreenState::None,
+        "у машины инвентаря нет"
+    );
+    assert!(scene.debug_select(people[0]));
+    scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
+    assert_eq!(
+        scene.ui.screens.current(),
+        crate::logic::screens::GameScreenState::Inventory
+    );
+}

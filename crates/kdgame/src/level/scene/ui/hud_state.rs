@@ -40,7 +40,7 @@ impl GameScene {
             } else {
                 0
             },
-            selected_can_act: self.world.selected.is_some(),
+            selected_can_act: self.selected_person().is_some(),
         }
     }
 

@@ -589,8 +589,11 @@ impl GameScene {
                 self.quicksave();
             }
             // `I` (0x17): инвентарь, единственная клавиша, которая его открывает — `sub_56B270` -> `sub_550850`.
+            // Гейт `sub_56A420` (`byte_70DB9F`): `sel && sel->vtable[5]()` — слот 5 = `AsHuman()` (`sub_514BB0` `return this` у человека, `sub_4ED350` `return 0` у `VehicleEntity`) ⇒ у машины и робота инвентаря нет.
             HotKey::Inventory => {
-                self.open_screen(crate::logic::screens::GameScreenState::Inventory);
+                if self.selected_person().is_some() {
+                    self.open_screen(crate::logic::screens::GameScreenState::Inventory);
+                }
             }
             // `B` (0x30): руки ⇄ быстрый доступ, НЕ инвентарь: ветка `0x56A59D` открывателя не зовёт вовсе {ДИЗ §3.1}; что это та же цепочка, что кнопка HUD `13` (`sub_56B780`) — §3.2 {ВЫВ}, см. `Self::toggle_fast_access`.
             HotKey::FastAccess => {

@@ -237,13 +237,18 @@ impl GameScene {
         }
     }
 
+    /// Выбранный — человек: ≙ `sel && sel->vtable[5]()` оригинала, слот 5 = `AsHuman()` (`NULL` у `VehicleEntity`, `{ДИЗ}` `sub_4ED350`).
+    pub(in crate::level::scene) fn selected_person(&self) -> Option<usize> {
+        self.world.selected.filter(|&index| {
+            self.try_body(index)
+                .is_some_and(|placement| !placement.is_vehicle)
+        })
+    }
+
     /// `Tab`: выбирает СЛЕДУЮЩИЙ из шести слотов отряда после [`World::selected`] по кругу («Tab — следующий по шести слотам»). Когда ничего не выбрано или текущий выбор не член отряда (овладенное не-`player` тело в режиме `possess_any`), берёт первый слот сразу: `Tab` всегда садится НА члена отряда, а не отказывает из-за того, что ТЕКУЩИЙ выбор им не является. `forward`: у кнопок `prev_hero`/`next_hero` листа персонажа два направления (`58A330`), у `N` — одно, поэтому направление — параметр.
     pub(in crate::level::scene) fn cycle_squad_selection(&mut self, forward: bool) {
-        let members: Vec<usize> = self
-            .bodies()
-            .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
-            .map(|(index, _)| index)
-            .collect();
+        // `GameFormHeroScroller` (`sub_56DD20`/`sub_56E280`) листает список панели отряда (`GameScreen+0x9C`), а в него техника не попадает: `sub_570C70` спрашивает `AsHuman()` (слот 5, у `VehicleEntity` — `NULL`). Взломанный дрон в переборе не встречается ([`Self::squad_panel_order`]).
+        let members = self.squad_panel_order();
         let Some(&first) = members.first() else {
             return;
         };

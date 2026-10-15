@@ -375,7 +375,12 @@ impl GameScene {
             HudAction::OpenInventoryOf(body) => {
                 // `sub_56E0A0` case 2: инвентарь КЛИКНУТОГО бойца (`sub_550850` с его сущностью) БЕЗ смены выделения — у оригинала экран несёт сущность параметром. Порт-`InventoryScreen` владельца-параметра не имеет, показывает ВЫДЕЛЕННОГО ([`Self::inventory_layout`]),
                 // поэтому «инвентарь X» выражен парой клавиши `I` после клика по панели: выделить и открыть — водопровод порта, не поведение оригинала (у оригинала `sub_550850` и выделение независимы).
-                if self.try_select(body) {
+                // Панель (`sub_56B8F0`) отдаёт только людей; у порта кнопку могут дать и машине — инвентаря у неё нет (`AsHuman()` = `NULL`).
+                if self
+                    .try_body(body)
+                    .is_some_and(|placement| !placement.is_vehicle)
+                    && self.try_select(body)
+                {
                     self.open_screen(GameScreenState::Inventory);
                 }
             }
