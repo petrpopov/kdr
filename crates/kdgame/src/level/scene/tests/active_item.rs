@@ -188,12 +188,11 @@ fn a_left_click_on_a_quick_access_scanner_pulses_instead_of_describing_it() {
     assert_eq!(scene.body(body).current_mp, Some(9));
 }
 
-/// YOLO «сканер как в доремастере» (`port.yolo.scanner_mode`): пока сканер — активный предмет, человек в обычном конусе зрения виден сквозь стены; без сканера, без YOLO mode, вне конуса и в режиме «импульс 1.64» стены работают как раньше. ЛКМ по иконке в этом режиме импульса не даёт и очков не тратит.
+/// Сканер доремастера ([`crate::core::scanner_mode`], режим по игре; здесь закреплён швом теста на данных ремастера): пока сканер — активный предмет, человек в обычном конусе зрения виден сквозь стены; без сканера, вне конуса и в режиме «импульс 1.64» стены работают как раньше. ЛКМ по иконке в этом режиме импульса не даёт и очков не тратит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_pre_remaster_scanner_sees_people_through_walls_inside_the_cone_only() {
-    use crate::core::yolo;
-    use crate::core::yolo_gear::{self, ScannerMode};
+    use crate::core::scanner_mode::{self, ScannerMode};
 
     quiet_after_load();
     let mut scene = real_h_house();
@@ -224,7 +223,6 @@ fn the_pre_remaster_scanner_sees_people_through_walls_inside_the_cone_only() {
     };
 
     // Ищем точку, где стены прячут человека от обычного зрения, а конус сканера его накрывает.
-    yolo::set_thread_override(Some(true));
     let mut found = None;
     'sweep: for radius in [5.0_f32, 6.5, 8.0, 10.0, 12.0] {
         for step in 0..72 {
@@ -235,9 +233,9 @@ fn the_pre_remaster_scanner_sees_people_through_walls_inside_the_cone_only() {
                 centre[2],
             ];
             scene.body_mut(probe).position = spot;
-            yolo_gear::set_scanner_mode_override(Some(ScannerMode::Pulse164));
+            scanner_mode::set_scanner_mode_override(Some(ScannerMode::Pulse164));
             let plain = sees(&scene);
-            yolo_gear::set_scanner_mode_override(Some(ScannerMode::PreRemaster));
+            scanner_mode::set_scanner_mode_override(Some(ScannerMode::PreRemaster));
             let xray = sees(&scene);
             if !plain && xray {
                 found = Some(spot);
@@ -249,16 +247,12 @@ fn the_pre_remaster_scanner_sees_people_through_walls_inside_the_cone_only() {
     scene.body_mut(probe).position = spot;
 
     // Режим «как в доремастере» + сканер активен: виден.
-    yolo_gear::set_scanner_mode_override(Some(ScannerMode::PreRemaster));
+    scanner_mode::set_scanner_mode_override(Some(ScannerMode::PreRemaster));
     assert!(sees(&scene), "сканер снимает стену в конусе");
     // Режим «импульс 1.64»: стена прячет, как в оригинале.
-    yolo_gear::set_scanner_mode_override(Some(ScannerMode::Pulse164));
+    scanner_mode::set_scanner_mode_override(Some(ScannerMode::Pulse164));
     assert!(!sees(&scene), "в режиме импульса зрение прежнее");
-    // YOLO mode выключен: режим доремастера не действует.
-    yolo_gear::set_scanner_mode_override(Some(ScannerMode::PreRemaster));
-    yolo::set_thread_override(Some(false));
-    assert!(!sees(&scene), "без YOLO mode - как в оригинале");
-    yolo::set_thread_override(Some(true));
+    scanner_mode::set_scanner_mode_override(Some(ScannerMode::PreRemaster));
     // Сканер не активный предмет (быстрый доступ опущен, он лежит в рюкзаке): зрение прежнее.
     scene.body_mut(body).fast_access = false;
     assert!(!sees(&scene), "сканер в рюкзаке не активен");
@@ -289,8 +283,7 @@ fn the_pre_remaster_scanner_sees_people_through_walls_inside_the_cone_only() {
         Some(30),
         "в режиме доремастера иконка очков не тратит"
     );
-    yolo::set_thread_override(None);
-    yolo_gear::set_scanner_mode_override(None);
+    scanner_mode::set_scanner_mode_override(None);
 }
 
 /// ПКМ в открытом инвентаре (режим 4 `SESlotView`, `0x4859EE`) показывает описание предмета под курсором; раньше правая кнопка глоталась целиком при любом открытом экране.

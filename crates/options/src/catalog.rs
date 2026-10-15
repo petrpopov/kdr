@@ -280,7 +280,6 @@ const WINDOW_MODES: &[&str] = &[
 ];
 
 const PATHFINDING_MODES: &[&str] = &["Как в оригинале", "A*", "Меньше поворотов (прямые пути)"];
-const SCANNER_MODES: &[&str] = &["Импульс", "Как в доремастере"];
 
 const UI_SCALE_MODES: &[&str] = &["Авто", "×1", "×2", "×3", "×4", "Как в системе"];
 
@@ -463,9 +462,6 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.run_accuracy_penalty", G::Yolo, Basic, K::Int { min: 0, max: 300 }, D::Int(100),
         "Штраф точности за бег, %", "Насколько бег сбивает точность: 100 — как в оригинале, 0 — не сбивает.",
         "Ключ порта: множитель штрафа DecAccuracyDrv (sub_5C0720: (клеток-1) × accuracy_fall_factor из unit_inv.txt); восстановление 20 за ход (sub_530710, 0x703EF4) не меняется. Читает logic::accuracy::run_penalty_percent."),
-    p("port.yolo.scanner_mode", G::Yolo, Basic, K::Choice(SCANNER_MODES), D::Int(0),
-        "Сканер", "«Импульс» — щелчок по сканеру один раз показывает тела сквозь стены. «Как в доремастере» — их видно всё время, пока сканер в руках.",
-        "Ключ порта: доремастер game.exe sub_58F7D0/sub_58F930; 1.64 — sub_56B5D0/sub_5303D0."),
     p("port.yolo.undo_move", G::Yolo, Basic, K::Bool, D::Int(0),
         "Отмена хода", "Ctrl+Z возвращает бойца на место до приказа идти, пока не случилось ничего необратимого.",
         "Ключ порта: у оригинала отмены хода нет."),
@@ -806,8 +802,8 @@ mod tests {
         );
         assert_eq!(
             real.len(),
-            original + 36,
-            "плюс тридцать шесть ключей порта"
+            original + 35,
+            "плюс тридцать пять ключей порта"
         );
     }
 

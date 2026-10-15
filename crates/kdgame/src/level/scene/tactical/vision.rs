@@ -422,9 +422,9 @@ impl GameScene {
             pose.position[1],
             vision::eye_height(pose.position[2], observer.stance.is_crouching()),
         ];
-        // YOLO «сканер как в доремастере»: активный предмет-сканер у наблюдателя снимает стены для людей и торговцев в его обычном конусе ([`vision::body_in_cone`]). Спрашивается один раз на вызов.
-        let scanner_xray = crate::core::yolo_gear::scanner_mode()
-            == crate::core::yolo_gear::ScannerMode::PreRemaster
+        // Сканер доремастера (`game.exe` `sub_58F7D0`/`sub_58F930`): активный предмет-сканер у наблюдателя снимает стены для людей и торговцев в его обычном конусе ([`vision::body_in_cone`]). Режим — по игре сцены; спрашивается один раз на вызов.
+        let scanner_xray = crate::core::scanner_mode::scanner_mode(self.level.assets.game())
+            == crate::core::scanner_mode::ScannerMode::PreRemaster
             && Self::active_item_slot_of(observer, carried::class::SCANNER).is_some();
         Some(
             self.bodies()

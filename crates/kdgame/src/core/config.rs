@@ -199,7 +199,6 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (BIG_SQUAD_KEY, Setting::Int(0)),
     (CARRY_TRANSPORT_KEY, Setting::Int(0)),
     (YOLO_IMPLANT_EXTRACTION_KEY, Setting::Int(0)),
-    (YOLO_SCANNER_MODE_KEY, Setting::Int(0)),
     (YOLO_FPS_COUNTER_KEY, Setting::Int(0)),
     (YOLO_GAME_STATS_KEY, Setting::Int(0)),
     (FPS_SHOWN_KEY, Setting::Int(0)),
@@ -314,8 +313,6 @@ pub const BIG_SQUAD_KEY: &str = "port.yolo.big_squad";
 pub const CARRY_TRANSPORT_KEY: &str = "port.yolo.carry_transport";
 /// Ключ порта (YOLO): вынуть имплант с вопросом и последствиями (`1`); `0` — молча и без последствий, как у оригинала, см. [`crate::core::yolo_gear`].
 pub const YOLO_IMPLANT_EXTRACTION_KEY: &str = "port.yolo.implant_extraction";
-/// Ключ порта (YOLO): сканер — `0` импульс 1.64, `1` постоянный рентген как в доремастере, см. [`crate::core::yolo_gear`].
-pub const YOLO_SCANNER_MODE_KEY: &str = "port.yolo.scanner_mode";
 
 /// Ключ порта (YOLO): счётчик кадров по клавише `fps_overlay` (`U`), см. `crate::level::scene` (оверлей статистики).
 pub const YOLO_FPS_COUNTER_KEY: &str = "port.yolo.fps_counter";

@@ -61,10 +61,10 @@ impl GameScene {
             return;
         }
         match self.active_item_slot(index, carried::class::SCANNER) {
-            // YOLO «сканер как в доремастере»: кнопки нет, сканер работает сам, пока он активный предмет ([`Self::visible_targets`]); импульса 1.64 и трат очков нет.
+            // Доремастер: кнопки нет, сканер работает сам, пока он активный предмет ([`Self::visible_targets`]); импульса 1.64 и трат очков нет.
             Some(_)
-                if crate::core::yolo_gear::scanner_mode()
-                    == crate::core::yolo_gear::ScannerMode::PreRemaster =>
+                if crate::core::scanner_mode::scanner_mode(self.level.assets.game())
+                    == crate::core::scanner_mode::ScannerMode::PreRemaster =>
             {
                 self.tech_note(
                     "сканер (как в доремастере): работает сам, пока он активный предмет",
