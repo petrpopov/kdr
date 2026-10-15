@@ -214,3 +214,31 @@ fn a_hit_without_an_attacker_still_sends_the_civilian_running() {
 
     assert_eq!(world.gaits.first(), Some(&(1, Gait::Run)));
 }
+
+/// Тот же пустой маршрут погони, но тело уже смотрит на место врага: своя клетка становится клеткой погони, поворот не нужен, и тот же ход продолжает `thinkPatrol` ({ПСК sub_5A1E80}) — а не сдаётся.
+#[test]
+fn an_unreachable_chase_cell_already_faced_goes_on_with_think_patrol() {
+    let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+    world.sensed.entry(1).and_modify(|s| {
+        s.target = None;
+        s.target_hex = None;
+        s.aimed_at_target = false;
+        s.route_to_target = false;
+        s.patrols = true;
+        s.shot_at = true;
+    });
+    world.unreachable.insert(TARGET_HEX);
+    world.pursuit_cells.insert((1, PursuitTrigger::ShotAt), 55);
+    let mut side = AiSide::new(2);
+    side.nodes.insert(1, {
+        let mut node = PatrolNode::new();
+        node.set_state(PatrolState::Pursuit);
+        node.set_patrol_target(Some(TARGET_HEX));
+        Node::Patrol(node)
+    });
+
+    let tick = side.tick(&mut world);
+
+    assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
+    assert_eq!(world.walked_to.last(), Some(&(1, 55)));
+}
