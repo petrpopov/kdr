@@ -33,6 +33,18 @@ impl GameScene {
             .is_none_or(|mp| mp < price)
     }
 
+    /// Списание цены посадки/высадки: обе активности собираются со словом `0x8083` (`sub_567DF0` → `sub_5AE1B0(.., 0x8083)`, `{ДИЗ 0x5AD740}` то же), бит `0x1` ставит `UpdateMPDrv` (`sub_5BF9C0`) с ценой `dword_703F4C`/`dword_703F50` на ПАССАЖИРА.
+    /// Тратит, как всякий `UpdateMPDrv`, только в бою ([`crate::logic::movepoints::spend_mp`]: боевой гейт и зажим нулём).
+    fn charge_the_passenger(&mut self, passenger: usize, price: i32) {
+        let combat = self.world.combat.current;
+        if let Some(mp) = self
+            .try_body_mut(passenger)
+            .and_then(|placement| placement.current_mp.as_mut())
+        {
+            *mp = crate::logic::movepoints::spend_mp(*mp, price, combat);
+        }
+    }
+
     /// ≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.
     /// Цепочка: `sub_569A30` (синглтон `HumanShipmentManager`) → `sub_56C030` (пара «пассажир,
     /// транспорт») → `sub_56AE20` (подойти → повернуться → сделать):
@@ -62,7 +74,7 @@ impl GameScene {
             self.post_str_res("gf_no_veh");
             return;
         }
-        // МП: в бою посадка стоит `movepoints_for_shipment` очков ПАССАЖИРА (UpdateMPDrv у `ShipmentActivity` декорирует «груз»). В поставляемых данных цена 0 — проверка спит, как у оригинала.
+        // МП: в бою посадка стоит `movepoints_for_shipment` очков ПАССАЖИРА (UpdateMPDrv у `ShipmentActivity` декорирует «груз»). Цена из образа — 8 (`dword_703F4C`, в файле ключа нет); списывается при посадке ([`Self::charge_the_passenger`]).
         let price = self.shipment_price();
         if self.the_passenger_cannot_afford(passenger, price) {
             self.post_str_res("gf_no_mps");
@@ -175,6 +187,8 @@ impl GameScene {
         self.note_activity_started(pending.passenger);
         let boarded = self.board_carrier(pending.carrier, pending.passenger);
         if boarded {
+            let price = self.shipment_price();
+            self.charge_the_passenger(pending.passenger, price);
             self.hand_selection_to_carrier(pending.carrier);
         }
         eprintln!(
@@ -203,7 +217,7 @@ impl GameScene {
 
     /// ≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре — «выйти из техники здесь». Селектор даёт `Landing` сидящему в машине выделенному бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА (`this+1/+2` менеджера) в активность `sub_5AD740(сущность, клетка, 0x8083)`.
     /// Клетка выхода у порта: свободная под курсором; если её нет (тело) или занята — ближайшая к курсору из свободных вокруг габарита носителя ([`carrier::drop_cells`], тот же список, что у `sub_598770`). Правило выбора клетки у `Landing`-активности не разобрано — расхождение.
-    /// Цена — [`Self::the_passenger_cannot_afford`] с [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`]: `gf_no_mps` в бою; в поставляемых данных цена 0, проверка спит.
+    /// Цена — [`Self::the_passenger_cannot_afford`] с [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`]: `gf_no_mps` в бою; цена из образа — 8, списывается при выходе ([`Self::charge_the_passenger`]).
     pub(in crate::level::scene) fn alight_at_cursor(&mut self) {
         let Some(passenger) = self.world.selected else {
             return;
@@ -265,6 +279,7 @@ impl GameScene {
         // Активность высадки `sub_5AD740` → слот 5 стратегии (`sub_5814D0`) + постановка на клетку (`sub_547930` + `sub_55CD10`); у порта обе двери уже есть.
         self.note_activity_started(passenger);
         self.unboard_passenger(carrier, passenger);
+        self.charge_the_passenger(passenger, price);
         self.place_body_on_hex(passenger, cell);
         // Фигура возвращается на карту — финал Landing-активности `sub_582180` показывает её ({ДИЗ 0x582391}).
         self.unpark_figure(passenger);

@@ -1429,6 +1429,53 @@ fn boarding_by_click_hands_the_selection_to_the_carrier() {
     );
 }
 
+/// Посадка и высадка в бою СПИСЫВАЮТ цену с пассажира: обе активности собраны со словом `0x8083` (бит `0x1` — `UpdateMPDrv`, `sub_5AE1B0`/`sub_5AD740`) с ценой `dword_703F4C`/`dword_703F50` = 8. Краснеет на прежней «проверке без списания».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn boarding_and_landing_in_combat_each_take_eight_move_points() {
+    let Some(mut scene) = china_town_for_vehicles() else {
+        return;
+    };
+    let jeep = the_jeep(&scene);
+    let beside = a_free_cell_beside(&scene, jeep, 0);
+    let moru = a_player_mechanic(&mut scene, beside);
+    scene.debug_pin_combat_mode(Some(true));
+    scene.body_mut(moru).current_mp = Some(50);
+    scene.finish_shipment_approach(PendingShipment {
+        passenger: moru,
+        carrier: jeep,
+        goal_hex: beside,
+    });
+    assert_eq!(scene.debug_body_carrier(moru), Some(jeep), "боец не сел");
+    // Доворот к машине и слежение камеры держат ввод — доиграть до свободного слота.
+    for _ in 0..200 {
+        scene.advance_active_rotation(1.0 / 60.0);
+        scene.advance_active_movement(1.0 / 60.0);
+    }
+    scene.rig.takes.clear();
+    scene.rig.damage_takes.clear();
+    assert!(!scene.activity_in_flight(), "посадка доиграла");
+    let after_boarding = scene.body(moru).current_mp.expect("у бойца есть очки");
+    // Поворот к машине стоит 1 (если он был), посадка — 8.
+    assert!(
+        after_boarding == 42 || after_boarding == 41,
+        "посадка списала не 8: {after_boarding}"
+    );
+    let cell = a_free_cell_beside(&scene, jeep, 2);
+    scene.debug_set_frame_size(1280, 720);
+    scene.debug_select(moru);
+    scene.debug_set_cursor_hex(Some(cell));
+    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+    assert_eq!(manager, CursorManager::Landing);
+    scene.debug_tactical_click();
+    assert_eq!(scene.debug_body_carrier(moru), None, "боец не вышел");
+    assert_eq!(
+        scene.body(moru).current_mp,
+        Some(after_boarding - 8),
+        "высадка списала не 8"
+    );
+}
+
 /// Клетка выхода — ТОЛЬКО из круга клеток вокруг габарита носителя («высаживается в любом месте карты, даже на другом конце»): клик на дальний конец карты выбирает БЛИЖАЙШУЮ клетку круга, а не гекс под курсором.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

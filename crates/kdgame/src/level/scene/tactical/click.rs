@@ -93,10 +93,12 @@ impl GameScene {
                 }
             }
             CursorManager::Move => {
-                // Приказ идти наполняет `EntityMoveManager` (`sub_56BB00`), и ТАМ же живёт «нет водителя» — до самого хода, не отменяя его.
-                self.warn_if_the_move_order_has_no_driver();
+                // Приказ идти наполняет `EntityMoveManager` (`sub_56BB00`), и ТАМ же живёт «нет водителя»: машина без водителя ОБНУЛЯЕТ сущность менеджера (`{ДИЗ 0x56BBC5: mov [esi+4], 0}`), и слот 1 исполнения (`sub_568480`: `this+20 == 0` → return 0) хода не делает.
+                if self.warn_if_the_move_order_has_no_driver() {
+                    return;
+                }
                 self.start_move_to_cursor();
-                // Хвост `sub_56BB00` `{ДИЗ 0x56BC96: sub_518BA0(this+5, 0x28, 0)}` — код `40` «принял приказ идти» ВЫДЕЛЕННОЙ сущности, безусловно и ПОСЛЕ наполнения менеджера (даже если путь не построился: оригинал шлёт его в самом хвосте).
+                // Хвост `sub_56BB00` `{ДИЗ 0x56BD28..0x56BD36: sub_518BA0([this+0x14], 0x28, 0)}` — код `40` «принял приказ идти» сущности менеджера, ПОСЛЕ наполнения (даже если путь не построился); при отказе «нет водителя» поле уже ноль, кода нет.
                 if let Some(selected) = self.world.selected {
                     self.dispatch_entity_event(selected, EntityEvent::from_raw(40), EventArg::None);
                 }
@@ -384,13 +386,15 @@ impl GameScene {
     /// mov ecx, [edx+0x48]]` стратегия экипажа, `[ДИЗ 0x51636E: call dword ptr [eax + 0x20]]` →
     /// `UsualCrewStrategy` `sub_5816E0`, водитель); у порта [`Body::driver`]. Сообщение
     /// показывается В ОБОИХ случаях (нашёлся сидящий или обход пуст): после `call 0x518ba0`
-    /// управление падает на `0x56BC79`, куда прыгает и `je` исчерпанного обхода. Ход не отменяется:
-    /// ранние отказы и хвост сообщения сходятся на `0x56BD21` (слот 5, оповещение `0x28` «принял
-    /// приказ идти»), маршрут строит вызывающий — поэтому ничего не возвращается.
-    pub(in crate::level::scene) fn warn_if_the_move_order_has_no_driver(&mut self) {
+    /// управление падает на `0x56BC79`, куда прыгает и `je` исчерпанного обхода. `%s` строки —
+    /// имя МАШИНЫ (`{ДИЗ 0x56BCB4..0x56BCD6}`: `sub_52B5B0(sub_5B23E0(машина))` → `sub_492000`).
+    /// Ход ОТМЕНЯЕТСЯ: до сообщения менеджер обнуляет свою сущность (`{ДИЗ 0x56BBB8..0x56BBC5}`),
+    /// исполнение (`sub_568480`) без неё ничего не делает, код `0x28` хвоста тоже не уходит.
+    /// `true` — приказ снят. Не-техника не-робот снимается молча (`{ДИЗ 0x56BBA0: je 0x56BBB8}`, затем `0x56BBDC: je 0x56BD21`).
+    pub(in crate::level::scene) fn warn_if_the_move_order_has_no_driver(&mut self) -> bool {
         // `{ДИЗ 0x569120}` — ВЫДЕЛЕННАЯ сущность, а не цель курсора.
         let Some(selected) = self.world.selected else {
-            return;
+            return false;
         };
         // `[ДИЗ 0x56BB6D: call dword ptr [eax + 0x1c]]` — слот 7 «привести к машине»: у человека и торговца отвечает нулём, ветка отпадает.
         let is_vehicle = self
@@ -399,18 +403,26 @@ impl GameScene {
             .entry(selected)
             .is_some_and(|entry| entry.word().kind() == registry::KIND_VEHICLE);
         if !is_vehicle {
-            return;
+            return false;
         }
         let Some(placement) = self.try_body(selected) else {
-            return;
+            return false;
         };
         // `sub_517300` робот — не сюда; `sub_517340` — только «это техника». ⚠️ Оба предиката читают ОДНО поле `прототип+0x34` (`== 1` и `== 0`) и исключают друг друга по построению, первый у оригинала избыточен; перенесён буквально, мутацией не проверяется: снять его так, чтобы поведение изменилось, нельзя.
-        if placement.is_robot || !placement.is_tech {
-            return;
+        if placement.is_robot {
+            return false;
         }
+        if !placement.is_tech {
+            return true;
+        }
+        let vehicle_name = if placement.display_name.trim().is_empty() {
+            placement.sys_name.clone()
+        } else {
+            placement.display_name.clone()
+        };
         // `sub_516360` = слот 8: за рулём кто-то есть — молчим.
         if self.driver_of(selected).is_some() {
-            return;
+            return false;
         }
         // `{ДИЗ 0x56BBF8}` — обход отряда ЛЮБОГО положения: сидящий в машине боец лежит под третьей маской `0x20000`, стоящий рядом — под `0x10000`, оба сюда попадают.
         let aboard = self
@@ -426,7 +438,11 @@ impl GameScene {
         if let Some(passenger) = aboard {
             self.dispatch_entity_event(passenger, EntityEvent::ENTRY_FAILED, EventArg::None);
         }
-        let line = self.level.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+        let line = crate::data::str_res::format1(
+            self.level.strings.get(carrier::NO_DRIVER_KEY),
+            &vehicle_name,
+        );
         self.post_message(line);
+        true
     }
 }

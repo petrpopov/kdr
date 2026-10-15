@@ -46,10 +46,29 @@ fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passeng
         sent.contains(&(Some(ours), EntityEvent::ENTRY_FAILED.raw())),
         "сидящий не получил код 0x33 по своей шине: {sent:?}"
     );
-    let want = scene.level.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+    // `%s` — имя МАШИНЫ (`sub_52B5B0(sub_5B23E0(машина))`), шаблон не печатается сырым.
+    let placement = scene.body(vehicle);
+    let name = if placement.display_name.trim().is_empty() {
+        placement.sys_name.clone()
+    } else {
+        placement.display_name.clone()
+    };
+    let want =
+        crate::data::str_res::format1(scene.level.strings.get(carrier::NO_DRIVER_KEY), &name);
+    assert!(!want.contains("%s"), "шаблон не подставлен: {want}");
     assert!(
         scene.messages.lines.contains(&want),
-        "сообщение gf_no_driver не показано, хотя пассажира нашли"
+        "сообщение gf_no_driver не показано, хотя пассажира нашли: {:?}",
+        scene.messages.lines
+    );
+    // Приказ снят: менеджер обнуляет сущность, хода нет, кода 0x28 «принял приказ» нет.
+    assert!(
+        scene.movement.active.is_empty(),
+        "машина без водителя поехала"
+    );
+    assert!(
+        !sent.contains(&(Some(vehicle), 40)),
+        "код 0x28 ушёл при снятом приказе: {sent:?}"
     );
 }
 

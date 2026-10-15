@@ -56,7 +56,17 @@ fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
     scene.world.selected = Some(vehicle);
     scene.cursor.manager = CursorManager::Move;
     scene.cursor.pick_dirty = false;
-    let want = scene.level.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+    // `%s` — имя машины (`{ДИЗ 0x56BCB4..0x56BCD6}`).
+    let name = {
+        let placement = scene.body(vehicle);
+        if placement.display_name.trim().is_empty() {
+            placement.sys_name.clone()
+        } else {
+            placement.display_name.clone()
+        }
+    };
+    let want =
+        crate::data::str_res::format1(scene.level.strings.get(carrier::NO_DRIVER_KEY), &name);
 
     // `patrol_drone` как есть — РОБОТ: `{ДИЗ 0x56BB83}` отсекает его первым.
     assert!(scene.body(vehicle).is_robot && !scene.body(vehicle).is_tech);
