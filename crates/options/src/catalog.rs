@@ -800,11 +800,7 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(
-            real.len(),
-            original + 35,
-            "плюс тридцать пять ключей порта"
-        );
+        assert_eq!(real.len(), original + 35, "плюс тридцать пять ключей порта");
     }
 
     #[test]
