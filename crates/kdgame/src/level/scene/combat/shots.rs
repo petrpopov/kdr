@@ -1134,8 +1134,10 @@ impl GameScene {
         let muzzle = self.bullet_muzzle(shooter_index, weapon.barrel);
         let candidates = self.aim_candidates(target_index);
         let fire_trace = FireTrace::new(&self.level, &self.objects, self.world.clock_seconds);
+        // `sub_5B9540` на кость спрашивает И геометрию (шаг 1), И тела (шаг 2) — правилом [`Self::line_bodies_for_shot`]: стрелку отряда тела не мешают вовсе, прочему мешают только не-враждебные. Отказ по любому из шагов — «нет линии огня» без трат.
+        let gate = self.line_bodies_for_shot(shooter_index, &[target_index]);
         let clear_aim = candidates.iter().copied().find(|&candidate| {
-            shot::line_of_fire(muzzle, candidate, Some(&fire_trace), &[]).is_clear()
+            shot::line_of_fire(muzzle, candidate, Some(&fire_trace), &gate).is_clear()
         });
         let Some(aim) = clear_aim else {
             return Err(Untraced::NoLineOfFire);
@@ -1171,24 +1173,6 @@ impl GameScene {
             health,
             vehicle: target_body.is_vehicle,
         };
-        // САМА ПУЛЯ — узкая маска: `sub_5BDE90` строит трассировщик (`{ДИЗ 0x5BDEC6: push 0x80}`,
-        // `128`), `sub_4993C0` идёт в `sub_5208F0` с третьей маской `0x10000`
-        // ([`Self::bodies_on_map`]) ⇒ сидящий в машине пулю НЕ перехватывает. ⛔ Предикат ④ не
-        // применяется намеренно: бит `0x20` маски `128` СНЯТ
-        // ([`shot::TracerMask::skips_camera_body`]). ⚠️ Дуло — [`vision::eye_height`] = `z + 1.8`
-        // ({ДИЗ sub_581870}; сумма веток псевдокода давала `z + 3.8` — луч шёл НАД цилиндром
-        // наведения `pick::BODY_PICK_HEIGHT` = `1.9`): теперь луч `1.8`, цилиндр до `1.9`.
-        // `shoot_at_point` целит в ТОЧКУ (его вызывающий — робот-ремонтник).
-        let bystanders: Vec<BodyCandidate> = self
-            .bodies_on_map()
-            .filter(|&(index, _)| index != shooter_index && index != target_index)
-            .map(|(index, placement)| BodyCandidate {
-                id: index as u32,
-                base: placement.position,
-                lying: false,
-                posed: None,
-            })
-            .collect();
         let pull = match attack::resolve_pull(
             &inv,
             &shooter,
@@ -1202,9 +1186,11 @@ impl GameScene {
                 &self.objects,
                 self.world.clock_seconds,
             )),
-            &bystanders,
+            // Те же тела, что у шага 2 выше: кого пуля ПОЙМАЕТ по пути, решает трасса пули ([`Self::body_across_bullet`]), а не отказ.
+            &gate,
             &mut self.world.rng,
         ) {
+            Err(attack::ShotRejected::Blocked(_)) => return Err(Untraced::NoLineOfFire),
             Err(rejected) => {
                 eprintln!(
                     "kdr level {}: bullet {shooter_index} -> {target_index} not fired: \
@@ -1273,8 +1259,9 @@ impl GameScene {
             return;
         }
         eprintln!(
-            "kdr level {}: shot {shooter} -> {target} refused: no line of fire (level geometry \
-             between the muzzle and every shot bone) -- no round, no move points spent",
+            "kdr level {}: shot {shooter} -> {target} refused: no line of fire (level geometry, \
+             or a non-hostile body for an AI shooter, before every shot bone) -- no round, \
+             no move points spent",
             self.level.name
         );
         // Телеметрия headless-прогона: отказ по линии огня.
@@ -1295,7 +1282,7 @@ impl GameScene {
 
     /// Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.
     /// {ПСК sub_5BA800} запись, которой `sub_5BA230` ведёт счёт (`rec[14]`), каждый раз новая (`sub_5B9AA0` обнуляет поле), так что КАЖДАЯ пуля идёт по `sub_5BDCA0` → `sub_5BDF90`; нулевой вектор `0x711244` (никем не пишется) уходит лишь в неиспользуемую ветку.
-    /// Попадания приходят без изменений — `(пуля, None)`.
+    /// Попадание идёт точно по прицелу (`sub_5BDF90`: направление = прицельный вектор), и трасса пули (`sub_5BDE90`, маска `128`) ловит ПЕРВОЕ тело на отрезке — стоящий перед целью получает пулю вместо неё ([`Self::body_across_bullet`]).
     fn pick_stray_victim(
         &mut self,
         shot: &mut ActiveShot,
@@ -1307,96 +1294,139 @@ impl GameScene {
     ) -> (attack::BulletResolved, Option<usize>, Option<Vec3>) {
         // Счёт пуль очереди справочный: ни запрос линии, ни подбор отклонения от номера пули не зависят.
         shot.activity.manager.take_bullet_ordinal();
-        if !bullet.hit {
-            let fresh_shooter =
-                Self::body_of(&self.world.entities, shooter_index).and_then(|body| {
-                    Self::body_weapon(body, &self.level.item_tables).map(|(weapon, ammo)| {
-                        attack::Shooter {
-                            muzzle,
-                            weapon,
-                            ammo,
-                            unit_accuracy: body.effective_accuracy(),
-                            fixed_accuracy: body.vehicle_shot_accuracy(),
-                            sitting: body.stance == movepoints::Stance::Crouch,
-                            current_mp: shot.mp_at_pull,
-                        }
-                    })
-                });
-            let cone_deg = fresh_shooter
-                .as_ref()
-                .map_or(10.0, |shooter| attack::cone_angle_degrees(shooter.weapon));
-            // Приёмочный шов: сам факт подбора направления; очередь из N пуль с промахами обязана насчитать РОВНО ОДИН такой заход.
-            self.inflight.scatter_picks += 1;
-            let scattered = scatter_miss_in(
-                &self.world.entities,
-                &mut self.world.rng,
-                &self.world.alignment,
-                shooter_index,
-                target_index,
-                muzzle,
-                aim,
-                cone_deg,
-            );
-            let (stray, offset) = (scattered.victim, Some(scattered.offset));
-            match (fresh_shooter, stray) {
-                (Some(shooter), Some((victim, distance))) => {
-                    // Target по ЗАДЕТОМУ: его броня/тыл/сопротивления/пул — как у цели выше.
-                    let mut resolved = (bullet, None, offset);
-                    if let (Some(victim_body), Some(victim_health)) = (
-                        Self::body_of(&self.world.entities, victim),
-                        Self::body_of(&self.world.entities, victim).and_then(|body| body.health),
-                    ) {
-                        let worn = victim_body
-                            .inventory
-                            .iter_group(crate::logic::death::Group::Body)
-                            .find_map(|(_, item)| item.armor(&self.level.item_tables));
-                        let bare;
-                        let armor = match worn {
-                            Some(armor) => armor,
-                            None => {
-                                bare = damage::bare_body_armor();
-                                &bare
-                            }
-                        };
-                        let victim_aim = Vec3::new(
-                            victim_body.position[0],
-                            victim_body.position[1],
-                            vision::eye_height(
-                                victim_body.position[2],
-                                victim_body.stance == movepoints::Stance::Crouch,
-                            ),
-                        );
-                        let victim_target = attack::Target {
-                            aim: victim_aim,
-                            armor: Some(armor),
-                            from_rear: Self::shot_from_rear(
-                                victim_body.facing_degrees,
-                                muzzle,
-                                victim_aim,
-                            ),
-                            resistances: victim_body.resistances,
-                            health: victim_health,
-                            vehicle: victim_body.is_vehicle,
-                        };
-                        resolved = (
-                            attack::resolve_certain_hit(
-                                &shooter,
-                                &victim_target,
-                                bullet.accuracy_percent,
-                                distance,
-                                &mut self.world.rng,
-                            ),
-                            Some(victim),
-                            offset,
-                        );
-                    }
-                    resolved
+        if bullet.hit {
+            return match self.body_across_bullet(shooter_index, target_index, muzzle, aim) {
+                Some((victim, distance)) => {
+                    let (bullet, victim) = self.bullet_into_victim(
+                        shot,
+                        shooter_index,
+                        muzzle,
+                        victim,
+                        distance,
+                        bullet,
+                    );
+                    (bullet, victim, None)
                 }
-                _ => (bullet, None, offset),
-            }
-        } else {
-            (bullet, None, None)
+                None => (bullet, None, None),
+            };
         }
+        let cone_deg = Self::body_of(&self.world.entities, shooter_index)
+            .and_then(|body| Self::body_weapon(body, &self.level.item_tables))
+            .map_or(10.0, |(weapon, _)| attack::cone_angle_degrees(weapon));
+        // Приёмочный шов: сам факт подбора направления; очередь из N пуль с промахами обязана насчитать РОВНО ОДИН такой заход.
+        self.inflight.scatter_picks += 1;
+        let scattered = scatter_miss_in(
+            &self.world.entities,
+            &mut self.world.rng,
+            &self.world.alignment,
+            shooter_index,
+            target_index,
+            muzzle,
+            aim,
+            cone_deg,
+        );
+        let offset = Some(scattered.offset);
+        match scattered.victim {
+            Some((victim, distance)) => {
+                let (bullet, victim) =
+                    self.bullet_into_victim(shot, shooter_index, muzzle, victim, distance, bullet);
+                (bullet, victim, offset)
+            }
+            None => (bullet, None, offset),
+        }
+    }
+
+    /// Первое тело на отрезке «дуло → прицел» попавшей пули, кроме стрелка и цели, и дистанция до его цилиндра; `None` — путь до цели свободен.
+    /// Трасса пули — узкая маска `128` (`sub_5BDE90`, `{ДИЗ 0x5BDEC6: push 0x80}`): ни команды, ни отношения она не спрашивает, так что ловит любого — своего, нейтрала, врага; сидящий в машине пулю НЕ перехватывает ([`Self::bodies_on_map`]).
+    fn body_across_bullet(
+        &self,
+        shooter_index: usize,
+        target_index: usize,
+        muzzle: Vec3,
+        aim: Vec3,
+    ) -> Option<(usize, f32)> {
+        let across: Vec<BodyCandidate> = self
+            .bodies_on_map()
+            .filter(|&(index, _)| index != shooter_index && index != target_index)
+            .map(|(index, placement)| BodyCandidate {
+                id: index as u32,
+                base: placement.position,
+                lying: false,
+                posed: None,
+            })
+            .collect();
+        match shot::line_of_fire(muzzle, aim, None, &across) {
+            shot::LineOfFire::BlockedByBody { id, distance, .. } => Some((id as usize, distance)),
+            _ => None,
+        }
+    }
+
+    /// Пуля, которую трасса привела в тело `victim` (не в цель): попадание без броска точности по ЗАДЕТОМУ — его броня, тыл, сопротивления, пул ([`attack::resolve_certain_hit`]).
+    /// `(пуля, None)` — у задетого нет пула или у стрелка оружия: пуля остаётся как есть.
+    fn bullet_into_victim(
+        &mut self,
+        shot: &ActiveShot,
+        shooter_index: usize,
+        muzzle: Vec3,
+        victim: usize,
+        distance: f32,
+        bullet: attack::BulletResolved,
+    ) -> (attack::BulletResolved, Option<usize>) {
+        let Some(shooter) = Self::body_of(&self.world.entities, shooter_index).and_then(|body| {
+            Self::body_weapon(body, &self.level.item_tables).map(|(weapon, ammo)| attack::Shooter {
+                muzzle,
+                weapon,
+                ammo,
+                unit_accuracy: body.effective_accuracy(),
+                fixed_accuracy: body.vehicle_shot_accuracy(),
+                sitting: body.stance == movepoints::Stance::Crouch,
+                current_mp: shot.mp_at_pull,
+            })
+        }) else {
+            return (bullet, None);
+        };
+        let Some(victim_body) = Self::body_of(&self.world.entities, victim) else {
+            return (bullet, None);
+        };
+        let Some(victim_health) = victim_body.health else {
+            return (bullet, None);
+        };
+        let worn = victim_body
+            .inventory
+            .iter_group(crate::logic::death::Group::Body)
+            .find_map(|(_, item)| item.armor(&self.level.item_tables));
+        let bare;
+        let armor = match worn {
+            Some(armor) => armor,
+            None => {
+                bare = damage::bare_body_armor();
+                &bare
+            }
+        };
+        let victim_aim = Vec3::new(
+            victim_body.position[0],
+            victim_body.position[1],
+            vision::eye_height(
+                victim_body.position[2],
+                victim_body.stance == movepoints::Stance::Crouch,
+            ),
+        );
+        let victim_target = attack::Target {
+            aim: victim_aim,
+            armor: Some(armor),
+            from_rear: Self::shot_from_rear(victim_body.facing_degrees, muzzle, victim_aim),
+            resistances: victim_body.resistances,
+            health: victim_health,
+            vehicle: victim_body.is_vehicle,
+        };
+        let resolved = attack::resolve_certain_hit(
+            &shooter,
+            &victim_target,
+            bullet.accuracy_percent,
+            distance,
+            &mut self.world.rng,
+        );
+        (resolved, Some(victim))
     }
 
     /// Интервал между пулями очереди: длина записи `autoshot_sound` на число пуль ({ВЫВ}; `*_as.wav` записан на всю очередь — Mark8_as: 12 пуль за 1.17 с, Penta2_as: 7 за 0.74 с). `None` — не очередь, одна пуля или записи нет в паках.
@@ -1551,7 +1581,7 @@ struct PricedShot {
 
 /// Почему пуля не вылетела ([`GameScene::trace_first_bullet`]).
 enum Untraced {
-    /// Первая пуля очереди не нашла линии стрельбы ни к одной кости цели: отказ с репликой и строкой ([`GameScene::refuse_line_of_fire`]).
+    /// Первая пуля очереди не нашла линии стрельбы ни к одной кости цели (стена; у стрелка не из отряда — ещё и не-враждебное тело): отказ с репликой и строкой ([`GameScene::refuse_line_of_fire`]).
     NoLineOfFire,
     /// Нет таблицы, тела или оружия, отказ резолвера: пуля просто не идёт.
     NotFired,

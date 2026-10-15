@@ -446,3 +446,79 @@ fn the_pick_ray_passes_an_open_door_and_stops_at_a_closed_one() {
         "открытая дверь не перехватывает луч: {opened:?}"
     );
 }
+
+/// Прохожий между бойцом отряда и целью: линии огня он НЕ закрывает. `sub_5B9540` для стороны `4` шаг 2 (тела) пропускает целиком (`{ДИЗ 0x5B9642 cmp eax,4; je 0x5B9714}`), отказ `no_lof` бывает только от геометрии;
+/// пуля летит точно по прицелу, и её трасса (`sub_5BDE90`, маска `128`) ловит первое тело на пути — прохожего. Краснеет на прежнем поведении: первая пуля молча отказывала по всем телам карты, патрон оставался, ОД сгорали, в ленте пусто (живая проверка `h_house`: Катрин трижды по controller_w через downpeople).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_bystander_between_a_squad_shooter_and_the_target_takes_the_bullet() {
+    let mut scene = real_h_house();
+    let target = scene
+        .body_numbers()
+        .find(|&n| {
+            scene.body(n).subteam == "police"
+                && scene.body(n).health.is_some()
+                && !scene.body(n).is_vehicle
+        })
+        .expect("h_house seats a police-subteam patroller");
+    let shooter = scene
+        .player_squad_people()
+        .map(|(number, _)| number)
+        .next()
+        .expect("на h_house за игрока стоит Хакер");
+    let bystander = scene
+        .bodies()
+        .find(|&(number, placement)| {
+            number != shooter
+                && number != target
+                && turn::side_of_team(&placement.team) == Some(turn::Side::Civilian)
+        })
+        .map(|(number, _)| number)
+        .expect("h_house places a civilian");
+    // Над картой геометрии нет: мешать может только тело. Прицел не по оси.
+    let at = scene.body(shooter).position;
+    let sky = at[2] + 50.0;
+    scene.body_mut(shooter).position = [at[0], at[1], sky];
+    scene.body_mut(bystander).position = [at[0] + 4.0, at[1] + 1.0, sky];
+    scene.body_mut(target).position = [at[0] + 8.0, at[1] + 2.0, sky];
+    lof_arm(&mut scene, shooter);
+    scene.body_mut(shooter).current_mp = Some(100);
+    // Точность за сотню: процент зажат в 100, попадание без броска — пуля идёт ровно по прицелу.
+    scene.body_mut(shooter).accuracy = Some(1000.0);
+    let mag_before = r6_rounds_left(&scene, shooter);
+    let target_hp = scene.body(target).health.as_ref().map(|h| h.current);
+    let bystander_hp = scene.body(bystander).health.as_ref().map(|h| h.current);
+    let lines_before = scene.messages.lines.len();
+
+    assert!(
+        scene.debug_fire_between(shooter, target),
+        "фабрика: стрелку отряда тела не мешают"
+    );
+    let played = scene.debug_finish_shot();
+
+    assert!(
+        r6_rounds_left(&scene, shooter) < mag_before,
+        "пуля вылетела -- патрон списан"
+    );
+    assert!(
+        played
+            .iter()
+            .any(|&(_, action)| action == Action::ShootRecoil),
+        "пуля вылетела -- отдача играется: {played:?}"
+    );
+    assert!(
+        scene.body(bystander).health.as_ref().map(|h| h.current) < bystander_hp,
+        "пулю поймал прохожий"
+    );
+    assert_eq!(
+        scene.body(target).health.as_ref().map(|h| h.current),
+        target_hp,
+        "до цели пуля не дошла"
+    );
+    assert!(
+        !scene.messages.lines[lines_before..]
+            .iter()
+            .any(|line| line.contains("Помеха на линии стрельбы")),
+        "отказа линии нет -- выстрел состоялся"
+    );
+}
