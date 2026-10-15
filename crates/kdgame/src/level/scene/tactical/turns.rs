@@ -665,6 +665,13 @@ impl GameScene {
         }
         // Хвост шага 6: раны в живые каналы (`sub_526BE0` рядом с `sub_526B50`) и телеметрия ожога.
         if let Some(burn) = ground_burn {
+            // Удар идёт через `EntityDamagerImp` с флагами `0xF` (`push 0xf` у `0x5308FC`): бит 4 — строка ленты `aiu_entity_damaged` ({ДИЗ} `sub_584D60` → `sub_5299B0`), как у пули и взрыва.
+            if burn.points > 0 {
+                self.announce_damage_pairs(
+                    index,
+                    &[(burn.points, crate::logic::items::DamageType::Flame)],
+                );
+            }
             self.wound_channels_after_health_change(
                 index,
                 burn.health_after.current - burn.health_before,

@@ -202,7 +202,7 @@ impl GameScene {
     }
 
     /// ≙ тик опасной зоны `PassDrv` (слот 3 `sub_5BF2B0`): на каждом ВОШЕДШЕМ шаге маршрута. Тело смотрит клетку под собой (`cell+0x2C` ≙ [`EffectManager::fire_amount_at`](crate::level::effects::EffectManager::fire_amount_at)); если клетка горит и слово активности несло бит «разрешение урона зоны» ([`activity::DRV_ZONE_DAMAGE`], бит 4 флаг-слова `PassDrv`, [`ActiveMovement::zone_damage`]), счётчик `strategy[+88]` ([`PopulationPlacement::fire_steps`]) растёт, и КАЖДЫЙ ПЯТЫЙ шаг наносит урон `amount` (RiskSiteImp+4 — сумма flame-пары взрыва-поджигателя) типом 6 = flame ({ДИЗ} `sub_584A50`: величина из слота 1 источника `sub_516700` = `fld [ecx+4]`, тип захардкожен) по существующему damage-пути: резист flame из `people.txt` ([`damage::route`]), flame НЕ входит в порог разрыва тела.
-    /// Урон ТОЛЬКО за шаги: стоящее в огне тело не горит — ветки «начала хода в огне» в `sub_5BF2B0` нет. Счётчик живёт на теле, не на маршруте: 5 шагов по огню двумя прогулками дают тот же один урон, что одна пятишаговая.
+    /// Здесь урон ТОЛЬКО за шаги (ветки стояния в `sub_5BF2B0` нет); стоящее в огне тело горит в начале своего хода — шаг 6 `sub_530710` ([`Self::begin_side_turn`]). Счётчик живёт на теле, не на маршруте: 5 шагов по огню двумя прогулками дают тот же один урон, что одна пятишаговая.
     pub(in crate::level::scene) fn scorch_walker_on_fire(
         &mut self,
         walker: usize,
@@ -264,6 +264,10 @@ impl GameScene {
         // Раны — в живые каналы (`sub_526BE0` рядом с `sub_526B50`).
         let fire_steps = placement.fire_steps;
         self.wound_channels_after_health_change(walker, after.current - before, after);
+        // Флаги удара `0x2F` (`push 0x2f` у `0x5BF4E6`): бит 4 — строка ленты `aiu_entity_damaged` ({ДИЗ} `sub_584D60` → `sub_5299B0`).
+        if points > 0 {
+            self.announce_damage_pairs(walker, &[(points, crate::logic::items::DamageType::Flame)]);
+        }
         eprintln!(
             "kdr level {}: body #{walker} crossed burning hex {hex} -- fire step {fire_steps}, \
              {points} flame damage, hp {before} -> {}{}",

@@ -1356,4 +1356,87 @@ fn the_fifth_burning_step_posts_the_danger_zone_line_when_the_walk_started_off_f
         "две строки (5-й и 10-й горящие шаги); лента: {:?}",
         scene.debug_messages()
     );
+    // Удар идёт с флагами `0x2F`: бит 4 — строка «Повреждение N(ог)» на каждый урон (`sub_584D60` → `sub_5299B0`).
+    let damaged =
+        crate::data::str_res::format2(scene.level.strings.get("aiu_entity_damaged"), &name, "");
+    let hurt = scene
+        .debug_messages()
+        .iter()
+        .filter(|line| line.starts_with(damaged.trim_end()))
+        .count();
+    assert_eq!(
+        hurt,
+        2,
+        "две строки урона огнём; лента: {:?}",
+        scene.debug_messages()
+    );
+}
+
+/// Тело, стоящее на горящей клетке, в начале СВОЕГО хода получает удар огнём (шаг 6 `sub_530710`, флаги `0xF`) — каждый ход, пока клетка горит, и каждый раз со строкой ленты «Повреждение N(ог)».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn standing_in_ground_fire_burns_every_own_turn_start_with_a_feed_line() {
+    let mut scene = real_level("h_sandbox");
+    let walker = scene
+        .bodies()
+        .find(|(_, placement)| placement.team == crate::logic::squad::PLAYER_TEAM)
+        .map(|(number, _)| number)
+        .expect("h_sandbox расставляет бойца игрока");
+    scene.body_mut(walker).health = Some(crate::logic::health::Health::full(500));
+    let grid = scene.debug_grid().expect("h_sandbox ships a grid").clone();
+    let hex = scene.body(walker).hex;
+    let mut tries = 0;
+    while scene.debug_fire_amount_at(hex).is_none() && tries < 12 {
+        scene.debug_ignite_ground(grid.hexes[hex].center, 3.0, 4.0);
+        tries += 1;
+    }
+    assert!(
+        scene.debug_fire_amount_at(hex).is_some(),
+        "клетка бойца горит"
+    );
+    let crate::logic::damage::DamageOutcome::Health(points) = damage::route(
+        scene.debug_fire_amount_at(hex).unwrap(),
+        crate::logic::items::DamageType::Flame,
+        scene.body(walker).resistances,
+    ) else {
+        panic!("flame доходит до пула здоровья");
+    };
+    assert!(points > 0);
+    scene.debug_clear_messages();
+    let start = scene.body(walker).health.unwrap().current;
+    for turn in 1..=3 {
+        scene.begin_side_turn(turn::Side::Player);
+        assert_eq!(
+            scene.body(walker).health.unwrap().current,
+            start - turn * points,
+            "ход {turn}: удар огнём на начале хода"
+        );
+    }
+    let placement = scene.body(walker);
+    let name = if placement.display_name.trim().is_empty() {
+        placement.sys_name.clone()
+    } else {
+        placement.display_name.clone()
+    };
+    let want = crate::data::str_res::format2(
+        scene.level.strings.get("aiu_entity_damaged"),
+        &name,
+        &format!(
+            " {points}({})",
+            scene.level.strings.get(damage::short_name_key(
+                crate::logic::items::DamageType::Flame
+            ))
+        ),
+    );
+    let posted = scene
+        .debug_messages()
+        .iter()
+        .filter(|line| **line == want)
+        .count();
+    assert_eq!(
+        posted,
+        3,
+        "строка урона на каждом из трёх ходов; лента: {:?}",
+        scene.debug_messages()
+    );
 }
