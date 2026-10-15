@@ -322,6 +322,13 @@ impl GameScene {
             .as_ref()
             .and_then(|item| item_common(item, &self.level.item_tables))
             .map_or(String::new(), |common| common.name.clone());
+        // `buy_rank` ≙ `sub_588CB0` → `sub_489950`: имя звания, которого требует товар (`ranks.txt[min_rank]`, тот же `*sub_5842D0() + 12 * n`, что у `hero_rank`); без товара пусто.
+        let buy_rank = trade_item.as_ref().map_or(String::new(), |item| {
+            let min_rank = item_min_rank(item, &self.level.item_tables);
+            self.rank_table()
+                .map(|table| table.name(min_rank).to_owned())
+                .unwrap_or_default()
+        });
         let item_description = trade_item
             .as_ref()
             .and_then(|item| item_common(item, &self.level.item_tables))
@@ -356,6 +363,7 @@ impl GameScene {
             set_widget_text(screen, "quantity", quantity.to_string());
             set_widget_text(screen, "cost", cost.to_string());
             set_widget_text(screen, "description", item_description);
+            set_widget_text(screen, "buy_rank", buy_rank);
             set_widget_text(screen, "sale_cost", sale_cost.to_string());
             // `hero_money` — кошелёк ОТРЯДА, тот же единственный счётчик, что уже показывает виджет `money` у `InventoryScreen` (комментарий к этому полю выше).
             set_widget_text(screen, "hero_money", money.to_string());

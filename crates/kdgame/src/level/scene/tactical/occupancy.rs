@@ -351,12 +351,13 @@ impl GameScene {
         all
     }
 
-    /// Все гексы точек перехода на `grid` — графовая половина [`AnchoredOverlay::joint`], вынесенная, чтобы обе ветки [`Self::grid_overlay_layers`] (с якорем и без) строили её одинаково.
+    /// Гексы ОТКРЫТЫХ точек перехода на `grid` — графовая половина [`AnchoredOverlay::joint`], вынесенная, чтобы обе ветки [`Self::grid_overlay_layers`] (с якорем и без) строили её одинаково. `open` — [`Self::open_exit_slots`]: `sub_526E50` собирает слой из слотов, на которые отвечает «да» слот 9 `dword_70FD74` (тест `sub_5498A0`), закрытые зоны не горят.
     #[must_use]
-    pub(in crate::level::scene) fn joint_hexes(grid: &Grid) -> Vec<[f32; 3]> {
+    pub(in crate::level::scene) fn joint_hexes(grid: &Grid, open: &[u8]) -> Vec<[f32; 3]> {
         let crossings = CrossingPoints::from_grid(grid);
         crossings
             .numbers()
+            .filter(|number| open.contains(number))
             .flat_map(|number| crossings.hexes(number).iter().copied())
             .map(|index| grid.hexes[index].center)
             .collect()

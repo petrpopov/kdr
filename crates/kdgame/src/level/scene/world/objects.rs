@@ -391,6 +391,21 @@ impl GameScene {
         landed
     }
 
+    /// `sub_56CD00`: объект текущего уровня есть в `scripts/pol/sscene_obj.txt`?
+    fn scripted_use(&self, name: &str) -> bool {
+        self.level
+            .assets
+            .read_bytes(crate::logic::objects::SSCENE_OBJ_PATH)
+            .and_then(|bytes| {
+                crate::logic::objects::ScriptUseObjects::parse(
+                    crate::logic::objects::SSCENE_OBJ_PATH,
+                    &bytes,
+                )
+                .ok()
+            })
+            .is_some_and(|list| list.is_scripted_use(&self.level.name, name))
+    }
+
     /// Тело [`Self::apply_object_use`]; исходы реплик пишет в `voices`.
     fn apply_object_use_gated(
         &mut self,
@@ -402,6 +417,22 @@ impl GameScene {
         // Лифт — свой тракт, до дверного разбора полей (у него нет ключей, мудрости и прилавка, рёбра переписывает правило высот).
         if self.objects.lifts.contains_key(&name.to_ascii_lowercase()) {
             return self.use_lift(name, actor_number);
+        }
+        // `sub_567E20`: `sub_56CD00` (список `sscene_obj.txt`) уводит use мимо гейта `sub_566F50` и мимо створки — код `0xC083`, дальше только `on_use`-сцена (она сама открывает дверь). Без этого запертая `beyker_door` (`usewisdom=10000`) на `pd_5floor` не запускала сцену Бейкера.
+        if self.scripted_use(name) {
+            let Some(actor_name) = Self::body_of(&self.world.entities, actor_number)
+                .map(|actor| actor.sys_name.clone())
+            else {
+                return (false, false);
+            };
+            eprintln!(
+                "kdr level {}: {name:?} is a scripted-use object (sscene_obj.txt) -- on_use runs, the gate and the leaf are skipped (sub_56CD00)",
+                self.level.name
+            );
+            crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
+                campaign.object_used(name, Some(&actor_name));
+            });
+            return (true, false);
         }
         // Створка едет или выбита: `UseActivity` двери ещё держит форму (`sub_5BB470`), а выбитая дверь — не дверь (меш снят, `sub_4368E0`); ни гейта, ни расхода ключа, ни переключения.
         if !self.objects.level.opens_as_furniture(name) {

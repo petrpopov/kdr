@@ -88,6 +88,7 @@ impl GameScene {
                 None
             },
             cursor_hex: self.cursor_target_hex(),
+            open_exits: self.open_exit_slots(),
         };
         self.overlay.layers(&self.world, &inputs)
     }
@@ -124,6 +125,8 @@ pub(in crate::level::scene) struct OverlayInputs {
     pub(in crate::level::scene) anchor_hex: Option<usize>,
     /// Гекс под курсором ([`GameScene::cursor_target_hex`]).
     pub(in crate::level::scene) cursor_hex: Option<usize>,
+    /// Слоты выходов, открытых сейчас ([`GameScene::open_exit_slots`]): слой `joint` рисует только их.
+    pub(in crate::level::scene) open_exits: Vec<u8>,
 }
 
 /// Ключ кэша [`GridOverlay::cache`]: пересчёт [`GameScene::grid_overlay_layers`] (волна по всей сетке) нужен, лишь когда реально меняется один из входов, а не на каждый вызов render при видимом оверлее. Именованная структура с запасом на рост, а не голый `Option<usize>`.

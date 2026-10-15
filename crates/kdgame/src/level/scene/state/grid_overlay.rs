@@ -139,7 +139,7 @@ impl GridOverlay {
         // ⚠️ `joint` с ними НЕ гейтится — измерено: слой 2 включается на входе в уровень (`sub_50E610`/`sub_50EC10`) и ни одно из десяти мест вызова `sub_547BB0` его не выключает, зоны выхода горят и на ходу компьютера.
         if !inputs.game_form {
             return GridOverlayLayers {
-                joint: GameScene::joint_hexes(grid),
+                joint: GameScene::joint_hexes(grid, &inputs.open_exits),
                 ..GridOverlayLayers::default()
             };
         }
@@ -154,7 +154,13 @@ impl GridOverlay {
         // Волна от собственной клетки сидящего не строится вовсе: его клетка — точка посадки, давно не его. Поведение оригинала для этого случая не разведано — ОТСТУПЛЕНИЕ.
         let carrier_of = |number: usize| world.entities.payload(number).and_then(Body::carrier);
         if let Some(selected) = world.selected.filter(|&index| carrier_of(index).is_some()) {
-            return self.seated_drop_layers(world, grid, selected, walking_path);
+            return self.seated_drop_layers(
+                world,
+                grid,
+                selected,
+                walking_path,
+                &inputs.open_exits,
+            );
         }
         let Some(sealed) = world.sealed_grid.as_ref() else {
             return GridOverlayLayers::default();
@@ -167,12 +173,12 @@ impl GridOverlay {
                 } else {
                     Vec::new()
                 },
-                joint: GameScene::joint_hexes(grid),
+                joint: GameScene::joint_hexes(grid, &inputs.open_exits),
                 ..GridOverlayLayers::default()
             };
         };
 
-        self.refresh_anchored(world, grid, sealed, anchor_hex);
+        self.refresh_anchored(world, grid, sealed, anchor_hex, &inputs.open_exits);
         // Без `unwrap` по построению: ветка выше только что поставила значение, если его не было или оно устарело, — здесь всегда `Some`.
         let Some(anchored) = self.anchored.as_ref() else {
             debug_assert!(false, "anchored_overlay must be Some right after being set");
@@ -203,6 +209,7 @@ impl GridOverlay {
         grid: &Grid,
         selected: usize,
         walking_path: Vec<[f32; 3]>,
+        open_exits: &[u8],
     ) -> GridOverlayLayers {
         let carrier_of = |number: usize| world.entities.payload(number).and_then(Body::carrier);
         let Some(carrier) = carrier_of(selected) else {
@@ -234,7 +241,7 @@ impl GridOverlay {
                 Vec::new()
             },
             front,
-            joint: GameScene::joint_hexes(grid),
+            joint: GameScene::joint_hexes(grid, open_exits),
             land: Vec::new(),
         }
     }
@@ -246,6 +253,7 @@ impl GridOverlay {
         grid: &Grid,
         sealed: &SealedGrid,
         anchor_hex: usize,
+        open_exits: &[u8],
     ) {
         // Кэш устарел, когда якорь СДВИНУЛСЯ, и иначе только когда его явно сбросили — полный набор событий, на которых оригинал перестраивает подсветку, и какие `self.overlay.anchored = None` их воспроизводят, в доке метода. Намеренно НЕ ключуется живым лимитом: так было, и это гоняло весь флуд `PassField::compute` на каждый пройденный гекс
         // ПЛЮС рисовало каждый флуд от УСТАРЕВШЕГО гекса тела (`placement.hex` пишется лишь по прибытии). Замер на `radar`, одна ходьба в 643 тика с вызовом метода на тик: 87.2 мс при ключе по лимиту против 15.1 мс при ключе по одному якорю.
@@ -285,7 +293,7 @@ impl GridOverlay {
                 .into_iter()
                 .map(|index| grid.hexes[index].center)
                 .collect();
-            let joint = GameScene::joint_hexes(grid);
+            let joint = GameScene::joint_hexes(grid, open_exits);
             if let Some(anchored) = self.anchored.as_mut() {
                 anchored.front = front;
                 anchored.joint = joint;

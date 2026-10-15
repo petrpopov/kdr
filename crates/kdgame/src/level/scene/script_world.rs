@@ -1243,6 +1243,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// Метод пересчитывает и СООБЩАЕТ: строка в терминале — способ владельцу увидеть закрытый шлюз `_monorail.act`. Пересчёт через `Self::open_exit_slots`, как у `Self::party_exit`: расхождение «объявлено» и «где можно пройти» невозможно.
     fn refresh_exit_mask(&mut self) {
         let open = self.open_exit_slots();
+        // Слой `joint` собран по прежней маске: сбросить кэш слоёв, чтобы следующий кадр показал новые зоны (`sub_549CF0` → `sub_526E50`).
+        self.overlay.cache = None;
+        self.overlay.invalidate();
         eprintln!(
             "kdr level {}: exit zones now open: {open:?}",
             self.level.name

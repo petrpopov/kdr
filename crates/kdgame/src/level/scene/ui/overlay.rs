@@ -85,7 +85,12 @@ impl GameScene {
         !matches!(
             self.ui.screens.current(),
             GameScreenState::HiddenMovement | GameScreenState::Panic
-        ) && self.ui.scene_mode.screen().is_none()
+        ) && (self.ui.scene_mode.screen().is_none() || self.modal_window_open())
+    }
+
+    /// {ОТСТ владелец} Окно реплики и вопрос да/нет, поднятые внутри катсцены, ловят мышь, поэтому курсор над ними виден, хотя сам экран катсцены его гасит (`sub_4748A0`: `sub_47B860(0)`).
+    fn modal_window_open(&self) -> bool {
+        self.say.window.is_some() || self.questions.any_open()
     }
 
     /// Подготовка кадра оверлея: курсор, подписи, живые данные HUD, раскладки слотов и догрузка картинок (всё, что требует `&mut self`, до того как построитель займёт ресурсы).

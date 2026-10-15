@@ -24,6 +24,7 @@ mod level_shot_camera;
 mod level_sounds;
 mod level_vehicle_monitor;
 mod level_vz_monitors;
+mod level_vz_scripted_use;
 mod logic_alignment_runtime;
 mod logic_carrier_wiring;
 mod logic_computer_use;

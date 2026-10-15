@@ -502,7 +502,6 @@ fn parse_vector3(value: &str) -> Option<[f32; 3]> {
 }
 
 /// Логический путь, как его пишет образ (`sub_55E0E0`: `"scripts/pol/sscene_obj.txt"`).
-#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const SSCENE_OBJ_PATH: &str = "scripts/pol/sscene_obj.txt";
 
 /// `scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель
@@ -514,11 +513,10 @@ pub const SSCENE_OBJ_PATH: &str = "scripts/pol/sscene_obj.txt";
 /// переключает КОД действия use: `sub_5AE860(актёр, объект, 0xC083)` против дверного/ключевого
 /// `0x28083`/`0x8083` — «терминальный» use вместо дверного. Все 13 пар — объекты, чьи
 /// `on_use`-триггеры запускают катсцены (`sscene`): консоли `pc01`–`pc03` и супер-двери на `aqua`,
-/// `console_02` на `m_ship`, `du` на `battlemasters_factory` и т.д. Use-тракт порта файл НЕ читает:
-/// `on_use` у оригинала шёл своей шиной, а код `0xC083` — слой анимации актёра, которого у порта
-/// нет; читатель нужен, чтобы данные были прочитаны и закреплены корпусом, а не выдумана проводка.
+/// `console_02` на `m_ship`, `du` на `battlemasters_factory` и т.д. Use-тракт порта читает файл:
+/// объект из списка идёт мимо гейта `sub_566F50` и створки, сразу в `on_use` (анимации актёра 0xC083
+/// у порта нет); так дверь `beyker_door` с `usewisdom=10000` на `pd_5floor` запускает сцену Бейкера.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub struct ScriptUseObjects {
     pairs: Vec<(String, String)>,
 }
@@ -530,7 +528,6 @@ impl ScriptUseObjects {
     ///
     /// # Errors
     /// Всё, что отвергает [`crate::data::table::split_records`].
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn parse(
         name: &str,
         bytes: &[u8],
@@ -553,7 +550,6 @@ impl ScriptUseObjects {
     /// `sub_56CD00`: идёт ли use ЭТОГО объекта на ЭТОМ уровне скриптовым путём?
     /// Оба сравнения точные (равенство `std::string`).
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn is_scripted_use(&self, level: &str, object: &str) -> bool {
         self.pairs
             .iter()
