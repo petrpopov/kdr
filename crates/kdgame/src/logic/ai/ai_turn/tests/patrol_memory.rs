@@ -242,3 +242,30 @@ fn an_unreachable_chase_cell_already_faced_goes_on_with_think_patrol() {
     assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
     assert_eq!(world.walked_to.last(), Some(&(1, 55)));
 }
+
+/// Достижимая клетка погони в начале нового хода: нога идёт к ней. Прежний вопрос узла «достижима ли ЦЕЛЬ» у тела в погоне (цели в виду нет) всегда отвечал «нет», и погоня сбрасывалась в патрульную точку.
+#[test]
+fn a_reachable_chase_cell_is_walked_to_on_the_next_turn() {
+    let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+    world.sensed.entry(1).and_modify(|s| {
+        s.target = None;
+        s.target_hex = None;
+        s.aimed_at_target = false;
+        s.route_to_target = false;
+        s.patrols = true;
+    });
+    let mut side = AiSide::new(2);
+    side.nodes.insert(1, {
+        let mut node = PatrolNode::new();
+        node.set_state(PatrolState::Pursuit);
+        node.set_patrol_target(Some(77));
+        Node::Patrol(node)
+    });
+    side.begin_turn();
+
+    let tick = side.tick(&mut world);
+
+    assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
+    assert_eq!(world.walked_to, vec![(1, 77)]);
+    assert!(world.draws.is_empty(), "точку патруля не тянули");
+}
