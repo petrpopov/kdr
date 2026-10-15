@@ -37,7 +37,7 @@ pub const PLAYER_TEAM: &str = "player";
 
 /// Можно ли ВЫБРАТЬ курсором тактики тело стороны `team`: выбор курсора `sub_56ED30` и
 /// `SelectCursorMgr::test` независимо гейтят это на `team == 4` ([`PLAYER_TEAM`]); `possess_any` —
-/// отладочный флаг (`-possess-any` / `KeyP`, `crate::core::cli::LaunchOptions::possess_any`),
+/// отладочный флаг (`-possess-any` / `Ctrl+P`, `crate::core::cli::LaunchOptions::possess_any`),
 /// снимающий обе проверки. `sub_56B0E0` (установщик выбора) от стороны не зависит — предикат
 /// проверяют ДО него.
 #[must_use]

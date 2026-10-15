@@ -80,40 +80,6 @@ impl GameScene {
         self.try_body(index).map(|placement| placement.position)
     }
 
-    /// ВЫБРАННОЕ тело бросает гранату из рук в то, над чем курсор, — клавиша `V`.
-    /// ⚠️ Клавиша — своя у порта, как `KeyB` (походка), `KeyC` (стойка), `KeyM` (режим огня), `KeyH` (аптечка): у оригинала горячей клавиши нет — бросок начинается с нижней панели, которая переводит курсор в собственный режим прицеливания `GrenadeThrowManager`, а интерфейса и менеджера курсора для него у порта нет (`crate::logic::cursor_manager`: у порта шесть из тринадцати менеджеров оригинала, среди них нет курсора броска).
-    /// `V` свободна; мнемонические `G` (оверлей) и `T` (тактический курсор) заняты с давних вех, перепривязывать проверенную клавишу ради буквы — худшая сделка.
-    /// В отличие от стрельбы, курсор может быть над ГЕКСОМ, а не телом: оригинал бросает в ТОЧКУ (`sub_567EE0` берёт её прямо из команды, `this+4..12`), прицел в голую землю — обычный случай броска, не вырожденный.
-    pub(in crate::level::scene) fn throw_at_cursor(&mut self) -> bool {
-        // `ThingThrowManager` достижим только через пропускаемую ветку ввода — [`Self::player_input_locked`].
-        if self.player_input_locked() {
-            return false;
-        }
-        let Some(thrower_index) = self.world.selected else {
-            eprintln!(
-                "kdr level {}: no body selected to throw with",
-                self.level.name
-            );
-            return false;
-        };
-        let aim = match self.cursor.pick {
-            Some(Pick::Body { id, .. }) => match self.body_aim_point(id as usize) {
-                Some(point) => point,
-                None => return false,
-            },
-            // Метнуть можно и В named-объект — точка попадания луча и есть цель.
-            Some(Pick::Named { point, .. }) | Some(Pick::Hex { point, .. }) => point,
-            Some(Pick::Miss { .. }) | None => {
-                eprintln!(
-                    "kdr level {}: the cursor is over nothing to throw at",
-                    self.level.name
-                );
-                return false;
-            }
-        };
-        self.throw_between(thrower_index, aim)
-    }
-
     /// Одно тело бросает АКТИВНЫЙ метательный предмет в мировую точку, взрыв достаёт каждого живого
     /// вокруг. Предмет — [`Self::throw_item_slot_of`] ≙ `sub_516A10(inv, 772)` (открывает
     /// `ThingThrowManager`, `sub_5AE600`), не руки; арифметика броска у порта только для гранаты —

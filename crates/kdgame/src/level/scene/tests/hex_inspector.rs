@@ -1,6 +1,13 @@
 //! Режим разработчика и инспектор гекса ([`crate::core::dev_mode`], `debug/hex_inspector.rs`).
 use super::*;
 
+fn ctrl_x(scene: &mut GameScene, ctx: &mut SceneCtx<'_>) {
+    scene.on_event(key_event(KeyCode::ControlLeft, true), ctx);
+    scene.on_event(key_event(KeyCode::KeyX, true), ctx);
+    scene.on_event(key_event(KeyCode::KeyX, false), ctx);
+    scene.on_event(key_event(KeyCode::ControlLeft, false), ctx);
+}
+
 #[test]
 fn hex_steps_counts_edges_on_the_odd_row_layout() {
     use crate::level::scene::debug::hex_steps as steps;
@@ -33,7 +40,7 @@ fn the_debug_keys_do_nothing_outside_developer_mode() {
         god_before,
         "Q без режима разработчика ничего не включает"
     );
-    scene.on_event(key_event(KeyCode::KeyX, true), &mut ctx);
+    ctrl_x(&mut scene, &mut ctx);
     assert!(!crate::core::dev_mode::inspector_on());
     crate::core::dev_mode::set_thread_override(Some(true));
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
@@ -47,7 +54,7 @@ fn the_debug_keys_do_nothing_outside_developer_mode() {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn x_toggles_the_inspector_and_the_report_names_the_hex_and_its_body() {
+fn ctrl_x_toggles_the_inspector_and_the_report_names_the_hex_and_its_body() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
     let sound = SilentPlayer;
@@ -56,9 +63,15 @@ fn x_toggles_the_inspector_and_the_report_names_the_hex_and_its_body() {
     crate::core::dev_mode::set_thread_override(Some(true));
     assert!(!crate::core::dev_mode::inspector_on());
     scene.on_event(key_event(KeyCode::KeyX, true), &mut ctx);
-    assert!(crate::core::dev_mode::inspector_on(), "X включает");
-    scene.on_event(key_event(KeyCode::KeyX, true), &mut ctx);
-    assert!(!crate::core::dev_mode::inspector_on(), "X выключает");
+    scene.on_event(key_event(KeyCode::KeyX, false), &mut ctx);
+    assert!(
+        !crate::core::dev_mode::inspector_on(),
+        "X без Ctrl инспектор не трогает"
+    );
+    ctrl_x(&mut scene, &mut ctx);
+    assert!(crate::core::dev_mode::inspector_on(), "Ctrl+X включает");
+    ctrl_x(&mut scene, &mut ctx);
+    assert!(!crate::core::dev_mode::inspector_on(), "Ctrl+X выключает");
 
     let fighter = squad_body(&scene);
     scene.select(fighter);

@@ -91,6 +91,10 @@ fn remember_shown(key: &str, shown: bool) {
 impl GameScene {
     /// Клавиши блока: `fps_overlay` и `stats_overlay`. Работают под любым окном и на ходу компьютера (блок ничего в игре не меняет), но только при своей галке YOLO. `true` — клавиша съедена.
     pub(in crate::level::scene) fn stats_overlay_key(&mut self, code: KeyCode) -> bool {
+        // Обе клавиши без Ctrl: с Ctrl та же буква уходит отладочным действиям (`P` — «управлять любым»).
+        if self.input.held_keys.ctrl {
+            return false;
+        }
         if self.input.keymap.is(code, "fps_overlay")
             && crate::core::yolo::flag(crate::core::config::YOLO_FPS_COUNTER_KEY)
         {

@@ -37,7 +37,6 @@ pub(in crate::level::scene) enum HotKey {
     PersonCamera,
     HackMode,
     Medikit,
-    Grenade,
     PickUp,
     /// YOLO (E4): отменить последний приказ идти выбранного ([`GameScene::undo_last_move`]).
     UndoMove,
@@ -96,7 +95,6 @@ impl HotKey {
             "person_camera" => Self::PersonCamera,
             "hack_mode" => Self::HackMode,
             "medikit" => Self::Medikit,
-            "grenade" => Self::Grenade,
             "pick_up" => Self::PickUp,
             "undo_move" => Self::UndoMove,
             "squad_columns_show" => Self::SquadColumnsShow,
@@ -487,7 +485,6 @@ impl GameScene {
             | HotKey::PersonCamera
             | HotKey::HackMode
             | HotKey::Medikit
-            | HotKey::Grenade
             | HotKey::PickUp
             | HotKey::UndoMove
             | HotKey::SquadColumnsShow
@@ -637,7 +634,7 @@ impl GameScene {
                     self.cursor.pick_dirty = false;
                 }
             }
-            // `P`: отладочный флаг `-possess-any`.
+            // `Ctrl+P`: отладочный флаг `-possess-any`.
             HotKey::PossessAny => {
                 self.debug.possess_any = !self.debug.possess_any;
                 eprintln!(
@@ -665,10 +662,6 @@ impl GameScene {
                         ),
                     }
                 }
-            }
-            // `V`: граната. Оставлена, хотя это добавка — единственное исключение из «заменять, а не добавлять»: оригинал бросает с панели прицельным курсором `GrenadeThrowManager`, которого у порта нет, и без клавиши гранаты стали бы недостижимы. `X` (выстрел) такого оправдания не имела и УБРАНА: Ctrl-клик — родной триггер, порт его уже разрешает (`CursorManager::Attack`).
-            HotKey::Grenade => {
-                self.throw_at_cursor();
             }
             // `Z`: подобрать предмет с земли под ногами выбранного бойца. У оригинала это перетаскивание из слота `S_GROUND` экрана инвентаря, экрана у порта пока нет; без клавиши `sub_527F80` и `sub_5275C0` в игре не исполнялись бы ни разу, и всё упавшее с убитого лежало бы на земле навсегда. Буква произвольна: мнемоничные заняты, а `U` НЕЛЬЗЯ — Alt-клик уже разрешает `CursorManager::Use`.
             HotKey::PickUp => {

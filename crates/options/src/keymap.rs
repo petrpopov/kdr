@@ -197,7 +197,6 @@ pub const ACTIONS: &[ActionDef] = &[
     a("reset_camera", S::Port, "Сбросить камеру", "Вернуть камеру на место.", Repeat, Port, &["KeyF"]),
     a("tactical_cursor", S::Port, "Свободная камера / тактический курсор", "Только при запуске с флагом -freelook.", Press, Port, &["KeyT"]),
     a("medikit", S::Port, "Аптечка", "Лечит выбранного бойца аптечкой из рюкзака.", Press, Port, &["KeyK"]),
-    a("grenade", S::Port, "Бросить гранату", "Бросок в точку под курсором.", Press, Port, &["KeyV"]),
     a("squad_columns_show", S::Port, "Показать второй столбик бойцов (+)", "Для YOLO «Отряд больше шести»: бойцы сверх шести.", Press, Port, &["Equal"]),
     a("squad_columns_hide", S::Port, "Свернуть второй столбик бойцов (−)", "Для YOLO «Отряд больше шести».", Press, Port, &["Minus"]),
     a("pick_up", S::Port, "Подобрать с земли", "Предмет под ногами выбранного бойца.", Press, Port, &["KeyZ"]),
@@ -205,14 +204,20 @@ pub const ACTIONS: &[ActionDef] = &[
         ctrl: true,
         ..a("undo_move", S::Port, "Отменить ход (YOLO), Ctrl+", "Нужна галка «Отмена хода» на вкладке YOLO.", Press, Port, &["KeyZ"])
     },
-    a("fps_overlay", S::Port, "Счётчик кадров (YOLO)", "Показать или спрятать число кадров в секунду справа. Нужна галка «Счётчик кадров» на вкладке YOLO.", Press, Port, &["F3"]),
-    a("stats_overlay", S::Port, "Статистика игры (YOLO)", "Показать или спрятать справа счёт партии: убитые отрядом и закрытые задания. Нужна галка «Статистика игры» на вкладке YOLO.", Press, Port, &["F12"]),
+    a("fps_overlay", S::Port, "Счётчик кадров (YOLO)", "Показать или спрятать число кадров в секунду справа. Нужна галка «Счётчик кадров» на вкладке YOLO.", Press, Port, &["KeyU"]),
+    a("stats_overlay", S::Port, "Статистика игры (YOLO)", "Показать или спрятать справа счёт партии: убитые отрядом и закрытые задания. Нужна галка «Статистика игры» на вкладке YOLO.", Press, Port, &["KeyP"]),
     a("push_aside", S::Port, "Подвинуть (удерживать, YOLO)", "Удержание и щелчок по союзнику рядом. Нужна галка «Подвинуть союзника» на вкладке YOLO.", Hold, Port, &["KeyD"]),
-    a("possess_any", S::Developer, "Управлять любым", "Управлять любым персонажем.", Press, Developer, &["KeyP"]),
+    ActionDef {
+        ctrl: true,
+        ..a("possess_any", S::Developer, "Управлять любым, Ctrl+", "Управлять любым персонажем.", Press, Developer, &["KeyP"])
+    },
     a("god_squad", S::Developer, "Неуязвимость отряда", "", Press, Developer, &["KeyQ"]),
     a("cheat_health", S::Developer, "Здоровье отряда 999", "", Press, Developer, &["KeyA"]),
     a("cheat_mp", S::Developer, "Очки действия 999", "", Press, Developer, &["KeyO"]),
-    a("hex_inspector", S::Developer, "Инспектор гекса", "", Press, Developer, &["KeyX"]),
+    ActionDef {
+        ctrl: true,
+        ..a("hex_inspector", S::Developer, "Инспектор гекса, Ctrl+", "", Press, Developer, &["KeyX"])
+    },
     a("scene_dump", S::Developer, "Снимок сцены", "Две клавиши: на macOS F11 занята системой. С Shift — весь уровень.", Press, Developer, &["F11", "Backslash"]),
     a("console_toggle", S::Console, "Открыть консоль", "Открыть и закрыть консоль.", Press, Port, &["Backquote"]),
 ];

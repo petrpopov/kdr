@@ -2,7 +2,7 @@ use crate::level::scene::*;
 
 /// Отладка и читы: вселение в любого, диагностика выбора, бессмертные, путь читов и живые настройки.
 pub(in crate::level::scene) struct DebugFlags {
-    /// Отладка (`-possess-any` / `KeyP` вживую): обходит проверку [`crate::logic::squad::can_select`].
+    /// Отладка (`-possess-any` / `Ctrl+P` вживую): обходит проверку [`crate::logic::squad::can_select`].
     pub(in crate::level::scene) possess_any: bool,
     /// Консоль сверху (`~`): открыта ли, строка ввода, история, вывод и реестр команд ([`console`]).
     pub(in crate::level::scene) console: console::Console,

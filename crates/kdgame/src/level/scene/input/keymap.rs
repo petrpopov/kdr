@@ -212,18 +212,15 @@ mod tests {
             (KeyCode::Space, "center_camera"),
             (KeyCode::KeyF, "reset_camera"),
             (KeyCode::KeyT, "tactical_cursor"),
-            (KeyCode::KeyP, "possess_any"),
             (KeyCode::KeyY, "person_camera"),
             (KeyCode::KeyH, "hack_mode"),
             (KeyCode::KeyK, "medikit"),
-            (KeyCode::KeyV, "grenade"),
             (KeyCode::KeyD, "push_aside"),
             (KeyCode::Equal, "squad_columns_show"),
             (KeyCode::Minus, "squad_columns_hide"),
             (KeyCode::KeyQ, "god_squad"),
             (KeyCode::KeyA, "cheat_health"),
             (KeyCode::KeyO, "cheat_mp"),
-            (KeyCode::KeyX, "hex_inspector"),
             (KeyCode::ArrowUp, "camera_up"),
             (KeyCode::ArrowDown, "camera_down"),
             (KeyCode::ArrowLeft, "camera_left"),
@@ -235,8 +232,7 @@ mod tests {
             (KeyCode::KeyG, "swap_modifier"),
             (KeyCode::F1, "helper_hint"),
             (KeyCode::F11, "scene_dump"),
-            (KeyCode::F3, "fps_overlay"),
-            (KeyCode::F12, "stats_overlay"),
+            (KeyCode::KeyU, "fps_overlay"),
             (KeyCode::Backquote, "console_toggle"),
             (KeyCode::Backslash, "scene_dump"),
         ];
@@ -245,6 +241,12 @@ mod tests {
         }
         // `Z` -- подбор; та же буква с Ctrl -- отмена хода (YOLO), они разведены флагом `ctrl` в реестре.
         assert_eq!(keymap.ids_for(KeyCode::KeyZ), ["pick_up", "undo_move"]);
+        // `P` -- статистика (YOLO), Ctrl+P -- «управлять любым»; Ctrl+X -- инспектор гекса (отладка).
+        assert_eq!(
+            keymap.ids_for(KeyCode::KeyP),
+            ["stats_overlay", "possess_any"]
+        );
+        assert_eq!(keymap.ids_for(KeyCode::KeyX), ["hex_inspector"]);
         let digits = [
             KeyCode::Digit1,
             KeyCode::Digit2,
@@ -263,7 +265,7 @@ mod tests {
         let bound: usize = keymap.by_key.values().map(Vec::len).sum();
         assert_eq!(
             bound,
-            old.len() + digits.len() + 2, // + `Z`: подбор и Ctrl+Z (отмена хода)
+            old.len() + digits.len() + 5, // + `Z`, `P` (по два действия) и Ctrl+X
             "лишних клавиш в умолчаниях нет"
         );
     }

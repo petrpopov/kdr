@@ -136,7 +136,7 @@ impl GameScene {
         }
     }
 
-    /// Отладочный флаг: что именно он обходит — [`crate::logic::squad::can_select`]. [`Self::load_debug`] зовёт сеттер один раз сразу после построения для `-possess-any`; `KeyP` (`Self::on_event`) — снова, вживую, переключить посреди сессии.
+    /// Отладочный флаг: что именно он обходит — [`crate::logic::squad::can_select`]. [`Self::load_debug`] зовёт сеттер один раз сразу после построения для `-possess-any`; `Ctrl+P` (`Self::on_event`) — снова, вживую, переключить посреди сессии.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn possess_any(&self) -> bool {

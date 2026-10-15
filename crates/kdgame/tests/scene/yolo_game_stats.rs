@@ -113,16 +113,16 @@ fn a_squad_kill_is_counted_saved_and_shown() {
 
     // Блок справа: без галки клавиша мертва, с галкой F12 показывает счёт.
     kdgame::core::yolo::set_thread_flag(YOLO_GAME_STATS_KEY, Some(false));
-    press(&mut scene, KeyCode::F12);
+    press(&mut scene, KeyCode::KeyP);
     assert!(scene.debug_stats_overlay_lines().is_empty());
     kdgame::core::yolo::set_thread_flag(YOLO_GAME_STATS_KEY, Some(true));
-    press(&mut scene, KeyCode::F12);
+    press(&mut scene, KeyCode::KeyP);
     let lines = scene.debug_stats_overlay_lines();
     assert!(
         lines.iter().any(|line| line == "Убито отрядом: 1"),
         "{lines:?}"
     );
-    press(&mut scene, KeyCode::F12);
+    press(&mut scene, KeyCode::KeyP);
     assert!(
         scene.debug_stats_overlay_lines().is_empty(),
         "вторая F12 прячет блок"

@@ -317,9 +317,9 @@ pub const YOLO_IMPLANT_EXTRACTION_KEY: &str = "port.yolo.implant_extraction";
 /// Ключ порта (YOLO): сканер — `0` импульс 1.64, `1` постоянный рентген как в доремастере, см. [`crate::core::yolo_gear`].
 pub const YOLO_SCANNER_MODE_KEY: &str = "port.yolo.scanner_mode";
 
-/// Ключ порта (YOLO): счётчик кадров по клавише `fps_overlay` (`F3`), см. `crate::level::scene` (оверлей статистики).
+/// Ключ порта (YOLO): счётчик кадров по клавише `fps_overlay` (`U`), см. `crate::level::scene` (оверлей статистики).
 pub const YOLO_FPS_COUNTER_KEY: &str = "port.yolo.fps_counter";
-/// Ключ порта (YOLO): статистика партии по клавише `stats_overlay` (`F12`): убитые отрядом и закрытые задания ([`crate::logic::game_stats`]).
+/// Ключ порта (YOLO): статистика партии по клавише `stats_overlay` (`P`): убитые отрядом и закрытые задания ([`crate::logic::game_stats`]).
 pub const YOLO_GAME_STATS_KEY: &str = "port.yolo.game_stats";
 /// Служебный ключ порта: счётчик кадров сейчас показан (клавиша переключает, состояние переживает перезапуск).
 pub const FPS_SHOWN_KEY: &str = "port.overlay.fps_shown";
