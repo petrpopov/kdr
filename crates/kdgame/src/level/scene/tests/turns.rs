@@ -999,3 +999,44 @@ fn a_full_round_of_turns_ticks_the_ground_fire_once() {
         saved.iter().map(|fire| fire.turns).collect::<Vec<_>>()
     );
 }
+
+/// Событие `5` шины от ожога: удар огня идёт через `EntityDamagerImp` с флагами `0xF` ({ДИЗ 0x5308FC}), бит `8` рассылает событие ({ДИЗ 0x584F32..0x584F4A}) с НУЛЕВЫМ атакующим ({ДИЗ 0x584A66}); гражданский `CivilianNode` (`sub_59AD60` → `sub_598AB0`) пугается и без стрелка. Прежде гражданскому порт сообщал только о пуле.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_civilian_burned_at_the_start_of_its_turn_is_told_it_was_hit() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let civilian = scene
+        .bodies()
+        .find(|(_, placement)| {
+            matches!(placement.behaviour, ai_table::Behaviour::RandomNpc(_))
+                && placement.health.is_some()
+                && !placement.is_gone()
+        })
+        .map(|(number, _)| number)
+        .expect("h_house ставит гуляющего гражданского");
+    let hex = scene.body(civilian).hex;
+    let centre = scene.world.grid.as_ref().expect("grid").hexes[hex].center;
+    for _ in 0..40 {
+        if scene.debug_fire_amount_at(hex).is_some() {
+            break;
+        }
+        scene.debug_ignite_ground(centre, 4.0, 10.0);
+    }
+    assert!(
+        scene.debug_fire_amount_at(hex).is_some(),
+        "предусловие: гекс гражданского горит"
+    );
+    scene.body_mut(civilian).health = Some(crate::logic::health::Health {
+        current: 100,
+        max: 100,
+    });
+    assert!(scene.body(civilian).civilian_hit.is_none());
+    let side = turn::side_of_team(&scene.body(civilian).team).expect("сторона гражданского");
+    scene.begin_side_turn(side);
+    assert_eq!(
+        scene.body(civilian).civilian_hit,
+        Some(None),
+        "удар без хозяина: событие есть, атакующего нет"
+    );
+}

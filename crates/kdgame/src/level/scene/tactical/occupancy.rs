@@ -264,6 +264,8 @@ impl GameScene {
         // Раны — в живые каналы (`sub_526BE0` рядом с `sub_526B50`).
         let fire_steps = placement.fire_steps;
         self.wound_channels_after_health_change(walker, after.current - before, after);
+        // Бит `8` флагов `0x2F`: событие `5` шины с нулевым атакующим — гражданский, обжёгшийся на шаге, пугается и бежит ([`Self::note_civilian_hit_without_attacker`]).
+        self.note_civilian_hit_without_attacker(walker);
         // Флаги удара `0x2F` (`push 0x2f` у `0x5BF4E6`): бит 4 — строка ленты `aiu_entity_damaged` ({ДИЗ} `sub_584D60` → `sub_5299B0`).
         if points > 0 {
             self.announce_damage_pairs(walker, &[(points, crate::logic::items::DamageType::Flame)]);

@@ -261,7 +261,7 @@ impl AiSide {
                     {
                         // Обработчику нужен мир: `sub_598AB0` не только пишет поля, но и зовёт `sub_545F70(.., 1)` и пускает тело БЕЖАТЬ ([`CivilianWorld::set_gait`]).
                         let mut bound = CivilianBody { world, body };
-                        node.on_hit(&mut bound, Some(hit));
+                        node.on_hit(&mut bound, hit);
                     }
                 }
                 if sensed.can_act {
@@ -357,8 +357,28 @@ impl AiSide {
         let entry = self
             .nodes
             .get_mut(&body)
-            .expect("the node was inserted just above"); // re-focus the node through its own ignore list -- the engine's
-                                                         // Разность `sub_5B7F10(visible, ignore, &rest)` по набору УЗЛА. Первая уцелевшая цель становится фокусом кадра; вторая — `next_target`, что прерывание `1` («нет линии огня») отдаёт узлу, когда он бросает текущую. С пустым списком ничего не перезапрашивается.
+            .expect("the node was inserted just above");
+        // Порядок `thinkAttack` движка: «выбрать клетку обстрела ПЕРВЫМ (`*(this+12) == 1`), переключать по прерыванию ПОСЛЕ»; блок перепозиции фазы 1 проваливается в `switch` по прерыванию, только когда победитель — собственная клетка тела. Поэтому на проходе, где выбор клетки ещё впереди,
+        // код `1` («нет линии огня») не должен дойти до автомата: он потратил бы ход тела до перепозиции. Проход — `first_pass` порта (`repositioned` чистится в `begin_turn`, фаза `1` движка пишется на границе хода); тело, чей компаратор не отвечает клеткой вовсе (охрана дальности, `fixedtech`), пропускает выбор и подавление.
+        let first_pass = !self.repositioned.contains(&body);
+        // Список игнорирования читают ТОЛЬКО обработчики атаки: вызывающие разности `sub_5B7F10` — `sub_59CEB0`, `sub_5A00D0`, `sub_5A80B0`, `sub_5A9000`, `sub_5AB170` (граф вызовов), у штурмового `sub_5A5B10` — встроенная `sub_5A33E0`. Остальные состояния (патруль, сбор, лечение, погоня) берут лучшего из ПОЛНОГО видимого набора (`sub_5B4950` → `sub_5B5240`).
+        // Порт перефокусирует в любом состоянии: вход в атаку и её первый проход у него один кадр, и кадру нужна цель разности {ВЫВ}. Ослепить тело это не может — пустая разность отдаёт полный набор (`refocus_through_ignore_list`). Прежде отдавала «цели нет»: полицейский china_town, раз упёршийся в линию огня по Катрин, следующие ходы шёл мимо неё в `thinkThingTake`, «не видя» её.
+        let in_attack = matches!(
+            entry.state(),
+            NodeState::Fixed(State::Attack)
+                | NodeState::Assault(AssaultState::Attack)
+                | NodeState::Patrol(PatrolState::Attack)
+        );
+        // Фаза `1` (ретейк хода) чистит список ДО разности: {ДИЗ 0x5A0211 `cmp [edi+0xC],1` / `jne` / 0x5A0217 `lea ecx,[edi+0x64]` / `call 0x473D30`} у патруля; так же `0x59CFF1` (стационарный, `this+88`) и `0x5A5C56` (штурмовой, `this+96`). Без этого цель, раз попавшая в список, оставалась в нём на все следующие ходы.
+        if in_attack && first_pass {
+            match entry {
+                Node::Fixed(node) => node.clear_ignored(),
+                Node::Assault(node) => node.clear_ignored(),
+                Node::Patrol(node) => node.clear_ignored(),
+                Node::Civilian(_) | Node::Bot(_) | Node::Bus(_) | Node::Alarmist(_) => {}
+            }
+        }
+        // Разность `sub_5B7F10(visible, ignore, &rest)` по набору УЗЛА. Первая уцелевшая цель становится фокусом кадра; вторая — `next_target`, что прерывание `1` («нет линии огня») отдаёт узлу, когда он бросает текущую. С пустым списком ничего не перезапрашивается.
         let ignored: &[usize] = match entry {
             Node::Fixed(node) => node.ignored_targets(),
             Node::Assault(node) => node.ignored_targets(),
@@ -366,9 +386,6 @@ impl AiSide {
             Node::Civilian(_) | Node::Bot(_) | Node::Bus(_) | Node::Alarmist(_) => &[],
         };
         refocus_through_ignore_list(world, body, ignored, &mut sensed);
-        // Порядок `thinkAttack` движка: «выбрать клетку обстрела ПЕРВЫМ (`*(this+12) == 1`), переключать по прерыванию ПОСЛЕ»; блок перепозиции фазы 1 проваливается в `switch` по прерыванию, только когда победитель — собственная клетка тела. Поэтому на проходе, где выбор клетки ещё впереди,
-        // код `1` («нет линии огня») не должен дойти до автомата: он потратил бы ход тела до перепозиции. Проход — `first_pass` порта (`repositioned` чистится в `begin_turn`, фаза `1` движка пишется на границе хода); тело, чей компаратор не отвечает клеткой вовсе (охрана дальности, `fixedtech`), пропускает выбор и подавление.
-        let first_pass = !self.repositioned.contains(&body);
         let mut effects = NodeEffects::default();
         let ctx = ChildCtx {
             body,
@@ -458,11 +475,15 @@ fn refocus_through_ignore_list(
             visible.push(current);
         }
     }
-    let live: Vec<usize> = visible
-        .into_iter()
+    let rest: Vec<usize> = visible
+        .iter()
+        .copied()
         .filter(|target| !ignored.contains(target))
         .collect();
-    sensed.next_target = live.get(1).copied();
+    // Пустая разность — выбор из ПОЛНОГО набора, а не «цели нет»: {ДИЗ 0x5A026C `cmp [ebp-0x30],0` / 0x5A0281 `je` → `push [ebp-0x28]` (полный набор) в `sub_5B5240`} у патруля, так же `0x59D057` (стационарный) и `0x5A5CB5` (штурмовой). Список игнорирования лишь отодвигает цель, пока есть другая; ослепить тело он не может.
+    // «Следующая» — что останется в разности, когда текущую добавят в список (ветка кода `1`, повторный `sub_5B7F10`); при пустой разности там пусто и после вставки.
+    sensed.next_target = rest.get(1).copied();
+    let live: Vec<usize> = if rest.is_empty() { visible } else { rest };
     match live.first().copied() {
         // Фокус уже та цель, что назвал `sense`: ничего не перезапрашивается.
         Some(focus) if sensed.target == Some(focus) => {}
@@ -701,6 +722,14 @@ fn tick_patrol_node(
     if node.state() == PatrolState::Patrol && ins.item_site.is_some() && ins.item_site == here {
         ins.item_site = None;
     }
+    // `thinkPursuit` «идем в заданную точку»: пустой маршрут `sub_55C2E0` к `+80/+84` пишет в пару СВОЮ клетку (`sub_5B5370(me)`), и следующий проход идёт веткой «стоим на клетке погони» — поворот к `+92/+96`, затем `thinkPatrol` {ПСК sub_5A1E80}. Клетку погони «враг скрылся» берут из места врага (`+92/+96`), а его клетку занимает он сам: волна в занятую клетку не входит, маршрут пуст — тело поворачивается туда, где видело врага.
+    if node.state() == PatrolState::Pursuit {
+        if let Some(target) = node.patrol_target() {
+            if Some(target) != here && !world.hex_reachable(body, target) {
+                node.set_patrol_target(here);
+            }
+        }
+    }
     // «Стоим на запомненной точке» (`+80/+84 == here`): сбор на точке, сдача погони; тот же вопрос, что у chase-пары штурмовика.
     ins.at_remembered_position = node.patrol_target().is_some() && node.patrol_target() == here;
     if node.state() == PatrolState::Pursuit && ins.at_remembered_position {
@@ -736,8 +765,9 @@ fn tick_patrol_node(
             effects.alert_about = Some((target, AI_ALERT_RANGE_ASSAULT));
         }
     }
-    if before != PatrolState::Pursuit && node.state() == PatrolState::Pursuit {
-        effects.consume_trigger = node.last_trigger();
+    // Клетку триггера забирает только ВХОД в погоню по триггеру (`thinkPatrol`/`thinkThingTake`/`thinkCure`, хвосты `+76`/`+44`); «враг скрылся» из `thinkAttack` идёт к месту врага и флагов не трогает {ДИЗ 0x5A0B31..0x5A0B4B}.
+    if let Some(trigger) = node.take_entered_trigger() {
+        effects.consume_trigger = Some(trigger);
     }
     ticked
 }
