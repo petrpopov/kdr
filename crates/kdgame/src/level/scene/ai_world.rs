@@ -608,7 +608,7 @@ impl AiWorld for GameScene {
         let Some(sealed) = self.world.sealed_grid.as_ref() else {
             return Vec::new();
         };
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.occupancy_for_mover(body);
         let field = PassField::compute(sealed, here, occupant_lookup(&occupancy));
         let reachable: Vec<usize> = field.reachable(budget).filter(|&hex| hex != here).collect();
         let Some(zone) = zone else {
@@ -643,7 +643,7 @@ impl AiWorld for GameScene {
         let here = self.body_hex(body)?;
         let sealed = self.world.sealed_grid.as_ref()?;
         // Волна погони (`sub_55A080`, mode 5): занятые клетки блокируют и ПИШУТСЯ в таблицу подходов. Хвост «давить врагов» `sub_55C3F0` не при чём — он ветки ТЕХНИКИ, а боты пешие ([`Self::walker_occupancy`] остаётся при своих вызывающих).
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.occupancy_for_mover(body);
         let field = PassField::compute(sealed, here, occupant_lookup(&occupancy));
         let id = u32::try_from(target).ok()?;
         field.blocker(id).map(|blocker| blocker.from)

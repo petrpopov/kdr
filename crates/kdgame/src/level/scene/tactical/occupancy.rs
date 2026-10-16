@@ -10,6 +10,20 @@ impl GameScene {
         self.world.occupancy_by_hex()
     }
 
+    /// Занятость для волны, которую ведёт ИИ-тело `mover`: клетки, занятые им САМИМ, свободны. Тест прохода `{ДИЗ sub_55AC80}` блокирует клетку, только когда её оккупант не ходящий (`v9 != *(this + 1)`), — весь габарит, а не одна стартовая клетка: паук (`small`, семь клеток) иначе не выходил из центра своего корпуса, и каждый выбор точки ИИ отвечал «мне некуда ходить».
+    /// У хода игрока то же делает [`Self::walker_occupancy`] (с правилом «давить врагов», которое ИИ-сторону не касается).
+    pub(in crate::level::scene) fn occupancy_for_mover(&self, mover: usize) -> Vec<Option<u32>> {
+        let mut occupancy = self.occupancy_by_hex();
+        if let Ok(own) = u32::try_from(mover) {
+            for slot in &mut occupancy {
+                if *slot == Some(own) {
+                    *slot = None;
+                }
+            }
+        }
+        occupancy
+    }
+
     /// Клетки ПОЛОСЫ корпуса для перехода `from →dir` (без проверки занятости) — геометрия `sub_55C860`/`sub_55C8F0`; [`Self::cut_path_at_swept_blockade`] применяет её к пути.
     pub(in crate::level::scene) fn hull_strip_hexes(
         &self,

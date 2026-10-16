@@ -212,7 +212,7 @@ impl GameScene {
         let Some(mover) = self.try_body(body) else {
             return ApproachPlan::Nowhere;
         };
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.occupancy_for_mover(body);
         let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
         let mut seen = self
             .visible_bodies_matching(body, |other| self.hostile_between(body, other))
@@ -310,7 +310,7 @@ impl GameScene {
             sealed.width,
             sealed.height,
         );
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.occupancy_for_mover(body);
         let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
         let reachable = ai_node::keep_reachable(
             &raw,
@@ -498,7 +498,7 @@ impl GameScene {
         }
         let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.occupancy_for_mover(body);
         let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
         let candidates: Vec<usize> = field
             .reachable(budget)
@@ -736,7 +736,7 @@ impl GameScene {
         if mover.hex == target {
             return None;
         }
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.occupancy_for_mover(body);
         let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
         let sealed = self.world.sealed_grid.as_ref()?;
         let path = field.path_to(sealed, target)?;
@@ -787,7 +787,7 @@ impl GameScene {
         let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
         let anchor = Vec3::from_array(self.try_body(other)?.position);
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.occupancy_for_mover(body);
         let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
         let distance =
             |hex: usize| Vec3::from_array(sealed.hexes[hex].center).distance_squared(anchor);
