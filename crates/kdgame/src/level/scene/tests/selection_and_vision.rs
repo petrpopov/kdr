@@ -1168,10 +1168,10 @@ fn hostile_bodies_do_not_block_a_player_side_vehicle() {
     );
 }
 
-/// «Доехал и встал» (джип вообще не мог никуда поехать): полоса корпуса ([`GameScene::cut_path_at_swept_blockade`] ≙ `sub_55AD30`) режет путь на первом переходе, чья полоса занята МИРНЫМ телом; враждебное тело полосу не блокирует (его давят).
+/// Полоса корпуса в ВОЛНЕ (`sub_55AD30` → `sub_55C3F0`): шаг машины запрещён, когда за клеткой полосы (сосед по направлению шага) стоит МИРНОЕ тело; враждебное ходоку-игроку тело шаг не держит (его давят). Отказ оригинал делает в самой волне, поэтому машина объезжает, а не «доезжает и встаёт».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
+fn the_hull_strip_holds_a_step_only_before_a_non_hostile_body() {
     let Some(mut scene) = china_town_for_vehicles() else {
         return;
     };
@@ -1182,38 +1182,40 @@ fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
         .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
     let grid = scene.debug_grid().expect("china_town ships a grid").clone();
     let jeep_hex = scene.body(jeep).hex;
-    // Ищем направление с СВОБОДНЫМ первым шагом и СВОБОДНОЙ клеткой полосы: вокруг джипа на живой карте людно, хардкод клетки не переживёт чужие расстановки.
     let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
+    // Направление, где первый шаг волны открыт, а за средней клеткой полосы свободно: вокруг джипа на живой карте людно, хардкод клетки не переживёт чужие расстановки.
+    let step_open = |scene: &GameScene, dir: usize| -> Option<usize> {
+        let step = crate::logic::hex::neighbour(jx, jy, dir).and_then(|(x, y)| grid.index(x, y))?;
+        let occupancy = scene.walker_occupancy(jeep, scene.body(jeep));
+        let sealed = scene.world.sealed_grid.as_ref()?;
+        let field = scene.walker_pass_field(jeep, sealed, jeep_hex, &occupancy);
+        (field.distance(step) == Some(1)).then_some(step)
+    };
     let found = (0..6).find_map(|dir| {
-        let step1 =
-            crate::logic::hex::neighbour(jx, jy, dir).and_then(|(x, y)| grid.index(x, y))?;
-        if scene.debug_occupant_of_hex(step1).is_some() {
-            return None;
-        }
-        let strip_cell = scene
-            .debug_hull_strip(jeep, jeep_hex, dir)
-            .into_iter()
-            .find(|&hex| hex != step1 && scene.debug_occupant_of_hex(hex).is_none())?;
-        let step2 = crate::logic::hex::neighbour(jx, jy, (dir + 1) % 6)
-            .and_then(|(x, y)| grid.index(x, y))
-            .filter(|&hex| scene.debug_occupant_of_hex(hex).is_none())?;
-        Some((step1, step2, strip_cell))
+        step_open(&scene, dir)?;
+        let strip = scene.debug_hull_strip(jeep, jeep_hex, dir);
+        let middle = *strip.get(strip.len() / 2)?;
+        let (sx, sy) = grid.coords(middle)?;
+        let beyond =
+            crate::logic::hex::neighbour(sx, sy, dir).and_then(|(x, y)| grid.index(x, y))?;
+        scene
+            .debug_occupant_of_hex(beyond)
+            .is_none()
+            .then_some((dir, beyond))
     });
-    let Some((step1, step2, strip_cell)) = found else {
-        eprintln!("skip: no free strip cell around the jeep on this map seed");
+    let Some((dir, beyond)) = found else {
+        eprintln!("skip: no open step with a free cell beyond the jeep's hull strip");
         return;
     };
-    let path = vec![step1, step2];
 
-    // МИРНОЕ тело на клетке полосы первого перехода.
-    let moru = a_player_mechanic(&mut scene, strip_cell);
-    let cut = scene.cut_path_at_swept_blockade(jeep, path.clone());
+    // МИРНОЕ тело за клеткой полосы: этот шаг волна машины не делает.
+    let moru = a_player_mechanic(&mut scene, beyond);
     assert!(
-        cut.len() < path.len(),
-        "мирное тело в полосе обязано остановить машину до перехода"
+        step_open(&scene, dir).is_none(),
+        "мирное тело за полосой обязано закрыть шаг машины в самой волне"
     );
 
-    // ВРАЖДЕБНОЕ тело там же: полоса чиста, путь цел (его давят). Чужое People-тело (НЕ переведённое в отряд — слово стороны остаётся 2/8, ключ враждебности — его субкоманда) с враждебной игроку «police».
+    // ВРАЖДЕБНОЕ тело там же: шаг открыт (его давят). Чужое People-тело с враждебной игроку «police».
     let enemy = scene
         .bodies()
         .find(|(number, placement)| {
@@ -1228,15 +1230,22 @@ fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
         })
         .map(|(number, _)| number)
         .expect("на карте есть чужое тело");
-    let moru_hex = scene.body(moru).hex;
-    assert!(scene.debug_teleport_body(enemy, moru_hex));
+    // Мирного уводим подальше от джипа, чтобы на клетке за полосой стоял один враг.
+    let far = (0..grid.hexes.len())
+        .find(|&hex| {
+            grid.coords(hex)
+                .is_some_and(|(x, y)| x.abs_diff(jx) + y.abs_diff(jy) > 12)
+                && scene.debug_occupant_of_hex(hex).is_none()
+                && !crate::logic::hex::hex_is_solid(&grid.hexes[hex])
+        })
+        .expect("на карте есть свободная клетка вдали от джипа");
+    assert!(scene.debug_teleport_body(moru, far));
+    assert!(scene.debug_teleport_body(enemy, beyond));
     scene.body_mut(enemy).subteam = "police".to_owned();
     assert!(scene.hostile_between(jeep, enemy));
-    let full = scene.cut_path_at_swept_blockade(jeep, path.clone());
-    assert_eq!(
-        full.len(),
-        path.len(),
-        "враждебное тело не блокирует полосу — машина давит его"
+    assert!(
+        step_open(&scene, dir).is_some(),
+        "враждебное тело шаг машины не держит — машина давит его"
     );
 }
 

@@ -263,7 +263,29 @@ impl GridOverlay {
         };
         if stale {
             let occupancy = world.occupancy_by_hex();
-            let field = PassField::compute(sealed, anchor_hex, occupant_lookup(&occupancy));
+            // Машина-якорь: волна по полосе корпуса, свой габарит не блокирует (`sub_55C270` → слот визитора машины `sub_55D4C0`, проверка «жилец — не сам ходящий» 0x55C489).
+            let anchor_rings = occupancy
+                .get(anchor_hex)
+                .copied()
+                .flatten()
+                .and_then(|index| usize::try_from(index).ok())
+                .and_then(|number| GameScene::body_of(&world.entities, number))
+                .map_or(0, |placement| placement.footprint_rings);
+            let anchor_owner = occupancy.get(anchor_hex).copied().flatten();
+            let wave_occupancy: Vec<Option<u32>> = if anchor_rings > 0 {
+                occupancy
+                    .iter()
+                    .map(|&slot| slot.filter(|&id| Some(id) != anchor_owner))
+                    .collect()
+            } else {
+                occupancy.clone()
+            };
+            let field = PassField::compute_hull(
+                sealed,
+                anchor_hex,
+                anchor_rings,
+                occupant_lookup(&wave_occupancy),
+            );
             // Какое тело занимает гекс якоря — решается ОДИН раз здесь (переиспользуя `occupancy`, уже построенный для `occupant_lookup`) и кэшируется в `AnchoredOverlay`: настоящий лимит `MP / mp_per_hex` ниже И быстрый путь `GameScene::overlay_anchor_movement` читают одно разрешение, промах кэша платит одно выделение `occupancy_by_hex`, не два-три (`AnchoredOverlay::anchor_index`).
             let anchor_index = occupancy
                 .get(anchor_hex)
@@ -287,7 +309,7 @@ impl GridOverlay {
                 .map(|anchored| {
                     anchored
                         .field
-                        .border(sealed, budget_hexes, occupant_lookup(&occupancy))
+                        .border(sealed, budget_hexes, occupant_lookup(&wave_occupancy))
                 })
                 .unwrap_or_default()
                 .into_iter()

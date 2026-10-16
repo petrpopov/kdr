@@ -213,7 +213,7 @@ impl GameScene {
             return ApproachPlan::Nowhere;
         };
         let occupancy = self.occupancy_for_mover(body);
-        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
         let mut seen = self
             .visible_bodies_matching(body, |other| self.hostile_between(body, other))
             .unwrap_or_default();
@@ -311,7 +311,7 @@ impl GameScene {
             sealed.height,
         );
         let occupancy = self.occupancy_for_mover(body);
-        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
         let reachable = ai_node::keep_reachable(
             &raw,
             |(x, y)| {
@@ -499,7 +499,7 @@ impl GameScene {
         let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
         let occupancy = self.occupancy_for_mover(body);
-        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
         let candidates: Vec<usize> = field
             .reachable(budget)
             .filter(|&hex| hex != mover.hex)
@@ -737,7 +737,7 @@ impl GameScene {
             return None;
         }
         let occupancy = self.occupancy_for_mover(body);
-        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
         let sealed = self.world.sealed_grid.as_ref()?;
         let path = field.path_to(sealed, target)?;
         if path.is_empty() {
@@ -788,7 +788,7 @@ impl GameScene {
         let mover = self.try_body(body)?;
         let anchor = Vec3::from_array(self.try_body(other)?.position);
         let occupancy = self.occupancy_for_mover(body);
-        let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
         let distance =
             |hex: usize| Vec3::from_array(sealed.hexes[hex].center).distance_squared(anchor);
         // Все гексы, которых поле вообще достигает. Лимит ОД применяет `MovingBody::start` позже, как для клика игрока: маршрут может быть длиннее очков хода и проходится, сколько хватит.

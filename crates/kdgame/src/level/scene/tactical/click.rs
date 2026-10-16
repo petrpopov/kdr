@@ -260,7 +260,7 @@ impl GameScene {
         let mut occupancy = self.walker_occupancy(index, placement);
         // YOLO «приказы нескольким бойцам»: чужие идущие пути заняты (выключено — ничего).
         self.reserve_concurrent_routes(index, &mut occupancy);
-        let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(index, sealed, start_hex, &occupancy);
         let Some(path) = field.path_to(sealed, target_hex) else {
             eprintln!(
                 "kdr level {}: body #{index}: hex {target_hex} is unreachable from hex {start_hex}",
@@ -278,8 +278,6 @@ impl GameScene {
         }
         let route_hexes = path.len();
         let budget = self.walk_budget_hexes(index);
-        // «Доехал и встал»: полоса корпуса — ПОСТФИЛЬТР пути ([`Self::walker_occupancy`]): обрезка на первом переходе, чья полоса занята не-врагом.
-        let path = self.cut_path_at_swept_blockade(index, path);
         eprintln!(
             "kdr level {}: move order ACCEPTED for body #{index}: {} hexes, {} -> {target_hex}",
             self.level.name,
