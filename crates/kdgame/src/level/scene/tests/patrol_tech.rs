@@ -199,3 +199,60 @@ fn a_rocket_tank_with_a_target_in_range_fires_and_stays_put() {
         "танк сдвинулся на {drift:.2}: после выстрела машина сдаёт ход, а не подъезжает"
     );
 }
+
+/// Жалоба владельца 2026-10-16 (лог 18-05-07): ракетный танк въезжал между ограждениями cityhall (клетки 2637/2710/2781/2854), где его корпус в 19 клеток налезал на `big_block_03`/`strlamp_08`. У оригинала шаг машины проверяет ПОЛОСУ корпуса — ребро каждой клетки переднего края и соседа за ним (`sub_55AD30` → `sub_55C8F0` → `sub_55C3F0`, {ДИЗ 0x55C443 `cmp …, 50h; jge`}), поэтому корпус в сплошную клетку не въезжает вовсе.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_rocket_tank_wave_never_puts_its_hull_onto_a_solid_cell() {
+    install_triggerless_campaign();
+    let mut h_house = real_h_house();
+    crate::logic::campaign::with(|campaign| campaign.set_phase(3));
+    let mut scene = h_house
+        .arrive_at_named_level("cityhall", None)
+        .expect("cityhall поставляется");
+    install_triggerless_campaign();
+    let tank = scene
+        .bodies()
+        .find(|(_, p)| p.sys_name == "rocket_tank_police" && p.health.is_some())
+        .map(|(i, _)| i)
+        .expect("на cityhall фазы 3 стоит ракетный танк");
+    assert_eq!(
+        scene.body(tank).footprint_rings,
+        2,
+        "танк large — 19 клеток"
+    );
+    // Клетка, с которой танк в логе поехал к ограждениям (44.0, 55.4).
+    assert!(scene.debug_teleport_body(tank, 3320));
+    let grid = scene.world.grid.clone().expect("сетка");
+    let sealed = scene.world.sealed_grid.as_ref().expect("сетка");
+    let occupancy = scene.occupancy_for_mover(tank);
+    // Волна с живыми телами карты и та же волна по пустой карте (тела cityhall плотно обступают танк, пустая проверяет геометрию по всей улице).
+    let crowded = scene.walker_pass_field(tank, sealed, 3320, &occupancy);
+    let empty = crate::logic::path::PassField::compute_hull(sealed, 3320, 2, |_| None);
+    for (name, field) in [("с телами", &crowded), ("пустая", &empty)] {
+        for hex in [2710, 2781, 2854] {
+            assert_eq!(
+                field.distance(hex),
+                None,
+                "волна {name}: корпус танка на клетке {hex} налез бы на бетонный блок/фонарь"
+            );
+        }
+        for hex in field.reachable(u32::MAX) {
+            let (x, y) = grid.coords(hex).expect("клетка в сетке");
+            for (cx, cy) in crate::logic::hex::footprint(x, y, 2) {
+                let Some(cell) = grid.index(cx, cy) else {
+                    continue;
+                };
+                assert!(
+                    !crate::logic::hex::hex_is_solid(&sealed.hexes[cell]),
+                    "волна {name} поставила центр танка на {hex}, а корпус накрыл сплошную клетку {cell}"
+                );
+            }
+        }
+    }
+    let reached = empty.reachable(u32::MAX).count();
+    assert!(
+        reached > 100,
+        "танк вообще ездит: {reached} клеток в пустой волне"
+    );
+}
