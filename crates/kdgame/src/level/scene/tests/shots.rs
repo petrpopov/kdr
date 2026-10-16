@@ -223,11 +223,13 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
 
     // ИИ: за 200 попыток задевание враждебного соседа обязано случиться, а цель и не-враждебные не задеваются НИКОГДА (гейты кандидата).
     let mut strays = 0;
+    let candidates = scene.bullet_bodies(&[enemy]);
     for _ in 0..200 {
         let stray = scatter_first_miss_in(
             &scene.world.entities,
             &mut scene.world.rng,
             &scene.world.alignment,
+            &candidates,
             enemy,
             target,
             muzzle,
@@ -266,12 +268,14 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
         .entities
         .set_team(enemy, registry::TEAM_PLAYER_SQUAD);
     scene.body_mut(enemy).team = squad::PLAYER_TEAM.to_owned();
+    let candidates = scene.bullet_bodies(&[enemy]);
     for _ in 0..24 {
         assert_eq!(
             scatter_first_miss_in(
                 &scene.world.entities,
                 &mut scene.world.rng,
                 &scene.world.alignment,
+                &candidates,
                 enemy,
                 near_left,
                 muzzle,

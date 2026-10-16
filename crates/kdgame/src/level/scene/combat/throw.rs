@@ -596,18 +596,21 @@ impl GameScene {
     }
 
     /// Конец трассы пули по направлению `delta` от дула: `sub_5208F0` берёт ближайшее из уровня (исход 2), объекта (4) и тела (3), иначе точка на `50` вдоль луча (`this+40 = origin + dir * 50`, исход 1).
-    /// Возвращает точку конца и единичное направление. Тела — все на карте, кроме стрелка (цель не исключена: отклонённый луч может зацепить и её).
-    pub(in crate::level::scene) fn miss_ray_end(
+    /// Тела — все на карте, кроме стрелка (цель не исключена: отклонённый луч может зацепить и её), машины своим ящиком позы ([`Self::bullet_bodies`]).
+    pub(in crate::level::scene) fn bullet_trace_end(
         &mut self,
         shooter: usize,
         muzzle: Vec3,
         delta: Vec3,
-    ) -> (Vec3, Vec3) {
+    ) -> BulletTraceEnd {
         // {ДИЗ sub_5208F0} `v7 = dir * 50.0 + origin`: длина луча без попаданий.
         let trace_reach = 50.0;
         let direction = delta.normalize_or_zero();
         if direction == Vec3::ZERO {
-            return (muzzle, direction);
+            return BulletTraceEnd {
+                point: muzzle,
+                body: None,
+            };
         }
         let geometry = {
             let Self {
@@ -628,21 +631,21 @@ impl GameScene {
             )
         };
         let reach = geometry.as_ref().map_or(trace_reach, |hit| hit.distance);
-        let bodies: Vec<BodyCandidate> = self
-            .bodies_on_map()
-            .filter(|&(index, _)| index != shooter)
-            .map(|(index, placement)| BodyCandidate {
-                id: index as u32,
-                base: placement.position,
-                lying: false,
-                posed: None,
-            })
-            .collect();
-        let end = match shot::line_of_fire(muzzle, muzzle + direction * reach, None, &bodies) {
-            shot::LineOfFire::BlockedByBody { point, .. } => point,
-            _ => muzzle + direction * reach,
-        };
-        (end, direction)
+        let bodies = self.bullet_bodies(&[shooter]);
+        match shot::line_of_fire(muzzle, muzzle + direction * reach, None, &bodies) {
+            shot::LineOfFire::BlockedByBody {
+                id,
+                point,
+                distance,
+            } => BulletTraceEnd {
+                point,
+                body: Some((id as usize, distance)),
+            },
+            _ => BulletTraceEnd {
+                point: muzzle + direction * reach,
+                body: None,
+            },
+        }
     }
 
     /// Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), точка падения — ровно точка прицела (разброса нет: `this+4 = *a3`), полёт тот же `_GrenadeTracer`;
@@ -923,4 +926,12 @@ pub(in crate::level::scene) fn solid_object_hit(
         }
     }
     best
+}
+
+/// Где кончилась трасса пули ([`GameScene::bullet_trace_end`]).
+pub(in crate::level::scene) struct BulletTraceEnd {
+    /// Точка конца: тело, геометрия или `50` вдоль луча.
+    pub(in crate::level::scene) point: Vec3,
+    /// Тело, в которое упёрлась трасса (исход `3`), и дистанция до его объёма.
+    pub(in crate::level::scene) body: Option<(usize, f32)>,
 }

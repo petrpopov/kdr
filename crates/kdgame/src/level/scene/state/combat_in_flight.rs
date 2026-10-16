@@ -34,6 +34,8 @@ pub(in crate::level::scene) struct CombatInFlight {
     /// Остаток патронов машин, которые уже стреляли: номер тела → остаток (`VehicleContext+0x44` оригинала). Нет записи — остаток начальный, колонка `shots` строки `tech.txt` ([`GameScene::machine_ammo_of`]).
     /// В сейв идёт отдельным куском `SaveData::machine_ammo` (у оригинала ячейка пишется, `sub_518A20`); старый файл без куска даёт начальный остаток.
     pub(in crate::level::scene) machine_ammo: std::collections::BTreeMap<usize, i32>,
+    /// Тестовый шов: ящик позы тела для трассы пули, заданный руками (безоконный прогон позы не знает): номер тела → нижний и верхний углы ([`GameScene::bullet_posed_box`]).
+    pub(in crate::level::scene) posed_box_seam: std::collections::BTreeMap<usize, ([f32; 3], [f32; 3])>,
 }
 
 /// Отказ линии стрельбы на первой пуле очереди ([`CombatInFlight::line_refusals`]).

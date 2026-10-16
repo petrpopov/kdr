@@ -487,6 +487,7 @@ impl GameScene {
             last_shot_from_rear: None,
             line_refusals: Vec::new(),
             machine_ammo: std::collections::BTreeMap::new(),
+            posed_box_seam: std::collections::BTreeMap::new(),
         }
     }
 
