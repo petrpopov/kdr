@@ -435,6 +435,10 @@ fn a_model_tracer_answers_its_flight_and_finishes() {
         manager.model_tracer_draws(4.5).is_empty(),
         "после прилёта модели нет"
     );
+    assert!(
+        !table().particle_materials().contains(&"item.skel"),
+        "скелет модели — не материал шейдера эффектов"
+    );
 }
 
 /// `LineBallEffect` (id 27) — выстрельный слой «шаров электрической линии»: прилёт `now + dist/VelFactor` из колонки 3 (за Length/Width/PartLifeTime), шары рефорнятся в сегменте за головой и снимаются прилётом.
