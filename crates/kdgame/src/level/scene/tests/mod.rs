@@ -34,6 +34,7 @@ mod concurrent_orders;
 mod console;
 mod console_commands;
 mod containers;
+mod cursor_mesh;
 mod cutscene_input;
 mod death;
 mod debug_port;
