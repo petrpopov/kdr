@@ -69,7 +69,7 @@ impl GpuScene for GameScene {
         self.rig.camera.advance_spline(dt.as_secs_f32());
         // Начальный ход камеры, один раз, на первом кадре с отрядом (гипотеза — см. `Self::squad_introduced`).
         if !self.world.squad_introduced {
-            if let Some(position) = self.focus_subject_position() {
+            if let Some(position) = self.entry_focus_position() {
                 self.center_camera_on_body(position);
                 self.world.squad_introduced = true;
             }

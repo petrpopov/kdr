@@ -615,7 +615,7 @@ impl GameScene {
                 self.run_hud_action(crate::level::hud::HudAction::NextItem);
             }
             // `Space` (0x39): камера к выбранному бойцу за родные 0.2 с (`0x3E4CCCCD`), посадка на `Camera::FOCUS_DISTANCE` = 11 под 45° (`sub_494300` + `sub_4939E0`).
-            // Без выбора — к отряду (`Self::focus_subject_position`).
+            // Без выбора камера стоит: ветка зовёт `sub_494300` только при `GameForm+48 != 0` (`Self::focus_subject_position`).
             HotKey::CenterCamera => {
                 if let Some(position) = self.focus_subject_position() {
                     self.center_camera_on_body(position);

@@ -813,3 +813,100 @@ fn space_focuses_the_seated_body_through_his_carrier() {
              а не на точку посадки"
     );
 }
+
+/// Игрок сдаёт ход, кольцо крутится, пока ход не вернётся к нему: компьютерная сторона кончает ход только своими кадрами (её `end_turn` ничего не делает).
+fn pass_the_turn_round_to_the_player(scene: &mut GameScene) {
+    scene.debug_end_turn();
+    assert_ne!(
+        scene.current_turn_side(),
+        Some(turn::Side::Player),
+        "ход сдан"
+    );
+    for _ in 0..20_000 {
+        scene.pump_turn_ring();
+        if scene.current_turn_side() == Some(turn::Side::Player) {
+            return;
+        }
+    }
+    panic!("ход не вернулся игроку: {:?}", scene.current_turn_side());
+}
+
+/// Снять выбор так, как снимает игрок, — клавишей `Esc`.
+fn deselect_by_escape(scene: &mut GameScene) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::Escape, false), &mut ctx);
+    assert_eq!(scene.world.selected, None, "Esc снимает выбор");
+}
+
+/// «Можно нажать пробел, и камера всё равно сфокусируется на хакере, а не должна вообще». `sub_56A420`: ветка `Space` (`byte_70DBC1`) зовёт `Cameraman::MoveTo` только при `GameForm+48 != 0`. Краснеет на прежнем запасном варианте «без выбора — к первому телу отряда».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn space_without_a_selection_leaves_the_camera_where_it_is() {
+    quiet_after_load();
+    let mut scene = real_h_house();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let body = a_squad_body_of(&scene);
+    assert!(scene.debug_select(body));
+    scene.rig.camera.cancel_flight();
+    scene.on_event(key_event(KeyCode::Space, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::Space, false), &mut ctx);
+    assert!(
+        scene.rig.camera.flight_target().is_some(),
+        "с выбором пробел ведёт камеру к бойцу"
+    );
+
+    deselect_by_escape(&mut scene);
+    scene.rig.camera.cancel_flight();
+    scene.on_event(key_event(KeyCode::Space, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::Space, false), &mut ctx);
+    assert_eq!(
+        scene.rig.camera.flight_target(),
+        None,
+        "без выбора пробел камеру не трогает"
+    );
+}
+
+/// (решение владельца) Ход вернулся игроку: камера летит к бойцу, выбранному до сдачи хода.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_returned_turn_flies_the_camera_to_the_selected_fighter() {
+    quiet_after_load();
+    let mut scene = real_h_house();
+    let body = a_squad_body_of(&scene);
+    assert!(scene.debug_select(body));
+    scene.rig.camera.cancel_flight();
+    pass_the_turn_round_to_the_player(&mut scene);
+    assert_eq!(scene.world.selected, Some(body), "выбор пережил ход ИИ");
+    let target = scene
+        .rig
+        .camera
+        .flight_target()
+        .expect("на возврате хода камера летит к выбранному");
+    let position = scene.body(body).position;
+    let distance = ((target.x - position[0]).powi(2) + (target.y - position[1]).powi(2)).sqrt();
+    assert!(
+        distance < 1.5,
+        "камера летит к выбранному бойцу ({distance:.2} от него)"
+    );
+}
+
+/// (решение владельца) Ход вернулся игроку, а выбран никто: камера остаётся там, где её оставил ход ИИ.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_returned_turn_without_a_selection_leaves_the_camera_alone() {
+    quiet_after_load();
+    let mut scene = real_h_house();
+    let body = a_squad_body_of(&scene);
+    assert!(scene.debug_select(body));
+    deselect_by_escape(&mut scene);
+    scene.rig.camera.cancel_flight();
+    let pose = scene.rig.camera.pose();
+    pass_the_turn_round_to_the_player(&mut scene);
+    assert_eq!(scene.rig.camera.flight_target(), None, "полёта нет");
+    assert_eq!(scene.rig.camera.pose(), pose, "камера стоит, где стояла");
+}

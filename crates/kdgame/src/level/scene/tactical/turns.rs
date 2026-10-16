@@ -810,6 +810,13 @@ impl GameScene {
         let Some(number) = self.turn.player_walk.slot() else {
             // `sub_550490(FormMgr, 1)` — обход кончился, занавес поднят, ход у игрока.
             self.ui.forms.enter_game(&mut self.ui.screens);
+            // (решение владельца) Ход вернулся игроку: камера летит к бойцу, выбранному до сдачи хода; без выбора остаётся там, где её оставил ход ИИ.
+            // Только ВОЗВРАТ хода (счётчик > 1): первый ход начинается при загрузке, там камеру ставят вход на уровень, сейв и сценарий.
+            if self.turn.counter > 1 {
+                if let Some(position) = self.focus_subject_position() {
+                    self.center_camera_on_body(position);
+                }
+            }
             return;
         };
         // `sub_556CA0` целиком: `sub_5AD060` (оценка селектора + assign), при поведении — `sub_550B40` (СТРОКА В ЛЕНТУ, не экран), затем `sub_5AD010`. Оценка и строка — в [`Self::refresh_panic`]; `None` (нет морали/таблицы/тела) читается как `Normal`, как у `AiSide::panic_gate`.
