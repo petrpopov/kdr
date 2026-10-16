@@ -25,13 +25,8 @@ impl GameScene {
             .filter(|&(index, _)| index != shooter && !exclude.contains(&index))
             // Игроку тела не блокируют вовсе; не-игроку — только те, кто не враждебен ему.
             .filter(|&(index, _)| !side_is_player && !self.hostile_between(shooter, index))
-            .map(|(index, placement)| BodyCandidate {
-                id: index as u32,
-                base: placement.position,
-                lying: false,
-                posed: None,
-                mesh: None,
-            })
+            // Широкий луч `sub_51FFD0` спрашивает тот же меш сущности, что пуля ([`Self::bullet_body`]).
+            .map(|(index, placement)| self.bullet_body(index, placement.position))
             .collect()
     }
 
@@ -1392,35 +1387,54 @@ impl GameScene {
         (bullet, None, scattered.offset)
     }
 
-    /// Объёмы тел карты для трассы пули, кроме `exclude`: каждое тело на карте ([`Self::bodies_on_map`]) со своим ящиком позы, если он известен ([`Self::bullet_posed_box`]), иначе стоячим цилиндром.
-    /// {ДИЗ 0x51FFD0} широкий луч подбора отклонения обходит реестр сущностей и для каждой зовёт трассу её меша (`sub_547DA0`: слот `+0x2C` меша сущности); трасса пули `sub_4993C0` (маска `0x80`) — тот же меш.
+    /// Объёмы тел карты для трассы пули, кроме `exclude`: каждое тело на карте ([`Self::bodies_on_map`]) треугольниками своей текущей позы, если она известна ([`Self::bullet_hit_mesh`]), иначе стоячим цилиндром.
+    /// {ДИЗ 0x51FFD0} широкий луч подбора отклонения обходит реестр сущностей и для каждой зовёт трассу её меша (`sub_547DA0` → слот `+0x2C` = `RealEntity::trace`, {ДИЗ 0x44A9C0}); трасса пули `sub_5208F0` (маска `0x80`, бит `8` снят — путь меша, а не `trace+as_box`) — тот же меш.
     pub(in crate::level::scene) fn bullet_bodies(&self, exclude: &[usize]) -> Vec<BodyCandidate> {
         self.bodies_on_map()
             .filter(|&(index, _)| !exclude.contains(&index))
-            .map(|(index, placement)| BodyCandidate {
-                id: index as u32,
-                base: placement.position,
-                lying: false,
-                posed: self.bullet_posed_box(index),
-                mesh: None,
-            })
+            .map(|(index, placement)| self.bullet_body(index, placement.position))
             .collect()
     }
 
-    /// Ящик нарисованной позы МАШИНЫ в мире — объём, по которому её ловит пуля. Оригинал трассирует меш сущности ({ДИЗ 0x51FFD0} → `sub_547DA0`), а танк — не человек: стоячий цилиндр `0.5` оставлял пустыми его бока, и пуля, летевшая в корпус, считалась промахом.
-    /// {ВЫВ} ящик позы, а не сами треугольники: тот же приём, что у трупа под курсором ([`crate::logic::pick::BodyCandidate::posed`]). У людей остаётся цилиндр. `None` — не машина, тело не нарисовано или нет GPU-стороны (безоконный прогон).
+    /// Кандидат-тело трассы пули: треугольники позы и их ящик (отсев, как мировой ящик `this+0x214` у `RealEntity::trace`), а без позы — цилиндр.
+    pub(in crate::level::scene) fn bullet_body(
+        &self,
+        index: usize,
+        base: [f32; 3],
+    ) -> BodyCandidate {
+        let mesh = self.bullet_hit_mesh(index);
+        BodyCandidate {
+            id: index as u32,
+            base,
+            lying: false,
+            posed: mesh.as_deref().and_then(mesh_bounds),
+            mesh,
+        }
+    }
+
+    /// Мировые треугольники ТЕКУЩЕЙ позы тела — то, чем оно ловит пулю. {ДИЗ 0x44A9C0} `RealEntity::trace`: мировой ящик (`sub_426DB0`, `this+0x214`), луч в пространство модели (обратная матрица `this+0x1D4`), локальный ящик (`this+0x22C`), затем перебор треугольников деформированного скина `sub_4B29D0` (`sub_4AF770`, ближайший `t > 0`) — у людей и у машин одинаково, обе `RealEntity`.
+    /// {ВЫВ} поза — нарисованная этого кадра; оригинал пересчитывает деформацию для трассы не чаще раза в `0.333` с (`0x44AB24..0x44AB4A`, `dword_6849D4`; ноль, если взведён `this+0x2C`), разница — доля кадра анимации. `None` — тело не нарисовано или нет GPU-стороны (безоконный прогон): вызывающий берёт цилиндр.
+    pub(in crate::level::scene) fn bullet_hit_mesh(
+        &self,
+        body: usize,
+    ) -> Option<std::sync::Arc<[[Vec3; 3]]>> {
+        if let Some(seam) = self.inflight.posed_mesh_seam.get(&body) {
+            return Some(seam.clone());
+        }
+        let drawn = self.drawn_body(body)?;
+        self.world
+            .gpu
+            .as_ref()?
+            .character_world_triangles(drawn)
+            .map(Into::into)
+    }
+
+    /// Ящик текущей позы тела в мире (габарит [`Self::bullet_hit_mesh`]); `None` — позы нет.
     pub(in crate::level::scene) fn bullet_posed_box(
         &self,
         body: usize,
     ) -> Option<([f32; 3], [f32; 3])> {
-        if let Some(seam) = self.inflight.posed_box_seam.get(&body) {
-            return Some(*seam);
-        }
-        if !self.try_body(body)?.is_vehicle {
-            return None;
-        }
-        let drawn = self.drawn_body(body)?;
-        self.world.gpu.as_ref()?.character_world_aabb(drawn)
+        mesh_bounds(&self.bullet_hit_mesh(body)?)
     }
 
     /// Первое тело на отрезке «дуло → прицел» попавшей пули, кроме стрелка и цели, и дистанция до его цилиндра; `None` — путь до цели свободен.
@@ -1920,6 +1934,16 @@ pub(in crate::level::scene) fn scatter_first_miss_in(
         cone_deg,
     )
     .victim
+}
+
+/// Осевой ящик треугольников; `None` — треугольников нет.
+fn mesh_bounds(mesh: &[[Vec3; 3]]) -> Option<([f32; 3], [f32; 3])> {
+    let mut points = mesh.iter().flatten();
+    let first = *points.next()?;
+    let (low, high) = points.fold((first, first), |(low, high), &point| {
+        (low.min(point), high.max(point))
+    });
+    Some((low.to_array(), high.to_array()))
 }
 
 /// Длина широкого луча кандидата отклонения: {ДИЗ 0x51FFD0} `v30 = 1.0e10` — начальное «ближайшее», луч до бесконечности.

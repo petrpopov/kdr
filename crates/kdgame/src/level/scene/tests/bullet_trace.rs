@@ -86,16 +86,136 @@ fn pull_once(scene: &mut GameScene, shooter: usize, target: usize) -> (usize, us
     (arrivals.len(), landed)
 }
 
-/// Габарит «танка» вокруг цели: ящик 4×4×2.5 с центром на её ногах — так ловит пулю нарисованная поза машины ([`GameScene::bullet_posed_box`]); безоконный прогон позы не знает, ящик задаётся швом.
+/// Треугольники осевого ящика `low..high` — двенадцать, по два на грань.
+fn box_mesh(low: Vec3, high: Vec3) -> std::sync::Arc<[[Vec3; 3]]> {
+    let corner = |x: bool, y: bool, z: bool| {
+        Vec3::new(
+            if x { high.x } else { low.x },
+            if y { high.y } else { low.y },
+            if z { high.z } else { low.z },
+        )
+    };
+    let mut triangles = Vec::new();
+    for axis in 0..3 {
+        for side in [false, true] {
+            let at = |u: bool, v: bool| match axis {
+                0 => corner(side, u, v),
+                1 => corner(u, side, v),
+                _ => corner(u, v, side),
+            };
+            triangles.push([at(false, false), at(true, false), at(true, true)]);
+            triangles.push([at(false, false), at(true, true), at(false, true)]);
+        }
+    }
+    triangles.into()
+}
+
+/// Поза тела задаётся швом ([`GameScene::bullet_hit_mesh`]): безоконный прогон своей позы не знает.
+fn pose_as_box(scene: &mut GameScene, body: usize, low: Vec3, high: Vec3) {
+    scene
+        .inflight
+        .posed_mesh_seam
+        .insert(body, box_mesh(low, high));
+}
+
+/// Габарит «танка» вокруг цели: ящик 4×4×2.5 с центром на её ногах — так ловит пулю нарисованная поза машины.
 fn tank_box(scene: &mut GameScene, body: usize) {
-    let at = scene.body(body).position;
-    scene.inflight.posed_box_seam.insert(
+    let at = Vec3::from_array(scene.body(body).position);
+    pose_as_box(
+        scene,
         body,
-        (
-            [at[0] - 2.0, at[1] - 2.0, at[2]],
-            [at[0] + 2.0, at[1] + 2.0, at[2] + 2.5],
-        ),
+        at - Vec3::new(2.0, 2.0, 0.0),
+        at + Vec3::new(2.0, 2.0, 2.5),
     );
+}
+
+/// Человеческая фигура ящиком 0.5×0.5×1.8 на ногах цели.
+fn man_box(scene: &mut GameScene, body: usize) {
+    let at = Vec3::from_array(scene.body(body).position);
+    pose_as_box(
+        scene,
+        body,
+        at - Vec3::new(0.25, 0.25, 0.0),
+        at + Vec3::new(0.25, 0.25, 1.8),
+    );
+}
+
+/// Концы трассеров одного спуска (`LineEffect`), снятые после него.
+fn tracer_ends_of_pull(scene: &mut GameScene, shooter: usize, target: usize) -> Vec<Vec3> {
+    let before = scene.audio.effects.debug_line_ends().len();
+    pull_once(scene, shooter, target);
+    scene
+        .audio
+        .effects
+        .debug_line_ends()
+        .iter()
+        .skip(before)
+        .map(|(_, to)| Vec3::from_array(*to))
+        .collect()
+}
+
+/// Тело с позой ловит пулю ТРЕУГОЛЬНИКАМИ, а не цилиндром 0.5: луч в 0.3 м сбоку от ящика-фигуры шириной 0.5 (внутри старого цилиндра) — мимо. {ДИЗ 0x44A9C0} `RealEntity::trace` → `sub_4B29D0`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_ray_beside_the_shoulder_passes_a_posed_man_by() {
+    let (mut scene, shooter, target) = sky_duel(10.0);
+    man_box(&mut scene, target);
+    let at = Vec3::from_array(scene.body(target).position);
+    let muzzle = Vec3::from_array(scene.body(shooter).position) + Vec3::Z * 1.5;
+    let bodies = scene.bullet_bodies(&[shooter]);
+    let across = (at - muzzle).with_z(0.0).normalize().cross(Vec3::Z);
+    let beside = at + Vec3::Z * 1.5 + across * 0.55;
+    assert!(
+        shot::line_of_fire(muzzle, beside + (beside - muzzle), None, &bodies).is_clear(),
+        "луч в 0.3 м от плеча фигуры проходит мимо"
+    );
+    let centre = at + Vec3::Z * 1.5;
+    assert!(
+        matches!(
+            shot::line_of_fire(muzzle, centre + (centre - muzzle), None, &bodies),
+            shot::LineOfFire::BlockedByBody { id, .. } if id as usize == target
+        ),
+        "луч в грудь фигуры её ловит"
+    );
+}
+
+/// Попадание идёт не точно в прицел: {ДИЗ 0x5BDF90} при удачном броске перебираются восемь кандидатов `full·k/8` в перемешанном порядке, берётся первый, чей широкий луч упёрся в цель (`0x5BE3E4`). Концы трассеров попаданий по фигуре расходятся.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn hits_land_on_different_points_of_the_target() {
+    let (mut scene, shooter, target) = sky_duel(4.0);
+    scene.body_mut(shooter).accuracy_bonus = 10_000;
+    tank_box(&mut scene, target);
+    let mut ends = Vec::new();
+    for _ in 0..4 {
+        ends.extend(tracer_ends_of_pull(&mut scene, shooter, target));
+    }
+    assert!(ends.len() >= 4, "трассеры попаданий: {ends:?}");
+    let first = ends[0];
+    assert!(
+        ends.iter().any(|end| (*end - first).length() > 0.05),
+        "все попадания в одну точку: {ends:?}"
+    );
+}
+
+/// Удачный бросок не спасает пулю, чей луч не встретил ни одного треугольника цели: исход — трасса ({ДИЗ 0x5BDF90}: ни один кандидат не упёрся в цель — отклонение ноль, `0x5BE40C..`; {ДИЗ 0x5BA080} ветвится по коду трассы). Поза цели отнесена на 5 м вбок — дальше любого кандидата.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_lucky_roll_whose_ray_meets_no_triangle_of_the_target_is_a_miss() {
+    let (mut scene, shooter, target) = sky_duel(4.0);
+    scene.body_mut(shooter).accuracy_bonus = 10_000;
+    let at = Vec3::from_array(scene.body(target).position);
+    let muzzle = Vec3::from_array(scene.body(shooter).position);
+    let aside = (at - muzzle).with_z(0.0).normalize().cross(Vec3::Z) * 5.0;
+    pose_as_box(
+        &mut scene,
+        target,
+        at + aside - Vec3::new(0.25, 0.25, 0.0),
+        at + aside + Vec3::new(0.25, 0.25, 1.8),
+    );
+    let (arrived, landed) = pull_once(&mut scene, shooter, target);
+    assert!(arrived > 0, "пули долетели");
+    assert_eq!(landed, 0, "луч прошёл мимо меша — промах");
 }
 
 /// Жалоба владельца: Джоб с 3.7 единиц по танку. Цель в 3.5 единицах (конус уже шире порога `max_scatter` — точность не 100%), объём цели — ящик машины, точность стрелка в нуле: КАЖДАЯ пуля ранит цель — все восемь кандидатов упираются в ящик, запасное отклонение тоже, трасса пишет исход «тело». Прежде порт решал исход броском и не попадал ни разу.
@@ -149,7 +269,7 @@ fn a_miss_at_a_boxed_target_falls_back_to_a_ray_that_still_meets_the_box() {
         .find(|candidate| candidate.id as usize == target)
         .cloned()
         .expect("цель в списке объёмов");
-    assert!(boxed.posed.is_some(), "цель несёт ящик шва");
+    assert!(boxed.mesh.is_some(), "цель несёт меш шва");
     for _ in 0..50 {
         let scattered = scatter_miss_in(
             &scene.world.entities,
