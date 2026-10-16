@@ -154,3 +154,66 @@ fn a_patroltech_body_in_attack_does_not_keep_the_shot_at_flag() {
     assert!(world.triggers_taken.is_empty());
     assert_eq!(world.fired, vec![(1, 9)], "стреляет в того, кого видит");
 }
+
+/// Машина в атаке, повёрнутая на цель: `sub_5B7360` зовётся сразу после проверки угла, без своей проверки ОД ({ДИЗ 0x5A97CC comiss AIM_EPSILON → 0x5A9876 call sub_5B7360}); отказ фабрики — `jz 0x5A98A7` → `0x5A9926 mov [edi+10h], 3`: ход сдан.
+/// «Подойдем поближе» (`sub_530FD0`, `0x5A96A2`) живёт только в ветке прерывания `1` (нет линии огня). Жалоба владельца 2026-10-16: танк cityhall после выстрела (25 ОД при цене 45) подъезжал к цели.
+fn tech_in_attack(world: &mut FakeWorld) -> AiSide {
+    world.sensed.entry(1).and_modify(|s| {
+        s.patrols = true;
+        s.tech = true;
+        s.approach_route = true;
+    });
+    let mut side = AiSide::new(2);
+    side.nodes.insert(1, {
+        let mut node = PatrolNode::new();
+        node.set_state(PatrolState::Attack);
+        Node::Patrol(node)
+    });
+    side.repositioned.insert(1);
+    side
+}
+
+#[test]
+fn a_machine_short_of_points_for_the_shot_gives_up_instead_of_approaching() {
+    let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+    // «Не прицелен» без отказа линии и без выхода за дальность: не хватает ОД (или патронов) — фабрика `sub_5B7360` откажет.
+    world
+        .sensed
+        .entry(1)
+        .and_modify(|s| s.aimed_at_target = false);
+    let mut side = tech_in_attack(&mut world);
+
+    let tick = side.tick(&mut world);
+
+    assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
+    assert!(world.approached.is_empty(), "машина не подъезжает");
+    assert!(world.fired.is_empty());
+}
+
+#[test]
+fn a_machine_whose_shot_the_factory_refuses_gives_up_instead_of_approaching() {
+    let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+    world.refuse_fire.insert(1);
+    let mut side = tech_in_attack(&mut world);
+
+    let tick = side.tick(&mut world);
+
+    assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
+    assert!(world.approached.is_empty(), "машина не подъезжает");
+}
+
+/// Прерывание `1` (первая пуля упёрлась в стену): у `|PT|` это ветка «нет линии огня» — цель в игнор-список и, без другой цели, «подойдем поближе» `sub_530FD0` ({ДИЗ 0x5A96A2}).
+#[test]
+fn a_machine_without_a_line_of_fire_still_comes_closer() {
+    let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+    world.line_refused.insert(1);
+    world
+        .sensed
+        .entry(1)
+        .and_modify(|s| s.aimed_at_target = false);
+    let mut side = tech_in_attack(&mut world);
+
+    let tick = side.tick(&mut world);
+
+    assert_eq!(tick.acted, Some(Act::Approach { body: 1, target: 9 }));
+}

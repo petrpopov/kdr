@@ -55962,7 +55962,7 @@
   {
    "rva_fn": "sub_527160",
    "ours": "logic::ai_turn::act::AiSide::walker_shot",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:166",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:173",
    "role": "Хвост `thinkAttack` ходячих людей после доворота, гранаты и броска режима — две разные развилки отказа {ПСК `sub_5A00D0`, `sub_5A5B10`; одинаковы у обоих}:",
    "verified": "none",
    "wired": true,
@@ -85786,7 +85786,7 @@
   {
    "rva_fn": "sub_576700",
    "ours": "logic::ai_turn::act::AiSide::walker_shot",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:166",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:173",
    "role": "Хвост `thinkAttack` ходячих людей после доворота, гранаты и броска режима — две разные развилки отказа {ПСК `sub_5A00D0`, `sub_5A5B10`; одинаковы у обоих}:",
    "verified": "none",
    "wired": true,
@@ -99041,7 +99041,7 @@
   {
    "rva_fn": "sub_59FD00",
    "ours": "logic::ai_turn::act::AiSide::walker_shot",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:166",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:173",
    "role": "Хвост `thinkAttack` ходячих людей после доворота, гранаты и броска режима — две разные развилки отказа {ПСК `sub_5A00D0`, `sub_5A5B10`; одинаковы у обоих}:",
    "verified": "none",
    "wired": true,
@@ -99250,7 +99250,7 @@
   {
    "rva_fn": "sub_5A00D0",
    "ours": "logic::ai_turn::act::AiSide::walker_shot",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:166",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:173",
    "role": "Хвост `thinkAttack` ходячих людей после доворота, гранаты и броска режима — две разные развилки отказа {ПСК `sub_5A00D0`, `sub_5A5B10`; одинаковы у обоих}:",
    "verified": "none",
    "wired": true,
@@ -100218,7 +100218,7 @@
   {
    "rva_fn": "sub_5A5730",
    "ours": "logic::ai_turn::act::AiSide::walker_shot",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:166",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:173",
    "role": "Хвост `thinkAttack` ходячих людей после доворота, гранаты и броска режима — две разные развилки отказа {ПСК `sub_5A00D0`, `sub_5A5B10`; одинаковы у обоих}:",
    "verified": "none",
    "wired": true,
@@ -100350,7 +100350,7 @@
   {
    "rva_fn": "sub_5A5B10",
    "ours": "logic::ai_turn::act::AiSide::walker_shot",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:166",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:173",
    "role": "Хвост `thinkAttack` ходячих людей после доворота, гранаты и броска режима — две разные развилки отказа {ПСК `sub_5A00D0`, `sub_5A5B10`; одинаковы у обоих}:",
    "verified": "none",
    "wired": true,
@@ -105891,7 +105891,7 @@
   {
    "rva_fn": "sub_5B5280",
    "ours": "logic::ai_turn::act::AiSide::walker_shot",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:166",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:173",
    "role": "Хвост `thinkAttack` ходячих людей после доворота, гранаты и броска режима — две разные развилки отказа {ПСК `sub_5A00D0`, `sub_5A5B10`; одинаковы у обоих}:",
    "verified": "none",
    "wired": true,
@@ -106276,7 +106276,7 @@
   {
    "rva_fn": "sub_5B56C0",
    "ours": "logic::ai_turn::act::AiSide::walker_shot",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:166",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:173",
    "role": "Хвост `thinkAttack` ходячих людей после доворота, гранаты и броска режима — две разные развилки отказа {ПСК `sub_5A00D0`, `sub_5A5B10`; одинаковы у обоих}:",
    "verified": "none",
    "wired": true,
@@ -107574,7 +107574,7 @@
   {
    "rva_fn": "sub_5B71A0",
    "ours": "logic::ai_turn::act::AiSide::walker_shot",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:166",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/act.rs:173",
    "role": "Хвост `thinkAttack` ходячих людей после доворота, гранаты и броска режима — две разные развилки отказа {ПСК `sub_5A00D0`, `sub_5A5B10`; одинаковы у обоих}:",
    "verified": "none",
    "wired": true,

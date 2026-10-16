@@ -132,3 +132,70 @@ fn play_one_enemy_round_watching(scene: &mut GameScene, mut watch: impl FnMut(&G
         assert!(frames < 20000, "кольцо не вернулось к игроку");
     }
 }
+
+/// Танк `rocket_tank_police` (`patroltech`, `large`) на cityhall фазы 3 ({ДАН Spawn/cityhall.txt, ai.txt `pt_p patroltech police`}). Жалоба владельца 2026-10-16: в бою танк после выстрела подъезжал к цели.
+/// У оригинала цель в дальности держит машину на своей клетке (компаратор WalkingTech), а отказ фабрики `sub_5B7360` на втором выстреле (ОД 70 − 45 = 25 < 45) ставит фазу `3` {ДИЗ 0x5A9876 → 0x5A9926}: выстрел и ни одной клетки пути.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_rocket_tank_with_a_target_in_range_fires_and_stays_put() {
+    install_triggerless_campaign();
+    let mut h_house = real_h_house();
+    crate::logic::campaign::with(|campaign| campaign.set_phase(3));
+    let mut scene = h_house
+        .arrive_at_named_level("cityhall", None)
+        .expect("cityhall поставляется");
+    install_triggerless_campaign();
+    let tank = scene
+        .bodies()
+        .find(|(_, p)| p.sys_name == "rocket_tank_police" && p.health.is_some())
+        .map(|(i, _)| i)
+        .expect("на cityhall фазы 3 стоит ракетный танк");
+    let player = scene
+        .bodies()
+        .find(|(_, p)| turn::side_of_team(&p.team) == Some(turn::Side::Player) && !p.is_vehicle)
+        .map(|(i, _)| i)
+        .expect("отряд на карте");
+    // Цель в ~10 от танка, в его конусе и на чистой линии: перебор свободных клеток, пока танк её не увидит.
+    let at = scene.body(tank).position;
+    let occupancy = scene.occupancy_by_hex();
+    let candidates: Vec<usize> = scene
+        .world
+        .grid
+        .as_ref()
+        .expect("сетка")
+        .hexes
+        .iter()
+        .enumerate()
+        .filter(|(i, h)| (9.0..=11.0).contains(&planar(h.center, at)) && occupancy[*i].is_none())
+        .map(|(i, _)| i)
+        .collect();
+    // Курс танка не трогаем: он хранится не только в `facing_degrees`, и подправленный здесь не доходит до зрения стороны в начале хода.
+    let seen = candidates.into_iter().find(|&hex| {
+        scene.debug_teleport_body(player, hex) && scene.ai_target_for(tank) == Some(player)
+    });
+    assert!(seen.is_some(), "нет клетки в ~10, которую танк видит");
+    scene.body_mut(player).health = Some(crate::logic::health::Health {
+        current: 99_999,
+        max: 99_999,
+    });
+    scene.world.combat.current = true;
+    let start = scene.body(tank).position;
+    let ammo_before = scene.debug_machine_ammo(tank);
+
+    let mut drift = 0.0f32;
+    play_one_enemy_round_watching(&mut scene, |scene| {
+        if let Some(body) = scene.try_body(tank) {
+            drift = drift.max(planar(body.position, start));
+        }
+    });
+
+    assert_ne!(
+        scene.debug_machine_ammo(tank),
+        ammo_before,
+        "танк выстрелил по видимой цели"
+    );
+    assert!(
+        drift < 0.01,
+        "танк сдвинулся на {drift:.2}: после выстрела машина сдаёт ход, а не подъезжает"
+    );
+}

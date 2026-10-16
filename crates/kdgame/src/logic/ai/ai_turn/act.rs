@@ -94,12 +94,19 @@ impl AiSide {
         if aimed && world.fire(body, target) {
             return Some(Act::Fire { body, target });
         }
-        // Машина повёрнута на цель, но не достаёт (`sub_5283B0`, код `4`). У всех трёх классов техники фабрика `sub_5B7360` отказывает синхронно, и узел ставит фазу `3`: ход сдан
-        // (`{ДИЗ 0x5A9000}` ветка `sub_5B7360 == 0` → `*(this+4) = 3`; так же `sub_5A80B0` и `sub_5AB170`). Ни игнор-списка, ни «подойдём поближе», ни приседа: сближение — только выбор клетки в начале хода выше.
-        if sensed.out_of_reach {
-            eprintln!(
-                "kdr ai: body #{body} gives up its turn: target #{target} is beyond the machine's tech.txt range (aiu_out_of_rng, sub_5283B0 code 4)"
-            );
+        // Машина повёрнута на цель, а фабрика `sub_5B7360` отказала (`sub_5283B0`: нет оружия `2`, патронов `1`, ОД `3`, дальности `4`). Своей проверки ОД перед фабрикой у техники нет: вызов идёт сразу за проверкой угла,
+        // отказ синхронный и ставит фазу `3` — ход сдан {ДИЗ 0x5A97CC comiss AIM_EPSILON → 0x5A9876 call sub_5B7360 → 0x5A9880 jz → 0x5A9926 mov [edi+10h], 3; так же 0x5A853A → 0x5A85EA у `sub_5A80B0` и 0x5AB9E6 → 0x5ABA96 у `sub_5AB170`}.
+        // Ни игнор-списка, ни «подойдём поближе» (`sub_530FD0`, 0x5A96A2/0x5AB812 — только ветка прерывания `1`, нет линии огня), ни приседа: сближение — только выбор клетки в начале хода выше. Прежде нехватка ОД после первого выстрела уводила танк в подход (лог 2026-10-15 23-55-22, cityhall).
+        if sensed.tech && !world.line_refused(body, target) {
+            if sensed.out_of_reach {
+                eprintln!(
+                    "kdr ai: body #{body} gives up its turn: target #{target} is beyond the machine's tech.txt range (aiu_out_of_rng, sub_5283B0 code 4)"
+                );
+            } else {
+                eprintln!(
+                    "kdr ai: body #{body} gives up its turn: the machine's shot at #{target} was refused by the shot factory (move points / ammunition, sub_5B7360 -> phase 3)"
+                );
+            }
             self.spent.insert(body);
             return Some(Act::GaveUp { body });
         }
