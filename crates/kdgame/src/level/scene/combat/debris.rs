@@ -325,6 +325,53 @@ pub(in crate::level::scene) fn scattered_skin_path(
     Some(format!("animations/skins/items/{item_model}.skin").to_lowercase())
 }
 
+/// Вид скина предмета под ключом `key` из логического пути `skin_logical` — общий построитель
+/// лежащих предметов ([`resolve_scattered_kind`]) и летящих моделей-трассеров
+/// ([`GameScene::scattered_item_frame`]); `None` — скин не открылся.
+pub(in crate::level::scene) fn build_item_kind(
+    assets: &Assets,
+    skin_logical: &str,
+    key: &str,
+) -> Option<crate::level::gpu::ScatteredItemKind> {
+    let units_shader =
+        ShaderFile::parse_bytes(&assets.environment_shader_bytes(UNITS_SHADER_PATH).ok()?)
+            .ok()?;
+    let skin_bytes = assets.asset_bytes(skin_logical).ok()?;
+    let skin = Skin::parse(skin_logical, &skin_bytes).ok()?;
+    let mesh = SkinMesh::build(&skin).ok()?;
+    let mut materials = Vec::with_capacity(mesh.pieces().len());
+    for piece in mesh.pieces() {
+        let definition = units_shader.definition(&piece.material);
+        let material_state =
+            definition.map_or_else(MaterialState::default, ShaderDef::material_state);
+        let base = definition.and_then(ShaderDef::base_material);
+        let (name, texture) = match base {
+            Some(base) => match assets.texture_rgba(&base.texture) {
+                Ok(texture) => (base.texture.clone(), Arc::new(texture)),
+                Err(_) => (
+                    "__kdr_checkerboard__".to_owned(),
+                    Arc::new(DecodedTexture::checkerboard()),
+                ),
+            },
+            None => (
+                "__kdr_checkerboard__".to_owned(),
+                Arc::new(DecodedTexture::checkerboard()),
+            ),
+        };
+        materials.push(crate::level::gpu::ScatteredItemMaterial {
+            name,
+            texture,
+            blend: material_state.blend,
+            alpha_test: material_state.alpha_test,
+        });
+    }
+    Some(crate::level::gpu::ScatteredItemKind {
+        key: key.to_owned(),
+        mesh: Arc::new(mesh),
+        materials,
+    })
+}
+
 /// GPU-вход одного вида лежащего предмета: конвейер как у скинов тел (`resolve_character_kind`), но
 /// текстура едет `Arc`'ом (вид заводится лениво мимо неизменяемого слепка [`PreparedLevel`]);
 /// промах `item_model`-скина падает на `What_is` — как `ScatteredItem::ctor` ([`ДИЗ
@@ -334,52 +381,9 @@ pub(in crate::level::scene) fn resolve_scattered_kind(
     assets: &Assets,
     primary: &str,
 ) -> Option<std::sync::Arc<crate::level::gpu::ScatteredItemKind>> {
-    fn build(
-        assets: &Assets,
-        skin_logical: &str,
-        key: &str,
-    ) -> Option<crate::level::gpu::ScatteredItemKind> {
-        let units_shader =
-            ShaderFile::parse_bytes(&assets.environment_shader_bytes(UNITS_SHADER_PATH).ok()?)
-                .ok()?;
-        let skin_bytes = assets.asset_bytes(skin_logical).ok()?;
-        let skin = Skin::parse(skin_logical, &skin_bytes).ok()?;
-        let mesh = SkinMesh::build(&skin).ok()?;
-        let mut materials = Vec::with_capacity(mesh.pieces().len());
-        for piece in mesh.pieces() {
-            let definition = units_shader.definition(&piece.material);
-            let material_state =
-                definition.map_or_else(MaterialState::default, ShaderDef::material_state);
-            let base = definition.and_then(ShaderDef::base_material);
-            let (name, texture) = match base {
-                Some(base) => match assets.texture_rgba(&base.texture) {
-                    Ok(texture) => (base.texture.clone(), Arc::new(texture)),
-                    Err(_) => (
-                        "__kdr_checkerboard__".to_owned(),
-                        Arc::new(DecodedTexture::checkerboard()),
-                    ),
-                },
-                None => (
-                    "__kdr_checkerboard__".to_owned(),
-                    Arc::new(DecodedTexture::checkerboard()),
-                ),
-            };
-            materials.push(crate::level::gpu::ScatteredItemMaterial {
-                name,
-                texture,
-                blend: material_state.blend,
-                alpha_test: material_state.alpha_test,
-            });
-        }
-        Some(crate::level::gpu::ScatteredItemKind {
-            key: key.to_owned(),
-            mesh: Arc::new(mesh),
-            materials,
-        })
-    }
     // Промах `item_model`-скина -- НЕ «предмета нет», а «скин What_is» (см. доку).
     // Ключ вида -- путь, КОТОРЫЙ ЗАГРУЗИЛСЯ, чтобы все промахи делили один What_is.
-    let loaded = build(assets, primary, primary)
-        .or_else(|| build(assets, WHAT_IS_SKIN_KEY, WHAT_IS_SKIN_KEY))?;
+    let loaded = build_item_kind(assets, primary, primary)
+        .or_else(|| build_item_kind(assets, WHAT_IS_SKIN_KEY, WHAT_IS_SKIN_KEY))?;
     Some(Arc::new(loaded))
 }

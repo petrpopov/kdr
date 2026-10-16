@@ -35,7 +35,15 @@ impl SkinPass {
             };
             // Обломок в полёте кувыркается по всем трём осям — полный поворот `T·Rz·Ry·Rx·S`; ненулевые тангаж/крен включают его, лежащий предмет (нули) рисуется прежней матрицей `T·Rz·S`. Порядок рысканье→тангаж→крен — тот же, что у оригинальных осколков `Rz(γ)·Ry(β)·Rx(α)` ({ДИЗ sub_4D1570} — порядок домножения трёх осевых матриц в тике стекла).
             let rotation = Mat4::from_rotation_z(item.rotation_degrees.to_radians());
-            let rotation = if item.tilt_y_degrees != 0.0 || item.tilt_x_degrees != 0.0 {
+            let rotation = if let Some([x, y, z]) = item.basis {
+                // Летящая модель-трассер: базис готов (направление полёта), углы не участвуют.
+                Mat4::from_cols(
+                    Vec3::from(x).extend(0.0),
+                    Vec3::from(y).extend(0.0),
+                    Vec3::from(z).extend(0.0),
+                    glam::Vec4::W,
+                )
+            } else if item.tilt_y_degrees != 0.0 || item.tilt_x_degrees != 0.0 {
                 rotation
                     * Mat4::from_rotation_y(item.tilt_y_degrees.to_radians())
                     * Mat4::from_rotation_x(item.tilt_x_degrees.to_radians())
