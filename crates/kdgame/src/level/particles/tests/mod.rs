@@ -899,6 +899,26 @@ fn a_shine_spot_row_parses_its_two_columns_and_computes_its_flight() {
     );
 }
 
+/// Четыре окна `sub_4E21D0` — ровно четверти атласа 2×2 (`dword_682AB4` = 0x3F000000 = 0.5f,
+/// `dword_68210C` = 1.0f {ДИЗ}): каждое 0.5×0.5, вместе покрывают текстуру без перекрытий.
+/// Окно шире четверти режет кадр атласа (звёзды `rocket_shine.tga` {ДАН}) — «белые зубцы» у ракеты.
+#[test]
+fn shine_spot_windows_are_the_four_quarters_of_a_2x2_atlas() {
+    let windows = super::lines::SHINE_SPOT_WINDOWS;
+    let mut area = 0.0;
+    for (i, w) in windows.iter().enumerate() {
+        assert!((w[2] - w[0] - 0.5).abs() < 1e-6, "окно {i} шириной ровно 0.5: {w:?}");
+        assert!((w[3] - w[1] - 0.5).abs() < 1e-6, "окно {i} высотой ровно 0.5: {w:?}");
+        area += (w[2] - w[0]) * (w[3] - w[1]);
+        for (j, o) in windows.iter().enumerate().skip(i + 1) {
+            let overlap_u = w[2].min(o[2]) - w[0].max(o[0]);
+            let overlap_v = w[3].min(o[3]) - w[1].max(o[1]);
+            assert!(overlap_u <= 0.0 || overlap_v <= 0.0, "окна {i} и {j} перекрываются");
+        }
+    }
+    assert!((area - 1.0f32).abs() < 1e-6, "четыре окна покрывают атлас целиком");
+}
+
 /// Пятно летит с головой пули (`from + скорость·elapsed`, тик `sub_4E21D0`), кадр UV по `counter & 3`,
 /// размер — сырая `Size` (draw `sub_4E1080` множит на `dword_70ED80` = SPRITE_SCALE), цвет белый
 /// (слот 10: `this+116 = -1`), конец — байт +148 при `elapsed ≥ полёт`.
@@ -912,21 +932,21 @@ fn a_shine_spot_rides_the_bullet_head_and_cycles_its_frame() {
     let sprites = system.sprites(0.0);
     assert_eq!(sprites.len(), 1, "квад построен стартом");
     assert_eq!(sprites[0].position, [0.0; 3]);
-    assert_eq!(sprites[0].uv, [0.0, 0.0, 0.25, 0.25], "кейс counter&3 = 0");
+    assert_eq!(sprites[0].uv, [0.0, 0.0, 0.5, 0.5], "кейс counter&3 = 0");
     // 0.5 с: голова на полпути, окно — кейс 1.
     system.update(0.5);
     let sprites = system.sprites(0.5);
     assert_eq!(sprites.len(), 1);
     let sprite = sprites[0];
     assert!((sprite.position[0] - 40.0).abs() < 1e-4, "{sprite:?}");
-    assert_eq!(sprite.uv, [0.25, 0.0, 1.0, 0.25], "кейс counter&3 = 1");
+    assert_eq!(sprite.uv, [0.5, 0.0, 1.0, 0.5], "кейс counter&3 = 1");
     assert_eq!(sprite.orientation, SpriteOrientation::Billboard);
     assert_eq!(sprite.color, [1.0; 4], "0xFFFFFFFF: цвет от материала");
     // Размер — СЫРАЯ `Size` (у TailEffect — половины).
     assert!((sprite.size - 0.04).abs() < 1e-6, "{sprite:?}");
     // 0.75 с: окно — кейс 2; цикл детерминирован счётчиком, без ГСЧ.
     system.update(0.75);
-    assert_eq!(system.sprites(0.75)[0].uv, [0.0, 0.25, 0.25, 1.0]);
+    assert_eq!(system.sprites(0.75)[0].uv, [0.0, 0.5, 0.5, 1.0]);
     // Прилёт: байт конца взведён, пятно не рисуется; колонки жизни нет.
     system.update(1.5);
     assert!(system.is_exhausted(1.5), "elapsed ≥ полёт -- слот 4");
