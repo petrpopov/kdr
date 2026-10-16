@@ -953,27 +953,16 @@ fn populate_with_rules(
                 // Тело попадает в общий список СРАЗУ, как у оригинала: регистрация — последний
                 // вызов фабрики (`sub_514E90`/`sub_5156A0`/`sub_5157D0` → `sub_516E90`), вид И
                 // СТОРОНА разом: слот 5 фабрики переписывает младший байт по `team`
-                // ([`entity_word_for`]). Скриптовый проход (`spawnz`, phase `-1`) идёт слотом
-                // спавнера БЕЗ чтения `team`: техника остаётся «ничьей» (байт `1` от `sub_511710`),
-                // поэтому скриптовый трамвай `city_bus_02` (`team=enemy`, {ДАН} `_bus_turn.act`)
-                // сажается пассажиром: маска курсора `0x0D` пускает `1` и не `2`. Табличная
-                // загрузка применяет team (`sub_549160`, {ДИЗ 0x54ECE0..0x54ECF3}). Скриптовые ЛЮДИ
-                // не трогаются: их сторона не разведана.
-                let scripted_vehicle = phase == -1 && entry.section == Section::Vehicles;
-                let word = if scripted_vehicle {
-                    entity_word_for(entry.section, "none")
-                } else {
-                    entity_word_for(entry.section, &entry.team)
-                };
-                // Строка-двойник стороны идёт за словом: у оригинала стороны два хозяина не
-                // имеют (только байт), и строка `enemy` при слове `1` делала скриптовый трамвай
-                // врагом для всех читателей строки (враждебность, кольцо ходов, туман). `none` — то же
-                // значение, что у ничьей техники табличной расстановки (`jeep` на china_town).
-                let team = if scripted_vehicle {
-                    "none".to_owned()
-                } else {
-                    entry.team.clone()
-                };
+                // ([`entity_word_for`]). Скриптовый проход (`spawnz`, phase `-1`) применяет `team`
+                // ТАК ЖЕ: `PoL::SpawnAct` (`sub_630730`) зовёт слот 12 спавнера ({ДИЗ 0x6307D3: mov
+                // ecx,[0x70FD74]; 0x6307E7: call [eax+0x30]} = `sub_54B490`), тот — общий разбор
+                // таблиц `sub_549BC0` → `sub_54E3B0`/`sub_54C000` со строителем `EntityBuilder`
+                // (vtable `0x68FB20`, слот `+0x14` = `sub_51FDF0` setTeam). ⚠️ Прежнее «скриптовая
+                // техника остаётся ничьей (байт `1`)» было ошибкой разведки KDR-144: ничьей остаётся
+                // только техника без строки таблицы. Скриптовый трамвай `city_bus_02` (`team=enemy`)
+                // — враг; посадку в него даёт `GameScene::boards_as_unowned` (доремастер и YOLO).
+                let word = entity_word_for(entry.section, &entry.team);
+                let team = entry.team.clone();
                 registry.add(word, placed.len());
                 placed.push(PlacedCharacter {
                     person: entry.people.clone(),

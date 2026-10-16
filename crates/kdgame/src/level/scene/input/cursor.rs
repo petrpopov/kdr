@@ -286,11 +286,8 @@ impl GameScene {
                             is_shipment: placement.is_tech,
                             side,
                             // `sub_516670(v)` сырым числом: маска `test al, 0xD` у `0x573542` применяется к нему, а не к [`TargetSide`].
-                            side_code: self
-                                .world
-                                .entities
-                                .entry(index)
-                                .map_or(0, |entry| i32::from(entry.word().team())),
+                            // Трамвай, в который пускают ([`Self::boards_as_unowned`]), отвечает как ничейный.
+                            side_code: i32::from(self.boarding_team_of(index)),
                         }
                     }),
                 })

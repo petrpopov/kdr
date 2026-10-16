@@ -50,6 +50,7 @@
 | `port.window.remember_size` | bool | 0/1 | 1 | — | Видео | — | применяется: Ключ порта. |
 | `port.window.width` | int | 800…7680 | 0 | — | Видео | — | применяется: Ключ порта: заменяет system.video.width. 0 — по экрану (умолчание). Хранится в общем файле порта port.cfg. |
 | `port.yolo.big_squad` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала предел «5 на категорию» (sub_5C64B0) и красных хексов выхода шесть. |
+| `port.yolo.board_trams` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у ремастера скриптовый трамвай city_bus_02 стоит в таблице спавна с team=enemy, spawnz применяет её (sub_54B490 → sub_549BC0, setTeam sub_51FDF0), и курсор посадки (test al,0xD @0x573542) и слот 3 посадки (sub_5804D0) вражескую технику не пускают. У доремастера посадка есть всегда. Читает level::scene::tactical::boarding (boards_as_unowned). |
 | `port.yolo.carry_transport` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у 1.64 заход на карту сносит технику (sub_5107C0), доремастерный game.exe её не сносил и ставил в тот же цикл посадки (sub_55A360). |
 | `port.yolo.concurrent_orders` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала ввод заперт, пока играет любая активность (sub_569F30, GameForm+0x10). Читает level::scene::tactical::concurrent_orders. |
 | `port.yolo.enabled` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled(). |

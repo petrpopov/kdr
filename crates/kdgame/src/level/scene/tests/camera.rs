@@ -108,6 +108,8 @@ fn r6_bullet_run(seat_the_blocker: bool, attach_camera_to_blocker: bool) -> Opti
         );
     }
     if seat_the_blocker {
+        // `armored_vechicle` стоит в h_house.txt с `team=enemy`, и `spawnz` её применяет: бойца отряда такая машина не берёт (`sub_5804D0`). Проверка — про маску пули по сидящему, не про посадку: носитель делается ничейным.
+        assert!(scene.debug_set_body_team(bus, registry::TEAM_CREATED));
         assert!(
             scene.debug_board_carrier(bus, blocker),
             "посадка не состоялась -- дальше мерили бы не маску"

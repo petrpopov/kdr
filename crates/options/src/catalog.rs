@@ -90,7 +90,8 @@ pub fn yolo_section(key: &str) -> &'static str {
         "port.yolo.pathfinding"
         | "port.yolo.run_accuracy_penalty"
         | "port.yolo.concurrent_orders"
-        | "port.yolo.script_doors_no_wait" => "Тактика",
+        | "port.yolo.script_doors_no_wait"
+        | "port.yolo.board_trams" => "Тактика",
         _ => "Затеи YOLO",
     }
 }
@@ -430,6 +431,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.big_squad", G::Yolo, Basic, K::Bool, D::Int(0),
         "Отряд больше шести", "В отряд можно набрать больше шести бойцов.",
         "Ключ порта: у оригинала предел «5 на категорию» (sub_5C64B0) и красных хексов выхода шесть."),
+    p("port.yolo.board_trams", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Садиться в трамвай", "В трамвай и автобус, которые возит сюжет, можно сесть, как в доремастере.",
+        "Ключ порта: у ремастера скриптовый трамвай city_bus_02 стоит в таблице спавна с team=enemy, spawnz применяет её (sub_54B490 → sub_549BC0, setTeam sub_51FDF0), и курсор посадки (test al,0xD @0x573542) и слот 3 посадки (sub_5804D0) вражескую технику не пускают. У доремастера посадка есть всегда. Читает level::scene::tactical::boarding (boards_as_unowned)."),
     p("port.yolo.carry_transport", G::Yolo, Basic, K::Bool, D::Int(0),
         "Транспорт едет с отрядом", "Машины и роботы, в которых ехал отряд, переезжают с ним на следующую карту.",
         "Ключ порта: у 1.64 заход на карту сносит технику (sub_5107C0), доремастерный game.exe её не сносил и ставил в тот же цикл посадки (sub_55A360)."),
@@ -804,11 +808,7 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(
-            real.len(),
-            original + 36,
-            "плюс тридцать шесть ключей порта"
-        );
+        assert_eq!(real.len(), original + 37, "плюс тридцать семь ключей порта");
     }
 
     #[test]

@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12351,
-  "distinct_addresses": 5295,
-  "distinct_symbols": 3582,
+  "entries": 12355,
+  "distinct_addresses": 5296,
+  "distinct_symbols": 3585,
   "wired_false": 165,
   "verified_gold": 562,
-  "verified_test": 5612,
-  "verified_none": 6177,
+  "verified_test": 5615,
+  "verified_none": 6178,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -552,7 +552,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "level::scene::camera::GameScene::drive_camera_input",
-   "at": "crates/kdgame/src/level/scene/camera.rs:437",
+   "at": "crates/kdgame/src/level/scene/camera.rs:448",
    "role": "Один кадр `kdgame.exe:sub_402CF0` — ВСЕГО ввода камеры оригинала: стрелки панорамируют, `PageUp`/`PageDown` наклоняют, `Shift` меняет оба на поворот и зум, курсор у края экрана скроллит, средняя кнопка тянет сцену, права",
    "verified": "test",
    "wired": true,
@@ -1884,7 +1884,7 @@
   {
    "rva_fn": "sub_409FC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:687",
+   "at": "crates/kdgame/src/core/config.rs:691",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -6903,7 +6903,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:342",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:339",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -6914,7 +6914,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:360",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:357",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -6925,7 +6925,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::usable_object_on_hex",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:376",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:373",
    "role": "Имя зарегистрированного `use`-объекта, чьи клетки содержат `hex`, — замена порта kind-4 пика оригинала ([`Self::cursor_target`]: обоснование и конъюнкт `sub_436BC0`). Открытость объекта из руки больше НЕ исключает (комме",
    "verified": "none",
    "wired": true,
@@ -8886,7 +8886,7 @@
   {
    "rva_fn": "sub_44219B",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -9183,7 +9183,7 @@
   {
    "rva_fn": "sub_443EA0",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -9791,7 +9791,7 @@
   {
    "rva_fn": "sub_444E70",
    "ours": "level::scene::camera::GameScene::drive_person_camera",
-   "at": "crates/kdgame/src/level/scene/camera.rs:104",
+   "at": "crates/kdgame/src/level/scene/camera.rs:115",
    "role": "≙ `sub_4B84E0`, покадровый слот стратегии: вернуть камеру на кость после того, как популяция позирована в этом кадре. `true`, если поза записана (вызывающий инвалидирует то, что инвалидирует смена позы).",
    "verified": "none",
    "wired": true,
@@ -10751,7 +10751,7 @@
   {
    "rva_fn": "sub_448B40",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -11115,7 +11115,7 @@
   {
    "rva_fn": "sub_4492B0",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -12218,7 +12218,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -12373,7 +12373,7 @@
   {
    "rva_fn": "sub_44B017",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -12384,7 +12384,7 @@
   {
    "rva_fn": "sub_44B02F",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -12604,7 +12604,7 @@
   {
    "rva_fn": "sub_450130",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -12781,7 +12781,7 @@
   {
    "rva_fn": "sub_4504F0",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -12825,7 +12825,7 @@
   {
    "rva_fn": "sub_4507D0",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -22879,7 +22879,7 @@
   {
    "rva_fn": "sub_480740",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:687",
+   "at": "crates/kdgame/src/core/config.rs:691",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -25974,7 +25974,7 @@
   {
    "rva_fn": "sub_48EFE0",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:426",
+   "at": "crates/kdgame/src/core/config.rs:430",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -25996,7 +25996,7 @@
   {
    "rva_fn": "sub_48F03D",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:426",
+   "at": "crates/kdgame/src/core/config.rs:430",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -26018,7 +26018,7 @@
   {
    "rva_fn": "sub_48F080",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:449",
+   "at": "crates/kdgame/src/core/config.rs:453",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "test",
    "wired": true,
@@ -26040,7 +26040,7 @@
   {
    "rva_fn": "sub_48F0A3",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:449",
+   "at": "crates/kdgame/src/core/config.rs:453",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "test",
    "wired": true,
@@ -26062,7 +26062,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:598",
+   "at": "crates/kdgame/src/core/config.rs:602",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26073,7 +26073,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:804",
+   "at": "crates/kdgame/src/core/config.rs:808",
    "role": "`sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, \"wt\")`, затем ВСЕ",
    "verified": "test",
    "wired": true,
@@ -26084,7 +26084,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:921",
+   "at": "crates/kdgame/src/core/config.rs:925",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -26194,7 +26194,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:598",
+   "at": "crates/kdgame/src/core/config.rs:602",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26205,7 +26205,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:953",
+   "at": "crates/kdgame/src/core/config.rs:957",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -26315,7 +26315,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:726",
+   "at": "crates/kdgame/src/core/config.rs:730",
    "role": "Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа",
    "verified": "gold",
    "wired": true,
@@ -26392,7 +26392,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:598",
+   "at": "crates/kdgame/src/core/config.rs:602",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26414,7 +26414,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:929",
+   "at": "crates/kdgame/src/core/config.rs:933",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -26425,7 +26425,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:912",
+   "at": "crates/kdgame/src/core/config.rs:916",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -26535,7 +26535,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:687",
+   "at": "crates/kdgame/src/core/config.rs:691",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -26546,7 +26546,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:598",
+   "at": "crates/kdgame/src/core/config.rs:602",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26568,7 +26568,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:929",
+   "at": "crates/kdgame/src/core/config.rs:933",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -26579,7 +26579,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:921",
+   "at": "crates/kdgame/src/core/config.rs:925",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -26678,7 +26678,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:598",
+   "at": "crates/kdgame/src/core/config.rs:602",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26689,7 +26689,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::RETIRED_KEYS",
-   "at": "crates/kdgame/src/core/config.rs:211",
+   "at": "crates/kdgame/src/core/config.rs:213",
    "role": "Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mip",
    "verified": "test",
    "wired": true,
@@ -26711,7 +26711,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:953",
+   "at": "crates/kdgame/src/core/config.rs:957",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -26722,7 +26722,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:912",
+   "at": "crates/kdgame/src/core/config.rs:916",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -26733,7 +26733,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::init_registry",
-   "at": "crates/kdgame/src/core/config.rs:612",
+   "at": "crates/kdgame/src/core/config.rs:616",
    "role": "Явно засевает [`registry`] ≙ `sub_4908A0` + наложение файла до любого чтения; вызывается один раз из",
    "verified": "test",
    "wired": true,
@@ -26744,7 +26744,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::registered_default",
-   "at": "crates/kdgame/src/core/config.rs:332",
+   "at": "crates/kdgame/src/core/config.rs:336",
    "role": "Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.",
    "verified": "test",
    "wired": true,
@@ -27340,7 +27340,7 @@
   {
    "rva_fn": "sub_4939E0",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:147",
+   "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -29883,7 +29883,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:687",
+   "at": "crates/kdgame/src/core/config.rs:691",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -29894,7 +29894,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::GAMMA_MIN",
-   "at": "crates/kdgame/src/core/config.rs:392",
+   "at": "crates/kdgame/src/core/config.rs:396",
    "role": "Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.",
    "verified": "test",
    "wired": true,
@@ -29905,7 +29905,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:698",
+   "at": "crates/kdgame/src/core/config.rs:702",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -29971,7 +29971,7 @@
   {
    "rva_fn": "sub_4ACDB5",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:698",
+   "at": "crates/kdgame/src/core/config.rs:702",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -29982,7 +29982,7 @@
   {
    "rva_fn": "sub_4ACDCE",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:698",
+   "at": "crates/kdgame/src/core/config.rs:702",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -30609,7 +30609,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:687",
+   "at": "crates/kdgame/src/core/config.rs:691",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -30675,7 +30675,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:846",
+   "at": "crates/kdgame/src/core/config.rs:850",
    "role": "Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)",
    "verified": "test",
    "wired": true,
@@ -30818,7 +30818,7 @@
   {
    "rva_fn": "sub_4AF970",
    "ours": "level::scene::camera::GameScene::body_in_frame",
-   "at": "crates/kdgame/src/level/scene/camera.rs:229",
+   "at": "crates/kdgame/src/level/scene/camera.rs:240",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
    "verified": "test",
    "wired": true,
@@ -30862,7 +30862,7 @@
   {
    "rva_fn": "sub_4B0030",
    "ours": "level::scene::camera::GameScene::point_in_camera_view",
-   "at": "crates/kdgame/src/level/scene/camera.rs:247",
+   "at": "crates/kdgame/src/level/scene/camera.rs:258",
    "role": "Лежит ли точка в пирамиде камеры (`CameraDevice` слот 1 → `sub_523AB0` → `sub_4B0030`, отсечение по плоскостям). Точка за камерой или вне экрана — нет; кадр без размера берётся как 4:3.",
    "verified": "none",
    "wired": true,
@@ -32446,7 +32446,7 @@
   {
    "rva_fn": "sub_4B7C10",
    "ours": "level::scene::camera::GameScene::drive_person_camera",
-   "at": "crates/kdgame/src/level/scene/camera.rs:104",
+   "at": "crates/kdgame/src/level/scene/camera.rs:115",
    "role": "≙ `sub_4B84E0`, покадровый слот стратегии: вернуть камеру на кость после того, как популяция позирована в этом кадре. `true`, если поза записана (вызывающий инвалидирует то, что инвалидирует смена позы).",
    "verified": "none",
    "wired": true,
@@ -32655,7 +32655,7 @@
   {
    "rva_fn": "sub_4B84E0",
    "ours": "level::scene::camera::GameScene::drive_person_camera",
-   "at": "crates/kdgame/src/level/scene/camera.rs:104",
+   "at": "crates/kdgame/src/level/scene/camera.rs:115",
    "role": "≙ `sub_4B84E0`, покадровый слот стратегии: вернуть камеру на кость после того, как популяция позирована в этом кадре. `true`, если поза записана (вызывающий инвалидирует то, что инвалидирует смена позы).",
    "verified": "none",
    "wired": true,
@@ -33987,7 +33987,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "core::config::EFFECTS_QUALITY_MIN",
-   "at": "crates/kdgame/src/core/config.rs:396",
+   "at": "crates/kdgame/src/core/config.rs:400",
    "role": "Зажим слайдера опций на `system.video.effectsquality` (`sub_4BD980`); сам сеттер не зажимает.",
    "verified": "test",
    "wired": true,
@@ -41409,7 +41409,7 @@
   {
    "rva_fn": "sub_50F660",
    "ours": "level::scene::world::carriers::GameScene::unboard_passenger",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:141",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:143",
    "role": "≙ `sub_515920`: высадить одного пассажира из `carrier`:",
    "verified": "test",
    "wired": true,
@@ -43148,7 +43148,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -43819,7 +43819,7 @@
   {
    "rva_fn": "sub_511DF0",
    "ours": "level::scene::world::carriers::GameScene::driver_skill_of",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:257",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:259",
    "role": "Навык вождения пассажира = колонка `mechanics` строки `people.txt`. Читатель оригинала — `sub_5165A0` = `mov eax,[ecx+38h]` от объекта `[[пассажир+0x18]+0x4C]`; инициализирует его конструктор статора `sub_511DF0`: `{ДИЗ ",
    "verified": "none",
    "wired": true,
@@ -43940,7 +43940,7 @@
   {
    "rva_fn": "sub_511EDA",
    "ours": "level::scene::world::carriers::GameScene::driver_skill_of",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:257",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:259",
    "role": "Навык вождения пассажира = колонка `mechanics` строки `people.txt`. Читатель оригинала — `sub_5165A0` = `mov eax,[ecx+38h]` от объекта `[[пассажир+0x18]+0x4C]`; инициализирует его конструктор статора `sub_511DF0`: `{ДИЗ ",
    "verified": "none",
    "wired": true,
@@ -44865,7 +44865,7 @@
   {
    "rva_fn": "sub_514430",
    "ours": "level::scene::world::carriers::GameScene::driver_skill_of",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:257",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:259",
    "role": "Навык вождения пассажира = колонка `mechanics` строки `people.txt`. Читатель оригинала — `sub_5165A0` = `mov eax,[ecx+38h]` от объекта `[[пассажир+0x18]+0x4C]`; инициализирует его конструктор статора `sub_511DF0`: `{ДИЗ ",
    "verified": "none",
    "wired": true,
@@ -45316,7 +45316,7 @@
   {
    "rva_fn": "sub_514A40",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -45756,7 +45756,7 @@
   {
    "rva_fn": "sub_515920",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -45767,7 +45767,7 @@
   {
    "rva_fn": "sub_515920",
    "ours": "level::scene::world::carriers::GameScene::leave_any_carrier",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:122",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:124",
    "role": "Вторая половина переиспользования номера — уходящий ПАССАЖИР. [`Self::forget_body_number`] закрывает «ушёл НОСИТЕЛЬ» (его пассажиры возвращаются на карту); обратного у порта не было, и у носителя оставались `driver == So",
    "verified": "none",
    "wired": true,
@@ -45778,7 +45778,7 @@
   {
    "rva_fn": "sub_515920",
    "ours": "level::scene::world::carriers::GameScene::unboard_passenger",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:141",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:143",
    "role": "≙ `sub_515920`: высадить одного пассажира из `carrier`:",
    "verified": "test",
    "wired": true,
@@ -45811,7 +45811,7 @@
   {
    "rva_fn": "sub_515926",
    "ours": "level::scene::world::carriers::GameScene::unboard_passenger",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:141",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:143",
    "role": "≙ `sub_515920`: высадить одного пассажира из `carrier`:",
    "verified": "test",
    "wired": true,
@@ -45822,7 +45822,7 @@
   {
    "rva_fn": "sub_51592B",
    "ours": "level::scene::world::carriers::GameScene::unboard_passenger",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:141",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:143",
    "role": "≙ `sub_515920`: высадить одного пассажира из `carrier`:",
    "verified": "test",
    "wired": true,
@@ -45844,7 +45844,7 @@
   {
    "rva_fn": "sub_515935",
    "ours": "level::scene::world::carriers::GameScene::unboard_passenger",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:141",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:143",
    "role": "≙ `sub_515920`: высадить одного пассажира из `carrier`:",
    "verified": "test",
    "wired": true,
@@ -45855,7 +45855,7 @@
   {
    "rva_fn": "sub_515938",
    "ours": "level::scene::world::carriers::GameScene::unboard_passenger",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:141",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:143",
    "role": "≙ `sub_515920`: высадить одного пассажира из `carrier`:",
    "verified": "test",
    "wired": true,
@@ -45877,7 +45877,7 @@
   {
    "rva_fn": "sub_51593D",
    "ours": "level::scene::world::carriers::GameScene::unboard_passenger",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:141",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:143",
    "role": "≙ `sub_515920`: высадить одного пассажира из `carrier`:",
    "verified": "test",
    "wired": true,
@@ -46449,7 +46449,7 @@
   {
    "rva_fn": "sub_515EE0",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -46537,7 +46537,7 @@
   {
    "rva_fn": "sub_515EF0",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -47177,7 +47177,7 @@
   {
    "rva_fn": "sub_5165A0",
    "ours": "level::scene::world::carriers::GameScene::driver_skill_of",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:257",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:259",
    "role": "Навык вождения пассажира = колонка `mechanics` строки `people.txt`. Читатель оригинала — `sub_5165A0` = `mov eax,[ecx+38h]` от объекта `[[пассажир+0x18]+0x4C]`; инициализирует его конструктор статора `sub_511DF0`: `{ДИЗ ",
    "verified": "none",
    "wired": true,
@@ -47595,8 +47595,19 @@
   },
   {
    "rva_fn": "sub_516670",
+   "ours": "level::scene::tactical::boarding::GameScene::boarding_team_of",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:20",
+   "role": "Сторона носителя для проверок посадки (`sub_516670`): трамвай, в который пускают ([`Self::boards_as_unowned`]), отвечает как ничейный (`1`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516670",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_516670",
    "ours": "level::scene::tactical::boarding::GameScene::hand_selection_to_carrier",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:205",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:224",
    "role": "Слот 6 `HumanShipmentManager` (`sub_56FD90`, после посадки): носитель стороны игрока (`sub_516670 == 4`) становится выделенным (`sub_56B0E0(форма, носитель, 0)`, второй аргумент 0 — без кода «принял приказ»); чужой — выд",
    "verified": "none",
    "wired": true,
@@ -49192,7 +49203,7 @@
   {
    "rva_fn": "sub_516E60",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -51977,7 +51988,7 @@
   {
    "rva_fn": "sub_5193A0",
    "ours": "level::scene::world::carriers::GameScene::driver_skill_of",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:257",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:259",
    "role": "Навык вождения пассажира = колонка `mechanics` строки `people.txt`. Читатель оригинала — `sub_5165A0` = `mov eax,[ecx+38h]` от объекта `[[пассажир+0x18]+0x4C]`; инициализирует его конструктор статора `sub_511DF0`: `{ДИЗ ",
    "verified": "none",
    "wired": true,
@@ -54783,7 +54794,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:342",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:339",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -54794,7 +54805,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:360",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:357",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -55543,7 +55554,7 @@
   {
    "rva_fn": "sub_523AB0",
    "ours": "level::scene::camera::GameScene::point_in_camera_view",
-   "at": "crates/kdgame/src/level/scene/camera.rs:247",
+   "at": "crates/kdgame/src/level/scene/camera.rs:258",
    "role": "Лежит ли точка в пирамиде камеры (`CameraDevice` слот 1 → `sub_523AB0` → `sub_4B0030`, отсечение по плоскостям). Точка за камерой или вне экрана — нет; кадр без размера берётся как 4:3.",
    "verified": "none",
    "wired": true,
@@ -55830,7 +55841,7 @@
   {
    "rva_fn": "sub_524C86",
    "ours": "level::scene::camera::GameScene::build_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:183",
+   "at": "crates/kdgame/src/level/scene/camera.rs:194",
    "role": "Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только",
    "verified": "none",
    "wired": true,
@@ -57502,7 +57513,7 @@
   {
    "rva_fn": "sub_527830",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:858",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:865",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -59714,7 +59725,7 @@
   {
    "rva_fn": "sub_52A970",
    "ours": "level::scene::camera::GameScene::update_damage_takes",
-   "at": "crates/kdgame/src/level/scene/camera.rs:323",
+   "at": "crates/kdgame/src/level/scene/camera.rs:334",
    "role": "`DamageTake::Update` (`sub_52A970`) каждой обёртки: единственное наведение, удержание, отпускание занавеса.",
    "verified": "none",
    "wired": true,
@@ -59758,7 +59769,7 @@
   {
    "rva_fn": "sub_52AA30",
    "ours": "level::scene::camera::GameScene::advance_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:313",
+   "at": "crates/kdgame/src/level/scene/camera.rs:324",
    "role": "Кадр `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) каждого объекта слежения — слот 1 `Cameraman`, зовётся в конце тика активности. Всё решает [`EntityTake::update`]: нарисованное тело — наведение `LookAt(body + z 1.",
    "verified": "none",
    "wired": true,
@@ -59846,7 +59857,7 @@
   {
    "rva_fn": "sub_52AA72",
    "ours": "level::scene::camera::GameScene::advance_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:313",
+   "at": "crates/kdgame/src/level/scene/camera.rs:324",
    "role": "Кадр `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) каждого объекта слежения — слот 1 `Cameraman`, зовётся в конце тика активности. Всё решает [`EntityTake::update`]: нарисованное тело — наведение `LookAt(body + z 1.",
    "verified": "none",
    "wired": true,
@@ -60077,7 +60088,7 @@
   {
    "rva_fn": "sub_52AB50",
    "ours": "level::scene::camera::GameScene::build_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:183",
+   "at": "crates/kdgame/src/level/scene/camera.rs:194",
    "role": "Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только",
    "verified": "none",
    "wired": true,
@@ -60187,7 +60198,7 @@
   {
    "rva_fn": "sub_52ABE6",
    "ours": "level::scene::camera::GameScene::build_damage_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:198",
+   "at": "crates/kdgame/src/level/scene/camera.rs:209",
    "role": "Обёртка `DamageTake` активности `owner` — слоты 3, 4, 8 `CameramanImp` при бите маски `0x80` (`{ДИЗ 0x52ABE6}`, `{ДИЗ 0x52ACE6}`, `{ДИЗ 0x52AFF1}`): на ходу ИИ маска несёт бит всегда, на ходу игрока (маска 0) обёртки нет",
    "verified": "test",
    "wired": true,
@@ -60198,7 +60209,7 @@
   {
    "rva_fn": "sub_52AC50",
    "ours": "level::scene::camera::GameScene::build_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:183",
+   "at": "crates/kdgame/src/level/scene/camera.rs:194",
    "role": "Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только",
    "verified": "none",
    "wired": true,
@@ -60275,7 +60286,7 @@
   {
    "rva_fn": "sub_52ACE6",
    "ours": "level::scene::camera::GameScene::build_damage_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:198",
+   "at": "crates/kdgame/src/level/scene/camera.rs:209",
    "role": "Обёртка `DamageTake` активности `owner` — слоты 3, 4, 8 `CameramanImp` при бите маски `0x80` (`{ДИЗ 0x52ABE6}`, `{ДИЗ 0x52ACE6}`, `{ДИЗ 0x52AFF1}`): на ходу ИИ маска несёт бит всегда, на ходу игрока (маска 0) обёртки нет",
    "verified": "test",
    "wired": true,
@@ -60286,7 +60297,7 @@
   {
    "rva_fn": "sub_52AD60",
    "ours": "level::scene::camera::GameScene::build_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:183",
+   "at": "crates/kdgame/src/level/scene/camera.rs:194",
    "role": "Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только",
    "verified": "none",
    "wired": true,
@@ -60396,7 +60407,7 @@
   {
    "rva_fn": "sub_52AEC0",
    "ours": "level::scene::camera::GameScene::build_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:183",
+   "at": "crates/kdgame/src/level/scene/camera.rs:194",
    "role": "Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только",
    "verified": "none",
    "wired": true,
@@ -60495,7 +60506,7 @@
   {
    "rva_fn": "sub_52AFF1",
    "ours": "level::scene::camera::GameScene::build_damage_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:198",
+   "at": "crates/kdgame/src/level/scene/camera.rs:209",
    "role": "Обёртка `DamageTake` активности `owner` — слоты 3, 4, 8 `CameramanImp` при бите маски `0x80` (`{ДИЗ 0x52ABE6}`, `{ДИЗ 0x52ACE6}`, `{ДИЗ 0x52AFF1}`): на ходу ИИ маска несёт бит всегда, на ходу игрока (маска 0) обёртки нет",
    "verified": "test",
    "wired": true,
@@ -60748,7 +60759,7 @@
   {
    "rva_fn": "sub_52B850",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:147",
+   "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -61474,7 +61485,7 @@
   {
    "rva_fn": "sub_52CBC0",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -62838,7 +62849,7 @@
   {
    "rva_fn": "sub_52FE20",
    "ours": "level::scene::camera::GameScene::note_damage_for_camera",
-   "at": "crates/kdgame/src/level/scene/camera.rs:259",
+   "at": "crates/kdgame/src/level/scene/camera.rs:270",
    "role": "Событие `5` шины игры («урон», `{жертва, источник}`) глазами обёрток `DamageTake` (`sub_52FE20`): жертва нарисована И точка в пирамиде камеры — запомнить, держать 0.2 с.",
    "verified": "none",
    "wired": true,
@@ -62860,7 +62871,7 @@
   {
    "rva_fn": "sub_52FE4B",
    "ours": "level::scene::camera::GameScene::drawn_focus_point",
-   "at": "crates/kdgame/src/level/scene/camera.rs:212",
+   "at": "crates/kdgame/src/level/scene/camera.rs:223",
    "role": "Точка `тело + 1 м` и «нарисовано» ли оно: общий вопрос обработчика `DamageTake` ({ДИЗ 0x52FE4B..0x52FE88}: `graph+8`, затем `sub_546990` и `+1.0` по `z`).",
    "verified": "none",
    "wired": true,
@@ -62882,7 +62893,7 @@
   {
    "rva_fn": "sub_52FE88",
    "ours": "level::scene::camera::GameScene::drawn_focus_point",
-   "at": "crates/kdgame/src/level/scene/camera.rs:212",
+   "at": "crates/kdgame/src/level/scene/camera.rs:223",
    "role": "Точка `тело + 1 м` и «нарисовано» ли оно: общий вопрос обработчика `DamageTake` ({ДИЗ 0x52FE4B..0x52FE88}: `graph+8`, затем `sub_546990` и `+1.0` по `z`).",
    "verified": "none",
    "wired": true,
@@ -62948,7 +62959,7 @@
   {
    "rva_fn": "sub_52FF50",
    "ours": "level::scene::camera::GameScene::note_body_death_for_camera",
-   "at": "crates/kdgame/src/level/scene/camera.rs:273",
+   "at": "crates/kdgame/src/level/scene/camera.rs:284",
    "role": "Смерть тела — событие `3` шины игры (обёртки `DamageTake`: нарисованная жертва, 0.3 с, кадр не проверяется) и наблюдатель смерти каждого `EntityTake`, следившего за этим телом (`sub_52FF50`): видимая смерть держит активн",
    "verified": "none",
    "wired": true,
@@ -63311,7 +63322,7 @@
   {
    "rva_fn": "sub_530660",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:147",
+   "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -63366,7 +63377,7 @@
   {
    "rva_fn": "sub_53067F",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:147",
+   "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -63377,7 +63388,7 @@
   {
    "rva_fn": "sub_530684",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:147",
+   "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -63399,7 +63410,7 @@
   {
    "rva_fn": "sub_530689",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:147",
+   "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -68463,7 +68474,7 @@
   {
    "rva_fn": "sub_546990",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:147",
+   "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -68474,7 +68485,7 @@
   {
    "rva_fn": "sub_546990",
    "ours": "level::scene::camera::GameScene::drawn_focus_point",
-   "at": "crates/kdgame/src/level/scene/camera.rs:212",
+   "at": "crates/kdgame/src/level/scene/camera.rs:223",
    "role": "Точка `тело + 1 м` и «нарисовано» ли оно: общий вопрос обработчика `DamageTake` ({ДИЗ 0x52FE4B..0x52FE88}: `graph+8`, затем `sub_546990` и `+1.0` по `z`).",
    "verified": "none",
    "wired": true,
@@ -69278,7 +69289,7 @@
   {
    "rva_fn": "sub_547930",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -69289,7 +69300,7 @@
   {
    "rva_fn": "sub_547930",
    "ours": "level::scene::world::carriers::GameScene::place_body_on_hex",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:240",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:242",
    "role": "≙ `sub_547930`: переставить тело на клетку `hex`. Место и гекс правятся вместе: [`PopulationPlacement::position`] у порта — копия центра гекса, и разъехавшись они дают фигуру не на своей клетке.",
    "verified": "test",
    "wired": true,
@@ -72547,7 +72558,7 @@
   {
    "rva_fn": "sub_54F580",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:147",
+   "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -76600,7 +76611,7 @@
   {
    "rva_fn": "sub_55C0D0",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -77823,7 +77834,7 @@
   {
    "rva_fn": "sub_55CD10",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -77834,7 +77845,7 @@
   {
    "rva_fn": "sub_55CD10",
    "ours": "level::scene::world::carriers::GameScene::place_body_on_hex",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:240",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:242",
    "role": "≙ `sub_547930`: переставить тело на клетку `hex`. Место и гекс правятся вместе: [`PopulationPlacement::position`] у порта — копия центра гекса, и разъехавшись они дают фигуру не на своей клетке.",
    "verified": "test",
    "wired": true,
@@ -78518,7 +78529,7 @@
   {
    "rva_fn": "sub_561280",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -78948,7 +78959,7 @@
   {
    "rva_fn": "sub_564520",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -78959,7 +78970,7 @@
   {
    "rva_fn": "sub_564520",
    "ours": "level::scene::tactical::boarding::GameScene::the_passenger_cannot_afford",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:23",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:45",
    "role": "Проверка МП посадки/высадки ≙ `sub_564520` `[0x564B00]`: в бою `*(*(ctx(груз)+0x4C)+0xC) < цена` → `gf_no_mps`, действия нет. Вне боя цена не спрашивается вовсе (`sub_5C3800`, тот же признак боя, что у [`Self::rotate_to_",
    "verified": "none",
    "wired": true,
@@ -78992,7 +79003,7 @@
   {
    "rva_fn": "sub_564B00",
    "ours": "level::scene::tactical::boarding::GameScene::the_passenger_cannot_afford",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:23",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:45",
    "role": "Проверка МП посадки/высадки ≙ `sub_564520` `[0x564B00]`: в бою `*(*(ctx(груз)+0x4C)+0xC) < цена` → `gf_no_mps`, действия нет. Вне боя цена не спрашивается вовсе (`sub_5C3800`, тот же признак боя, что у [`Self::rotate_to_",
    "verified": "none",
    "wired": true,
@@ -79047,7 +79058,7 @@
   {
    "rva_fn": "sub_5663A0",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:360",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:357",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -79883,7 +79894,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:342",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:339",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -79894,7 +79905,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:360",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:357",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -80039,7 +80050,7 @@
   {
    "rva_fn": "sub_567DF0",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -80050,7 +80061,7 @@
   {
    "rva_fn": "sub_567DF0",
    "ours": "level::scene::tactical::boarding::GameScene::charge_the_passenger",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:38",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:60",
    "role": "Списание цены посадки/высадки: обе активности собираются со словом `0x8083` (`sub_567DF0` → `sub_5AE1B0(.., 0x8083)`, `{ДИЗ 0x5AD740}` то же), бит `0x1` ставит `UpdateMPDrv` (`sub_5BF9C0`) с ценой `dword_703F4C`/`dword_7",
    "verified": "none",
    "wired": true,
@@ -80061,7 +80072,7 @@
   {
    "rva_fn": "sub_567DF0",
    "ours": "level::scene::tactical::boarding::GameScene::finish_shipment_approach",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:170",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:189",
    "role": "Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`, `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity`, срок `0.0`: сажает на первом же тике при свободном контексте)",
    "verified": "test",
    "wired": true,
@@ -80072,7 +80083,7 @@
   {
    "rva_fn": "sub_567DF0",
    "ours": "level::scene::tactical::boarding::PendingShipment",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:296",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:315",
    "role": "Отложенная ПОСАДКА в технику — близнец [`PendingUse`]/[`PendingHack`]: `HumanShipmentManager` (`0x693E68`) делит с ними протокол слотов, и его слот 1 (`sub_5683A0`) — тот же построитель подхода. Сама посадка (слот 2, `su",
    "verified": "test",
    "wired": true,
@@ -80358,7 +80369,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -80369,7 +80380,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::tactical::boarding::GameScene::start_shipment_approach",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:128",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:147",
    "role": "Слот 1 `HumanShipmentManager` (`sub_5683A0`): построить ходьбу к намеченной клетке и отложить посадку до прибытия. Маршрут ведёт НЕ на клетку машины: `sub_5683A0` берёт `from` блокировщик-записи цели — та же семантика по",
    "verified": "none",
    "wired": true,
@@ -80380,7 +80391,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::tactical::boarding::PendingShipment",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:296",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:315",
    "role": "Отложенная ПОСАДКА в технику — близнец [`PendingUse`]/[`PendingHack`]: `HumanShipmentManager` (`0x693E68`) делит с ними протокол слотов, и его слот 1 (`sub_5683A0`) — тот же построитель подхода. Сама посадка (слот 2, `su",
    "verified": "test",
    "wired": true,
@@ -80677,7 +80688,7 @@
   {
    "rva_fn": "sub_5687D0",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -80688,7 +80699,7 @@
   {
    "rva_fn": "sub_5687D0",
    "ours": "level::scene::tactical::boarding::GameScene::finish_shipment_approach",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:170",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:189",
    "role": "Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`, `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity`, срок `0.0`: сажает на первом же тике при свободном контексте)",
    "verified": "test",
    "wired": true,
@@ -80963,7 +80974,7 @@
   {
    "rva_fn": "sub_569020",
    "ours": "level::scene::tactical::boarding::GameScene::alight_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:221",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:240",
    "role": "≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре — «выйти из техники здесь». Селектор даёт `Landing` сидящему в машине выделенному бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА",
    "verified": "test",
    "wired": true,
@@ -81040,7 +81051,7 @@
   {
    "rva_fn": "sub_5692F0",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -81216,7 +81227,7 @@
   {
    "rva_fn": "sub_569A30",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -81600,6 +81611,17 @@
   },
   {
    "rva_fn": "sub_56A420",
+   "ours": "level::scene::camera::GameScene::focus_subject_position",
+   "at": "crates/kdgame/src/level/scene/camera.rs:64",
+   "role": "На чём фокусируется камера по просьбе игрока (`Space`, начало хода игрока): позиция ВЫБРАННОГО; без выбора — `None`, камера стоит. ≙ `sub_56A420`: ветка `Space` (`byte_70DBC1`) зовёт `Cameraman::MoveTo` только при `GameF",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_56A420",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_56A420",
    "ours": "level::scene::combat::hack::GameScene::toggle_hack_mode",
    "at": "crates/kdgame/src/level/scene/combat/hack.rs:7",
    "role": "`sub_56B700` — переключатель липкого режима взлома (`GameForm+40` бит 2). Зовут его кнопка HUD (`sub_56DEE0`, команда `2`), `Esc` (`sub_56A420`, только снять) и клик взлома; клавиша `H` бит НЕ трогает — она удерживаемая ",
@@ -81887,7 +81909,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -82063,7 +82085,7 @@
   {
    "rva_fn": "sub_56B0E0",
    "ours": "level::scene::tactical::boarding::GameScene::hand_selection_to_carrier",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:205",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:224",
    "role": "Слот 6 `HumanShipmentManager` (`sub_56FD90`, после посадки): носитель стороны игрока (`sub_516670 == 4`) становится выделенным (`sub_56B0E0(форма, носитель, 0)`, второй аргумент 0 — без кода «принял приказ»); чужой — выд",
    "verified": "none",
    "wired": true,
@@ -82899,7 +82921,7 @@
   {
    "rva_fn": "sub_56C030",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -83031,7 +83053,7 @@
   {
    "rva_fn": "sub_56C890",
    "ours": "level::scene::tactical::boarding::GameScene::hand_selection_to_carrier",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:205",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:224",
    "role": "Слот 6 `HumanShipmentManager` (`sub_56FD90`, после посадки): носитель стороны игрока (`sub_516670 == 4`) становится выделенным (`sub_56B0E0(форма, носитель, 0)`, второй аргумент 0 — без кода «принял приказ»); чужой — выд",
    "verified": "none",
    "wired": true,
@@ -84539,7 +84561,7 @@
   {
    "rva_fn": "sub_56FD90",
    "ours": "level::scene::tactical::boarding::GameScene::hand_selection_to_carrier",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:205",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:224",
    "role": "Слот 6 `HumanShipmentManager` (`sub_56FD90`, после посадки): носитель стороны игрока (`sub_516670 == 4`) становится выделенным (`sub_56B0E0(форма, носитель, 0)`, второй аргумент 0 — без кода «принял приказ»); чужой — выд",
    "verified": "none",
    "wired": true,
@@ -84605,7 +84627,7 @@
   {
    "rva_fn": "sub_570080",
    "ours": "level::scene::camera::GameScene::toggle_roofs",
-   "at": "crates/kdgame/src/level/scene/camera.rs:135",
+   "at": "crates/kdgame/src/level/scene/camera.rs:146",
    "role": "Цикл этажей под именем кнопки HUD — `sub_570080`, код, который запускают и виджет `roof`, и клавиша `Home`.",
    "verified": "none",
    "wired": true,
@@ -86263,6 +86285,17 @@
    "wired": true,
    "cited_as": "0x5734E7",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_573542",
+   "ours": "level::scene::tactical::boarding::GameScene::boards_as_unowned",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:10",
+   "role": "Трамвай/автобус (поведение `bus(...)` строки `ai.txt`), в который пускают, как в ничейную технику: у доремастера всегда, у остальных игр — по галке YOLO [`crate::core::config::YOLO_BOARD_TRAMS_KEY`] (решение владельца).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x573542",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -87954,7 +87987,7 @@
   {
    "rva_fn": "sub_578040",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:342",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:339",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -87965,7 +87998,7 @@
   {
    "rva_fn": "sub_578040",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:360",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:357",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -90803,6 +90836,17 @@
   },
   {
    "rva_fn": "sub_5804D0",
+   "ours": "level::scene::tactical::boarding::GameScene::boards_as_unowned",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:10",
+   "role": "Трамвай/автобус (поведение `bus(...)` строки `ai.txt`), в который пускают, как в ничейную технику: у доремастера всегда, у остальных игр — по галке YOLO [`crate::core::config::YOLO_BOARD_TRAMS_KEY`] (решение владельца).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5804D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5804D0",
    "ours": "level::scene::world::carriers::GameScene::board_carrier",
    "at": "crates/kdgame/src/level/scene/world/carriers.rs:46",
    "role": "≙ `sub_516E60` + слот 3 + слот 4: посадить `passenger` в `carrier`. Оповещений `7` на посадку ДВА: `sub_516E60` — посимвольное зеркало `sub_515920` (`[ДИЗ 0x516E75: call [eax+0x10]]` слот 4, `[ДИЗ 0x516E78: mov ecx, [esi",
@@ -91255,7 +91299,7 @@
   {
    "rva_fn": "sub_5814D0",
    "ours": "level::scene::world::carriers::GameScene::unboard_slot5",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:162",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:164",
    "role": "≙ слот 5 `sub_5814D0`: вычесть из экипажа, вернуть носителю «ничьё», если опустел,",
    "verified": "none",
    "wired": true,
@@ -91486,7 +91530,7 @@
   {
    "rva_fn": "sub_581545",
    "ours": "level::scene::world::carriers::GameScene::unboard_slot5",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:162",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:164",
    "role": "≙ слот 5 `sub_5814D0`: вычесть из экипажа, вернуть носителю «ничьё», если опустел,",
    "verified": "none",
    "wired": true,
@@ -91508,7 +91552,7 @@
   {
    "rva_fn": "sub_58159F",
    "ours": "level::scene::world::carriers::GameScene::unboard_slot5",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:162",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:164",
    "role": "≙ слот 5 `sub_5814D0`: вычесть из экипажа, вернуть носителю «ничьё», если опустел,",
    "verified": "none",
    "wired": true,
@@ -91519,7 +91563,7 @@
   {
    "rva_fn": "sub_5815C8",
    "ours": "level::scene::world::carriers::GameScene::unboard_slot5",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:162",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:164",
    "role": "≙ слот 5 `sub_5814D0`: вычесть из экипажа, вернуть носителю «ничьё», если опустел,",
    "verified": "none",
    "wired": true,
@@ -91552,7 +91596,7 @@
   {
    "rva_fn": "sub_5815D9",
    "ours": "level::scene::world::carriers::GameScene::unboard_slot5",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:162",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:164",
    "role": "≙ слот 5 `sub_5814D0`: вычесть из экипажа, вернуть носителю «ничьё», если опустел,",
    "verified": "none",
    "wired": true,
@@ -92135,7 +92179,7 @@
   {
    "rva_fn": "sub_581EC0",
    "ours": "level::scene::tactical::boarding::GameScene::board_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:61",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:83",
    "role": "≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.",
    "verified": "none",
    "wired": true,
@@ -93094,7 +93138,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::world::carriers::RespawnCrew",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:284",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:286",
    "role": "Экипаж ИСЧЕЗНУВШЕГО носителя, ждущий нового корпуса («трамвай уехал и просто высадил хакера на том месте, где он садился»). Трамвай china_town «ездит» телепортом акта `_bus_turn.act`: `disappear(city_bus_02) & spawnz(cit",
    "verified": "none",
    "wired": true,
@@ -95706,7 +95750,7 @@
   {
    "rva_fn": "sub_589840",
    "ours": "level::scene::world::carriers::GameScene::driver_skill_of",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:257",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:259",
    "role": "Навык вождения пассажира = колонка `mechanics` строки `people.txt`. Читатель оригинала — `sub_5165A0` = `mov eax,[ecx+38h]` от объекта `[[пассажир+0x18]+0x4C]`; инициализирует его конструктор статора `sub_511DF0`: `{ДИЗ ",
    "verified": "none",
    "wired": true,
@@ -97909,7 +97953,7 @@
   {
    "rva_fn": "sub_598770",
    "ours": "level::scene::tactical::boarding::GameScene::alight_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:221",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:240",
    "role": "≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре — «выйти из техники здесь». Селектор даёт `Landing` сидящему в машине выделенному бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА",
    "verified": "test",
    "wired": true,
@@ -97931,7 +97975,7 @@
   {
    "rva_fn": "sub_598770",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98019,7 +98063,7 @@
   {
    "rva_fn": "sub_598800",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98030,7 +98074,7 @@
   {
    "rva_fn": "sub_598800",
    "ours": "level::scene::world::carriers::GameScene::place_body_on_hex",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:240",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:242",
    "role": "≙ `sub_547930`: переставить тело на клетку `hex`. Место и гекс правятся вместе: [`PopulationPlacement::position`] у порта — копия центра гекса, и разъехавшись они дают фигуру не на своей клетке.",
    "verified": "test",
    "wired": true,
@@ -98041,7 +98085,7 @@
   {
    "rva_fn": "sub_59880B",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98052,7 +98096,7 @@
   {
    "rva_fn": "sub_598830",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98063,7 +98107,7 @@
   {
    "rva_fn": "sub_598876",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98074,7 +98118,7 @@
   {
    "rva_fn": "sub_598898",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98085,7 +98129,7 @@
   {
    "rva_fn": "sub_5988AB",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98096,7 +98140,7 @@
   {
    "rva_fn": "sub_5988C4",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98107,7 +98151,7 @@
   {
    "rva_fn": "sub_5988F0",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98118,7 +98162,7 @@
   {
    "rva_fn": "sub_598920",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98129,7 +98173,7 @@
   {
    "rva_fn": "sub_598953",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -98140,7 +98184,7 @@
   {
    "rva_fn": "sub_59899C",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -103132,7 +103176,7 @@
   {
    "rva_fn": "sub_5AD740",
    "ours": "level::scene::tactical::boarding::GameScene::alight_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:221",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:240",
    "role": "≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре — «выйти из техники здесь». Селектор даёт `Landing` сидящему в машине выделенному бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА",
    "verified": "test",
    "wired": true,
@@ -103143,7 +103187,7 @@
   {
    "rva_fn": "sub_5AD740",
    "ours": "level::scene::tactical::boarding::GameScene::charge_the_passenger",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:38",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:60",
    "role": "Списание цены посадки/высадки: обе активности собираются со словом `0x8083` (`sub_567DF0` → `sub_5AE1B0(.., 0x8083)`, `{ДИЗ 0x5AD740}` то же), бит `0x1` ставит `UpdateMPDrv` (`sub_5BF9C0`) с ценой `dword_703F4C`/`dword_7",
    "verified": "none",
    "wired": true,
@@ -103154,7 +103198,7 @@
   {
    "rva_fn": "sub_5AD740",
    "ours": "level::scene::tactical::boarding::GameScene::landing_price",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:16",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:38",
    "role": "Цена высадки из техники — [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`] (`dword_703F50`, та же фабрика `sub_5AD740`).",
    "verified": "test",
    "wired": true,
@@ -103732,7 +103776,7 @@
   {
    "rva_fn": "sub_5ADFC0",
    "ours": "level::scene::tactical::boarding::GameScene::finish_shipment_approach",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:170",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:189",
    "role": "Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`, `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity`, срок `0.0`: сажает на первом же тике при свободном контексте)",
    "verified": "test",
    "wired": true,
@@ -103820,7 +103864,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "level::scene::tactical::boarding::GameScene::finish_shipment_approach",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:170",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:189",
    "role": "Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`, `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity`, срок `0.0`: сажает на первом же тике при свободном контексте)",
    "verified": "test",
    "wired": true,
@@ -103897,7 +103941,7 @@
   {
    "rva_fn": "sub_5AE1B0",
    "ours": "level::scene::tactical::boarding::GameScene::charge_the_passenger",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:38",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:60",
    "role": "Списание цены посадки/высадки: обе активности собираются со словом `0x8083` (`sub_567DF0` → `sub_5AE1B0(.., 0x8083)`, `{ДИЗ 0x5AD740}` то же), бит `0x1` ставит `UpdateMPDrv` (`sub_5BF9C0`) с ценой `dword_703F4C`/`dword_7",
    "verified": "none",
    "wired": true,
@@ -113266,7 +113310,7 @@
   {
    "rva_fn": "sub_5BCB50",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:858",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:865",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -113288,7 +113332,7 @@
   {
    "rva_fn": "sub_5BCBC0",
    "ours": "level::scene::tactical::turns::ActiveRotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:831",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:838",
    "role": "Тело, поворачивающее НА МЕСТЕ — `RotateActivity` порта (vtable `0x697F50`, тик `sub_5BCBC0`). `thinkAttack` ставит её ВМЕСТО выстрела, пока тело не повернуто на цель ([`crate::logic::activity::is_turned_onto`], порог `AI",
    "verified": "test",
    "wired": true,
@@ -113299,7 +113343,7 @@
   {
    "rva_fn": "sub_5BCBC0",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:858",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:865",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -114368,7 +114412,7 @@
   {
    "rva_fn": "sub_5BF9C0",
    "ours": "level::scene::tactical::boarding::GameScene::charge_the_passenger",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:38",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:60",
    "role": "Списание цены посадки/высадки: обе активности собираются со словом `0x8083` (`sub_567DF0` → `sub_5AE1B0(.., 0x8083)`, `{ДИЗ 0x5AD740}` то же), бит `0x1` ставит `UpdateMPDrv` (`sub_5BF9C0`) с ценой `dword_703F4C`/`dword_7",
    "verified": "none",
    "wired": true,
@@ -114797,7 +114841,7 @@
   {
    "rva_fn": "sub_5C0720",
    "ours": "core::config::RUN_ACCURACY_PENALTY_KEY",
-   "at": "crates/kdgame/src/core/config.rs:302",
+   "at": "crates/kdgame/src/core/config.rs:304",
    "role": "YOLO: множитель (0..=300 %) штрафа точности за бег (`DecAccuracyDrv`, `sub_5C0720`): 100 — как у оригинала, 0 — бег точность не сбивает, см. [`crate::logic::accuracy::run_penalty_percent`].",
    "verified": "test",
    "wired": true,
@@ -115613,7 +115657,7 @@
   {
    "rva_fn": "sub_5C3770",
    "ours": "level::scene::world::carriers::GameScene::driver_skill_of",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:257",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:259",
    "role": "Навык вождения пассажира = колонка `mechanics` строки `people.txt`. Читатель оригинала — `sub_5165A0` = `mov eax,[ecx+38h]` от объекта `[[пассажир+0x18]+0x4C]`; инициализирует его конструктор статора `sub_511DF0`: `{ДИЗ ",
    "verified": "none",
    "wired": true,
@@ -115723,7 +115767,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::tactical::boarding::GameScene::the_passenger_cannot_afford",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:23",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:45",
    "role": "Проверка МП посадки/высадки ≙ `sub_564520` `[0x564B00]`: в бою `*(*(ctx(груз)+0x4C)+0xC) < цена` → `gf_no_mps`, действия нет. Вне боя цена не спрашивается вовсе (`sub_5C3800`, тот же признак боя, что у [`Self::rotate_to_",
    "verified": "none",
    "wired": true,
@@ -126669,7 +126713,7 @@
   {
    "rva_fn": "sub_633E20",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:147",
+   "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -128453,7 +128497,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:147",
+   "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -131613,7 +131657,7 @@
   {
    "rva_fn": "sub_693E68",
    "ours": "level::scene::tactical::boarding::PendingShipment",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:296",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:315",
    "role": "Отложенная ПОСАДКА в технику — близнец [`PendingUse`]/[`PendingHack`]: `HumanShipmentManager` (`0x693E68`) делит с ними протокол слотов, и его слот 1 (`sub_5683A0`) — тот же построитель подхода. Сама посадка (слот 2, `su",
    "verified": "test",
    "wired": true,
@@ -131943,7 +131987,7 @@
   {
    "rva_fn": "sub_6954D0",
    "ours": "level::scene::world::carriers::GameScene::drop_all_passengers",
-   "at": "crates/kdgame/src/level/scene/world/carriers.rs:190",
+   "at": "crates/kdgame/src/level/scene/world/carriers.rs:192",
    "role": "≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки:",
    "verified": "test",
    "wired": true,
@@ -132682,7 +132726,7 @@
   {
    "rva_fn": "sub_697F50",
    "ours": "level::scene::tactical::turns::ActiveRotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:831",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:838",
    "role": "Тело, поворачивающее НА МЕСТЕ — `RotateActivity` порта (vtable `0x697F50`, тик `sub_5BCBC0`). `thinkAttack` ставит её ВМЕСТО выстрела, пока тело не повернуто на цель ([`crate::logic::activity::is_turned_onto`], порог `AI",
    "verified": "test",
    "wired": true,
@@ -133441,7 +133485,7 @@
   {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:687",
+   "at": "crates/kdgame/src/core/config.rs:691",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,

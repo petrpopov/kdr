@@ -1290,6 +1290,8 @@ fn a_dead_vehicle_plays_its_death_effect_blasts_its_neighbour_and_drops_the_crew
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_respawned_carrier_picks_up_the_vanished_crew() {
+    // Трамвай ремастера — враг (`team=enemy`); сесть в него даёт только YOLO.
+    set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, Some(true));
     let base = game_dir();
     if !base.is_dir() {
         eprintln!("skip: KDR game dir unavailable ({})", base.display());
@@ -1710,4 +1712,85 @@ fn h_house_upper_floor_is_unreachable_from_the_start_without_the_lift() {
         .filter(|&hex| sealed.hexes[hex].center[2] > 4.0 && field.distance(hex).is_some())
         .count();
     assert_eq!(upper, 0, "клеток верхнего этажа, достижимых без лифта");
+}
+
+/// Китайский город с трамваем `city_bus_02`, поставленным `spawnz` (как `_bus_turn.act`), и механиком отряда рядом с ним.
+fn china_town_with_a_scripted_tram() -> Option<(GameScene, usize, usize)> {
+    let base = game_dir();
+    if !base.is_dir() {
+        eprintln!("skip: KDR game dir unavailable ({})", base.display());
+        return None;
+    }
+    crate::logic::pol::runtime::reset();
+    crate::logic::campaign::reset();
+    crate::logic::squad::roster::reset();
+    crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+        vec![(
+            "bus.act".to_owned(),
+            b"strigger bus_spawn = context(china_town,0) : spawnz(city_bus_02).\n".to_vec(),
+        )],
+    ));
+    pin_level_rng("china_town");
+    let assets = Rc::new(Assets::new(base));
+    let mut scene = GameScene::load(assets, "china_town")
+        .unwrap_or_else(|error| panic!("china_town must load: {error}"));
+    tick_china_town(&mut scene, 12);
+    crate::logic::squad::roster::reset();
+    let tram = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "city_bus_02")
+        .map(|(number, _)| number)
+        .expect("акт поставил трамвай city_bus_02");
+    let beside = a_free_cell_beside(&scene, tram, 0);
+    let moru = a_player_mechanic(&mut scene, beside);
+    Some((scene, tram, moru))
+}
+
+/// `spawnz` применяет колонку `team`, как табличная загрузка: `PoL::SpawnAct` (`sub_630730`) идёт слотом 12 спавнера (`sub_54B490`) в тот же разбор `sub_549BC0` со строителем, чей слот `+0x14` — setTeam `sub_51FDF0`. Трамвай ремастера (`team=enemy`) — сторона `2`, и посадка его не пускает: ни курсор (`test al,0xD`, `0x573542`), ни слот 3 `sub_5804D0`.
+/// Краснеет на прежнем «скриптовая техника ничья» (`64dbc4fe`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_scripted_tram_of_the_remaster_is_an_enemy_and_takes_no_passengers() {
+    set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, Some(false));
+    let Some((mut scene, tram, moru)) = china_town_with_a_scripted_tram() else {
+        return;
+    };
+    assert_eq!(
+        scene
+            .world
+            .entities
+            .entry(tram)
+            .map(|entry| entry.word().team()),
+        Some(registry::TEAM_ENEMY),
+        "spawnz ставит сторону из колонки team"
+    );
+    assert_eq!(scene.body(tram).team, "enemy", "строка идёт за словом");
+    assert!(!scene.boards_as_unowned(tram));
+    assert!(
+        !scene.debug_board_carrier(tram, moru),
+        "во вражеский трамвай не садятся"
+    );
+    set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, None);
+}
+
+/// (решение владельца) YOLO «Садиться в трамвай»: трамвай пускает как ничейный и принимает сторону севшего.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn with_the_yolo_flag_the_tram_takes_the_squad_aboard() {
+    set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, Some(true));
+    let Some((mut scene, tram, moru)) = china_town_with_a_scripted_tram() else {
+        return;
+    };
+    assert!(scene.boards_as_unowned(tram));
+    assert!(scene.debug_board_carrier(tram, moru), "с галкой садятся");
+    assert_eq!(
+        scene
+            .world
+            .entities
+            .entry(tram)
+            .map(|entry| entry.word().team()),
+        Some(registry::TEAM_PLAYER_SQUAD),
+        "трамвай принял сторону севшего, как ничейный"
+    );
+    set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, None);
 }

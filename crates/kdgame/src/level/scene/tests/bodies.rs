@@ -370,7 +370,7 @@ fn the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn() {
         "первый on_start_turn обязан заспавнить пару трамваев: {before:?}"
     );
 
-    // «В трамвай сесть не удалось»: скриптовый спавн у оригинала идёт БЕЗ чтения колонки team — трамвай остаётся «ничьим» (байт 1), и маска курсора `0x0D` (`{ДИЗ 0x573542}`) пускает к нему посадочный Shipment-курсор, хотя строка таблицы несёт `team=enemy`.
+    // Скриптовый спавн применяет колонку `team`, как табличный (`sub_630730` → слот 12 `sub_54B490` → `sub_549BC0`, setTeam `sub_51FDF0`): трамвай ремастера (`team=enemy`) — сторона `2`. Посадку в него даёт только `GameScene::boards_as_unowned` (доремастер, YOLO).
     let tram = scene
         .bodies()
         .find(|(_, placement)| placement.sys_name == "city_bus_02")
@@ -382,10 +382,10 @@ fn the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn() {
             .entities
             .entry(tram)
             .map_or(0, |entry| entry.word().team()),
-        registry::TEAM_CREATED,
-        "скриптовая техника рождается «ничьей» — иначе маска 0x0D не пустит посадку"
+        registry::TEAM_ENEMY,
+        "скриптовая техника получает сторону из колонки team"
     );
-    // Селектор доказан своими тестами: `is_shipment` читает `placement.is_tech` (`sub_517340`), сторона только что проверена; пара {tech, 1} даёт Shipment.
+    // Селектор доказан своими тестами: `is_shipment` читает `placement.is_tech` (`sub_517340`), сторону для посадки отвечает `GameScene::boarding_team_of`.
     assert!(
         scene.body(tram).is_tech,
         "city_bus_02 — tech-строка (type=tech), без неё селектор не увидит машину"

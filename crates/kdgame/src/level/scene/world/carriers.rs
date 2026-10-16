@@ -64,9 +64,10 @@ impl GameScene {
             .try_body(carrier)
             .map_or(0, |placement| placement.driver_skill_required);
         let already_seated = self.carrier_of(passenger).is_some();
+        let carrier_team = self.boarding_team_of(carrier);
         if !carrier::can_board(
             already_seated,
-            carrier_word.team(),
+            carrier_team,
             passenger_word.team(),
             capacity,
             self.crew_count_of(carrier),
@@ -74,11 +75,12 @@ impl GameScene {
             return false;
         }
         // Свойство 2: ничейный носитель принимает сторону севшего ПАРОЙ вызовов, как у оригинала.
-        let unowned = carrier_word.team() == registry::TEAM_CREATED;
+        // Трамвай, в который пускают как в ничейный ([`Self::boards_as_unowned`]), принимает сторону севшего так же: его настоящая сторона снимается целиком.
+        let unowned = carrier_team == registry::TEAM_CREATED;
         if unowned {
             self.world
                 .entities
-                .clear_word_bits(carrier, u32::from(registry::TEAM_CREATED));
+                .clear_word_bits(carrier, u32::from(carrier_word.team()));
             self.world
                 .entities
                 .set_word_bits(carrier, u32::from(passenger_word.team()));

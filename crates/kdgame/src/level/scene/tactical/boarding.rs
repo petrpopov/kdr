@@ -5,6 +5,28 @@ use crate::level::scene::*;
 impl GameScene {
     // Дверь посадки и высадки (HumanShipmentManager / LandingCursorMgr).
 
+    /// Трамвай/автобус (поведение `bus(...)` строки `ai.txt`), в который пускают, как в ничейную технику: у доремастера всегда, у остальных игр — по галке YOLO [`crate::core::config::YOLO_BOARD_TRAMS_KEY`] (решение владельца).
+    /// У ремастера скриптовый трамвай `city_bus_02` — сторона `2` (`team=enemy`, `spawnz` её применяет), и оригинал его не пускает дважды: курсор посадки `test al,0xD` (`0x573542`) и слот 3 `sub_5804D0` (сторона носителя `1` или равна стороне пассажира).
+    pub(in crate::level::scene) fn boards_as_unowned(&self, carrier: usize) -> bool {
+        let is_bus = self
+            .try_body(carrier)
+            .is_some_and(|placement| matches!(placement.behaviour, ai_table::Behaviour::Bus(_)));
+        is_bus
+            && (self.level.assets.game() == crate::core::game_dir::GameKind::PreRemaster18
+                || yolo_on(crate::core::config::YOLO_BOARD_TRAMS_KEY))
+    }
+
+    /// Сторона носителя для проверок посадки (`sub_516670`): трамвай, в который пускают ([`Self::boards_as_unowned`]), отвечает как ничейный (`1`).
+    pub(in crate::level::scene) fn boarding_team_of(&self, carrier: usize) -> u8 {
+        if self.boards_as_unowned(carrier) {
+            return registry::TEAM_CREATED;
+        }
+        self.world
+            .entities
+            .entry(carrier)
+            .map_or(0, |entry| entry.word().team())
+    }
+
     /// Цена посадки в технику — [`crate::logic::unit_inv::UnitInv::movepoints_for_shipment`] (`dword_703F4C`); нет `unit_inv.txt` — нет и цены, как у [`Self::rotate_to_cursor`].
     pub(in crate::level::scene) fn shipment_price(&self) -> i32 {
         self.level
@@ -102,10 +124,7 @@ impl GameScene {
             .try_body(target)
             .map_or(0, |placement| placement.carrier_capacity);
         let (carrier_team, passenger_team) = (
-            self.world
-                .entities
-                .entry(target)
-                .map_or(0, |entry| entry.word().team()),
+            self.boarding_team_of(target),
             self.world
                 .entities
                 .entry(passenger)
