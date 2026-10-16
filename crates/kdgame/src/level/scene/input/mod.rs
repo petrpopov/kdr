@@ -5,6 +5,7 @@ mod cursor_hints;
 mod events;
 mod keymap;
 mod keys;
+mod swallowed;
 
 #[cfg(test)]
 pub(in crate::level::scene) use self::events::HotKey;

@@ -193,7 +193,20 @@ impl GpuScene for GameScene {
         if let UiEvent::RelativeMouseMotion { delta } = event {
             return self.on_relative_motion(delta);
         }
+        // Диагностика «ввод не дошёл» ([`Self::note_swallowed_input`]): описание нажатия берётся ДО насоса — окно, закрытое этим же нажатием, иначе пропало бы из снимка.
+        let press = self.world_command_press(&event);
+        let modal_before = self.game_form_under_modal() || self.console_open();
         if let Some(command) = self.pump_modals(&event, ctx) {
+            if let (Some(what), false) = (press, self.console_open()) {
+                self.note_swallowed_input(
+                    &what,
+                    if modal_before {
+                        "окно поверх уровня"
+                    } else {
+                        "слой ввода поверх уровня (журнал/торговля/окно)"
+                    },
+                );
+            }
             return command;
         }
         match event {

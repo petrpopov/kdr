@@ -383,10 +383,17 @@ impl GameScene {
         }
         // Под занавесом `GameForm` не тикается: ни горячие клавиши, ни `Esc`-каскад, ни меню (`sub_56A420` не вызывается).
         if self.world_input_dead_under_curtain() {
+            self.note_swallowed_key(code, state, repeat, "занавес чужого хода");
             return SceneCmd::Redraw;
         }
         // Пока игру ведёт скрипт (катсцена, вступление), `UsualInputManager` не тикается вовсе: `sub_510260` отдаёт кадр скрипту вместо кольца с формой игрока ([`Self::game_form_held_by_script`]). Окно реплики обслужено выше — его ведёт виджет, не форма.
         if self.game_form_held_by_script() {
+            self.note_swallowed_key(
+                code,
+                state,
+                repeat,
+                "скрипт ведёт игру (очередь актов непуста)",
+            );
             return SceneCmd::Redraw;
         }
         if pressed && code == KeyCode::Escape {
@@ -398,6 +405,7 @@ impl GameScene {
         // Пока открыт экран, клавиши мира мертвы: оригинал подменяет весь менеджер ввода (`EmptyInputManager`, vtable `0x693D30`), а не проверяет каждую клавишу.
         // Клавиши КАМЕРЫ гаснут отдельно через `sub_522510(0)` ([`crate::logic::screens::Gates::camera_input`]); мир под экраном идёт.
         if self.ui.screens.current().screen_name().is_some() {
+            self.note_swallowed_key(code, state, repeat, "открыт экран");
             return SceneCmd::Redraw;
         }
         if let Some(hotkey) = HotKey::from_key(
@@ -719,7 +727,13 @@ impl GameScene {
             }
             // `O` -- очки действия всех живых бойцов отряда в 999, «на ход»:
             // следующее начало хода стороны перепишет их по-родному.
-            HotKey::CheatMp if !self.player_input_locked() => {
+            HotKey::CheatMp if self.player_input_locked() => {
+                self.note_swallowed_input(
+                    "чит ОД",
+                    "ввод игрока заперт (действие, чужой ход, разговор или дверь)",
+                );
+            }
+            HotKey::CheatMp => {
                 let touched = self.debug_cheat_squad_mp(CHEAT_MP);
                 eprintln!(
                     "kdr level {}: очки действия = {CHEAT_MP} у {touched} бойца(ов) \
@@ -734,7 +748,12 @@ impl GameScene {
     /// Цифровой ряд: выбор бойцов отряда (`1`..`8`) и значки (`9`, `0`).
     fn digit_key(&mut self, code: KeyCode) {
         if let Some(slot) = self.input.keymap.hero_slot(code) {
-            if !self.selection_input_locked() {
+            if self.selection_input_locked() {
+                self.note_swallowed_input(
+                    &format!("цифра {slot}"),
+                    "ввод игрока заперт (действие, чужой ход, разговор или дверь)",
+                );
+            } else {
                 let (ctrl, alt) = (self.input.held_keys.ctrl, self.input.held_keys.alt);
                 if !self.digit_icon_key(slot as usize, ctrl, alt) {
                     // {ДИЗ 0x56A420}: цифра БЕЗ модификатора идёт в отряд только при `v26 < 8` (`sub_56B8F0`) — клавиши `1`..`8`; `9` и `0` нужны лишь двум спискам значков выше.
@@ -759,6 +778,9 @@ impl GameScene {
                 (UiElementState::Released, UiMouseButton::Left)
             )
         {
+            if (state, button) == (UiElementState::Pressed, UiMouseButton::Left) {
+                self.note_swallowed_input("ЛКМ", "занавес чужого хода");
+            }
             return SceneCmd::Continue;
         }
         // Инспектор гекса: `Ctrl`+клик пишет сводку в лог и клик дальше не идёт (режим разработчика, [`crate::core::dev_mode`]).
@@ -797,6 +819,7 @@ impl GameScene {
                 let _swallowed = self.screen_click(x, y, width, height, was_double);
                 // Клик по карте — `sub_570DA0` внутри `UsualInputManager`, снимок мыши активности — `GameFormImp::Do` тоже: пока игру ведёт скрипт, форма игрока не тикается ([`Self::game_form_held_by_script`]). Виджеты (кнопка окна реплики) клик выше уже получили.
                 if self.game_form_held_by_script() {
+                    self.note_swallowed_input("ЛКМ", "скрипт ведёт игру (очередь актов непуста)");
                     return SceneCmd::Redraw;
                 }
                 self.handle_tactical_click();

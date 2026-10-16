@@ -25861,7 +25861,7 @@
   {
    "rva_fn": "sub_48DE70",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:267",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:280",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25884,7 +25884,7 @@
   {
    "rva_fn": "sub_48DE79",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:267",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:280",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25895,7 +25895,7 @@
   {
    "rva_fn": "sub_48DE96",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:267",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:280",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25918,7 +25918,7 @@
   {
    "rva_fn": "sub_48DEE8",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:267",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:280",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25941,7 +25941,7 @@
   {
    "rva_fn": "sub_48DF4E",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:267",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:280",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
