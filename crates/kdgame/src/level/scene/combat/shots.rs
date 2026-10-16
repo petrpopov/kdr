@@ -30,6 +30,7 @@ impl GameScene {
                 base: placement.position,
                 lying: false,
                 posed: None,
+                mesh: None,
             })
             .collect()
     }
@@ -1401,6 +1402,7 @@ impl GameScene {
                 base: placement.position,
                 lying: false,
                 posed: self.bullet_posed_box(index),
+                mesh: None,
             })
             .collect()
     }

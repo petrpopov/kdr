@@ -147,7 +147,7 @@ fn a_miss_at_a_boxed_target_falls_back_to_a_ray_that_still_meets_the_box() {
     let boxed = candidates
         .iter()
         .find(|candidate| candidate.id as usize == target)
-        .copied()
+        .cloned()
         .expect("цель в списке объёмов");
     assert!(boxed.posed.is_some(), "цель несёт ящик шва");
     for _ in 0..50 {

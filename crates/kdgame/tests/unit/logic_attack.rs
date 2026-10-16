@@ -259,6 +259,7 @@ fn blocked_line_of_fire_spends_no_mp() {
         base: [5.0, 0.0, -0.5],
         lying: false,
         posed: None,
+        mesh: None,
     };
     let target = Target {
         aim: Vec3::new(10.0, 0.0, 0.0),

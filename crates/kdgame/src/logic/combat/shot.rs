@@ -380,6 +380,7 @@ mod tests {
             base,
             lying: false,
             posed: None,
+            mesh: None,
         }
     }
 
@@ -389,10 +390,10 @@ mod tests {
         let muzzle = Vec3::new(0.0, 1.5, 1.0);
         let aim = Vec3::new(10.0, 1.5, 1.0);
         let cylinder = body(7, [5.0, 0.0, 0.0]);
-        assert!(line_of_fire(muzzle, aim, None, &[cylinder]).is_clear());
+        assert!(line_of_fire(muzzle, aim, None, &[cylinder.clone()]).is_clear());
         let tank = BodyCandidate {
             posed: Some(([2.0, -3.0, 0.0], [8.0, 3.0, 2.5])),
-            ..cylinder
+            ..cylinder.clone()
         };
         match line_of_fire(muzzle, aim, None, &[tank]) {
             LineOfFire::BlockedByBody { id, distance, .. } => {
