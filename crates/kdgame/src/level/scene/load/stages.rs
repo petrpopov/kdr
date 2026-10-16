@@ -286,6 +286,7 @@ impl LoadStages<'_> {
                 .filter(|(_, placement)| !placement.anim.is_empty())
                 .map(|(index, placement)| AnimatedPart {
                     name: placement.name().unwrap_or_default().to_ascii_lowercase(),
+                    placement: index,
                     tracks: placement.anim.clone(),
                     draws: anim_draws.get(&index).cloned().unwrap_or_default(),
                 })

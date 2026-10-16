@@ -64,11 +64,14 @@ fn find_a_pane_crossing(scene: &mut GameScene) -> PaneCrossing {
                 if scene.level.world_trace.occluded(p, q) {
                     continue;
                 }
-                let objects = &scene.objects;
-                let prepared = &scene.world.prepared;
-                let Some(nearest) =
-                    solid_object_hit(&mut scene.destruction, objects, prepared, p, direction, 1.0)
-                else {
+                let Some(nearest) = nearest_world_hit(
+                    &scene.level,
+                    &scene.objects,
+                    scene.world.clock_seconds,
+                    p,
+                    direction,
+                    1.0,
+                ) else {
                     continue;
                 };
                 let pane_hit = scene

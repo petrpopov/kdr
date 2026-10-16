@@ -570,22 +570,13 @@ impl GameScene {
         max_time: f32,
     ) -> crate::logic::grenade::Flight {
         let physics = self.grenade_physics();
-        let Self {
-            level,
-            destruction,
-            objects,
-            world,
-            ..
-        } = &mut *self;
-        let trace = &level.world_trace;
-        let prepared = &world.prepared;
-        // Шаг-рейкаст оригинала `sub_40DF10` берёт ближайшее из трёх: меш уровня (слот 14 с маской 2), части объектов `sub_433E00` (все, кроме `ghost`), сущности `sub_401EE0`. Объектов-частей у порта прежде в трассе не было — граната летела сквозь стекло.
+        let clock = self.world.clock_seconds;
+        // Шаг-рейкаст оригинала `sub_40DF10` берёт ближайшее из трёх: меш уровня (слот 14 с маской 2), части объектов (все, кроме `ghost`, и не разрушенные), сущности `sub_401EE0`. Объектов-частей у порта прежде в трассе не было — граната летела сквозь стекло.
         let mut step = |origin: [f32; 3], direction: [f32; 3], max_distance: f32| {
             nearest_world_hit(
-                trace,
-                destruction,
-                objects,
-                prepared,
+                &self.level,
+                &self.objects,
+                clock,
                 origin,
                 direction,
                 max_distance,
@@ -612,24 +603,14 @@ impl GameScene {
                 body: None,
             };
         }
-        let geometry = {
-            let Self {
-                level,
-                destruction,
-                objects,
-                world,
-                ..
-            } = &mut *self;
-            nearest_world_hit(
-                &level.world_trace,
-                destruction,
-                objects,
-                &world.prepared,
-                muzzle.to_array(),
-                direction.to_array(),
-                trace_reach,
-            )
-        };
+        let geometry = nearest_world_hit(
+            &self.level,
+            &self.objects,
+            self.world.clock_seconds,
+            muzzle.to_array(),
+            direction.to_array(),
+            trace_reach,
+        );
         let reach = geometry.as_ref().map_or(trace_reach, |hit| hit.distance);
         let bodies = self.bullet_bodies(&[shooter]);
         match shot::line_of_fire(muzzle, muzzle + direction * reach, None, &bodies) {
@@ -862,70 +843,18 @@ pub(in crate::level::scene) enum ThrowPayload {
     Camera(ShieldCharge, String),
 }
 
-/// Ближайшее из двух, что видит шаг-рейкаст `sub_40DF10` и трасса `sub_5208F0` (исходы 2 и 4): меш уровня и части объектов.
+/// Ближайшее, что видит шаг-рейкаст `sub_40DF10` и трасса `sub_5208F0` (исходы 2 и 4): статичное октодерево уровня (без объектов) и объектный проход по живым матрицам деталей с маской снаряда ([`FireTrace::for_projectile`]: `ghost` и разрушенные пропускаются).
+/// Раньше статику брали из [`LevelData::world_trace`], где грани объектов лежат со слепка загрузки: разрушенный объект (`big_block_12` на cityhall) оставался в трассе невидимым, и ракеты танка рвались о пустое место, хотя линия огня его уже не видела.
 pub(in crate::level::scene) fn nearest_world_hit(
-    trace: &crate::logic::world_trace::WorldTrace,
-    destruction: &mut Destruction,
+    level: &LevelData,
     objects: &WorldObjects,
-    prepared: &PreparedLevel,
+    clock_seconds: f32,
     origin: [f32; 3],
     direction: [f32; 3],
     max_distance: f32,
 ) -> Option<crate::logic::world_trace::Hit> {
-    let level_hit = trace.cast(origin, direction, max_distance);
-    let object_hit = solid_object_hit(
-        destruction,
-        objects,
-        prepared,
-        origin,
-        direction,
-        max_distance,
-    );
-    match (level_hit, object_hit) {
-        (Some(a), Some(b)) => Some(if b.distance < a.distance { b } else { a }),
-        (a, b) => a.or(b),
-    }
-}
-
-/// Ближайшее пересечение отрезка `origin + direction * max_distance` с мешем объекта уровня, который ещё стоит: `sub_433E00` обходит части объектов и пропускает только `ghost` (флаг `+84 & 1`, ключ `ghost yes` в `sub_42B440`) {ДИЗ}.
-/// Разрушенное имя и размещение с опустошённой геометрией (сломанная дверь, выбитое стекло) не держат: трасса видит то, что нарисовано.
-pub(in crate::level::scene) fn solid_object_hit(
-    destruction: &mut Destruction,
-    objects: &WorldObjects,
-    prepared: &PreparedLevel,
-    origin: [f32; 3],
-    direction: [f32; 3],
-    max_distance: f32,
-) -> Option<crate::logic::world_trace::Hit> {
-    let mut best: Option<crate::logic::world_trace::Hit> = None;
-    for (index, object) in objects.level.iter().enumerate() {
-        if object.ghost || objects.level.is_destroyed(&object.name) {
-            continue;
-        }
-        let Some(draws) = objects.object_draws.get(&index) else {
-            continue;
-        };
-        let standing = draws.iter().any(|&draw| {
-            prepared
-                .draws
-                .get(draw)
-                .is_some_and(|draw| !draw.indices.is_empty())
-        });
-        if !standing {
-            continue;
-        }
-        let trace = destruction.object_mesh_trace(index, &objects.object_draws, prepared);
-        let Some(hit) = trace.cast(origin, direction, max_distance) else {
-            continue;
-        };
-        if best
-            .as_ref()
-            .is_none_or(|nearest| hit.distance < nearest.distance)
-        {
-            best = Some(hit);
-        }
-    }
-    best
+    use crate::logic::world_trace::RayCast;
+    FireTrace::for_projectile(level, objects, clock_seconds).cast_ray(origin, direction, max_distance)
 }
 
 /// Где кончилась трасса пули ([`GameScene::bullet_trace_end`]).

@@ -291,7 +291,7 @@ impl GameScene {
             0,
             // Гейт ОЗ боевой (`sub_528330`: отказ только при `ОЗ < цены && бой`); подсказка спрашивает тот же предикат, что фабрика.
             self.world.combat.current,
-            Some(&FireTrace::new(
+            Some(&FireTrace::for_shot(
                 &self.level,
                 &self.objects,
                 self.world.clock_seconds,
@@ -625,7 +625,7 @@ impl GameScene {
             0,
             // Гейт ОЗ боевой (`sub_528330`, `attack::resolve_pull`): вне боя фабрика не спрашивает очки и реакционный выстрел не сгорает на NotEnoughMovePoints.
             self.world.combat.current,
-            Some(&FireTrace::new(
+            Some(&FireTrace::for_shot(
                 &self.level,
                 &self.objects,
                 self.world.clock_seconds,
@@ -788,7 +788,7 @@ impl GameScene {
         let lof = shot::line_of_fire(
             muzzle,
             Vec3::new(aim[0], aim[1], aim[2]),
-            Some(&FireTrace::new(
+            Some(&FireTrace::for_shot(
                 &self.level,
                 &self.objects,
                 self.world.clock_seconds,
@@ -1193,7 +1193,7 @@ impl GameScene {
         // Дуло и прицел — ТОЧКИ ПУЛИ, а не глаз: [`Self::bullet_muzzle`], [`Self::aim_candidates`]. Линию спрашивает КАЖДАЯ пуля очереди: `sub_5BA800` строит запись заново (`sub_5B9AA0` обнуляет `rec[14]`), так что `++rec[14] == 1` в `sub_5BA230` верно всегда. Перебор костей цели, первая с чистой линией геометрии (`sub_5B9540` → `sub_521180`) — прицел; ни одной — отказ и остановка очереди (`mgr+76`).
         let muzzle = self.fire_bullet_muzzle(shooter_index, weapon.barrel);
         let candidates = self.aim_candidates(target_index);
-        let fire_trace = FireTrace::new(&self.level, &self.objects, self.world.clock_seconds);
+        let fire_trace = FireTrace::for_shot(&self.level, &self.objects, self.world.clock_seconds);
         // `sub_5B9540` на кость спрашивает И геометрию (шаг 1), И тела (шаг 2) — правилом [`Self::line_bodies_for_shot`]: стрелку отряда тела не мешают вовсе, прочему мешают только не-враждебные. Отказ по любому из шагов — «нет линии огня» без трат.
         let gate = self.line_bodies_for_shot(shooter_index, &[target_index]);
         let clear_aim = candidates.iter().copied().find(|&candidate| {
@@ -1241,7 +1241,7 @@ impl GameScene {
             1,
             // Полёт пули СОЗДАННОГО выстрела (состояние 13 ≙ `sub_5BA230`) гейта ОЗ не имеет: цену спрашивает фабрика (`sub_528330`), активность летит без повторного вопроса — иначе принятый фабрикой выстрел сгорал бы тут.
             false,
-            Some(&FireTrace::new(
+            Some(&FireTrace::for_shot(
                 &self.level,
                 &self.objects,
                 self.world.clock_seconds,

@@ -518,6 +518,8 @@ pub(in crate::level::scene) struct PartTag {
 pub(in crate::level::scene) struct AnimatedPart {
     /// `Name` размещения в нижнем регистре — ключ реестра дверей.
     pub(in crate::level::scene) name: String,
+    /// Номер размещения в `document.object_placements` — он же номер записи [`crate::logic::objects::LevelObjects`]: флаги `ghost`/`transparent` объекта, чью деталь трассирует объектный проход ([`crate::level::scene::FireTrace`]).
+    pub(in crate::level::scene) placement: usize,
     pub(in crate::level::scene) tracks: KeyTracks,
     pub(in crate::level::scene) draws: Vec<(usize, Matrix3)>,
 }
