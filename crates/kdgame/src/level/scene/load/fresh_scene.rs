@@ -541,6 +541,7 @@ impl GameScene {
             // Лежащих предметов при загрузке нет — ни видов, ни бросков.
             scattered_looks: BTreeMap::new(),
             scattered_kinds: BTreeMap::new(),
+            tracer_kinds: BTreeMap::new(),
         }
     }
 

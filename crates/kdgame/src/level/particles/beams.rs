@@ -582,19 +582,26 @@ impl DirectExplosionSystem {
 
 /// `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела
 /// летит 3D-МОДЕЛЬ (колонки материала — `item.skel` и скин `what_is.skin`, не текстура). Разведка
-/// (фабрика SHOT `sub_49F010` case 0x26/0x27, после ctor `sub_4D2690` (загрузка модели); ctor
-/// `sub_4DD260`/`sub_4E4F60`):
+/// (фабрика SHOT `sub_49F010` case 0x26/0x27; ctor `sub_4DD260`/`sub_4E4F60`):
 ///
 /// * колонки `VelFactor` (38) / `VelFactor Gravitation` (39) ПОСЛЕ skel/skin; полёт
 ///   `|to−from|/VelFactor`;
+/// * модель: скелет `Animations/anims/items/<колонка материала>` (`sub_43BB80`), скин
+///   `Animations/skins/items/<соседняя колонка>` (`sub_43BF40`); нет скина — исключение
+///   «illegal skin» ({ДИЗ 0x4DD55C..0x4DD6E4});
 /// * слот 1: 38 — `sub_4DE790`: `from + скорость·t`, байт конца +176 при `elapsed ≥ полёт`; 39 —
-///   `sub_4E66D0`: баллистический `z = z0 + vz·t + ½·g·t²`; слот 2 `sub_4DEE10`/`sub_4E6C60`: звук,
-///   трансформация (0x40 байт, this+212) копируется в объект модели (this+196 → +28/+120),
-///   `sub_4567C0` обновляет, `sub_4969D0` сабмитит в список рендера сцены.
+///   `sub_4E66D0`: баллистический `z = z0 + vz·t + ½·g·t²`;
+/// * слот 2 `sub_4DEE10`/`sub_4E6C60`: матрица объекта (0x40 байт, this+212 / this+220) с переносом
+///   = голова копируется ПОВЕРХ матриц костей позы (`+0x1C` записи 0 и, у 38, `+0x78` записи 1;
+///   запись кости — 0x5C байт, {ДИЗ 0x4DD954..0x4DD980}, {ДИЗ 0x45683D `imul eax, 5Ch`}), `sub_4567C0`
+///   скиннит, `sub_4969D0` сабмитит в список рендера сцены. Поза клипа (`sub_4566E0`) затёрта: вершина =
+///   матрица объекта × смещение влияния — то же, что [`crate::model::skin_mesh::SkinMesh::rest_positions`].
+/// * базис 38 строится в ctor из направления полёта `d` ({ДИЗ 0x4DD7B8..0x4DD94C}): строка 2 = `d`,
+///   строка 1 = `normalize(d × Z)`, строка 0 = `normalize(r × d)`; у 39 — тождество
+///   ({ДИЗ 0x4E5505..0x4E5597}). Масштаба нет.
 ///
-/// {ВЫВ} Меш в СПРАЙТОВОМ проходе не рисуется: `skin_pass` не принимает динамические инстансы из
-/// менеджера эффектов (решение владельца). Порт несёт семантику (скелет/скин, полёт, дуга, конец) и
-/// шов `model()`/`head_at()`; `sprites()` пуст, меш — долг.
+/// Рисуется проходом скинов вместе с лежащими предметами ([`Self::model_draw`] →
+/// `GameScene::scattered_item_frame`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelTracerSystem {
     /// Колонка материала слоя: СКЕЛЕТ модели (`item.skel`).
@@ -609,6 +616,22 @@ pub struct ModelTracerSystem {
     pub(super) gravity: f32,
     /// Старт-часы (слот 10 `sub_4E6910` — только записывает время).
     pub(super) started_at: Option<f32>,
+    /// Базис модели — столбцы локальных X, Y, Z в мире: у 38 из направления полёта, у 39 тождество.
+    /// `None` — полёт строго вертикален: у оригинала `normalize(d × Z)` делит на ноль, матрица из
+    /// NaN, модель не видна {ВЫВ}.
+    pub(super) basis: Option<[[f32; 3]; 3]>,
+}
+
+/// Одна летящая модель-трассер на кадр: пара скелет/скин из колонок слоя и мировая матрица
+/// (столбцы `glam`), которую оригинал кладёт поверх костей позы (`sub_4DEE10`/`sub_4E6C60`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelTracerDraw {
+    /// Колонка материала слоя: скелет (`Animations/anims/items/…`).
+    pub skeleton: String,
+    /// Соседняя колонка: скин (`Animations/skins/items/…`).
+    pub skin: String,
+    /// Мировая матрица модели, столбцовая конвенция `glam` (`Mat4::from_cols_array`).
+    pub matrix: [f32; 16],
 }
 
 impl ModelTracerSystem {
@@ -645,7 +668,23 @@ impl ModelTracerSystem {
             flight_time,
             gravity,
             started_at: None,
+            basis: Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
         }
+    }
+
+    /// Класс 38 (`TracerLineModel`): та же арифметика полёта, базис — из направления
+    /// ({ДИЗ 0x4DD7B8..0x4DD94C}, см. доку класса); класс 39 строится [`Self::new`] с тождеством.
+    #[must_use]
+    pub fn new_line(
+        skeleton: &str,
+        skin: &str,
+        vel_factor: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Self {
+        let mut system = Self::new(skeleton, skin, vel_factor, 0.0, from, to);
+        system.basis = line_basis(from, to);
+        system
     }
 
     /// Пара (скелет, скин) — шов для будущей врезки меша.
@@ -664,7 +703,6 @@ impl ModelTracerSystem {
 
     /// Позиция модели в момент t (слоты 1): линейно (38) или по дуге (39).
     #[must_use]
-    #[cfg(test)]
     pub fn head_at(&self, now: f32) -> [f32; 3] {
         let elapsed = self.started_at.map_or(0.0, |start| now - start);
         [
@@ -685,17 +723,51 @@ impl ModelTracerSystem {
         self.started_at.get_or_insert(now);
     }
 
-    /// {ВЫВ}: меш не в спрайтовом проходе — спрайтов нет, семантика наблюдаема тестами (`model()`, `head_at()`).
+    /// Модель — не спрайт: её рисует проход скинов ([`Self::model_draw`]), спрайтов у слоя нет.
     #[must_use]
     pub fn sprites(&self, _now: f32) -> Vec<ParticleSprite> {
         Vec::new()
     }
 
-    /// Одна модель — шов для будущей врезки меша.
+    /// Одна модель.
     #[must_use]
     pub fn particle_count(&self) -> usize {
         self.started_at.map_or(0, |_| 1)
     }
+
+    /// Слот 2 (`sub_4DEE10`/`sub_4E6C60`): модель на кадр — базис ctor, перенос = голова полёта.
+    /// `None` до первого тика (головы ещё нет: слот 1 пишет её первым) и у вырожденного базиса.
+    #[must_use]
+    pub fn model_draw(&self, now: f32) -> Option<ModelTracerDraw> {
+        self.started_at?;
+        let [x, y, z] = self.basis?;
+        let head = self.head_at(now);
+        let matrix = glam::Mat4::from_cols(
+            glam::Vec3::from(x).extend(0.0),
+            glam::Vec3::from(y).extend(0.0),
+            glam::Vec3::from(z).extend(0.0),
+            glam::Vec3::from(head).extend(1.0),
+        );
+        Some(ModelTracerDraw {
+            skeleton: self.skeleton.clone(),
+            skin: self.skin.clone(),
+            matrix: matrix.to_cols_array(),
+        })
+    }
+}
+
+/// Базис ctor `sub_4DD260` ({ДИЗ 0x4DD7B8..0x4DD94C}): `d = normalize(to − from)`,
+/// `r = normalize(d × Z) = normalize((d.y, −d.x, 0))`, `u = normalize(r × d)`; строки матрицы движка
+/// (`u`, `r`, `d`) — образы локальных X, Y, Z. `None` — `d` вертикально или нулевое (`r` из NaN).
+fn line_basis(from: [f32; 3], to: [f32; 3]) -> Option<[[f32; 3]; 3]> {
+    let d = (glam::Vec3::from(to) - glam::Vec3::from(from)).normalize_or_zero();
+    let r = glam::Vec3::new(d.y, -d.x, 0.0);
+    if r.length_squared() == 0.0 {
+        return None;
+    }
+    let r = r.normalize();
+    let u = r.cross(d).normalize();
+    Some([u.to_array(), r.to_array(), d.to_array()])
 }
 
 /// Подвид декали `MarkEffect` (id 31) — дискриминатор, первая СТРОКА-параметр слоя ({ДИЗ} `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).

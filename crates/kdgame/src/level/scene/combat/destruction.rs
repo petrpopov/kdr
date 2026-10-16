@@ -38,12 +38,53 @@ impl GameScene {
         Vec<std::sync::Arc<crate::level::gpu::ScatteredItemKind>>,
         Vec<crate::level::gpu::ScatteredItemDraw>,
     ) {
-        self.destruction.scattered_item_frame(
+        let (mut kinds, mut items) = self.destruction.scattered_item_frame(
             &self.objects.drops,
             &self.level.item_tables,
             &self.level.assets,
             &mut self.world.rng,
-        )
+        );
+        // Летящие модели-трассеры (ракета, плазменный шар, граната подствольника) — тем же проходом скинов: слот 2 `sub_4DEE10`/`sub_4E6C60` сабмитит модель в список рендера сцены каждый кадр полёта.
+        let draws = self
+            .audio
+            .effects
+            .model_tracer_draws(self.world.clock_seconds);
+        for draw in draws {
+            let path = format!("animations/skins/items/{}", draw.skin).to_lowercase();
+            let kind = self
+                .destruction
+                .tracer_kinds
+                .entry(path.clone())
+                .or_insert_with(|| {
+                    let kind = build_item_kind(&self.level.assets, &path, &format!("tracer:{path}"))
+                        .map(std::sync::Arc::new);
+                    if kind.is_none() {
+                        eprintln!("kdr effects: tracer model skin {path:?} не загрузился -- модель не рисуется");
+                    }
+                    kind
+                });
+            let Some(kind) = kind.as_ref() else {
+                continue;
+            };
+            if !kinds.iter().any(|seen| std::sync::Arc::ptr_eq(seen, kind)) {
+                kinds.push(kind.clone());
+            }
+            let matrix = glam::Mat4::from_cols_array(&draw.matrix);
+            items.push(crate::level::gpu::ScatteredItemDraw {
+                kind: kind.key.clone(),
+                position: matrix.w_axis.truncate().to_array(),
+                rotation_degrees: 0.0,
+                tilt_y_degrees: 0.0,
+                tilt_x_degrees: 0.0,
+                scale: 1.0,
+                basis: Some([
+                    matrix.x_axis.truncate().to_array(),
+                    matrix.y_axis.truncate().to_array(),
+                    matrix.z_axis.truncate().to_array(),
+                ]),
+            });
+        }
+        (kinds, items)
     }
 
     /// Распахивает каждую дверь, которой достаёт взрыв — ЕДИНСТВЕННЫЙ рантайм-триггер дверей:

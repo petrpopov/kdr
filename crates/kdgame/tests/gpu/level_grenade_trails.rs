@@ -201,8 +201,8 @@ fn fly_without_tail(
     let mut frames = Vec::new();
     for _ in 0..150 {
         scene.debug_step_shot(1.0 / 30.0);
-        // Эффекты в кадр не попадают: гасим живые системы перед съёмкой.
-        scene.debug_clear_effects();
+        // Спрайты эффектов в кадр не попадают: гасим живые системы перед съёмкой. Модель снаряда (`TracerParabolaModel`) остаётся: сравнивается цвет ДЫМА, а не корпуса гранаты.
+        scene.debug_clear_effects_keep_models();
         frames.push(render_pixels(&mut scene, device, queue));
     }
     (

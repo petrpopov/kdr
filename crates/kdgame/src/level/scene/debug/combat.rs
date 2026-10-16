@@ -130,6 +130,12 @@ impl GameScene {
         self.audio.effects.clear();
     }
 
+    /// Шов: погасить живые событийные эффекты, кроме летящих моделей-трассеров — эталонный кадр «тот же полёт без спрайтов»: снаряд гранатомёта летит моделью, и сравнение цвета ДЫМА не должно мерить её.
+    #[cfg(any(test, feature = "internals"))]
+    pub fn debug_clear_effects_keep_models(&mut self) {
+        self.audio.effects.retain_models();
+    }
+
     /// Шов: довести каждый `ActiveThrow` до ДЕТОНАЦИИ, перепрыгивая часами уровня через каждый дедлайн анимации и каждую длительность полёта, как настоящий цикл кадров (близнец [`Self::debug_finish_shot`]). Возвращает каждый запрос клипа, сделанный бросками — пары `(index, action)`, которые [`Self::take_throw_action`] отдаёт рендеру. Цикл ограничен: бросок, который не может кончить, роняет тест.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_finish_throw(&mut self) -> Vec<(usize, Action)> {

@@ -336,6 +336,17 @@ pub trait EventEffect {
     /// Имя материала из колонки 4 `3DEffects.txt`; по нему рендер выбирает пайплайн.
     fn material(&self) -> &str;
 
+    /// Летящая 3D-модель эффекта на кадр (модель-трассер, слот 2 `sub_4DEE10`); по умолчанию `None`.
+    fn model_draw(&self, _now: f32) -> Option<crate::level::particles::ModelTracerDraw> {
+        None
+    }
+
+    /// Слой — модель-трассер (рисует модель, а не спрайты); тестовый шов эталонных кадров.
+    #[cfg(any(test, feature = "internals"))]
+    fn is_model(&self) -> bool {
+        false
+    }
+
     /// Концы двухточечной системы (`from`, `to`) — тестовый шов «куда смотрит трассер»; по умолчанию `None`.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn two_point_ends(&self) -> Option<([f32; 3], [f32; 3])> {
@@ -464,6 +475,15 @@ impl EventEffect for ParticleEffect {
 
     fn material(&self) -> &str {
         &self.material
+    }
+
+    fn model_draw(&self, now: f32) -> Option<crate::level::particles::ModelTracerDraw> {
+        self.system.model_draw(now)
+    }
+
+    #[cfg(any(test, feature = "internals"))]
+    fn is_model(&self) -> bool {
+        matches!(self.system, ParticleSystem::ModelTracer(_))
     }
 
     fn two_point_ends(&self) -> Option<([f32; 3], [f32; 3])> {
@@ -597,6 +617,14 @@ impl EffectManager {
     #[cfg(any(test, feature = "internals"))]
     pub fn clear(&mut self) {
         self.live.clear();
+        self.ground_fires.clear();
+        self.fire_by_cell.clear();
+    }
+
+    /// Тестовый шов: оставить только слои моделей-трассеров ([`EventEffect::is_model`]), прочие эффекты погасить.
+    #[cfg(any(test, feature = "internals"))]
+    pub fn retain_models(&mut self) {
+        self.live.retain(|live| live.effect.is_model());
         self.ground_fires.clear();
         self.fire_by_cell.clear();
     }
@@ -1007,6 +1035,16 @@ impl EffectManager {
                     .remove(material)
                     .map(|sprites| (material.to_owned(), sprites))
             })
+            .collect()
+    }
+
+    /// Летящие модели-трассеры живых эффектов на кадр в порядке порождения (слот 2 `sub_4DEE10`
+    /// сабмитит каждую в список рендера сцены, `sub_4969D0`); рисует их проход скинов.
+    #[must_use]
+    pub fn model_tracer_draws(&self, now: f32) -> Vec<crate::level::particles::ModelTracerDraw> {
+        self.live
+            .iter()
+            .filter_map(|live| live.effect.model_draw(now))
             .collect()
     }
 

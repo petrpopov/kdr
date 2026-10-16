@@ -1337,6 +1337,83 @@ fn a_tracer_parabola_model_flies_the_ballistic_arc() {
     );
 }
 
+/// Рисуемая поза модели-трассера 38: голова полёта + базис ctor `sub_4DD260` ({ДИЗ 0x4DD7B8..0x4DD94C}):
+/// строка 2 (локальная Z) — направление полёта `d`, строка 1 (локальная Y) — `normalize(d × Z)`,
+/// строка 0 (локальная X) — `normalize(r × d)`; перенос — голова `from + d·VelFactor·t` (`sub_4DEE10`).
+#[test]
+fn a_tracer_line_model_is_drawn_at_its_head_with_local_z_along_the_flight() {
+    let from = [1.0, 2.0, 0.5];
+    let to = [31.0, 42.0, 0.5];
+    let mut system = ParticleSystem::from_def(&tracer_line_model_row(), from, to, 1.0, 3, 0.0)
+        .expect("shipped tracer-line-model row parses");
+    assert!(
+        system.model_draw(0.0).is_none(),
+        "до первого тика головы нет — рисовать нечего"
+    );
+    system.update(0.0);
+    system.update(1.0);
+    let draw = system.model_draw(1.0).expect("летящая модель рисуется");
+    assert_eq!(
+        (draw.skeleton.as_str(), draw.skin.as_str()),
+        ("item.skel", "what_is.skin")
+    );
+    let matrix = glam::Mat4::from_cols_array(&draw.matrix);
+    let close = |got: glam::Vec3, want: [f32; 3], what: &str| {
+        assert!(
+            (got - glam::Vec3::from(want)).length() < 1e-4,
+            "{what}: {got:?} против {want:?}"
+        );
+    };
+    // VelFactor 20, d = (0.6, 0.8, 0): за 1 с голова прошла 20 единиц.
+    close(
+        matrix.transform_point3(glam::Vec3::ZERO),
+        [13.0, 18.0, 0.5],
+        "голова",
+    );
+    close(
+        matrix.transform_vector3(glam::Vec3::Z),
+        [0.6, 0.8, 0.0],
+        "локальная Z = d",
+    );
+    close(
+        matrix.transform_vector3(glam::Vec3::Y),
+        [0.8, -0.6, 0.0],
+        "локальная Y = d × Z",
+    );
+    close(
+        matrix.transform_vector3(glam::Vec3::X),
+        [0.0, 0.0, 1.0],
+        "локальная X = r × d",
+    );
+}
+
+/// У параболы 39 базис единичный ({ДИЗ 0x4E5505..0x4E5597}: ctor `sub_4E4F60` пишет тождество, тик
+/// `sub_4E6C60` меняет только перенос): модель не разворачивается по дуге, только едет по ней.
+#[test]
+fn a_tracer_parabola_model_keeps_an_identity_basis_and_rides_the_arc() {
+    let mut row = def(
+        "TracerParabolaModel",
+        "fiery_granade.skel",
+        &["15.0", "-9.8"],
+    );
+    row.sound = "shells/grenade.skin".to_owned();
+    let mut system = ParticleSystem::from_def(&row, [0.0; 3], [15.0, 0.0, 0.0], 1.0, 3, 0.0)
+        .expect("row parses");
+    system.update(0.0);
+    let draw = system.model_draw(0.5).expect("летящая модель рисуется");
+    let matrix = glam::Mat4::from_cols_array(&draw.matrix);
+    let translation = matrix.transform_point3(glam::Vec3::ZERO);
+    assert!(
+        (translation - glam::Vec3::new(7.5, 0.0, 1.225)).length() < 1e-3,
+        "голова на вершине дуги: {translation:?}"
+    );
+    let basis = glam::Mat3::from_mat4(matrix);
+    assert!(
+        basis.abs_diff_eq(glam::Mat3::IDENTITY, 1e-6),
+        "базис тождество: {basis:?}"
+    );
+}
+
 /// Шипнутая строка `trace_parabola_gray`, слой `TailParabolaEffect` (шестая колонка — Gravitation).
 fn tail_parabola_row() -> EffectDef {
     def(

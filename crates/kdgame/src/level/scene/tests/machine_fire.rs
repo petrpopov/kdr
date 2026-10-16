@@ -485,3 +485,51 @@ fn each_muzzle_call_of_a_bullet_flips_the_machine_barrel_flag() {
         "мир опущен: слот 2 молчит, одно переключение"
     );
 }
+
+/// Ракета танка ЛЕТИТ моделью: трассер `rocket_tank_police` ({ДАН} tech.txt `trace_effect = trace_small_tail_black`) кончается слоем `TracerLineModel missile.skel/missile.skin`; слот 2 `sub_4DEE10` сабмитит модель каждый кадр полёта. Прежде порт рисовал только дым, пятна и блики — тела ракеты не было.
+/// Кадр сцены несёт модель скина `missile.skin` в голове полёта (`VelFactor 30`), локальная Z — вдоль выстрела ({ДИЗ 0x4DD7B8..0x4DD94C}); после прилёта модели нет.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_tank_rocket_flies_as_a_missile_model_along_the_shot() {
+    let mut scene = real_level("cityhall");
+    let anchor = scene
+        .body_numbers()
+        .next()
+        .map(|body| scene.body(body).position)
+        .expect("на cityhall есть тела");
+    let from = [anchor[0], anchor[1], anchor[2] + 1.5];
+    let to = [anchor[0] + 10.0, anchor[1], anchor[2] + 1.5];
+    let start = scene.clock_seconds();
+    scene.debug_play_tracer_effect("trace_small_tail_black", from, to);
+    scene.debug_tick_effects(start);
+    let now = start + 0.2;
+    scene.set_clock_seconds(now);
+    scene.debug_tick_effects(now);
+    let key = "tracer:animations/skins/items/missile.skin";
+    let drawn = scene.debug_scattered_items();
+    let missile = drawn
+        .iter()
+        .find(|item| item.kind == key)
+        .unwrap_or_else(|| panic!("в кадре нет модели ракеты: {drawn:?}"));
+    let head = [from[0] + 30.0 * 0.2, from[1], from[2]];
+    assert!(
+        (0..3).all(|axis| (missile.position[axis] - head[axis]).abs() < 1e-3),
+        "модель в голове полёта: {:?} против {head:?}",
+        missile.position
+    );
+    let basis = missile.basis.expect("у летящей модели готовый базис");
+    assert!(
+        (basis[2][0] - 1.0).abs() < 1e-5 && basis[2][1].abs() < 1e-5 && basis[2][2].abs() < 1e-5,
+        "локальная Z модели — вдоль выстрела: {basis:?}"
+    );
+    let arrived = start + 0.5;
+    scene.set_clock_seconds(arrived);
+    scene.debug_tick_effects(arrived);
+    assert!(
+        !scene
+            .debug_scattered_items()
+            .iter()
+            .any(|item| item.kind == key),
+        "после прилёта (10/30 с) модели нет"
+    );
+}

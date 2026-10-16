@@ -418,10 +418,27 @@ fn a_model_tracer_answers_its_flight_and_finishes() {
     manager.tick(2.5);
     assert!(
         manager.sprites_by_material(2.5).is_empty(),
-        "[ВЫВ]: меш не в спрайтах"
+        "меш не в спрайтах: модель уходит в проход скинов"
+    );
+    // Слот 2 `sub_4DEE10` сабмитит модель КАЖДЫЙ кадр полёта: голова `from + d·VelFactor·t`.
+    let draws = manager.model_tracer_draws(2.5);
+    assert_eq!(draws.len(), 1, "одна летящая модель: {draws:?}");
+    assert_eq!(draws[0].skin, "what_is.skin");
+    let head = glam::Mat4::from_cols_array(&draws[0].matrix).transform_point3(glam::Vec3::ZERO);
+    assert!(
+        (head - glam::Vec3::new(10.0, 0.0, 1.0)).length() < 1e-4,
+        "голова через 0.5 с при VelFactor 20: {head:?}"
     );
     manager.tick(4.5);
     assert!(manager.is_empty(), "прилёт -- эффект снят слотом 4");
+    assert!(
+        manager.model_tracer_draws(4.5).is_empty(),
+        "после прилёта модели нет"
+    );
+    assert!(
+        !table().particle_materials().contains(&"item.skel"),
+        "скелет модели — не материал шейдера эффектов"
+    );
 }
 
 /// `LineBallEffect` (id 27) — выстрельный слой «шаров электрической линии»: прилёт `now + dist/VelFactor` из колонки 3 (за Length/Width/PartLifeTime), шары рефорнятся в сегменте за головой и снимаются прилётом.

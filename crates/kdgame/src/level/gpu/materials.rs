@@ -214,6 +214,10 @@ pub struct ScatteredItemDraw {
     pub tilt_y_degrees: f32,
     pub tilt_x_degrees: f32,
     pub scale: f32,
+    /// Готовый базис модели — столбцы образов локальных X, Y, Z в мире; задан — заменяет поворот из
+    /// углов (`T·B·S`). Нужен летящей модели-трассеру: её матрицу оригинал строит из направления
+    /// полёта, а не из углов (`ModelTracerSystem`, {ДИЗ 0x4DD7B8..0x4DD94C}). У предметов и обломков `None`.
+    pub basis: Option<[[f32; 3]; 3]>,
 }
 
 /// Одно расставленное анимированное тело: запись результата `crate::logic::spawn_runtime::populate`, разрешённая в рисуемый скин/пул клипов `crate::level::scene::load_population`.

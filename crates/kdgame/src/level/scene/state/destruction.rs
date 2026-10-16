@@ -19,6 +19,11 @@ pub(in crate::level::scene) struct Destruction {
     /// Разрешённые виды лежащих предметов по ключу скина; `None` — не открылся даже What_is (диагностика один раз на ключ). Кэш на сцене: вид грузится один раз на предмет, как у оригинала.
     pub(in crate::level::scene) scattered_kinds:
         BTreeMap<String, Option<std::sync::Arc<crate::level::gpu::ScatteredItemKind>>>,
+    /// Виды летящих моделей-трассеров по пути скина; отдельно от [`Self::scattered_kinds`]: у трассера
+    /// нет фолбэка `What_is` (ctor `sub_4DD260` бросает «illegal skin», {ДИЗ 0x4DD6E4}), `None` —
+    /// скин не открылся, модель не рисуется (диагностика один раз на путь).
+    pub(in crate::level::scene) tracer_kinds:
+        BTreeMap<String, Option<std::sync::Arc<crate::level::gpu::ScatteredItemKind>>>,
 }
 
 /// Один взрыв-разлёт обломков: что разрушено и откуда летит ([`Destruction::spawn_debris_flight`]).
@@ -120,6 +125,7 @@ impl Destruction {
                 tilt_y_degrees: 0.0,
                 tilt_x_degrees: 0.0,
                 scale: look.scale,
+                basis: None,
             });
         }
         // 6. Обломки разрушенных объектов — тот же конвейер видов, но летящий обломок отдаёт ТЕКУЩУЮ точку и полный поворот Rz·Ry·Rx ([`Debris::angles`], тик [`Self::advance_destruction`] ≙ sub_4EF230); подъёма «пол + 0.1» у него нет — z из полёта.
@@ -151,6 +157,7 @@ impl Destruction {
                 tilt_y_degrees: debris.angles[1],
                 tilt_x_degrees: debris.angles[2],
                 scale: debris.scale,
+                basis: None,
             });
         }
         (kinds, items)

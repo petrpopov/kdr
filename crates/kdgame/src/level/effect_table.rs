@@ -184,6 +184,13 @@ impl EffectTable {
             if !ParticleSystem::implements_class(&def.class) || def.material.is_empty() {
                 continue;
             }
+            // У моделей-трассеров ячейка материала — СКЕЛЕТ модели (`missile.skel`, ctor `sub_4DD260` грузит его из `Animations/anims/items/`), не материал шейдера: модель рисует проход скинов, спрайтового материала у слоя нет.
+            if matches!(
+                def.class.as_str(),
+                "TracerLineModel" | "TracerParabolaModel"
+            ) {
+                continue;
+            }
             // У много-кадровых декалей `MarkEffect` ячейка материала — СПИСОК кадров через запятую ({ДАН} `blackmark,blackmark1,...`). Кадр выбирает жребий при спавне ([`MarkSystem::frame_material`]), поэтому наперёд разрешаются ВСЕ кадры списка: иначе выпавший не-первый кадр остался бы без пайплайна и не нарисовался.
             let frames: Vec<&str> = if def.class == "MarkEffect" {
                 super::particles::MarkSystem::frames(&def.material)
