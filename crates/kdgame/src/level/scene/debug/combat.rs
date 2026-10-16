@@ -503,6 +503,13 @@ impl GameScene {
         self.audio.effects.sprites_by_material(now)
     }
 
+    /// Шов: объём, которым тело ловит пулю, — ящик позы машины (`Self::bullet_posed_box`); `None` — человек или поза ещё не нарисована (тогда цилиндр).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_bullet_posed_box(&self, index: usize) -> Option<([f32; 3], [f32; 3])> {
+        self.bullet_posed_box(index)
+    }
+
     /// Шов: где тело ПРЯМО СЕЙЧАС — публичный шов `Self::entity_world_position`. Во время ходьбы это точка на маршруте, а не клетка, с которой боец ушёл.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

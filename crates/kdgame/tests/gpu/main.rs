@@ -20,5 +20,6 @@ mod level_scene_dump;
 mod level_shadows;
 mod level_shock_shot_harness;
 mod level_tracer_width;
+mod level_vehicle_hit_volume;
 mod level_vehicle_shot;
 mod perf_frame;

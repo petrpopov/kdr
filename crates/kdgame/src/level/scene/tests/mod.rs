@@ -26,6 +26,7 @@ mod blast_report;
 mod bodies;
 mod body_skin;
 mod breakage;
+mod bullet_trace;
 mod burst_timing;
 mod camera;
 mod cells;

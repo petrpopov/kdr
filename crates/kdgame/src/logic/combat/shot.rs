@@ -49,9 +49,7 @@ use glam::{Mat4, Vec3};
 
 use crate::logic::accuracy::FireMode;
 use crate::logic::items::WeaponInfo;
-use crate::logic::pick::{
-    ray_vs_vertical_cylinder, BodyCandidate, BODY_PICK_HEIGHT, BODY_PICK_RADIUS,
-};
+use crate::logic::pick::{body_ray_distance, BodyCandidate};
 use crate::logic::world_trace::RayCast;
 #[cfg(test)]
 use crate::logic::world_trace::WorldTrace;
@@ -308,15 +306,10 @@ pub fn line_of_fire(
     let body_hit = bodies
         .iter()
         .filter_map(|body| {
-            ray_vs_vertical_cylinder(
-                muzzle,
-                direction,
-                Vec3::from_array(body.base),
-                BODY_PICK_RADIUS,
-                BODY_PICK_HEIGHT,
-            )
-            .filter(|t| *t < distance)
-            .map(|t| (body.id, t))
+            // Объём тела — ящик позы машины или цилиндр ({ДИЗ 0x51FFD0}: трасса идёт по мешу сущности, `sub_547DA0`).
+            body_ray_distance(body, muzzle, direction)
+                .filter(|t| *t < distance)
+                .map(|t| (body.id, t))
         })
         .min_by(|(_, a), (_, b)| a.total_cmp(b));
 
@@ -387,6 +380,29 @@ mod tests {
             base,
             lying: false,
             posed: None,
+        }
+    }
+
+    /// Тело с известным габаритом позы (машина) ловит пулю СВОИМ ящиком, а не стоячим цилиндром 0.5: оригинал трассирует меш сущности ({ДИЗ 0x51FFD0} → `sub_547DA0`, слот `+0x2C` меша). Луч в 1.5 от центра проходит мимо цилиндра, но упирается в ящик шириной 6.
+    #[test]
+    fn a_body_with_a_posed_box_stops_the_bullet_by_the_box_not_by_the_cylinder() {
+        let muzzle = Vec3::new(0.0, 1.5, 1.0);
+        let aim = Vec3::new(10.0, 1.5, 1.0);
+        let cylinder = body(7, [5.0, 0.0, 0.0]);
+        assert!(line_of_fire(muzzle, aim, None, &[cylinder]).is_clear());
+        let tank = BodyCandidate {
+            posed: Some(([2.0, -3.0, 0.0], [8.0, 3.0, 2.5])),
+            ..cylinder
+        };
+        match line_of_fire(muzzle, aim, None, &[tank]) {
+            LineOfFire::BlockedByBody { id, distance, .. } => {
+                assert_eq!(id, 7);
+                assert!(
+                    (distance - 2.0).abs() < 1e-4,
+                    "вход в ящик на x=2, {distance}"
+                );
+            }
+            other => panic!("ящик машины обязан поймать луч, получили {other:?}"),
         }
     }
 

@@ -223,11 +223,13 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
 
     // ИИ: за 200 попыток задевание враждебного соседа обязано случиться, а цель и не-враждебные не задеваются НИКОГДА (гейты кандидата).
     let mut strays = 0;
+    let candidates = scene.bullet_bodies(&[enemy]);
     for _ in 0..200 {
         let stray = scatter_first_miss_in(
             &scene.world.entities,
             &mut scene.world.rng,
             &scene.world.alignment,
+            &candidates,
             enemy,
             target,
             muzzle,
@@ -266,12 +268,14 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
         .entities
         .set_team(enemy, registry::TEAM_PLAYER_SQUAD);
     scene.body_mut(enemy).team = squad::PLAYER_TEAM.to_owned();
+    let candidates = scene.bullet_bodies(&[enemy]);
     for _ in 0..24 {
         assert_eq!(
             scatter_first_miss_in(
                 &scene.world.entities,
                 &mut scene.world.rng,
                 &scene.world.alignment,
+                &candidates,
                 enemy,
                 near_left,
                 muzzle,
@@ -419,6 +423,11 @@ fn a_burst_starts_its_sound_once_not_per_bullet() {
     ));
     scene.body_mut(shooter).current_mp = Some(500);
     scene.body_mut(shooter).fire_mode = accuracy::FireMode::Autoshot;
+    // Оба в небо: промах летит по отклонённому лучу и может сломать объект уровня (его звук — не звук очереди).
+    let at = scene.body(shooter).position;
+    let sky = at[2] + 50.0;
+    scene.body_mut(shooter).position = [at[0], at[1], sky];
+    scene.body_mut(target).position = [at[0] + 6.0, at[1] + 2.0, sky];
     let before = scene.audio.sound.emit_requests();
     assert!(scene.fire_between(shooter, target));
     for _ in 0..4096 {
