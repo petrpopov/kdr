@@ -55,6 +55,8 @@ fn fly(
         scene.debug_arm_weapon(shooter, "bull", ammo),
         "the shooter takes the launcher"
     );
+    // Снаряд обязан долететь до цели: хвост меряется против момента прилёта. Промах уходит по отклонённому лучу мимо треугольников цели ({ДИЗ 0x5BDF90}) и рвётся за 50 единиц — меткость в потолок.
+    scene.body_mut(shooter).accuracy_bonus = 10_000;
     assert!(
         scene.debug_fire_between(shooter, target),
         "the launcher fires"
@@ -195,6 +197,8 @@ fn fly_without_tail(
     render_pixels(&mut scene, device, queue);
     let (shooter, target) = clear_pair();
     assert!(scene.debug_arm_weapon(shooter, "bull", ammo));
+    // Тот же полёт, что у [`fly`]: снаряд долетает до цели.
+    scene.body_mut(shooter).accuracy_bonus = 10_000;
     assert!(scene.debug_fire_between(shooter, target));
     let hex = scene.body(shooter).hex;
     assert!(scene.debug_camera_to(hex));
