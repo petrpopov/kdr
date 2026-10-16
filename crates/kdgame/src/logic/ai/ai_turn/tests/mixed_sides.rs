@@ -244,9 +244,9 @@ fn an_unarmed_body_with_no_weapon_site_gives_the_turn_up() {
     assert!(world.walked_to.is_empty() && world.weapons_taken.is_empty());
 }
 
-/// Патруль ведёт собственная машина (`Node::Patrol`), а «патрульtech» остаётся на листе: у техники из трёх состояний нет лечения, сбора и охоты за оружием.
+/// Патруль ведёт собственная машина (`Node::Patrol`), и `patroltech` — тоже она: `PatrolTechEnemyNode` — три состояния патруля (`thinkPatrol`/`thinkAttack`/`thinkPursuit`) без лечения, сбора и охоты за оружием ([`PatrolNode`], `Inputs::tech`). На листе машина не гналась ни за стрелком, ни за последним врагом.
 #[test]
-fn the_patrol_class_gets_its_own_node_and_patroltech_does_not() {
+fn the_patrol_class_and_patroltech_both_get_the_patrol_node() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
     world.sensed.entry(1).and_modify(|s| {
         s.target = None;
@@ -268,8 +268,8 @@ fn the_patrol_class_gets_its_own_node_and_patroltech_does_not() {
         "patrol -> PatrolEnemyNode"
     );
     assert!(
-        matches!(side.node_of(2), Some(Node::Fixed(_))),
-        "patroltech -> the leaf (three states, no weapon hunt)"
+        matches!(side.node_of(2), Some(Node::Patrol(_))),
+        "patroltech -> PatrolTechEnemyNode, the patrol node without the human states"
     );
 }
 

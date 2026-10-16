@@ -16,7 +16,15 @@ use super::*;
 /// ```
 ///
 /// НЕ «Fixed с флагом»: нет `thinkLookRound` (и idle-счётчика), нет `thinkReturn2Base` (домой
-/// ходить некуда), зато есть лечение союзника, сбор вещей и погоня. Слоты стопа СВОИ: vtable
+/// ходить некуда), зато есть лечение союзника, сбор вещей и погоня.
+///
+/// Тот же узел ведёт и `patroltech` ([`Inputs::tech`]): `PatrolTechEnemyNode` (vtable `0x69709C`) —
+/// три состояния `0` `sub_5A9A70` `thinkPatrol`, `1` `sub_5A9000` `thinkAttack`, `2` `sub_5AA330`
+/// `thinkPursuit` {ПСК; строки `|PT|`}, ветки которых — подмножество человеческих в том же порядке:
+/// без гейта оружия наверху `thinkPatrol`, без лечения, сбора и поиска оружия; безоружная машина в
+/// `thinkAttack` уходит в погоню («нет оружия - будем преследовать», `0x697220`). Номера состояний
+/// у класса свои (погоня — `2`), у порта — те же [`PatrolState::Patrol`]/[`PatrolState::Attack`]/
+/// [`PatrolState::Pursuit`]. Слоты стопа СВОИ: vtable
 /// `0x6960B8` slot 8 = `sub_59FAC0` (`*(this+10) = 7`), slot 7 = `sub_59FB00` (`state == 7 &&
 /// activity == 0`); `7`, а не `6`: `6` занята `thinkPursuit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,7 +221,8 @@ impl PatrolNode {
     /// 5. «дошел — новая точка»/«не хватило мувпоинтов»/«идем в заданную точку»: ходьбу делает
     ///    `AiSide::patrol_step`.
     pub(super) fn tick_patrol(&mut self, inputs: &Inputs) -> bool {
-        if !inputs.has_usable_weapon && !inputs.has_grenade {
+        // `|PT|thinkPatrol` (`sub_5A9A70`) начинается сразу с «я увидела врага!»: гейта оружия у техники нет.
+        if !inputs.tech && !inputs.has_usable_weapon && !inputs.has_grenade {
             self.state = PatrolState::WeaponSearch;
             self.phase = TurnPhase::Working;
             return false;
@@ -230,13 +239,14 @@ impl PatrolNode {
             self.enter_pursuit(trigger);
             return false;
         }
-        if inputs.wounded_ally.is_some() && inputs.has_medikit {
+        // Лечения и сбора у `|PT|thinkPatrol` нет: после триггеров сразу нога патруля.
+        if !inputs.tech && inputs.wounded_ally.is_some() && inputs.has_medikit {
             self.patient = inputs.wounded_ally;
             self.state = PatrolState::Cure;
             self.phase = TurnPhase::Working;
             return false;
         }
-        if let Some(site) = inputs.item_site {
+        if let Some(site) = inputs.item_site.filter(|_| !inputs.tech) {
             self.patrol_target = Some(site);
             self.state = PatrolState::ThingTake;
             self.phase = TurnPhase::Working;
@@ -258,7 +268,13 @@ impl PatrolNode {
     /// * цель пропала — не «на базу», а ПОГОНЯ: `+80/+84 = +92/+96`, `state = 6` («враг скрылся — преследуем»);
     /// * код `1` («подойдем поближе») ВЕДЁТ: клетка подхода первого живого видимого (`55CAA0`) или случайная из диска r6, half-route `sub_530FD0`, бег `0x3A7`; у порта это общий [`AiWorld::approach`](crate::logic::ai::ai_turn::AiWorld::approach) с [`half_route`] внутри.
     pub(super) fn tick_attack(&mut self, inputs: &Inputs) -> bool {
-        if !inputs.has_usable_weapon && !inputs.has_grenade {
+        // `|PT|thinkAttack` (`sub_5A9000`): `sub_5B5C30 == 0` — «нет оружия - будем преследовать»: `state = 2` (погоня), `phase = 2`, прерывание снято; клетка погони не трогается. Поиска оружия у техники нет.
+        if inputs.tech && !inputs.has_usable_weapon {
+            self.state = PatrolState::Pursuit;
+            self.phase = TurnPhase::Working;
+            return false;
+        }
+        if !inputs.tech && !inputs.has_usable_weapon && !inputs.has_grenade {
             self.state = PatrolState::WeaponSearch;
             self.phase = TurnPhase::Working;
             return false;

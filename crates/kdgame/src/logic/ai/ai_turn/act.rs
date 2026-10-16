@@ -126,6 +126,8 @@ impl AiSide {
             match self.nodes.get_mut(&body) {
                 Some(Node::Fixed(node)) => node.push_ignored(target),
                 Some(Node::Assault(node)) => node.push_ignored(target),
+                // `patroltech`: `|PT|thinkAttack` код `1` — `sub_576700(this + 21)` ({ПСК sub_5A9000}); человеческий патруль сюда не доходит (`walker_shot`).
+                Some(Node::Patrol(node)) => node.push_ignored(target),
                 _ => {}
             }
             return Some(Act::Retarget {
@@ -357,7 +359,7 @@ impl AiSide {
             //
             // У ТЕХНИКИ то же state 2 — `sub_5A8910`, возврат НАПРАВЛЕНИЯ: доворот на курс расстановки, а не путь на клетку. Тело не ходит, поэтому `at_home` у него всегда true; иначе состояние мгновенно сваливалось бы в Base и разворот не играл бы вовсе.
             State::Return2Base if sensed.tech => {
-                // Ветка принимает обе tech-строки листа: `fixedtech` (контракт §2.4) и `patroltech`, у которого состояния возврата в таблице нет вовсе (§2.5), и разворот на курс для него честнее ходьбы «домой» через карту. Курс восстановлен: Base, дальше патруль.
+                // Ветка `fixedtech` (контракт §2.4); `patroltech` листом больше не ведётся (`PatrolNode`). Курс восстановлен: Base.
                 if sensed.at_spawn_heading {
                     // Курс восстановлен: тик следующим проходом снимет узел в Base.
                     return None;

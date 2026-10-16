@@ -20,7 +20,11 @@ fn a_spider_finds_a_patrol_point_outside_its_own_footprint() {
     let spiders = spiders(&scene);
     assert!(!spiders.is_empty(), "на cityhall есть пауки");
     for spider in spiders {
-        assert_eq!(scene.body(spider).footprint_rings, 1, "паук — `small`, семь клеток");
+        assert_eq!(
+            scene.body(spider).footprint_rings,
+            1,
+            "паук — `small`, семь клеток"
+        );
         let point = scene
             .ai_patrol_draw(spider)
             .unwrap_or_else(|| panic!("паук #{spider}: нет ни одной достижимой клетки"));
@@ -84,24 +88,33 @@ fn spider_shot_from_behind(seed: u32) -> (f32, bool) {
         .expect("курс на клетку")
         .to_degrees();
     scene.body_mut(spider).facing_degrees = toward + 180.0;
-    assert_eq!(scene.ai_target_for(spider), None, "стрелок за спиной, вне конуса");
+    assert_eq!(
+        scene.ai_target_for(spider),
+        None,
+        "стрелок за спиной, вне конуса"
+    );
     let impact = scene.body(spider).position;
     scene.note_shot_landed(player, impact, Some(spider));
     scene.world.combat.current = true;
     let ammo_before = scene.debug_machine_ammo(spider);
 
-    play_one_enemy_round(&mut scene);
-
-    let close = planar(scene.body(spider).position, scene.body(player).position);
-    (close, scene.debug_machine_ammo(spider) != ammo_before)
+    // Ближе всего за ход: после погони (точка у стрелка) машина, не увидевшая его, сдаёт погоню в патруль и тем же ходом может уйти дальше ({ПСК sub_5AA330}: «никого не догналa - будем патрулировать»).
+    let shooter_at = scene.body(player).position;
+    let mut closest = planar(scene.body(spider).position, shooter_at);
+    play_one_enemy_round_watching(&mut scene, |scene| {
+        if let Some(body) = scene.try_body(spider) {
+            closest = closest.min(planar(body.position, shooter_at));
+        }
+    });
+    (closest, scene.debug_machine_ammo(spider) != ammo_before)
 }
 
 fn planar(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
 
-/// Отыграть ход стороны ИИ кольцом: игрок сдаёт ход, сцена тикает, пока ход не вернётся к игроку.
-fn play_one_enemy_round(scene: &mut GameScene) {
+/// Отыграть ход стороны ИИ кольцом: игрок сдаёт ход, сцена тикает, пока ход не вернётся к игроку; `watch` смотрит сцену после каждого кадра.
+fn play_one_enemy_round_watching(scene: &mut GameScene, mut watch: impl FnMut(&GameScene)) {
     scene.debug_end_turn();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -114,6 +127,7 @@ fn play_one_enemy_round(scene: &mut GameScene) {
     let mut frames = 0;
     while scene.current_turn_side() != Some(turn::Side::Player) {
         scene.tick(frame, &mut ctx);
+        watch(scene);
         frames += 1;
         assert!(frames < 20000, "кольцо не вернулось к игроку");
     }

@@ -48,8 +48,13 @@ fn a_patroltech_body_shot_at_chases_the_shooter() {
 fn a_patroltech_body_told_about_an_enemy_chases_the_report() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
     spider(&mut world);
-    world.sensed.entry(1).and_modify(|s| s.enemy_reported = true);
-    world.pursuit_cells.insert((1, PursuitTrigger::Reported), 44);
+    world
+        .sensed
+        .entry(1)
+        .and_modify(|s| s.enemy_reported = true);
+    world
+        .pursuit_cells
+        .insert((1, PursuitTrigger::Reported), 44);
     let mut side = AiSide::new(2);
 
     side.tick(&mut world);
