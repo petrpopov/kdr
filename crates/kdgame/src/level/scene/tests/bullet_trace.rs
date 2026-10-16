@@ -356,7 +356,9 @@ fn a_destroyed_block_stops_neither_the_rocket_nor_the_line_of_fire() {
         "стоящий блок закрывает линию огня"
     );
     assert!(
-        scene.destroy_object("big_block_12", "script", None).is_some(),
+        scene
+            .destroy_object("big_block_12", "script", None)
+            .is_some(),
         "big_block_12 разрушаем"
     );
     let end = scene.bullet_trace_end(shooter, muzzle, aim - muzzle);

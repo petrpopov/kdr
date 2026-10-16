@@ -261,6 +261,21 @@ impl GameScene {
         self.muzzle_cycle(shooter).0
     }
 
+    /// Шов: разрушить объект по имени тем же путём, что пуля и взрыв ([`Self::destroy_object`]); `false` — имени нет или оно уже разрушено.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_destroy_object(&mut self, name: &str) -> bool {
+        self.destroy_object(name, "script", None).is_some()
+    }
+
+    /// Шов: поставить флаг костей дула машины (`Vehicle+0x3E0`) — состояние, которое у живой машины копится всей историей её вызовов слота 5 (нечётное число вызовов за скрытый залп оставляет `Bone two`).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_set_muzzle_flag(&mut self, shooter: usize, bone_two: bool) {
+        self.inflight
+            .muzzle_cycles
+            .borrow_mut()
+            .insert(shooter, crate::logic::vehicle_muzzle::MuzzleCycle(bone_two));
+    }
+
     /// Шов: начало кости `bone` в мире у нарисованного тела `body` (`None` — тела не нарисовано или кости нет).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

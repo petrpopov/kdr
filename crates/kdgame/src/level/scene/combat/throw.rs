@@ -854,7 +854,11 @@ pub(in crate::level::scene) fn nearest_world_hit(
     max_distance: f32,
 ) -> Option<crate::logic::world_trace::Hit> {
     use crate::logic::world_trace::RayCast;
-    FireTrace::for_projectile(level, objects, clock_seconds).cast_ray(origin, direction, max_distance)
+    FireTrace::for_projectile(level, objects, clock_seconds).cast_ray(
+        origin,
+        direction,
+        max_distance,
+    )
 }
 
 /// Где кончилась трасса пули ([`GameScene::bullet_trace_end`]).

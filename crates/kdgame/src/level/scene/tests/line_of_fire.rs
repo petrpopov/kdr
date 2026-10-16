@@ -408,21 +408,32 @@ fn a_transparent_window_lets_the_line_of_fire_through_but_stops_the_bullet() {
     use crate::logic::world_trace::RayCast;
     let scene = real_level("cityhall");
     let mut checked = 0;
-    for object in scene.objects.level.iter().filter(|object| object.transparent) {
+    for object in scene
+        .objects
+        .level
+        .iter()
+        .filter(|object| object.transparent)
+    {
         let Some((low, high)) = object.box_aabb() else {
             continue;
         };
         let centre = Vec3::from_array(low).lerp(Vec3::from_array(high), 0.5);
         let extent = Vec3::from_array(high) - Vec3::from_array(low);
         // Поперёк самой тонкой стороны ящика — сквозь лист стекла.
-        let across = if extent.x <= extent.y { Vec3::X } else { Vec3::Y };
+        let across = if extent.x <= extent.y {
+            Vec3::X
+        } else {
+            Vec3::Y
+        };
         let from = centre - across * 2.0;
         let to = centre + across * 2.0;
         let direction = (to - from).to_array();
         let clock = scene.world.clock_seconds;
-        let Some(bullet) = FireTrace::for_projectile(&scene.level, &scene.objects, clock)
-            .cast_ray(from.to_array(), direction, 1.0)
-        else {
+        let Some(bullet) = FireTrace::for_projectile(&scene.level, &scene.objects, clock).cast_ray(
+            from.to_array(),
+            direction,
+            1.0,
+        ) else {
             continue;
         };
         // Только лист, в который луч упирается первым, без стены уровня перед ним.
@@ -442,7 +453,10 @@ fn a_transparent_window_lets_the_line_of_fire_through_but_stops_the_bullet() {
         );
         checked += 1;
     }
-    assert!(checked > 0, "на cityhall не нашлось прозрачного стекла поперёк луча");
+    assert!(
+        checked > 0,
+        "на cityhall не нашлось прозрачного стекла поперёк луча"
+    );
 }
 
 /// Курсор и клик выбирают тело ЗА открытой дверью: луч выбора идёт тем же составным запросом, что линия огня (статика без створок плюс живые двери, {ДИЗ sub_5208F0}), а не по статичной створке в проёме. Закрытая створка перехватывает луч, открытая — нет (`freezone`, `depot_s`: плоскость x ≈ 15.2).
