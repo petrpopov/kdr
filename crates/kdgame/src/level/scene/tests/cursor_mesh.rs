@@ -88,7 +88,22 @@ fn a_ray_past_the_figure_misses_the_body_the_old_cylinder_would_catch() {
     );
 }
 
-/// Широкая машина (ящик 4×4×2.5) ловит курсор всем корпусом: луч в борт в 1.5 м от оси выбирает тело. Краснеет на цилиндре радиуса `0.5`.
+/// Первая экранная точка на борту корпуса `body` (в 1–1.5 м от оси, по обе стороны поперёк луча), которая выбирает тело. Стороны перебираются: в доме `h_house` с одной стороны луч упирается в навес. `None` — ни одна точка борта тело не выбрала (цилиндр радиуса `0.5` до них не дотягивается).
+fn hull_edge(
+    scene: &mut GameScene,
+    ctx: &mut SceneCtx<'_>,
+    body: usize,
+    chest: Vec3,
+    across: Vec3,
+) -> Option<(f64, f64)> {
+    [1.5_f32, -1.5, 1.0, -1.0].into_iter().find_map(|offset| {
+        let at = screen_of(scene, chest + across * offset);
+        let pick = hover(scene, ctx, at)?;
+        (pick.body() == Some(body as u32)).then_some(at)
+    })
+}
+
+/// Широкая машина (ящик 4×4×2.5) ловит курсор всем корпусом: луч в борт в 1–1.5 м от оси выбирает тело. Краснеет на цилиндре радиуса `0.5`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_wide_hull_is_picked_far_from_its_axis() {
@@ -99,12 +114,9 @@ fn a_wide_hull_is_picked_far_from_its_axis() {
     let base = Vec3::from_array(scene.body(body).position);
     pose_box(&mut scene, body, base, 2.0, 2.5);
 
-    let side = screen_of(&scene, chest + across * 1.5);
-    let pick = hover(&mut scene, &mut ctx, side).expect("наведение");
-    assert_eq!(
-        pick.body(),
-        Some(body as u32),
-        "борт широкого корпуса в 1.5 м от оси обязан ловить курсор: {pick:?}"
+    assert!(
+        hull_edge(&mut scene, &mut ctx, body, chest, across).is_some(),
+        "борт широкого корпуса в 1–1.5 м от оси обязан ловить курсор"
     );
 }
 
@@ -120,13 +132,8 @@ fn a_jittery_click_on_the_edge_of_a_wide_hull_selects_it() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
 
-    let edge = screen_of(&scene, chest + across * 1.5);
-    let pick = hover(&mut scene, &mut ctx, edge).expect("наведение");
-    assert_eq!(
-        pick.body(),
-        Some(target as u32),
-        "курсор над краем корпуса: {pick:?}"
-    );
+    let edge = hull_edge(&mut scene, &mut ctx, target, chest, across)
+        .expect("курсор над краем корпуса обязан выбирать тело");
     scene.on_event(mouse_event(true), &mut ctx);
     hover(&mut scene, &mut ctx, (edge.0 + 1.0, edge.1 + 1.0));
     scene.on_event(mouse_event(false), &mut ctx);

@@ -179,12 +179,8 @@ impl GameScene {
                 .filter(|&(number, _)| Some(number) != camera_body)
                 // Незамеченный враг не попадает и под КУРСОР: его нет в кадре, невидимый цилиндр наведения был бы путаницей (то же правило, каким торговец когда-то исключался из пика).
                 .filter(|&(number, _)| !self.fog_hides_body(number))
-                .map(|(number, placement)| BodyCandidate {
-                    id: number as u32,
-                    base: placement.position,
-                    lying: false,
-                    posed: None,
-                    mesh: None,
+                .filter_map(|(number, placement)| {
+                    self.cursor_body(number, placement.position, origin, direction)
                 }),
         );
         // Труп (запись сущности стёрта смертью, `sub_51F590`) луч курсора НЕ ловит: трасса курсора `sub_55D980` (`ShotTracer` маской 103) обходит РЕЕСТР сущностей, а стёртой записи в нём нет. Даже если бы попадание было, `device->entity()` (`0x569740`: `[this+0x64]`, слот реестра `sub_515C40`) отдал бы нуль, и посетитель `sub_573360` вернул бы `Null`, а клик Use-менеджера (`sub_569380`: `this+5 == 0`, имени нет) ничего не открыл бы. Раньше порт достраивал «осиротевшие» трупы кандидатами луча {ВЫВ: «иначе use-клик по трупу недостижим»} — над трупом и лежащей рядом добычей курсор становился активным `Use`, а клик открывал полку; у оригинала так нет. Добыча трупа берётся из слота земли `S_GROUND` (радиус 2.0 вокруг ног стоящего бойца), а не кликом по трупу.
@@ -232,6 +228,29 @@ impl GameScene {
             &self.cursor.object_scratch,
             max_distance,
         ));
+    }
+
+    /// Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x520DA8..0x520DBC} `sub_5208F0` передаёт этот нулевой байт в `sub_547DA0` → `RealEntity::trace`, где {ДИЗ 0x44AAA4} он уводит на перебор треугольников деформированного скина (`sub_4B29D0`, `0x44ABB0`), а не на ящик. Луч мимо фигуры (между ног, под рукой) тело не выбирает — побеждает то, что за ним ({ПСК sub_5208F0}: тело берётся, только если оно ближе уже найденной геометрии и объекта).
+    /// Тело, чей ящик позы ({ДИЗ 0x44AA27} мировой ящик сущности — первый отсев `RealEntity::trace`) луч не пересекает, отсеивается ДО копирования треугольников: курсор пересчитывается на каждое движение мыши, а копировать позы всех тел карты ради одного-двух под лучом незачем. `None` — тело не может попасть под луч. Без позы (безоконный прогон, тело не нарисовано) — запасной цилиндр, как у пули.
+    fn cursor_body(
+        &self,
+        number: usize,
+        base: [f32; 3],
+        origin: Vec3,
+        direction: Vec3,
+    ) -> Option<BodyCandidate> {
+        let posed = self.drawn_body(number).and_then(|drawn| {
+            self.world
+                .gpu
+                .as_ref()
+                .and_then(|gpu| gpu.character_world_aabb(drawn))
+        });
+        if let Some((low, high)) = posed {
+            if !self.inflight.posed_mesh_seam.contains_key(&number) {
+                pick::ray_vs_aabb(origin, direction, low, high)?;
+            }
+        }
+        Some(self.bullet_body(number, base))
     }
 
     /// [`CursorState::pick`], превращённый в [`CursorTarget`], по которому ветвится цепочка `crate::logic::cursor_manager::choose_cursor_manager`. Разрешение team → [`TargetSide`] живёт в [`squad::side_of`], не здесь: чтобы научить порт настоящей таблице сторон, меняется ОДНО место, рядом с [`crate::logic::squad::can_select`] — второй половиной того же вопроса про строку команды.
