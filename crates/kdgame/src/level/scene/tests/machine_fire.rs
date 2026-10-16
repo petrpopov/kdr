@@ -434,3 +434,54 @@ fn boarding_and_landing_cost_eight_move_points_on_the_shipped_data() {
     assert_eq!(scene.shipment_price(), 8);
     assert_eq!(scene.landing_price(), 8);
 }
+
+/// Одна пуля паука из первой пары с открытой линией; ответ — флаг костей дула после неё (`Vehicle+0x3E0`, [`crate::logic::vehicle_muzzle`]).
+fn muzzle_flag_after_one_spider_bullet(
+    world_drawn: bool,
+    row: Option<crate::logic::vehicle_muzzle::VehicleMuzzles>,
+) -> bool {
+    let mut scene = real_level("cityhall");
+    if let Some(row) = row {
+        let mut rows = std::collections::BTreeMap::new();
+        rows.insert("cyber_spider".to_owned(), row);
+        scene.level.vehicle_muzzles = std::cell::OnceCell::from(rows);
+    }
+    scene.ui.screens.set_world_render(world_drawn);
+    let (spiders, targets) = spiders_and_targets(&scene);
+    for &machine in &spiders {
+        for &target in &targets {
+            scene.body_mut(machine).current_mp = Some(500);
+            scene.debug_set_tech_ammo(machine, 1);
+            scene.inflight.muzzle_cycles.borrow_mut().clear();
+            if !scene.fire_between(machine, target) {
+                continue;
+            }
+            finish_shot(&mut scene);
+            if scene.debug_machine_ammo(machine) == Some(0) {
+                return scene.debug_muzzle_flag(machine);
+            }
+        }
+    }
+    panic!("ни одна пуля паука не вылетела");
+}
+
+/// Слот 5 машины зовут по пуле: сама пуля (`sub_5BA800`), под поднятым миром ещё вспышка (`sub_5BA440`) и гильза (`sub_5BA3B0`, только при `shells_effect`); каждый вызов с найденной костью переключает флаг {ДИЗ 0x444E2E}. Флаг после ОДНОЙ пули различает все три провода:
+/// паук (`shell_1_8`) при мире — три вызова, флаг поднят; строка без гильзы (как у ракетного танка) — два, флаг на месте (все ракеты из `Bone one`); мир опущен — один вызов, флаг поднят.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn each_muzzle_call_of_a_bullet_flips_the_machine_barrel_flag() {
+    use crate::logic::vehicle_muzzle::VehicleMuzzles;
+    assert!(
+        muzzle_flag_after_one_spider_bullet(true, None),
+        "паук при мире: пуля + вспышка + гильза = три переключения"
+    );
+    let no_shells = VehicleMuzzles::new("Cyber_spider_gun_end01", "Cyber_spider_gun_end02", "-");
+    assert!(
+        !muzzle_flag_after_one_spider_bullet(true, Some(no_shells.clone())),
+        "без гильзы: пуля + вспышка = два переключения, следующая пуля снова из Bone one"
+    );
+    assert!(
+        muzzle_flag_after_one_spider_bullet(false, Some(no_shells)),
+        "мир опущен: слот 2 молчит, одно переключение"
+    );
+}

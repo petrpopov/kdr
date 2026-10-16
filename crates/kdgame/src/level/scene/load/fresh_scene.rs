@@ -105,7 +105,7 @@ impl GameScene {
                 assets,
                 tech_shell_radii: std::cell::OnceCell::new(),
                 tech_shots: std::cell::OnceCell::new(),
-                vehicle_flash_bones: std::cell::OnceCell::new(),
+                vehicle_muzzles: std::cell::OnceCell::new(),
                 ranks: std::cell::OnceCell::new(),
                 cameras: std::cell::OnceCell::new(),
                 bus_routes: bus_routes_of(level_name, document),
@@ -487,6 +487,7 @@ impl GameScene {
             last_shot_from_rear: None,
             line_refusals: Vec::new(),
             machine_ammo: std::collections::BTreeMap::new(),
+            muzzle_cycles: std::cell::RefCell::new(std::collections::BTreeMap::new()),
         }
     }
 

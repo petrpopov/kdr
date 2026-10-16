@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12190,
-  "distinct_addresses": 5222,
-  "distinct_symbols": 3558,
+  "entries": 12217,
+  "distinct_addresses": 5231,
+  "distinct_symbols": 3564,
   "wired_false": 166,
   "verified_gold": 562,
-  "verified_test": 5532,
-  "verified_none": 6096,
+  "verified_test": 5537,
+  "verified_none": 6118,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1080,7 +1080,7 @@
   {
    "rva_fn": "sub_4037C0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:962",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1030",
    "role": "`sub_5BA800` — ОДНА пуля покидает ствол. Всё, от чего зависит исход, решается ЗДЕСЬ, при спуске: трасса, бросок точности, бросок зоны, блок урона — через [`attack::resolve_pull`] со счётом ровно один; применение ждёт ([`",
    "verified": "none",
    "wired": true,
@@ -1133,6 +1133,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4037C0",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4037C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4037F0",
    "ours": "logic::screens::Gates",
    "at": "crates/kdgame/src/logic/ui/screens.rs:114",
@@ -1148,7 +1159,7 @@
    "ours": "logic::screens::Screens::set_world_render",
    "at": "crates/kdgame/src/logic/ui/screens.rs:245",
    "role": "≙ `sub_522560(on)` → `sub_4037F0` → `byte_70BC94 = on`.",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4037F0",
    "kind": "fn",
@@ -1245,7 +1256,7 @@
   {
    "rva_fn": "sub_403F60",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -3097,7 +3108,7 @@
   {
    "rva_fn": "sub_410760",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -3196,7 +3207,7 @@
   {
    "rva_fn": "sub_414980",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -9449,8 +9460,8 @@
   {
    "rva_fn": "sub_444CB0",
    "ours": "level::scene::combat::shots::GameScene::flash_muzzle",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:82",
-   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло `(*(this+20))(this, v29, barrel)` {ДИЗ 0x5BA440}, а не берёт точку пули. У человека слот 5 — `",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:171",
+   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло {ДИЗ 0x5BA55C}, а не берёт точку пули. У человека слот 5 — `sub_444CB0` (кость `Bip01 R Hand`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_444CB0",
@@ -9582,8 +9593,8 @@
   {
    "rva_fn": "sub_444DC0",
    "ours": "level::scene::combat::shots::GameScene::flash_muzzle",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:82",
-   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло `(*(this+20))(this, v29, barrel)` {ДИЗ 0x5BA440}, а не берёт точку пули. У человека слот 5 — `",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:171",
+   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло {ДИЗ 0x5BA55C}, а не берёт точку пули. У человека слот 5 — `sub_444CB0` (кость `Bip01 R Hand`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_444DC0",
@@ -9603,12 +9614,67 @@
   },
   {
    "rva_fn": "sub_444DC0",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_444DC0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_444DC0",
+   "ours": "logic::vehicle_muzzle::VehicleMuzzles::call",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:47",
+   "role": "Один вызов слота 5 (`sub_444DC0`): кость под флагом; флаг переключается, только если кость",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_444DC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_444DC0",
    "ours": "model::attachment",
    "at": "crates/kdgame/src/model/attachment.rs:1",
    "role": "Где предмет в руке висит на анимированном теле: `world = objWorld ∘ boneMatrix ∘ localPoint`.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_444DC0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_444DEB",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x444DEB",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_444E2E",
+   "ours": "level::scene::combat::shots::GameScene::fire_bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:86",
+   "role": "Вызов слота 5 пулей (`sub_5BA800`): точка [`Self::bullet_muzzle`], затем у машины флаг `Vehicle+0x3E0` переключается, если кость нашлась ({ДИЗ 0x444E2E} `xor [esi+3E0h], 1`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x444E2E",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_444E2E",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x444E2E",
    "kind": "module",
    "noisy_symbol": false
   },
@@ -13056,12 +13122,34 @@
   {
    "rva_fn": "sub_4557A0",
    "ours": "level::scene::combat::shots::GameScene::flash_muzzle",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:82",
-   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло `(*(this+20))(this, v29, barrel)` {ДИЗ 0x5BA440}, а не берёт точку пули. У человека слот 5 — `",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:171",
+   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло {ДИЗ 0x5BA55C}, а не берёт точку пули. У человека слот 5 — `sub_444CB0` (кость `Bip01 R Hand`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4557A0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4557A0",
+   "ours": "level::scene::combat::shots::GameScene::muzzle_bone_found",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:144",
+   "role": "Нашлась ли кость `bone` в скелете машины (`sub_4557A0 >= 0`). Без позы (безоконный прогон, тело ещё не нарисовано) скелет не спросить — кость поставки считается найденной {ВЫВ}.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4557A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4557A0",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4557A0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -17917,7 +18005,7 @@
   {
    "rva_fn": "sub_4714D0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:650",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:718",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -27715,7 +27803,7 @@
   {
    "rva_fn": "sub_497AD0",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -28045,7 +28133,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::lines::RotateSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:702",
+   "at": "crates/kdgame/src/level/particles/lines.rs:705",
    "role": "`RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,",
    "verified": "none",
    "wired": true,
@@ -28529,7 +28617,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -28540,7 +28628,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::lines::LineDLightSystem::flight_time",
-   "at": "crates/kdgame/src/level/particles/lines.rs:599",
+   "at": "crates/kdgame/src/level/particles/lines.rs:602",
    "role": "Полёт `dist/VelFactor` (ctor +96) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x19: `dist/VelFactor + eps`).",
    "verified": "test",
    "wired": true,
@@ -28562,7 +28650,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::lines::RotateSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:702",
+   "at": "crates/kdgame/src/level/particles/lines.rs:705",
    "role": "`RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,",
    "verified": "none",
    "wired": true,
@@ -28573,7 +28661,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::lines::RotateSpotSystem::flight_time",
-   "at": "crates/kdgame/src/level/particles/lines.rs:801",
+   "at": "crates/kdgame/src/level/particles/lines.rs:804",
    "role": "Полёт `dist/VelFactor` (ctor +172) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0xB: `dist/VelFactor + eps`).",
    "verified": "test",
    "wired": true,
@@ -28584,7 +28672,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -28595,7 +28683,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::lines::ShineSpotSystem::flight_time",
-   "at": "crates/kdgame/src/level/particles/lines.rs:464",
+   "at": "crates/kdgame/src/level/particles/lines.rs:467",
    "role": "Полёт `dist/VelFactor` (ctor +132) — шов тестов; прилёт УРОНА — из той же колонки в `super::effects` (`sub_49F010` case 7: `dist/VelFactor + eps`).",
    "verified": "test",
    "wired": true,
@@ -28893,7 +28981,7 @@
   {
    "rva_fn": "sub_4A1FC0",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -28904,7 +28992,7 @@
   {
    "rva_fn": "sub_4A1FC0",
    "ours": "level::particles::lines::ShineSpotSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/lines.rs:470",
+   "at": "crates/kdgame/src/level/particles/lines.rs:473",
    "role": "Слот 4 (`sub_4A1FC0`, байт +148): взводится тиком при `elapsed ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -29102,7 +29190,7 @@
   {
    "rva_fn": "sub_4A57D0",
    "ours": "level::scene::load::fresh_scene::bus_routes_of",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:736",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:737",
    "role": "Маршруты автобусов `.bsp` ≙ ветка вида 0 `sub_4A57D0` при загрузке: куски в клетках, ключ —",
    "verified": "none",
    "wired": true,
@@ -30411,7 +30499,7 @@
   {
    "rva_fn": "sub_4B07C0",
    "ours": "level::particles::lines::rotate_about_axis",
-   "at": "crates/kdgame/src/level/particles/lines.rs:667",
+   "at": "crates/kdgame/src/level/particles/lines.rs:670",
    "role": "Поворот вектора вокруг ОСИ выстрела (формула Родрига); у оригинала — пара `sub_4B0950` (матрица поворота вокруг оси) + `sub_4B07C0` (умножение), тик и draw `RotateSpotEffect`.",
    "verified": "none",
    "wired": true,
@@ -30466,7 +30554,7 @@
   {
    "rva_fn": "sub_4B0950",
    "ours": "level::particles::lines::rotate_about_axis",
-   "at": "crates/kdgame/src/level/particles/lines.rs:667",
+   "at": "crates/kdgame/src/level/particles/lines.rs:670",
    "role": "Поворот вектора вокруг ОСИ выстрела (формула Родрига); у оригинала — пара `sub_4B0950` (матрица поворота вокруг оси) + `sub_4B07C0` (умножение), тик и draw `RotateSpotEffect`.",
    "verified": "none",
    "wired": true,
@@ -34561,7 +34649,7 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -34572,7 +34660,7 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::lines::RotateSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:702",
+   "at": "crates/kdgame/src/level/particles/lines.rs:705",
    "role": "`RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,",
    "verified": "none",
    "wired": true,
@@ -34737,7 +34825,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::debug::combat::GameScene::debug_advance_destruction",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:285",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:296",
    "role": "Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков (`Self::advance_destruction` ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.",
    "verified": "test",
    "wired": false,
@@ -35794,7 +35882,7 @@
   {
    "rva_fn": "sub_4DF240",
    "ours": "level::particles::lines::RotateSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:702",
+   "at": "crates/kdgame/src/level/particles/lines.rs:705",
    "role": "`RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,",
    "verified": "none",
    "wired": true,
@@ -35805,7 +35893,7 @@
   {
    "rva_fn": "sub_4DF5B0",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -35860,7 +35948,7 @@
   {
    "rva_fn": "sub_4E0B00",
    "ours": "level::particles::lines::RotateSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:702",
+   "at": "crates/kdgame/src/level/particles/lines.rs:705",
    "role": "`RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,",
    "verified": "none",
    "wired": true,
@@ -35871,7 +35959,7 @@
   {
    "rva_fn": "sub_4E0B00",
    "ours": "level::particles::lines::RotateSpotSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/lines.rs:807",
+   "at": "crates/kdgame/src/level/particles/lines.rs:810",
    "role": "Слот 4 (`sub_4E0B00`, байт +204): взводится тиком при `elapsed − SequenceSize·Delta ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -35882,7 +35970,7 @@
   {
    "rva_fn": "sub_4E0B20",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -35893,7 +35981,7 @@
   {
    "rva_fn": "sub_4E0B20",
    "ours": "level::particles::lines::LineDLightSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/lines.rs:612",
+   "at": "crates/kdgame/src/level/particles/lines.rs:615",
    "role": "Слот 4 (`sub_4E0B20`, байт +132): взводится тиком при `elapsed ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -35904,7 +35992,7 @@
   {
    "rva_fn": "sub_4E0CD0",
    "ours": "level::particles::lines::RotateSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:702",
+   "at": "crates/kdgame/src/level/particles/lines.rs:705",
    "role": "`RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,",
    "verified": "none",
    "wired": true,
@@ -35915,7 +36003,7 @@
   {
    "rva_fn": "sub_4E0CD0",
    "ours": "level::particles::lines::RotateSpotSystem::sprites",
-   "at": "crates/kdgame/src/level/particles/lines.rs:820",
+   "at": "crates/kdgame/src/level/particles/lines.rs:823",
    "role": "N·M билбордов: вокруг каждой живой точки линии кольцо из N спрайтов (`sub_4E2DE0` + `sub_4E0CD0`); точка вне `[0, полёт)` паркуется за экраном и портом не рисуется.",
    "verified": "test",
    "wired": true,
@@ -35926,7 +36014,7 @@
   {
    "rva_fn": "sub_4E1080",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -35937,7 +36025,7 @@
   {
    "rva_fn": "sub_4E1080",
    "ours": "level::particles::lines::ShineSpotSystem::sprites",
-   "at": "crates/kdgame/src/level/particles/lines.rs:501",
+   "at": "crates/kdgame/src/level/particles/lines.rs:504",
    "role": "ОДИН квад-спрайт в голове пули (`sub_4E2FB0` + `sub_4E1080`): билборд размера `Size`, белый цвет (материал несёт окраску), UV-окно последнего тика; пятно летит, пока летит пуля, с прилётом эффект снят слотом 4.",
    "verified": "test",
    "wired": true,
@@ -35981,7 +36069,7 @@
   {
    "rva_fn": "sub_4E1FD0",
    "ours": "level::particles::lines::RotateSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:702",
+   "at": "crates/kdgame/src/level/particles/lines.rs:705",
    "role": "`RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,",
    "verified": "none",
    "wired": true,
@@ -35992,9 +36080,9 @@
   {
    "rva_fn": "sub_4E21D0",
    "ours": "level::particles::lines::SHINE_SPOT_WINDOWS",
-   "at": "crates/kdgame/src/level/particles/lines.rs:393",
-   "role": "Четыре UV-окна «свет-пятна», цикл счётчика `counter & 3` тика `sub_4E21D0` (константы 1056964608 = 0.25f, 1065353216 = 1.0f; порядок кейсов switch снят {ДИЗ}).",
-   "verified": "none",
+   "at": "crates/kdgame/src/level/particles/lines.rs:396",
+   "role": "Четыре UV-окна «свет-пятна» `[u0, v0, u1, v1]`, цикл счётчика `counter & 3` тика `sub_4E21D0`:",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4E21D0",
    "kind": "const",
@@ -36003,7 +36091,7 @@
   {
    "rva_fn": "sub_4E21D0",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -36036,7 +36124,7 @@
   {
    "rva_fn": "sub_4E28A0",
    "ours": "level::particles::lines::RotateSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:702",
+   "at": "crates/kdgame/src/level/particles/lines.rs:705",
    "role": "`RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,",
    "verified": "none",
    "wired": true,
@@ -36047,7 +36135,7 @@
   {
    "rva_fn": "sub_4E2B30",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -36058,7 +36146,7 @@
   {
    "rva_fn": "sub_4E2DE0",
    "ours": "level::particles::lines::RotateSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:702",
+   "at": "crates/kdgame/src/level/particles/lines.rs:705",
    "role": "`RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,",
    "verified": "none",
    "wired": true,
@@ -36069,7 +36157,7 @@
   {
    "rva_fn": "sub_4E2DE0",
    "ours": "level::particles::lines::RotateSpotSystem::sprites",
-   "at": "crates/kdgame/src/level/particles/lines.rs:820",
+   "at": "crates/kdgame/src/level/particles/lines.rs:823",
    "role": "N·M билбордов: вокруг каждой живой точки линии кольцо из N спрайтов (`sub_4E2DE0` + `sub_4E0CD0`); точка вне `[0, полёт)` паркуется за экраном и портом не рисуется.",
    "verified": "test",
    "wired": true,
@@ -36080,7 +36168,7 @@
   {
    "rva_fn": "sub_4E2FB0",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -36091,7 +36179,7 @@
   {
    "rva_fn": "sub_4E2FB0",
    "ours": "level::particles::lines::ShineSpotSystem::sprites",
-   "at": "crates/kdgame/src/level/particles/lines.rs:501",
+   "at": "crates/kdgame/src/level/particles/lines.rs:504",
    "role": "ОДИН квад-спрайт в голове пули (`sub_4E2FB0` + `sub_4E1080`): билборд размера `Size`, белый цвет (материал несёт окраску), UV-окно последнего тика; пятно летит, пока летит пуля, с прилётом эффект снят слотом 4.",
    "verified": "test",
    "wired": true,
@@ -36729,7 +36817,7 @@
   {
    "rva_fn": "sub_4E9FC0",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -36762,7 +36850,7 @@
   {
    "rva_fn": "sub_4EA3F0",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -36773,7 +36861,7 @@
   {
    "rva_fn": "sub_4EA840",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -36784,7 +36872,7 @@
   {
    "rva_fn": "sub_4EB0B0",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -36795,7 +36883,7 @@
   {
    "rva_fn": "sub_4EB390",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -36806,7 +36894,7 @@
   {
    "rva_fn": "sub_4EB4F0",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -37092,7 +37180,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::debug::combat::GameScene::debug_spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:293",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:304",
    "role": "Шов: волна обломков ctor `sub_4EE760` по СВОИМ aabb/hitpoint, без разрушения объекта — точечные проверки формул масштаба/скоростей/углов и расхода RNG за обломок.",
    "verified": "test",
    "wired": false,
@@ -37302,7 +37390,7 @@
   {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::debug::combat::GameScene::debug_advance_destruction",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:285",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:296",
    "role": "Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков (`Self::advance_destruction` ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.",
    "verified": "test",
    "wired": false,
@@ -43148,7 +43236,7 @@
   {
    "rva_fn": "sub_512240",
    "ours": "level::scene::combat::shots::GameScene::machine_ammo_of",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1718",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1789",
    "role": "Остаток патронов машины `index` — `VehicleContext+0x44` оригинала: записанный стрельбой ([`CombatInFlight::machine_ammo`]) либо начальный, колонка `shots` строки `tech.txt` ({ДИЗ sub_512240}: `this[17] = tech[+0x68]`). `",
    "verified": "none",
    "wired": true,
@@ -45745,7 +45833,7 @@
   {
    "rva_fn": "sub_516350",
    "ours": "level::scene::combat::shots::GameScene::tech_shell_radius",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1695",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1766",
    "role": "Радиус взрыва снаряда машины — колонка `radius` её строки `tech.txt` ({ДИЗ sub_5BABF0}: `this+28` записи выстрела = `sub_516350(tech)`). Таблица читается один раз на сцену; нет строки или таблица не прочиталась — `0.0` (",
    "verified": "none",
    "wired": true,
@@ -46650,7 +46738,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1246",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1314",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -47134,7 +47222,7 @@
   {
    "rva_fn": "sub_516690",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:621",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:689",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -47387,7 +47475,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:298",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:366",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -48136,7 +48224,7 @@
   {
    "rva_fn": "sub_516C60",
    "ours": "level::scene::combat::shots::GameScene::loaded_rounds_of",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1745",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1816",
    "role": "Сколько патронов у ствола тела `index` — то, что `sub_5BABF0`/`sub_5283B0` читают как `sub_516C60`: у человека счёт магазина активного оружия ([`Self::active_weapon_slot_of`]), у машины — её остаток ([`Self::machine_ammo",
    "verified": "none",
    "wired": true,
@@ -48285,6 +48373,17 @@
    "wired": true,
    "cited_as": "sub_516DF0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_516E20",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516E20",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -54005,7 +54104,7 @@
    "ours": "logic::screens::Screens::set_world_render",
    "at": "crates/kdgame/src/logic/ui/screens.rs:245",
    "role": "≙ `sub_522560(on)` → `sub_4037F0` → `byte_70BC94 = on`.",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_522560",
    "kind": "fn",
@@ -54036,7 +54135,7 @@
   {
    "rva_fn": "sub_5228E0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1493",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1564",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -57393,7 +57492,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:621",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:689",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -57492,7 +57591,7 @@
   {
    "rva_fn": "sub_5283B0",
    "ours": "level::scene::combat::shots::GameScene::loaded_rounds_of",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1745",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1816",
    "role": "Сколько патронов у ствола тела `index` — то, что `sub_5BABF0`/`sub_5283B0` читают как `sub_516C60`: у человека счёт магазина активного оружия ([`Self::active_weapon_slot_of`]), у машины — её остаток ([`Self::machine_ammo",
    "verified": "none",
    "wired": true,
@@ -57503,7 +57602,7 @@
   {
    "rva_fn": "sub_5283B0",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:621",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:689",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -57514,7 +57613,7 @@
   {
    "rva_fn": "sub_5283B0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:650",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:718",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -59582,7 +59681,7 @@
   {
    "rva_fn": "sub_52B5B0",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1246",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1314",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -64434,7 +64533,7 @@
   {
    "rva_fn": "sub_537FF0",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:298",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:366",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -67316,6 +67415,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5466E0",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5466E0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_546870",
    "ours": "level::scene::state::grid_overlay::GridOverlay::layers",
    "at": "crates/kdgame/src/level/scene/state/grid_overlay.rs:129",
@@ -67561,7 +67671,7 @@
   {
    "rva_fn": "sub_546A00",
    "ours": "level::scene::combat::shots::GameScene::aim_candidates",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:115",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:183",
    "role": "Точки прицеливания цели по порядку костей `shot_bone` её строки: `sub_5BDB10` перебирает `sub_546AA0(тело, i)` и берёт ПЕРВУЮ, к которой `sub_5B9540` находит линию {ПСК}; у цели без костей — одна точка по умолчанию `sub_",
    "verified": "test",
    "wired": true,
@@ -67583,7 +67693,7 @@
   {
    "rva_fn": "sub_546AA0",
    "ours": "level::scene::combat::shots::GameScene::aim_candidates",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:115",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:183",
    "role": "Точки прицеливания цели по порядку костей `shot_bone` её строки: `sub_5BDB10` перебирает `sub_546AA0(тело, i)` и берёт ПЕРВУЮ, к которой `sub_5B9540` находит линию {ПСК}; у цели без костей — одна точка по умолчанию `sub_",
    "verified": "test",
    "wired": true,
@@ -68057,7 +68167,7 @@
   {
    "rva_fn": "sub_5475E0",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:790",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:858",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -68189,7 +68299,7 @@
   {
    "rva_fn": "sub_547870",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:790",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:858",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -71449,7 +71559,7 @@
    "ours": "logic::screens::Screens::set_world_render",
    "at": "crates/kdgame/src/logic/ui/screens.rs:245",
    "role": "≙ `sub_522560(on)` → `sub_4037F0` → `byte_70BC94 = on`.",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_54F490",
    "kind": "fn",
@@ -77353,7 +77463,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::debug::combat::GameScene::debug_hack_attempt",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:541",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:552",
    "role": "Шов чтения только для порта: шесть входов гейта взлома ([`Self::hack_attempt`]) наружу — parity-тест писателя имплантов сравнивает `wisdom_eff` гейта с тем, что показывает лист персонажа, НАСТОЯЩИМ чтением потребителя (`",
    "verified": "test",
    "wired": false,
@@ -79501,7 +79611,7 @@
   {
    "rva_fn": "sub_568EB0",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:298",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:366",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -82482,7 +82592,7 @@
   {
    "rva_fn": "sub_56E350",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1246",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1314",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -83782,7 +83892,7 @@
   {
    "rva_fn": "sub_571250",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:298",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:366",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -83837,7 +83947,7 @@
   {
    "rva_fn": "sub_571990",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:621",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:689",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -102589,7 +102699,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:298",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:366",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -102600,7 +102710,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:650",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:718",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -102810,7 +102920,7 @@
   {
    "rva_fn": "sub_5AE600",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:298",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:366",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -106496,7 +106606,7 @@
   {
    "rva_fn": "sub_5B5D60",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:650",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:718",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -107310,7 +107420,7 @@
   {
    "rva_fn": "sub_5B6E20",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:298",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:366",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -107497,7 +107607,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:621",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:689",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -107508,7 +107618,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:650",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:718",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -107519,7 +107629,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::debug::combat::GameScene::debug_shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:279",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:290",
    "role": "Шов: выстрел В ТОЧКУ (`Self::shoot_at_point` ≙ `sub_5B71F0`): «исход 4» (пуля ловится мешом объекта) проверяется именно на нём — точка за стеклом, тело не нужно.",
    "verified": "test",
    "wired": false,
@@ -107531,7 +107641,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::debug::combat::GameScene::debug_shot_target",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:313",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:324",
    "role": "Шов: на что нацелен идущий сейчас выстрел. «Выстрел был» и «выстрел В ТОЧКУ был» — разные утверждения, и только второе добавляет `sub_5B71F0`; турновый тест иначе снаружи их не различит.",
    "verified": "test",
    "wired": false,
@@ -107708,7 +107818,7 @@
   {
    "rva_fn": "sub_5B7360",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:298",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:366",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -107719,7 +107829,7 @@
   {
    "rva_fn": "sub_5B7360",
    "ours": "level::scene::combat::shots::GameScene::machine_out_of_reach",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:621",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:689",
    "role": "`sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —",
    "verified": "none",
    "wired": true,
@@ -107730,7 +107840,7 @@
   {
    "rva_fn": "sub_5B7360",
    "ours": "level::scene::combat::shots::ShotProbe",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1954",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:2025",
    "role": "Факты одного прицелившегося выстрела — что показывает курсор `Attack` и чем гейтится клик ([`GameScene::fire_between`] ≙ `sub_5B7360`).",
    "verified": "none",
    "wired": true,
@@ -109150,7 +109260,7 @@
   {
    "rva_fn": "sub_5B9540",
    "ours": "level::scene::combat::shots::GameScene::aim_candidates",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:115",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:183",
    "role": "Точки прицеливания цели по порядку костей `shot_bone` её строки: `sub_5BDB10` перебирает `sub_546AA0(тело, i)` и берёт ПЕРВУЮ, к которой `sub_5B9540` находит линию {ПСК}; у цели без костей — одна точка по умолчанию `sub_",
    "verified": "test",
    "wired": true,
@@ -109227,7 +109337,7 @@
   {
    "rva_fn": "sub_5B9760",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1246",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1314",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -109271,7 +109381,7 @@
   {
    "rva_fn": "sub_5B9AA0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1493",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1564",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -109282,7 +109392,7 @@
   {
    "rva_fn": "sub_5B9AA0",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1354",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -109299,6 +109409,28 @@
    "wired": true,
    "cited_as": "sub_5B9AA0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B9AA0",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B9AA0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B9ADA",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5B9ADA",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -109359,7 +109491,7 @@
   {
    "rva_fn": "sub_5BA040",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1246",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1314",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -109425,7 +109557,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:790",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:858",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -109436,7 +109568,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1493",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1564",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -109546,7 +109678,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1493",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1564",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -109568,7 +109700,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1354",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -109579,7 +109711,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1246",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1314",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -109640,6 +109772,28 @@
    "wired": true,
    "cited_as": "sub_5BA230",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA230",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA230",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA327",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA327",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -109709,6 +109863,72 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5BA3B0",
+   "ours": "level::scene::combat::shots::GameScene::call_vehicle_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:150",
+   "role": "Вызов(ы) слота 5 машины с переключением флага: `effects == false` — пуля (`sub_5BA800`), `true` — слот 2 игрока эффектов (`sub_5BA440`: вспышка, затем гильза `sub_5BA3B0`). Ответ — кость пули или вспышки; `None` — не маш",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA3B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA3B0",
+   "ours": "level::scene::combat::shots::GameScene::flash_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:171",
+   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло {ДИЗ 0x5BA55C}, а не берёт точку пули. У человека слот 5 — `sub_444CB0` (кость `Bip01 R Hand`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA3B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA3B0",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA3B0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA3B0",
+   "ours": "logic::vehicle_muzzle::VehicleMuzzles::effect_calls",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:62",
+   "role": "Вызовы слота 2 игрока эффектов (`sub_5BA440`, только под поднятым миром): кость вспышки, затем",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BA3B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA3BC",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA3BC",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA3FD",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA3FD",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5BA440",
    "ours": "level::effects::EffectManager::play_two_point",
    "at": "crates/kdgame/src/level/effects/mod.rs:654",
@@ -109743,10 +109963,10 @@
   },
   {
    "rva_fn": "sub_5BA440",
-   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:51",
-   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
-   "verified": "test",
+   "ours": "level::scene::combat::shots::GameScene::call_vehicle_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:150",
+   "role": "Вызов(ы) слота 5 машины с переключением флага: `effects == false` — пуля (`sub_5BA800`), `true` — слот 2 игрока эффектов (`sub_5BA440`: вспышка, затем гильза `sub_5BA3B0`). Ответ — кость пули или вспышки; `None` — не маш",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_5BA440",
    "kind": "fn",
@@ -109755,12 +109975,67 @@
   {
    "rva_fn": "sub_5BA440",
    "ours": "level::scene::combat::shots::GameScene::flash_muzzle",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:82",
-   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло `(*(this+20))(this, v29, barrel)` {ДИЗ 0x5BA440}, а не берёт точку пули. У человека слот 5 — `",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:171",
+   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло {ДИЗ 0x5BA55C}, а не берёт точку пули. У человека слот 5 — `sub_444CB0` (кость `Bip01 R Hand`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5BA440",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA440",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA440",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA440",
+   "ours": "logic::vehicle_muzzle::VehicleMuzzles::effect_calls",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:62",
+   "role": "Вызовы слота 2 игрока эффектов (`sub_5BA440`, только под поднятым миром): кость вспышки, затем",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BA440",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA555",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA555",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA55C",
+   "ours": "level::scene::combat::shots::GameScene::flash_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:171",
+   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло {ДИЗ 0x5BA55C}, а не берёт точку пули. У человека слот 5 — `sub_444CB0` (кость `Bip01 R Hand`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA55C",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA5C3",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA5C3",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -109810,7 +110085,7 @@
   {
    "rva_fn": "sub_5BA690",
    "ours": "level::scene::debug::combat::GameScene::debug_play_tracer_effect",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:481",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:492",
    "role": "Сыграть трассер выстрела между двумя точками — тем же путём, что пуля ([`Self::play_tracer_effect`], `sub_5BA690`); возвращает абсолютное время прилёта. Нужен капчуру ширины трассера.",
    "verified": "test",
    "wired": false,
@@ -109866,7 +110141,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:790",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:858",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -109965,7 +110240,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:790",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:858",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -109986,8 +110261,30 @@
   },
   {
    "rva_fn": "sub_5BA800",
+   "ours": "level::scene::combat::shots::GameScene::call_vehicle_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:150",
+   "role": "Вызов(ы) слота 5 машины с переключением флага: `effects == false` — пуля (`sub_5BA800`), `true` — слот 2 игрока эффектов (`sub_5BA440`: вспышка, затем гильза `sub_5BA3B0`). Ответ — кость пули или вспышки; `None` — не маш",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA800",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA800",
+   "ours": "level::scene::combat::shots::GameScene::fire_bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:86",
+   "role": "Вызов слота 5 пулей (`sub_5BA800`): точка [`Self::bullet_muzzle`], затем у машины флаг `Vehicle+0x3E0` переключается, если кость нашлась ({ДИЗ 0x444E2E} `xor [esi+3E0h], 1`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA800",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:962",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1030",
    "role": "`sub_5BA800` — ОДНА пуля покидает ствол. Всё, от чего зависит исход, решается ЗДЕСЬ, при спуске: трасса, бросок точности, бросок зоны, блок урона — через [`attack::resolve_pull`] со счётом ровно один; применение ждёт ([`",
    "verified": "none",
    "wired": true,
@@ -109998,7 +110295,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1493",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1564",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -110008,19 +110305,8 @@
   },
   {
    "rva_fn": "sub_5BA800",
-   "ours": "level::scene::combat::shots::GameScene::flash_muzzle",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:82",
-   "role": "Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло `(*(this+20))(this, v29, barrel)` {ДИЗ 0x5BA440}, а не берёт точку пули. У человека слот 5 — `",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_5BA800",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1354",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -110031,7 +110317,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1246",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1314",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -110106,6 +110392,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5BA800",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA800",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5BA843",
    "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
    "at": "crates/kdgame/src/level/scene/combat/shots.rs:51",
@@ -110143,6 +110440,17 @@
    "ours": "logic::shot",
    "at": "crates/kdgame/src/logic/combat/shot.rs:1",
    "role": "Откуда стартует луч выстрела, какую маску несёт и что стоит на пути — половина `ShotTracer`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA852",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA852",
+   "ours": "logic::vehicle_muzzle",
+   "at": "crates/kdgame/src/logic/combat/vehicle_muzzle.rs:1",
+   "role": "Какой ствол машины стреляет: флаг двух костей дула `Vehicle+0x3E0`.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x5BA852",
@@ -110372,7 +110680,7 @@
   {
    "rva_fn": "sub_5BABF0",
    "ours": "level::scene::combat::shots::GameScene::loaded_rounds_of",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1745",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1816",
    "role": "Сколько патронов у ствола тела `index` — то, что `sub_5BABF0`/`sub_5283B0` читают как `sub_516C60`: у человека счёт магазина активного оружия ([`Self::active_weapon_slot_of`]), у машины — её остаток ([`Self::machine_ammo",
    "verified": "none",
    "wired": true,
@@ -110383,7 +110691,7 @@
   {
    "rva_fn": "sub_5BABF0",
    "ours": "level::scene::combat::shots::GameScene::tech_shell_radius",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1695",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1766",
    "role": "Радиус взрыва снаряда машины — колонка `radius` её строки `tech.txt` ({ДИЗ sub_5BABF0}: `this+28` записи выстрела = `sub_516350(tech)`). Таблица читается один раз на сцену; нет строки или таблица не прочиталась — `0.0` (",
    "verified": "none",
    "wired": true,
@@ -110868,7 +111176,7 @@
   {
    "rva_fn": "sub_5BBA80",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:298",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:366",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -110957,7 +111265,7 @@
   {
    "rva_fn": "sub_5BBE30",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:790",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:858",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -110968,7 +111276,7 @@
   {
    "rva_fn": "sub_5BBE30",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1246",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1314",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -111760,7 +112068,7 @@
   {
    "rva_fn": "sub_5BDB10",
    "ours": "level::scene::combat::shots::GameScene::aim_candidates",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:115",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:183",
    "role": "Точки прицеливания цели по порядку костей `shot_bone` её строки: `sub_5BDB10` перебирает `sub_546AA0(тело, i)` и берёт ПЕРВУЮ, к которой `sub_5B9540` находит линию {ПСК}; у цели без костей — одна точка по умолчанию `sub_",
    "verified": "test",
    "wired": true,
@@ -111815,7 +112123,7 @@
   {
    "rva_fn": "sub_5BDCA0",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1354",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -111826,7 +112134,7 @@
   {
    "rva_fn": "sub_5BDCA0",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1246",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1314",
    "role": "Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0`",
    "verified": "none",
    "wired": true,
@@ -111837,7 +112145,7 @@
   {
    "rva_fn": "sub_5BDCA0",
    "ours": "level::scene::combat::shots::scatter_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1852",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1923",
    "role": "Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).",
    "verified": "test",
    "wired": true,
@@ -111859,7 +112167,7 @@
   {
    "rva_fn": "sub_5BDE90",
    "ours": "level::scene::combat::shots::GameScene::body_across_bullet",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1341",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1409",
    "role": "Первое тело на отрезке «дуло → прицел» попавшей пули, кроме стрелка и цели, и дистанция до его цилиндра; `None` — путь до цели свободен.",
    "verified": "none",
    "wired": true,
@@ -111870,7 +112178,7 @@
   {
    "rva_fn": "sub_5BDE90",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1354",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -111881,7 +112189,7 @@
   {
    "rva_fn": "sub_5BDE90",
    "ours": "level::scene::combat::shots::scatter_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1852",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1923",
    "role": "Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).",
    "verified": "test",
    "wired": true,
@@ -111926,7 +112234,7 @@
   {
    "rva_fn": "sub_5BDEC6",
    "ours": "level::scene::combat::shots::GameScene::body_across_bullet",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1341",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1409",
    "role": "Первое тело на отрезке «дуло → прицел» попавшей пули, кроме стрелка и цели, и дистанция до его цилиндра; `None` — путь до цели свободен.",
    "verified": "none",
    "wired": true,
@@ -111937,7 +112245,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1493",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1564",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -111948,7 +112256,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1354",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
@@ -111959,7 +112267,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::MissScatter",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1843",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1914",
    "role": "Итог `sub_5BDF90` для промаха: кого задел принятый кандидат и КУДА он отклонил направление.",
    "verified": "none",
    "wired": true,
@@ -111970,7 +112278,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::scatter_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1852",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1923",
    "role": "Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).",
    "verified": "test",
    "wired": true,
@@ -126110,7 +126418,7 @@
   {
    "rva_fn": "sub_67B1C8",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -126154,7 +126462,7 @@
   {
    "rva_fn": "sub_67B2E8",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -128864,7 +129172,7 @@
   {
    "rva_fn": "sub_689B38",
    "ours": "level::particles::lines::ShineSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:415",
+   "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
    "verified": "none",
    "wired": true,
@@ -129073,7 +129381,7 @@
   {
    "rva_fn": "sub_68B554",
    "ours": "level::particles::lines::RotateSpotSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:702",
+   "at": "crates/kdgame/src/level/particles/lines.rs:705",
    "role": "`RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,",
    "verified": "none",
    "wired": true,
@@ -129194,7 +129502,7 @@
   {
    "rva_fn": "sub_68B90C",
    "ours": "level::particles::lines::LineDLightSystem",
-   "at": "crates/kdgame/src/level/particles/lines.rs:544",
+   "at": "crates/kdgame/src/level/particles/lines.rs:547",
    "role": "`LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка",
    "verified": "none",
    "wired": true,
@@ -130835,7 +131143,7 @@
   {
    "rva_fn": "sub_697ED4",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:790",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:858",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -132945,17 +133253,6 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_70C440",
-   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:51",
-   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
-   "verified": "test",
-   "wired": true,
-   "cited_as": "0x70C440",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
    "rva_fn": "sub_70D29E",
    "ours": "level::hud::state::MP_MASKED",
    "at": "crates/kdgame/src/level/hud/state.rs:28",
@@ -134301,7 +134598,7 @@
   {
    "rva_fn": "sub_711244",
    "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1286",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1354",
    "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
