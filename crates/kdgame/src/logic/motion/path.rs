@@ -126,6 +126,7 @@ use crate::logic::hex::{self, SealedGrid};
 use std::collections::HashMap;
 
 mod alt;
+mod hull;
 pub use alt::PathAlgo;
 
 /// Запись `dword_70FFD0` — таблицы «во что упёрлась волна»: для сущности, занимающей гекс, куда
@@ -171,6 +172,8 @@ pub struct PassField {
     start: usize,
     /// Каким способом [`PassField::path_to`] выбирает маршрут ({ОТСТ решение владельца}: YOLO-опция, у оригинала всегда спуск).
     algo: PathAlgo,
+    /// Корпус ходока в кольцах ([`PassField::compute_hull`]): `0` — шаг по ребру центра, иначе по полосе.
+    rings: usize,
 }
 
 /// Нарочно кратко: стандартный derive печатал бы весь `dist` (тысячи записей) и таблицу
@@ -225,6 +228,33 @@ impl PassField {
         start: usize,
         occupant: impl Fn(usize) -> Option<u32>,
     ) -> Self {
+        Self::compute_original_hull(grid, start, 0, occupant)
+    }
+
+    /// Заливка для ходока с корпусом в `rings` колец ([`hex::footprint`]): у `rings == 0` — ровно
+    /// [`PassField::compute`]; у машины шаг `p →dir` проверяет не ребро центра, а ПОЛОСУ корпуса
+    /// ([`hex::hull_strip`], предикат `sub_55AD30` волны `sub_55A3D0`): каждая клетка полосы в
+    /// сетке, её ребро `dir` проходимо, а сосед за ним не занят ([`hull`]).
+    #[must_use]
+    pub fn compute_hull(
+        grid: &SealedGrid,
+        start: usize,
+        rings: usize,
+        occupant: impl Fn(usize) -> Option<u32>,
+    ) -> Self {
+        let mut field = Self::compute_original_hull(grid, start, rings, occupant);
+        field.algo = PathAlgo::configured();
+        field
+    }
+
+    /// [`PassField::compute_hull`] без чтения настроек.
+    #[must_use]
+    pub fn compute_original_hull(
+        grid: &SealedGrid,
+        start: usize,
+        rings: usize,
+        occupant: impl Fn(usize) -> Option<u32>,
+    ) -> Self {
         assert!(
             start < grid.hexes.len(),
             "start hex {start} is out of bounds for a {}-hex grid",
@@ -242,6 +272,39 @@ impl PassField {
                     .expect("wave-front index is always in bounds");
                 let nd = dist[p] + 1;
                 for dir in 0..EDGES {
+                    if rings > 0 {
+                        // Машина: шаг решает полоса корпуса, ребро центра не читается {ДИЗ 0x55AD30}.
+                        let nd_u32 =
+                            u32::try_from(nd).expect("nd is dist[p] + 1 with dist[p] >= 0");
+                        match hull::strip_step(grid, x, y, dir, rings, start, &occupant) {
+                            hull::StripStep::Open => {}
+                            hull::StripStep::Blocked => continue,
+                            hull::StripStep::Occupied { id, at } => {
+                                // Запись блокировщика — клетка ПОЛОСЫ, не центр {ДИЗ 0x55C4D9..0x55C4E2: `*a2`}.
+                                let write = blockers
+                                    .get(&id)
+                                    .is_none_or(|existing| nd_u32 < existing.cost);
+                                if write {
+                                    blockers.insert(
+                                        id,
+                                        Blocker {
+                                            cost: nd_u32,
+                                            from: at,
+                                        },
+                                    );
+                                }
+                                continue;
+                            }
+                        }
+                        let Some(q) = grid.neighbour(x, y, dir) else {
+                            continue;
+                        };
+                        if dist[q] == -1 || dist[q] > nd {
+                            dist[q] = nd;
+                            next.push(q);
+                        }
+                        continue;
+                    }
                     let Some((nx, ny)) = hex::neighbour(x, y, dir) else {
                         continue;
                     };
@@ -288,6 +351,7 @@ impl PassField {
             blockers,
             start,
             algo: PathAlgo::Original,
+            rings,
         }
     }
 
@@ -381,6 +445,21 @@ impl PassField {
             }
             let (x, y) = grid.coords(index).expect("index in bounds");
             let mut passable_count = 0u32;
+            if self.rings > 0 {
+                // Счётчик `v42` волны `sub_55A3D0` растёт на каждом шаге, который пропустил `sub_55AD30`.
+                for dir in 0..EDGES {
+                    if grid.neighbour(x, y, dir).is_some()
+                        && hull::strip_step(grid, x, y, dir, self.rings, self.start, &occupant)
+                            == hull::StripStep::Open
+                    {
+                        passable_count += 1;
+                    }
+                }
+                if passable_count < 6 {
+                    border.push(index);
+                }
+                continue;
+            }
             for dir in 0..EDGES {
                 let Some((nx, ny)) = hex::neighbour(x, y, dir) else {
                     continue;
