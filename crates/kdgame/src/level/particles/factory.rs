@@ -370,12 +370,11 @@ impl ParticleSystem {
                 ctx.density,
                 ctx.seed,
             ))),
-            // id 38/39: модель-трассер — колонки материала несут skel/skin (`item.skel` / `what_is.skin`), параметры — `VelFactor` (+ `Gravitation` у параболы). Меш — {ВЫВ} (см. доку класса), семантика полная.
-            "TracerLineModel" => Some(Self::ModelTracer(ModelTracerSystem::new(
+            // id 38/39: модель-трассер — колонки материала несут skel/skin (`item.skel` / `what_is.skin`), параметры — `VelFactor` (+ `Gravitation` у параболы). Базис 38 — из направления полёта, 39 — тождество (см. доку класса).
+            "TracerLineModel" => Some(Self::ModelTracer(ModelTracerSystem::new_line(
                 &def.material,
                 &def.sound,
                 def.param(0)?,
-                0.0,
                 ctx.origin,
                 ctx.to,
             ))),

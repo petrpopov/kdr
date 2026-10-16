@@ -129,6 +129,15 @@ impl ParticleSystem {
         }
     }
 
+    /// Летящая модель-трассер на кадр (`TracerLineModel`/`TracerParabolaModel`, слот 2 `sub_4DEE10`/`sub_4E6C60`); прочие классы моделей не рисуют.
+    #[must_use]
+    pub fn model_draw(&self, now: f32) -> Option<ModelTracerDraw> {
+        match self {
+            Self::ModelTracer(system) => system.model_draw(now),
+            _ => None,
+        }
+    }
+
     /// Концы ДВУХТОЧЕЧНОЙ системы, если класс строится по паре, — тестовый шов «куда направлен трассер». Из боевых классов пара есть только у `LineEffect` (id 1); остальные отвечают `None`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
