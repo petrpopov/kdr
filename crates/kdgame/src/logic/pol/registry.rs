@@ -608,6 +608,34 @@ impl Registry {
         &self.acts[id.index()]
     }
 
+    /// Карта-заглушка смены эпизода: `(ролик, следующая карта)`, если у `level` есть триггер, чьё
+    /// условие — ровно `context(level[, фаза])`, а тело — ровно `movie(ролик, карта)`. `{ДАН}`
+    /// `__sys.act`: `go_highcity = context(lift_temp,0) : movie(episode2,lift)` и `go_skycity =
+    /// context(hall_temp,0) : movie(episode3,hall)`; у обеих заглушек все материалы пустые —
+    /// показывать их некому. Решение порта (у оригинала такого шага нет): ролик играет ДО
+    /// загрузки, заглушка проходится молча под экраном загрузки следующей карты.
+    #[must_use]
+    pub fn transit_film(&self, level: &str) -> Option<(String, String)> {
+        self.triggers.iter().find_map(|trigger| {
+            let condition = &self.conditions.get(trigger.condition?.index())?.kind;
+            let CondKind::Context { level: here, .. } = condition else {
+                return None;
+            };
+            if !here.eq_ignore_ascii_case(level) {
+                return None;
+            }
+            let ActExpr::Verb(verb) = &self.acts.get(trigger.act?.index())?.body else {
+                return None;
+            };
+            if verb.kind != super::ast::ActVerbKind::Movie || verb.args.len() != 2 {
+                return None;
+            }
+            let film = verb.args[0].as_ident()?;
+            let next = verb.args[1].as_ident()?;
+            Some((film.to_owned(), next.to_owned()))
+        })
+    }
+
     #[must_use]
     pub fn quests(&self) -> &[QuestSlot] {
         &self.quests
@@ -1210,6 +1238,47 @@ fn collect_act_refs(expr: &ActExpr, out: &mut Vec<String>) {
                     collect_act_refs(nested, out);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod transit_tests {
+    use super::super::parse::parse_str;
+    use super::RegistryBuilder;
+
+    fn registry(source: &str) -> super::Registry {
+        let mut builder = RegistryBuilder::new();
+        builder.add_file("probe.act", parse_str(source));
+        builder.build()
+    }
+
+    #[test]
+    fn a_bare_context_trigger_with_a_two_argument_movie_marks_a_transit_map() {
+        let registry = registry(
+            "strigger go_highcity = context(lift_temp,0) : movie(episode2,lift).\n\
+             strigger go_skycity = context(hall_temp,0) : movie(episode3,hall).\n",
+        );
+        assert_eq!(
+            registry.transit_film("lift_temp"),
+            Some(("episode2".to_owned(), "lift".to_owned()))
+        );
+        assert_eq!(
+            registry.transit_film("HALL_TEMP"),
+            Some(("episode3".to_owned(), "hall".to_owned()))
+        );
+        assert_eq!(registry.transit_film("lift"), None);
+    }
+
+    #[test]
+    fn a_guarded_trigger_or_a_movie_with_a_tail_is_not_a_transit() {
+        let registry = registry(
+            "strigger a = context(final) & done = 1 : movie(add_final,pd).\n\
+             strigger b = context(bar,0) : wait(3) & movie(episode4,dock).\n\
+             strigger c = context(dock,0) : movie(add_final).\n",
+        );
+        for level in ["final", "bar", "dock"] {
+            assert_eq!(registry.transit_film(level), None, "{level}");
         }
     }
 }

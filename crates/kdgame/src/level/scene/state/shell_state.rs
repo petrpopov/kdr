@@ -12,6 +12,11 @@ pub(in crate::level::scene) struct ShellState {
     /// Это оверлей, а не [`SceneCmd::Switch`]: пересборка сбросила бы живое состояние (трупы, двери, спавн),
     /// а поднимается он изнутри [`GameScene::pump_campaign`], где сцена себя заменить не может.
     pub(in crate::level::scene) movie: Option<FilmScene>,
+    /// Уход на карту-заглушку, отложенный до конца её ролика ([`crate::level::scene::transit_map`]): ролик играет над ЭТОЙ картой, уход — в кадре, где он кончился.
+    pub(in crate::level::scene) transit_departure:
+        Option<super::super::transit_map::TransitDeparture>,
+    /// Ролик заглушки, уже показанный над этой картой: повторный уход на заглушку его не поднимает, а перешагивает её ([`crate::level::scene::transit_map::TransitStep::Skip`]).
+    pub(in crate::level::scene) prefilmed: Option<String>,
     /// Экран загрузки, ещё не снятый с прибывшего уровня ([`crate::shell::loading_screen::LoadingHold`]): у оригинала он висит поверх мира два кадра после загрузки, и первые такты очереди актов идут под ним.
     /// Ставит только тот, кто показывал экран ([`GameScene::hold_loading_screen`]); уровень, открытый без экрана (тесты), его не имеет.
     pub(in crate::level::scene) loading_hold: Option<crate::shell::loading_screen::LoadingHold>,

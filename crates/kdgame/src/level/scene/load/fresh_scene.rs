@@ -274,6 +274,10 @@ impl GameScene {
             pending_level_change: None,
             // Уровень не открывается с поднятым сюжетным роликом; поднимает `movie()`.
             movie: None,
+            // Ролик перед заглушкой поднимает только переход ([`GameScene::defer_behind_transit_film`]).
+            transit_departure: None,
+            // Ролик заглушки ещё не показывали.
+            prefilmed: None,
             // Экран загрузки вешает тот, кто его показывал ([`GameScene::hold_loading_screen`]), после постройки.
             loading_hold: None,
             // На входе ничего не открыто: `sub_465160` строит ребёнка лениво, при первом `M`.

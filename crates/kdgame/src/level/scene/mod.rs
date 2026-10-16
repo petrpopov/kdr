@@ -143,6 +143,7 @@ mod state;
 mod tactical;
 #[cfg(test)]
 mod tests;
+mod transit_map;
 mod ui;
 mod world;
 

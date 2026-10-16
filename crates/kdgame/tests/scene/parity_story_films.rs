@@ -214,14 +214,13 @@ fn arrive_at_lift_temp(source: &str, held: &mut SceneCtx<'_>) -> Box<dyn GpuScen
     panic!("level(lift_temp) обязан сменить карту");
 }
 
-/// Баг владельца: при переходе между фазами (мэрия → `lift_temp` → ролик → `lift`) после экрана
-/// загрузки на долю секунды мелькал уровень с отрядом, потом шёл ролик. У оригинала экран
-/// загрузки висит над миром ещё два кадра (`sub_474DD0` + `sub_47A8A0`, `LoadingHold`), а `movie()`
-/// триггера входа (`go_highcity = context(lift_temp,0) : movie(episode2,lift)`) стартует в первом
-/// такте очереди и поднимает ролик во втором — под экраном. Ни один кадр между экраном загрузки и
-/// роликом не показывает уровень.
+/// Баг владельца (видео 2026-10-16): мэрия → `lift_temp` → `lift` давал экран загрузки, ~0.7 с
+/// лиловой заглушки, ролик и второй экран загрузки. Решение порта (`transit_map`): ролик заглушки
+/// (`go_highcity = context(lift_temp,0) : movie(episode2,lift)`) играет НАД УХОДЯЩЕЙ картой, потом
+/// ОДНА загрузка, и прибывает сразу `lift`: ролик второй раз не
+/// поднимается, сама заглушка не грузится вовсе.
 #[test]
-fn the_entry_movie_rises_before_the_arrived_level_is_ever_shown() {
+fn a_transit_map_plays_its_film_first_then_lands_straight_on_the_next_map() {
     if !crate::common::paths::films_available() {
         return;
     }
@@ -230,32 +229,123 @@ fn the_entry_movie_rises_before_the_arrived_level_is_ever_shown() {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut ctx = Ctx::new();
     let mut held = ctx.scene();
-    let mut next = arrive_at_lift_temp(
-        "strigger leave = on_talk(bartolomiu) : level(lift_temp);\
+    let mut scene = level(
+        "counter seen; \
+         strigger leave = on_talk(bartolomiu) : level(lift_temp);\
+         strigger arrived = context(lift_temp,0) : inc(seen);\
          strigger go = context(lift_temp,0) : movie(episode2,lift);",
-        &mut held,
     );
+    talk(&mut scene, "bartolomiu");
+    assert!(
+        wait_for_movie(&mut scene, &mut held),
+        "ролик заглушки обязан подняться над уходящей картой, до загрузки"
+    );
+    assert_eq!(
+        scene.debug_level_name(),
+        "h_house",
+        "пока идёт ролик, отряд ещё на старой карте"
+    );
+    for _ in 0..4 {
+        assert!(
+            matches!(
+                scene.tick(Duration::from_millis(50), &mut held),
+                SceneCmd::Redraw
+            ),
+            "пока ролик идёт, карта не меняется"
+        );
+    }
+    assert!(matches!(
+        scene.on_event(press(KeyCode::Escape), &mut held),
+        SceneCmd::Continue
+    ));
+    let mut switched: Option<Box<dyn GpuScene>> = None;
+    for _ in 0..4 {
+        if let SceneCmd::Switch(SceneNode::Gpu(next)) =
+            scene.tick(Duration::from_millis(50), &mut held)
+        {
+            switched = Some(next);
+            break;
+        }
+    }
+    let mut next = switched.expect("после ролика карта обязана смениться в том же кадре");
     let next = next
         .as_any_mut()
         .downcast_mut::<GameScene>()
         .expect("прибывшая сцена — GameScene");
-    assert_eq!(next.debug_level_name(), "lift_temp");
-    // Перед каждым кадром, который нарисует драйвер (первый — ещё до тика), мир скрыт: экраном
-    // загрузки, а потом плёнкой.
-    for frame in 0..6 {
+    assert_eq!(
+        next.debug_level_name(),
+        "lift",
+        "заглушка lift_temp пройдена молча, прибывает сразу lift"
+    );
+    assert_eq!(
+        counter("seen"),
+        Some(0),
+        "заглушка не грузится: её триггеры не срабатывают"
+    );
+    assert!(
+        landed_on_point(next, 4),
+        "отряд высажен на точке 4 lift — входе «из lift_temp» (levels.txt)"
+    );
+    assert!(
+        next.debug_loading_screen_held(),
+        "над lift висит экран загрузки, как над любой прибывшей картой"
+    );
+    for _ in 0..6 {
         assert!(
-            next.debug_level_frame_hidden(),
-            "кадр {frame} после экрана загрузки показал бы уровень lift_temp раньше ролика"
+            !next.debug_movie_playing(),
+            "ролик заглушки второй раз не поднимается"
         );
-        if next.debug_movie_playing() {
-            break;
-        }
         next.tick(Duration::from_millis(50), &mut held);
     }
+}
+
+/// Тот же переход путём игрока из видео: конец хода на зоне выхода 4 мэрии (`cityhall` →
+/// `lift_temp`, `levels.txt`) на НАСТОЯЩЕМ сценарии кампании (`__sys.act`, `go_highcity`).
+#[test]
+fn the_cityhall_exit_plays_episode2_first_and_arrives_on_lift() {
+    if !crate::common::paths::films_available() {
+        return;
+    }
+    let _file = FILE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    runtime::reset();
+    let mut ctx = Ctx::new();
+    let mut held = ctx.scene();
+    let mut scene =
+        GameScene::load(Rc::new(Assets::new(game_dir())), "cityhall").expect("реальная мэрия");
+    assert!(matches!(scene.debug_go_through_exit(4), SceneCmd::Redraw));
     assert!(
-        next.debug_movie_playing(),
-        "movie(episode2,lift) триггера входа поднимается во втором такте очереди"
+        scene.debug_movie_playing(),
+        "«да» на выход в lift_temp поднимает episode2 над мэрией, до загрузки"
     );
+    assert_eq!(scene.debug_level_name(), "cityhall");
+    assert!(matches!(
+        scene.on_event(press(KeyCode::Escape), &mut held),
+        SceneCmd::Continue
+    ));
+    let SceneCmd::Switch(SceneNode::Gpu(mut next)) =
+        scene.tick(Duration::from_millis(50), &mut held)
+    else {
+        panic!("кадр, в котором ролик кончился, уводит отряд");
+    };
+    let next = next
+        .as_any_mut()
+        .downcast_mut::<GameScene>()
+        .expect("прибывшая сцена — GameScene");
+    assert_eq!(next.debug_level_name(), "lift");
+    assert!(!next.debug_movie_playing());
+    // Высадку на точку 4 меряет `a_transit_map_plays_its_film_first_...`: у мэрии, открытой напрямую, отряда нет (`squad=0`).
+}
+
+/// Стоит ли хоть одно тело на гексах точки перехода `point` этой карты.
+fn landed_on_point(scene: &GameScene, point: u8) -> bool {
+    scene
+        .debug_exit_hexes()
+        .into_iter()
+        .filter(|(slot, _)| *slot == point)
+        .flat_map(|(_, hexes)| hexes)
+        .any(|hex| scene.debug_occupant_of_hex(hex).is_some())
 }
 
 /// Без ролика экран загрузки снимается на третьем тике прибывшей сцены (кадр D оригинала): кадр до

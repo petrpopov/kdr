@@ -25,6 +25,10 @@ impl GpuScene for GameScene {
             film.tick(dt, ctx);
             if film.is_done() {
                 self.shell.movie = None;
+                // Ролик перед заглушкой ([`super::transit_map`]) кончился — уходим сразу, без кадра старой карты и без её темы.
+                if let Some(departure) = self.shell.transit_departure.take() {
+                    return self.depart_after_transit_film(departure, ctx.present.as_deref_mut());
+                }
                 self.resume_level_theme();
             } else {
                 self.update_listener();

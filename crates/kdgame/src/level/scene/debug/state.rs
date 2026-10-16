@@ -123,6 +123,13 @@ impl GameScene {
         &self.level.name
     }
 
+    /// Шов: ответ «да» на «выйти на уровень?» для слота `slot` — [`Self::go_through_exit`] без вопроса и без экрана. Им тест заглушки смены эпизода проходит путь игрока (конец хода на зоне выхода мэрии), а не скриптовый `level(X)`.
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_go_through_exit(&mut self, slot: u8) -> SceneCmd {
+        self.go_through_exit(slot, None)
+    }
+
     /// Шов headless-прогона: поднят ли модальный вопрос «выйти на уровень?» ([`Questions::exit`]) — «expect exit_question». Само окно с кнопками шву не нужно: сценарий отвечает клавишами `Y`/`N` ([`Self::pump_exit_question`], слот 37 оригинала), как живой игрок.
     #[doc(hidden)]
     #[must_use]

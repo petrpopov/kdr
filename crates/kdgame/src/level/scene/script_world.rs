@@ -1281,26 +1281,12 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return;
         }
-        // ≙ верхний цикл `sub_46BCE0`: пометка просмотренности — до открытия файла, из КОПИИ имени с расширением, как в таблице роликов (`episode2.bik`).
-        crate::logic::movies::mark_watched([format!("{name}.bik")]);
-        let Some(source) = video::ClipSource::open(&self.level.assets.film(name)) else {
+        if let Err(error) = self.raise_story_film(name) {
             // Ошибка декодирования/отсутствия файла — ВИДИМАЯ: диагностический экран следующего кадра, а не «плёнка кончилась, играем дальше».
-            let message = format!(
-                "kdr level {}: movie({name}): ролик {name}.bik не открылся",
-                self.level.name
-            );
-            eprintln!("{message}");
+            eprintln!("kdr level {}: {error}", self.level.name);
             self.world.gpu_error = Some(format!("movie {name}: {name}.bik не открылся"));
             return;
-        };
-        // Тема уровня глохнет на время плёнки (`stop_theme`) + знание плеера о перерыве, чтобы после фильма она вернулась.
-        crate::sound_with(|sound| sound.stop_theme());
-        self.audio.music.film_cut_theme();
-        let audio = self.level.assets.film_audio(name);
-        self.shell.movie = Some(FilmScene::overlay(vec![FilmClip::playing(
-            Box::new(source),
-            Some(audio),
-        )]));
+        }
         eprintln!(
             "kdr level {}: movie({name}) -- the film is up; the act queue holds",
             self.level.name

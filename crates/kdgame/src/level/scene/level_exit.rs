@@ -1,5 +1,6 @@
 //! Выход отряда и смена уровня: вопросы выхода, найма, роспуска, привода; переходы между уровнями.
 
+use super::transit_map::{open_arrival, TransitDeparture, TransitStep};
 use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 
@@ -629,6 +630,16 @@ impl GameScene {
                 crossing,
             } => {
                 let from = self.level.name.clone();
+                // Заглушка смены эпизода ([`super::transit_map`]): сначала её ролик над этой картой, потом сразу следующая карта с точкой высадки «из заглушки».
+                let (destination, crossing, stub) =
+                    match self.transit_step(&destination, TransitDeparture::Exit(slot)) {
+                        TransitStep::Deferred => return None,
+                        TransitStep::Plain => (destination, crossing, None),
+                        TransitStep::Skip { next } => {
+                            let crossing = table_arrival(&self.level.assets, &next, &destination);
+                            (next, crossing, Some(destination))
+                        }
+                    };
                 // `on_leave_level(<from>[, <to>])` — ДО построения следующего уровня:
                 // `clear_nturns_a = on_leave_level(h_house) | … : reset(nturns)` должен сработать,
                 // пока кампания ещё на `h_house`; второй аргумент — НАЗНАЧЕНИЕ (`a_system.act:137`:
@@ -641,8 +652,13 @@ impl GameScene {
                 // схлопнул бы транзиент счётчика в кадр (регресс `ending_a_turn`).
                 let assets = std::rc::Rc::clone(&self.level.assets);
                 crate::logic::pol::runtime::with(&assets, |campaign| {
-                    campaign.leave_level_flushing_signal(&from, Some(&destination), self);
+                    campaign.leave_level_flushing_signal(
+                        &from,
+                        Some(stub.as_deref().unwrap_or(&destination)),
+                        self,
+                    );
                 });
+                note_arrival_from_stub(&destination, stub.as_deref());
                 // Перенос отряда: тот, с которым кончил уровень (приехавший без изменений или сформированный из спавн-таблицы `from`), едет в `destination` на его участок перехода (для односторонней заглушки без него — центроид сетки, откат `squad::land`).
                 let incoming = Incoming {
                     // Не `self.world.squad` как есть: там СОСТАВ отряда, снятый на загрузке, а поза бойца живёт на теле (`PopulationPlacement`) и менялась кнопками бега/приседа (`Self::carried_squad`).
@@ -672,20 +688,13 @@ impl GameScene {
                 let system_config = self.level.system_config.clone();
                 // Отладочные флаги запуска переживают переход на другую карту.
                 let session_flags = DebugOptions::session();
-                let (opened, last_frame) = crate::shell::loading_screen::with_loading_screen_held(
+                let (opened, last_frame) = open_arrival(
                     &assets,
                     &destination,
+                    incoming,
+                    Some(&session_flags),
+                    &system_config,
                     present,
-                    |progress| {
-                        GameScene::open(
-                            assets.clone(),
-                            LoadRequest::new(LevelSource::Name(&destination))
-                                .incoming(incoming)
-                                .debug(&session_flags)
-                                .config(&system_config)
-                                .progress(progress),
-                        )
-                    },
                 );
                 let next = match opened {
                     Ok(mut scene) => {
@@ -758,15 +767,70 @@ impl GameScene {
             eprintln!("kdr level {from}: level({destination}) -- that map is not shipped; staying");
             return None;
         }
+        // Заглушка смены эпизода ([`super::transit_map`]): сначала её ролик над этой картой, потом сразу следующая карта с точкой высадки «из заглушки».
+        let (destination, arriving_from, stub) =
+            match self.transit_step(destination, TransitDeparture::Named(destination.to_owned())) {
+                TransitStep::Deferred => return None,
+                TransitStep::Plain => (destination.to_owned(), from.clone(), None),
+                TransitStep::Skip { next } => (next, destination.to_owned(), Some(destination)),
+            };
+        let destination = destination.as_str();
+        let crossing = table_arrival(&self.level.assets, destination, &arriving_from);
+        let incoming = self.depart_by_name(destination, crossing, stub)?;
+        let assets = self.level.assets.clone();
+        let system_config = self.level.system_config.clone();
+        let (opened, last_frame) = open_arrival(
+            &assets,
+            destination,
+            incoming,
+            None,
+            &system_config,
+            present,
+        );
+        let next = match opened {
+            Ok(mut scene) => {
+                // Тот же экран над прибывшим уровнем, что у перехода через выход.
+                scene.hold_loading_screen(last_frame);
+                scene
+            }
+            Err(error) => {
+                self.entities_give_back();
+                eprintln!("kdr level {from}: level({destination}) failed to load: {error}");
+                return None;
+            }
+        };
+        // ⛔ Рамки по точке входа тут нет — см. `arrive_through_exit`.
+        match crossing {
+            Some(point) => eprintln!(
+                "kdr level {from}: level({destination}), landing on crossing point {}",
+                point.point
+            ),
+            None => {
+                eprintln!("kdr level {from}: level({destination}), no entry point back from {from}")
+            }
+        }
+        Some(next)
+    }
+
+    /// Уход отряда с ЭТОЙ карты по `level(X)`: сигнал ухода, сборка [`Incoming`] с точкой высадки `crossing`, запись `levels.dat`, сдача реестра. `stub` — перешагнутая заглушка ([`super::transit_map`]): сигнал ухода называет её, как у оригинала, а отряд едет на `destination`. `None` — карту `destination` не поставили.
+    pub(in crate::level::scene) fn depart_by_name(
+        &mut self,
+        destination: &str,
+        crossing: Option<transitions::Crossing>,
+        stub: Option<&str>,
+    ) -> Option<Incoming> {
+        let from = self.level.name.clone();
+        if !self.level.assets.has_level(destination) {
+            eprintln!("kdr level {from}: level({destination}) -- that map is not shipped; staying");
+            return None;
+        }
         // `on_leave_level(<from>, <to>)` ДО построения следующего уровня, как в `arrive_through_exit` (триггер на него должен сработать, пока кампания ещё здесь). И здесь мгновенные акты сигнала ухода доигрываются сразу ([`crate::logic::pol::runtime::PolRuntime::leave_level_flushing_signal`]) — до объявления context назначением;
         // ⚠️ только сигнальный хвост, чужие акты доигрывают по кадру (разбор — у брата выше).
         let assets = std::rc::Rc::clone(&self.level.assets);
         crate::logic::pol::runtime::with(&assets, |campaign| {
-            campaign.leave_level_flushing_signal(&from, Some(destination), self);
+            campaign.leave_level_flushing_signal(&from, Some(stub.unwrap_or(destination)), self);
         });
-        let crossing = LevelTable::load(&self.level.assets)
-            .ok()
-            .and_then(|table| transitions::arrival(&table, destination, &from));
+        note_arrival_from_stub(destination, stub);
         let incoming = Incoming {
             squad: self.carried_squad(),
             combat_flag: Some(self.world.combat.current),
@@ -789,45 +853,7 @@ impl GameScene {
         self.remember_open_doors_on_leave();
         crate::logic::levels_dat::write_on_leave();
         self.stow_entities_for_arrival();
-        let assets = self.level.assets.clone();
-        let system_config = self.level.system_config.clone();
-        let (opened, last_frame) = crate::shell::loading_screen::with_loading_screen_held(
-            &assets,
-            destination,
-            present,
-            |progress| {
-                GameScene::open(
-                    assets.clone(),
-                    LoadRequest::new(LevelSource::Name(destination))
-                        .incoming(incoming)
-                        .config(&system_config)
-                        .progress(progress),
-                )
-            },
-        );
-        let next = match opened {
-            Ok(mut scene) => {
-                // Тот же экран над прибывшим уровнем, что у перехода через выход: под ним стартует `movie()` триггера входа (`go_highcity`), и `lift_temp` не мелькает.
-                scene.hold_loading_screen(last_frame);
-                scene
-            }
-            Err(error) => {
-                self.entities_give_back();
-                eprintln!("kdr level {from}: level({destination}) failed to load: {error}");
-                return None;
-            }
-        };
-        // ⛔ Рамки по точке входа тут нет — см. `arrive_through_exit`.
-        match crossing {
-            Some(point) => eprintln!(
-                "kdr level {from}: level({destination}), landing on crossing point {}",
-                point.point
-            ),
-            None => {
-                eprintln!("kdr level {from}: level({destination}), no entry point back from {from}")
-            }
-        }
-        Some(next)
+        Some(incoming)
     }
 }
 
@@ -875,4 +901,24 @@ pub(in crate::level::scene) struct ExitQuestion {
     pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
     /// Слот точки перехода `1..=8`, который получит [`GameScene::go_through_exit`] на `yes`.
     pub(in crate::level::scene) slot: u8,
+}
+
+/// Точка высадки на `level` для отряда, пришедшего с `from` (`levels.txt`, [`transitions::arrival`]).
+fn table_arrival(
+    assets: &std::rc::Rc<Assets>,
+    level: &str,
+    from: &str,
+) -> Option<transitions::Crossing> {
+    LevelTable::load(assets)
+        .ok()
+        .and_then(|table| transitions::arrival(&table, level, from))
+}
+
+/// Перешагнутая заглушка ([`super::transit_map`]) — уровень, откуда отряд «пришёл» на `destination`: ≙ слот 7 `ChangeLevel(to, from)`, который у оригинала делал её `movie(X, L)`.
+fn note_arrival_from_stub(destination: &str, stub: Option<&str>) {
+    if let Some(stub) = stub {
+        crate::logic::campaign::with(|campaign| {
+            campaign.change_level(destination, Some(stub));
+        });
+    }
 }
