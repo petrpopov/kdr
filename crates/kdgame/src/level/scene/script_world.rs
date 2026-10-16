@@ -653,6 +653,12 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             None,
             format!("name={key} open={open} move_seconds={seconds:.3}"),
         );
+        // YOLO «не ждать скриптовых дверей» ({ОТСТ решение владельца}): вне катсцены акт кончается на первом `update`, створка едет сама (её ведут часы двери, не акт), рёбра уже переписаны. У оригинала `DoorAct` держит очередь на весь клип, а с ней и ввод игрока ([`Self::game_form_held_by_script`]). В катсцене ждём, как оригинал: следующий акт сцены может рассчитывать на открытый проём.
+        if yolo_on(crate::core::config::YOLO_SCRIPT_DOORS_NO_WAIT_KEY)
+            && !self.ui.scene_mode.is_active()
+        {
+            return 0.0;
+        }
         seconds
     }
 

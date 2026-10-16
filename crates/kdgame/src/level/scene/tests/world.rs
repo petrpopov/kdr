@@ -830,6 +830,53 @@ fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
     }
 }
 
+/// YOLO «не ждать скриптовых дверей» (`port.yolo.script_doors_no_wait`): вне катсцены `open(X)` отдаёт акту `0.0` (очередь и ввод не ждут), а створка всё равно едет по своим часам; в катсцене и без галки — длительность клипа, как у оригинала (`PoL::DoorAct`, `0x62FFA0`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn script_doors_no_wait_frees_the_queue_but_the_leaf_still_moves() {
+    use crate::core::config::YOLO_SCRIPT_DOORS_NO_WAIT_KEY;
+    use crate::logic::pol::world::ScriptWorld as _;
+    crate::logic::door_memory::reset_for_tests();
+    let door = "door05";
+
+    // Без галки — как оригинал: акт ждёт клип.
+    set_test_flag(YOLO_SCRIPT_DOORS_NO_WAIT_KEY, Some(false));
+    let mut scene = real_h_house();
+    quiet_after_load();
+    assert!(!scene.ui.scene_mode.is_active());
+    let seconds = scene.door(door, true);
+    assert!(
+        seconds > crate::logic::doors::MOVE_TAIL_SECONDS,
+        "без галки акт ждёт ({seconds:.3}s)"
+    );
+
+    // С галкой вне катсцены: акт не ждёт, створка едет.
+    set_test_flag(YOLO_SCRIPT_DOORS_NO_WAIT_KEY, Some(true));
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let start = scene.world.clock_seconds;
+    let (phase_before, _) = scene.debug_door_part(door).expect("у door05 есть створка");
+    assert_eq!(scene.door(door, true), 0.0, "с галкой акт кончается сразу");
+    scene.world.clock_seconds = start + 1.0;
+    let (phase_mid, _) = scene.debug_door_part(door).expect("створка");
+    assert!(
+        phase_mid > phase_before && phase_mid < 1.0,
+        "створка едет своими часами: {phase_before} -> {phase_mid}"
+    );
+
+    // С галкой в катсцене: ждём, как оригинал.
+    let mut scene = real_h_house();
+    quiet_after_load();
+    scene.enter_scene_mode();
+    let seconds = scene.door(door, true);
+    assert!(
+        seconds > crate::logic::doors::MOVE_TAIL_SECONDS,
+        "в катсцене акт ждёт ({seconds:.3}s)"
+    );
+    scene.leave_scene_mode();
+    set_test_flag(YOLO_SCRIPT_DOORS_NO_WAIT_KEY, None);
+}
+
 /// Клик по depot01a с отмычкой вскрывает решётку (раньше отказ «no use property»). Стенд: настоящий freezone, отряд с `h_house`, в рюкзаке бойца `picklock` (ключ `usekey` размещения). Клик → подход → вскрытие → рёбра клетки решётки открыты, отмычка списана (ключ уничтожается, `0x567226`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

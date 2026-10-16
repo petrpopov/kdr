@@ -89,7 +89,8 @@ pub fn yolo_section(key: &str) -> &'static str {
         "port.console.enabled" => "Консоль",
         "port.yolo.pathfinding"
         | "port.yolo.run_accuracy_penalty"
-        | "port.yolo.concurrent_orders" => "Тактика",
+        | "port.yolo.concurrent_orders"
+        | "port.yolo.script_doors_no_wait" => "Тактика",
         _ => "Затеи YOLO",
     }
 }
@@ -462,6 +463,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.run_accuracy_penalty", G::Yolo, Basic, K::Int { min: 0, max: 300 }, D::Int(100),
         "Штраф точности за бег, %", "Насколько бег сбивает точность: 100 — как в оригинале, 0 — не сбивает.",
         "Ключ порта: множитель штрафа DecAccuracyDrv (sub_5C0720: (клеток-1) × accuracy_fall_factor из unit_inv.txt); восстановление 20 за ход (sub_530710, 0x703EF4) не меняется. Читает logic::accuracy::run_penalty_percent."),
+    p("port.yolo.script_doors_no_wait", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Не ждать скриптовых дверей", "Дверь, которую открывает или закрывает сюжет вне сценки, едет сама, а отряд сразу слушается.",
+        "Ключ порта: у оригинала PoL::DoorAct (0x62FFA0/0x630040) держит очередь актов на клип двери + 0.2 с, а пока очередь непуста, ввод игрока не читается (sub_510260). Читает level::scene::script_world (door)."),
     p("port.yolo.undo_move", G::Yolo, Basic, K::Bool, D::Int(0),
         "Отмена хода", "Ctrl+Z возвращает бойца на место до приказа идти, пока не случилось ничего необратимого.",
         "Ключ порта: у оригинала отмены хода нет."),
@@ -800,7 +804,11 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(real.len(), original + 35, "плюс тридцать пять ключей порта");
+        assert_eq!(
+            real.len(),
+            original + 36,
+            "плюс тридцать шесть ключей порта"
+        );
     }
 
     #[test]

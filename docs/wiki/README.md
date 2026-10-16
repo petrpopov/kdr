@@ -104,6 +104,7 @@
 - [`port.yolo.pathfinding`](yolo.md#portyolopathfinding) — Поиск пути
 - [`port.yolo.push_ally`](yolo.md#portyolopush_ally) — Подвинуть союзника
 - [`port.yolo.run_accuracy_penalty`](yolo.md#portyolorun_accuracy_penalty) — Штраф точности за бег, %
+- [`port.yolo.script_doors_no_wait`](yolo.md#portyoloscript_doors_no_wait) — Не ждать скриптовых дверей
 - [`port.yolo.undo_move`](yolo.md#portyoloundo_move) — Отмена хода
 - [`port.yolo.voice_command_chance`](yolo.md#portyolovoice_command_chance) — Реплики при команде, % от обычного
 - [`port.yolo.voice_lazy_npc_chance`](yolo.md#portyolovoice_lazy_npc_chance) — Болтовня от безделья у NPC, % от обычного
