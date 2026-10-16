@@ -34,6 +34,11 @@ pub(in crate::level::scene) struct CombatInFlight {
     /// Остаток патронов машин, которые уже стреляли: номер тела → остаток (`VehicleContext+0x44` оригинала). Нет записи — остаток начальный, колонка `shots` строки `tech.txt` ([`GameScene::machine_ammo_of`]).
     /// В сейв идёт отдельным куском `SaveData::machine_ammo` (у оригинала ячейка пишется, `sub_518A20`); старый файл без куска даёт начальный остаток.
     pub(in crate::level::scene) machine_ammo: std::collections::BTreeMap<usize, i32>,
+    /// Флаг двух костей дула машины (`Vehicle+0x3E0`, [`crate::logic::vehicle_muzzle`]): номер тела → какая кость ответит следующей. Живёт на модели всю её жизнь на карте; нет записи — первая кость.
+    /// В сейв не идёт: модель машины строится заново при загрузке карты {ВЫВ}. `RefCell` — пуля зовёт слот 5 посреди заимствования тел (`trace_first_bullet`), как у оригинала, где флаг живёт на модели, а не в записи выстрела.
+    pub(in crate::level::scene) muzzle_cycles: std::cell::RefCell<
+        std::collections::BTreeMap<usize, crate::logic::vehicle_muzzle::MuzzleCycle>,
+    >,
 }
 
 /// Отказ линии стрельбы на первой пуле очереди ([`CombatInFlight::line_refusals`]).

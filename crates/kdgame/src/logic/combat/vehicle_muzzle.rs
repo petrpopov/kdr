@@ -83,15 +83,28 @@ mod tests {
 
     /// Строка `cyber_spider` {ДАН}: две кости, `shells_effect = shell_1_8`.
     fn spider() -> VehicleMuzzles {
-        VehicleMuzzles::new("Cyber_spider_gun_end01", "Cyber_spider_gun_end02", "shell_1_8")
+        VehicleMuzzles::new(
+            "Cyber_spider_gun_end01",
+            "Cyber_spider_gun_end02",
+            "shell_1_8",
+        )
     }
 
     /// Очередь в порядке оригинала: на пулю `sub_5BA800`, затем (мир поднят) `sub_5BA440`.
-    fn burst(row: &VehicleMuzzles, cycle: &mut MuzzleCycle, drawn: bool, n: usize) -> Vec<(String, Option<String>)> {
+    fn burst(
+        row: &VehicleMuzzles,
+        cycle: &mut MuzzleCycle,
+        drawn: bool,
+        n: usize,
+    ) -> Vec<(String, Option<String>)> {
         (0..n)
             .map(|_| {
                 let bullet = row.call(cycle, |_| true).expect("кость есть").to_owned();
-                let flash = drawn.then(|| row.effect_calls(cycle, |_| true).expect("кость есть").to_owned());
+                let flash = drawn.then(|| {
+                    row.effect_calls(cycle, |_| true)
+                        .expect("кость есть")
+                        .to_owned()
+                });
                 (bullet, flash)
             })
             .collect()
@@ -106,14 +119,21 @@ mod tests {
             assert_eq!(bullet, "RTank_gun02");
             assert_eq!(flash.as_deref(), Some("RTank_gun03"));
         }
-        assert_eq!(cycle, MuzzleCycle(false), "два вызова на пулю: флаг вернулся");
+        assert_eq!(
+            cycle,
+            MuzzleCycle(false),
+            "два вызова на пулю: флаг вернулся"
+        );
     }
 
     #[test]
     fn the_spider_alternates_barrels_because_of_its_shell_call() {
         let row = spider();
         let mut cycle = MuzzleCycle::default();
-        let bullets: Vec<String> = burst(&row, &mut cycle, true, 4).into_iter().map(|(b, _)| b).collect();
+        let bullets: Vec<String> = burst(&row, &mut cycle, true, 4)
+            .into_iter()
+            .map(|(b, _)| b)
+            .collect();
         assert_eq!(
             bullets,
             [
@@ -131,7 +151,10 @@ mod tests {
     fn hidden_bullets_toggle_once_and_the_flag_outlives_the_burst() {
         let row = rtank();
         let mut cycle = MuzzleCycle::default();
-        let hidden: Vec<String> = burst(&row, &mut cycle, false, 3).into_iter().map(|(b, _)| b).collect();
+        let hidden: Vec<String> = burst(&row, &mut cycle, false, 3)
+            .into_iter()
+            .map(|(b, _)| b)
+            .collect();
         assert_eq!(hidden, ["RTank_gun02", "RTank_gun03", "RTank_gun02"]);
         let shown = burst(&row, &mut cycle, true, 1);
         assert_eq!(shown[0].0, "RTank_gun03");

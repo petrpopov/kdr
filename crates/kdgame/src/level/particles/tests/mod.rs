@@ -907,16 +907,28 @@ fn shine_spot_windows_are_the_four_quarters_of_a_2x2_atlas() {
     let windows = super::lines::SHINE_SPOT_WINDOWS;
     let mut area = 0.0;
     for (i, w) in windows.iter().enumerate() {
-        assert!((w[2] - w[0] - 0.5).abs() < 1e-6, "окно {i} шириной ровно 0.5: {w:?}");
-        assert!((w[3] - w[1] - 0.5).abs() < 1e-6, "окно {i} высотой ровно 0.5: {w:?}");
+        assert!(
+            (w[2] - w[0] - 0.5).abs() < 1e-6,
+            "окно {i} шириной ровно 0.5: {w:?}"
+        );
+        assert!(
+            (w[3] - w[1] - 0.5).abs() < 1e-6,
+            "окно {i} высотой ровно 0.5: {w:?}"
+        );
         area += (w[2] - w[0]) * (w[3] - w[1]);
         for (j, o) in windows.iter().enumerate().skip(i + 1) {
             let overlap_u = w[2].min(o[2]) - w[0].max(o[0]);
             let overlap_v = w[3].min(o[3]) - w[1].max(o[1]);
-            assert!(overlap_u <= 0.0 || overlap_v <= 0.0, "окна {i} и {j} перекрываются");
+            assert!(
+                overlap_u <= 0.0 || overlap_v <= 0.0,
+                "окна {i} и {j} перекрываются"
+            );
         }
     }
-    assert!((area - 1.0f32).abs() < 1e-6, "четыре окна покрывают атлас целиком");
+    assert!(
+        (area - 1.0f32).abs() < 1e-6,
+        "четыре окна покрывают атлас целиком"
+    );
 }
 
 /// Пятно летит с головой пули (`from + скорость·elapsed`, тик `sub_4E21D0`), кадр UV по `counter & 3`,

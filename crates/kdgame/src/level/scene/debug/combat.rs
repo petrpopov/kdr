@@ -239,9 +239,20 @@ impl GameScene {
     /// Шов: точка вспышки выстрела тела ([`Self::flash_muzzle`]) и мировая точка нужной кости `bone` этого тела ([`Self::shot_bone_world`], начало кости). Тест сверяет вспышку машины со второй костью её строки `vehicle.txt`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    /// Флаг костей дула не меняется: пуля и вспышка разыгрываются на копии сцены-состояния флага.
     pub fn debug_flash_muzzle(&self, shooter: usize) -> [f32; 3] {
-        let bullet = self.bullet_muzzle(shooter, None);
-        self.flash_muzzle(shooter, bullet).to_array()
+        let saved = self.inflight.muzzle_cycles.borrow().clone();
+        let bullet = self.fire_bullet_muzzle(shooter, None);
+        let flash = self.flash_muzzle(shooter, bullet).to_array();
+        *self.inflight.muzzle_cycles.borrow_mut() = saved;
+        flash
+    }
+
+    /// Шов: флаг костей дула машины (`Vehicle+0x3E0`): `true` — следующей ответит `Bone two`.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_muzzle_flag(&self, shooter: usize) -> bool {
+        self.muzzle_cycle(shooter).0
     }
 
     /// Шов: начало кости `bone` в мире у нарисованного тела `body` (`None` — тела не нарисовано или кости нет).

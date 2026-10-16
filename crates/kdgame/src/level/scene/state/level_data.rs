@@ -37,9 +37,10 @@ pub(in crate::level::scene) struct LevelData {
     /// `tech.txt`, колонка `shots` по `sys_name` машины — начальный остаток её патронов ([`GameScene::machine_ammo_of`], {ДИЗ sub_512240}: `VehicleContext[17] = tech[+0x68]`). Лениво, один раз на сцену.
     pub(in crate::level::scene) tech_shots:
         std::cell::OnceCell<std::collections::BTreeMap<String, i32>>,
-    /// `vehicle.txt`, колонка `Bone two` по `sys_name` машины ([`GameScene::flash_muzzle`]): вторая из двух костей дула, на которой стоит вспышка выстрела. Лениво, один раз на сцену; в сейв не идёт (запись тела закреплена сохранёнными файлами).
-    pub(in crate::level::scene) vehicle_flash_bones:
-        std::cell::OnceCell<std::collections::BTreeMap<String, String>>,
+    /// Две кости дула машины (`Bone one`/`Bone two` строки `vehicle.txt`) и вызов гильзы (`shells_effect` строки `tech.txt`) по `sys_name` машины ([`GameScene::vehicle_muzzles`]). Лениво, один раз на сцену; в сейв не идёт (запись тела закреплена сохранёнными файлами).
+    pub(in crate::level::scene) vehicle_muzzles: std::cell::OnceCell<
+        std::collections::BTreeMap<String, crate::logic::vehicle_muzzle::VehicleMuzzles>,
+    >,
     /// `scripts/ranks.txt` ≙ ленивый синглтон `sub_5842D0` ([`crate::logic::ranks::RankTable`]): имена званий для `hero_rank` и предел `add_rank`. Лениво, один раз на сцену; `None` — файла нет (данные доремастера) или он не разобрался.
     pub(in crate::level::scene) ranks: std::cell::OnceCell<Option<crate::logic::ranks::RankTable>>,
     /// Маршруты автобусов карты доремастера ≙ карта `+2180` уровня `game.exe`: имя пути `LVLSPL`

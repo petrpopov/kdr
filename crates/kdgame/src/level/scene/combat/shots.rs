@@ -45,9 +45,9 @@ impl GameScene {
     }
 
     /// Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}: `lea esi,[edi+0xC]; push esi; lea eax,[edi+0x38]; push eax; call 0x5466E0`;
-    /// `mgr+0x38` — столбец `barrel` оружия, `ShootManagerDetails::Initializer` `sub_5BA9C0` кладёт его через `sub_537840`). Слот 5 человека — `sub_444CB0`: кость `Bip01 R Hand`, точка через матрицу кости, затем мировую ([`shot::muzzle_world`]); слот 5 машины — `sub_444DC0`: кость `Bone one` строки `vehicle.txt`, точка ноль (`0x70C440`), то есть начало кости.
+    /// `mgr+0x38` — столбец `barrel` оружия, `ShootManagerDetails::Initializer` `sub_5BA9C0` кладёт его через `sub_537840`). Слот 5 человека — `sub_444CB0`: кость `Bip01 R Hand`, точка через матрицу кости, затем мировую ([`shot::muzzle_world`]); слот 5 машины — `sub_444DC0`: кость под флагом `Vehicle+0x3E0` из пары `Bone one`/`Bone two` строки `vehicle.txt`, точка ноль, то есть начало кости ([`crate::logic::vehicle_muzzle`]).
+    /// Здесь — ПОДСМОТР без переключения флага (подсказка, отладка); настоящий вызов пули — [`Self::fire_bullet_muzzle`].
     /// ЗАПАСНОЙ путь — высота глаз ([`vision::eye_height`]), где раньше стартовали все пули: безоконный прогон и тело, ещё не позированное, кости не имеют {ВЫВ}. У оригинала при отсутствии кости ответ — нулевой вектор (`sub_444CB0` обнуляет выход), порт берёт глаз, а не начало мира.
-    /// ОТСТУПЛЕНИЕ: машина чередует `Bone one`/`Bone two` (`this+248 ^= 1` на КАЖДЫЙ вызов слота, а его зовёт и вспышка `sub_5BA440`) — порт берёт первую кость, какой ствол выстрелит, из дизассемблера однозначно не следует.
     pub(in crate::level::scene) fn bullet_muzzle(
         &self,
         shooter: usize,
@@ -56,13 +56,18 @@ impl GameScene {
         let Some(body) = self.try_body(shooter) else {
             return Vec3::ZERO;
         };
-        let (bone, local) = if body.is_vehicle {
-            (body.muzzle_bone.as_str(), Vec3::ZERO)
-        } else {
-            (
+        let vehicle_bone = body.is_vehicle.then(|| {
+            let cycle = self.muzzle_cycle(shooter);
+            self.vehicle_muzzles(shooter)
+                .map(|row| row.bones[usize::from(cycle.0)].clone())
+                .unwrap_or_else(|| body.muzzle_bone.clone())
+        });
+        let (bone, local) = match &vehicle_bone {
+            Some(bone) => (bone.as_str(), Vec3::ZERO),
+            None => (
                 crate::model::attachment::HELD_ITEM_BONE,
                 barrel.map_or(Vec3::ZERO, Vec3::from_array),
-            )
+            ),
         };
         if !bone.is_empty() {
             if let Some(attachment) = self.shot_bone_world(shooter, bone) {
@@ -77,34 +82,97 @@ impl GameScene {
         )
     }
 
-    /// Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло `(*(this+20))(this, v29, barrel)` {ДИЗ 0x5BA440}, а не берёт точку пули. У человека слот 5 — `sub_444CB0` (кость `Bip01 R Hand`, без состояния): точка вспышки = точка пули. У машины слот 5 — `sub_444DC0`: он берёт имя кости с `this+236 + 12·this[248]` и ПЕРЕКЛЮЧАЕТ `this[248] ^= 1` на каждом удачном вызове. За одну пулю слот зовут дважды — пуля (`sub_5BA800`, [`Self::bullet_muzzle`]: `Bone one`), затем вспышка (`Bone two`) — потому вспышка стоит на ДРУГОЙ кости строки `vehicle.txt`, чем начало пули (паук: `…gun_end01` / `…gun_end02`, ракетный танк: `Bone09` / `Bone12`) {ВЫВ: других вызовов слота 5 между двумя в пуле не найдено, статически вызывающие через vtable не перечисляются}.
-    /// ЗАПАСНОЙ путь — точка пули (`muzzle`): нет второй кости у строки, нет позы или кость не нашлась (`sub_4557A0 < 0` у оригинала тоже ничего не переключает).
-    pub(in crate::level::scene) fn flash_muzzle(&self, shooter: usize, muzzle: Vec3) -> Vec3 {
-        let Some(body) = self.try_body(shooter) else {
-            return muzzle;
-        };
+    /// Вызов слота 5 пулей (`sub_5BA800`): точка [`Self::bullet_muzzle`], затем у машины флаг `Vehicle+0x3E0` переключается, если кость нашлась ({ДИЗ 0x444E2E} `xor [esi+3E0h], 1`).
+    pub(in crate::level::scene) fn fire_bullet_muzzle(
+        &self,
+        shooter: usize,
+        barrel: Option<[f32; 3]>,
+    ) -> Vec3 {
+        let point = self.bullet_muzzle(shooter, barrel);
+        self.call_vehicle_muzzle(shooter, false);
+        point
+    }
+
+    /// Две кости дула и вызов гильзы машины `shooter` по её `sys_name` ([`LevelData::vehicle_muzzles`]); `None` — не машина или строки нет.
+    pub(in crate::level::scene) fn vehicle_muzzles(
+        &self,
+        shooter: usize,
+    ) -> Option<&crate::logic::vehicle_muzzle::VehicleMuzzles> {
+        let body = self.try_body(shooter)?;
         if !body.is_vehicle {
-            return muzzle;
+            return None;
         }
-        let bones = self.level.vehicle_flash_bones.get_or_init(|| {
+        let rows = self.level.vehicle_muzzles.get_or_init(|| {
             crate::logic::people::PeopleTables::load(&self.level.assets)
                 .map(|people| {
                     people
                         .tech
                         .values()
                         .filter_map(|tech| {
-                            people
-                                .vehicle_of(tech)
-                                .map(|vehicle| (tech.sys_name.clone(), vehicle.bone_two.clone()))
+                            people.vehicle_of(tech).map(|vehicle| {
+                                (
+                                    tech.sys_name.clone(),
+                                    crate::logic::vehicle_muzzle::VehicleMuzzles::new(
+                                        &vehicle.bone_one,
+                                        &vehicle.bone_two,
+                                        &tech.shells_effect,
+                                    ),
+                                )
+                            })
                         })
                         .collect()
                 })
                 .unwrap_or_default()
         });
-        let Some(bone) = bones.get(&body.sys_name).filter(|bone| !bone.is_empty()) else {
+        rows.get(&body.sys_name)
+    }
+
+    /// Флаг `Vehicle+0x3E0` машины `shooter` ([`CombatInFlight::muzzle_cycles`]); нет записи — первая кость.
+    pub(in crate::level::scene) fn muzzle_cycle(
+        &self,
+        shooter: usize,
+    ) -> crate::logic::vehicle_muzzle::MuzzleCycle {
+        self.inflight
+            .muzzle_cycles
+            .borrow()
+            .get(&shooter)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Нашлась ли кость `bone` в скелете машины (`sub_4557A0 >= 0`). Без позы (безоконный прогон, тело ещё не нарисовано) скелет не спросить — кость поставки считается найденной {ВЫВ}.
+    fn muzzle_bone_found(&self, shooter: usize, bone: &str) -> bool {
+        let posed = self.world.gpu.is_some() && self.drawn_body(shooter).is_some();
+        !posed || self.shot_bone_world(shooter, bone).is_some()
+    }
+
+    /// Вызов(ы) слота 5 машины с переключением флага: `effects == false` — пуля (`sub_5BA800`), `true` — слот 2 игрока эффектов (`sub_5BA440`: вспышка, затем гильза `sub_5BA3B0`). Ответ — кость пули или вспышки; `None` — не машина или кости нет.
+    fn call_vehicle_muzzle(&self, shooter: usize, effects: bool) -> Option<String> {
+        let row = self.vehicle_muzzles(shooter)?;
+        let mut cycle = self.muzzle_cycle(shooter);
+        let found = |bone: &str| self.muzzle_bone_found(shooter, bone);
+        let bone = if effects {
+            row.effect_calls(&mut cycle, found)
+        } else {
+            row.call(&mut cycle, found)
+        }
+        .map(str::to_owned);
+        self.inflight
+            .muzzle_cycles
+            .borrow_mut()
+            .insert(shooter, cycle);
+        bone
+    }
+
+    /// Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло {ДИЗ 0x5BA55C}, а не берёт точку пули. У человека слот 5 — `sub_444CB0` (кость `Bip01 R Hand`, без состояния): точка вспышки = точка пули.
+    /// У машины слот 5 — `sub_444DC0` с флагом костей ([`crate::logic::vehicle_muzzle`]): после пули флаг указывает на другую кость, и вспышка встаёт на неё; вызов гильзы (`sub_5BA3B0`, у паука) переключает флаг ещё раз — стволы паука чередуются по пулям, у ракетного танка все ракеты из `Bone one`.
+    /// Зовётся на КАЖДОЙ пуле под поднятым миром, есть у машины вспышка или нет: флаг переключает сам вызов, не эффект.
+    /// ЗАПАСНОЙ путь — точка пули (`muzzle`): нет кости, нет позы или кость не нашлась (`sub_4557A0 < 0` у оригинала тоже ничего не переключает).
+    pub(in crate::level::scene) fn flash_muzzle(&self, shooter: usize, muzzle: Vec3) -> Vec3 {
+        let Some(bone) = self.call_vehicle_muzzle(shooter, true) else {
             return muzzle;
         };
-        self.shot_bone_world(shooter, bone)
+        self.shot_bone_world(shooter, &bone)
             .map_or(muzzle, |attachment| {
                 shot::muzzle_world(glam::Mat4::IDENTITY, attachment, Vec3::ZERO)
             })
@@ -1131,7 +1199,7 @@ impl GameScene {
             return Err(Untraced::NotFired);
         };
         // Дуло и прицел — ТОЧКИ ПУЛИ, а не глаз: [`Self::bullet_muzzle`], [`Self::aim_candidates`]. Линию спрашивает КАЖДАЯ пуля очереди: `sub_5BA800` строит запись заново (`sub_5B9AA0` обнуляет `rec[14]`), так что `++rec[14] == 1` в `sub_5BA230` верно всегда. Перебор костей цели, первая с чистой линией геометрии (`sub_5B9540` → `sub_521180`) — прицел; ни одной — отказ и остановка очереди (`mgr+76`).
-        let muzzle = self.bullet_muzzle(shooter_index, weapon.barrel);
+        let muzzle = self.fire_bullet_muzzle(shooter_index, weapon.barrel);
         let candidates = self.aim_candidates(target_index);
         let fire_trace = FireTrace::new(&self.level, &self.objects, self.world.clock_seconds);
         // `sub_5B9540` на кость спрашивает И геометрию (шаг 1), И тела (шаг 2) — правилом [`Self::line_bodies_for_shot`]: стрелку отряда тела не мешают вовсе, прочему мешают только не-враждебные. Отказ по любому из шагов — «нет линии огня» без трат.
@@ -1462,9 +1530,12 @@ impl GameScene {
                 .emit_at(sound::GROUP_ONETIME, &variant, muzzle);
         }
         // {ДИЗ sub_5BA440} Слот 2 игрока эффектов: вспышка дула по двухточечной `play` (`sub_546DD0` → `sub_49BF30`) от дула к концу пути пули. Как и вся картинка выстрела, только под поднятым занавесом (`sub_4037C0`).
-        if !shot.flash_effect.is_empty() && self.world_is_drawn() {
+        // Слот 2 зовёт слот 5 стрелка на каждой пуле, есть вспышка или нет: у машины это переключает флаг костей дула ([`Self::flash_muzzle`]).
+        let flash_at = self
+            .world_is_drawn()
+            .then(|| self.flash_muzzle(shooter_index, Vec3::from_array(muzzle)));
+        if let Some(flash_at) = flash_at.filter(|_| !shot.flash_effect.is_empty()) {
             let clock = self.world.clock_seconds;
-            let flash_at = self.flash_muzzle(shooter_index, Vec3::from_array(muzzle));
             self.audio.effects.play_two_point(
                 &self.audio.effect_table,
                 &shot.flash_effect,
