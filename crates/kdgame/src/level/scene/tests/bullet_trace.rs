@@ -330,3 +330,46 @@ fn a_far_miss_draws_its_tracer_along_the_deviated_ray() {
     }
     assert!(misses > 0, "за шесть спусков ни одного промаха с трассером");
 }
+
+/// Разрушенный объект не ловит ни ракету, ни линию огня. Жалоба владельца 2026-10-16 (лог 2026-10-16 16-47-32, cityhall фаза 3): танк четыре хода подряд бил залпом в пустое место у остановки и сдавал ход — там стоял `big_block_12`, разбитый пулей ещё на 64-й секунде. Линия огня (объектный проход по живым деталям) блока уже не видела, а трасса ракеты шла по слепку загрузки, где его грани остались.
+/// {ДИЗ 0x5208F0} трасса пули — октодерево уровня (`vt+56`), затем объектный проход `sub_433960`; {ПСК sub_427D40} объект с поднятым байтом разрушения `+400` трассу не держит. Точки — из лога и кости `RTank_gun03` танка в `(45.0, 48.5)`: ракеты рвались на `(49.45, 37.09, 1.65)`.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_destroyed_block_stops_neither_the_rocket_nor_the_line_of_fire() {
+    let mut scene = real_level("cityhall");
+    let shooter = scene.body_numbers().next().expect("на cityhall есть тела");
+    let muzzle = Vec3::new(45.06, 47.68, 2.10);
+    let aim = Vec3::new(51.52, 32.08, 1.44);
+    let block_at = Vec3::new(49.45, 37.09, 1.65);
+    let line = |scene: &GameScene| {
+        let trace = FireTrace::for_shot(&scene.level, &scene.objects, scene.world.clock_seconds);
+        shot::line_of_fire(muzzle, aim, Some(&trace), &[])
+    };
+    let end = scene.bullet_trace_end(shooter, muzzle, aim - muzzle);
+    assert!(
+        (end.point - block_at).length() < 0.3,
+        "стоящий блок ловит ракету в точке из лога: {:?}",
+        end.point
+    );
+    assert!(
+        matches!(line(&scene), shot::LineOfFire::BlockedByGeometry { .. }),
+        "стоящий блок закрывает линию огня"
+    );
+    assert!(
+        scene
+            .destroy_object("big_block_12", "script", None)
+            .is_some(),
+        "big_block_12 разрушаем"
+    );
+    let end = scene.bullet_trace_end(shooter, muzzle, aim - muzzle);
+    assert!(
+        (end.point - muzzle).length() > (block_at - muzzle).length() + 1.0,
+        "ракета прошла место разбитого блока: {:?}",
+        end.point
+    );
+    assert!(
+        line(&scene).is_clear(),
+        "линия огня тоже свободна: {:?}",
+        line(&scene)
+    );
+}

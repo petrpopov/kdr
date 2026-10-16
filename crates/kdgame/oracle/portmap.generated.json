@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12315,
-  "distinct_addresses": 5277,
-  "distinct_symbols": 3579,
+  "entries": 12323,
+  "distinct_addresses": 5280,
+  "distinct_symbols": 3580,
   "wired_false": 166,
   "verified_gold": 562,
-  "verified_test": 5591,
-  "verified_none": 6162,
+  "verified_test": 5595,
+  "verified_none": 6166,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -155,7 +155,7 @@
   {
    "rva_fn": "sub_401760",
    "ours": "level::scene::combat::throw::GameScene::detonate_blast",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:706",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:681",
    "role": "Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — тол",
    "verified": "none",
    "wired": true,
@@ -2357,7 +2357,7 @@
   {
    "rva_fn": "sub_40DA40",
    "ours": "level::scene::combat::throw::GameScene::throw_flight",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:565",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:559",
    "role": "Полёт брошенного предмета — парабола `sub_40DA40` с отскоками от уровня и частей объектов; общий для гранаты и щита (оба летят `_GrenadeTracer`, `sub_520FE0`).",
    "verified": "none",
    "wired": true,
@@ -2467,9 +2467,9 @@
   {
    "rva_fn": "sub_40DF10",
    "ours": "level::scene::combat::throw::nearest_world_hit",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:866",
-   "role": "Ближайшее из двух, что видит шаг-рейкаст `sub_40DF10` и трасса `sub_5208F0` (исходы 2 и 4): меш уровня и части объектов.",
-   "verified": "none",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:842",
+   "role": "Ближайшее, что видит шаг-рейкаст `sub_40DF10` и трасса `sub_5208F0` (исходы 2 и 4): статичное октодерево уровня (без объектов) и объектный проход по живым матрицам деталей с маской снаряда ([`FireTrace::for_projectile`]:",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_40DF10",
    "kind": "fn",
@@ -5388,12 +5388,23 @@
   {
    "rva_fn": "sub_427D40",
    "ours": "level::scene::combat::fire_trace::FireTrace",
-   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:7",
-   "role": "Составная трасса выстрела. {ДИЗ sub_5BDB10 → sub_5B9540 → sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево уровня (створок дверей в нём нет, {ДИЗ sub_427D40}) и объектный проход по ЖИВОЙ",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:20",
+   "role": "Составная трасса выстрела. {ДИЗ sub_5BDB10 → sub_5B9540 → sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево уровня (объектов, в том числе створок дверей, в нём нет, {ДИЗ sub_427D40}) и об",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_427D40",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_427D40",
+   "ours": "level::scene::combat::fire_trace::FireTrace::skips",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:77",
+   "role": "Пропускает ли объектный проход деталь `part`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_427D40",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -5730,13 +5741,13 @@
   },
   {
    "rva_fn": "sub_42B440",
-   "ours": "level::scene::combat::throw::solid_object_hit",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:892",
-   "role": "Ближайшее пересечение отрезка `origin + direction * max_distance` с мешем объекта уровня, который ещё стоит: `sub_433E00` обходит части объектов и пропускает только `ghost` (флаг `+84 & 1`, ключ `ghost yes` в `sub_42B440",
-   "verified": "test",
+   "ours": "level::scene::combat::fire_trace::ObjectMask",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:9",
+   "role": "Какие объекты пропускает объектный проход — маска запроса оригинала против флагов объекта.",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_42B440",
-   "kind": "fn",
+   "kind": "enum",
    "noisy_symbol": false
   },
   {
@@ -5907,7 +5918,7 @@
   {
    "rva_fn": "sub_430B70",
    "ours": "level::scene::combat::throw::GameScene::detonate_blast",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:706",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:681",
    "role": "Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — тол",
    "verified": "none",
    "wired": true,
@@ -6402,6 +6413,28 @@
   },
   {
    "rva_fn": "sub_433960",
+   "ours": "level::scene::combat::fire_trace::FireTrace",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:20",
+   "role": "Составная трасса выстрела. {ДИЗ sub_5BDB10 → sub_5B9540 → sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево уровня (объектов, в том числе створок дверей, в нём нет, {ДИЗ sub_427D40}) и об",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_433960",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_433960",
+   "ours": "level::scene::combat::fire_trace::ObjectMask",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:9",
+   "role": "Какие объекты пропускает объектный проход — маска запроса оригинала против флагов объекта.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_433960",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_433960",
    "ours": "level::scene::state::camera_rig::CameraRig::focus_clearance",
    "at": "crates/kdgame/src/level/scene/state/camera_rig.rs:45",
    "role": "Просвет луча от `target` к `candidate` до остановки уровнем — единственное место замера для",
@@ -6423,6 +6456,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4339F4",
+   "ours": "level::scene::combat::fire_trace::ObjectMask",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:9",
+   "role": "Какие объекты пропускает объектный проход — маска запроса оригинала против флагов объекта.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4339F4",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_433A17",
+   "ours": "level::scene::combat::fire_trace::ObjectMask",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:9",
+   "role": "Какие объекты пропускает объектный проход — маска запроса оригинала против флагов объекта.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x433A17",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_433BC0",
+   "ours": "level::scene::combat::fire_trace::ObjectMask",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:9",
+   "role": "Какие объекты пропускает объектный проход — маска запроса оригинала против флагов объекта.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_433BC0",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_433BC0",
    "ours": "level::scene::tactical::vision::GameScene::vision_occluded",
    "at": "crates/kdgame/src/level/scene/tactical/vision.rs:17",
@@ -6434,14 +6500,25 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_433E00",
-   "ours": "level::scene::combat::throw::solid_object_hit",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:892",
-   "role": "Ближайшее пересечение отрезка `origin + direction * max_distance` с мешем объекта уровня, который ещё стоит: `sub_433E00` обходит части объектов и пропускает только `ghost` (флаг `+84 & 1`, ключ `ghost yes` в `sub_42B440",
-   "verified": "test",
+   "rva_fn": "sub_433C54",
+   "ours": "level::scene::combat::fire_trace::ObjectMask",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:9",
+   "role": "Какие объекты пропускает объектный проход — маска запроса оригинала против флагов объекта.",
+   "verified": "none",
    "wired": true,
-   "cited_as": "sub_433E00",
-   "kind": "fn",
+   "cited_as": "0x433C54",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_433C7A",
+   "ours": "level::scene::combat::fire_trace::ObjectMask",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:9",
+   "role": "Какие объекты пропускает объектный проход — маска запроса оригинала против флагов объекта.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x433C7A",
+   "kind": "enum",
    "noisy_symbol": false
   },
   {
@@ -22659,7 +22736,7 @@
   {
    "rva_fn": "sub_480040",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:638",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -22791,7 +22868,7 @@
   {
    "rva_fn": "sub_4806D0",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:638",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -31764,7 +31841,7 @@
   {
    "rva_fn": "sub_4B36B0",
    "ours": "level::scene::load::static_level::needs_single_pass",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:646",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:648",
    "role": "Нужно ли слою на второй стадии рисоваться в ОДНОМ проходе с первой стадией `base`, а не своим.",
    "verified": "none",
    "wired": true,
@@ -32061,7 +32138,7 @@
   {
    "rva_fn": "sub_4B4A90",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:638",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -32083,7 +32160,7 @@
   {
    "rva_fn": "sub_4B4AAC",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:638",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -35265,7 +35342,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::debug::combat::GameScene::debug_advance_destruction",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:302",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:317",
    "role": "Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков (`Self::advance_destruction` ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.",
    "verified": "test",
    "wired": false,
@@ -37884,7 +37961,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::debug::combat::GameScene::debug_spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:310",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:325",
    "role": "Шов: волна обломков ctor `sub_4EE760` по СВОИМ aabb/hitpoint, без разрушения объекта — точечные проверки формул масштаба/скоростей/углов и расхода RNG за обломок.",
    "verified": "test",
    "wired": false,
@@ -38094,7 +38171,7 @@
   {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::debug::combat::GameScene::debug_advance_destruction",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:302",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:317",
    "role": "Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков (`Self::advance_destruction` ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.",
    "verified": "test",
    "wired": false,
@@ -52505,7 +52582,7 @@
   {
    "rva_fn": "sub_51F670",
    "ours": "level::scene::combat::throw::GameScene::release_shield",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:653",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:628",
    "role": "Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), точка падения — ровно точка прицела (разброса нет: `this+4 = *a3`), полёт тот же `_GrenadeTrace",
    "verified": "none",
    "wired": true,
@@ -54154,6 +54231,17 @@
   },
   {
    "rva_fn": "sub_5208F0",
+   "ours": "level::scene::combat::fire_trace::FireTrace",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:20",
+   "role": "Составная трасса выстрела. {ДИЗ sub_5BDB10 → sub_5B9540 → sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево уровня (объектов, в том числе створок дверей, в нём нет, {ДИЗ sub_427D40}) и об",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5208F0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5208F0",
    "ours": "level::scene::combat::shield::GameScene::shield_catching",
    "at": "crates/kdgame/src/level/scene/combat/shield.rs:221",
    "role": "Хвост `sub_5208F0`: упирается ли пуля `дуло → точка` в какой-либо щит. Луч не ограничен по длине и перекрывает всё остальное, что трасса нашла (побеждает последний щит пула).",
@@ -54177,9 +54265,9 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "level::scene::combat::throw::GameScene::bullet_trace_end",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:600",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:585",
    "role": "Конец трассы пули по направлению `delta` от дула: `sub_5208F0` берёт ближайшее из уровня (исход 2), объекта (4) и тела (3), иначе точка на `50` вдоль луча (`this+40 = origin + dir * 50`, исход 1).",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5208F0",
    "kind": "fn",
@@ -54188,9 +54276,9 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "level::scene::combat::throw::nearest_world_hit",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:866",
-   "role": "Ближайшее из двух, что видит шаг-рейкаст `sub_40DF10` и трасса `sub_5208F0` (исходы 2 и 4): меш уровня и части объектов.",
-   "verified": "none",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:842",
+   "role": "Ближайшее, что видит шаг-рейкаст `sub_40DF10` и трасса `sub_5208F0` (исходы 2 и 4): статичное октодерево уровня (без объектов) и объектный проход по живым матрицам деталей с маской снаряда ([`FireTrace::for_projectile`]:",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5208F0",
    "kind": "fn",
@@ -54453,7 +54541,7 @@
   {
    "rva_fn": "sub_520FE0",
    "ours": "level::scene::combat::throw::GameScene::throw_flight",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:565",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:559",
    "role": "Полёт брошенного предмета — парабола `sub_40DA40` с отскоками от уровня и частей объектов; общий для гранаты и щита (оба летят `_GrenadeTracer`, `sub_520FE0`).",
    "verified": "none",
    "wired": true,
@@ -54508,8 +54596,8 @@
   {
    "rva_fn": "sub_521180",
    "ours": "level::scene::combat::fire_trace::FireTrace",
-   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:7",
-   "role": "Составная трасса выстрела. {ДИЗ sub_5BDB10 → sub_5B9540 → sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево уровня (створок дверей в нём нет, {ДИЗ sub_427D40}) и объектный проход по ЖИВОЙ",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:20",
+   "role": "Составная трасса выстрела. {ДИЗ sub_5BDB10 → sub_5B9540 → sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево уровня (объектов, в том числе створок дверей, в нём нет, {ДИЗ sub_427D40}) и об",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_521180",
@@ -54565,7 +54653,7 @@
    "ours": "logic::world_trace::RayCast",
    "at": "crates/kdgame/src/logic/world/world_trace.rs:133",
    "role": "Всё, что умеет отвечать на запрос «до чего дошёл луч»: статичная [`WorldTrace`] или составная трасса сцены (статика плюс живые створки дверей — линия огня {ДИЗ sub_521180}). Нужен выстрелам, чтобы открытая дверь не была ",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_521180",
    "kind": "trait",
@@ -76160,7 +76248,7 @@
   {
    "rva_fn": "sub_55B060",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:638",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -76171,7 +76259,7 @@
   {
    "rva_fn": "sub_55B1F0",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:638",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -76193,7 +76281,7 @@
   {
    "rva_fn": "sub_55B24B",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:636",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:638",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -78299,7 +78387,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::debug::combat::GameScene::debug_hack_attempt",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:565",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:580",
    "role": "Шов чтения только для порта: шесть входов гейта взлома ([`Self::hack_attempt`]) наружу — parity-тест писателя имплантов сравнивает `wisdom_eff` гейта с тем, что показывает лист персонажа, НАСТОЯЩИМ чтением потребителя (`",
    "verified": "test",
    "wired": false,
@@ -108476,7 +108564,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::debug::combat::GameScene::debug_shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:296",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:311",
    "role": "Шов: выстрел В ТОЧКУ (`Self::shoot_at_point` ≙ `sub_5B71F0`): «исход 4» (пуля ловится мешом объекта) проверяется именно на нём — точка за стеклом, тело не нужно.",
    "verified": "test",
    "wired": false,
@@ -108488,7 +108576,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::debug::combat::GameScene::debug_shot_target",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:330",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:345",
    "role": "Шов: на что нацелен идущий сейчас выстрел. «Выстрел был» и «выстрел В ТОЧКУ был» — разные утверждения, и только второе добавляет `sub_5B71F0`; турновый тест иначе снаружи их не различит.",
    "verified": "test",
    "wired": false,
@@ -110096,8 +110184,8 @@
   {
    "rva_fn": "sub_5B9540",
    "ours": "level::scene::combat::fire_trace::FireTrace",
-   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:7",
-   "role": "Составная трасса выстрела. {ДИЗ sub_5BDB10 → sub_5B9540 → sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево уровня (створок дверей в нём нет, {ДИЗ sub_427D40}) и объектный проход по ЖИВОЙ",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:20",
+   "role": "Составная трасса выстрела. {ДИЗ sub_5BDB10 → sub_5B9540 → sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево уровня (объектов, в том числе створок дверей, в нём нет, {ДИЗ sub_427D40}) и об",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5B9540",
@@ -110426,7 +110514,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::throw::GameScene::detonate_blast",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:706",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:681",
    "role": "Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — тол",
    "verified": "none",
    "wired": true,
@@ -110987,7 +111075,7 @@
   {
    "rva_fn": "sub_5BA690",
    "ours": "level::scene::debug::combat::GameScene::debug_play_tracer_effect",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:498",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:513",
    "role": "Сыграть трассер выстрела между двумя точками — тем же путём, что пуля ([`Self::play_tracer_effect`], `sub_5BA690`); возвращает абсолютное время прилёта. Нужен капчуру ширины трассера.",
    "verified": "test",
    "wired": false,
@@ -112508,7 +112596,7 @@
   {
    "rva_fn": "sub_5BC4A0",
    "ours": "level::scene::combat::throw::ActiveThrow",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:842",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:817",
    "role": "Одна летящая граната — `GrenadeThrowManager` (`sub_5BE4D0`) + `ThrowActivity` (`sub_5BC4A0`) этой сцены.",
    "verified": "none",
    "wired": true,
@@ -112959,8 +113047,8 @@
   {
    "rva_fn": "sub_5BDB10",
    "ours": "level::scene::combat::fire_trace::FireTrace",
-   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:7",
-   "role": "Составная трасса выстрела. {ДИЗ sub_5BDB10 → sub_5B9540 → sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево уровня (створок дверей в нём нет, {ДИЗ sub_427D40}) и объектный проход по ЖИВОЙ",
+   "at": "crates/kdgame/src/level/scene/combat/fire_trace.rs:20",
+   "role": "Составная трасса выстрела. {ДИЗ sub_5BDB10 → sub_5B9540 → sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево уровня (объектов, в том числе створок дверей, в нём нет, {ДИЗ sub_427D40}) и об",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5BDB10",
@@ -113445,7 +113533,7 @@
   {
    "rva_fn": "sub_5BE4D0",
    "ours": "level::scene::combat::throw::ActiveThrow",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:842",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:817",
    "role": "Одна летящая граната — `GrenadeThrowManager` (`sub_5BE4D0`) + `ThrowActivity` (`sub_5BC4A0`) этой сцены.",
    "verified": "none",
    "wired": true,
@@ -113643,7 +113731,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::scene::combat::throw::GameScene::detonate_blast",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:706",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:681",
    "role": "Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — тол",
    "verified": "none",
    "wired": true,
@@ -113654,7 +113742,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::scene::combat::throw::GameScene::detonate_grenade",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:692",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:667",
    "role": "Детонация — `sub_5BE9C0`: эффект/звук/урон/двери/поджиг в КОНЕЧНОЙ точке полилинии, когда часы догнали порог. Механика взрыва перенесена из [`Self::throw_between`] без изменений (только точка и момент).",
    "verified": "none",
    "wired": true,
@@ -113709,7 +113797,7 @@
   {
    "rva_fn": "sub_5BEC50",
    "ours": "level::scene::combat::throw::GameScene::release_shield",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:653",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:628",
    "role": "Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), точка падения — ровно точка прицела (разброса нет: `this+4 = *a3`), полёт тот же `_GrenadeTrace",
    "verified": "none",
    "wired": true,
@@ -113775,7 +113863,7 @@
   {
    "rva_fn": "sub_5BEEE0",
    "ours": "level::scene::combat::throw::GameScene::release_shield",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:653",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:628",
    "role": "Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), точка падения — ровно точка прицела (разброса нет: `this+4 = *a3`), полёт тот же `_GrenadeTrace",
    "verified": "none",
    "wired": true,

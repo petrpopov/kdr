@@ -8,10 +8,10 @@ pub(in crate::level::scene) struct LevelData {
     pub(in crate::level::scene) system_config: SystemConfig,
     pub(in crate::level::scene) name: String,
     /// Статическая геометрия уровня как CPU-трейс ([`gameplay_trace_geometry`]), строится один раз при загрузке.
-    /// Служит выбору курсором и проверкам линии огня; видимость — отдельный трейс [`Self::vision_world_trace`].
+    /// Грани объектов в нём лежат со слепка загрузки и разрушения не знают — линия огня, пуля и граната идут по [`Self::fire_world_trace`] с объектным проходом (`FireTrace`); видимость — отдельный трейс [`Self::vision_world_trace`].
     /// НЕ делить с halo-геометрией [`GpuLevel`]: маски граней различаются.
     pub(in crate::level::scene) world_trace: WorldTrace,
-    /// Статичная трасса ЛИНИИ ОГНЯ: [`Self::world_trace`] без створок дверей ([`fire_trace_geometry`]); живые створки добавляет `FireTrace`.
+    /// Статичная трасса ЛИНИИ ОГНЯ, ПУЛИ и ГРАНАТЫ: [`Self::world_trace`] без граней объектов ([`fire_trace_geometry`]; {ДАН} на cityhall, h_house, china_town, police_dept, sewer, factory каждое размещение — деталь с дорожкой, в статике его граней нет); объекты добавляет объектный проход `FireTrace` по живой матрице, с маской запроса.
     pub(in crate::level::scene) fire_world_trace: WorldTrace,
     /// Трейс линии видимости ([`vision_trace_geometry`]): правило граней запроса видимости
     /// (`{ДИЗ sub_581CA0}` маска `1`, `{ДИЗ sub_425B50}` — грань блокирует, если в её флагах нет бита 0)
