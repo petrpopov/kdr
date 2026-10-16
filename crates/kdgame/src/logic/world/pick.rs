@@ -212,6 +212,29 @@ pub fn pick_ray_world(
     )
 }
 
+/// Где луч `origin + direction·t` (`direction` единичный) входит в объём тела: ящик позы, если он известен ([`BodyCandidate::posed`]), иначе цилиндр — стоячий или лежачий. Один объём на курсор и на пулю: обе трассы оригинала идут по мешу сущности.
+#[must_use]
+pub fn body_ray_distance(body: &BodyCandidate, origin: Vec3, direction: Vec3) -> Option<f32> {
+    match body.posed {
+        Some((low, high)) => ray_vs_aabb(origin, direction, low, high),
+        None => ray_vs_vertical_cylinder(
+            origin,
+            direction,
+            Vec3::from_array(body.base),
+            if body.lying {
+                LYING_PICK_RADIUS
+            } else {
+                BODY_PICK_RADIUS
+            },
+            if body.lying {
+                LYING_PICK_HEIGHT
+            } else {
+                BODY_PICK_HEIGHT
+            },
+        ),
+    }
+}
+
 /// Тело [`pick_ray`]/[`pick_ray_world`]; обе точки входа остались публичными.
 fn pick_ray_impl(
     origin: Vec3,
@@ -225,25 +248,8 @@ fn pick_ray_impl(
     let body_hit = bodies
         .iter()
         .filter_map(|body| {
-            match body.posed {
-                Some((low, high)) => ray_vs_aabb(origin, direction, low, high),
-                None => ray_vs_vertical_cylinder(
-                    origin,
-                    direction,
-                    Vec3::from_array(body.base),
-                    if body.lying {
-                        LYING_PICK_RADIUS
-                    } else {
-                        BODY_PICK_RADIUS
-                    },
-                    if body.lying {
-                        LYING_PICK_HEIGHT
-                    } else {
-                        BODY_PICK_HEIGHT
-                    },
-                ),
-            }
-            .filter(|&distance| (0.0..=max_distance).contains(&distance))
+            body_ray_distance(body, origin, direction)
+                .filter(|&distance| (0.0..=max_distance).contains(&distance))
             .map(|distance| (body.id, distance))
         })
         .min_by(|(_, a), (_, b)| a.total_cmp(b));
