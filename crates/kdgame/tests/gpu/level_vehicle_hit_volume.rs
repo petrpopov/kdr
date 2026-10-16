@@ -14,6 +14,9 @@ use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
 
+/// Нижний и верхний углы ящика позы.
+type PosedBox = ([f32; 3], [f32; 3]);
+
 struct SilentPlayer;
 
 impl SoundPlayer for SilentPlayer {
@@ -59,7 +62,7 @@ fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queu
     let _ = device.poll(wgpu::Maintain::Wait);
 }
 
-/// Самая большая машина cityhall (танк, если он заселён, иначе паук): после кадра у неё есть ящик позы шире человека, и стрелок с нулевой точностью из 3.5 единиц ранит её КАЖДОЙ долетевшей пулей.
+/// Машины cityhall: после кадра у каждой есть ящик позы шире человека, и стрелок с нулевой точностью из 3.5 единиц ранит машину КАЖДОЙ долетевшей пулей. Машины перебираются от широкой к узкой: берётся первая, по которой нашлась чистая линия (часть стоит в геометрии уровня).
 #[test]
 fn a_zero_accuracy_burst_from_close_range_lands_every_bullet_on_a_machine() {
     let (device, queue) = test_device();
@@ -68,35 +71,20 @@ fn a_zero_accuracy_burst_from_close_range_lands_every_bullet_on_a_machine() {
     let mut scene = GameScene::load(assets, "cityhall").expect("cityhall must load");
     render_frame(&mut scene, &device, &queue);
 
-    let machines: Vec<usize> = scene
+    let width = |b: PosedBox| (b.1[0] - b.0[0]).max(b.1[1] - b.0[1]);
+    let mut machines: Vec<(usize, PosedBox)> = scene
         .bodies()
         .filter(|(_, p)| p.is_vehicle && p.health.is_some())
         .map(|(i, _)| i)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .filter_map(|m| scene.debug_bullet_posed_box(m).map(|b| (m, b)))
         .collect();
-    assert!(!machines.is_empty(), "на cityhall есть машины");
-    let width = |b: ([f32; 3], [f32; 3])| (b.1[0] - b.0[0]).max(b.1[1] - b.0[1]);
-    let machine = machines
-        .iter()
-        .copied()
-        .max_by(|&a, &b| {
-            let wa = scene.debug_bullet_posed_box(a).map_or(0.0, width);
-            let wb = scene.debug_bullet_posed_box(b).map_or(0.0, width);
-            wa.total_cmp(&wb)
-        })
-        .expect("машина");
-    let posed = scene
-        .debug_bullet_posed_box(machine)
-        .expect("после кадра у машины есть ящик позы");
-    eprintln!(
-        "machine #{machine} {}: posed box {posed:?}",
-        scene.body(machine).sys_name
-    );
     assert!(
-        width(posed) > 1.0,
-        "машина шире цилиндра человека (диаметр 1.0): {posed:?}"
+        !machines.is_empty(),
+        "после кадра у машин cityhall есть ящики позы"
     );
-
-    // Стрелок — любой вооружённый человек; ставится в 3.5 единицах от машины, перебором направлений до первого спуска с чистой линией.
+    machines.sort_by(|a, b| width(b.1).total_cmp(&width(a.1)));
     let shooter = scene
         .bodies()
         .find(|(_, p)| {
@@ -106,55 +94,78 @@ fn a_zero_accuracy_burst_from_close_range_lands_every_bullet_on_a_machine() {
         })
         .map(|(i, _)| i)
         .expect("на cityhall есть вооружённый человек");
-    let at = scene.body(machine).position;
-    let centre = [
-        (posed.0[0] + posed.1[0]) * 0.5,
-        (posed.0[1] + posed.1[1]) * 0.5,
-    ];
-    let reach = 3.5 + width(posed) * 0.5;
+
     let (mut arrived, mut landed) = (0, 0);
-    for step in 0..16 {
-        let angle = step as f32 * std::f32::consts::TAU / 16.0;
-        {
-            let body = scene.body_mut(shooter);
-            body.position = [
-                centre[0] + reach * angle.cos(),
-                centre[1] + reach * angle.sin(),
-                at[2],
-            ];
-            body.accuracy_bonus = -10_000;
-            body.current_mp = Some(5000);
-            if let Some((slot, _)) = kdgame::logic::carried::armed_slot(&body.inventory, &tables) {
-                assert!(kdgame::logic::carried::set_rounds(
-                    &mut body.inventory,
-                    slot,
-                    100
-                ));
+    let mut machine = machines[0].0;
+    'machines: for &(candidate, posed) in &machines {
+        machine = candidate;
+        eprintln!(
+            "machine #{machine} {}: posed box {posed:?}",
+            scene.body(machine).sys_name
+        );
+        assert!(
+            width(posed) > 1.0,
+            "машина шире цилиндра человека (диаметр 1.0): {posed:?}"
+        );
+        let ground = scene.body(machine).position[2];
+        let centre = [
+            (posed.0[0] + posed.1[0]) * 0.5,
+            (posed.0[1] + posed.1[1]) * 0.5,
+        ];
+        let reach = 3.5 + width(posed) * 0.5;
+        for step in 0..16 {
+            let angle = step as f32 * std::f32::consts::TAU / 16.0;
+            assert!(scene.debug_place_body(
+                shooter,
+                [
+                    centre[0] + reach * angle.cos(),
+                    centre[1] + reach * angle.sin(),
+                    ground,
+                ],
+            ));
+            {
+                let body = scene.body_mut(shooter);
+                body.accuracy_bonus = -10_000;
+                body.current_mp = Some(5000);
+                if let Some((slot, _)) =
+                    kdgame::logic::carried::armed_slot(&body.inventory, &tables)
+                {
+                    assert!(kdgame::logic::carried::set_rounds(
+                        &mut body.inventory,
+                        slot,
+                        100
+                    ));
+                }
+            }
+            // Дуло — кость НАРИСОВАННОЙ фигуры: кадр применяет пуш трансформа.
+            render_frame(&mut scene, &device, &queue);
+            if let Some(health) = scene.body(machine).health {
+                scene.body_mut(machine).health = Some(kdgame::logic::health::Health {
+                    current: health.max,
+                    max: health.max,
+                });
+            }
+            scene.debug_drain_trace();
+            if !scene.debug_fire_between(shooter, machine) {
+                continue;
+            }
+            scene.debug_finish_shot();
+            for event in scene.debug_drain_trace() {
+                if event.kind == "shot_hit" && event.target == Some(machine) {
+                    arrived += 1;
+                    landed += usize::from(event.data.contains("landed=true"));
+                }
+            }
+            if arrived >= 8 {
+                break 'machines;
             }
         }
-        if let Some(health) = scene.body(machine).health {
-            scene.body_mut(machine).health = Some(kdgame::logic::health::Health {
-                current: health.max,
-                max: health.max,
-            });
-        }
-        scene.debug_drain_trace();
-        if !scene.debug_fire_between(shooter, machine) {
-            continue;
-        }
-        scene.debug_finish_shot();
-        for event in scene.debug_drain_trace() {
-            if event.kind == "shot_hit" && event.target == Some(machine) {
-                arrived += 1;
-                landed += usize::from(event.data.contains("landed=true"));
-            }
-        }
-        if arrived >= 8 {
+        if arrived > 0 {
             break;
         }
     }
     eprintln!("machine #{machine}: landed {landed} of {arrived}");
-    assert!(arrived > 0, "ни одна пуля не долетела до машины");
+    assert!(arrived > 0, "ни одна пуля не долетела ни до одной машины");
     assert_eq!(
         landed, arrived,
         "вплотную к машине исход решает трасса по её корпусу: попало {landed} из {arrived}"

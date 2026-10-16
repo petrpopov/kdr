@@ -468,6 +468,21 @@ impl GameScene {
         true
     }
 
+    /// Шов: поставить тело в точку вместе с НАРИСОВАННОЙ фигурой — тот же разовый пуш трансформа, что у поворота ([`Self::set_body_facing`]): кость дула и ящик позы считаются по фигуре, и одной записи в расстановку им мало. Гекс не трогается.
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_place_body(&mut self, number: usize, position: [f32; 3]) -> bool {
+        let Some(placement) = self.try_body_mut(number) else {
+            return false;
+        };
+        placement.position = position;
+        let facing = placement.facing_degrees.to_radians();
+        self.set_body_facing(number, facing);
+        self.overlay.invalidate();
+        self.cursor.pick_dirty = true;
+        true
+    }
+
     /// Шов headless-прогона: заспавнить тело `sys_id` и посадить на `hex` — тот же [`Self::script_spawn`], что зовёт скриптовый `spawnz`, плюс телепорт. `0` — имя не разродилось телом (диагностику печатает [`Self::script_spawn`]).
     /// Возвращается номер НОВОГО тела (разность реестра до/после): раньше возвращалось значение [`Self::script_spawn`] (СКОЛЬКО посажено) и телепортировалось тело #1 к чужому `hex` — на china_town шов двигал патрульный дрон вместо свежего штурмовика.
     #[doc(hidden)]

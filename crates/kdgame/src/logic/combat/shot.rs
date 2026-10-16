@@ -309,7 +309,7 @@ pub fn line_of_fire(
             // Объём тела — ящик позы машины или цилиндр ({ДИЗ 0x51FFD0}: трасса идёт по мешу сущности, `sub_547DA0`).
             body_ray_distance(body, muzzle, direction)
                 .filter(|t| *t < distance)
-            .map(|t| (body.id, t))
+                .map(|t| (body.id, t))
         })
         .min_by(|(_, a), (_, b)| a.total_cmp(b));
 
@@ -397,7 +397,10 @@ mod tests {
         match line_of_fire(muzzle, aim, None, &[tank]) {
             LineOfFire::BlockedByBody { id, distance, .. } => {
                 assert_eq!(id, 7);
-                assert!((distance - 2.0).abs() < 1e-4, "вход в ящик на x=2, {distance}");
+                assert!(
+                    (distance - 2.0).abs() < 1e-4,
+                    "вход в ящик на x=2, {distance}"
+                );
             }
             other => panic!("ящик машины обязан поймать луч, получили {other:?}"),
         }

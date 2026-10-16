@@ -20,7 +20,8 @@ fn sky_duel(distance: f32) -> (GameScene, usize, usize) {
         else {
             continue;
         };
-        let Some((_weapon, Some(ammo))) = GameScene::body_weapon(placement, &scene.level.item_tables)
+        let Some((_weapon, Some(ammo))) =
+            GameScene::body_weapon(placement, &scene.level.item_tables)
         else {
             continue;
         };
@@ -60,7 +61,10 @@ fn sky_duel(distance: f32) -> (GameScene, usize, usize) {
 
 /// Один спуск до конца: события `shot_hit` по цели — `(сколько пуль долетело, сколько из них попало)`.
 fn pull_once(scene: &mut GameScene, shooter: usize, target: usize) -> (usize, usize) {
-    if let Some(health) = scene.try_body(target).and_then(|placement| placement.health) {
+    if let Some(health) = scene
+        .try_body(target)
+        .and_then(|placement| placement.health)
+    {
         scene.body_mut(target).health = Some(crate::logic::health::Health {
             current: health.max,
             max: health.max,
@@ -125,7 +129,10 @@ fn the_same_shot_at_a_man_still_misses_sometimes() {
         landed += l;
     }
     assert!(arrived >= 12, "пули долетели: {arrived}");
-    assert!(landed < arrived, "по человеку промахи бывают: {landed} из {arrived}");
+    assert!(
+        landed < arrived,
+        "по человеку промахи бывают: {landed} из {arrived}"
+    );
 }
 
 /// {ДИЗ 0x5BDF90} подбор отклонения промаха по машине вплотную: кандидат, бьющий в цель, не годен, а бьют все восемь — остаётся запасное `full·rand`, и его луч снова в ящике машины. Кандидаты — объёмы сцены ([`GameScene::bullet_bodies`]): ящик позы машины, а не цилиндр.

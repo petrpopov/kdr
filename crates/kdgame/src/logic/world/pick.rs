@@ -250,7 +250,7 @@ fn pick_ray_impl(
         .filter_map(|body| {
             body_ray_distance(body, origin, direction)
                 .filter(|&distance| (0.0..=max_distance).contains(&distance))
-            .map(|distance| (body.id, distance))
+                .map(|distance| (body.id, distance))
         })
         .min_by(|(_, a), (_, b)| a.total_cmp(b));
 

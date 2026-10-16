@@ -1920,7 +1920,12 @@ pub(in crate::level::scene) fn scatter_miss_in(
         }
         let dir_k = cand / clen;
         // {ДИЗ 0x51FFD0} луч без конца: ближайшее тело ищется от `1.0e10`, а не до точки прицела — тело ЗА целью тоже задевается.
-        match shot::line_of_fire(muzzle, muzzle + dir_k * CANDIDATE_RAY_REACH, None, candidates) {
+        match shot::line_of_fire(
+            muzzle,
+            muzzle + dir_k * CANDIDATE_RAY_REACH,
+            None,
+            candidates,
+        ) {
             shot::LineOfFire::BlockedByBody { id, distance, .. } => {
                 let hit = id as usize;
                 if hit == target_index {
