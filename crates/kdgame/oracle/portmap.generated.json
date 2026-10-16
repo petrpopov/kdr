@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12245,
-  "distinct_addresses": 5245,
-  "distinct_symbols": 3567,
+  "entries": 12270,
+  "distinct_addresses": 5253,
+  "distinct_symbols": 3574,
   "wired_false": 166,
   "verified_gold": 562,
-  "verified_test": 5562,
-  "verified_none": 6121,
+  "verified_test": 5569,
+  "verified_none": 6139,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -122,7 +122,7 @@
   {
    "rva_fn": "sub_401720",
    "ours": "level::scene::state::destruction::Destruction::scattered_item_frame",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:38",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:43",
    "role": "Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (по",
    "verified": "none",
    "wired": true,
@@ -1455,7 +1455,7 @@
   {
    "rva_fn": "sub_4048D0",
    "ours": "level::particles::beams::MarkKind",
-   "at": "crates/kdgame/src/level/particles/beams.rs:703",
+   "at": "crates/kdgame/src/level/particles/beams.rs:775",
    "role": "Подвид декали `MarkEffect` (id 31) — дискриминатор, первая СТРОКА-параметр слоя ({ДИЗ} `sub_49CE60` case 31: цепочка `sub_4048D0(v181, \"constmark\"/\"splash\"/\"dmark\"/\"blood\")`).",
    "verified": "test",
    "wired": true,
@@ -2511,7 +2511,7 @@
   {
    "rva_fn": "sub_40E580",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:690",
+   "at": "crates/kdgame/src/level/effects/mod.rs:699",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -2544,7 +2544,7 @@
   {
    "rva_fn": "sub_40E580",
    "ours": "level::scene::state::destruction::Destruction::scattered_item_frame",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:38",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:43",
    "role": "Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (по",
    "verified": "none",
    "wired": true,
@@ -2566,7 +2566,7 @@
   {
    "rva_fn": "sub_40E9F0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -2853,7 +2853,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::scene::state::destruction::Destruction::scattered_item_frame",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:38",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:43",
    "role": "Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (по",
    "verified": "none",
    "wired": true,
@@ -2897,7 +2897,7 @@
   {
    "rva_fn": "sub_40F4CE",
    "ours": "level::scene::combat::debris::resolve_scattered_kind",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:333",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:379",
    "role": "GPU-вход одного вида лежащего предмета: конвейер как у скинов тел (`resolve_character_kind`), но",
    "verified": "none",
    "wired": true,
@@ -2919,7 +2919,7 @@
   {
    "rva_fn": "sub_40F4F9",
    "ours": "level::scene::combat::debris::resolve_scattered_kind",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:333",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:379",
    "role": "GPU-вход одного вида лежащего предмета: конвейер как у скинов тел (`resolve_character_kind`), но",
    "verified": "none",
    "wired": true,
@@ -2996,7 +2996,7 @@
   {
    "rva_fn": "sub_40F632",
    "ours": "level::scene::state::destruction::Destruction::scattered_item_frame",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:38",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:43",
    "role": "Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (по",
    "verified": "none",
    "wired": true,
@@ -3229,7 +3229,7 @@
   {
    "rva_fn": "sub_414E50",
    "ours": "level::particles::beams::MarkSystem::intensity",
-   "at": "crates/kdgame/src/level/particles/beams.rs:804",
+   "at": "crates/kdgame/src/level/particles/beams.rs:876",
    "role": "Яркость декали в `[0, 1]` и белая ли она без учёта `Color` — ЕДИНЫЙ закон `sub_414F30` + обновлений декалей (`sub_415170`, `sub_414E50`).",
    "verified": "none",
    "wired": true,
@@ -3240,7 +3240,7 @@
   {
    "rva_fn": "sub_414F30",
    "ours": "level::particles::beams::MarkSystem::intensity",
-   "at": "crates/kdgame/src/level/particles/beams.rs:804",
+   "at": "crates/kdgame/src/level/particles/beams.rs:876",
    "role": "Яркость декали в `[0, 1]` и белая ли она без учёта `Color` — ЕДИНЫЙ закон `sub_414F30` + обновлений декалей (`sub_415170`, `sub_414E50`).",
    "verified": "none",
    "wired": true,
@@ -3251,7 +3251,7 @@
   {
    "rva_fn": "sub_414F30",
    "ours": "level::particles::beams::MarkSystem::project_onto",
-   "at": "crates/kdgame/src/level/particles/beams.rs:775",
+   "at": "crates/kdgame/src/level/particles/beams.rs:847",
    "role": "Проецирует декаль на геометрию уровня ({ДИЗ sub_41DA60}: при создании метки `sub_424360` собирает меш из треугольников под центром). Один раз: геометрия статична, перепроекция `sub_414F30` дала бы тот же меш. Геометрия б",
    "verified": "test",
    "wired": true,
@@ -3273,7 +3273,7 @@
   {
    "rva_fn": "sub_415170",
    "ours": "level::particles::beams::MarkSystem::intensity",
-   "at": "crates/kdgame/src/level/particles/beams.rs:804",
+   "at": "crates/kdgame/src/level/particles/beams.rs:876",
    "role": "Яркость декали в `[0, 1]` и белая ли она без учёта `Color` — ЕДИНЫЙ закон `sub_414F30` + обновлений декалей (`sub_415170`, `sub_414E50`).",
    "verified": "none",
    "wired": true,
@@ -3592,7 +3592,7 @@
   {
    "rva_fn": "sub_41DA60",
    "ours": "level::particles::beams::MarkSystem::project_onto",
-   "at": "crates/kdgame/src/level/particles/beams.rs:775",
+   "at": "crates/kdgame/src/level/particles/beams.rs:847",
    "role": "Проецирует декаль на геометрию уровня ({ДИЗ sub_41DA60}: при создании метки `sub_424360` собирает меш из треугольников под центром). Один раз: геометрия статична, перепроекция `sub_414F30` дала бы тот же меш. Геометрия б",
    "verified": "test",
    "wired": true,
@@ -3890,7 +3890,7 @@
   {
    "rva_fn": "sub_41EF70",
    "ours": "level::particles::beams::MarkSystem::intensity",
-   "at": "crates/kdgame/src/level/particles/beams.rs:804",
+   "at": "crates/kdgame/src/level/particles/beams.rs:876",
    "role": "Яркость декали в `[0, 1]` и белая ли она без учёта `Color` — ЕДИНЫЙ закон `sub_414F30` + обновлений декалей (`sub_415170`, `sub_414E50`).",
    "verified": "none",
    "wired": true,
@@ -4012,7 +4012,7 @@
   {
    "rva_fn": "sub_420650",
    "ours": "level::particles::beams::MarkSystem::intensity",
-   "at": "crates/kdgame/src/level/particles/beams.rs:804",
+   "at": "crates/kdgame/src/level/particles/beams.rs:876",
    "role": "Яркость декали в `[0, 1]` и белая ли она без учёта `Color` — ЕДИНЫЙ закон `sub_414F30` + обновлений декалей (`sub_415170`, `sub_414E50`).",
    "verified": "none",
    "wired": true,
@@ -4672,7 +4672,7 @@
   {
    "rva_fn": "sub_424360",
    "ours": "level::particles::beams::MarkSystem::project_onto",
-   "at": "crates/kdgame/src/level/particles/beams.rs:775",
+   "at": "crates/kdgame/src/level/particles/beams.rs:847",
    "role": "Проецирует декаль на геометрию уровня ({ДИЗ sub_41DA60}: при создании метки `sub_424360` собирает меш из треугольников под центром). Один раз: геометрия статична, перепроекция `sub_414F30` дала бы тот же меш. Геометрия б",
    "verified": "test",
    "wired": true,
@@ -5918,7 +5918,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -5929,7 +5929,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::scene::combat::destruction::GameScene::blow_doors_open",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:53",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:94",
    "role": "Распахивает каждую дверь, которой достаёт взрыв — ЕДИНСТВЕННЫЙ рантайм-триггер дверей:",
    "verified": "test",
    "wired": true,
@@ -5940,7 +5940,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:262",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:303",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -5951,7 +5951,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::scene::combat::destruction::GameScene::hide_blown_door_meshes",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:141",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:182",
    "role": "Выбитый взрывом объект исчезает с экрана целиком: сущность оригинала — владелец ВСЕХ деталей с этим `Name` (конструктор `sub_436100` обходит диапазон деталей и пишет себя в каждую, `+2216`), `Entity::ForceOpen` открывает",
    "verified": "none",
    "wired": true,
@@ -5962,7 +5962,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::scene::combat::destruction::GameScene::smash_destructibles",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:397",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:438",
    "role": "≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`ob",
    "verified": "test",
    "wired": true,
@@ -6117,7 +6117,7 @@
   {
    "rva_fn": "sub_430D95",
    "ours": "level::scene::combat::destruction::GameScene::smash_destructibles",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:397",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:438",
    "role": "≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`ob",
    "verified": "test",
    "wired": true,
@@ -6194,7 +6194,7 @@
   {
    "rva_fn": "sub_430EA0",
    "ours": "level::scene::combat::destruction::GameScene::smash_destructibles",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:397",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:438",
    "role": "≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`ob",
    "verified": "test",
    "wired": true,
@@ -6447,7 +6447,7 @@
   {
    "rva_fn": "sub_436100",
    "ours": "level::scene::combat::destruction::GameScene::hide_blown_door_meshes",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:141",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:182",
    "role": "Выбитый взрывом объект исчезает с экрана целиком: сущность оригинала — владелец ВСЕХ деталей с этим `Name` (конструктор `sub_436100` обходит диапазон деталей и пишет себя в каждую, `+2216`), `Entity::ForceOpen` открывает",
    "verified": "none",
    "wired": true,
@@ -6671,7 +6671,7 @@
   {
    "rva_fn": "sub_4368E0",
    "ours": "level::scene::combat::destruction::GameScene::blow_doors_open",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:53",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:94",
    "role": "Распахивает каждую дверь, которой достаёт взрыв — ЕДИНСТВЕННЫЙ рантайм-триггер дверей:",
    "verified": "test",
    "wired": true,
@@ -6682,7 +6682,7 @@
   {
    "rva_fn": "sub_4368E0",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:262",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:303",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -6915,7 +6915,7 @@
   {
    "rva_fn": "sub_436BF0",
    "ours": "level::scene::combat::destruction::GameScene::restore_destroyed_objects",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:190",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:231",
    "role": "Разрушения ПРОШЛЫХ заходов на свежую",
    "verified": "none",
    "wired": true,
@@ -7091,7 +7091,7 @@
   {
    "rva_fn": "sub_437170",
    "ours": "level::scene::combat::destruction::GameScene::blow_doors_open",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:53",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:94",
    "role": "Распахивает каждую дверь, которой достаёт взрыв — ЕДИНСТВЕННЫЙ рантайм-триггер дверей:",
    "verified": "test",
    "wired": true,
@@ -7828,6 +7828,17 @@
   },
   {
    "rva_fn": "sub_43BB80",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_43BB80",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_43BB80",
    "ours": "model::skel",
    "at": "crates/kdgame/src/model/skel.rs:1",
    "role": "Читатель `.SKEL` — собственного формата клипов анимации `kdgame.exe`, а не `vis_mesh.dll`.",
@@ -7864,6 +7875,17 @@
    "ours": "level::gpu::materials::ScatteredItemKind",
    "at": "crates/kdgame/src/level/gpu/materials.rs:182",
    "role": "Один вид лежащего предмета — скин `Animations/skins/items/<item_model>.skin` (`{ДИЗ 0x40F350}`: ScatteredItem::ctor грузит его тем же загрузчиком `sub_43BF40`, что проп в руке; скелет `Animations/anims/items/item.skel` о",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_43BF40",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_43BF40",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_43BF40",
@@ -13409,6 +13431,17 @@
   },
   {
    "rva_fn": "sub_4566E0",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4566E0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4566E0",
    "ours": "level::skin_pass",
    "at": "crates/kdgame/src/level/skin_pass/mod.rs:1",
    "role": "GPU-сторона всего населения уровня: несколько расставленных анимированных тел (`crate::level::gpu::PlacedCharacterInstance`), каждое со своей позой и перекрёстным затуханием, рисуются по общим ресурсам на ВИД, а не на те",
@@ -13498,7 +13531,7 @@
   {
    "rva_fn": "sub_4567C0",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:599",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -13594,6 +13627,17 @@
    "kind": "fn",
    "noisy_symbol": false,
    "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_45683D",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x45683D",
+   "kind": "struct",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_458FB0",
@@ -27747,8 +27791,19 @@
   },
   {
    "rva_fn": "sub_4969D0",
+   "ours": "level::effects::EffectManager::model_tracer_draws",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1025",
+   "role": "Летящие модели-трассеры живых эффектов на кадр в порядке порождения (слот 2 `sub_4DEE10`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4969D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4969D0",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:599",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -27968,7 +28023,7 @@
   {
    "rva_fn": "sub_49BF30",
    "ours": "level::effects::EffectManager",
-   "at": "crates/kdgame/src/level/effects/mod.rs:500",
+   "at": "crates/kdgame/src/level/effects/mod.rs:509",
    "role": "Владелец живых эффектов (`0x4A2490` и соседи). RTTI-скан менеджера не видит: ни `sub_49BF30`, ни",
    "verified": "test",
    "wired": true,
@@ -27979,7 +28034,7 @@
   {
    "rva_fn": "sub_49BF30",
    "ours": "level::effects::EffectManager::play",
-   "at": "crates/kdgame/src/level/effects/mod.rs:614",
+   "at": "crates/kdgame/src/level/effects/mod.rs:623",
    "role": "`sub_49BF30` — `play(name, from[3], to[3])`: породить все слои системы между двумя точками.",
    "verified": "test",
    "wired": true,
@@ -27990,7 +28045,7 @@
   {
    "rva_fn": "sub_49BF30",
    "ours": "level::effects::EffectManager::play_two_point",
-   "at": "crates/kdgame/src/level/effects/mod.rs:654",
+   "at": "crates/kdgame/src/level/effects/mod.rs:663",
    "role": "≙ `sub_49BF30` — двухточечная `play(name, from, to)`: эффект патрона ПО КОСТИ живой цели",
    "verified": "test",
    "wired": true,
@@ -28034,7 +28089,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::effects::EffectManager::play",
-   "at": "crates/kdgame/src/level/effects/mod.rs:614",
+   "at": "crates/kdgame/src/level/effects/mod.rs:623",
    "role": "`sub_49BF30` — `play(name, from[3], to[3])`: породить все слои системы между двумя точками.",
    "verified": "test",
    "wired": true,
@@ -28045,7 +28100,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:690",
+   "at": "crates/kdgame/src/level/effects/mod.rs:699",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -28056,7 +28111,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::effects::EffectManager::play_two_point",
-   "at": "crates/kdgame/src/level/effects/mod.rs:654",
+   "at": "crates/kdgame/src/level/effects/mod.rs:663",
    "role": "≙ `sub_49BF30` — двухточечная `play(name, from, to)`: эффект патрона ПО КОСТИ живой цели",
    "verified": "test",
    "wired": true,
@@ -28122,7 +28177,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::beams::MarkKind",
-   "at": "crates/kdgame/src/level/particles/beams.rs:703",
+   "at": "crates/kdgame/src/level/particles/beams.rs:775",
    "role": "Подвид декали `MarkEffect` (id 31) — дискриминатор, первая СТРОКА-параметр слоя ({ДИЗ} `sub_49CE60` case 31: цепочка `sub_4048D0(v181, \"constmark\"/\"splash\"/\"dmark\"/\"blood\")`).",
    "verified": "test",
    "wired": true,
@@ -28232,7 +28287,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:262",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:303",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -28287,7 +28342,7 @@
   {
    "rva_fn": "sub_49D533",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:690",
+   "at": "crates/kdgame/src/level/effects/mod.rs:699",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -28386,7 +28441,7 @@
   {
    "rva_fn": "sub_49E780",
    "ours": "level::effects::EffectManager::play_at",
-   "at": "crates/kdgame/src/level/effects/mod.rs:727",
+   "at": "crates/kdgame/src/level/effects/mod.rs:736",
    "role": "`sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с выключателем (набор `sub_49EA10`). Ключ возвращается",
    "verified": "test",
    "wired": true,
@@ -28397,7 +28452,7 @@
   {
    "rva_fn": "sub_49E780",
    "ours": "level::effects::EffectManager::play_fresh_meat",
-   "at": "crates/kdgame/src/level/effects/mod.rs:789",
+   "at": "crates/kdgame/src/level/effects/mod.rs:798",
    "role": "`sub_49E780` — летящие куски с кровавым следом. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:",
    "verified": "test",
    "wired": true,
@@ -28463,7 +28518,7 @@
   {
    "rva_fn": "sub_49EA10",
    "ours": "level::effects::EffectManager::play_at",
-   "at": "crates/kdgame/src/level/effects/mod.rs:727",
+   "at": "crates/kdgame/src/level/effects/mod.rs:736",
    "role": "`sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с выключателем (набор `sub_49EA10`). Ключ возвращается",
    "verified": "test",
    "wired": true,
@@ -28529,7 +28584,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::effects::EffectManager::play",
-   "at": "crates/kdgame/src/level/effects/mod.rs:614",
+   "at": "crates/kdgame/src/level/effects/mod.rs:623",
    "role": "`sub_49BF30` — `play(name, from[3], to[3])`: породить все слои системы между двумя точками.",
    "verified": "test",
    "wired": true,
@@ -28540,7 +28595,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::effects::EffectManager::play_shot",
-   "at": "crates/kdgame/src/level/effects/mod.rs:635",
+   "at": "crates/kdgame/src/level/effects/mod.rs:644",
    "role": "≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3, `0x5BA33F fstp [edi+0x4C]`):",
    "verified": "test",
    "wired": true,
@@ -28551,7 +28606,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::effects::EffectManager::play_two_point",
-   "at": "crates/kdgame/src/level/effects/mod.rs:654",
+   "at": "crates/kdgame/src/level/effects/mod.rs:663",
    "role": "≙ `sub_49BF30` — двухточечная `play(name, from, to)`: эффект патрона ПО КОСТИ живой цели",
    "verified": "test",
    "wired": true,
@@ -28606,7 +28661,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:599",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -28617,7 +28672,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::beams::ModelTracerSystem::flight_time",
-   "at": "crates/kdgame/src/level/particles/beams.rs:661",
+   "at": "crates/kdgame/src/level/particles/beams.rs:700",
    "role": "Полёт `dist/VelFactor` — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x26/0x27: `dist/VelFactor + eps`).",
    "verified": "test",
    "wired": true,
@@ -28859,7 +28914,7 @@
   {
    "rva_fn": "sub_4A0270",
    "ours": "level::effects::EffectHandle",
-   "at": "crates/kdgame/src/level/effects/mod.rs:477",
+   "at": "crates/kdgame/src/level/effects/mod.rs:486",
    "role": "Ключ вставки в живой список — `mgr+16`, монотонный счётчик. Все слои ОДНОЙ системы получают один",
    "verified": "test",
    "wired": true,
@@ -28870,7 +28925,7 @@
   {
    "rva_fn": "sub_4A0270",
    "ours": "level::effects::EffectManager::extinguish",
-   "at": "crates/kdgame/src/level/effects/mod.rs:872",
+   "at": "crates/kdgame/src/level/effects/mod.rs:881",
    "role": "Смерть RiskSite ≙ слот 0 `sub_526480`: снять эффект группы мгновенно (`sub_546470` → `sub_4A0270`)",
    "verified": "none",
    "wired": true,
@@ -28881,7 +28936,7 @@
   {
    "rva_fn": "sub_4A0270",
    "ours": "level::effects::EffectManager::stop",
-   "at": "crates/kdgame/src/level/effects/mod.rs:808",
+   "at": "crates/kdgame/src/level/effects/mod.rs:817",
    "role": "`sub_4A0270` — мгновенное удаление по ключу без затухания: `equal_range` → `vtable[0](1)` =",
    "verified": "test",
    "wired": true,
@@ -28903,7 +28958,7 @@
   {
    "rva_fn": "sub_4A03B0",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:262",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:303",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -28914,7 +28969,7 @@
   {
    "rva_fn": "sub_4A03B0",
    "ours": "level::scene::combat::destruction::GameScene::hide_blown_door_meshes",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:141",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:182",
    "role": "Выбитый взрывом объект исчезает с экрана целиком: сущность оригинала — владелец ВСЕХ деталей с этим `Name` (конструктор `sub_436100` обходит диапазон деталей и пишет себя в каждую, `+2216`), `Entity::ForceOpen` открывает",
    "verified": "none",
    "wired": true,
@@ -28925,7 +28980,7 @@
   {
    "rva_fn": "sub_4A0790",
    "ours": "level::effects::EffectManager::play_destruct",
-   "at": "crates/kdgame/src/level/effects/mod.rs:713",
+   "at": "crates/kdgame/src/level/effects/mod.rs:722",
    "role": "`sub_4A0790` — визуал разрушения объекта. От «посадки на землю» отличается:",
    "verified": "test",
    "wired": true,
@@ -28969,7 +29024,7 @@
   {
    "rva_fn": "sub_4A0790",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:262",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:303",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -29080,7 +29135,7 @@
   {
    "rva_fn": "sub_4A2490",
    "ours": "level::effects::EffectManager",
-   "at": "crates/kdgame/src/level/effects/mod.rs:500",
+   "at": "crates/kdgame/src/level/effects/mod.rs:509",
    "role": "Владелец живых эффектов (`0x4A2490` и соседи). RTTI-скан менеджера не видит: ни `sub_49BF30`, ни",
    "verified": "test",
    "wired": true,
@@ -29091,7 +29146,7 @@
   {
    "rva_fn": "sub_4A2490",
    "ours": "level::effects::EffectManager::push",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1155",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1174",
    "role": "Вставка без вытеснения: живой список оригинала (`0x4A2490`, RB-дерево) верхней границы не имеет;",
    "verified": "gold",
    "wired": true,
@@ -29102,7 +29157,7 @@
   {
    "rva_fn": "sub_4A2490",
    "ours": "level::effects::EffectManager::tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:821",
+   "at": "crates/kdgame/src/level/effects/mod.rs:830",
    "role": "`0x4A2490` — кадровый тик, два прохода как в дизассемблере:",
    "verified": "test",
    "wired": true,
@@ -29212,7 +29267,7 @@
   {
    "rva_fn": "sub_4A57D0",
    "ours": "level::scene::load::fresh_scene::bus_routes_of",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:738",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:739",
    "role": "Маршруты автобусов `.bsp` ≙ ветка вида 0 `sub_4A57D0` при загрузке: куски в клетках, ключ —",
    "verified": "none",
    "wired": true,
@@ -34803,7 +34858,7 @@
   {
    "rva_fn": "sub_4D0430",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:262",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:303",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -34814,7 +34869,7 @@
   {
    "rva_fn": "sub_4D0430",
    "ours": "level::scene::state::destruction::Destruction::spawn_glass_shards",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:162",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:169",
    "role": "≙ `sub_4D0430` — осколки СТЕКЛА: мировые треугольники меша части, нарезанные до `MaxSquare` слоя, по осколку на треугольник. Параметры — {ДАН} слой `GlassDestruct` системы `wood_destruct`, читаются ИМЕННО ([`EffectDef::p",
    "verified": "none",
    "wired": true,
@@ -34836,7 +34891,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:262",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:303",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -34859,7 +34914,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::state::destruction::Destruction::advance_destruction",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:438",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:445",
    "role": "Тик ПОЛЁТА осколков и обломков — подшаг кадра, как у оригинала:",
    "verified": "none",
    "wired": true,
@@ -34870,23 +34925,12 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::state::destruction::Destruction::shard_pushes",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:493",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:500",
    "role": "Матрицы осколков этого кадра — `(индекс дроу, модель)` для [`crate::level::gpu::GpuLevel::set_draw_model_override`], механизм дверей: `T(pos)·Rz(γ)·Ry(β)·Rx(α)`, углы = `спин·T`, `T = clock − birth` ({ДИЗ} `sub_4D1570`: ",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4D1570",
    "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_4D2690",
-   "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:599",
-   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_4D2690",
-   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -35057,7 +35101,7 @@
   {
    "rva_fn": "sub_4D4AA0",
    "ours": "level::effects::ParticleEffect",
-   "at": "crates/kdgame/src/level/effects/mod.rs:364",
+   "at": "crates/kdgame/src/level/effects/mod.rs:369",
    "role": "Событийный эффект поверх одной из четырёх партикль-систем порта.",
    "verified": "none",
    "wired": true,
@@ -35178,7 +35222,7 @@
   {
    "rva_fn": "sub_4D71D0",
    "ours": "level::effects::EffectManager::turn_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:829",
+   "at": "crates/kdgame/src/level/effects/mod.rs:838",
    "role": "Походовый тик живых эффектов: слот 6 (`0x4D71D0`) каждому. Висит на конце хода стороны. Горящую землю НЕ трогает: её счётчик снимает [`Self::risk_site_tick`] на другом событии.",
    "verified": "test",
    "wired": true,
@@ -35200,7 +35244,7 @@
   {
    "rva_fn": "sub_4D71D0",
    "ours": "level::particles::system::ParticleSystem::turns_num",
-   "at": "crates/kdgame/src/level/particles/system.rs:252",
+   "at": "crates/kdgame/src/level/particles/system.rs:261",
    "role": "`TurnsNum` строки, поле `this[21]` — счётчик, который убавляет тик хода (`sub_4D71D0`, слот 6) и чьё достижение НУЛЯ взводит затухание эффекта.",
    "verified": "none",
    "wired": true,
@@ -35211,7 +35255,7 @@
   {
    "rva_fn": "sub_4D71E0",
    "ours": "level::effects::ParticleEffect",
-   "at": "crates/kdgame/src/level/effects/mod.rs:364",
+   "at": "crates/kdgame/src/level/effects/mod.rs:369",
    "role": "Событийный эффект поверх одной из четырёх партикль-систем порта.",
    "verified": "none",
    "wired": true,
@@ -35618,11 +35662,132 @@
   {
    "rva_fn": "sub_4DD260",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:599",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4DD260",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD260",
+   "ours": "level::particles::beams::line_basis",
+   "at": "crates/kdgame/src/level/particles/beams.rs:762",
+   "role": "Базис ctor `sub_4DD260` ({ДИЗ 0x4DD7B8..0x4DD94C}): `d = normalize(to − from)`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4DD260",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD55C",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4DD55C",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD6E4",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4DD6E4",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD7B8",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4DD7B8",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD7B8",
+   "ours": "level::particles::beams::ModelTracerSystem::new_line",
+   "at": "crates/kdgame/src/level/particles/beams.rs:678",
+   "role": "Класс 38 (`TracerLineModel`): та же арифметика полёта, базис — из направления",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4DD7B8",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD7B8",
+   "ours": "level::particles::beams::line_basis",
+   "at": "crates/kdgame/src/level/particles/beams.rs:762",
+   "role": "Базис ctor `sub_4DD260` ({ДИЗ 0x4DD7B8..0x4DD94C}): `d = normalize(to − from)`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4DD7B8",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD94C",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4DD94C",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD94C",
+   "ours": "level::particles::beams::ModelTracerSystem::new_line",
+   "at": "crates/kdgame/src/level/particles/beams.rs:678",
+   "role": "Класс 38 (`TracerLineModel`): та же арифметика полёта, базис — из направления",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4DD94C",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD94C",
+   "ours": "level::particles::beams::line_basis",
+   "at": "crates/kdgame/src/level/particles/beams.rs:762",
+   "role": "Базис ctor `sub_4DD260` ({ДИЗ 0x4DD7B8..0x4DD94C}): `d = normalize(to − from)`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4DD94C",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD954",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4DD954",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DD980",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4DD980",
    "kind": "struct",
    "noisy_symbol": false
   },
@@ -35651,7 +35816,7 @@
   {
    "rva_fn": "sub_4DDD90",
    "ours": "level::particles::beams::ModelTracerSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/beams.rs:679",
+   "at": "crates/kdgame/src/level/particles/beams.rs:717",
    "role": "Слот 4 (`sub_4DDD90`/`sub_4E58C0`): байт конца при `elapsed ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -35827,7 +35992,7 @@
   {
    "rva_fn": "sub_4DE790",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:599",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -35881,13 +36046,68 @@
   },
   {
    "rva_fn": "sub_4DEE10",
+   "ours": "level::effects::EffectManager::model_tracer_draws",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1025",
+   "role": "Летящие модели-трассеры живых эффектов на кадр в порядке порождения (слот 2 `sub_4DEE10`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4DEE10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DEE10",
+   "ours": "level::effects::model_draw",
+   "at": "crates/kdgame/src/level/effects/mod.rs:340",
+   "role": "Летящая 3D-модель эффекта на кадр (модель-трассер, слот 2 `sub_4DEE10`); по умолчанию `None`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4DEE10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DEE10",
+   "ours": "level::particles::beams::ModelTracerDraw",
+   "at": "crates/kdgame/src/level/particles/beams.rs:628",
+   "role": "Одна летящая модель-трассер на кадр: пара скелет/скин из колонок слоя и мировая матрица",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4DEE10",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DEE10",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:599",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4DEE10",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DEE10",
+   "ours": "level::particles::beams::ModelTracerSystem::model_draw",
+   "at": "crates/kdgame/src/level/particles/beams.rs:741",
+   "role": "Слот 2 (`sub_4DEE10`/`sub_4E6C60`): модель на кадр — базис ctor, перенос = голова полёта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4DEE10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DEE10",
+   "ours": "level::particles::system::ParticleSystem::model_draw",
+   "at": "crates/kdgame/src/level/particles/system.rs:134",
+   "role": "Летящая модель-трассер на кадр (`TracerLineModel`/`TracerParabolaModel`, слот 2 `sub_4DEE10`/`sub_4E6C60`); прочие классы моделей не рисуют.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4DEE10",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -36410,7 +36630,7 @@
   {
    "rva_fn": "sub_4E4F60",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:599",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -36419,9 +36639,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4E5505",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4E5505",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E5597",
+   "ours": "level::particles::beams::ModelTracerSystem",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
+   "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4E5597",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4E58C0",
    "ours": "level::particles::beams::ModelTracerSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/beams.rs:679",
+   "at": "crates/kdgame/src/level/particles/beams.rs:717",
    "role": "Слот 4 (`sub_4DDD90`/`sub_4E58C0`): байт конца при `elapsed ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -36465,7 +36707,7 @@
   {
    "rva_fn": "sub_4E66D0",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:599",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -36508,13 +36750,46 @@
   },
   {
    "rva_fn": "sub_4E6C60",
+   "ours": "level::particles::beams::ModelTracerDraw",
+   "at": "crates/kdgame/src/level/particles/beams.rs:628",
+   "role": "Одна летящая модель-трассер на кадр: пара скелет/скин из колонок слоя и мировая матрица",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4E6C60",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E6C60",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:599",
+   "at": "crates/kdgame/src/level/particles/beams.rs:606",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4E6C60",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E6C60",
+   "ours": "level::particles::beams::ModelTracerSystem::model_draw",
+   "at": "crates/kdgame/src/level/particles/beams.rs:741",
+   "role": "Слот 2 (`sub_4DEE10`/`sub_4E6C60`): модель на кадр — базис ctor, перенос = голова полёта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4E6C60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E6C60",
+   "ours": "level::particles::system::ParticleSystem::model_draw",
+   "at": "crates/kdgame/src/level/particles/system.rs:134",
+   "role": "Летящая модель-трассер на кадр (`TracerLineModel`/`TracerParabolaModel`, слот 2 `sub_4DEE10`/`sub_4E6C60`); прочие классы моделей не рисуют.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4E6C60",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -36861,7 +37136,7 @@
   {
    "rva_fn": "sub_4EA0B0",
    "ours": "level::particles::system::ParticleSystem::life_time",
-   "at": "crates/kdgame/src/level/particles/system.rs:178",
+   "at": "crates/kdgame/src/level/particles/system.rs:187",
    "role": "Колонка `LifeTime` РАЗОВОГО эффекта: по её исчерпании [`super::effects::ParticleEffect`](crate::level::effects::ParticleEffect) объявляет эффект законченным. У оригинала это слот 4 (`isFinished`) каждого класса: `FlashEf",
    "verified": "test",
    "wired": true,
@@ -37191,7 +37466,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:262",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:303",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -37214,7 +37489,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37225,7 +37500,7 @@
   {
    "rva_fn": "sub_4EEC90",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37236,7 +37511,7 @@
   {
    "rva_fn": "sub_4EECB8",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37247,7 +37522,7 @@
   {
    "rva_fn": "sub_4EED02",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37258,7 +37533,7 @@
   {
    "rva_fn": "sub_4EED33",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37269,7 +37544,7 @@
   {
    "rva_fn": "sub_4EED8E",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37280,7 +37555,7 @@
   {
    "rva_fn": "sub_4EEE00",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37291,7 +37566,7 @@
   {
    "rva_fn": "sub_4EEE34",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37313,7 +37588,7 @@
   {
    "rva_fn": "sub_4EEE45",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37335,7 +37610,7 @@
   {
    "rva_fn": "sub_4EEF04",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37357,7 +37632,7 @@
   {
    "rva_fn": "sub_4EEF5B",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37401,7 +37676,7 @@
   {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:262",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:303",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -37424,7 +37699,7 @@
   {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::state::destruction::Destruction::advance_destruction",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:438",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:445",
    "role": "Тик ПОЛЁТА осколков и обломков — подшаг кадра, как у оригинала:",
    "verified": "none",
    "wired": true,
@@ -37468,7 +37743,7 @@
   {
    "rva_fn": "sub_4EF4A0",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37479,7 +37754,7 @@
   {
    "rva_fn": "sub_4EFBC0",
    "ours": "level::effects::EffectManager::meat_aims",
-   "at": "crates/kdgame/src/level/effects/mod.rs:741",
+   "at": "crates/kdgame/src/level/effects/mod.rs:750",
    "role": "Точки прицела пятнадцати кусков `MeatEffect`: от жертвы `to` вдоль `(to - from)`, каждая ось умножена на `rand01`, вектор перенормирован, длина `(rand01 + 0.5) * 6.0` {ДИЗ 0x4EFBC0: `sub_4FAB30` ×3 на направление, ещё од",
    "verified": "test",
    "wired": true,
@@ -37875,7 +38150,7 @@
   {
    "rva_fn": "sub_4FAB00",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -37886,7 +38161,7 @@
   {
    "rva_fn": "sub_4FAB30",
    "ours": "level::effects::EffectManager::meat_aims",
-   "at": "crates/kdgame/src/level/effects/mod.rs:741",
+   "at": "crates/kdgame/src/level/effects/mod.rs:750",
    "role": "Точки прицела пятнадцати кусков `MeatEffect`: от жертвы `to` вдоль `(to - from)`, каждая ось умножена на `rand01`, вектор перенормирован, длина `(rand01 + 0.5) * 6.0` {ДИЗ 0x4EFBC0: `sub_4FAB30` ×3 на направление, ещё од",
    "verified": "test",
    "wired": true,
@@ -38018,7 +38293,7 @@
   {
    "rva_fn": "sub_4FABA0",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -42323,7 +42598,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -42334,7 +42609,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::effects::sample_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1285",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1304",
    "role": "≙ `sub_529180`: выбрать из пула `budget = (int)(radius·0.8 + 1.0)` случайных клиньев без повторов.",
    "verified": "test",
    "wired": true,
@@ -53440,7 +53715,7 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "level::effects::OUTCOME_HIT_SHIELD",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1354",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1373",
    "role": "Код исхода «пуля упёрлась в силовой экран»: `sub_5208F0` пишет `5` в `rec+80`, `sub_5B9D60` отвечает зашитым `\"hit_shield\"`.",
    "verified": "none",
    "wired": true,
@@ -54245,7 +54520,7 @@
   {
    "rva_fn": "sub_5229B0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -54256,7 +54531,7 @@
   {
    "rva_fn": "sub_5229B0",
    "ours": "level::effects::wedge_centroid",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1310",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1329",
    "role": "≙ `sub_52D1A0`: точка эффекта клина. x/y — центроид `(A + B + C) * `[`CENTROID_THIRD`] (сумма,",
    "verified": "test",
    "wired": true,
@@ -55093,7 +55368,7 @@
   {
    "rva_fn": "sub_526480",
    "ours": "level::effects::EffectManager::extinguish",
-   "at": "crates/kdgame/src/level/effects/mod.rs:872",
+   "at": "crates/kdgame/src/level/effects/mod.rs:881",
    "role": "Смерть RiskSite ≙ слот 0 `sub_526480`: снять эффект группы мгновенно (`sub_546470` → `sub_4A0270`)",
    "verified": "none",
    "wired": true,
@@ -55104,7 +55379,7 @@
   {
    "rva_fn": "sub_526480",
    "ours": "level::effects::EffectManager::risk_site_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:837",
+   "at": "crates/kdgame/src/level/effects/mod.rs:846",
    "role": "Тик клиньев горящей земли ≙ слот 4 `RiskSiteImp` (`sub_529760`: `--count < 0`, {ДИЗ 0x529760}) в обходе `RiskAreaImp` `sub_5302E0`, который берёт ТОЛЬКО событие `{4, 0}` — начало хода игрока ({ДИЗ 0x5302E0}: `*a4 == 4 &&",
    "verified": "test",
    "wired": true,
@@ -58526,7 +58801,7 @@
   {
    "rva_fn": "sub_528E70",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -58537,7 +58812,7 @@
   {
    "rva_fn": "sub_528E70",
    "ours": "level::effects::fire_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1230",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1249",
    "role": "≙ `sub_528E70`: обход ГОТОВОГО поля диска, для каждой клетки — клинья. Слот `dir` кандидата",
    "verified": "none",
    "wired": true,
@@ -58548,7 +58823,7 @@
   {
    "rva_fn": "sub_529180",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -58559,7 +58834,7 @@
   {
    "rva_fn": "sub_529180",
    "ours": "level::effects::sample_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1285",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1304",
    "role": "≙ `sub_529180`: выбрать из пула `budget = (int)(radius·0.8 + 1.0)` случайных клиньев без повторов.",
    "verified": "test",
    "wired": true,
@@ -58603,7 +58878,7 @@
   {
    "rva_fn": "sub_529760",
    "ours": "level::effects::EffectManager::risk_site_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:837",
+   "at": "crates/kdgame/src/level/effects/mod.rs:846",
    "role": "Тик клиньев горящей земли ≙ слот 4 `RiskSiteImp` (`sub_529760`: `--count < 0`, {ДИЗ 0x529760}) в обходе `RiskAreaImp` `sub_5302E0`, который берёт ТОЛЬКО событие `{4, 0}` — начало хода игрока ({ДИЗ 0x5302E0}: `*a4 == 4 &&",
    "verified": "test",
    "wired": true,
@@ -58812,7 +59087,7 @@
   {
    "rva_fn": "sub_52A8B0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -58823,7 +59098,7 @@
   {
    "rva_fn": "sub_52A8B0",
    "ours": "level::effects::fire_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1230",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1249",
    "role": "≙ `sub_528E70`: обход ГОТОВОГО поля диска, для каждой клетки — клинья. Слот `dir` кандидата",
    "verified": "none",
    "wired": true,
@@ -58834,7 +59109,7 @@
   {
    "rva_fn": "sub_52A8B0",
    "ours": "level::effects::sample_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1285",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1304",
    "role": "≙ `sub_529180`: выбрать из пула `budget = (int)(radius·0.8 + 1.0)` случайных клиньев без повторов.",
    "verified": "test",
    "wired": true,
@@ -60594,7 +60869,7 @@
   {
    "rva_fn": "sub_52CA00",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -61100,7 +61375,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -61111,7 +61386,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::EffectManager::restore_ground_fires",
-   "at": "crates/kdgame/src/level/effects/mod.rs:956",
+   "at": "crates/kdgame/src/level/effects/mod.rs:965",
    "role": "Загрузка куска `logic_risk_area`: прежняя горящая земля гаснет, записанная зажигается заново (`sub_52DF70` → `sub_52D1A0`: эффект `ground_flame` и поле `cell+0x2C` трёх клеток).",
    "verified": "test",
    "wired": true,
@@ -61133,7 +61408,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::wedge_centroid",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1310",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1329",
    "role": "≙ `sub_52D1A0`: точка эффекта клина. x/y — центроид `(A + B + C) * `[`CENTROID_THIRD`] (сумма,",
    "verified": "test",
    "wired": true,
@@ -61276,7 +61551,7 @@
   {
    "rva_fn": "sub_52DDE0",
    "ours": "level::effects::EffectManager::saved_ground_fires",
-   "at": "crates/kdgame/src/level/effects/mod.rs:943",
+   "at": "crates/kdgame/src/level/effects/mod.rs:952",
    "role": "Горящая земля для сейва (`logic_risk_area`, `sub_52DDE0`): по записи на клин, в порядке заведения.",
    "verified": "test",
    "wired": true,
@@ -61287,7 +61562,7 @@
   {
    "rva_fn": "sub_52DF70",
    "ours": "level::effects::EffectManager::restore_ground_fires",
-   "at": "crates/kdgame/src/level/effects/mod.rs:956",
+   "at": "crates/kdgame/src/level/effects/mod.rs:965",
    "role": "Загрузка куска `logic_risk_area`: прежняя горящая земля гаснет, записанная зажигается заново (`sub_52DF70` → `sub_52D1A0`: эффект `ground_flame` и поле `cell+0x2C` трёх клеток).",
    "verified": "test",
    "wired": true,
@@ -61540,7 +61815,7 @@
   {
    "rva_fn": "sub_52E7A0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -61562,7 +61837,7 @@
   {
    "rva_fn": "sub_52E7A0",
    "ours": "level::effects::GroundFire",
-   "at": "crates/kdgame/src/level/effects/mod.rs:525",
+   "at": "crates/kdgame/src/level/effects/mod.rs:534",
    "role": "Клин горящей земли ≙ `AIUtilsDetail::RiskSiteImp` ({ДИЗ} `sub_52E7A0`: `operator new(0x1C)`, vtable `0x691344`).",
    "verified": "none",
    "wired": true,
@@ -62156,7 +62431,7 @@
   {
    "rva_fn": "sub_5302E0",
    "ours": "level::effects::EffectManager::risk_site_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:837",
+   "at": "crates/kdgame/src/level/effects/mod.rs:846",
    "role": "Тик клиньев горящей земли ≙ слот 4 `RiskSiteImp` (`sub_529760`: `--count < 0`, {ДИЗ 0x529760}) в обходе `RiskAreaImp` `sub_5302E0`, который берёт ТОЛЬКО событие `{4, 0}` — начало хода игрока ({ДИЗ 0x5302E0}: `*a4 == 4 &&",
    "verified": "test",
    "wired": true,
@@ -65547,7 +65822,7 @@
   {
    "rva_fn": "sub_53DD60",
    "ours": "level::scene::state::destruction::Destruction::scattered_item_frame",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:38",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:43",
    "role": "Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (по",
    "verified": "none",
    "wired": true,
@@ -65646,7 +65921,7 @@
   {
    "rva_fn": "sub_53DE10",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1352",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -65745,7 +66020,7 @@
   {
    "rva_fn": "sub_53E1EC",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1352",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -65756,7 +66031,7 @@
   {
    "rva_fn": "sub_53E20E",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1352",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -66361,7 +66636,7 @@
   {
    "rva_fn": "sub_545B60",
    "ours": "level::scene::state::destruction::Destruction::scattered_item_frame",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:38",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:43",
    "role": "Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (по",
    "verified": "none",
    "wired": true,
@@ -67120,7 +67395,7 @@
   {
    "rva_fn": "sub_546160",
    "ours": "level::scene::state::destruction::Destruction::scattered_item_frame",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:38",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:43",
    "role": "Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (по",
    "verified": "none",
    "wired": true,
@@ -67285,7 +67560,7 @@
   {
    "rva_fn": "sub_546470",
    "ours": "level::effects::EffectManager::extinguish",
-   "at": "crates/kdgame/src/level/effects/mod.rs:872",
+   "at": "crates/kdgame/src/level/effects/mod.rs:881",
    "role": "Смерть RiskSite ≙ слот 0 `sub_526480`: снять эффект группы мгновенно (`sub_546470` → `sub_4A0270`)",
    "verified": "none",
    "wired": true,
@@ -67869,7 +68144,7 @@
   {
    "rva_fn": "sub_546CC0",
    "ours": "level::particles::beams::MarkSystem::frame_material",
-   "at": "crates/kdgame/src/level/particles/beams.rs:854",
+   "at": "crates/kdgame/src/level/particles/beams.rs:926",
    "role": "Кадр под жребий: `frames[roll % count]`. Декаль крови называет три кадра (`blood_spot,blood_spot2,blood_spot3`), и у оригинала вылетает каждый свой (`sub_546CC0` играет `hit_blood_spot` со случайным кадром списка), а не ",
    "verified": "test",
    "wired": true,
@@ -67891,7 +68166,7 @@
   {
    "rva_fn": "sub_546DA0",
    "ours": "level::effects::EffectManager::play_at",
-   "at": "crates/kdgame/src/level/effects/mod.rs:727",
+   "at": "crates/kdgame/src/level/effects/mod.rs:736",
    "role": "`sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с выключателем (набор `sub_49EA10`). Ключ возвращается",
    "verified": "test",
    "wired": true,
@@ -67968,7 +68243,7 @@
   {
    "rva_fn": "sub_546DD0",
    "ours": "level::effects::EffectManager::play_two_point",
-   "at": "crates/kdgame/src/level/effects/mod.rs:654",
+   "at": "crates/kdgame/src/level/effects/mod.rs:663",
    "role": "≙ `sub_49BF30` — двухточечная `play(name, from, to)`: эффект патрона ПО КОСТИ живой цели",
    "verified": "test",
    "wired": true,
@@ -68001,7 +68276,7 @@
   {
    "rva_fn": "sub_546EA0",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:690",
+   "at": "crates/kdgame/src/level/effects/mod.rs:699",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -68101,7 +68376,7 @@
   {
    "rva_fn": "sub_547070",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:690",
+   "at": "crates/kdgame/src/level/effects/mod.rs:699",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -68134,7 +68409,7 @@
   {
    "rva_fn": "sub_547130",
    "ours": "level::effects::EffectManager::play_fresh_meat",
-   "at": "crates/kdgame/src/level/effects/mod.rs:789",
+   "at": "crates/kdgame/src/level/effects/mod.rs:798",
    "role": "`sub_49E780` — летящие куски с кровавым следом. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:",
    "verified": "test",
    "wired": true,
@@ -74102,7 +74377,7 @@
   {
    "rva_fn": "sub_557510",
    "ours": "level::effects::EffectManager::risk_site_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:837",
+   "at": "crates/kdgame/src/level/effects/mod.rs:846",
    "role": "Тик клиньев горящей земли ≙ слот 4 `RiskSiteImp` (`sub_529760`: `--count < 0`, {ДИЗ 0x529760}) в обходе `RiskAreaImp` `sub_5302E0`, который берёт ТОЛЬКО событие `{4, 0}` — начало хода игрока ({ДИЗ 0x5302E0}: `*a4 == 4 &&",
    "verified": "test",
    "wired": true,
@@ -74773,7 +75048,7 @@
   {
    "rva_fn": "sub_559D30",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1166",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1185",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -75214,7 +75489,7 @@
   {
    "rva_fn": "sub_55AB90",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:905",
+   "at": "crates/kdgame/src/level/effects/mod.rs:914",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -75225,7 +75500,7 @@
   {
    "rva_fn": "sub_55AB90",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1166",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1185",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -75236,7 +75511,7 @@
   {
    "rva_fn": "sub_55AC74",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1166",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1185",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -75643,7 +75918,7 @@
   {
    "rva_fn": "sub_55C020",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1166",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1185",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -75764,7 +76039,7 @@
   {
    "rva_fn": "sub_55C1F0",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1166",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1185",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -93471,7 +93746,7 @@
   {
    "rva_fn": "sub_584C60",
    "ours": "level::effects::EffectManager::play_fresh_meat",
-   "at": "crates/kdgame/src/level/effects/mod.rs:789",
+   "at": "crates/kdgame/src/level/effects/mod.rs:798",
    "role": "`sub_49E780` — летящие куски с кровавым следом. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:",
    "verified": "test",
    "wired": true,
@@ -109546,7 +109821,7 @@
   {
    "rva_fn": "sub_5B9D60",
    "ours": "level::effects::OUTCOME_HIT_SHIELD",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1354",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1373",
    "role": "Код исхода «пуля упёрлась в силовой экран»: `sub_5208F0` пишет `5` в `rec+80`, `sub_5B9D60` отвечает зашитым `\"hit_shield\"`.",
    "verified": "none",
    "wired": true,
@@ -109557,7 +109832,7 @@
   {
    "rva_fn": "sub_5B9D60",
    "ours": "level::effects::ShotEffects::name_for",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1339",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1358",
    "role": "`sub_5B9D60` — слот 1: код исхода `rec+80` в имя системы. `2/3/4` → эффект попадания",
    "verified": "test",
    "wired": true,
@@ -109810,7 +110085,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "level::effects::EffectManager::play_shot",
-   "at": "crates/kdgame/src/level/effects/mod.rs:635",
+   "at": "crates/kdgame/src/level/effects/mod.rs:644",
    "role": "≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3, `0x5BA33F fstp [edi+0x4C]`):",
    "verified": "test",
    "wired": true,
@@ -109964,7 +110239,7 @@
   {
    "rva_fn": "sub_5BA33D",
    "ours": "level::effects::EffectManager::play_shot",
-   "at": "crates/kdgame/src/level/effects/mod.rs:635",
+   "at": "crates/kdgame/src/level/effects/mod.rs:644",
    "role": "≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3, `0x5BA33F fstp [edi+0x4C]`):",
    "verified": "test",
    "wired": true,
@@ -109975,7 +110250,7 @@
   {
    "rva_fn": "sub_5BA33F",
    "ours": "level::effects::EffectManager::play_shot",
-   "at": "crates/kdgame/src/level/effects/mod.rs:635",
+   "at": "crates/kdgame/src/level/effects/mod.rs:644",
    "role": "≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3, `0x5BA33F fstp [edi+0x4C]`):",
    "verified": "test",
    "wired": true,
@@ -110096,7 +110371,7 @@
   {
    "rva_fn": "sub_5BA440",
    "ours": "level::effects::EffectManager::play_two_point",
-   "at": "crates/kdgame/src/level/effects/mod.rs:654",
+   "at": "crates/kdgame/src/level/effects/mod.rs:663",
    "role": "≙ `sub_49BF30` — двухточечная `play(name, from, to)`: эффект патрона ПО КОСТИ живой цели",
    "verified": "test",
    "wired": true,
@@ -110217,7 +110492,7 @@
   {
    "rva_fn": "sub_5BA690",
    "ours": "level::effects::EffectManager::play",
-   "at": "crates/kdgame/src/level/effects/mod.rs:614",
+   "at": "crates/kdgame/src/level/effects/mod.rs:623",
    "role": "`sub_49BF30` — `play(name, from[3], to[3])`: породить все слои системы между двумя точками.",
    "verified": "test",
    "wired": true,
@@ -110262,7 +110537,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::effects::EffectManager::play_shot",
-   "at": "crates/kdgame/src/level/effects/mod.rs:635",
+   "at": "crates/kdgame/src/level/effects/mod.rs:644",
    "role": "≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3, `0x5BA33F fstp [edi+0x4C]`):",
    "verified": "test",
    "wired": true,
@@ -110273,7 +110548,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::effects::OUTCOME_HIT_ENTITY",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1351",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1370",
    "role": "Код исхода «пуля дошла до СУЩНОСТИ». У порта поля `rec+80` нет ([`crate::logic::attack`] отдаёт",
    "verified": "test",
    "wired": true,
@@ -110724,7 +110999,7 @@
   {
    "rva_fn": "sub_5BA9C0",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1352",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -112818,7 +113093,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:690",
+   "at": "crates/kdgame/src/level/effects/mod.rs:699",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -113038,7 +113313,7 @@
   {
    "rva_fn": "sub_5BF2B0",
    "ours": "level::effects::EffectManager::fire_amount_at",
-   "at": "crates/kdgame/src/level/effects/mod.rs:855",
+   "at": "crates/kdgame/src/level/effects/mod.rs:864",
    "role": "Урон, который ждёт тело на этой клетке, — чтение `cell+0x2C` ≙ {ДИЗ} `sub_5BF2B0`",
    "verified": "test",
    "wired": true,
@@ -127288,7 +127563,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "level::scene::state::destruction::Destruction::scattered_item_frame",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:38",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:43",
    "role": "Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (по",
    "verified": "none",
    "wired": true,
@@ -127431,7 +127706,7 @@
   {
    "rva_fn": "sub_682110",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -127838,7 +128113,7 @@
   {
    "rva_fn": "sub_682AC4",
    "ours": "level::scene::state::destruction::Destruction::scattered_item_frame",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:38",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:43",
    "role": "Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (по",
    "verified": "none",
    "wired": true,
@@ -128081,7 +128356,7 @@
   {
    "rva_fn": "sub_682D40",
    "ours": "level::scene::state::destruction::Destruction::scattered_item_frame",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:38",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:43",
    "role": "Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (по",
    "verified": "none",
    "wired": true,
@@ -129601,7 +129876,7 @@
   {
    "rva_fn": "sub_68B1F0",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:297",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:304",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -130151,7 +130426,7 @@
   {
    "rva_fn": "sub_691344",
    "ours": "level::effects::GroundFire",
-   "at": "crates/kdgame/src/level/effects/mod.rs:525",
+   "at": "crates/kdgame/src/level/effects/mod.rs:534",
    "role": "Клин горящей земли ≙ `AIUtilsDetail::RiskSiteImp` ({ДИЗ} `sub_52E7A0`: `operator new(0x1C)`, vtable `0x691344`).",
    "verified": "none",
    "wired": true,
@@ -131396,7 +131671,7 @@
   {
    "rva_fn": "sub_697DB8",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1352",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -133046,7 +133321,7 @@
   {
    "rva_fn": "sub_704204",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1352",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -133057,7 +133332,7 @@
   {
    "rva_fn": "sub_70420C",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1333",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1352",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,

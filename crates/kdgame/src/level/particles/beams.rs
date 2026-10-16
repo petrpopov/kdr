@@ -675,7 +675,13 @@ impl ModelTracerSystem {
     /// Класс 38 (`TracerLineModel`): та же арифметика полёта, базис — из направления
     /// ({ДИЗ 0x4DD7B8..0x4DD94C}, см. доку класса); класс 39 строится [`Self::new`] с тождеством.
     #[must_use]
-    pub fn new_line(skeleton: &str, skin: &str, vel_factor: f32, from: [f32; 3], to: [f32; 3]) -> Self {
+    pub fn new_line(
+        skeleton: &str,
+        skin: &str,
+        vel_factor: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Self {
         let mut system = Self::new(skeleton, skin, vel_factor, 0.0, from, to);
         system.basis = line_basis(from, to);
         system

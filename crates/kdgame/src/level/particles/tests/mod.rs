@@ -1365,8 +1365,16 @@ fn a_tracer_line_model_is_drawn_at_its_head_with_local_z_along_the_flight() {
         );
     };
     // VelFactor 20, d = (0.6, 0.8, 0): за 1 с голова прошла 20 единиц.
-    close(matrix.transform_point3(glam::Vec3::ZERO), [13.0, 18.0, 0.5], "голова");
-    close(matrix.transform_vector3(glam::Vec3::Z), [0.6, 0.8, 0.0], "локальная Z = d");
+    close(
+        matrix.transform_point3(glam::Vec3::ZERO),
+        [13.0, 18.0, 0.5],
+        "голова",
+    );
+    close(
+        matrix.transform_vector3(glam::Vec3::Z),
+        [0.6, 0.8, 0.0],
+        "локальная Z = d",
+    );
     close(
         matrix.transform_vector3(glam::Vec3::Y),
         [0.8, -0.6, 0.0],
@@ -1383,7 +1391,11 @@ fn a_tracer_line_model_is_drawn_at_its_head_with_local_z_along_the_flight() {
 /// `sub_4E6C60` меняет только перенос): модель не разворачивается по дуге, только едет по ней.
 #[test]
 fn a_tracer_parabola_model_keeps_an_identity_basis_and_rides_the_arc() {
-    let mut row = def("TracerParabolaModel", "fiery_granade.skel", &["15.0", "-9.8"]);
+    let mut row = def(
+        "TracerParabolaModel",
+        "fiery_granade.skel",
+        &["15.0", "-9.8"],
+    );
     row.sound = "shells/grenade.skin".to_owned();
     let mut system = ParticleSystem::from_def(&row, [0.0; 3], [15.0, 0.0, 0.0], 1.0, 3, 0.0)
         .expect("row parses");

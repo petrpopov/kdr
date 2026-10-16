@@ -334,8 +334,7 @@ pub(in crate::level::scene) fn build_item_kind(
     key: &str,
 ) -> Option<crate::level::gpu::ScatteredItemKind> {
     let units_shader =
-        ShaderFile::parse_bytes(&assets.environment_shader_bytes(UNITS_SHADER_PATH).ok()?)
-            .ok()?;
+        ShaderFile::parse_bytes(&assets.environment_shader_bytes(UNITS_SHADER_PATH).ok()?).ok()?;
     let skin_bytes = assets.asset_bytes(skin_logical).ok()?;
     let skin = Skin::parse(skin_logical, &skin_bytes).ok()?;
     let mesh = SkinMesh::build(&skin).ok()?;
