@@ -87,7 +87,7 @@ fn pull_once(scene: &mut GameScene, shooter: usize, target: usize) -> (usize, us
 }
 
 /// Треугольники осевого ящика `low..high` — двенадцать, по два на грань.
-fn box_mesh(low: Vec3, high: Vec3) -> std::sync::Arc<[[Vec3; 3]]> {
+pub(super) fn box_mesh(low: Vec3, high: Vec3) -> std::sync::Arc<[[Vec3; 3]]> {
     let corner = |x: bool, y: bool, z: bool| {
         Vec3::new(
             if x { high.x } else { low.x },
