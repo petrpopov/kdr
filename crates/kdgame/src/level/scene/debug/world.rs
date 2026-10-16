@@ -695,6 +695,14 @@ impl GameScene {
             .map(|found| found.visible)
     }
 
+    /// Шов: пик под курсором после пересчёта кадра `width × height` — тот же [`Self::debug_cursor_over_pick`], но с точкой попадания (по ней тест меряет, как далеко от оси тела курсор его ещё ловит).
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_cursor_pick(&mut self, width: i32, height: i32) -> Option<pick::Pick> {
+        let _ = self.debug_cursor_over_pick(width, height);
+        self.cursor.pick
+    }
+
     /// Шов headless-прогона: что видит пик под курсором после пересчёта менеджера при
     /// кадре `width × height` — строкой «body N» / «hex N» / «nothing». Диагностика клика:
     /// сценарий с кликом мимо видит ЧТО именно было под курсором.
