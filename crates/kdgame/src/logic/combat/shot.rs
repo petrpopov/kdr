@@ -390,7 +390,7 @@ mod tests {
         let muzzle = Vec3::new(0.0, 1.5, 1.0);
         let aim = Vec3::new(10.0, 1.5, 1.0);
         let cylinder = body(7, [5.0, 0.0, 0.0]);
-        assert!(line_of_fire(muzzle, aim, None, &[cylinder.clone()]).is_clear());
+        assert!(line_of_fire(muzzle, aim, None, std::slice::from_ref(&cylinder)).is_clear());
         let tank = BodyCandidate {
             posed: Some(([2.0, -3.0, 0.0], [8.0, 3.0, 2.5])),
             ..cylinder.clone()
