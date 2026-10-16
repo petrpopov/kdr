@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12286,
-  "distinct_addresses": 5260,
-  "distinct_symbols": 3577,
+  "entries": 12298,
+  "distinct_addresses": 5268,
+  "distinct_symbols": 3578,
   "wired_false": 166,
   "verified_gold": 562,
   "verified_test": 5575,
-  "verified_none": 6149,
+  "verified_none": 6161,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -6826,7 +6826,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:323",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:342",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -6837,7 +6837,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:341",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:360",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -6848,7 +6848,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::usable_object_on_hex",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:357",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:376",
    "role": "Имя зарегистрированного `use`-объекта, чьи клетки содержат `hex`, — замена порта kind-4 пика оригинала ([`Self::cursor_target`]: обоснование и конъюнкт `sub_436BC0`). Открытость объекта из руки больше НЕ исключает (комме",
    "verified": "none",
    "wired": true,
@@ -12051,6 +12051,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_44A9C0",
+   "ours": "logic::pick",
+   "at": "crates/kdgame/src/logic/world/pick.rs:1",
+   "role": "Выбор под курсором: во что попадает единственный луч тактического курсора. `sub_570DA0` каждый",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x44A9C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_44AA27",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x44AA27",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_44AAA4",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x44AAA4",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_44AB24",
    "ours": "level::scene::combat::shots::GameScene::bullet_hit_mesh",
    "at": "crates/kdgame/src/level/scene/combat/shots.rs:1417",
@@ -12069,6 +12102,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x44AB4A",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_44ABB0",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x44ABB0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -28043,6 +28087,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4994D6",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4994D6",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4994DB",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4994DB",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_49AB30",
    "ours": "data::convert_pc18::text::squeeze",
    "at": "crates/kdgame/src/data/convert_pc18/text.rs:127",
@@ -30510,7 +30576,7 @@
   {
    "rva_fn": "sub_4AF770",
    "ours": "logic::pick::ray_vs_triangle",
-   "at": "crates/kdgame/src/logic/world/pick.rs:370",
+   "at": "crates/kdgame/src/logic/world/pick.rs:369",
    "role": "Луч-треугольник `sub_4AF770` ({ДИЗ 0x4AF770}): Мёллер–Трумбор без отсева задней стороны — определитель по модулю меньше `0.001` (луч вдоль плоскости) не пересекает, барицентрические `u, v` в `[0, 1]`, `u + v <= 1`. Вызыв",
    "verified": "test",
    "wired": true,
@@ -31444,6 +31510,17 @@
   },
   {
    "rva_fn": "sub_4B29D0",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B29D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B29D0",
    "ours": "logic::attack::hits",
    "at": "crates/kdgame/src/logic/combat/attack.rs:167",
    "role": "Попадает ли выстрел. Бросок делает сама: **наличие броска — часть восстановленного поведения**.",
@@ -31456,7 +31533,7 @@
   {
    "rva_fn": "sub_4B29D0",
    "ours": "logic::pick::ray_vs_triangle",
-   "at": "crates/kdgame/src/logic/world/pick.rs:370",
+   "at": "crates/kdgame/src/logic/world/pick.rs:369",
    "role": "Луч-треугольник `sub_4AF770` ({ДИЗ 0x4AF770}): Мёллер–Трумбор без отсева задней стороны — определитель по модулю меньше `0.001` (луч вдоль плоскости) не пересекает, барицентрические `u, v` в `[0, 1]`, `u + v <= 1`. Вызыв",
    "verified": "test",
    "wired": true,
@@ -46504,7 +46581,7 @@
   {
    "rva_fn": "sub_5164E0",
    "ours": "logic::pick::BODY_PICK_HEIGHT",
-   "at": "crates/kdgame/src/logic/world/pick.rs:62",
+   "at": "crates/kdgame/src/logic/world/pick.rs:61",
    "role": "Высота цилиндра тела от [`BodyCandidate::base`] (ноги, как у",
    "verified": "test",
    "wired": true,
@@ -49314,7 +49391,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::debug::world::GameScene::debug_put_in_backpack",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:971",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:979",
    "role": "Тестовый шов: поднести предмет В РЮКЗАК живого тела — порт-онли выдача для проверок лута, тот же [`crate::logic::death::Inventory::insert`], каким `{ПСК sub_516F50}` кладёт вещи скрипты ([`Self::debug_give_set_to`]); ден",
    "verified": "test",
    "wired": false,
@@ -53934,6 +54011,17 @@
   },
   {
    "rva_fn": "sub_5208F0",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5208F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5208F0",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
    "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
@@ -54154,6 +54242,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_520DA8",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x520DA8",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_520DBC",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x520DBC",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_520FE0",
    "ours": "level::scene::combat::throw::GameScene::throw_flight",
    "at": "crates/kdgame/src/level/scene/combat/throw.rs:565",
@@ -54354,7 +54464,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:323",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:342",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -54365,7 +54475,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:341",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:360",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -57338,7 +57448,7 @@
   {
    "rva_fn": "sub_527930",
    "ours": "logic::pick::BODY_PICK_HEIGHT",
-   "at": "crates/kdgame/src/logic/world/pick.rs:62",
+   "at": "crates/kdgame/src/logic/world/pick.rs:61",
    "role": "Высота цилиндра тела от [`BodyCandidate::base`] (ноги, как у",
    "verified": "test",
    "wired": true,
@@ -69036,6 +69146,17 @@
   },
   {
    "rva_fn": "sub_547DA0",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_547DA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_547DA0",
    "ours": "logic::attack::hits",
    "at": "crates/kdgame/src/logic/combat/attack.rs:167",
    "role": "Попадает ли выстрел. Бросок делает сама: **наличие броска — часть восстановленного поведения**.",
@@ -73186,7 +73307,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::debug::world::GameScene::debug_corpse_shelf_items",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:984",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:992",
    "role": "Тестовый шов: описания предметов на ПОЛКЕ ТРУПА — те же имена, что у [`Self::debug_ground_descriptions`]. Пусто без открытого окна: полку показывает только `InventoryUi::corpse_shelf`, как у оригинала — `UsualGround` жив",
    "verified": "test",
    "wired": false,
@@ -77450,6 +77571,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_55DBB8",
+   "ours": "level::scene::input::cursor::GameScene::cursor_body",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:235",
+   "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x55DBB8",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_55DBF0",
    "ours": "logic::first_phrase",
    "at": "crates/kdgame/src/logic/ui/first_phrase.rs:1",
@@ -78322,7 +78454,7 @@
   {
    "rva_fn": "sub_5663A0",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:341",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:360",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -79158,7 +79290,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:323",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:342",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -79169,7 +79301,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:341",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:360",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -84288,7 +84420,7 @@
   {
    "rva_fn": "sub_570DA0",
    "ours": "logic::pick::MISS_DISTANCE",
-   "at": "crates/kdgame/src/logic/world/pick.rs:47",
+   "at": "crates/kdgame/src/logic/world/pick.rs:46",
    "role": "Литерал `sub_570DA0` для kind 1 (дизассемблирован): при промахе точка = `origin + dir * 50`, а",
    "verified": "test",
    "wired": true,
@@ -84299,7 +84431,7 @@
   {
    "rva_fn": "sub_570DA0",
    "ours": "logic::pick::ObjectCandidate",
-   "at": "crates/kdgame/src/logic/world/pick.rs:75",
+   "at": "crates/kdgame/src/logic/world/pick.rs:74",
    "role": "Один кандидат-ИМЕНОВАННЫЙ ОБЪЕКТ (kind 4 из `sub_570DA0`). Оригинал трассирует меш размещённого",
    "verified": "test",
    "wired": true,
@@ -84310,7 +84442,7 @@
   {
    "rva_fn": "sub_570DA0",
    "ours": "logic::pick::Pick",
-   "at": "crates/kdgame/src/logic/world/pick.rs:103",
+   "at": "crates/kdgame/src/logic/world/pick.rs:102",
    "role": "Что попало под луч — сокращённый вид пяти исходов `sub_570DA0`.",
    "verified": "test",
    "wired": true,
@@ -84321,7 +84453,7 @@
   {
    "rva_fn": "sub_570DA0",
    "ours": "logic::pick::Pick::point",
-   "at": "crates/kdgame/src/logic/world/pick.rs:132",
+   "at": "crates/kdgame/src/logic/world/pick.rs:131",
    "role": "Мировая точка выбора для любого исхода (слот `+116..124` у `sub_570DA0`, заполняется и при промахе).",
    "verified": "gold",
    "wired": true,
@@ -84332,7 +84464,7 @@
   {
    "rva_fn": "sub_570DA0",
    "ours": "logic::pick::pick_ray_world",
-   "at": "crates/kdgame/src/logic/world/pick.rs:197",
+   "at": "crates/kdgame/src/logic/world/pick.rs:196",
    "role": "[`pick_ray`], но геометрия уровня берётся настоящей трассой",
    "verified": "test",
    "wired": true,
@@ -87229,7 +87361,7 @@
   {
    "rva_fn": "sub_578040",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:323",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:342",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -87240,7 +87372,7 @@
   {
    "rva_fn": "sub_578040",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:341",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:360",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -92787,7 +92919,7 @@
   {
    "rva_fn": "sub_5832E0",
    "ours": "level::scene::debug::world::GameScene::debug_kill_body_torn_apart",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:839",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:847",
    "role": "Тестовый шов: то же, но «разорвало на части» — ветка A `sub_5832E0` (бит сущности `0x200000`, ставит повреждатель `sub_584D60` при уроне выше порога) без подбора оружия с таким уроном.",
    "verified": "test",
    "wired": false,
@@ -93977,7 +94109,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "level::scene::debug::world::GameScene::debug_kill_body_torn_apart",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:839",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:847",
    "role": "Тестовый шов: то же, но «разорвало на части» — ветка A `sub_5832E0` (бит сущности `0x200000`, ставит повреждатель `sub_584D60` при уроне выше порога) без подбора оружия с таким уроном.",
    "verified": "test",
    "wired": false,
@@ -111351,7 +111483,7 @@
   {
    "rva_fn": "sub_5BAF80",
    "ours": "level::scene::debug::world::GameScene::debug_explosion_voice",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:846",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:854",
    "role": "Тестовый шов: событие-взрыв `sub_5BAF80` (`1`) — тот же вызов, которым пуля ([`Self::apply_bullet_arrival`]) и детонация ([`Self::detonate_grenade`]) кормят `ShootSndPlayer`. Плазменного боеприпаса в руках отряда на сток",
    "verified": "test",
    "wired": false,
