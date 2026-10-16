@@ -207,7 +207,7 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
-        // Экранные блики трассеров (`LensFlareEffect`) строятся по проекции кадра: центр экрана и пиксель головы пули.
+        // Блики трассеров (`LensFlareEffect`) берут размер кадра (центр `C` у `sub_4E75E0`) и пирамиду вида (отсечение по ящику головы).
         let screen = crate::level::particle_pass::ScreenProjection {
             view_projection: camera
                 .view_projection_matrix(frame.width as f32 / frame.height as f32),

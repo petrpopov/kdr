@@ -189,29 +189,25 @@ impl SpangleSystem {
     }
 }
 
-/// `LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР
-/// ЭКРАНА (позиция = `центр + (центр − экранная_голова)·Distance`; в поставляемых строках Distance
-/// = −1.1: блик с ПРОТИВОПОЛОЖНОЙ стороны). Разведка (vtable `0x68B6FC`-семейство, объект 0x9C;
-/// фабрика `sub_49F010` case 0x11):
+/// `LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,
+/// объект 0x9C; фабрика `sub_49F010` case 0x11):
 ///
 /// * `sub_4CAFC0` case 17: `Size Distance VelFactor`; ctor `sub_4E7180` (базовый `LensEffect`):
 ///   полёт `|to−from|/VelFactor`;
 /// * слот 10 `sub_4E7900`: один квад (белый, полный UV); слот 1 `sub_4E7860`: `from +
 ///   скорость·elapsed`; слот 4 `sub_4E75D0`: `return +152`;
-/// * слот 2 `sub_4E7A60`: `sub_4E75E0` строит квад в ЭКРАННОМ пространстве: `центр + (центр −
-///   голова_камеры)·Distance`, размер `Size·dword_70ED9C` (спрайт-скейл семейства 70ED80), базис —
-///   камера.
+/// * слот 2 `sub_4E7A60`: голова копируется `sub_497AD0` — это `memcpy`, НЕ проекция {ДИЗ 0x497AD0};
+///   `sub_4E75E0` ставит центр `C + (C − голова.xy)·Distance`, `C` = половина размера кадра в
+///   пикселях, `z` = 0; размер `Size·dword_70ED9C`, базис — мировые оси камеры.
 ///
-/// Экранное зеркалирование воспроизведено: спрайт несёт [`SpriteOrientation::ScreenFlare`] (голова в
-/// мире, `Size`, `Distance`), а квад строит проход частиц по проекции кадра
-/// (`particle_pass::flare_vertices`). Раньше порт рисовал блик билбордом НА ГОЛОВЕ с мировым
-/// полуразмером `Size·3.64` (до 36 м у слоя `Size=10`): двенадцать таких слоёв `trace_*_tail_*`
-/// закрывали ракету огромной яркой вспышкой.
+/// Спрайт несёт [`SpriteOrientation::LensFlare`] (голова в мире, `Size`, `Distance`), квад строит
+/// проход частиц (`particle_pass::flare_vertices`). {ВЫВ} Пиксели как метры — дефект оригинала: на
+/// ракете остаётся только слой `Distance = −1`, остальные уезжают далеко от неё.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LensFlareSystem {
     /// `Size` (ctor +112).
     pub(super) size: f32,
-    /// `Distance` (ctor +116): множитель смещения от центра экрана; в поставляемых строках от −1.1 до 1.3.
+    /// `Distance` (ctor +116): множитель смещения от `C` (половины размера кадра); в поставляемых строках от −1.1 до 1.3.
     pub(super) distance: f32,
     pub(super) from: [f32; 3],
     /// `(to − from) / полёт` (ctor +140).
@@ -283,7 +279,7 @@ impl LensFlareSystem {
         }
     }
 
-    /// ОДИН блик: голова пули в мире + `Size` + `Distance`, квад строит проход частиц в экранном пространстве.
+    /// ОДИН блик: голова пули в мире + `Size` + `Distance`, мировой квад строит проход частиц.
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         if !self
@@ -297,7 +293,7 @@ impl LensFlareSystem {
             size: self.size,
             color: [1.0; 4],
             uv: [0.0, 0.0, 1.0, 1.0],
-            orientation: SpriteOrientation::ScreenFlare {
+            orientation: SpriteOrientation::LensFlare {
                 distance: self.distance,
             },
         }]

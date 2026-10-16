@@ -1554,7 +1554,7 @@ fn a_lens_flare_rides_the_bullet_head_and_finishes_at_arrival() {
     assert_eq!(sprites[0].uv, [0.0, 0.0, 1.0, 1.0]);
     assert_eq!(
         sprites[0].orientation,
-        SpriteOrientation::ScreenFlare { distance: -1.1 }
+        SpriteOrientation::LensFlare { distance: -1.1 }
     );
     system.update(1.0);
     assert!((system.sprites(1.0)[0].position[0] - 30.0).abs() < 1e-4);

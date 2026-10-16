@@ -142,7 +142,7 @@ pub fn sprite_vertices(
         }
         // Блик без проекции кадра ([`flare_vertices`] недоступен) — запасной билборд; живой проход блики сюда не пускает ([`push_sprite`]).
         SpriteOrientation::Billboard
-        | SpriteOrientation::ScreenFlare { .. }
+        | SpriteOrientation::LensFlare { .. }
         | SpriteOrientation::Triangle { .. } => {
             let extent = sprite.size * SPRITE_SCALE;
             (scaled(right, extent), scaled(up, extent))
@@ -176,7 +176,7 @@ pub fn sprite_vertices(
     ]
 }
 
-/// Кладёт вершины одного спрайта в буфер: блик ([`SpriteOrientation::ScreenFlare`]) идёт через [`flare_vertices`] и пропускается без проекции кадра, остальные — через [`sprite_vertices`].
+/// Кладёт вершины одного спрайта в буфер: блик ([`SpriteOrientation::LensFlare`]) идёт через [`flare_vertices`] и пропускается без проекции кадра, остальные — через [`sprite_vertices`].
 fn push_sprite(
     vertices: &mut Vec<ParticleVertex>,
     sprite: &ParticleSprite,
@@ -184,7 +184,7 @@ fn push_sprite(
     up: [f32; 3],
     screen: Option<&ScreenProjection>,
 ) {
-    if let SpriteOrientation::ScreenFlare { distance } = sprite.orientation {
+    if let SpriteOrientation::LensFlare { distance } = sprite.orientation {
         if let Some(quad) =
             screen.and_then(|screen| flare_vertices(sprite, distance, right, up, screen))
         {
@@ -278,11 +278,11 @@ pub struct ParticlePass {
     systems: Vec<ParticleSimulation>,
     /// Спрайты СОБЫТИЙНЫХ эффектов этого кадра по индексу материала: ставит снаружи [`Self::set_event_sprites`], расходует [`Self::update`]. Не заливается сразу: тип видит `queue` только внутри `update` (контракт «вызывающий кладёт, рендер заливает» всех изменяемых проходов).
     pending_events: Vec<(usize, Vec<ParticleSprite>)>,
-    /// Проекция кадра для экранных бликов ([`SpriteOrientation::ScreenFlare`]); ставит [`Self::set_screen`]. `None` — блики пропускаются: без проекции их положение не определено.
+    /// Проекция и размер кадра для бликов ([`SpriteOrientation::LensFlare`]); ставит [`Self::set_screen`]. `None` — блики пропускаются: без размера кадра их положение не определено.
     screen: Option<ScreenProjection>,
 }
 
-/// Проекция кадра, которой строится экранный блик ([`flare_vertices`]): матрица вида-проекции камеры (глубина wgpu `0..1`) и размер кадра в физических пикселях.
+/// Кадр, по которому строится блик ([`flare_vertices`]): матрица вида-проекции камеры (глубина wgpu `0..1`, для отсечения по ящику головы) и размер кадра в физических пикселях (центр `C`).
 #[derive(Clone, Copy, Debug)]
 pub struct ScreenProjection {
     pub view_projection: glam::Mat4,
@@ -290,19 +290,48 @@ pub struct ScreenProjection {
     pub height: f32,
 }
 
-/// Высота кадра, к которой привязан пиксельный полуразмер блика `Size·SPRITE_SCALE`. {ВЫВ}: разрешение оригинала в данных не записано; блик в оригинале меряется в пикселях ЕГО кадра, поэтому на больших кадрах порт растит его пропорционально высоте. 768 — типичный кадр 2004 года (1024x768).
-const FLARE_REFERENCE_HEIGHT: f32 = 768.0;
+/// Не лежит ли ящик `low..high` целиком за одной из шести граней пирамиды вида (глубина wgpu `0..1`) — отсечение эффекта по его ящику (`sub_4AF970(ящик) == 1`).
+fn box_outside_view(view_projection: glam::Mat4, low: glam::Vec3, high: glam::Vec3) -> bool {
+    let corners: Vec<glam::Vec4> = (0..8)
+        .map(|i| {
+            let pick = |bit: usize, lo: f32, hi: f32| if i & bit == 0 { lo } else { hi };
+            view_projection
+                * glam::Vec4::new(
+                    pick(1, low.x, high.x),
+                    pick(2, low.y, high.y),
+                    pick(4, low.z, high.z),
+                    1.0,
+                )
+        })
+        .collect();
+    let planes: [fn(&glam::Vec4) -> f32; 6] = [
+        |c| c.w + c.x,
+        |c| c.w - c.x,
+        |c| c.w + c.y,
+        |c| c.w - c.y,
+        |c| c.z,
+        |c| c.w - c.z,
+    ];
+    planes
+        .iter()
+        .any(|plane| corners.iter().all(|corner| plane(corner) < 0.0))
+}
 
-/// Четыре вершины блика `LensFlareEffect` (`sub_4E75E0`) в ЭКРАННОМ пространстве, переведённые обратно в мир, чтобы тот же вершинный шейдер прохода их спроецировал в те же пиксели.
+/// Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.
 ///
 /// ```text
-/// head   = пиксель головы пули (проекция кадра)
-/// centre = (W/2, H/2) + ((W/2, H/2) − head) · Distance        // v9, v10
-/// k      = Size · dword_70ED9C (= SPRITE_SCALE)               // v24..v23
-/// угол   = centre + (sr · right.xy + su · up.xy) · k           // оси = XY правой/верхней осей камеры (+0x6C, +0x78)
+/// head   = мировая голова пули                                 // sub_497AD0 = memcpy, НЕ проекция
+/// C      = ((int)W · 0.5, (int)H · 0.5, 0)                     // W, H — размер кадра в пикселях
+/// centre = C + (C − head) · Distance,  centre.z = Distance · 0 // x, y; z всегда 0
+/// k      = Size · dword_70ED9C (= SPRITE_SCALE)
+/// угол   = centre + (sr · right + su · up) · k                 // мировые оси камеры (+0x6C, +0x78)
 /// ```
 ///
-/// {ДИЗ 0x4E75E0} Оригинал пишет предпроецированные вершины `(x, y, z)` в пикселях; порт возвращает их на плоскость почти вплотную к ближней, где они не заслоняются сценой и проходят проверку глубины. Голова за камерой (`w <= 0`) — блика нет (`None`).
+/// {ДИЗ 0x4E7A60} голова `+0x7C` копируется в `+0x24`, `sub_497AD0(1, +0x24, +0x28)` — `memcpy` 12 байт ({ДИЗ 0x497AD0}), и `sub_4E75E0` читает из `+0x28` мировые `x, y`.
+/// {ДИЗ 0x4E75F4..0x4E767A} `C` — `cvttss2si` полей `+0x34`/`+0x38` объекта `dword_70BC90` (ширина и высота кадра: их кладёт `sub_497000` из `sub_493130`/`sub_493140`) × 0.5 (`qword_68A168`), `z` центра — `Distance · dword_682C0C` (= 0.0).
+/// {ДИЗ 0x4A1DE8..0x4A1E76, 0x49698E} Менеджер эффектов ставит мешу флаг 4, `sub_496860` с этим флагом включает `sub_4978E0(2)` — вид и проекцию 3D-камеры: вершины блика — мировые, как у прочих эффектов (44-байтная вершина `XYZ`).
+/// {ВЫВ} Смешанные единицы — дефект оригинала: пиксельный центр кадра подставлен как метры. Итог в игре: слой `Distance = −1` встаёт под голову на высоте 0, а остальные слои уезжают на десятки и сотни метров от ракеты; у кадров от 640 пикселей в ширину они вне карты. Порт берёт размер СВОЕГО кадра — то, что у оригинала вернул бы `sub_493130`.
+/// {ДИЗ 0x4E74B0, 0x4A1D9C} Эффект отсекается по ящику `голова ± 1` (`sub_4AF970 == 1` — целиком вне пирамиды): такой блик не рисуется, где бы ни лёг его центр (`None`).
 #[must_use]
 pub fn flare_vertices(
     sprite: &ParticleSprite,
@@ -311,47 +340,31 @@ pub fn flare_vertices(
     up: [f32; 3],
     screen: &ScreenProjection,
 ) -> Option<[ParticleVertex; VERTICES_PER_SPRITE]> {
-    if screen.width < 1.0 || screen.height < 1.0 {
+    let head = glam::Vec3::from(sprite.position);
+    if box_outside_view(
+        screen.view_projection,
+        head - glam::Vec3::ONE,
+        head + glam::Vec3::ONE,
+    ) {
         return None;
     }
-    let clip = screen.view_projection
-        * glam::Vec4::new(
-            sprite.position[0],
-            sprite.position[1],
-            sprite.position[2],
-            1.0,
-        );
-    if clip.w <= 1e-6 {
-        return None;
-    }
-    let head = (
-        (clip.x / clip.w * 0.5 + 0.5) * screen.width,
-        (0.5 - clip.y / clip.w * 0.5) * screen.height,
-    );
-    let (half_w, half_h) = (screen.width * 0.5, screen.height * 0.5);
-    let centre = (
-        half_w + (half_w - head.0) * distance,
-        half_h + (half_h - head.1) * distance,
-    );
-    let k = sprite.size * SPRITE_SCALE * screen.height / FLARE_REFERENCE_HEIGHT;
-    let inverse = screen.view_projection.inverse();
+    let half = |extent: f32| (extent.trunc() as f64 * 0.5) as f32;
+    let (half_w, half_h) = (half(screen.width), half(screen.height));
+    let centre = [
+        half_w + (half_w - head.x) * distance,
+        half_h + (half_h - head.y) * distance,
+        distance * 0.0,
+    ];
+    let k = sprite.size * SPRITE_SCALE;
     let [u0, v0, u1, v1] = sprite.uv;
-    let corner = |sr: f32, su: f32, uv: [f32; 2]| {
-        let x = centre.0 + (sr * right[0] + su * up[0]) * k;
-        let y = centre.1 + (sr * right[1] + su * up[1]) * k;
-        let ndc = glam::Vec4::new(
-            x / screen.width * 2.0 - 1.0,
-            1.0 - y / screen.height * 2.0,
-            0.001,
-            1.0,
-        );
-        let world = inverse * ndc;
-        let w = if world.w.abs() > 1e-9 { world.w } else { 1.0 };
-        ParticleVertex {
-            position: [world.x / w, world.y / w, world.z / w],
-            uv,
-            color: sprite.color,
-        }
+    let corner = |sr: f32, su: f32, uv: [f32; 2]| ParticleVertex {
+        position: [
+            centre[0] + (sr * right[0] + su * up[0]) * k,
+            centre[1] + (sr * right[1] + su * up[1]) * k,
+            centre[2] + (sr * right[2] + su * up[2]) * k,
+        ],
+        uv,
+        color: sprite.color,
     };
     Some([
         corner(-1.0, 1.0, [u0, v0]),
@@ -464,7 +477,7 @@ impl ParticlePass {
         }
     }
 
-    /// Проекция текущего кадра для экранных бликов; ставится ДО [`Self::update`] каждый кадр.
+    /// Проекция и размер текущего кадра для бликов; ставится ДО [`Self::update`] каждый кадр.
     pub fn set_screen(&mut self, screen: ScreenProjection) {
         self.screen = Some(screen);
     }
@@ -1013,7 +1026,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<MaterialUniform>(), 3 * 16 + 64);
     }
 
-    /// Проекция кадра 1536x768 (кадр-образец ровно 768 по высоте): камера смотрит вдоль +Y, мир z вверх.
+    /// Проекция кадра 1536x768: камера смотрит вдоль +Y, мир z вверх.
     fn flare_screen() -> ScreenProjection {
         let view = glam::Mat4::look_at_rh(
             glam::Vec3::new(0.0, -20.0, 5.0),
@@ -1028,43 +1041,62 @@ mod tests {
         }
     }
 
-    /// Мировая точка → пиксель кадра (тот же путь, что у вершинного шейдера).
-    fn to_pixel(screen: &ScreenProjection, p: [f32; 3]) -> (f32, f32) {
-        let clip = screen.view_projection * glam::Vec4::new(p[0], p[1], p[2], 1.0);
-        (
-            (clip.x / clip.w * 0.5 + 0.5) * screen.width,
-            (0.5 - clip.y / clip.w * 0.5) * screen.height,
-        )
+    /// Центр квада блика (среднее четырёх углов: вершины 0, 1, 2, 5).
+    fn flare_centre(quad: &[ParticleVertex; VERTICES_PER_SPRITE]) -> glam::Vec3 {
+        [0, 1, 2, 5]
+            .iter()
+            .map(|&i| glam::Vec3::from(quad[i].position))
+            .sum::<glam::Vec3>()
+            * 0.25
     }
 
-    /// `sub_4E75E0`: центр блика = `центр экрана + (центр − пиксель головы)·Distance`, полуразмер в ПИКСЕЛЯХ = `Size·SPRITE_SCALE` (а не в мировых метрах): слой `Size=10` даёт ~36 px, а не 36 м, как рисовал порт, пока блик был билбордом на голове.
+    /// {ДИЗ 0x4E7A60, 0x497AD0, 0x4E75E0} Голова блика — МИРОВАЯ точка (`sub_497AD0` — `memcpy`, не проекция), квад рисуется в мире (`sub_4A1D20` ставит мешу флаг 4 → `sub_4978E0(2)`, вид и проекция камеры). Слой `Distance = −1` встаёт ровно над головой по X/Y, на высоте `D·0 = 0`, с полуосями `Size·SPRITE_SCALE` вдоль мировых осей камеры.
     #[test]
-    fn a_lens_flare_is_a_pixel_quad_mirrored_through_the_screen_centre() {
+    fn a_lens_flare_at_distance_minus_one_sits_under_the_head_at_height_zero() {
         let screen = flare_screen();
-        let head_world = [3.0, 0.0, 0.0];
-        let head = to_pixel(&screen, head_world);
         let mut flare = sprite();
-        flare.position = head_world;
-        flare.size = 10.0;
-        let right = [1.0, 0.0, 0.0];
+        flare.position = [3.0, 1.0, 1.8];
+        flare.size = 1.0;
+        let right = [0.6, 0.0, 0.8];
         let up = [0.0, 1.0, 0.0];
-        let quad = flare_vertices(&flare, -1.1, right, up, &screen).expect("голова перед камерой");
-        let pixels: Vec<(f32, f32)> = quad.iter().map(|v| to_pixel(&screen, v.position)).collect();
-        let centre = (
-            768.0 + (768.0 - head.0) * -1.1,
-            384.0 + (384.0 - head.1) * -1.1,
-        );
-        let k = 10.0 * SPRITE_SCALE;
-        assert!((pixels[0].0 - (centre.0 - k)).abs() < 0.2, "{pixels:?}");
-        assert!((pixels[0].1 - (centre.1 + k)).abs() < 0.2);
-        assert!((pixels[1].0 - (centre.0 + k)).abs() < 0.2);
-        assert!((pixels[2].1 - (centre.1 - k)).abs() < 0.2);
-        let world_span =
-            (glam::Vec3::from(quad[1].position) - glam::Vec3::from(quad[0].position)).length();
+        let quad = flare_vertices(&flare, -1.0, right, up, &screen).expect("голова в кадре");
+        let centre = flare_centre(&quad);
         assert!(
-            world_span < 1.0,
-            "блик не раздут до мировых метров: {world_span}"
+            (centre - glam::Vec3::new(3.0, 1.0, 0.0)).length() < 1e-4,
+            "{centre:?}"
         );
+        let k = SPRITE_SCALE;
+        let expected0 = glam::Vec3::new(3.0 - 0.6 * k, 1.0 + k, -0.8 * k);
+        assert!(
+            (glam::Vec3::from(quad[0].position) - expected0).length() < 1e-4,
+            "угол (−right, +up) мировой: {:?}",
+            quad[0].position
+        );
+    }
+
+    /// {ДИЗ 0x4E75F4..0x4E767A} Центр = `C + (C − голова.xy)·D`, где `C = (int)ширина·0.5, (int)высота·0.5` — размер кадра в пикселях (`GraphPipe+0x34/+0x38`, `sub_497000` кладёт туда `sub_493130`/`sub_493140`), подставленный как МИРОВЫЕ координаты. Слой `D = 1` у кадра 1536x768 уходит в `(1536 − x, 768 − y)` — за сотни метров от головы, а не зеркально через центр экрана.
+    #[test]
+    fn a_lens_flare_with_a_positive_distance_lands_far_off_in_the_world() {
+        let mut screen = flare_screen();
+        screen.width = 1535.7;
+        let mut flare = sprite();
+        flare.position = [3.0, 1.0, 1.8];
+        let quad = flare_vertices(&flare, 1.0, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], &screen)
+            .expect("голова в кадре");
+        let centre = flare_centre(&quad);
+        let expected = glam::Vec3::new(2.0 * 767.5 - 3.0, 2.0 * 384.0 - 1.0, 0.0);
+        assert!((centre - expected).length() < 1e-2, "{centre:?}");
+    }
+
+    /// {ДИЗ 0x4E74B0, 0x4A1D9C} Эффект рисуется, только если ящик `голова ± 1` не целиком вне пирамиды камеры (`sub_4AF970 != 1`): голова за спиной камеры — блика нет, где бы ни лёг его центр.
+    #[test]
+    fn a_lens_flare_whose_head_is_out_of_view_is_skipped() {
+        let screen = flare_screen();
+        let mut flare = sprite();
+        flare.position = [0.0, -100.0, 5.0];
+        assert!(flare_vertices(&flare, -1.0, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], &screen).is_none());
+        flare.position = [400.0, 0.0, 0.0];
+        assert!(flare_vertices(&flare, -1.0, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], &screen).is_none());
     }
 
     /// Вне проекции (голова за камерой) блика нет, а проход без проекции кадра блики пропускает, а не рисует гигантским билбордом.
@@ -1072,7 +1104,7 @@ mod tests {
     fn a_lens_flare_without_a_head_in_front_is_skipped() {
         let screen = flare_screen();
         let mut flare = sprite();
-        flare.orientation = SpriteOrientation::ScreenFlare { distance: 1.0 };
+        flare.orientation = SpriteOrientation::LensFlare { distance: 1.0 };
         flare.position = [0.0, -100.0, 5.0];
         assert!(flare_vertices(&flare, 1.0, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], &screen).is_none());
         let mut buffer = Vec::new();
