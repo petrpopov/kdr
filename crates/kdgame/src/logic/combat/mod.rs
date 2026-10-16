@@ -14,3 +14,4 @@ pub mod shoot_activity;
 pub mod shot;
 pub mod throw_activity;
 pub mod treatment;
+pub mod vehicle_muzzle;
