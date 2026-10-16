@@ -1320,7 +1320,7 @@ impl GameScene {
             cone_deg,
         );
         // Задетый кандидатом (`scattered.victim`) лишь выбрал НАПРАВЛЕНИЕ: кого пуля ранит, решает трасса этого направления ([`Self::fire_one_bullet`], {ДИЗ 0x5BDCA0} → `sub_5BDE90`).
-        (bullet, None, Some(scattered.offset))
+        (bullet, None, scattered.offset)
     }
 
     /// Объёмы тел карты для трассы пули, кроме `exclude`: каждое тело на карте ([`Self::bodies_on_map`]) со своим ящиком позы, если он известен ([`Self::bullet_posed_box`]), иначе стоячим цилиндром.
@@ -1857,8 +1857,9 @@ pub(in crate::level::scene) struct MissScatter {
     /// Задетый враждебный и дистанция до его объёма; `None` — луч ушёл мимо всех. Исход пули решает не он, а трасса выбранного направления ([`GameScene::bullet_trace_end`]).
     #[cfg_attr(not(test), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) victim: Option<(usize, f32)>,
-    /// Прибавка к дельте прицела (`rec` результата `sub_5BDF90` = дельта + эта прибавка): `full * frac_k` принятого кандидата, а если не принят ни один из восьми — `full * rand` (`v84 = sub_510BE0()`, ветка `LABEL_34`). Нулевая только на вырожденной оси.
-    pub(in crate::level::scene) offset: Vec3,
+    /// Прибавка к дельте прицела (`rec` результата `sub_5BDF90` = дельта + эта прибавка): `full * frac_k` принятого кандидата, а если не принят ни один из восьми — `full * rand` (`v84 = sub_510BE0()`, ветка `LABEL_34`).
+    /// `None` — направление не определено: прицел строго вдоль оси X (или нулевой). Перпендикуляр оригинала `cross(d, eₓ)` там нулевой, нормировка `1/sqrt(0)` даёт NaN ({ДИЗ 0x5BE1A5..0x5BE247}), и луч с NaN ничего не задевает {ВЫВ}: промах остаётся промахом без трассы.
+    pub(in crate::level::scene) offset: Option<Vec3>,
 }
 
 /// Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).
@@ -1876,7 +1877,7 @@ pub(in crate::level::scene) fn scatter_miss_in(
 ) -> MissScatter {
     let none = MissScatter {
         victim: None,
-        offset: Vec3::ZERO,
+        offset: None,
     };
     let delta = aim - muzzle;
     let len = delta.length();
@@ -1939,21 +1940,21 @@ pub(in crate::level::scene) fn scatter_miss_in(
                 }
                 return MissScatter {
                     victim: Some((hit, distance)),
-                    offset: full * frac,
+                    offset: Some(full * frac),
                 };
             }
             // Пустой луч — годен: пуля уходит мимо всех, но по ОТКЛОНЁННОМУ направлению.
             _ => {
                 return MissScatter {
                     victim: None,
-                    offset: full * frac,
+                    offset: Some(full * frac),
                 };
             }
         }
     }
     MissScatter {
         victim: None,
-        offset: fallback,
+        offset: Some(fallback),
     }
 }
 

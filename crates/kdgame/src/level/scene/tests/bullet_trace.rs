@@ -163,11 +163,13 @@ fn a_miss_at_a_boxed_target_falls_back_to_a_ray_that_still_meets_the_box() {
             11.0,
         );
         assert_eq!(scattered.victim, None, "цель кандидатом промаха не бывает");
-        let ray = (aim - muzzle + scattered.offset).normalize();
+        let offset = scattered
+            .offset
+            .expect("прицел не вдоль оси X — направление определено");
+        let ray = (aim - muzzle + offset).normalize();
         assert!(
             crate::logic::pick::body_ray_distance(&boxed, muzzle, ray).is_some(),
-            "запасное отклонение по-прежнему в ящике машины: {:?}",
-            scattered.offset
+            "запасное отклонение по-прежнему в ящике машины: {offset:?}"
         );
     }
 }
