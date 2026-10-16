@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12286,
-  "distinct_addresses": 5260,
-  "distinct_symbols": 3577,
+  "entries": 12303,
+  "distinct_addresses": 5269,
+  "distinct_symbols": 3578,
   "wired_false": 166,
   "verified_gold": 562,
-  "verified_test": 5575,
-  "verified_none": 6149,
+  "verified_test": 5591,
+  "verified_none": 6150,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -27018,6 +27018,17 @@
   },
   {
    "rva_fn": "sub_493130",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_493130",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_493130",
    "ours": "logic::script_scene::ScriptSceneScreen",
    "at": "crates/kdgame/src/logic/ui/script_scene.rs:120",
    "role": "≙ `ScriptSceneScreen` (vtable `0x6875E4`) как его оставляет `sub_4748A0` (`0x4748A0`): диалог",
@@ -27025,6 +27036,17 @@
    "wired": true,
    "cited_as": "sub_493130",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_493140",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_493140",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -27857,6 +27879,17 @@
   },
   {
    "rva_fn": "sub_496860",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_496860",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_496860",
    "ours": "level::visibility_cone",
    "at": "crates/kdgame/src/level/visibility_cone.rs:1",
    "role": "Геометрия БЕЛОГО КОНТУРА зон видимости — слот 22 сущности `sub_443FA0` (`0x443FA0`, 1271 байт) +",
@@ -27864,6 +27897,17 @@
    "wired": true,
    "cited_as": "sub_496860",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_49698E",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x49698E",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -27911,6 +27955,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_497000",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_497000",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4978E0",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4978E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4979C0",
    "ours": "level::banners::project",
    "at": "crates/kdgame/src/level/banners.rs:76",
@@ -27934,9 +28000,31 @@
   },
   {
    "rva_fn": "sub_497AD0",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_497AD0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_497AD0",
    "ours": "level::particles::lines::ShineSpotSystem",
    "at": "crates/kdgame/src/level/particles/lines.rs:418",
    "role": "`ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_497AD0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_497AD0",
+   "ours": "level::particles::spots::LensFlareSystem",
+   "at": "crates/kdgame/src/level/particles/spots.rs:207",
+   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_497AD0",
@@ -28287,7 +28375,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:623",
+   "at": "crates/kdgame/src/level/particles/spots.rs:619",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -28298,7 +28386,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::spots::RotateSpot2System",
-   "at": "crates/kdgame/src/level/particles/spots.rs:335",
+   "at": "crates/kdgame/src/level/particles/spots.rs:331",
    "role": "`RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора",
    "verified": "none",
    "wired": true,
@@ -28309,7 +28397,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -28617,7 +28705,7 @@
   {
    "rva_fn": "sub_49EA10",
    "ours": "level::particles::spots::RotateSpot2System",
-   "at": "crates/kdgame/src/level/particles/spots.rs:335",
+   "at": "crates/kdgame/src/level/particles/spots.rs:331",
    "role": "`RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора",
    "verified": "none",
    "wired": true,
@@ -28859,8 +28947,8 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::spots::LensFlareSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:211",
-   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР",
+   "at": "crates/kdgame/src/level/particles/spots.rs:207",
+   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_49F010",
@@ -28870,7 +28958,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::spots::LensFlareSystem::flight_time",
-   "at": "crates/kdgame/src/level/particles/spots.rs:256",
+   "at": "crates/kdgame/src/level/particles/spots.rs:252",
    "role": "Полёт `dist/VelFactor` (ctor +136) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x11: `dist/VelFactor + eps`).",
    "verified": "test",
    "wired": true,
@@ -28881,7 +28969,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:623",
+   "at": "crates/kdgame/src/level/particles/spots.rs:619",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -28892,7 +28980,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::spots::LineBallSystem::flight_time",
-   "at": "crates/kdgame/src/level/particles/spots.rs:721",
+   "at": "crates/kdgame/src/level/particles/spots.rs:717",
    "role": "Полёт `dist/VelFactor` (ctor +A8) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x1B: `dist/VelFactor + eps`).",
    "verified": "test",
    "wired": true,
@@ -29079,7 +29167,7 @@
   {
    "rva_fn": "sub_4A0790",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -29118,6 +29206,39 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4A0FA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4A1D9C",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4A1D9C",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4A1DE8",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4A1DE8",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4A1E76",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4A1E76",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -30531,6 +30652,28 @@
   },
   {
    "rva_fn": "sub_4AF970",
+   "ours": "level::particle_pass::box_outside_view",
+   "at": "crates/kdgame/src/level/particle_pass.rs:294",
+   "role": "Не лежит ли ящик `low..high` целиком за одной из шести граней пирамиды вида (глубина wgpu `0..1`) — отсечение эффекта по его ящику (`sub_4AF970(ящик) == 1`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4AF970",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AF970",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4AF970",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AF970",
    "ours": "level::scene::camera::GameScene::body_in_frame",
    "at": "crates/kdgame/src/level/scene/camera.rs:229",
    "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
@@ -30686,7 +30829,7 @@
   {
    "rva_fn": "sub_4B07C0",
    "ours": "level::particles::spots::RotateSpot2System",
-   "at": "crates/kdgame/src/level/particles/spots.rs:335",
+   "at": "crates/kdgame/src/level/particles/spots.rs:331",
    "role": "`RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора",
    "verified": "none",
    "wired": true,
@@ -30741,7 +30884,7 @@
   {
    "rva_fn": "sub_4B0950",
    "ours": "level::particles::spots::RotateSpot2System",
-   "at": "crates/kdgame/src/level/particles/spots.rs:335",
+   "at": "crates/kdgame/src/level/particles/spots.rs:331",
    "role": "`RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора",
    "verified": "none",
    "wired": true,
@@ -34891,8 +35034,8 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::spots::LensFlareSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:211",
-   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР",
+   "at": "crates/kdgame/src/level/particles/spots.rs:207",
+   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4CAFC0",
@@ -34902,7 +35045,7 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:623",
+   "at": "crates/kdgame/src/level/particles/spots.rs:619",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -34913,7 +35056,7 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::spots::RotateSpot2System",
-   "at": "crates/kdgame/src/level/particles/spots.rs:335",
+   "at": "crates/kdgame/src/level/particles/spots.rs:331",
    "role": "`RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора",
    "verified": "none",
    "wired": true,
@@ -34924,7 +35067,7 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -35464,7 +35607,7 @@
   {
    "rva_fn": "sub_4D7860",
    "ours": "level::particle_pass::ParticlePass::update",
-   "at": "crates/kdgame/src/level/particle_pass.rs:510",
+   "at": "crates/kdgame/src/level/particle_pass.rs:523",
    "role": "Продвигает каждую систему до `now`, пересобирает её билборды под текущую камеру и загружает.",
    "verified": "test",
    "wired": true,
@@ -36256,7 +36399,7 @@
   {
    "rva_fn": "sub_4DEEA0",
    "ours": "level::particles::spots::RotateSpot2System",
-   "at": "crates/kdgame/src/level/particles/spots.rs:335",
+   "at": "crates/kdgame/src/level/particles/spots.rs:331",
    "role": "`RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора",
    "verified": "none",
    "wired": true,
@@ -36311,7 +36454,7 @@
   {
    "rva_fn": "sub_4E0AF0",
    "ours": "level::particles::spots::RotateSpot2System",
-   "at": "crates/kdgame/src/level/particles/spots.rs:335",
+   "at": "crates/kdgame/src/level/particles/spots.rs:331",
    "role": "`RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора",
    "verified": "none",
    "wired": true,
@@ -36322,7 +36465,7 @@
   {
    "rva_fn": "sub_4E0AF0",
    "ours": "level::particles::spots::RotateSpot2System::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/spots.rs:382",
+   "at": "crates/kdgame/src/level/particles/spots.rs:378",
    "role": "Слот 4 (`sub_4E0AF0`, байт +140): взводится тиком при `elapsed ≥ LifeTime`.",
    "verified": "test",
    "wired": true,
@@ -36432,7 +36575,7 @@
   {
    "rva_fn": "sub_4E18A0",
    "ours": "level::particles::spots::RotateSpot2System",
-   "at": "crates/kdgame/src/level/particles/spots.rs:335",
+   "at": "crates/kdgame/src/level/particles/spots.rs:331",
    "role": "`RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора",
    "verified": "none",
    "wired": true,
@@ -36443,7 +36586,7 @@
   {
    "rva_fn": "sub_4E18A0",
    "ours": "level::particles::spots::RotateSpot2System::sprites",
-   "at": "crates/kdgame/src/level/particles/spots.rs:395",
+   "at": "crates/kdgame/src/level/particles/spots.rs:391",
    "role": "Кольцо из `Number` ПЛОСКИХ квартик вокруг вертикали: угол `2πj/N + AngVel·t`, радиус `lerp(start, end, t/LifeTime)`, центр — дрейфующая точка (слот 1 `sub_4E18A0`).",
    "verified": "test",
    "wired": true,
@@ -36498,7 +36641,7 @@
   {
    "rva_fn": "sub_4E2760",
    "ours": "level::particles::spots::RotateSpot2System",
-   "at": "crates/kdgame/src/level/particles/spots.rs:335",
+   "at": "crates/kdgame/src/level/particles/spots.rs:331",
    "role": "`RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора",
    "verified": "none",
    "wired": true,
@@ -36575,7 +36718,7 @@
   {
    "rva_fn": "sub_4E3060",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:623",
+   "at": "crates/kdgame/src/level/particles/spots.rs:619",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -36597,7 +36740,7 @@
   {
    "rva_fn": "sub_4E3A20",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:623",
+   "at": "crates/kdgame/src/level/particles/spots.rs:619",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -36608,7 +36751,7 @@
   {
    "rva_fn": "sub_4E3A20",
    "ours": "level::particles::spots::LineBallSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/spots.rs:727",
+   "at": "crates/kdgame/src/level/particles/spots.rs:723",
    "role": "Слот 4 (`sub_4E3A20`, байт +188): взводится тиком при `elapsed ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -36652,7 +36795,7 @@
   {
    "rva_fn": "sub_4E3CE0",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:623",
+   "at": "crates/kdgame/src/level/particles/spots.rs:619",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -36663,7 +36806,7 @@
   {
    "rva_fn": "sub_4E3CE0",
    "ours": "level::particles::spots::LineBallSystem::update",
-   "at": "crates/kdgame/src/level/particles/spots.rs:733",
+   "at": "crates/kdgame/src/level/particles/spots.rs:729",
    "role": "Тик `sub_4E3CE0`: голова, сегмент-старт и рефорн состарившихся частиц.",
    "verified": "test",
    "wired": true,
@@ -36685,7 +36828,7 @@
   {
    "rva_fn": "sub_4E41D0",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:623",
+   "at": "crates/kdgame/src/level/particles/spots.rs:619",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -36949,12 +37092,23 @@
   {
    "rva_fn": "sub_4E7180",
    "ours": "level::particles::spots::LensFlareSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:211",
-   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР",
+   "at": "crates/kdgame/src/level/particles/spots.rs:207",
+   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4E7180",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E74B0",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4E74B0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -36971,8 +37125,8 @@
   {
    "rva_fn": "sub_4E75D0",
    "ours": "level::particles::spots::LensFlareSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:211",
-   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР",
+   "at": "crates/kdgame/src/level/particles/spots.rs:207",
+   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4E75D0",
@@ -36982,7 +37136,7 @@
   {
    "rva_fn": "sub_4E75D0",
    "ours": "level::particles::spots::LensFlareSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/spots.rs:262",
+   "at": "crates/kdgame/src/level/particles/spots.rs:258",
    "role": "Слот 4 (`sub_4E75D0`, байт +152): взводится тиком при `elapsed ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -36993,8 +37147,8 @@
   {
    "rva_fn": "sub_4E75E0",
    "ours": "level::particle_pass::flare_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:307",
-   "role": "Четыре вершины блика `LensFlareEffect` (`sub_4E75E0`) в ЭКРАННОМ пространстве, переведённые обратно в мир, чтобы тот же вершинный шейдер прохода их спроецировал в те же пиксели.",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4E75E0",
@@ -37004,8 +37158,8 @@
   {
    "rva_fn": "sub_4E75E0",
    "ours": "level::particles::spots::LensFlareSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:211",
-   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР",
+   "at": "crates/kdgame/src/level/particles/spots.rs:207",
+   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4E75E0",
@@ -37013,10 +37167,32 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4E75F4",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4E75F4",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E767A",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4E767A",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4E7860",
    "ours": "level::particles::spots::LensFlareSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:211",
-   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР",
+   "at": "crates/kdgame/src/level/particles/spots.rs:207",
+   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4E7860",
@@ -37026,8 +37202,8 @@
   {
    "rva_fn": "sub_4E7900",
    "ours": "level::particles::spots::LensFlareSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:211",
-   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР",
+   "at": "crates/kdgame/src/level/particles/spots.rs:207",
+   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4E7900",
@@ -37036,9 +37212,20 @@
   },
   {
    "rva_fn": "sub_4E7A60",
+   "ours": "level::particle_pass::flare_vertices",
+   "at": "crates/kdgame/src/level/particle_pass.rs:336",
+   "role": "Шесть вершин блика `LensFlareEffect` — МИРОВОЙ квад, как у любого эффекта.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4E7A60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E7A60",
    "ours": "level::particles::spots::LensFlareSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:211",
-   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР",
+   "at": "crates/kdgame/src/level/particles/spots.rs:207",
+   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4E7A60",
@@ -37444,7 +37631,7 @@
   {
    "rva_fn": "sub_4ED8A0",
    "ours": "level::particles::spots::SHIELD_CELL_HALF_SIZE",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:437",
    "role": "Полуразмер билборда ячейки `ShieldEffect`: ctor `sub_4ED8A0` кладёт в `this+104` литерал `0x3CA3D70A` = 0.02; `sub_4EDDE0` множит им оси камеры (и общий масштаб спрайта). {ПСК sub_4ED8A0}",
    "verified": "none",
    "wired": true,
@@ -37455,7 +37642,7 @@
   {
    "rva_fn": "sub_4ED8A0",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -37477,7 +37664,7 @@
   {
    "rva_fn": "sub_4EDDD0",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -37488,7 +37675,7 @@
   {
    "rva_fn": "sub_4EDDD0",
    "ours": "level::particles::spots::ShieldSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/spots.rs:533",
+   "at": "crates/kdgame/src/level/particles/spots.rs:529",
    "role": "Слот 4 (`sub_4EDDD0`, байт +164): взводится тиком при `elapsed ≥ LifeTime`.",
    "verified": "test",
    "wired": true,
@@ -37499,7 +37686,7 @@
   {
    "rva_fn": "sub_4EDDE0",
    "ours": "level::particles::spots::SHIELD_CELL_HALF_SIZE",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:437",
    "role": "Полуразмер билборда ячейки `ShieldEffect`: ctor `sub_4ED8A0` кладёт в `this+104` литерал `0x3CA3D70A` = 0.02; `sub_4EDDE0` множит им оси камеры (и общий масштаб спрайта). {ПСК sub_4ED8A0}",
    "verified": "none",
    "wired": true,
@@ -37510,7 +37697,7 @@
   {
    "rva_fn": "sub_4EDDE0",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -37521,7 +37708,7 @@
   {
    "rva_fn": "sub_4EE070",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -37532,7 +37719,7 @@
   {
    "rva_fn": "sub_4EE070",
    "ours": "level::particles::spots::ShieldSystem::sprites",
-   "at": "crates/kdgame/src/level/particles/spots.rs:556",
+   "at": "crates/kdgame/src/level/particles/spots.rs:552",
    "role": "Сетка `PointsNum×CirclesNum` билбордов параболоида вдоль оси выстрела (слот 10 `sub_4EE260`), серые с вспышкой слота 1 `sub_4EE070`.",
    "verified": "test",
    "wired": true,
@@ -37543,7 +37730,7 @@
   {
    "rva_fn": "sub_4EE260",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -37554,7 +37741,7 @@
   {
    "rva_fn": "sub_4EE260",
    "ours": "level::particles::spots::ShieldSystem::sprites",
-   "at": "crates/kdgame/src/level/particles/spots.rs:556",
+   "at": "crates/kdgame/src/level/particles/spots.rs:552",
    "role": "Сетка `PointsNum×CirclesNum` билбордов параболоида вдоль оси выстрела (слот 10 `sub_4EE260`), серые с вспышкой слота 1 `sub_4EE070`.",
    "verified": "test",
    "wired": true,
@@ -37565,7 +37752,7 @@
   {
    "rva_fn": "sub_4EE670",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -37576,7 +37763,7 @@
   {
    "rva_fn": "sub_4EE6B0",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -130151,7 +130338,7 @@
   {
    "rva_fn": "sub_68B584",
    "ours": "level::particles::spots::RotateSpot2System",
-   "at": "crates/kdgame/src/level/particles/spots.rs:335",
+   "at": "crates/kdgame/src/level/particles/spots.rs:331",
    "role": "`RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора",
    "verified": "none",
    "wired": true,
@@ -130173,7 +130360,7 @@
   {
    "rva_fn": "sub_68B6A8",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:623",
+   "at": "crates/kdgame/src/level/particles/spots.rs:619",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -130226,17 +130413,6 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_68B6FC",
-   "ours": "level::particles::spots::LensFlareSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:211",
-   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "0x68B6FC",
-   "kind": "struct",
-   "noisy_symbol": false
-  },
-  {
    "rva_fn": "sub_68B730",
    "ours": "level::particles::lines::TailSystem::new_parabola",
    "at": "crates/kdgame/src/level/particles/lines.rs:246",
@@ -130245,6 +130421,17 @@
    "wired": true,
    "cited_as": "0x68B730",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_68B794",
+   "ours": "level::particles::spots::LensFlareSystem",
+   "at": "crates/kdgame/src/level/particles/spots.rs:207",
+   "role": "`LensFlareEffect` (id 17) — «блик» трассера: ОДИН мировой квад. Разведка (vtable `0x68B794`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x68B794",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -130272,7 +130459,7 @@
   {
    "rva_fn": "sub_68BA58",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:459",
+   "at": "crates/kdgame/src/level/particles/spots.rs:455",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
