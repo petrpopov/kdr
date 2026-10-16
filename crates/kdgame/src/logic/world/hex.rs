@@ -196,6 +196,43 @@ pub fn size_shell(x: usize, y: usize, rings: usize) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// ПОЛОСА корпуса для шага `(x, y) →dir`: клетки переднего края следа, чьё ребро `dir` и сосед за ним решают, можно ли машине сделать этот шаг (`sub_55AD30`). `None` — клетка ушла в минус (оригинал отвергает шаг: `sub_55C3F0` начинается с `cmp <0 → false`); верхнюю границу проверяет вызывающий по сетке.
+/// - `rings == 0` (человек, `tiny`; `sub_517350`, код размера 0): одна клетка — сама исходная {ДИЗ 0x55AD30: `sub_55C3F0(&a2, …)`};
+/// - `rings == 1` (`small`, код 2, `sub_517310`): `sub_55C860` — соседи исходной в `dir-1`, `dir`, `dir+1` {ДИЗ 0x55C86D..0x55C8E7, таблица `dword_703FB0`};
+/// - `rings >= 2` (`large`/`huge`): `sub_55C8F0` — пять клеток второго кольца `2dir-2`, `2dir-1`, `2dir`, `2dir+1` (через `dword_704018` = следующая запись той же таблицы), `2dir+2` с заворотом по 12 {ДИЗ 0x55C900..0x55C9CE, таблица `dword_704010`}.
+///
+/// Порядок — порядок проверки в `sub_55AD30` (цепочка `&&`, первая отказавшая клетка обрывает проверку).
+#[must_use]
+pub fn hull_strip(x: usize, y: usize, dir: usize, rings: usize) -> Vec<Option<(usize, usize)>> {
+    let offset = |dx: i32, dy: i32| {
+        let nx = x as i64 + i64::from(dx);
+        let ny = y as i64 + i64::from(dy);
+        (nx >= 0 && ny >= 0).then_some((nx as usize, ny as usize))
+    };
+    let dir = dir % EDGES;
+    match rings {
+        0 => vec![Some((x, y))],
+        1 => [(dir + EDGES - 1) % EDGES, dir, (dir + 1) % EDGES]
+            .iter()
+            .map(|&d| {
+                let (dx, dy) = NEIGHBOUR_OFFSETS[y & 1][d];
+                offset(dx, dy)
+            })
+            .collect(),
+        _ => {
+            let slot = |index: i32| ((index + 12) % 12) as usize;
+            let dir2 = 2 * dir as i32;
+            [dir2 - 2, dir2 - 1, dir2, dir2 + 1, dir2 + 2]
+                .iter()
+                .map(|&index| {
+                    let (dx, dy) = SECOND_RING_OFFSETS[y & 1][slot(index)];
+                    offset(dx, dy)
+                })
+                .collect()
+        }
+    }
+}
+
 /// Можно ли ПОКИНУТЬ `hex` через ребро `dir` сейчас: [`MOVE_BLOCK_THRESHOLD`], рантайм-правило. `dir % 6`, выход за диапазон заворачивается, как у [`neighbour`]. Читает только свою сторону ребра (односторонние рёбра в доке модуля).
 #[must_use]
 pub fn edge_passable(hex: &Hex, dir: usize) -> bool {

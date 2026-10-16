@@ -12,7 +12,6 @@ use crate::logic::ai_turn::AiWorld;
 use crate::logic::carried;
 use crate::logic::death::Group;
 use crate::logic::items::ItemTables;
-use crate::logic::path::PassField;
 use crate::logic::placement::PopulationPlacement;
 use crate::logic::slots;
 
@@ -87,7 +86,7 @@ impl GameScene {
             return false;
         };
         let occupancy = self.occupancy_for_mover(body);
-        let field = PassField::compute(sealed, mover.hex, super::occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
         field.distance(hex).is_some()
     }
 
@@ -537,7 +536,7 @@ impl GameScene {
             sealed.height,
         );
         let occupancy = self.occupancy_for_mover(body);
-        let field = PassField::compute(sealed, mover.hex, super::occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
         let reachable = ai_node::keep_reachable(
             &raw,
             |(x, y)| {
@@ -627,7 +626,7 @@ impl GameScene {
             sealed.height,
         );
         let occupancy = self.occupancy_for_mover(body);
-        let field = PassField::compute(sealed, mover.hex, super::occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
         let reachable = ai_node::keep_reachable(
             &raw,
             |(x, y)| {

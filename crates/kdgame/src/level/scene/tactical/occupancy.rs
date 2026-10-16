@@ -24,7 +24,21 @@ impl GameScene {
         occupancy
     }
 
-    /// Клетки ПОЛОСЫ корпуса для перехода `from →dir` (без проверки занятости) — геометрия `sub_55C860`/`sub_55C8F0`; [`Self::cut_path_at_swept_blockade`] применяет её к пути.
+    /// Волна проходимости для ходока `walker` от `start`: человек — пеший поток (`sub_55D3B0` → `sub_55A080`), машина — волна по полосе корпуса (`sub_55D4C0` → `sub_55A3D0`, [`PassField::compute_hull`]). Выбор — двойная диспетчеризация оригинала: все 48 вызывающих `sub_55C270` отдают калькулятор сущности, а та зовёт свой слот визитора {ДИЗ `VehicleEntity` слот 4 `sub_4BA980` → слот визитора `+4` = `sub_55D4C0`; `HumanEntity` слот 4 `sub_5140B0` → `+12` = `sub_55D3B0`}.
+    pub(in crate::level::scene) fn walker_pass_field(
+        &self,
+        walker: usize,
+        sealed: &hex::SealedGrid,
+        start: usize,
+        occupancy: &[Option<u32>],
+    ) -> PassField {
+        let rings = self
+            .try_body(walker)
+            .map_or(0, |placement| placement.footprint_rings);
+        PassField::compute_hull(sealed, start, rings, occupant_lookup(occupancy))
+    }
+
+    /// Клетки ПОЛОСЫ корпуса для перехода `from →dir` (без проверки занятости) — геометрия `sub_55C860`/`sub_55C8F0` ([`hex::hull_strip`]); у пешего пусто.
     pub(in crate::level::scene) fn hull_strip_hexes(
         &self,
         walker: usize,
@@ -40,131 +54,13 @@ impl GameScene {
         let Some((fx, fy)) = grid.coords(from) else {
             return Vec::new();
         };
-        if rings == 1 {
-            // `sub_55C860`: соседи в dir-1, dir, dir+1 (6-роза).
-            let edges = crate::logic::grid::EDGES;
-            [(dir + edges - 1) % edges, dir, (dir + 1) % edges]
-                .iter()
-                .filter_map(|&d| {
-                    crate::logic::hex::neighbour(fx, fy, d).and_then(|(qx, qy)| grid.index(qx, qy))
-                })
-                .collect()
-        } else if rings >= 2 {
-            // `sub_55C8F0`: пять последовательных клеток 12-розы.
-            const ROSE12: [[(i32, i32); 12]; 2] = [
-                [
-                    (2, 0),
-                    (1, 1),
-                    (1, 2),
-                    (0, 2),
-                    (-1, 2),
-                    (-2, 1),
-                    (-2, 0),
-                    (-2, -1),
-                    (-1, -2),
-                    (0, -2),
-                    (1, -2),
-                    (1, -1),
-                ],
-                [
-                    (2, 0),
-                    (2, 1),
-                    (1, 2),
-                    (0, 2),
-                    (-1, 2),
-                    (-1, 1),
-                    (-2, 0),
-                    (-1, -1),
-                    (-1, -2),
-                    (0, -2),
-                    (1, -2),
-                    (2, -1),
-                ],
-            ];
-            let parity = fy & 1;
-            let k = |index: i32| ((index + 12) % 12) as usize;
-            let dir2 = 2 * dir as i32;
-            [
-                ROSE12[parity][k(dir2 - 2)],
-                ROSE12[parity][k(dir2 - 1)],
-                ROSE12[parity][k(dir2)],
-                ROSE12[parity][k(dir2 + 1)],
-                ROSE12[parity][k(dir2 + 2)],
-            ]
-            .iter()
-            .filter_map(|&(dx, dy)| {
-                let nx = fx as i64 + i64::from(dx);
-                let ny = fy as i64 + i64::from(dy);
-                if nx < 0 || ny < 0 {
-                    return None;
-                }
-                grid.index(usize::try_from(nx).ok()?, usize::try_from(ny).ok()?)
-            })
+        if rings == 0 {
+            return Vec::new();
+        }
+        hex::hull_strip(fx, fy, dir, rings)
+            .into_iter()
+            .filter_map(|cell| cell.and_then(|(x, y)| grid.index(x, y)))
             .collect()
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// «Доехал и встал»: ПОЛОСА корпуса — постфильтр пути ≙ предикат `sub_55AD30`. Переход `from →dir` запрещён, когда хоть одна клетка полосы занята телом, НЕ враждебным ходоку-игроку. Полоса — таблицы самого образа (`dword_703FB0/703FB4`, `dword_704010/704014/704018/70401C`, снятые с копии kdgame.exe):
-    /// - `small` (`footprint_rings == 1` → `sub_55C860`): три клетки — соседи исходной в `dir-1`, `dir`, `dir+1` (6-роза);
-    /// - `large`/`huge` (`rings == 2` → `sub_55C8F0`): пять клеток 12-розы — поперечный веер на 1–2 клетки вперёд: индексы `2dir-2`, `2dir-1`, `2dir`, `2dir+2` и «дальняя» (`704018/70401C`) при `2dir`;
-    /// - `tiny`/пешеход (`rings == 0`): только клетка входа — её уже проверила волна.
-    ///   Путь обрезается ДО первого запрещённого перехода: машина «доехала и встала» перед препятствием. ОТСТУПЛЕНИЕ: волна о полосе не знает (её предикат не видит направления), постфильтр режет вместо объезда.
-    pub(in crate::level::scene) fn cut_path_at_swept_blockade(
-        &self,
-        walker: usize,
-        path: Vec<usize>,
-    ) -> Vec<usize> {
-        let Some(placement) = self.try_body(walker) else {
-            return path;
-        };
-        if placement.footprint_rings == 0 {
-            return path;
-        }
-        let Some(grid) = self.world.sealed_grid.as_ref() else {
-            return path;
-        };
-        let occupancy = self.occupancy_by_hex();
-        let walker_is_player_side = self
-            .world
-            .entities
-            .entry(walker)
-            .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
-        // Клетка полосы свободна: пуста, занята самим ходоком или (ходок — игрок) враждебным телом («давить врагов», хвост `sub_55C3F0`).
-        let swept_clear = |hexes: &[usize]| -> bool {
-            hexes.iter().all(|&hex| {
-                let Some(&Some(occupant)) = occupancy.get(hex) else {
-                    return true;
-                };
-                occupant as usize == walker
-                    || (walker_is_player_side && self.hostile_between(walker, occupant as usize))
-            })
-        };
-        let mut from = placement.hex;
-        for (step, &next) in path.iter().enumerate() {
-            let (fx, fy) = grid.coords(from).expect("клетка пути валидна");
-            let (nx, ny) = grid.coords(next).expect("клетка пути валидна");
-            // Направление перехода в 6-розе — по смещению соседа.
-            let Some(dir) = (0..crate::logic::grid::EDGES).find(|&dir| {
-                crate::logic::hex::neighbour(fx, fy, dir)
-                    .is_some_and(|(qx, qy)| qx == nx && qy == ny)
-            }) else {
-                break;
-            };
-            let strip = self.hull_strip_hexes(walker, from, dir);
-            if !swept_clear(&strip) {
-                eprintln!(
-                    "kdr level {}: body #{walker}: the hull strip is blocked at step {step} \
-                     (hex {from} -> {next}) -- cutting the route short, \"доехал и встал\" \
-                     (sub_55AD30)",
-                    self.level.name
-                );
-                return path[..step].to_vec();
-            }
-            from = next;
-        }
-        path
     }
 
     /// «Давить врагов» ≙ `PassDrv` (`sub_5BF570`, vtable `0x698028`): звено Driver-цепочки MoveActivity, на ходу проверяющее клетки СТОПЫ корпуса. Правила оригинала: оккупант-техника — СТОП (не давится); самодвижущаяся машина (робот, `[VehicleInfo+0x34]==1`, `sub_517300`) не давит вовсе; машина игрока давит только врагов (`sub_576A80`; нейтралы — СТОП); гибель — `sub_518BC0(жертва, МАШИНА)` `{ДИЗ 0x5BF715..0x5BF71F}`: гарантированное выбытие БЕЗ урона, ОЗ не читаются. Отвечает `true`, когда движение должно ОСТАНОВИТЬСЯ. Порт зовёт это на каждой ВОШЕДШЕЙ клетке по всем клеткам габарита новой позиции; пеший и `tiny`-робот сюда не попадают (`footprint_rings == 0`).
@@ -318,7 +214,7 @@ impl GameScene {
     /// Занятость, которой поле проходимости меряет путь ТЕХНИКИ («трамвай проехал мимо Джоба»; «джип вообще не мог никуда поехать — unreachable»). Оригинал: предикат перехода `sub_55AD30` проверяет не ПЛОЩАДЬ габарита, а ПОЛОСУ по направлению хода — `sub_55C860` (три клетки, small) или `sub_55C8F0` (пять клеток 12-розы, large/huge), и хвост `sub_55C3F0` ВЫПУСКАЕТ враждебные ходоку-игроку тела из проверки («давить врагов»). Прежняя дилатация площадью footprint была жёстче оригинала вдвое-вчетверо и запирала машину на людной улице. Остаётся:
     /// 1. одинарная занятость + вычищенный СОБСТВЕННЫЙ габарит (волна обязана выйти из центра);
     /// 2. враждебные тела НЕ занимают клетки ТЕХНИКЕ стороны игрока — путь идёт сквозь, смерть при проезде кладёт [`Self::crush_enemies_under`]. Правило КОРПУСНОЕ и гейтится габаритом: ходок без `footprint_rings` (пеший поток `sub_55A080`/`sub_55AC80`) занятые клетки блокирует ВСЕГДА, враждебные тоже;
-    /// 3. полоса — ПОСТФИЛЬТР пути ([`Self::cut_path_at_swept_blockade`]): обрезка на первом переходе с занятой не-врагом полосой, «доехал и встал».
+    /// 3. полоса — в самой волне ([`Self::walker_pass_field`] → [`PassField::compute_hull`]): шаг, за полосой которого стоит не-враг, волна не делает, и машина объезжает.
     pub(in crate::level::scene) fn walker_occupancy(
         &self,
         walker: usize,

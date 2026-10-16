@@ -1845,7 +1845,7 @@ impl GameScene {
         let (tx, ty) = grid.coords(self.body(target).hex)?;
         let sealed = self.world.sealed_grid.as_ref()?;
         let occupancy = self.walker_occupancy(mover, self.body(mover));
-        let field = PassField::compute(sealed, self.body(mover).hex, occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(mover, sealed, self.body(mover).hex, &occupancy);
         let start = self.body(mover).hex;
         (0..6)
             .filter_map(|dir| grid.neighbour(tx, ty, dir))
@@ -1895,10 +1895,10 @@ impl GameScene {
             return None;
         }
         // Шаг 5. Маршрут. Перед `sub_55C2E0` идёт `sub_55C270(entity, 0, 0, 3)` — свежая волна, что и есть пересчёт поля здесь.
-        // Занятость walker-ная: скриптовая езда техники (и пеший скрипт) строится той же волной, что приказ игрока (полоса корпуса — [`Self::cut_path_at_swept_blockade`], враги не занимают клетки ТЕХНИКЕ игрока), [`Self::walker_occupancy`].
+        // Занятость walker-ная: скриптовая езда техники (и пеший скрипт) строится той же волной, что приказ игрока (полоса корпуса — в волне, [`Self::walker_pass_field`], враги не занимают клетки ТЕХНИКЕ игрока), [`Self::walker_occupancy`].
         let sealed = self.world.sealed_grid.as_ref()?;
         let occupancy = self.walker_occupancy(body, self.body(body));
-        let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
+        let field = self.walker_pass_field(body, sealed, start_hex, &occupancy);
         let sealed = self.world.sealed_grid.as_ref()?;
         let path = field.path_to(sealed, target_hex).unwrap_or_default();
         if path.is_empty() {
@@ -1909,8 +1909,6 @@ impl GameScene {
             );
             return None;
         }
-        // «Доехал и встал»: полоса корпуса — тот же постфильтр, что у приказа игрока.
-        let path = self.cut_path_at_swept_blockade(body, path);
         // Шаг 6. Строка походки и то, что она вытеснила.
         let saved = self.script_apply_gait(body, gait)?;
         // Шаг 7. Активность. При (диагностируемых) отказах `start_move_along` — нет снимка движения, нет замеряемой скорости клипа — параметры возвращаются сразу, чтобы не ходившее тело не осталось сидеть до конца уровня.
