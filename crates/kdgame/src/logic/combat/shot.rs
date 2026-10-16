@@ -306,7 +306,7 @@ pub fn line_of_fire(
     let body_hit = bodies
         .iter()
         .filter_map(|body| {
-            // Объём тела — ящик позы машины или цилиндр ({ДИЗ 0x51FFD0}: трасса идёт по мешу сущности, `sub_547DA0`).
+            // Объём тела — треугольники позы, ящик или цилиндр ({ДИЗ 0x51FFD0}: трасса идёт по мешу сущности, `sub_547DA0`).
             body_ray_distance(body, muzzle, direction)
                 .filter(|t| *t < distance)
                 .map(|t| (body.id, t))
@@ -380,6 +380,7 @@ mod tests {
             base,
             lying: false,
             posed: None,
+            mesh: None,
         }
     }
 
@@ -389,10 +390,10 @@ mod tests {
         let muzzle = Vec3::new(0.0, 1.5, 1.0);
         let aim = Vec3::new(10.0, 1.5, 1.0);
         let cylinder = body(7, [5.0, 0.0, 0.0]);
-        assert!(line_of_fire(muzzle, aim, None, &[cylinder]).is_clear());
+        assert!(line_of_fire(muzzle, aim, None, std::slice::from_ref(&cylinder)).is_clear());
         let tank = BodyCandidate {
             posed: Some(([2.0, -3.0, 0.0], [8.0, 3.0, 2.5])),
-            ..cylinder
+            ..cylinder.clone()
         };
         match line_of_fire(muzzle, aim, None, &[tank]) {
             LineOfFire::BlockedByBody { id, distance, .. } => {

@@ -371,7 +371,8 @@ fn the_electric_tracer_is_thin_with_sparks() {
         let (thickest, sparks) = tracer_stats(ammo, tag, "mag31");
         eprintln!("{tag}: толщина {thickest:.1} px (обычный {plain:.1}), искр {sparks}");
         assert!(thickest <= 8.0, "{tag}: заряд шириной {thickest:.1} px");
-        assert!(sparks >= 4, "{tag}: искр {sparks}");
+        // Порог 3: попадание идёт в случайную точку тела ({ДИЗ 0x5BDF90}, кандидат, бьющий в цель), трассер живёт два кадра, и число искр в кадре съёмки зависит от того, где он кончился; «сплошную колбасу» ловит толщина выше.
+        assert!(sparks >= 3, "{tag}: искр {sparks}");
     }
 }
 

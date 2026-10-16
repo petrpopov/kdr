@@ -488,7 +488,7 @@ impl GameScene {
             line_refusals: Vec::new(),
             machine_ammo: std::collections::BTreeMap::new(),
             muzzle_cycles: std::cell::RefCell::new(std::collections::BTreeMap::new()),
-            posed_box_seam: std::collections::BTreeMap::new(),
+            posed_mesh_seam: std::collections::BTreeMap::new(),
         }
     }
 

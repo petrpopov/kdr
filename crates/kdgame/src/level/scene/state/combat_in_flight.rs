@@ -39,9 +39,9 @@ pub(in crate::level::scene) struct CombatInFlight {
     pub(in crate::level::scene) muzzle_cycles: std::cell::RefCell<
         std::collections::BTreeMap<usize, crate::logic::vehicle_muzzle::MuzzleCycle>,
     >,
-    /// Тестовый шов: ящик позы тела для трассы пули, заданный руками (безоконный прогон позы не знает): номер тела → нижний и верхний углы ([`GameScene::bullet_posed_box`]).
-    pub(in crate::level::scene) posed_box_seam:
-        std::collections::BTreeMap<usize, ([f32; 3], [f32; 3])>,
+    /// Тестовый шов: треугольники позы тела для трассы пули, заданные руками (безоконный прогон позы не знает): номер тела → мировые треугольники ([`GameScene::bullet_hit_mesh`]).
+    pub(in crate::level::scene) posed_mesh_seam:
+        std::collections::BTreeMap<usize, std::sync::Arc<[[glam::Vec3; 3]]>>,
 }
 
 /// Отказ линии стрельбы на первой пуле очереди ([`CombatInFlight::line_refusals`]).

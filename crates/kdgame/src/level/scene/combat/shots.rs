@@ -25,12 +25,8 @@ impl GameScene {
             .filter(|&(index, _)| index != shooter && !exclude.contains(&index))
             // Игроку тела не блокируют вовсе; не-игроку — только те, кто не враждебен ему.
             .filter(|&(index, _)| !side_is_player && !self.hostile_between(shooter, index))
-            .map(|(index, placement)| BodyCandidate {
-                id: index as u32,
-                base: placement.position,
-                lying: false,
-                posed: None,
-            })
+            // Широкий луч `sub_51FFD0` спрашивает тот же меш сущности, что пуля ([`Self::bullet_body`]).
+            .map(|(index, placement)| self.bullet_body(index, placement.position))
             .collect()
     }
 
@@ -1096,17 +1092,27 @@ impl GameScene {
             });
             return true;
         }
-        let (bullet, stray_target, miss_offset) =
-            self.pick_stray_victim(shot, shooter_index, target_index, muzzle, aim, bullet);
-        // Промах летит по ОТКЛОНЁННОМУ направлению, и исход пишет трасса этого луча, а не бросок: {ДИЗ 0x5BDF90} бросок (`var_25`) наружу не выходит, функция отдаёт только вектор; {ДИЗ 0x5BDCA0} вектор уходит в `sub_5BDE90` (маска `0x80`), `sub_5BA080` ветвится по коду трассы (`rec+0x50`), код `3` — урон телу `rec+0x3C` без броска.
-        // Луч, упёршийся в тело — в саму цель тоже (вплотную к машине все восемь кандидатов бьют в неё, и запасное отклонение `full·rand` ловит её снова), — попадание по ЗАДЕТОМУ ([`Self::bullet_into_victim`]); иначе промах, пуля кончается там, где кончилась трасса.
-        let miss_end = miss_offset
+        let offset =
+            self.pick_bullet_offset(shot, shooter_index, target_index, muzzle, aim, bullet.hit);
+        // Пуля летит по ОТКЛОНЁННОМУ направлению, и исход пишет трасса этого луча, а не бросок: {ДИЗ 0x5BDF90} бросок (`var_25`) наружу не выходит, функция отдаёт только вектор; {ДИЗ 0x5BDCA0} вектор уходит в `sub_5BDE90` (маска `0x80`), `sub_5BA080` ветвится по коду трассы (`rec+0x50`), код `3` — урон телу `rec+0x3C` без броска.
+        // Удачный бросок, чей луч ближайшим встретил цель, — попадание с уже снятым блоком урона; луч, упёршийся в другое тело (или неудачный бросок в саму цель — вплотную к машине все восемь кандидатов бьют в неё), — попадание по ЗАДЕТОМУ ([`Self::bullet_into_victim`]); ни во что — промах, пуля кончается там, где кончилась трасса.
+        let end = offset
             .map(|offset| self.bullet_trace_end(shooter_index, muzzle, aim - muzzle + offset));
-        let (bullet, stray_target) = match miss_end.as_ref().and_then(|end| end.body) {
+        let (bullet, stray_target) = match end.as_ref().and_then(|end| end.body) {
+            Some((victim, _)) if bullet.hit && victim == target_index => (bullet, None),
             Some((victim, distance)) => {
                 self.bullet_into_victim(shot, shooter_index, muzzle, victim, distance, bullet)
             }
-            None => (bullet, stray_target),
+            None => (
+                attack::BulletResolved {
+                    hit: false,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                    ..bullet
+                },
+                None,
+            ),
         };
 
         // «Исход 4»: трасса ловит меш целого destructible-объекта ДО тела ({ДИЗ} «4 = именованный
@@ -1118,14 +1124,8 @@ impl GameScene {
         // (`sub_49F010`, §6.1) снимается АБСОЛЮТНОЕ время прилёта (поле `+0x4C`, `now` не
         // прибавляется; нет слоя — 0).
         let tracer = shot.trace_effect.clone();
-        let end_point = match &miss_end {
-            Some(end) => end.point,
-            // Попадание идёт по прицелу; тело на пути перехватывает пулю на своей дистанции ([`Self::body_across_bullet`]).
-            None if stray_target.is_some() => {
-                muzzle + (aim - muzzle).normalize_or_zero() * bullet.distance
-            }
-            None => aim,
-        };
+        // Без направления (прицел вдоль оси X у промаха) трассы нет — пуля рисуется в прицел.
+        let end_point = end.as_ref().map_or(aim, |end| end.point);
         // Конец трассы может лежать НА поверхности стекла: отрезок для перехвата чуть длиннее.
         let glass_to = (end_point + (end_point - muzzle).normalize_or_zero() * 0.05).to_array();
         let glass = self.destructible_mesh_hit(muzzle.into(), glass_to);
@@ -1246,7 +1246,7 @@ impl GameScene {
                 &self.objects,
                 self.world.clock_seconds,
             )),
-            // Те же тела, что у шага 2 выше: кого пуля ПОЙМАЕТ по пути, решает трасса пули ([`Self::body_across_bullet`]), а не отказ.
+            // Те же тела, что у шага 2 выше: кого пуля ПОЙМАЕТ по пути, решает трасса пули ([`Self::bullet_trace_end`]), а не отказ.
             &gate,
             &mut self.world.rng,
         ) {
@@ -1340,43 +1340,40 @@ impl GameScene {
         self.post_message(str_res::format1(self.level.strings.get("no_lof"), &name));
     }
 
-    /// Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.
+    /// Каждая пуля подбирает своё отклонение направления (`sub_5BDF90`); кого она ранит, решает трасса этого направления ([`Self::fire_one_bullet`], {ДИЗ 0x5BDCA0} → `sub_5BDE90`).
     /// {ПСК sub_5BA800} запись, которой `sub_5BA230` ведёт счёт (`rec[14]`), каждый раз новая (`sub_5B9AA0` обнуляет поле), так что КАЖДАЯ пуля идёт по `sub_5BDCA0` → `sub_5BDF90`; нулевой вектор `0x711244` (никем не пишется) уходит лишь в неиспользуемую ветку.
-    /// Попадание идёт точно по прицелу (`sub_5BDF90`: направление = прицельный вектор), и трасса пули (`sub_5BDE90`, маска `128`) ловит ПЕРВОЕ тело на отрезке — стоящий перед целью получает пулю вместо неё ([`Self::body_across_bullet`]).
-    fn pick_stray_victim(
+    /// Удачный бросок — кандидат, бьющий в цель ([`scatter_hit_in`]), неудачный — мимо неё ([`scatter_miss_in`]). `None` — направление промаха не определено (прицел вдоль оси X): пуля без трассы остаётся промахом.
+    fn pick_bullet_offset(
         &mut self,
         shot: &mut ActiveShot,
         shooter_index: usize,
         target_index: usize,
         muzzle: Vec3,
         aim: Vec3,
-        bullet: attack::BulletResolved,
-    ) -> (attack::BulletResolved, Option<usize>, Option<Vec3>) {
+        hit: bool,
+    ) -> Option<Vec3> {
         // Счёт пуль очереди справочный: ни запрос линии, ни подбор отклонения от номера пули не зависят.
         shot.activity.manager.take_bullet_ordinal();
-        if bullet.hit {
-            return match self.body_across_bullet(shooter_index, target_index, muzzle, aim) {
-                Some((victim, distance)) => {
-                    let (bullet, victim) = self.bullet_into_victim(
-                        shot,
-                        shooter_index,
-                        muzzle,
-                        victim,
-                        distance,
-                        bullet,
-                    );
-                    (bullet, victim, None)
-                }
-                None => (bullet, None, None),
-            };
-        }
         let cone_deg = Self::body_of(&self.world.entities, shooter_index)
             .and_then(|body| Self::body_weapon(body, &self.level.item_tables))
             .map_or(10.0, |(weapon, _)| attack::cone_angle_degrees(weapon));
-        // Приёмочный шов: сам факт подбора направления; очередь из N пуль с промахами обязана насчитать РОВНО ОДИН такой заход.
-        self.inflight.scatter_picks += 1;
         let candidates = self.bullet_bodies(&[shooter_index]);
-        let scattered = scatter_miss_in(
+        if hit {
+            return Some(scatter_hit_in(
+                &self.world.entities,
+                &mut self.world.rng,
+                &self.world.alignment,
+                &candidates,
+                shooter_index,
+                target_index,
+                muzzle,
+                aim,
+                cone_deg,
+            ));
+        }
+        // Приёмочный шов: сам факт подбора направления промаха.
+        self.inflight.scatter_picks += 1;
+        scatter_miss_in(
             &self.world.entities,
             &mut self.world.rng,
             &self.world.alignment,
@@ -1386,55 +1383,58 @@ impl GameScene {
             muzzle,
             aim,
             cone_deg,
-        );
-        // Задетый кандидатом (`scattered.victim`) лишь выбрал НАПРАВЛЕНИЕ: кого пуля ранит, решает трасса этого направления ([`Self::fire_one_bullet`], {ДИЗ 0x5BDCA0} → `sub_5BDE90`).
-        (bullet, None, scattered.offset)
+        )
+        .offset
     }
 
-    /// Объёмы тел карты для трассы пули, кроме `exclude`: каждое тело на карте ([`Self::bodies_on_map`]) со своим ящиком позы, если он известен ([`Self::bullet_posed_box`]), иначе стоячим цилиндром.
-    /// {ДИЗ 0x51FFD0} широкий луч подбора отклонения обходит реестр сущностей и для каждой зовёт трассу её меша (`sub_547DA0`: слот `+0x2C` меша сущности); трасса пули `sub_4993C0` (маска `0x80`) — тот же меш.
+    /// Объёмы тел карты для трассы пули, кроме `exclude`: каждое тело на карте ([`Self::bodies_on_map`]) треугольниками своей текущей позы, если она известна ([`Self::bullet_hit_mesh`]), иначе стоячим цилиндром.
+    /// {ДИЗ 0x51FFD0} широкий луч подбора отклонения обходит реестр сущностей и для каждой зовёт трассу её меша (`sub_547DA0` → слот `+0x2C` = `RealEntity::trace`, {ДИЗ 0x44A9C0}); трасса пули `sub_5208F0` (маска `0x80`, бит `8` снят — путь меша, а не `trace+as_box`) — тот же меш.
     pub(in crate::level::scene) fn bullet_bodies(&self, exclude: &[usize]) -> Vec<BodyCandidate> {
         self.bodies_on_map()
             .filter(|&(index, _)| !exclude.contains(&index))
-            .map(|(index, placement)| BodyCandidate {
-                id: index as u32,
-                base: placement.position,
-                lying: false,
-                posed: self.bullet_posed_box(index),
-            })
+            .map(|(index, placement)| self.bullet_body(index, placement.position))
             .collect()
     }
 
-    /// Ящик нарисованной позы МАШИНЫ в мире — объём, по которому её ловит пуля. Оригинал трассирует меш сущности ({ДИЗ 0x51FFD0} → `sub_547DA0`), а танк — не человек: стоячий цилиндр `0.5` оставлял пустыми его бока, и пуля, летевшая в корпус, считалась промахом.
-    /// {ВЫВ} ящик позы, а не сами треугольники: тот же приём, что у трупа под курсором ([`crate::logic::pick::BodyCandidate::posed`]). У людей остаётся цилиндр. `None` — не машина, тело не нарисовано или нет GPU-стороны (безоконный прогон).
+    /// Кандидат-тело трассы пули: треугольники позы и их ящик (отсев, как мировой ящик `this+0x214` у `RealEntity::trace`), а без позы — цилиндр.
+    pub(in crate::level::scene) fn bullet_body(
+        &self,
+        index: usize,
+        base: [f32; 3],
+    ) -> BodyCandidate {
+        let mesh = self.bullet_hit_mesh(index);
+        BodyCandidate {
+            id: index as u32,
+            base,
+            lying: false,
+            posed: mesh.as_deref().and_then(mesh_bounds),
+            mesh,
+        }
+    }
+
+    /// Мировые треугольники ТЕКУЩЕЙ позы тела — то, чем оно ловит пулю. {ДИЗ 0x44A9C0} `RealEntity::trace`: мировой ящик (`sub_426DB0`, `this+0x214`), луч в пространство модели (обратная матрица `this+0x1D4`), локальный ящик (`this+0x22C`), затем перебор треугольников деформированного скина `sub_4B29D0` (`sub_4AF770`, ближайший `t > 0`) — у людей и у машин одинаково, обе `RealEntity`.
+    /// {ВЫВ} поза — нарисованная этого кадра; оригинал пересчитывает деформацию для трассы не чаще раза в `0.333` с (`0x44AB24..0x44AB4A`, `dword_6849D4`; ноль, если взведён `this+0x2C`), разница — доля кадра анимации. `None` — тело не нарисовано или нет GPU-стороны (безоконный прогон): вызывающий берёт цилиндр.
+    pub(in crate::level::scene) fn bullet_hit_mesh(
+        &self,
+        body: usize,
+    ) -> Option<std::sync::Arc<[[Vec3; 3]]>> {
+        if let Some(seam) = self.inflight.posed_mesh_seam.get(&body) {
+            return Some(seam.clone());
+        }
+        let drawn = self.drawn_body(body)?;
+        self.world
+            .gpu
+            .as_ref()?
+            .character_world_triangles(drawn)
+            .map(Into::into)
+    }
+
+    /// Ящик текущей позы тела в мире (габарит [`Self::bullet_hit_mesh`]); `None` — позы нет.
     pub(in crate::level::scene) fn bullet_posed_box(
         &self,
         body: usize,
     ) -> Option<([f32; 3], [f32; 3])> {
-        if let Some(seam) = self.inflight.posed_box_seam.get(&body) {
-            return Some(*seam);
-        }
-        if !self.try_body(body)?.is_vehicle {
-            return None;
-        }
-        let drawn = self.drawn_body(body)?;
-        self.world.gpu.as_ref()?.character_world_aabb(drawn)
-    }
-
-    /// Первое тело на отрезке «дуло → прицел» попавшей пули, кроме стрелка и цели, и дистанция до его цилиндра; `None` — путь до цели свободен.
-    /// Трасса пули — узкая маска `128` (`sub_5BDE90`, `{ДИЗ 0x5BDEC6: push 0x80}`): ни команды, ни отношения она не спрашивает, так что ловит любого — своего, нейтрала, врага; сидящий в машине пулю НЕ перехватывает ([`Self::bodies_on_map`]).
-    fn body_across_bullet(
-        &self,
-        shooter_index: usize,
-        target_index: usize,
-        muzzle: Vec3,
-        aim: Vec3,
-    ) -> Option<(usize, f32)> {
-        let across = self.bullet_bodies(&[shooter_index, target_index]);
-        match shot::line_of_fire(muzzle, aim, None, &across) {
-            shot::LineOfFire::BlockedByBody { id, distance, .. } => Some((id as usize, distance)),
-            _ => None,
-        }
+        mesh_bounds(&self.bullet_hit_mesh(body)?)
     }
 
     /// Пуля, которую трасса привела в тело `victim` (не в цель): попадание без броска точности по ЗАДЕТОМУ — его броня, тыл, сопротивления, пул ([`attack::resolve_certain_hit`]).
@@ -1920,6 +1920,16 @@ pub(in crate::level::scene) fn scatter_first_miss_in(
     .victim
 }
 
+/// Осевой ящик треугольников; `None` — треугольников нет.
+fn mesh_bounds(mesh: &[[Vec3; 3]]) -> Option<([f32; 3], [f32; 3])> {
+    let mut points = mesh.iter().flatten();
+    let first = *points.next()?;
+    let (low, high) = points.fold((first, first), |(low, high), &point| {
+        (low.min(point), high.max(point))
+    });
+    Some((low.to_array(), high.to_array()))
+}
+
 /// Длина широкого луча кандидата отклонения: {ДИЗ 0x51FFD0} `v30 = 1.0e10` — начальное «ближайшее», луч до бесконечности.
 const CANDIDATE_RAY_REACH: f32 = 1.0e10;
 
@@ -1946,9 +1956,66 @@ pub(in crate::level::scene) fn scatter_miss_in(
     aim: Vec3,
     cone_deg: f32,
 ) -> MissScatter {
+    scatter_in(
+        entities,
+        rng,
+        alignment,
+        candidates,
+        shooter_index,
+        target_index,
+        muzzle,
+        aim,
+        cone_deg,
+        false,
+    )
+}
+
+/// `sub_5BDF90` для УДАЧНОГО броска: прибавка к дельте прицела — `full·k/8` первого в перемешанном порядке кандидата, чей широкий луч (`sub_51FFD0`) ближайшим задел саму цель ({ДИЗ 0x5BE3E4}: `cmp esi, eax` с номером цели); ни одного — ноль, пуля идёт точно в прицел ({ДИЗ 0x5BE462..0x5BE478}: при `var_25 != 0` и непринятом кандидате (`bl == 0`) отклонение обнуляется). На вырожденном направлении (прицел вдоль оси X) лучи кандидатов — NaN и никого не задевают {ВЫВ}: тоже ноль.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::level::scene) fn scatter_hit_in(
+    entities: &registry::Registry<Body>,
+    rng: &mut Lehmer,
+    alignment: &alignment::Alignment,
+    candidates: &[BodyCandidate],
+    shooter_index: usize,
+    target_index: usize,
+    muzzle: Vec3,
+    aim: Vec3,
+    cone_deg: f32,
+) -> Vec3 {
+    scatter_in(
+        entities,
+        rng,
+        alignment,
+        candidates,
+        shooter_index,
+        target_index,
+        muzzle,
+        aim,
+        cone_deg,
+        true,
+    )
+    .offset
+    .unwrap_or(Vec3::ZERO)
+}
+
+/// Общий перебор кандидатов `sub_5BDF90`; `hit` — исход броска (`var_25`), меняет только правило приёма кандидата и запасной вариант.
+#[allow(clippy::too_many_arguments)]
+fn scatter_in(
+    entities: &registry::Registry<Body>,
+    rng: &mut Lehmer,
+    alignment: &alignment::Alignment,
+    candidates: &[BodyCandidate],
+    shooter_index: usize,
+    target_index: usize,
+    muzzle: Vec3,
+    aim: Vec3,
+    cone_deg: f32,
+    hit: bool,
+) -> MissScatter {
     let none = MissScatter {
         victim: None,
-        offset: None,
+        offset: hit.then_some(Vec3::ZERO),
     };
     let delta = aim - muzzle;
     let len = delta.length();
@@ -1982,7 +2049,7 @@ pub(in crate::level::scene) fn scatter_miss_in(
     let side_is_player = entities
         .entry(shooter_index)
         .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
-    // Кандидаты луча (`candidates`) — все тела кроме стрелка (цель НЕ исключена: кандидат, бьющий в цель, промаху не годен — отдельный гейт ниже), машины своим ящиком позы ([`GameScene::bullet_bodies`]).
+    // Кандидаты луча (`candidates`) — все тела кроме стрелка (цель НЕ исключена: кандидат, бьющий в цель, промаху не годен — отдельный гейт ниже), треугольниками своей позы ([`GameScene::bullet_bodies`]).
     for frac_index in order {
         let frac = frac_index as f32 * 0.125;
         let cand = delta + full * frac;
@@ -1998,6 +2065,17 @@ pub(in crate::level::scene) fn scatter_miss_in(
             None,
             candidates,
         ) {
+            shot::LineOfFire::BlockedByBody { id, .. } if hit => {
+                if id as usize == target_index {
+                    return MissScatter {
+                        victim: None,
+                        offset: Some(full * frac),
+                    };
+                }
+                continue;
+            }
+            // Удачному броску пустой луч не годен: ищется кандидат, бьющий в цель.
+            _ if hit => continue,
             shot::LineOfFire::BlockedByBody { id, distance, .. } => {
                 let hit = id as usize;
                 if hit == target_index {
@@ -2025,7 +2103,7 @@ pub(in crate::level::scene) fn scatter_miss_in(
     }
     MissScatter {
         victim: None,
-        offset: Some(fallback),
+        offset: Some(if hit { Vec3::ZERO } else { fallback }),
     }
 }
 

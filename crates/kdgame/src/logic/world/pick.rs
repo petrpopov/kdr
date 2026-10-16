@@ -83,7 +83,7 @@ pub struct ObjectCandidate {
 
 /// Один кандидат-тело: только id и позиция, без ссылки на тип `level::scene` (обратная зависимость
 /// уже есть — `level::scene` импортирует `logic::pick`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BodyCandidate {
     /// Идентификатор вызывающего — индекс в его списке размещений.
     pub id: u32,
@@ -91,8 +91,10 @@ pub struct BodyCandidate {
     pub base: [f32; 3],
     /// Труп: лежит, а не стоит — объём попадания плоский ([`LYING_PICK_RADIUS`], [`LYING_PICK_HEIGHT`]). Оригинал трассирует ПОЗИРОВАННЫЙ меш, а мёртвый лежит; стоячий цилиндр над трупом ловил курсор на соседних клетках с добычей и делал «активным» гекс рядом с ним.
     pub lying: bool,
-    /// Габарит ПОЗИРОВАННОГО меша тела в мире (нижний и верхний углы), когда он известен: оригинал трассирует позированную сетку, а не цилиндр. `Some` — луч идёт по этому ящику (труп лежит, его габарит и есть лежащая фигура); `None` — нет нарисованного тела (headless, не рисовалось), тогда остаётся цилиндр ([`LYING_PICK_RADIUS`]/[`LYING_PICK_HEIGHT`] — запасной вариант).
+    /// Габарит ПОЗИРОВАННОГО меша тела в мире (нижний и верхний углы), когда он известен: оригинал трассирует позированную сетку, а не цилиндр. `Some` без [`Self::mesh`] — луч идёт по этому ящику (труп под курсором: его габарит и есть лежащая фигура); с [`Self::mesh`] — только отсев, как мировой ящик `this+0x214` у `RealEntity::trace`; `None` и нет меша — нарисованного тела нет (headless, не рисовалось), остаётся цилиндр ([`LYING_PICK_RADIUS`]/[`LYING_PICK_HEIGHT`] — запасной вариант).
     pub posed: Option<([f32; 3], [f32; 3])>,
+    /// Мировые треугольники ТЕКУЩЕЙ позы тела, когда они известны: луч ищет ближайший из них, как `RealEntity::trace` ({ДИЗ 0x44A9C0}, слот `+0x2C` `RealEntity`, вызван `sub_547DA0` из пули `sub_5208F0` и широкого луча `sub_51FFD0`) → `sub_4B29D0` (перебор треугольников деформированного скина, `sub_4AF770` — луч-треугольник с обеих сторон). Один путь у людей и машин: оба — `RealEntity`. `None` — позы нет, объём из [`Self::posed`] или цилиндра.
+    pub mesh: Option<std::sync::Arc<[[Vec3; 3]]>>,
 }
 
 /// Что попало под луч — сокращённый вид пяти исходов `sub_570DA0`.
@@ -212,9 +214,19 @@ pub fn pick_ray_world(
     )
 }
 
-/// Где луч `origin + direction·t` (`direction` единичный) входит в объём тела: ящик позы, если он известен ([`BodyCandidate::posed`]), иначе цилиндр — стоячий или лежачий. Один объём на курсор и на пулю: обе трассы оригинала идут по мешу сущности.
+/// Где луч `origin + direction·t` (`direction` единичный) входит в объём тела: ближайший треугольник позы ([`BodyCandidate::mesh`]), иначе ящик позы ([`BodyCandidate::posed`]), иначе цилиндр — стоячий или лежачий. Один объём на курсор и на пулю: обе трассы оригинала идут по мешу сущности.
 #[must_use]
 pub fn body_ray_distance(body: &BodyCandidate, origin: Vec3, direction: Vec3) -> Option<f32> {
+    if let Some(mesh) = &body.mesh {
+        // {ДИЗ 0x44AA27} мировой ящик сущности отсекает луч до перебора треугольников.
+        if let Some((low, high)) = body.posed {
+            ray_vs_aabb(origin, direction, low, high)?;
+        }
+        return mesh
+            .iter()
+            .filter_map(|triangle| ray_vs_triangle(origin, direction, triangle))
+            .min_by(f32::total_cmp);
+    }
     match body.posed {
         Some((low, high)) => ray_vs_aabb(origin, direction, low, high),
         None => ray_vs_vertical_cylinder(
@@ -351,6 +363,32 @@ pub fn ray_vs_aabb(origin: Vec3, direction: Vec3, low: [f32; 3], high: [f32; 3])
         }
     }
     (t_exit >= 0.0).then_some(t_enter.max(0.0))
+}
+
+/// Луч-треугольник `sub_4AF770` ({ДИЗ 0x4AF770}): Мёллер–Трумбор без отсева задней стороны — определитель по модулю меньше `0.001` (луч вдоль плоскости) не пересекает, барицентрические `u, v` в `[0, 1]`, `u + v <= 1`. Вызывающий `sub_4B29D0` берёт только `t > 0`; `None` — нет пересечения впереди.
+#[must_use]
+pub fn ray_vs_triangle(origin: Vec3, direction: Vec3, triangle: &[Vec3; 3]) -> Option<f32> {
+    let [a, b, c] = *triangle;
+    let edge1 = b - a;
+    let edge2 = c - a;
+    let p = direction.cross(edge2);
+    let det = edge1.dot(p);
+    if det.abs() < 0.001 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    let s = origin - a;
+    let u = s.dot(p) * inv;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = s.cross(edge1);
+    let v = direction.dot(q) * inv;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = edge2.dot(q) * inv;
+    (t > 0.0).then_some(t)
 }
 
 /// Порог, на сколько точка попадания может возвышаться над полом своего гекса, чтобы считаться землёй.
@@ -569,6 +607,7 @@ mod tests {
                 base: [0.0, 0.0, 0.0],
                 lying,
                 posed: None,
+                mesh: None,
             }]
         };
         let standing = pick_ray(origin, direction, &grid, &at(false), 20.0);
@@ -586,6 +625,7 @@ mod tests {
             base: [0.0, 0.0, 0.0],
             lying: true,
             posed: Some(([-0.85, -0.25, 0.0], [0.85, 0.25, 0.3])),
+            mesh: None,
         }];
         let direction = Vec3::new(0.0, 1.0, 0.0);
         let into = pick_ray(Vec3::new(0.5, -5.0, 0.15), direction, &grid, &body, 20.0);
@@ -698,6 +738,7 @@ mod tests {
             base: base.to_array(),
             lying: false,
             posed: None,
+            mesh: None,
         }];
         let pick = pick_ray(
             origin,
@@ -729,6 +770,7 @@ mod tests {
             base: grid.hexes[far_body_hex].center,
             lying: false,
             posed: None,
+            mesh: None,
         }];
         let pick = pick_ray(
             origin,
@@ -903,6 +945,7 @@ mod tests {
             base: (body_point - Vec3::new(0.0, 0.0, BODY_PICK_HEIGHT * 0.5)).to_array(),
             lying: false,
             posed: None,
+            mesh: None,
         }];
         let pick = pick_ray_world(origin, direction, &grid, Some(&trace), &bodies, &[], 20.0);
         assert_eq!(pick.body(), Some(3), "{pick:?}");
@@ -994,6 +1037,7 @@ mod tests {
             base: [12.0, -2.0, 0.0],
             lying: false,
             posed: None,
+            mesh: None,
         }];
         let pick = pick_ray_world(
             origin,
@@ -1121,5 +1165,70 @@ mod tests {
         let origin = Vec3::new(-1.0, 0.0, 5.0);
         let direction = Vec3::new(1.0, 0.0, 0.0);
         assert_eq!(geometry_hit(origin, direction, &trace, &grid, 100.0), None);
+    }
+
+    /// `sub_4AF770` — обе стороны треугольника: луч с лица и с изнанки находит одну дистанцию; мимо, вдоль плоскости и позади — нет.
+    #[test]
+    fn ray_vs_triangle_is_two_sided_and_forward_only() {
+        let triangle = [
+            Vec3::new(0.0, -1.0, -1.0),
+            Vec3::new(0.0, 1.0, -1.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        ];
+        let front = ray_vs_triangle(Vec3::new(-3.0, 0.0, 0.0), Vec3::X, &triangle);
+        let back = ray_vs_triangle(Vec3::new(3.0, 0.0, 0.0), -Vec3::X, &triangle);
+        assert!((front.unwrap() - 3.0).abs() < 1e-5, "{front:?}");
+        assert!((back.unwrap() - 3.0).abs() < 1e-5, "{back:?}");
+        assert_eq!(
+            ray_vs_triangle(Vec3::new(-3.0, 2.0, 0.0), Vec3::X, &triangle),
+            None
+        );
+        assert_eq!(
+            ray_vs_triangle(Vec3::new(3.0, 0.0, 0.0), Vec3::X, &triangle),
+            None
+        );
+        assert_eq!(
+            ray_vs_triangle(Vec3::new(0.0, -3.0, 0.0), Vec3::Y, &triangle),
+            None
+        );
+    }
+
+    /// Тело с мешем позы ловит луч ТОЛЬКО треугольниками: луч в 0.3 от плоской фигуры проходит внутри старого цилиндра 0.5, но мимо меша.
+    #[test]
+    fn a_body_with_a_posed_mesh_is_hit_by_its_triangles_not_by_the_cylinder() {
+        // Плоская «фигура» 0.4 шириной (по y) в плоскости x = 5, рост 1.8.
+        let mesh: std::sync::Arc<[[Vec3; 3]]> = vec![
+            [
+                Vec3::new(5.0, -0.2, 0.0),
+                Vec3::new(5.0, 0.2, 0.0),
+                Vec3::new(5.0, 0.2, 1.8),
+            ],
+            [
+                Vec3::new(5.0, -0.2, 0.0),
+                Vec3::new(5.0, 0.2, 1.8),
+                Vec3::new(5.0, -0.2, 1.8),
+            ],
+        ]
+        .into();
+        let body = BodyCandidate {
+            id: 1,
+            base: [5.0, 0.0, 0.0],
+            lying: false,
+            posed: Some(([5.0, -0.2, 0.0], [5.0, 0.2, 1.8])),
+            mesh: Some(mesh),
+        };
+        let through = body_ray_distance(&body, Vec3::new(0.0, 0.0, 1.0), Vec3::X);
+        assert!((through.unwrap() - 5.0).abs() < 1e-5, "{through:?}");
+        let beside = Vec3::new(0.0, 0.3, 1.0);
+        assert_eq!(body_ray_distance(&body, beside, Vec3::X), None);
+        let cylinder = BodyCandidate {
+            mesh: None,
+            posed: None,
+            ..body
+        };
+        assert!(
+            body_ray_distance(&cylinder, beside, Vec3::X).is_some(),
+            "контроль: цилиндр 0.5 этот луч ловил"
+        );
     }
 }
