@@ -306,7 +306,7 @@ pub fn line_of_fire(
     let body_hit = bodies
         .iter()
         .filter_map(|body| {
-            // Объём тела — ящик позы машины или цилиндр ({ДИЗ 0x51FFD0}: трасса идёт по мешу сущности, `sub_547DA0`).
+            // Объём тела — треугольники позы, ящик или цилиндр ({ДИЗ 0x51FFD0}: трасса идёт по мешу сущности, `sub_547DA0`).
             body_ray_distance(body, muzzle, direction)
                 .filter(|t| *t < distance)
                 .map(|t| (body.id, t))
