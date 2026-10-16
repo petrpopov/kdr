@@ -423,6 +423,11 @@ fn a_burst_starts_its_sound_once_not_per_bullet() {
     ));
     scene.body_mut(shooter).current_mp = Some(500);
     scene.body_mut(shooter).fire_mode = accuracy::FireMode::Autoshot;
+    // Оба в небо: промах летит по отклонённому лучу и может сломать объект уровня (его звук — не звук очереди).
+    let at = scene.body(shooter).position;
+    let sky = at[2] + 50.0;
+    scene.body_mut(shooter).position = [at[0], at[1], sky];
+    scene.body_mut(target).position = [at[0] + 6.0, at[1] + 2.0, sky];
     let before = scene.audio.sound.emit_requests();
     assert!(scene.fire_between(shooter, target));
     for _ in 0..4096 {
