@@ -510,3 +510,28 @@ fn buying_health_wounded_raises_only_the_maximum() {
         "HP было неполным — текущее НЕ тронуто (589840: sub_5142C0 под ветвью)"
     );
 }
+
+// Приёмка: нераспределённые очки копятся
+
+/// ≙ `sub_514190`: `add [ebx+0x18], eax` (`{ДИЗ 0x514224}`) — очки нового уровня ПРИБАВЛЯЮТСЯ к нераспределённым, а не заменяют их. Уровни берутся по одному, между ними лист открывается и закрывается без трат.
+#[test]
+fn unspent_points_accumulate_across_levels() {
+    let Some(mut scene) = load() else {
+        return;
+    };
+    let hero = pick_player(&scene);
+    let start = scene.debug_body_experience(hero).expect("опыт").level;
+    loop {
+        scene.debug_give_experience(hero, 500);
+        let experience = scene.debug_body_experience(hero).expect("опыт");
+        open_sheet(&mut scene, hero);
+        let shown = sheet_text(&mut scene, "level_up_points");
+        close_with_escape(&mut scene);
+        let expected = RISE * (experience.level - start);
+        assert_eq!(experience.free_points, expected, "очки копятся с уровнями");
+        assert_eq!(shown, expected.to_string(), "лист показывает накопленное");
+        if experience.level >= start + 4 {
+            break;
+        }
+    }
+}
