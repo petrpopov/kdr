@@ -32,14 +32,27 @@ fn a_spider_finds_a_patrol_point_outside_its_own_footprint() {
 }
 
 /// Стрелок за спиной паука в четырёх клетках, вне его конуса 60°: «в меня стреляли - будем преследовать» ({ПСК sub_5A9A70}). Прежде паук за весь ход не делал ничего — ни шага, ни поворота, ни выстрела.
+/// Погоня идёт к случайной достижимой клетке диска радиуса 3 вокруг клетки стрелка ([`ai_node::PURSUIT_SCATTER_SHOT_AT`]); случайная нога патруля туда не обязана, поэтому прогон на нескольких зёрнах генератора: прогулка, случайно севшая рядом, не пройдёт все.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-fn a_spider_shot_from_behind_does_not_stand_idle() {
+fn a_spider_shot_from_behind_closes_in_on_the_shooter() {
+    for seed in 1..=4 {
+        let (close, fired) = spider_shot_from_behind(seed);
+        assert!(
+            fired || close <= 3.6,
+            "зерно {seed}: паук, в которого попали со спины, не пошёл к стрелку ({close:.1} от него) и не выстрелил"
+        );
+    }
+}
+
+/// Один ход врагов после попадания в паука со спины: (плоское расстояние паука до стрелка, стрелял ли паук).
+fn spider_shot_from_behind(seed: u32) -> (f32, bool) {
     install_triggerless_campaign();
     let mut scene = real_h_house()
         .arrive_at_named_level("cityhall", None)
         .expect("cityhall поставляется");
     install_triggerless_campaign();
+    scene.world.rng = crate::logic::rng::Lehmer::new(seed);
     let spider = spiders(&scene)[0];
     let player = scene
         .bodies()
@@ -47,7 +60,6 @@ fn a_spider_shot_from_behind_does_not_stand_idle() {
         .map(|(i, _)| i)
         .expect("отряд на карте");
     let at = scene.body(spider).position;
-    let planar = |a: [f32; 3], b: [f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
     let occupancy = scene.occupancy_by_hex();
     let hex = scene
         .world
@@ -77,16 +89,15 @@ fn a_spider_shot_from_behind_does_not_stand_idle() {
     scene.note_shot_landed(player, impact, Some(spider));
     scene.world.combat.current = true;
     let ammo_before = scene.debug_machine_ammo(spider);
-    let hex_before = scene.body(spider).hex;
 
     play_one_enemy_round(&mut scene);
 
-    let moved = scene.body(spider).hex != hex_before;
-    let fired = scene.debug_machine_ammo(spider) != ammo_before;
-    assert!(
-        moved || fired,
-        "паук, в которого попали со спины, ни шагнул, ни выстрелил"
-    );
+    let close = planar(scene.body(spider).position, scene.body(player).position);
+    (close, scene.debug_machine_ammo(spider) != ammo_before)
+}
+
+fn planar(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
 
 /// Отыграть ход стороны ИИ кольцом: игрок сдаёт ход, сцена тикает, пока ход не вернётся к игроку.
