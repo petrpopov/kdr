@@ -6,6 +6,7 @@ mod frame_and_shots;
 mod mixed_sides;
 mod patrol_and_civilian;
 mod patrol_memory;
+mod patrol_tech;
 mod peaceful_bodies;
 mod rearm_gate;
 mod stance_and_kit;

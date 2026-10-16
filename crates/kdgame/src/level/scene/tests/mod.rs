@@ -54,6 +54,7 @@ mod loading;
 mod machine_fire;
 mod misc;
 mod movement;
+mod patrol_tech;
 mod pools;
 mod prison_gates;
 mod push_ally;

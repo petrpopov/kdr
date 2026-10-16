@@ -337,8 +337,9 @@ impl AiSide {
         let gate = think_top_gate(self.nodes.entry(body).or_insert_with(|| {
             if assault {
                 Node::Assault(AssaultNode::new())
-            } else if sensed.patrols && !sensed.tech {
-                // `patrol` — ОТДЕЛЬНЫЙ класс (7 состояний, свой диспетчер `sub_59F910`); `patroltech` остаётся на листе: у техники из трёх состояний нет ни лечения, ни сбора, ни охоты за оружием.
+            } else if sensed.patrols {
+                // `patrol` — ОТДЕЛЬНЫЙ класс (7 состояний, свой диспетчер `sub_59F910`); `patroltech` (`PatrolTechEnemyNode`, три состояния `sub_5A9A70`/`sub_5A9000`/`sub_5AA330`) — тот же узел без лечения, сбора и охоты за оружием ([`PatrolNode`], `Inputs::tech`).
+                // Прежде `patroltech` стоял на стационарном листе: у листа нет ни погони за стрелком, ни погони за последним врагом, и паук cityhall стоял весь бой, пока в него стреляли со спины (лог 2026-10-15 23-55-22).
                 Node::Patrol(PatrolNode::new())
             } else {
                 Node::Fixed(LeafNode::new())
@@ -692,6 +693,7 @@ fn tick_patrol_node(
             | PatrolState::ThingTake
             | PatrolState::Cure
     ) && !sensed.previous_action_busy
+        && !sensed.tech
         && world.self_heal(body)
         && node.state() == PatrolState::Patrol
     {
@@ -699,8 +701,22 @@ fn tick_patrol_node(
         let _ = arm_at_think_top(world, body, crate::logic::ai_inv::WeaponComparator::Patrol);
     }
     // Охота за оружием живёт на ТОЙ ЖЕ паре `+80/+84`, что и точка патруля: `sub_5B59A0(me, this+20)` пишет клетку предмета прямо в неё.
+    // У техники (`|PT|`) нет ни лечения, ни сбора, ни поиска оружия: вопросы мира о них узлу не нужны.
+    if ins.tech {
+        ins.item_site = None;
+        ins.wounded_ally = None;
+        ins.kit_site = None;
+        // Обработчик события `sub_5A8DD0` не взводит «в меня стреляли», пока узел в `thinkAttack` (`*(this+12) != 1` в верху тела): машина в бою цель ради стрелка не бросает. Порт поднимает флаг на теле при каждом попадании и снимает его здесь {ВЫВ: проверка на тике, а не в момент выстрела}.
+        if ins.shot_at && node.state() == PatrolState::Attack {
+            ins.shot_at = false;
+            effects.drop_shot_at = true;
+        }
+    }
     if node.state() == PatrolState::WeaponSearch
-        || (!ins.has_usable_weapon && !ins.has_grenade && node.state() != PatrolState::WeaponTake)
+        || (!ins.tech
+            && !ins.has_usable_weapon
+            && !ins.has_grenade
+            && node.state() != PatrolState::WeaponTake)
     {
         node.set_patrol_target(sensed.weapon_site);
     }

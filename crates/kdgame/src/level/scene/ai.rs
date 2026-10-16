@@ -86,7 +86,7 @@ impl GameScene {
         let Some(mover) = self.try_body(body) else {
             return false;
         };
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.occupancy_for_mover(body);
         let field = PassField::compute(sealed, mover.hex, super::occupant_lookup(&occupancy));
         field.distance(hex).is_some()
     }
@@ -536,7 +536,7 @@ impl GameScene {
             sealed.width,
             sealed.height,
         );
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.occupancy_for_mover(body);
         let field = PassField::compute(sealed, mover.hex, super::occupant_lookup(&occupancy));
         let reachable = ai_node::keep_reachable(
             &raw,
@@ -626,7 +626,7 @@ impl GameScene {
             sealed.width,
             sealed.height,
         );
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.occupancy_for_mover(body);
         let field = PassField::compute(sealed, mover.hex, super::occupant_lookup(&occupancy));
         let reachable = ai_node::keep_reachable(
             &raw,

@@ -305,6 +305,13 @@ fn a_shot_from_the_fog_shows_the_target_and_the_tracers_but_not_the_shooter() {
         .map(|(index, _)| index)
         .collect();
     assert!(!squad.is_empty(), "стенд обязан доставить отряд");
+    // Тест про камеру и туман, а не про урон: боец приезжает с 3 hp, и стоит сдвинуться жребию стороны ИИ (машины `patroltech` тоже тянут генератор, когда выбирают точку), как первая же очередь убивает его до выстрела из тумана.
+    for &body in &squad {
+        scene.body_mut(body).health = Some(crate::logic::health::Health {
+            current: 99_999,
+            max: 99_999,
+        });
+    }
 
     /// Выстрел, который тест ведёт кадр за кадром.
     struct Tracked {
