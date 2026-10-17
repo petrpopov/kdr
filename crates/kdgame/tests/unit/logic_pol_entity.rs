@@ -517,11 +517,13 @@ fn remove_hero_decrements_the_same_counter() {
     roster::reset();
 }
 
-/// Счётчик не уходит в минус: лишний `remove_hero` не обязан делать имя невербуемым навсегда.
-/// `sub_5CB3B0` создаёт узел по требованию, а читатель спрашивает только «> 0», поэтому разница
-/// между `0` и `-1` в оригинале не наблюдаема — а вот цена ошибки в порте была бы велика.
+/// Счётчик уходит в минус: лишний `remove_hero` оставляет долг, который один `add_hero` только
+/// гасит до нуля — имя остаётся НЕ допущенным. `{ДИЗ}` `sub_5CA730` уменьшает без проверки
+/// (`0x5CA7B2 dec dword ptr [esi]`), читатель `sub_5CA0A0` допускает только при `> 0`
+/// (`0x5CA0B5 cmp dword ptr [eax + 0x10], 0` / `jle`). `{ДАН}` так бывает в кампании:
+/// `hero_remove_d` (`biks_adventures.act`) снимает `player`, которого `add_hero` не вносил.
 #[test]
-fn an_extra_remove_hero_does_not_put_a_name_into_debt() {
+fn an_extra_remove_hero_puts_a_name_into_debt() {
     roster::reset();
     const SOURCE: &str = "
         leave = remove_hero(loris);
@@ -533,12 +535,13 @@ fn an_extra_remove_hero_does_not_put_a_name_into_debt() {
     };
     let mut first = queue(SOURCE, "leave");
     run_to_empty(&mut first, 0.25, &mut spy);
-    assert_eq!(roster::peek(|roster| roster.count("loris")), 0);
+    assert_eq!(roster::peek(|roster| roster.count("loris")), -1);
     let mut second = queue(SOURCE, "admit");
     run_to_empty(&mut second, 0.25, &mut spy);
+    assert_eq!(roster::peek(|roster| roster.count("loris")), 0);
     assert!(
-        roster::peek(|roster| roster.allows("loris")),
-        "одного `add_hero` обязано хватить, чтобы имя снова стало допущенным"
+        !roster::peek(|roster| roster.allows("loris")),
+        "долг -1 плюс один `add_hero` дают ноль: имя не допущено"
     );
     roster::reset();
 }

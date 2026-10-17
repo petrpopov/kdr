@@ -315,9 +315,10 @@ pub const YOLO_SQUAD_MAX: usize = 22;
 /// всех двенадцати вербуемых героев**.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeroRoster {
-    /// `sys_id` → счётчик узла `QuestServer + 0x8C`.
+    /// `sys_id` → счётчик узла `QuestServer + 0x8C`, может быть отрицательным (см. [`Self::forbid`]).
     /// Имя допущено при строго положительном счётчике; никогда не появлявшееся и досчитанное до
-    /// нуля — один ответ, поэтому нулевые записи выбрасываются.
+    /// нуля — один ответ, поэтому нулевые записи выбрасываются (оригинал хранит и пишет их,
+    /// `{ДАН}` `("moru", 0)` в сейвах оригинала, — наблюдаемой разницы нет).
     counts: BTreeMap<String, i32>,
 }
 
@@ -347,31 +348,32 @@ impl HeroRoster {
             .collect();
     }
 
-    /// ≙ `sub_5C9640` — счётчик `sys_id` растёт на один.
-    /// Отвечает, сделало ли это имя допущенным (переход `0 → 1`), чтобы вызывающий отличал «вновь
-    /// допущен» от «уже был».
+    /// ≙ `sub_5C9640` — счётчик `sys_id` растёт на один (`{ДИЗ}` узел по требованию `sub_5CB3B0` /
+    /// `sub_5C9300`, затем `inc`). Отвечает, сделало ли это имя допущенным (переход в `> 0`), чтобы
+    /// вызывающий отличал «вновь допущен» от «уже был».
     pub fn allow(&mut self, sys_id: &str) -> bool {
-        let count = self.counts.entry(sys_id.to_owned()).or_insert(0);
-        let was_admitted = *count > 0;
-        *count += 1;
-        !was_admitted
+        self.step(sys_id, 1)
     }
 
-    /// ≙ `sub_5CA730` — счётчик падает на один. Отвечает, вывело ли это имя ИЗ допущенных (`1 →
-    /// 0`). Достижимо из данных: `remove_hero` 35 раз, его фабрика несёт то же `+9 = 1`. Счётчик
-    /// стоит в нуле, а не уходит в минус: `sub_5CB3B0` создаёт узел по требованию, читатель
-    /// спрашивает лишь `> 0`, а зажим не даёт лишнему `remove_hero` загнать имя в долг, который
-    /// один `add_hero` не покроет.
+    /// ≙ `sub_5CA730` — счётчик падает на один. Отвечает, вывело ли это имя ИЗ допущенных. Достижимо
+    /// из данных: `remove_hero` 35 раз, его фабрика несёт то же `+9 = 1`. Зажима у нуля НЕТ:
+    /// `{ДИЗ}` `0x5CA7B2 dec dword ptr [esi]` без сравнения, так что лишний `remove_hero` оставляет
+    /// долг, и следующий `add_hero` гасит его до нуля, не допуская имя (`{ДАН}` `hero_remove_d` в
+    /// `biks_adventures.act` снимает `player`, которого `add_hero` не вносил).
     pub fn forbid(&mut self, sys_id: &str) -> bool {
-        let Some(count) = self.counts.get_mut(sys_id) else {
-            return false;
-        };
+        self.step(sys_id, -1)
+    }
+
+    /// Общий шаг [`Self::allow`]/[`Self::forbid`]: `true`, если допуск переменился.
+    fn step(&mut self, sys_id: &str, delta: i32) -> bool {
+        let count = self.counts.entry(sys_id.to_owned()).or_insert(0);
         let was_admitted = *count > 0;
-        *count = (*count - 1).max(0);
+        *count += delta;
+        let admitted = *count > 0;
         if *count == 0 {
             self.counts.remove(sys_id);
         }
-        was_admitted
+        was_admitted != admitted
     }
 
     /// ≙ `sub_5CA0A0` — проверка, которой открывается путь вступления; зовётся из
@@ -1248,7 +1250,15 @@ mod tests {
         let mut roster = HeroRoster::new();
         roster.allow("job");
         assert!(roster.forbid("job"));
-        assert!(!roster.forbid("job"), "striking out twice changes nothing");
+        assert!(
+            !roster.forbid("job"),
+            "второй раз допуск уже снят -- ответ «не переменился»"
+        );
+        assert_eq!(
+            roster.count("job"),
+            -1,
+            "но счётчик уходит в долг: {{ДИЗ}} 0x5CA7B2 dec"
+        );
         assert!(!roster.allows("job"));
     }
 
