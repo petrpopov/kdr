@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12375,
-  "distinct_addresses": 5299,
-  "distinct_symbols": 3596,
+  "entries": 12412,
+  "distinct_addresses": 5326,
+  "distinct_symbols": 3601,
   "wired_false": 165,
   "verified_gold": 563,
-  "verified_test": 5646,
-  "verified_none": 6166,
+  "verified_test": 5648,
+  "verified_none": 6201,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1450,6 +1450,17 @@
    "wired": true,
    "cited_as": "sub_404100",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_404530",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_404530",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -17033,7 +17044,7 @@
   {
    "rva_fn": "sub_469750",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:622",
+   "at": "crates/kdgame/src/data/vfs.rs:626",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17044,7 +17055,7 @@
   {
    "rva_fn": "sub_46984E",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:622",
+   "at": "crates/kdgame/src/data/vfs.rs:626",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17055,7 +17066,7 @@
   {
    "rva_fn": "sub_4698EB",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:622",
+   "at": "crates/kdgame/src/data/vfs.rs:626",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17818,7 +17829,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::menu::MenuScene::presentation",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:470",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:491",
    "role": "Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный ([`crate::core::config::MENU_BLUR_KEY`], `0` — чёрные поля). Второй выбор владельца: показывать меню в родном размере ",
    "verified": "none",
    "wired": true,
@@ -17862,7 +17873,7 @@
   {
    "rva_fn": "sub_46BF00",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:622",
+   "at": "crates/kdgame/src/data/vfs.rs:626",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -18022,6 +18033,17 @@
    "wired": true,
    "cited_as": "sub_46E790",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46E8D5",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x46E8D5",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -19908,7 +19930,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:714",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:739",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -19930,7 +19952,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:714",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:739",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -20139,7 +20161,7 @@
   {
    "rva_fn": "sub_477050",
    "ours": "shell::scenes::CREDITS_THEME",
-   "at": "crates/kdgame/src/shell/scenes/mod.rs:47",
+   "at": "crates/kdgame/src/shell/scenes/mod.rs:48",
    "role": "Имя блока `interface.seng` с темой титров — `\"CREDITS\"` (`sounds/themes/title01.ogg`, `repeat`). Играется на показе `CreditsMenu` ≙ `sub_477050(1)`.",
    "verified": "none",
    "wired": true,
@@ -20599,6 +20621,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_477860",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_477860",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_477893",
    "ours": "shell::scenes::ambient::read_ambient_pool",
    "at": "crates/kdgame/src/shell/scenes/ambient.rs:200",
@@ -20662,6 +20695,17 @@
    "wired": true,
    "cited_as": "sub_477A90",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477A90",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_477A90",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -20750,6 +20794,138 @@
    "wired": true,
    "cited_as": "0x477bbb",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477CF0",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_477CF0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477F26",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x477F26",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477F40",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x477F40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477FF8",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x477FF8",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_478015",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x478015",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47802C",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x47802C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_478042",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x478042",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_478042",
+   "ours": "shell::scenes::version_line::RECT",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:46",
+   "role": "Прямоугольник виджета на холсте 800×600: `left, top, right, bottom` `{ДИЗ 0x478042}`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x478042",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_478057",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x478057",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_478060",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x478060",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_478060",
+   "ours": "shell::scenes::version_line::COLOR_1_64",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:52",
+   "role": "Цвет строки ВЗ `{ДИЗ 0x478060 push 0x4E595A}`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x478060",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_478067",
+   "ours": "shell::scenes::version_line::FONT",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:49",
+   "role": "Шрифт виджета `{ДИЗ 0x478067 push 0x684D10 \"tip\"}`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x478067",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
@@ -21020,7 +21196,7 @@
   {
    "rva_fn": "sub_4799F0",
    "ours": "shell::scenes::MENU_EXIT_QUESTION_KEY",
-   "at": "crates/kdgame/src/shell/scenes/mod.rs:50",
+   "at": "crates/kdgame/src/shell/scenes/mod.rs:51",
    "role": "Ключ вопроса выхода главного меню — `sub_4799F0` читает именно `mm_quit` (а НЕ `mm_exitfromgame`, который несёт вопрос выхода игрового `OptionsDlg`, [`crate::shell::options_screen::EXIT_QUESTION_KEY`]): два разных вопрос",
    "verified": "none",
    "wired": true,
@@ -21064,7 +21240,7 @@
   {
    "rva_fn": "sub_479E10",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:295",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:299",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -21306,7 +21482,7 @@
   {
    "rva_fn": "sub_47A8D0",
    "ours": "shell::scenes::MENU_THEME",
-   "at": "crates/kdgame/src/shell/scenes/mod.rs:44",
+   "at": "crates/kdgame/src/shell/scenes/mod.rs:45",
    "role": "Имя блока `interface.seng` с темой ГЛАВНОГО МЕНЮ — `\"MAINMENU\"` (`sounds/themes/nightcity.ogg`, `repeat`). Играется из [`MenuScene::open`] ≙ `sub_47A8D0` (`{ДАН}` файл, `{ПСК 0x47A8D0}` вызов).",
    "verified": "none",
    "wired": true,
@@ -21367,6 +21543,17 @@
    "wired": true,
    "cited_as": "sub_47A9C0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47AB50",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_47AB50",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -24583,6 +24770,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_486C40",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_486C40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_487050",
    "ours": "shell::options_screen::saveload::SAVE_LOAD_ROW_COLOR",
    "at": "crates/kdgame/src/shell/options_screen/saveload.rs:51",
@@ -24591,6 +24789,17 @@
    "wired": true,
    "cited_as": "sub_487050",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487050",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487050",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -26915,6 +27124,17 @@
    "wired": true,
    "cited_as": "0x490F6F",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_491066",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x491066",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -29762,7 +29982,7 @@
   {
    "rva_fn": "sub_4AAE60",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:721",
+   "at": "crates/kdgame/src/data/vfs.rs:725",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -29795,7 +30015,7 @@
   {
    "rva_fn": "sub_4AAF8F",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:721",
+   "at": "crates/kdgame/src/data/vfs.rs:725",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -29806,7 +30026,7 @@
   {
    "rva_fn": "sub_4AAFA2",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:721",
+   "at": "crates/kdgame/src/data/vfs.rs:725",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -29817,7 +30037,7 @@
   {
    "rva_fn": "sub_4AB005",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:721",
+   "at": "crates/kdgame/src/data/vfs.rs:725",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -29828,7 +30048,7 @@
   {
    "rva_fn": "sub_4AB030",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:721",
+   "at": "crates/kdgame/src/data/vfs.rs:725",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -29839,7 +30059,7 @@
   {
    "rva_fn": "sub_4AB4C0",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:614",
+   "at": "crates/kdgame/src/data/vfs.rs:618",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -29872,7 +30092,7 @@
   {
    "rva_fn": "sub_4AC820",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:614",
+   "at": "crates/kdgame/src/data/vfs.rs:618",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -32314,7 +32534,7 @@
   {
    "rva_fn": "sub_4B6C10",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:721",
+   "at": "crates/kdgame/src/data/vfs.rs:725",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -32325,7 +32545,7 @@
   {
    "rva_fn": "sub_4B6D40",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:721",
+   "at": "crates/kdgame/src/data/vfs.rs:725",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -32336,7 +32556,7 @@
   {
    "rva_fn": "sub_4B6EA0",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:721",
+   "at": "crates/kdgame/src/data/vfs.rs:725",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33346,6 +33566,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4BAB00",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4BAB00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4BABC0",
    "ours": "level::scene::ui::widgets::draw_inventory_slots",
    "at": "crates/kdgame/src/level/scene/ui/widgets.rs:333",
@@ -33507,6 +33738,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x4BB4A0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BB4A0",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4BB4A0",
    "kind": "module",
    "noisy_symbol": false
   },
@@ -33777,7 +34019,7 @@
   {
    "rva_fn": "sub_4BCA70",
    "ours": "shell::scenes::menu::load_tga",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:748",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:773",
    "role": "Картинки меню — 2D-картинки движка, грузятся С КЛЮЧОМ ПРОЗРАЧНОСТИ ([`skin_ui::tga::SOURCE_COLOR_KEY`]): оригинал вешает `DDCKEY_SRCBLT` с голубым из масок формата экрана (`0x4BCA70`); без него «ВИДЕО» — сплошной голубой",
    "verified": "none",
    "wired": true,
@@ -35550,6 +35792,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4D4A70",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4D4A70",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4D4AA0",
    "ours": "level::effects::ParticleEffect",
    "at": "crates/kdgame/src/level/effects/mod.rs:375",
@@ -35583,6 +35836,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4D4CDD",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4D4CDD",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4D4D0D",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4D4D0D",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4D4DB1",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4D4DB1",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4D4EA0",
    "ours": "level::particles::basic::SmokeSystem::spawn",
    "at": "crates/kdgame/src/level/particles/basic.rs:196",
@@ -35591,6 +35877,50 @@
    "wired": true,
    "cited_as": "sub_4D4EA0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4D4EC9",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4D4EC9",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4D4EE4",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4D4EE4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4D4EF0",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4D4EF0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4D4EF0",
+   "ours": "shell::scenes::version_line::COLOR_1_8",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:55",
+   "role": "Цвет строки доремастера `{ДИЗ game.exe 0x4D4EF0 push 0xFF00}`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4D4EF0",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
@@ -37120,6 +37450,28 @@
    "wired": true,
    "cited_as": "sub_4E58C0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E595A",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4E595A",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E595A",
+   "ours": "shell::scenes::version_line::COLOR_1_64",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:52",
+   "role": "Цвет строки ВЗ `{ДИЗ 0x478060 push 0x4E595A}`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4E595A",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
@@ -125546,7 +125898,7 @@
   {
    "rva_fn": "sub_630B80",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:295",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:299",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -130268,6 +130620,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_684D10",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x684D10",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_684D10",
+   "ours": "shell::scenes::version_line::FONT",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:49",
+   "role": "Шрифт виджета `{ДИЗ 0x478067 push 0x684D10 \"tip\"}`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x684D10",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_684F54",
    "ours": "shell::scenes::film_list::MenuScene::pump_video",
    "at": "crates/kdgame/src/shell/scenes/film_list.rs:16",
@@ -130710,7 +131084,7 @@
   {
    "rva_fn": "sub_688344",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:295",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:299",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -133692,6 +134066,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_6F3244",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6F3244",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6F3248",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6F3248",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
    "at": "crates/kdgame/src/core/config.rs:701",
@@ -135042,6 +135438,17 @@
    "wired": true,
    "cited_as": "0x70D404",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70D924",
+   "ours": "shell::scenes::version_line",
+   "at": "crates/kdgame/src/shell/scenes/version_line.rs:1",
+   "role": "Строка версии оригинала в левом нижнем углу меню («Ver. 1.64.000»).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70D924",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
