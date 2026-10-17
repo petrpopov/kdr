@@ -154,6 +154,30 @@ fn backspace_after_a_finished_walk_returns_the_body_and_the_points() {
     set_test_flag(YOLO_UNDO_MOVE_KEY, None);
 }
 
+/// Cmd+Z на macOS — та же отмена хода.
+#[cfg(target_os = "macos")]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn cmd_z_undoes_the_move_on_macos() {
+    option_on();
+    let mut scene = real_h_house();
+    let rig = rig(&mut scene);
+    give_budget(&mut scene, &rig, 6);
+    let before = state_of(&scene, rig.body);
+    click_walk(&mut scene, rig.near);
+    run_walk_out(&mut scene);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    scene.on_event(key_event(KeyCode::SuperLeft, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::KeyZ, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::KeyZ, false), &mut ctx);
+    scene.on_event(key_event(KeyCode::SuperLeft, false), &mut ctx);
+    assert_eq!(state_of(&scene, rig.body), before, "Cmd+Z вернул бойца");
+    set_test_flag(YOLO_UNDO_MOVE_KEY, None);
+}
+
 /// Посреди ходьбы Ctrl+Z обрывает её и возвращает бойца на старт.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

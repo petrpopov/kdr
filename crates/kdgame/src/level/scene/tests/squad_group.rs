@@ -61,7 +61,10 @@ fn tap(scene: &mut GameScene, code: KeyCode) {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-#[cfg_attr(feature = "scene", ignore = "клавиши подключаются в задаче 4")]
+#[cfg_attr(
+    feature = "scene",
+    ignore = "аватарки группы подсвечиваются в задаче 5"
+)]
 fn ctrl_a_selects_the_whole_squad_and_empties_the_lower_panel() {
     let (mut scene, members) = trio(true);
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
@@ -84,7 +87,6 @@ fn ctrl_a_selects_the_whole_squad_and_empties_the_lower_panel() {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-#[cfg_attr(feature = "scene", ignore = "клавиши подключаются в задаче 4")]
 fn without_the_option_ctrl_a_does_nothing() {
     let (mut scene, members) = trio(false);
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
@@ -95,7 +97,6 @@ fn without_the_option_ctrl_a_does_nothing() {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-#[cfg_attr(feature = "scene", ignore = "клавиши подключаются в задаче 4")]
 fn shift_digit_builds_the_group_and_toggles_a_member_out() {
     let (mut scene, members) = trio(true);
     // Выбран первый; Shift+3 — группа {1, 3}.
@@ -117,7 +118,6 @@ fn shift_digit_builds_the_group_and_toggles_a_member_out() {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-#[cfg_attr(feature = "scene", ignore = "клавиши подключаются в задаче 4")]
 fn shift_digit_with_nothing_selected_selects_that_member() {
     let (mut scene, members) = trio(true);
     scene.deselect();
@@ -129,7 +129,6 @@ fn shift_digit_with_nothing_selected_selects_that_member() {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-#[cfg_attr(feature = "scene", ignore = "клавиши подключаются в задаче 4")]
 fn a_plain_digit_or_escape_drops_the_group() {
     let (mut scene, members) = trio(true);
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
@@ -146,8 +145,7 @@ fn a_plain_digit_or_escape_drops_the_group() {
 #[test]
 fn a_dead_member_leaves_the_group_and_the_last_one_becomes_selected() {
     let (mut scene, members) = trio(true);
-    // Группа ставится напрямую: тест проверяет чистку, а не клавиши.
-    scene.set_squad_group(&members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
     assert_eq!(scene.world.group, members, "до гибели в группе все трое");
     assert_eq!(scene.world.selected, None);
     for &body in &members[1..] {
@@ -161,5 +159,16 @@ fn a_dead_member_leaves_the_group_and_the_last_one_becomes_selected() {
     scene.prune_squad_group();
     assert!(scene.world.group.is_empty());
     assert_eq!(scene.world.selected, Some(members[0]));
+    done();
+}
+
+/// На macOS Cmd+буква = Ctrl+буква для Ctrl-действий: Cmd+A выделяет отряд.
+#[cfg(target_os = "macos")]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn cmd_a_selects_the_whole_squad_on_macos() {
+    let (mut scene, members) = trio(true);
+    chord(&mut scene, KeyCode::SuperLeft, KeyCode::KeyA);
+    assert_eq!(scene.world.group, members);
     done();
 }

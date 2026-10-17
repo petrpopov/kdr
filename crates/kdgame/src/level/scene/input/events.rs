@@ -39,6 +39,7 @@ pub(in crate::level::scene) enum HotKey {
     PickUp,
     /// YOLO (E4): отменить последний приказ идти выбранного ([`GameScene::undo_last_move`]).
     UndoMove,
+    SelectAll,
     /// YOLO «Отряд больше шести»: свернуть или показать столбики аватарок сверх шести.
     SquadColumnsShow,
     /// YOLO «Отряд больше шести»: свернуть столбики аватарок сверх шести (клавиша «−»).
@@ -96,6 +97,7 @@ impl HotKey {
             "medikit" => Self::Medikit,
             "pick_up" => Self::PickUp,
             "undo_move" => Self::UndoMove,
+            "select_all" => Self::SelectAll,
             "squad_columns_show" => Self::SquadColumnsShow,
             "squad_columns_hide" => Self::SquadColumnsHide,
             "god_squad" => Self::GodSquad,
@@ -192,6 +194,11 @@ impl GameScene {
             // `Self::pressed` держит ту же защёлку `Shift` для камеры (`PressedKeys::shift`); расходиться им нельзя.
             self.input.pressed.shift = *shift;
         }
+    }
+
+    /// Держит ли игрок «командную» клавишу Ctrl-действий: Ctrl, а на macOS ещё и Cmd ({ВЫВ решение порта}: на Mac сочетания с Cmd привычнее; Cmd с мышью по-прежнему «использовать», `HeldKeys::use_`).
+    fn command_modifier_held(&self) -> bool {
+        self.input.held_keys.ctrl || (cfg!(target_os = "macos") && self.input.held_keys.logo)
     }
 
     /// Относительное движение мыши: позиция собственного курсора и накопитель камеры.
@@ -413,7 +420,7 @@ impl GameScene {
             code,
             repeat,
             self.rig.free_look_enabled,
-            self.input.held_keys.ctrl,
+            self.command_modifier_held(),
         ) {
             if let Some(command) = self.run_hotkey(hotkey) {
                 return command;
@@ -499,6 +506,7 @@ impl GameScene {
             | HotKey::Medikit
             | HotKey::PickUp
             | HotKey::UndoMove
+            | HotKey::SelectAll
             | HotKey::SquadColumnsShow
             | HotKey::SquadColumnsHide => {
                 self.run_port_hotkey(hotkey);
@@ -686,6 +694,8 @@ impl GameScene {
             HotKey::UndoMove => {
                 self.undo_last_move();
             }
+            // Ctrl/Cmd+A: YOLO «группа отряда» — весь отряд; без галки клавиша инертна.
+            HotKey::SelectAll => self.select_whole_squad(),
             // `D`: свернуть или показать столбики аватарок сверх шести (YOLO «Отряд больше шести»; без опции клавиша инертна).
             HotKey::SquadColumnsShow => {
                 self.set_squad_columns_folded(false);
@@ -755,6 +765,11 @@ impl GameScene {
                     "ввод игрока заперт (действие, чужой ход, разговор или дверь)",
                 );
             } else {
+                // YOLO «группа отряда»: Shift+цифра добавляет бойца в группу или убирает из неё.
+                if self.input.held_keys.shift && self.squad_group_on() && slot <= 8 {
+                    self.toggle_squad_slot_in_group(slot as usize);
+                    return;
+                }
                 let (ctrl, alt) = (self.input.held_keys.ctrl, self.input.held_keys.alt);
                 if !self.digit_icon_key(slot as usize, ctrl, alt) {
                     // {ДИЗ 0x56A420}: цифра БЕЗ модификатора идёт в отряд только при `v26 < 8` (`sub_56B8F0`) — клавиши `1`..`8`; `9` и `0` нужны лишь двум спискам значков выше.

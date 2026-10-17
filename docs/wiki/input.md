@@ -74,14 +74,15 @@
 | `port.key.squad_columns_show` | Показать второй столбик бойцов (+) | Добавки порта | `Equal` | порт |
 | `port.key.squad_columns_hide` | Свернуть второй столбик бойцов (−) | Добавки порта | `Minus` | порт |
 | `port.key.pick_up` | Подобрать с земли | Добавки порта | `KeyZ` | порт |
-| `port.key.undo_move` | Отменить ход (YOLO), Ctrl+ | Добавки порта | `KeyZ` | порт |
+| `port.key.undo_move` | Отменить ход (YOLO), Ctrl+ (на Mac Cmd+) | Добавки порта | `KeyZ` | порт |
+| `port.key.select_all` | Выделить весь отряд (YOLO), Ctrl+ (на Mac Cmd+) | Добавки порта | `KeyA` | порт |
 | `port.key.fps_overlay` | Счётчик кадров (YOLO) | Добавки порта | `KeyU` | порт |
 | `port.key.stats_overlay` | Статистика игры (YOLO) | Добавки порта | `KeyP` | порт |
 | `port.key.push_aside` | Подвинуть (удерживать, YOLO) | Добавки порта | `KeyD` | порт |
-| `port.key.possess_any` | Управлять любым, Ctrl+ | Отладка (режим разработчика) | `KeyP` | отладка |
+| `port.key.possess_any` | Управлять любым, Ctrl+ (на Mac Cmd+) | Отладка (режим разработчика) | `KeyP` | отладка |
 | `port.key.god_squad` | Неуязвимость отряда | Отладка (режим разработчика) | `KeyQ` | отладка |
 | `port.key.cheat_health` | Здоровье отряда 999 | Отладка (режим разработчика) | `KeyA` | отладка |
 | `port.key.cheat_mp` | Очки действия 999 | Отладка (режим разработчика) | `KeyO` | отладка |
-| `port.key.hex_inspector` | Инспектор гекса, Ctrl+ | Отладка (режим разработчика) | `KeyX` | отладка |
+| `port.key.hex_inspector` | Инспектор гекса, Ctrl+ (на Mac Cmd+) | Отладка (режим разработчика) | `KeyX` | отладка |
 | `port.key.scene_dump` | Снимок сцены | Отладка (режим разработчика) | `F11` `Backslash` | отладка |
 | `port.key.console_toggle` | Открыть консоль | Консоль (заложено) | `Backquote` | порт |

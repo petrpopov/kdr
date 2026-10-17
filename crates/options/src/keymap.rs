@@ -202,21 +202,25 @@ pub const ACTIONS: &[ActionDef] = &[
     a("pick_up", S::Port, "Подобрать с земли", "Предмет под ногами выбранного бойца.", Press, Port, &["KeyZ"]),
     ActionDef {
         ctrl: true,
-        ..a("undo_move", S::Port, "Отменить ход (YOLO), Ctrl+", "Нужна галка «Отмена хода» на вкладке YOLO.", Press, Port, &["KeyZ"])
+        ..a("undo_move", S::Port, "Отменить ход (YOLO), Ctrl+ (на Mac Cmd+)", "Нужна галка «Отмена хода» на вкладке YOLO.", Press, Port, &["KeyZ"])
+    },
+    ActionDef {
+        ctrl: true,
+        ..a("select_all", S::Port, "Выделить весь отряд (YOLO), Ctrl+ (на Mac Cmd+)", "Нужна галка «Выделение отряда группой» на вкладке YOLO.", Press, Port, &["KeyA"])
     },
     a("fps_overlay", S::Port, "Счётчик кадров (YOLO)", "Показать или спрятать число кадров в секунду справа. Нужна галка «Счётчик кадров» на вкладке YOLO.", Press, Port, &["KeyU"]),
     a("stats_overlay", S::Port, "Статистика игры (YOLO)", "Показать или спрятать справа счёт партии: убитые отрядом и закрытые задания. Нужна галка «Статистика игры» на вкладке YOLO.", Press, Port, &["KeyP"]),
     a("push_aside", S::Port, "Подвинуть (удерживать, YOLO)", "Удержание и щелчок по союзнику рядом. Нужна галка «Подвинуть союзника» на вкладке YOLO.", Hold, Port, &["KeyD"]),
     ActionDef {
         ctrl: true,
-        ..a("possess_any", S::Developer, "Управлять любым, Ctrl+", "Управлять любым персонажем.", Press, Developer, &["KeyP"])
+        ..a("possess_any", S::Developer, "Управлять любым, Ctrl+ (на Mac Cmd+)", "Управлять любым персонажем.", Press, Developer, &["KeyP"])
     },
     a("god_squad", S::Developer, "Неуязвимость отряда", "", Press, Developer, &["KeyQ"]),
     a("cheat_health", S::Developer, "Здоровье отряда 999", "", Press, Developer, &["KeyA"]),
     a("cheat_mp", S::Developer, "Очки действия 999", "", Press, Developer, &["KeyO"]),
     ActionDef {
         ctrl: true,
-        ..a("hex_inspector", S::Developer, "Инспектор гекса, Ctrl+", "", Press, Developer, &["KeyX"])
+        ..a("hex_inspector", S::Developer, "Инспектор гекса, Ctrl+ (на Mac Cmd+)", "", Press, Developer, &["KeyX"])
     },
     a("scene_dump", S::Developer, "Снимок сцены", "Две клавиши: на macOS F11 занята системой. С Shift — весь уровень.", Press, Developer, &["F11", "Backslash"]),
     a("console_toggle", S::Console, "Открыть консоль", "Открыть и закрыть консоль.", Press, Port, &["Backquote"]),

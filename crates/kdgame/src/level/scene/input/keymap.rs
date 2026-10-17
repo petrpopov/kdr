@@ -219,7 +219,6 @@ mod tests {
             (KeyCode::Equal, "squad_columns_show"),
             (KeyCode::Minus, "squad_columns_hide"),
             (KeyCode::KeyQ, "god_squad"),
-            (KeyCode::KeyA, "cheat_health"),
             (KeyCode::KeyO, "cheat_mp"),
             (KeyCode::ArrowUp, "camera_up"),
             (KeyCode::ArrowDown, "camera_down"),
@@ -247,6 +246,11 @@ mod tests {
             ["stats_overlay", "possess_any"]
         );
         assert_eq!(keymap.ids_for(KeyCode::KeyX), ["hex_inspector"]);
+        // `A` -- здоровье 999 (отладка), Ctrl+A -- весь отряд (YOLO «группа отряда»).
+        assert_eq!(
+            keymap.ids_for(KeyCode::KeyA),
+            ["select_all", "cheat_health"]
+        );
         let digits = [
             KeyCode::Digit1,
             KeyCode::Digit2,
@@ -265,7 +269,7 @@ mod tests {
         let bound: usize = keymap.by_key.values().map(Vec::len).sum();
         assert_eq!(
             bound,
-            old.len() + digits.len() + 5, // + `Z`, `P` (по два действия) и Ctrl+X
+            old.len() + digits.len() + 7, // + `Z`, `P`, `A` (по два действия, `A` с `select_all`) и Ctrl+X
             "лишних клавиш в умолчаниях нет"
         );
     }

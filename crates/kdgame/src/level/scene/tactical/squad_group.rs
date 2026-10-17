@@ -7,7 +7,6 @@ use crate::level::scene::*;
 impl GameScene {
     /// Включена ли функция (общий YOLO и своя галка).
     #[must_use]
-    #[expect(dead_code, reason = "подключается в задаче 4")]
     pub(in crate::level::scene) fn squad_group_on(&self) -> bool {
         yolo_on(crate::core::config::YOLO_SQUAD_GROUP_KEY)
     }
@@ -47,7 +46,6 @@ impl GameScene {
     }
 
     /// Ctrl/Cmd+A: весь отряд.
-    #[expect(dead_code, reason = "подключается в задаче 4")]
     pub(in crate::level::scene) fn select_whole_squad(&mut self) {
         if !self.squad_group_on() || self.selection_input_locked() {
             return;
@@ -57,7 +55,6 @@ impl GameScene {
     }
 
     /// Shift+цифра: боец слота `slot` (с 1) входит в группу (или выходит, если уже в ней); при одиночном выборе группа = {выбранный, боец}; ни группы, ни выбора — обычный выбор слота.
-    #[expect(dead_code, reason = "подключается в задаче 4")]
     pub(in crate::level::scene) fn toggle_squad_slot_in_group(&mut self, slot: usize) {
         let Some(body) = self.squad_member_index(slot) else {
             return;
