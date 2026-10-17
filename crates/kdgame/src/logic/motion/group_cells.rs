@@ -21,24 +21,143 @@ pub fn ranked_cells(field: &PassField, occupied: impl Fn(usize) -> bool) -> Vec<
     cells.into_iter().map(|(_, hex)| hex).collect()
 }
 
-/// Клетка каждому из `members` бойцов по порядку: первому — первая из `ranked`, до которой он
-/// дойдёт (`reachable(боец, клетка)`), каждому следующему — первая ещё не выданная, до которой
-/// дойдёт ОН. `None` — свободной достижимой клетки не нашлось, боец стоит.
+/// Сколько клеток кучки вокруг точки на каждого бойца, кроме взявшего точку, перебирает
+/// [`assign_group_cells`]: первые по [`ranked_cells`], до которых дойдёт хоть кто-то из них.
+pub const CANDIDATES_PER_MEMBER: usize = 3;
+
+/// Больше бойцов (без взявшего точку) точный перебор не берёт: раздача по порядку (запасной путь,
+/// отряда такого размера у игры нет — восемь аватарок).
+const EXACT_MEMBERS: usize = 12;
+
+/// Клетка каждому из `members` бойцов. `ring(клетка)` — расстояние клетки от точки по пути (как в
+/// [`ranked_cells`]); `cost(боец, клетка)` — длина его пути до клетки в клетках, `None` — не
+/// дойдёт. {ВЫВ решение порта}, чтобы пути группы не перекрещивались:
+/// * точка (первая из `ranked`, до которой дойдёт хоть кто-то) — тому, чей путь до неё короче;
+///   при равенстве — первому по порядку;
+/// * остальным — клетки из первых [`CANDIDATES_PER_MEMBER`] × (их число) клеток `ranked` после
+///   точки, до которых дойдёт хоть кто-то из них. Раздача точная, лучшая по порядку признаков:
+///   1. как можно больше получивших клетку;
+///   2. наименьшая сумма `ring` — кучка плотная: ближнее к точке кольцо занято раньше дальнего
+///      (иначе в коридоре шириной в клетку бойцы вставали бы, не дойдя, с дырами до точки);
+///   3. наименьшая СУММА длин путей — это и есть «без перекрёстков»: если два пути
+///      пересекаются, обмен клетками даёт сумму не больше;
+///   4. наименьшая сумма квадратов длин: при равных суммах — ровные пути (в коридоре любая
+///      раздача даёт одну сумму, а без обгона — меньшие квадраты);
+///   5. ранние по порядку бойцы получают более ранние по `ranked` клетки.
+///
+/// `None` — клетки не хватило (или ни до одной не дойти), боец стоит.
 #[must_use]
 pub fn assign_group_cells(
     ranked: &[usize],
     members: usize,
-    mut reachable: impl FnMut(usize, usize) -> bool,
+    ring: impl Fn(usize) -> u32,
+    mut cost: impl FnMut(usize, usize) -> Option<u32>,
 ) -> Vec<Option<usize>> {
+    let mut cells = vec![None; members];
+    // Точка — ближайшему.
+    let Some((point_rank, owner)) = ranked.iter().enumerate().find_map(|(rank, &hex)| {
+        (0..members)
+            .filter_map(|member| cost(member, hex).map(|hops| (hops, member)))
+            .min()
+            .map(|(_, member)| (rank, member))
+    }) else {
+        return cells;
+    };
+    cells[owner] = Some(ranked[point_rank]);
+    let rest: Vec<usize> = (0..members).filter(|&member| member != owner).collect();
+    if rest.is_empty() {
+        return cells;
+    }
+    let candidates: Vec<usize> = ranked[point_rank + 1..]
+        .iter()
+        .copied()
+        .filter(|&hex| rest.iter().any(|&member| cost(member, hex).is_some()))
+        .take(CANDIDATES_PER_MEMBER * rest.len())
+        .collect();
+    // Таблица цен: строка — боец из `rest`, столбец — кандидат.
+    let table: Vec<Vec<Option<u32>>> = rest
+        .iter()
+        .map(|&member| candidates.iter().map(|&hex| cost(member, hex)).collect())
+        .collect();
+    let rings: Vec<u32> = candidates.iter().map(|&hex| ring(hex)).collect();
+    let picks = if rest.len() <= EXACT_MEMBERS {
+        cheapest_assignment(&table, &rings)
+    } else {
+        in_order_assignment(&table)
+    };
+    for (&member, pick) in rest.iter().zip(picks) {
+        cells[member] = pick.map(|column| candidates[column]);
+    }
+    cells
+}
+
+/// Точная раздача по таблице цен `table[боец][кандидат]` (`None` — не дойдёт) и кольцам кандидатов
+/// `rings`: перебор по кандидатам, состояние — множество уже получивших клетку бойцов. Лучшее —
+/// больше получивших, затем меньше сумма колец, сумма цен, сумма квадратов цен, затем
+/// лексикографически меньший список номеров кандидатов по порядку бойцов (у не получившего —
+/// «после всех»). Ответ — номер кандидата каждому бойцу.
+fn cheapest_assignment(table: &[Vec<Option<u32>>], rings: &[u32]) -> Vec<Option<usize>> {
+    /// Номер кандидата у не получившего клетку: больше любого настоящего.
+    const NONE: usize = usize::MAX;
+    let rows = table.len();
+    let columns = table.first().map_or(0, Vec::len);
+    // Состояние на маску: (сумма колец, сумма цен, сумма квадратов, номер кандидата каждому бойцу).
+    type State = (u64, u64, u64, Vec<usize>);
+    let mut best: Vec<Option<State>> = vec![None; 1 << rows];
+    best[0] = Some((0, 0, 0, vec![NONE; rows]));
+    let better = |new: &State, old: &Option<State>| old.as_ref().is_none_or(|old| new < old);
+    for column in 0..columns {
+        let mut next = best.clone();
+        for (mask, state) in best.iter().enumerate() {
+            let Some((ring_sum, sum, squares, picks)) = state else {
+                continue;
+            };
+            for (row, costs) in table.iter().enumerate() {
+                if mask & (1 << row) != 0 {
+                    continue;
+                }
+                let Some(hops) = costs[column] else { continue };
+                let mut picks = picks.clone();
+                picks[row] = column;
+                let hops = u64::from(hops);
+                let candidate = (
+                    ring_sum + u64::from(rings[column]),
+                    sum + hops,
+                    squares + hops * hops,
+                    picks,
+                );
+                let slot = mask | (1 << row);
+                if better(&candidate, &next[slot]) {
+                    next[slot] = Some(candidate);
+                }
+            }
+        }
+        best = next;
+    }
+    let (_, _, _, picks) = best
+        .into_iter()
+        .enumerate()
+        .filter_map(|(mask, state)| state.map(|state| (mask.count_ones(), state)))
+        // Больше получивших; при равенстве — меньшая (сумма, список).
+        .min_by(|(count_a, a), (count_b, b)| count_b.cmp(count_a).then_with(|| a.cmp(b)))
+        .map(|(_, state)| state)
+        .unwrap_or_else(|| (0, 0, 0, vec![NONE; rows]));
+    picks
+        .into_iter()
+        .map(|column| (column != NONE).then_some(column))
+        .collect()
+}
+
+/// Запасная раздача по порядку: каждому бойцу — первый ещё не выданный кандидат, до которого он
+/// дойдёт.
+fn in_order_assignment(table: &[Vec<Option<u32>>]) -> Vec<Option<usize>> {
     let mut taken = std::collections::HashSet::new();
-    (0..members)
-        .map(|member| {
-            let cell = ranked
-                .iter()
-                .copied()
-                .find(|&hex| !taken.contains(&hex) && reachable(member, hex))?;
-            taken.insert(cell);
-            Some(cell)
+    table
+        .iter()
+        .map(|costs| {
+            let column = (0..costs.len()).find(|&c| !taken.contains(&c) && costs[c].is_some())?;
+            taken.insert(column);
+            Some(column)
         })
         .collect()
 }
@@ -87,23 +206,148 @@ mod tests {
         }
     }
 
+    /// Цена «по пути» каждого бойца: волна от его клетки по открытой сетке.
+    fn path_costs(grid: &SealedGrid, starts: &[usize]) -> Vec<PassField> {
+        starts
+            .iter()
+            .map(|&start| PassField::compute_original(grid, start, |_| None))
+            .collect()
+    }
+
+    /// Кольцо клетки — её расстояние от точки.
+    fn ring_of(field: &PassField) -> impl Fn(usize) -> u32 + '_ {
+        |hex| field.distance(hex).unwrap_or(u32::MAX)
+    }
+
     #[test]
-    fn a_free_target_goes_to_the_first_member_and_neighbours_to_the_rest() {
-        let grid = SealedGrid::seal(open_grid(5, 5));
-        let target = grid.index(2, 2).expect("центр");
+    fn a_free_target_goes_to_the_nearest_member_and_neighbours_to_the_rest() {
+        let grid = SealedGrid::seal(open_grid(9, 9));
+        let target = grid.index(4, 4).expect("центр");
         let field = PassField::compute_original(&grid, target, |_| None);
         let ranked = ranked_cells(&field, |_| false);
         assert_eq!(ranked[0], target);
-        let cells = assign_group_cells(&ranked, 3, |_, _| true);
-        assert_eq!(cells[0], Some(target));
-        for cell in &cells[1..] {
+        // Ближе всех к точке — второй.
+        let starts = [
+            grid.index(0, 4).expect("дальний"),
+            grid.index(3, 4).expect("ближний"),
+            grid.index(8, 4).expect("дальний справа"),
+        ];
+        let fields = path_costs(&grid, &starts);
+        let cells = assign_group_cells(&ranked, 3, ring_of(&field), |member, hex| {
+            fields[member].distance(hex)
+        });
+        assert_eq!(cells[1], Some(target), "точка — ближнему");
+        for &member in &[0, 2] {
             assert_eq!(
-                field.distance(cell.expect("клетка есть")),
+                field.distance(cells[member].expect("клетка есть")),
                 Some(1),
                 "сосед точки"
             );
         }
-        assert_ne!(cells[1], cells[2], "клетки разные");
+        assert_ne!(cells[0], cells[2], "клетки разные");
+    }
+
+    /// Двое рядом (поперёк хода, мировая `Y`) идут к кучке впереди (по `+X`): точка — ближнему
+    /// (нижнему), верхний встаёт со своей стороны — выше точки, пути не перекрещиваются. Раздача по
+    /// порядку отдала бы точку первому (верхнему), а нижнему — клетку кольца с меньшим номером, выше
+    /// точки: перекрёсток.
+    #[test]
+    fn two_members_side_by_side_keep_their_sides() {
+        let grid = SealedGrid::seal(open_grid(12, 10));
+        let target = grid.index(9, 4).expect("точка");
+        let field = PassField::compute_original(&grid, target, |_| None);
+        let ranked = ranked_cells(&field, |_| false);
+        let high = grid.index(1, 2).expect("верхний");
+        let low = grid.index(1, 4).expect("нижний");
+        let fields = path_costs(&grid, &[high, low]);
+        let cells = assign_group_cells(&ranked, 2, ring_of(&field), |member, hex| {
+            fields[member].distance(hex)
+        });
+        let world_y = |hex: usize| grid.hexes[hex].center[1];
+        assert_eq!(cells[1], Some(target), "точка — нижнему, он ближе");
+        let high_cell = cells[0].expect("верхнему клетка");
+        assert!(
+            world_y(high_cell) < world_y(target),
+            "верхний встал со своей стороны: {:?}",
+            grid.coords(high_cell)
+        );
+        // Проверка самой постановки: по порядку нижнему досталась бы клетка выше точки.
+        let in_order = ranked
+            .iter()
+            .copied()
+            .find(|&hex| hex != target)
+            .expect("кольцо");
+        assert!(
+            world_y(in_order) < world_y(target),
+            "постановка с перекрёстком"
+        );
+    }
+
+    /// Сумма путей наименьшая, а не «каждому ближайшую по очереди».
+    #[test]
+    fn the_rest_get_the_cheapest_total() {
+        // Точка 100 — бойцу 2 (ему 0). Бойцу 0 обе клетки по 1, бойцу 1 до 10 — 1, до 11 — 9.
+        // По очереди боец 0 взял бы 10, боец 1 — 11 (сумма 10); точно — 11 и 10 (сумма 2).
+        let ranked = [100, 10, 11];
+        let table = |member: usize, hex: usize| match (member, hex) {
+            (2, 100) => Some(0),
+            (_, 100) => Some(5),
+            (0, 10 | 11) => Some(1),
+            (1, 10) => Some(1),
+            (1, 11) => Some(9),
+            _ => None,
+        };
+        let cells = assign_group_cells(&ranked, 3, |_| 0, table);
+        assert_eq!(cells, vec![Some(11), Some(10), Some(100)]);
+    }
+
+    /// Равные цены: точка — первому по порядку, клетки — раньше по списку раньшему; повтор даёт то же.
+    #[test]
+    fn ties_go_by_member_order_then_cell_order() {
+        let ranked = [5, 6, 7, 8];
+        let cells = assign_group_cells(&ranked, 3, |_| 0, |_, _| Some(2));
+        assert_eq!(cells, vec![Some(5), Some(6), Some(7)]);
+        assert_eq!(cells, assign_group_cells(&ranked, 3, |_| 0, |_, _| Some(2)));
+    }
+
+    /// Не дойдёт до точки — точка другому; не дойдёт ни до одной — стоит.
+    #[test]
+    fn an_unreachable_cell_costs_infinity() {
+        let ranked = [1, 2, 3];
+        let cells = assign_group_cells(
+            &ranked,
+            3,
+            |_| 0,
+            |member, hex| match member {
+                0 => (hex != 1).then_some(1),
+                1 => Some(4),
+                _ => None,
+            },
+        );
+        assert_eq!(cells, vec![Some(2), Some(1), None]);
+        // Ни один не дойдёт до точки: «точкой» становится первая клетка, до которой дойдёт хоть кто-то.
+        let cells = assign_group_cells(&ranked, 2, |_| 0, |_, hex| (hex != 1).then_some(1));
+        assert_eq!(cells, vec![Some(2), Some(3)]);
+    }
+
+    /// Кандидатов — по три на бойца: дальние клетки списка в раздачу не идут, даже если до них ближе.
+    #[test]
+    fn only_the_first_candidates_of_the_cluster_are_considered() {
+        let ranked: Vec<usize> = (0..10).collect();
+        // Точка 0 — бойцу 0; бойцу 1 кандидаты 1..=3, хотя клетка 9 ему дешевле всех.
+        let cells = assign_group_cells(
+            &ranked,
+            2,
+            |_| 0,
+            |member, hex| {
+                Some(match (member, hex) {
+                    (0, _) => 0,
+                    (1, 9) => 0,
+                    (_, hex) => u32::try_from(10 - hex).expect("малое"),
+                })
+            },
+        );
+        assert_eq!(cells, vec![Some(0), Some(3)]);
     }
 
     #[test]
@@ -113,7 +357,7 @@ mod tests {
         let field = PassField::compute_original(&grid, target, |_| None);
         let ranked = ranked_cells(&field, |hex| hex == target);
         assert!(!ranked.contains(&target));
-        let cells = assign_group_cells(&ranked, 2, |_, _| true);
+        let cells = assign_group_cells(&ranked, 2, |_| 0, |_, _| Some(1));
         assert!(cells
             .iter()
             .all(|cell| cell.is_some_and(|hex| hex != target)));
@@ -146,23 +390,36 @@ mod tests {
     fn a_member_gets_only_a_cell_he_can_reach() {
         let ranked = [10, 11, 12];
         // Второй боец до 11 не дойдёт.
-        let cells = assign_group_cells(&ranked, 2, |member, hex| !(member == 1 && hex == 11));
+        let cells = assign_group_cells(
+            &ranked,
+            2,
+            |_| 0,
+            |member, hex| (!(member == 1 && hex == 11)).then_some(1),
+        );
         assert_eq!(cells, vec![Some(10), Some(12)]);
     }
 
     #[test]
     fn with_fewer_cells_than_members_the_rest_stay() {
-        let cells = assign_group_cells(&[7], 3, |_, _| true);
+        let cells = assign_group_cells(&[7], 3, |_| 0, |_, _| Some(1));
         assert_eq!(cells, vec![Some(7), None, None]);
     }
 
     #[test]
     fn a_one_hex_corridor_lines_the_group_up_along_it() {
-        let grid = SealedGrid::seal(open_grid(6, 1));
+        let grid = SealedGrid::seal(open_grid(12, 1));
         let field = PassField::compute_original(&grid, 0, |_| None);
         let ranked = ranked_cells(&field, |_| false);
-        let cells = assign_group_cells(&ranked, 3, |_, _| true);
-        assert_eq!(cells, vec![Some(0), Some(1), Some(2)]);
+        // Бойцы стоят дальше по коридору: 11, 10, 9 — первый дальше всех.
+        let fields = path_costs(&grid, &[11, 10, 9]);
+        let cells = assign_group_cells(&ranked, 3, ring_of(&field), |member, hex| {
+            fields[member].distance(hex)
+        });
+        assert_eq!(
+            cells,
+            vec![Some(2), Some(1), Some(0)],
+            "цепочкой, без обгона"
+        );
     }
 
     #[test]

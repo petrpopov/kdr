@@ -235,6 +235,15 @@ fn a_group_order_sends_everyone_and_each_ends_on_his_own_cell() {
     without_enemies(&mut scene, &members);
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
     let target = far_target(&scene, scene.body(members[0]).hex);
+    // Точка — тому, чей путь до неё короче (при равенстве — первому по панели).
+    let nearest = *members
+        .iter()
+        .min_by_key(|&&body| {
+            scene
+                .player_route_ignoring(body, target, &members)
+                .map_or(usize::MAX, |route| route.len())
+        })
+        .expect("члены");
     assert_eq!(click_hex(&mut scene, target), CursorManager::Move);
     assert_eq!(
         scene.movement.group_walkers, members,
@@ -242,7 +251,7 @@ fn a_group_order_sends_everyone_and_each_ends_on_his_own_cell() {
     );
     run_out(&mut scene);
     let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
-    assert_eq!(ends[0], target, "первый — в точку");
+    assert_eq!(scene.body(nearest).hex, target, "ближний — в точку");
     let mut unique = ends.clone();
     unique.sort_unstable();
     unique.dedup();
@@ -393,7 +402,10 @@ fn double_click_finishes_the_group(concurrent: bool) {
     scene.activity_input_press(true);
     scene.debug_advance_movement(FRAME);
     assert!(!scene.is_moving(), "все дошли за кадр");
-    assert_eq!(scene.body(members[0]).hex, target);
+    assert!(
+        members.iter().any(|&body| scene.body(body).hex == target),
+        "кто-то в точке"
+    );
     set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, None);
     done();
 }

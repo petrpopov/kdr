@@ -132,7 +132,7 @@ impl GameScene {
 
     /// Куда послать каждого члена группы (порядком `world.group`) при приказе к `target`; `None` — стоит. {ВЫВ решение порта}: место, где боец РЕАЛЬНО встанет, у всех разное и не совпадает с клеткой стоящего:
     /// * стоящие (нет запаса, [`Self::group_member_reach`]) держат свою клетку — её не раздают;
-    /// * конечные клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими и стоящими не выдаются, клетки идущих членов группы свободны); не получивший клетки — тоже стоящий;
+    /// * конечные клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими и стоящими не выдаются, клетки идущих членов группы свободны; точка — ближнему по пути, остальным — кучка вокруг неё с наименьшей суммой путей, чтобы пути не перекрещивались); не получивший клетки — тоже стоящий;
     /// * в бою боец встаёт там, где кончится запас: если это место занято (конечная другого, место остановки уже разобранного, клетка стоящего), он идёт к ближайшей свободной клетке назад по своему пути ([`group_cells::retreat_target`]) — такой путь не длиннее запаса, поэтому в «недошедшие» он не попадает; свободной нет — стоит.
     ///
     /// Каждый новый стоящий не освобождает свою клетку, а держит её — раздача повторяется, пока множество стоящих растёт.
@@ -202,10 +202,9 @@ impl GameScene {
                 Some(self.walker_pass_field(body, sealed, placement.hex, &own))
             })
             .collect();
-        let cells = group_cells::assign_group_cells(&ranked, movers.len(), |mover, hex| {
-            fields[mover]
-                .as_ref()
-                .is_some_and(|field| field.distance(hex).is_some())
+        let ring = |hex: usize| from_target.distance(hex).unwrap_or(u32::MAX);
+        let cells = group_cells::assign_group_cells(&ranked, movers.len(), ring, |mover, hex| {
+            fields[mover].as_ref().and_then(|field| field.distance(hex))
         });
         let newly: Vec<usize> = movers
             .iter()
@@ -258,7 +257,7 @@ impl GameScene {
         (orders, newly)
     }
 
-    /// Групповой приказ к `target`: клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими не выдаются, клетки группы свободны), каждый идёт своим [`Self::order_player_move_ignoring`] к клетке из [`Self::plan_group_orders_to`]. Камера следит за ведущим (первым пошедшим). `true` — пошёл хоть один.
+    /// Групповой приказ к `target`: клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими не выдаются, клетки группы свободны; точка — ближнему, кучка — по наименьшей сумме путей), каждый идёт своим [`Self::order_player_move_ignoring`] к клетке из [`Self::plan_group_orders_to`]. Камера следит за ведущим (первым пошедшим). `true` — пошёл хоть один.
     pub(in crate::level::scene) fn order_group_to_hex(&mut self, target: usize) -> bool {
         if self.world.group.is_empty() || self.group_order_locked() {
             eprintln!(
