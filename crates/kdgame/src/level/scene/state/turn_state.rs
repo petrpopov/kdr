@@ -52,6 +52,8 @@ pub(in crate::level::scene) struct TurnState {
     pub(in crate::level::scene) walker_orders: BTreeMap<usize, usize>,
     /// YOLO «отмена хода» (E4): стопки снимков «до приказа идти» по телам ([`crate::level::scene::tactical::MoveUndo`]); пусто, пока функция выключена.
     pub(in crate::level::scene) move_undo: BTreeMap<usize, Vec<MoveUndo>>,
+    /// YOLO «группа отряда»: номер последнего группового приказа для снимков отмены ([`crate::level::scene::tactical::MoveUndo::group`]).
+    pub(in crate::level::scene) move_undo_group_seq: u32,
     /// Цель, которую довод недошедшего ([`GameScene::bring_walker`]) стёр из таблицы перед тем же заказом: отмена хода восстанавливает запись, а не теряет её.
     pub(in crate::level::scene) walker_before_bring: Option<usize>,
     /// Состояние 4 `sub_569F30`: ход передан, форма игрока доводит недошедших по одному и только потом отдаёт ход кольцу.

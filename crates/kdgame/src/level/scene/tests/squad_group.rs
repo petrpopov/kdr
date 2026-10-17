@@ -594,3 +594,76 @@ fn in_combat_a_member_short_of_points_does_not_stop_on_a_held_cell() {
     assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
     done();
 }
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn end_turn_during_a_group_walk_waits_for_everyone() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    scene.press_end_turn();
+    assert!(scene.turn.end_turn_deferred, "конец хода отложен");
+    run_out(&mut scene);
+    scene.pump_deferred_end_turn();
+    assert!(
+        !scene.turn.end_turn_deferred,
+        "отложенный конец хода сработал"
+    );
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn undo_rolls_the_whole_group_order_back() {
+    set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, Some(true));
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let before: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    run_out(&mut scene);
+    let walked: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
+    assert_ne!(walked, before, "группа ушла");
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
+    let after: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
+    assert_eq!(after, before, "все вернулись одним нажатием");
+    assert_eq!(
+        scene.messages.lines.last().map(String::as_str),
+        Some("Ход отменён: 3 бойцов вернулись на места, очки действия возвращены.")
+    );
+    set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, None);
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_sealed_member_refuses_the_group_undo_for_everyone() {
+    set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, Some(true));
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    run_out(&mut scene);
+    let walked: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
+    // Стойка одного сменилась после приказа (правило 4) — отмена запечатана для всей группы.
+    let placement = scene.try_body_mut(members[2]).expect("тело");
+    placement.stance = match placement.stance {
+        movepoints::Stance::Crouch => movepoints::Stance::SimpleStand,
+        _ => movepoints::Stance::Crouch,
+    };
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
+    let after: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
+    assert_eq!(after, walked, "никто не вернулся");
+    assert!(
+        members
+            .iter()
+            .all(|body| scene.turn.move_undo.get(body).is_none_or(Vec::is_empty)),
+        "стопки группового приказа сброшены"
+    );
+    set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, None);
+    done();
+}

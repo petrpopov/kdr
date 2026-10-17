@@ -164,12 +164,18 @@ impl GameScene {
         hexes
     }
 
-    /// Лежит ли `hex` на пути чужой ходьбы, допускающей чужие приказы (для отмены хода: место, куда вернуть бойца, не должно быть на чужом пути).
+    /// Лежит ли `hex` на пути чужой ходьбы, допускающей чужие приказы (для отмены хода: место, куда вернуть бойца, не должно быть на чужом пути). Ходьбы тел `ignore` не в счёт: их откатывают вместе (групповой приказ).
     #[must_use]
-    pub(in crate::level::scene) fn concurrent_route_holds(&self, hex: usize, body: usize) -> bool {
+    pub(in crate::level::scene) fn concurrent_route_holds(
+        &self,
+        hex: usize,
+        body: usize,
+        ignore: &[usize],
+    ) -> bool {
         self.concurrent_orders_on()
             && self.movement.active.iter().any(|active| {
                 active.index != body
+                    && !ignore.contains(&active.index)
                     && self.walk_admits_other_orders(active)
                     && Self::concurrent_route_hexes(active).contains(&hex)
             })
@@ -266,13 +272,12 @@ impl GameScene {
 
     /// Конец хода (клавиша и кнопка панели). Включено и идут ходьбы — запоминается и сработает, когда все остановятся ([`Self::pump_deferred_end_turn`]). Иначе как раньше: только при свободном вводе.
     pub(in crate::level::scene) fn press_end_turn(&mut self) {
-        if self.concurrent_orders_on()
-            && !self.selection_input_locked()
-            && self.activity_in_flight()
-        {
+        // YOLO «приказы нескольким бойцам» и «группа отряда»: посреди ходьб конец хода откладывается. При включённых параллельных приказах `concurrent_gate_locked` равен `selection_input_locked` -- поведение той опции прежнее.
+        let parallel = self.concurrent_orders_on() || self.group_walk_in_flight();
+        if parallel && !self.concurrent_gate_locked() && self.activity_in_flight() {
             self.turn.end_turn_deferred = true;
             eprintln!(
-                "kdr level {}: end turn deferred until every walk stops (YOLO concurrent_orders)",
+                "kdr level {}: end turn deferred until every walk stops (YOLO concurrent_orders / squad_group)",
                 self.level.name
             );
             return;

@@ -302,6 +302,7 @@ impl GameScene {
             walkers: walkers::WalkerTable::new(),
             walker_orders: BTreeMap::new(),
             move_undo: BTreeMap::new(),
+            move_undo_group_seq: 0,
             walker_before_bring: None,
             catching_up: false,
             end_turn_deferred: false,

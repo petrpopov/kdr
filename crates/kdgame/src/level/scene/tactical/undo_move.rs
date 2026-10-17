@@ -51,6 +51,8 @@ pub(in crate::level::scene) struct MoveUndo {
     pub(in crate::level::scene) health: Option<i32>,
     pub(in crate::level::scene) stance: movepoints::Stance,
     pub(in crate::level::scene) gait: movepoints::Gait,
+    /// Номер группового приказа: снимки с одним номером откатываются вместе.
+    pub(in crate::level::scene) group: Option<u32>,
 }
 
 /// Почему отмена отказала (текст для ленты сообщений).
@@ -99,11 +101,28 @@ impl GameScene {
             health: placement.health.map(|health| health.current),
             stance: placement.stance,
             gait: placement.gait,
+            group: None,
         })
     }
 
-    /// Сшить верхние снимки отмены тел `bodies` в один групповой приказ (YOLO «группа отряда»). Пока пусто: сшивку дописывает групповая отмена.
-    pub(in crate::level::scene) fn tag_group_undo(&mut self, _bodies: &[usize]) {}
+    /// Сшить верхние снимки отмены тел `bodies` в один групповой приказ (YOLO «группа отряда»): отмена откатывает их одной записью.
+    pub(in crate::level::scene) fn tag_group_undo(&mut self, bodies: &[usize]) {
+        if bodies.len() < 2 {
+            return;
+        }
+        self.turn.move_undo_group_seq += 1;
+        let id = self.turn.move_undo_group_seq;
+        for body in bodies {
+            if let Some(top) = self
+                .turn
+                .move_undo
+                .get_mut(body)
+                .and_then(|stack| stack.last_mut())
+            {
+                top.group = Some(id);
+            }
+        }
+    }
 
     /// Приказ принят и ходьба пошла: снимок встаёт в стопку, отпечаток необратимого берётся ТЕПЕРЬ (старт ходьбы сам пишет `walk_start` -- обратимое).
     pub(in crate::level::scene) fn push_move_undo(&mut self, mut snapshot: MoveUndo) {
@@ -127,8 +146,8 @@ impl GameScene {
         }
     }
 
-    /// Можно ли сейчас откатить снимок: `None` -- можно.
-    fn undo_refusal(&self, undo: &MoveUndo) -> Option<UndoRefusal> {
+    /// Можно ли сейчас откатить снимок: `None` -- можно. `ignore` -- тела, которые откатываются вместе с ним (групповой приказ): их нынешние клетки и пути прежнее место не занимают, они с них уйдут.
+    fn undo_refusal(&self, undo: &MoveUndo, ignore: &[usize]) -> Option<UndoRefusal> {
         let sealed = undo.epoch != self.bus.irreversible_events
             || undo.turn != self.turn.counter
             || undo.combat != self.world.combat.current
@@ -149,13 +168,15 @@ impl GameScene {
             .get(undo.hex)
             .copied()
             .flatten()
-            .is_some_and(|occupant| occupant as usize != undo.body);
+            .is_some_and(|occupant| {
+                occupant as usize != undo.body && !ignore.contains(&(occupant as usize))
+            });
         // YOLO «приказы нескольким бойцам»: место на пути другого идущего бойца тоже занято.
-        let taken = taken || self.concurrent_route_holds(undo.hex, undo.body);
+        let taken = taken || self.concurrent_route_holds(undo.hex, undo.body, ignore);
         taken.then_some(UndoRefusal::OriginTaken)
     }
 
-    /// Клавиша «Отменить ход»: верхний снимок выбранного бойца. `true` -- откат сделан.
+    /// Клавиша «Отменить ход»: верхний снимок выбранного бойца; при выделенной группе (YOLO «группа отряда») -- самый свежий снимок её членов. Снимок группового приказа ([`MoveUndo::group`]) откатывается вместе со всеми снимками того же приказа: либо все, либо никто. `true` -- откат сделан.
     pub(in crate::level::scene) fn undo_last_move(&mut self) -> bool {
         if !yolo_on(crate::core::config::YOLO_UNDO_MOVE_KEY) {
             return false;
@@ -164,8 +185,23 @@ impl GameScene {
         if !self.player_side_has_the_turn() {
             return false;
         }
-        let Some(body) = self.world.selected else {
-            return false;
+        let body = match self.world.selected {
+            Some(body) => body,
+            // При группе -- член группы с самым свежим снимком; при равном отпечатке групповой снимок новее одиночного. {ВЫВ решение порта}
+            None => match self
+                .world
+                .group
+                .iter()
+                .copied()
+                .filter_map(|body| {
+                    let top = self.turn.move_undo.get(&body)?.last()?;
+                    Some((body, (top.epoch, top.group)))
+                })
+                .max_by_key(|&(_, key)| key)
+            {
+                Some((body, _)) => body,
+                None => return false,
+            },
         };
         let Some(undo) = self
             .turn
@@ -177,13 +213,53 @@ impl GameScene {
             self.post_message(UndoRefusal::Nothing.line());
             return false;
         };
-        if let Some(refusal) = self.undo_refusal(&undo) {
-            if refusal == UndoRefusal::Sealed {
-                self.turn.move_undo.remove(&body);
+        // Групповой снимок: все тела, чей верхний снимок того же приказа.
+        let batch: Vec<MoveUndo> = match undo.group {
+            Some(id) => self
+                .turn
+                .move_undo
+                .values()
+                .filter_map(|stack| stack.last())
+                .filter(|top| top.group == Some(id))
+                .cloned()
+                .collect(),
+            None => vec![undo],
+        };
+        let bodies: Vec<usize> = batch.iter().map(|undo| undo.body).collect();
+        for undo in &batch {
+            if let Some(refusal) = self.undo_refusal(undo, &bodies) {
+                if refusal == UndoRefusal::Sealed {
+                    for body in &bodies {
+                        self.turn.move_undo.remove(body);
+                    }
+                }
+                self.post_message(refusal.line());
+                return false;
             }
-            self.post_message(refusal.line());
-            return false;
         }
+        if let [undo] = batch.as_slice() {
+            let name = self.apply_undo(undo.clone());
+            self.post_message(format!(
+                "Ход отменён: {name} вернулся на место, очки действия возвращены."
+            ));
+            return true;
+        }
+        for undo in batch {
+            self.apply_undo(undo);
+        }
+        // Пути считаются по занятости: первые откаченные считали свои при чужих ещё не вернувшихся телах.
+        for &body in &bodies {
+            self.refresh_movement_of(body);
+        }
+        self.post_message(format!(
+            "Ход отменён: {} бойцов вернулись на места, очки действия возвращены.",
+            bodies.len()
+        ));
+        true
+    }
+    /// Откатить проверенный снимок `undo`: снять его с верха стопки, оборвать ходьбу, вернуть место, курс, очки, долг точности и запись недошедшего. Возвращает имя бойца для строки ленты.
+    fn apply_undo(&mut self, undo: MoveUndo) -> String {
+        let body = undo.body;
         if let Some(stack) = self.turn.move_undo.get_mut(&body) {
             stack.pop();
         }
@@ -217,18 +293,13 @@ impl GameScene {
         self.refresh_walker_sight(body);
         self.overlay.invalidate();
         self.cursor.pick_dirty = true;
-        let name = self
-            .try_body(body)
-            .map(|placement| placement.display_name.clone())
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| "Боец".to_owned());
-        self.post_message(format!(
-            "Ход отменён: {name} вернулся на место, очки действия возвращены."
-        ));
         eprintln!(
             "kdr level {}: move of body #{body} UNDONE -> hex {} (mp {:?})",
             self.level.name, undo.hex, undo.current_mp
         );
-        true
+        self.try_body(body)
+            .map(|placement| placement.display_name.clone())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| "Боец".to_owned())
     }
 }
