@@ -575,12 +575,40 @@ pub fn land(
     occupied: &mut Occupancy,
     rng: &mut Lehmer,
 ) -> Vec<PlacedCharacter> {
+    land_with_riders(squad, grid, landing_hexes, occupied, rng, |_| None)
+}
+
+/// [`land`], где часть бойцов приехала ВНУТРИ машины ({РЕШ YOLO «Транспорт едет с отрядом»}): `rider_hex` отдаёт клетку их машины, уже посаженной ([`land_vehicles`]). Такой боец встаёт на клетку машины, клетку не занимает и жребиев не тратит: слотов 8 и 11 у пассажира нет (у доремастера `sub_55A360` экипаж не высаживался), курс — машины.
+#[must_use]
+pub fn land_with_riders(
+    squad: &Squad,
+    grid: &Grid,
+    landing_hexes: &[usize],
+    occupied: &mut Occupancy,
+    rng: &mut Lehmer,
+    rider_hex: impl Fn(&SquadMember) -> Option<(usize, f32)>,
+) -> Vec<PlacedCharacter> {
     if squad.is_empty() {
         return Vec::new();
     }
     let anchor = centroid(grid, landing_hexes);
     let mut placed: Vec<PlacedCharacter> = Vec::with_capacity(squad.len());
     for member in &squad.members {
+        if let Some((hex, facing_degrees)) = rider_hex(member) {
+            placed.push(PlacedCharacter {
+                person: member.person.clone(),
+                section: Section::People,
+                hex,
+                position: grid.hexes[hex].center,
+                facing_degrees,
+                team: PLAYER_TEAM.to_owned(),
+                label: member.label.clone(),
+                zone: String::new(),
+                record: 0,
+                items: member.items.clone(),
+            });
+            continue;
+        }
         // Слот 8 оригинала (`sub_515B80`) — та же функция, что выбирает клетку обычному телу.
         // `landing_hexes` — тот же вектор клеток точки входа, что оригинал кладёт ей первым
         // аргументом (`{ДИЗ 0x5107F1}`, `{ДИЗ 0x51097F}`); `LANDING_TEST_RINGS` — решение порта на
@@ -661,6 +689,41 @@ pub fn land_vehicles(
             Some(landed)
         })
         .collect()
+}
+
+/// {РЕШ YOLO «Сохранять машину»} Клетка для машины, брошенной на `hex`: сама `hex`, если весь след свободен и клетка не стена, иначе ближайшая такая (кто-то встал на её место, пока отряда не было). Жребиев не тратит: место запомнено, не выбирается. Занимает след; `None` — места нет на всей сетке.
+#[must_use]
+pub fn seat_vehicle_near(
+    grid: &Grid,
+    hex: usize,
+    rings: usize,
+    occupied: &mut Occupancy,
+) -> Option<usize> {
+    if hex >= grid.hexes.len() {
+        return None;
+    }
+    let fits = |at: usize, occupied: &Occupancy| {
+        !crate::logic::hex::hex_is_solid(&grid.hexes[at])
+            && crate::logic::spawn_runtime::footprint_hexes(grid, at, rings)
+                .into_iter()
+                .all(|cell| occupied.is_free(cell))
+    };
+    let anchor = grid.hexes[hex].center;
+    let chosen = if fits(hex, occupied) {
+        hex
+    } else {
+        let mut by_distance: Vec<usize> = (0..grid.hexes.len()).collect();
+        by_distance.sort_by(|&a, &b| {
+            squared_distance(grid.hexes[a].center, anchor)
+                .total_cmp(&squared_distance(grid.hexes[b].center, anchor))
+                .then(a.cmp(&b))
+        });
+        by_distance.into_iter().find(|&at| fits(at, occupied))?
+    };
+    for cell in crate::logic::spawn_runtime::footprint_hexes(grid, chosen, rings) {
+        occupied.claim(cell);
+    }
+    Some(chosen)
 }
 
 /// Ширина проверки «клетка свободна», с которой [`land`] зовёт [`draw_free_hex`]: `0` — «свободна

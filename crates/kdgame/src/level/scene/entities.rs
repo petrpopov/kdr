@@ -15,6 +15,19 @@ thread_local! {
     static HOLDER: RefCell<Option<Registry<Body>>> = const { RefCell::new(None) };
     /// {РЕШ YOLO «Транспорт едет с отрядом»} Список панелей взломанной техники уходящей карты (`Sighting::hack_vehicle_roster`, порядок взлома): это поле СЦЕНЫ, а техника едет в реестре, поэтому список доезжает рядом с ним. Приёмник забирает его всегда ([`take_hack_roster`]); без опции машин в реестре нет, и список отсеивается в пустой.
     static HACK_ROSTER: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    /// {РЕШ YOLO} Номера техники, которую уходящая карта решила увезти ([`crate::logic::transport_carry`]): решение принимается там, где видны участок ухода и след машины, а исполняет его снос захода новой карты.
+    static CARRIED_TRANSPORT: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Положить список увозимой техники рядом с реестром (перезаписывает).
+pub fn stow_carried_transport(carried: Vec<usize>) {
+    CARRIED_TRANSPORT.with(|cell| *cell.borrow_mut() = carried);
+}
+
+/// Забрать список увозимой техники; после этого держатель пуст.
+#[must_use]
+pub fn take_carried_transport() -> Vec<usize> {
+    CARRIED_TRANSPORT.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
 }
 
 /// Положить список взломанной техники уходящей карты рядом с реестром (перезаписывает).

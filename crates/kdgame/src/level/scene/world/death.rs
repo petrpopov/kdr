@@ -72,6 +72,10 @@ impl GameScene {
         let log_drawn = self.drawn_body(index);
         let log_figures = self.world.prepared.characters.len();
         let log_position = self.try_body(index).map(|placement| placement.position);
+        // {РЕШ YOLO} Номер в памяти машин и строка — до снятия записи.
+        let kept_car = self
+            .try_body(index)
+            .and_then(|placement| placement.kept_car.map(|id| (id, placement.record)));
         // Заимствование по частям: `die_over_hex` нужны инвентарь тела, реестр сцены и генератор,
         // методом на весь `self` их не получить. Кампании блок не касается — ей сказали ВЫШЕ
         // оповещением `3` шины менеджера, где его шлёт `sub_518BC0` (`{ДИЗ 0x518BF9}`). Судьба
@@ -108,6 +112,9 @@ impl GameScene {
         }
         if ran_vehicle_strategy {
             self.play_vehicle_death(index, killer);
+            if let Some((id, record)) = kept_car {
+                self.note_kept_car_destroyed(id, record);
+            }
         }
         // Оповещение `5` — «выбывание завершено», `{ДИЗ 0x518C1D: push 5}`: ПОСЛЕ стратегии и ПЕРЕД снятием записи (между ними у оригинала ровно `test bl,bl`).
         self.dispatch_entity_event(index, EntityEvent::RETIRED, EventArg::None);

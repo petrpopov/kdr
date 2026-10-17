@@ -549,7 +549,31 @@ pub(in crate::level::scene) fn load_population(
         rng,
         diagnostics,
     );
-    let mut landed = land_arrived_squad(grid, incoming, &mut occupied, rng, diagnostics);
+    // {РЕШ YOLO} Экипаж увезённой машины встаёт на её клетку и остаётся внутри.
+    let car_seats: BTreeMap<usize, (usize, f32)> = carried_vehicles
+        .iter()
+        .map(|(placed, slot)| (*slot, (placed.hex, placed.facing_degrees)))
+        .collect();
+    let mut landed = land_arrived_squad(
+        grid,
+        incoming,
+        |member| {
+            member
+                .body
+                .and_then(|body| registry.payload(body))
+                .and_then(Body::carrier)
+                .and_then(|carrier| car_seats.get(&carrier).copied())
+        },
+        &mut occupied,
+        rng,
+        diagnostics,
+    );
+    // {РЕШ YOLO «Сохранять машину»} Брошенные здесь машины занимают свои клетки до расстановки, как отряд.
+    let parked_cars = if incoming.is_some() {
+        seat_parked_cars(level_name, grid, &tables.people, &mut occupied, diagnostics)
+    } else {
+        Vec::new()
+    };
     let squad_landed = landed.len();
     let vehicle_links: Vec<usize> = carried_vehicles.iter().map(|(_, slot)| *slot).collect();
     landed.extend(carried_vehicles.into_iter().map(|(placed, _)| placed));
@@ -565,22 +589,60 @@ pub(in crate::level::scene) fn load_population(
         living_at_spawn_start,
     };
     let SpawnPass {
-        all_placed,
+        mut all_placed,
         trader_stock_all,
-        pass_entities,
+        mut pass_entities,
     } = spawn_pass.run(&mut occupied, rng, kills, diagnostics, progress);
+    // {РЕШ YOLO} Машины, которые отряд увёз или бросил, дом второй раз не ставит; брошенные здесь садятся ПОСЛЕ населения в список (номера строк расстановки не сдвигаются).
+    let mut suppressed = if incoming.is_some() {
+        crate::logic::vehicle_memory::with(|memory| memory.suppressed_on(level_name))
+    } else {
+        BTreeMap::new()
+    };
+    let spawned = all_placed.len();
+    for (placed, _, _) in &parked_cars {
+        pass_entities.add(
+            registry::EntityWord::created(registry::KIND_VEHICLE).with_team(
+                crate::logic::spawn_runtime::team_byte_for(placed.section, &placed.team),
+            ),
+            all_placed.len(),
+        );
+        all_placed.push(placed.clone());
+    }
     let squad = match incoming {
         Some(value) => value.squad.clone(),
         None => Squad::form(&all_placed),
     };
-    let (placed_bodies, trader_stock, renumbered) =
-        seat_bodies_in_final_order(incoming, landed, all_placed, trader_stock_all);
+    let (placed_bodies, trader_stock, renumbered) = seat_bodies_in_final_order(
+        incoming,
+        landed,
+        all_placed,
+        trader_stock_all,
+        &mut suppressed,
+        spawned,
+    );
     register_level_entities(&pass_entities, &renumbered, &placed_bodies, &mut entities);
     let mut placements = build_placements(&placed_bodies, &tables);
     let (carried_poses, squad_bodies) = arrived_squad_slots(incoming, &squad, &placements);
     restore_arrived_placements(incoming, registry, &squad_bodies, &mut placements);
     restore_arrived_stances(&squad_bodies, &carried_poses, &mut placements);
-    restore_carried_vehicles(registry, squad_landed, &vehicle_links, &mut placements);
+    restore_carried_vehicles(
+        registry,
+        level_name,
+        squad_landed,
+        &vehicle_links,
+        &mut placements,
+    );
+    for (offset, (_, id, health)) in parked_cars.iter().enumerate() {
+        let Some(index) = renumbered.get(spawned + offset).copied().flatten() else {
+            continue;
+        };
+        let placement = &mut placements[index];
+        placement.kept_car = Some(*id);
+        if let (Some(live), Some(saved)) = (placement.health.as_mut(), *health) {
+            live.current = saved.clamp(1, live.max);
+        }
+    }
     let (mut preassigned, squad_member_bodies) = squad_body_links(
         incoming,
         registry,
@@ -832,6 +894,7 @@ fn placed_from_placement(placement: &PopulationPlacement) -> PlacedCharacter {
 fn land_arrived_squad(
     grid: &Grid,
     incoming: Option<&Incoming>,
+    rider_hex: impl Fn(&crate::logic::squad::SquadMember) -> Option<(usize, f32)>,
     occupied: &mut Occupancy,
     rng: &mut Lehmer,
     diagnostics: &mut BTreeSet<String>,
@@ -880,7 +943,14 @@ fn land_arrived_squad(
             }
             // Генератор ТОТ ЖЕ, что уйдёт в расстановку ниже: `land` берёт из него клетку и угол каждому приехавшему (`{ДИЗ 0x51096F…0x5109F6}`, `squad::land`),
             // поэтому посадка первой сдвигает поток жребиев расстановки — у оригинала оба обработчика тянут из одной пары `.data`.
-            let landed = squad::land(&value.squad, grid, &landing_hexes, occupied, rng);
+            let landed = squad::land_with_riders(
+                &value.squad,
+                grid,
+                &landing_hexes,
+                occupied,
+                rng,
+                rider_hex,
+            );
             // ⛔ `land` обрывается, когда свободных клеток не осталось на ВСЕЙ сетке, и остаток отряда не приезжает (раздел «Что здесь — решение ПОРТА» её дока);
             // на поставочных данных недостижимо, но потерянные должны быть НАЗВАНЫ.
             if landed.len() < value.squad.len() {
@@ -1127,6 +1197,8 @@ fn seat_bodies_in_final_order(
     landed: Vec<PlacedCharacter>,
     all_placed: Vec<PlacedCharacter>,
     mut trader_stock_all: BTreeMap<usize, Vec<carried::Carried>>,
+    suppressed: &mut BTreeMap<(String, usize), u32>,
+    spawned: usize,
 ) -> SeatedBodies {
     if incoming.is_some() {
         // ⚠️ Условие — `incoming.is_some()`, а НЕ `landed.is_empty()`: приехать может и пустой отряд (переезд с карты, где он не сформировался), а фильтр строк «свой» ниже обязан отработать всё равно, иначе тела команды игрока из таблицы этой карты нарисуются вторыми экземплярами.
@@ -1139,6 +1211,14 @@ fn seat_bodies_in_final_order(
         for (old_index, body) in all_placed.into_iter().enumerate() {
             // Строки «своих» из таблицы уровня выбрасываются: эти тела уже приехали, второй экземпляр рисовать нельзя.
             if Squad::is_member(&body) {
+                renumbered.push(None);
+                continue;
+            }
+            // {РЕШ YOLO} Машина этой строки уехала с отрядом или брошена (тогда она уже в хвосте списка с `old_index >= spawned`).
+            if old_index < spawned
+                && body.section == Section::Vehicles
+                && take_suppressed(suppressed, &body.person, body.record)
+            {
                 renumbered.push(None);
                 continue;
             }
@@ -1160,6 +1240,70 @@ fn seat_bodies_in_final_order(
         let renumbered = (0..all_placed.len()).map(Some).collect();
         (all_placed, trader_stock_all, renumbered)
     }
+}
+
+/// Снять одну единицу подавления строки `(person, record)`; `true` — тело этой строки ставить не надо.
+fn take_suppressed(
+    suppressed: &mut BTreeMap<(String, usize), u32>,
+    person: &str,
+    record: usize,
+) -> bool {
+    match suppressed.get_mut(&(person.to_owned(), record)) {
+        Some(count) if *count > 0 => {
+            *count -= 1;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// {РЕШ YOLO «Сохранять машину»} Машины, брошенные на этой карте ([`crate::logic::vehicle_memory`]): посадочная строка, номер в памяти и остаток здоровья. Клетка — запомненная, а если её заняли, ближайшая со свободным следом; места нет — машина не появляется (пишется в диагностику) и забывается.
+fn seat_parked_cars(
+    level_name: &str,
+    grid: &Grid,
+    people: &PeopleTables,
+    occupied: &mut Occupancy,
+    diagnostics: &mut BTreeSet<String>,
+) -> Vec<(PlacedCharacter, u32, Option<i32>)> {
+    let parked = crate::logic::vehicle_memory::with(|memory| memory.parked_on(level_name));
+    let mut seated = Vec::new();
+    for (id, car, at) in parked {
+        let Some(tech) = people.tech.get(&car.person) else {
+            diagnostics.insert(format!(
+                "vehicles: брошенной машины {} нет в tech.txt -- забыта",
+                car.person
+            ));
+            crate::logic::vehicle_memory::with(|memory| memory.forget(id));
+            continue;
+        };
+        let rings = tech.size.occupied_rings();
+        let Some(hex) = squad::seat_vehicle_near(grid, at.hex, rings, occupied) else {
+            diagnostics.insert(format!(
+                "vehicles: на `{}` нет места под след брошенной машины {} -- забыта",
+                grid.level, car.person
+            ));
+            crate::logic::vehicle_memory::with(|memory| memory.forget(id));
+            continue;
+        };
+        let record = crate::logic::vehicle_memory::with(|memory| memory.record_on(id, level_name));
+        seated.push((
+            PlacedCharacter {
+                person: car.person.clone(),
+                section: Section::Vehicles,
+                hex,
+                position: grid.hexes[hex].center,
+                facing_degrees: at.facing_degrees,
+                team: "none".to_owned(),
+                label: String::new(),
+                zone: String::new(),
+                record,
+                items: Vec::new(),
+            },
+            id,
+            at.health,
+        ));
+    }
+    seated
 }
 
 /// Общий список сущностей уровня: отряд регистрируется первым, население — в порядке итогового списка.
@@ -1530,6 +1674,8 @@ fn build_fresh_placement(
             Section::Vehicles => tech_row.map(|tech| health::Health::full(tech.health)),
             Section::Traders => Some(health::Health::full(TRADER_HEALTH)),
         },
+        // Номер в памяти машин ставит посадка бойца или возвращение брошенной машины, не таблица.
+        kept_car: None,
         // Опыт/уровень/очки/мораль — только людям; `Experience::at_spawn` повторяет `sub_511DF0` + `{ДИЗ 0x511EF3..0x511F07}` (базовые уровни `base_levelup`, нулевые очки, полная мораль).
         experience: match body.section {
             Section::People => person_row.map(|person| {
@@ -1715,6 +1861,7 @@ fn restore_arrived_placements(
 /// {РЕШ YOLO «Транспорт едет с отрядом»} Техника приезжает ТОЙ ЖЕ, не собранной заново: здоровье, патроны, сторона и прочее берутся живыми из старой записи, из новой сборки остаются место, клетка и угол (как у людей, [`restore_arrived_placements`]). `first` — индекс первой машины в списке мест, `slots` — старые номера слотов в порядке посадки.
 fn restore_carried_vehicles(
     registry: &registry::Registry<Body>,
+    level_name: &str,
     first: usize,
     slots: &[usize],
     placements: &mut [PopulationPlacement],
@@ -1736,7 +1883,13 @@ fn restore_carried_vehicles(
         fresh.spawn_hex = spawn_hex;
         fresh.position = position;
         fresh.facing_degrees = facing_degrees;
-        fresh.record = record;
+        // {РЕШ YOLO} Строка расстановки — только дома: номер чужой карты обманул бы здешний счётчик убитых.
+        fresh.record = match fresh.kept_car {
+            Some(id) => {
+                crate::logic::vehicle_memory::with(|memory| memory.record_on(id, level_name))
+            }
+            None => record,
+        };
         fresh.drawn_prop_kind = None;
         fresh.drawn_body_kind = None;
         fresh.shot_at_from = None;

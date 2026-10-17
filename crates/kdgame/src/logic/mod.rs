@@ -29,7 +29,7 @@ pub use ai::{
 mod units;
 pub use units::{
     alignment, carrier, experience, hero_records, implant_fade, implants, levelup, observers,
-    people, placement, ranks, registry, squad, unit_inv,
+    people, placement, ranks, registry, squad, transport_carry, unit_inv,
 };
 mod gear;
 pub use gear::{
@@ -52,7 +52,7 @@ pub use ui::{
 mod world;
 pub use world::{
     container_shelves, crossing_widen, decal, destroyed_memory, door_memory, doors, grid, hex,
-    objects, pick, shadow_cast, transitions, vision, world_trace,
+    objects, pick, shadow_cast, transitions, vehicle_memory, vision, world_trace,
 };
 mod audio;
 pub use audio::{logic_sounds, music, sound};

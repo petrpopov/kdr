@@ -706,7 +706,8 @@ impl LoadStages<'_> {
         )
         .unwrap_or(i32::MAX);
         let restoring = self.restore.is_some();
-        let carry_transport = crate::core::yolo::flag(crate::core::config::CARRY_TRANSPORT_KEY);
+        // {РЕШ YOLO} Список увозимой техники уходящая карта кладёт рядом с реестром; забирается всегда, чтобы не дожил до чужого захода.
+        let carried_transport = crate::level::scene::entities::take_carried_transport();
         crate::logic::kills::with(|kills| {
             // Место события 4 (`sub_579DA0`): у живого оригинала здесь чистился бы список и перечитывалось поколение, но обработчик СПИТ {ВЕЩ}, `begin_level` у порта no-op (счётчики вечны в партии). Дверь — до стёрки и расстановки (шина оригинала шла здесь).
             kills.begin_level(effective_phase, episode_changed);
@@ -734,7 +735,7 @@ impl LoadStages<'_> {
                     entities,
                     incoming.is_some() && has_grid,
                     kills,
-                    carry_transport,
+                    &carried_transport,
                 );
             }
         });
@@ -884,6 +885,25 @@ impl LoadStages<'_> {
         // YOLO «Транспорт едет с отрядом»: машины без места на этой карте убираются из реестра до посадки.
         for slot in &population.unplaced_vehicles {
             if entities.is_occupied(*slot) {
+                // Экипаж такой машины уже стоит на участке пешком (расстановка не нашла ему машину); отцепить, пока запись носителя жива.
+                let riders: Vec<usize> = entities
+                    .walk(
+                        registry::KIND_PEOPLE,
+                        registry::ANY_TEAM,
+                        registry::PLACE_IN_CARRIER,
+                    )
+                    .filter(|(_, entry)| entry.payload().carrier() == Some(*slot))
+                    .map(|(number, _)| number)
+                    .collect();
+                for rider in riders {
+                    super::bodies::unboard_state(entities, *slot, rider);
+                }
+                if let Some(id) = entities
+                    .payload(*slot)
+                    .and_then(|body| body.placement.kept_car)
+                {
+                    crate::logic::vehicle_memory::with(|memory| memory.forget(id));
+                }
                 entities.erase(*slot);
             }
         }

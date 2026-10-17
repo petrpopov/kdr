@@ -478,6 +478,9 @@ pub struct SaveData {
     /// YOLO «статистика игры» ([`crate::logic::game_stats`]): убитые отрядом и закрытые задания за партию. Кусок ПОРТА, у оригинала его нет; `None`/нет в файле (старый сейв порта, импорт `.sav`) — счёт с нуля.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_stats: Option<crate::logic::game_stats::GameStats>,
+    /// {РЕШ YOLO} Память машин, на которых ездил отряд ([`crate::logic::vehicle_memory`]): куда уехали, где брошены, что уничтожено. Кусок ПОРТА; `None`/нет в файле — сейв до памяти машин: память пуста, а машину, которой прежняя сборка навсегда ставила сторону отряда, загрузка возвращает ничьей ([`crate::level::scene::GameScene`], `repair_squad_cars_of_old_saves`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicles: Option<crate::logic::vehicle_memory::Memory>,
 }
 
 /// Незавершённые последствия извлечения импланта у одного тела ([`crate::logic::implant_fade`]).
@@ -537,6 +540,7 @@ impl SaveData {
             hero_roster: None,
             hero_roster_rev: None,
             game_stats: None,
+            vehicles: None,
         }
     }
 }
@@ -889,6 +893,7 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         hero_roster: Some(crate::logic::squad::roster::peek(|roster| roster.saved())),
         hero_roster_rev: Some(HERO_ROSTER_REV),
         game_stats: Some(crate::logic::game_stats::snapshot()),
+        vehicles: Some(crate::logic::vehicle_memory::snapshot()),
     })
 }
 
@@ -958,6 +963,8 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     crate::logic::squad::roster::with(|live| live.restore(&roster));
     // Счёт партии ставится всегда: сейв без куска (старый сейв порта, импорт `.sav` оригинала) — нули, а не счёт той партии, что шла до загрузки.
     crate::logic::game_stats::replace(data.game_stats.as_ref());
+    // Память машин — тоже целиком: без куска пуста, а не память той партии, что шла до загрузки.
+    crate::logic::vehicle_memory::apply(data.vehicles.as_ref());
     Ok(())
 }
 

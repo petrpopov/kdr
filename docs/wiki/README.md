@@ -94,12 +94,14 @@
 - [`port.sound.hover_fallback`](yolo.md#portsoundhover_fallback) — Звук при наведении на кнопки
 - [`port.yolo.big_squad`](yolo.md#portyolobig_squad) — Отряд больше шести
 - [`port.yolo.board_trams`](yolo.md#portyoloboard_trams) — Садиться в трамвай
-- [`port.yolo.carry_transport`](yolo.md#portyolocarry_transport) — Транспорт едет с отрядом
+- [`port.yolo.carry_robots`](yolo.md#portyolocarry_robots) — Взломанные роботы едут с отрядом
+- [`port.yolo.carry_transport`](yolo.md#portyolocarry_transport) — Машина едет с отрядом
 - [`port.yolo.concurrent_orders`](yolo.md#portyoloconcurrent_orders) — Приказы нескольким бойцам
 - [`port.yolo.enabled`](yolo.md#portyoloenabled) — YOLO mode
 - [`port.yolo.fps_counter`](yolo.md#portyolofps_counter) — Счётчик кадров
 - [`port.yolo.game_stats`](yolo.md#portyologame_stats) — Статистика игры
 - [`port.yolo.implant_extraction`](yolo.md#portyoloimplant_extraction) — Извлечение имплантов с последствиями
+- [`port.yolo.keep_vehicles`](yolo.md#portyolokeep_vehicles) — Сохранять машину
 - [`port.yolo.music_no_heavy`](yolo.md#portyolomusic_no_heavy) — Не включать тяжёлую тему боя
 - [`port.yolo.music_peace_only`](yolo.md#portyolomusic_peace_only) — Всегда мирная музыка
 - [`port.yolo.pathfinding`](yolo.md#portyolopathfinding) — Поиск пути

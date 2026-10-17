@@ -204,6 +204,8 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (PATHFINDING_KEY, Setting::Int(0)),
     (BIG_SQUAD_KEY, Setting::Int(0)),
     (CARRY_TRANSPORT_KEY, Setting::Int(0)),
+    (CARRY_ROBOTS_KEY, Setting::Int(0)),
+    (KEEP_VEHICLES_KEY, Setting::Int(0)),
     (YOLO_IMPLANT_EXTRACTION_KEY, Setting::Int(0)),
     (YOLO_FPS_COUNTER_KEY, Setting::Int(0)),
     (YOLO_GAME_STATS_KEY, Setting::Int(0)),
@@ -321,8 +323,12 @@ pub const YOLO_SQUAD_GROUP_KEY: &str = "port.yolo.squad_group";
 pub const PATHFINDING_KEY: &str = "port.yolo.pathfinding";
 /// Ключ порта (YOLO): отряд больше шести (предел «5 на категорию» и «всего 8» снят, красные хексы выхода дорисовываются, аватарки во втором столбике), см. [`crate::core::yolo`] и [`PORT_DEFAULTS`].
 pub const BIG_SQUAD_KEY: &str = "port.yolo.big_squad";
-/// Ключ порта (YOLO): транспорт отряда (машины, дроны) переезжает на следующую карту вместе с отрядом, см. [`crate::core::yolo`] и [`PORT_DEFAULTS`].
+/// Ключ порта (YOLO): машина с бойцом внутри, целиком стоящая на участке перехода, переезжает с отрядом (экипаж остаётся внутри); у доремастера так всегда, см. [`crate::logic::transport_carry`] и [`PORT_DEFAULTS`].
 pub const CARRY_TRANSPORT_KEY: &str = "port.yolo.carry_transport";
+/// Ключ порта (YOLO): взломанные роботы, приведённые на участок перехода, переезжают с отрядом, см. [`crate::logic::transport_carry`] и [`PORT_DEFAULTS`].
+pub const CARRY_ROBOTS_KEY: &str = "port.yolo.carry_robots";
+/// Ключ порта (YOLO): брошенная машина ждёт отряд там, где её оставили, см. [`crate::logic::vehicle_memory`] и [`PORT_DEFAULTS`].
+pub const KEEP_VEHICLES_KEY: &str = "port.yolo.keep_vehicles";
 /// Ключ порта (YOLO): вынуть имплант с вопросом и последствиями (`1`); `0` — молча и без последствий, как у оригинала, см. [`crate::core::yolo_gear`].
 pub const YOLO_IMPLANT_EXTRACTION_KEY: &str = "port.yolo.implant_extraction";
 

@@ -7,6 +7,7 @@ mod figures;
 mod kept_doors;
 mod lifts;
 mod objects;
+mod transport;
 
 pub(in crate::level::scene) use self::carriers::*;
 pub use self::death::*;

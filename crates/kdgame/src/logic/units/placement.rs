@@ -251,6 +251,9 @@ pub struct PopulationPlacement {
     /// Три колонки сопротивлений той же строки; нули без строки — это «удар не гасится», а не заглушка.
     pub resistances: crate::logic::damage::Resistances,
     pub health: Option<crate::logic::health::Health>,
+    /// {РЕШ YOLO} Номер машины в памяти партии ([`crate::logic::vehicle_memory`]): заводится, когда в машину впервые садится боец отряда. `None` у людей и у техники, в которой отряд не ездил.
+    #[serde(default)]
+    pub kept_car: Option<u32>,
     /// Опыт, уровень, свободные очки и мораль живого тела ≙ блок A (`sub_516680`: `+0x10`/`+0x14`/`+0x18`/`+0x24`).
     /// Только у людей: раздача опыта фильтрует kind `0x100` (`{ДИЗ 0x52687C: push 0x100}`), а штраф смерти у техники не срабатывает (`sub_5274C0` выходит при непустом слоте 7). Начальные значения и правила — [`crate::logic::experience::Experience`].
     pub experience: Option<crate::logic::experience::Experience>,

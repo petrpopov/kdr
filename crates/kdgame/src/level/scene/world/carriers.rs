@@ -104,6 +104,8 @@ impl GameScene {
             if let Some(body) = self.world.entities.payload_mut(carrier) {
                 body.player_aboard += 1;
             }
+            // {РЕШ YOLO} Машина, в которой ездил отряд, попадает в память машин (перенос и «сохранять машину»).
+            self.note_squad_boarded(carrier);
         }
         // Хвост `sub_516E60`, точное зеркало `sub_515920`:
         //

@@ -218,6 +218,7 @@ impl GameScene {
             hero_roster: Some(crate::logic::squad::roster::peek(|roster| roster.saved())),
             hero_roster_rev: Some(crate::logic::saves::HERO_ROSTER_REV),
             game_stats: Some(crate::logic::game_stats::snapshot()),
+            vehicles: Some(crate::logic::vehicle_memory::snapshot()),
             // YOLO: незавершённые штрафы вынутых имплантов (в `SaveBody` их нет).
             implant_penalties: {
                 let penalties: Vec<_> = self
@@ -306,6 +307,9 @@ impl GameScene {
             }
             // Отряд оригинала — все люди стороны 4 (`sub_5C64B0`, обход `0x100`/`4`); сейв, снятый сборкой, где герой из `spawnz` в список не попадал, приносит его вне списка — вносим.
             self.enlist_spawned_squad_bodies();
+            if save.vehicles.is_none() {
+                self.repair_squad_cars_of_old_saves();
+            }
         }
         if let Some(ground) = &save.ground {
             self.objects.drops = ground.clone();

@@ -681,6 +681,8 @@ impl GameScene {
                 };
                 // Реестр переезжает сам — сцена сдаёт его в держатель, и конструктор назначения берёт в аренду РОВНО ЕГО ([`super::entities`]). Сдаётся ДО постройки `next`: тот при загрузке сносит чужих ([`level_enter_sweep`]), и это должно случиться с реестром, на который `self` уже не смотрит.
                 // Между сдачей и приёмником `self` тел не читает — бойцы сняты выше, в `carried_squad`. Уход с карты — событие 0 спавнера — пишет `saves\levels.dat` ([`crate::logic::levels_dat`]); снимок берётся ДО постройки назначения.
+                // {РЕШ YOLO} Кого из техники увозим — решает участок, через который уходит отряд.
+                self.pack_transport(Some(slot));
                 self.remember_open_doors_on_leave();
                 crate::logic::levels_dat::write_on_leave();
                 self.stow_entities_for_arrival();
@@ -850,6 +852,8 @@ impl GameScene {
             handbook: Some(self.database.handbook.clone()),
         };
         // Реестр сдаётся в держатель перед постройкой сцены назначения — тот же протокол, что у [`Self::arrive_through_exit`]. Уход с карты пишет `saves\levels.dat` — `level(X)` второй носитель события 0 спавнера.
+        // {РЕШ YOLO} Уход скриптом: участка нет, техника не едет (снос захода как у оригинала), но память машин обновляется.
+        self.pack_transport(None);
         self.remember_open_doors_on_leave();
         crate::logic::levels_dat::write_on_leave();
         self.stow_entities_for_arrival();

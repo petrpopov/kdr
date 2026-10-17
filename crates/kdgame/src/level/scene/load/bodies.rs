@@ -30,7 +30,7 @@ pub(in crate::level::scene) fn level_enter_sweep(
     entities: &mut registry::Registry<Body>,
     arrive: bool,
     kills: &mut crate::logic::kills::Kills,
-    carry_transport: bool,
+    carried: &[usize],
 ) {
     if !arrive {
         let erased =
@@ -46,23 +46,43 @@ pub(in crate::level::scene) fn level_enter_sweep(
         crate::logic::hero_records::reset();
         // YOLO «статистика игры»: счёт партии с нуля (порт; живёт рядом с прочей памятью партии).
         crate::logic::game_stats::reset_for_new_game();
+        // {РЕШ YOLO} И память машин отряда: новая партия начинает без уехавших и брошенных.
+        crate::logic::vehicle_memory::reset_for_new_game();
         // «Помощник» доремастера: `game.helper = 1` и пересборка подсказок (`sub_4D4000`).
         crate::logic::helper::new_game();
         eprintln!("kdr level enter: new game sweep -- {erased} body(ies) wiped");
         return;
     }
-    // {РЕШ YOLO «Транспорт едет с отрядом»} Кто поедет, решается ДО высадки: после неё у машины без экипажа сторона снята ([`unboard_state`]), и «ехал ли в ней боец» уже не прочесть.
-    let kept = if carry_transport {
-        vehicles_to_carry(entities)
-    } else {
-        Vec::new()
-    };
-    let dismounted = alight_the_squad_from_carriers(entities);
-    // Сторону оставляем отрядной: машина едет как машина игрока (взломанный робот и так отрядный; у доремастерного `game.exe` сторона экипажа не снималась вовсе).
-    for &slot in &kept {
-        entities.clear_word_bits(slot, 0xFF);
-        entities.set_word_bits(slot, u32::from(registry::TEAM_PLAYER_SQUAD));
+    // {РЕШ YOLO «Транспорт едет с отрядом»} Кто поедет, решила уходящая карта ([`GameScene::transport_to_carry`]): там видны участок ухода и след машины. Здесь — только живые из списка.
+    let kept: Vec<usize> = carried
+        .iter()
+        .copied()
+        .filter(|&slot| {
+            entities
+                .payload(slot)
+                .is_some_and(|body| !body.placement.is_gone())
+        })
+        .collect();
+    // Чужие пассажиры увозимой машины (не отряд) сносятся ниже вместе со всеми чужими; сначала их отцепить, иначе экипаж машины считал бы мёртвые номера.
+    let strangers_aboard: Vec<(usize, usize)> = entities
+        .walk(
+            registry::KIND_PEOPLE,
+            0xFFFF_FFFB,
+            registry::PLACE_IN_CARRIER,
+        )
+        .filter_map(|(number, entry)| {
+            entry
+                .payload()
+                .carrier()
+                .filter(|carrier| kept.contains(carrier))
+                .map(|carrier| (number, carrier))
+        })
+        .collect();
+    for (passenger, carrier) in strangers_aboard {
+        unboard_state(entities, carrier, passenger);
     }
+    // Экипаж увозимой машины остаётся внутри (у доремастера `sub_55A360` высадки нет вовсе), остальные слезают, как у оригинала.
+    let dismounted = alight_the_squad_from_carriers(entities, &kept);
     let robots = erase_robots(entities, &kept);
     // Снос №2: «у кого в младшем байте есть любой бит, кроме 0x04» — переживает ровно отряд.
     // Деструктор каждого снесённого героя (`sub_512CB0`) пишет его запись ([`crate::logic::hero_records`]): герой, оставшийся на прежней карте, вернётся со своим снаряжением, где бы его ни поставили снова.
@@ -180,9 +200,10 @@ pub(in crate::level::scene) fn alias_placement_names(
 /// Шаг 4 захода: высадить отряд из техники — обход `(0x100, 4, 0x3B0000)`, каждой записи с носителем: слот 5 стратегии экипажа (`sub_5814D0`) и оповещение `7` по шине носителя.
 /// Состояние отцепления — [`unboard_state`], одна функция с живой высадкой ([`GameScene::unboard_slot5`]). Рассылка оповещения `7` ЗДЕСЬ НЕ ПОВТОРЯЕТСЯ: подписчики шины сущности у порта — только озвучка ([`observers::ObserverId::HUMAN_SOUND_STRATEGY`]),
 /// она отвечает на четыре своих кода и код `7` молча пропускает (`GameScene::human_sound_strategy`, `_ => return`); подписка каждого на коды 27/31 наблюдателя-валидатора — долг `N1f`. Журнал рассылок ([`BusDispatch`]) — поле СЦЕНЫ, а её на заходе ещё нет.
-/// Возвращает, сколько бойцов слезло.
+/// {РЕШ YOLO} Пассажиры носителей из `riding_on` (машины, которые едут с отрядом) остаются внутри. Возвращает, сколько бойцов слезло.
 pub(in crate::level::scene) fn alight_the_squad_from_carriers(
     entities: &mut registry::Registry<Body>,
+    riding_on: &[usize],
 ) -> usize {
     // Список собирается ДО правок: обход с правкой чужих полей реестра законен (слоты не сдвигаются), но пары «пассажир → носитель» надёжнее зафиксировать.
     let passengers: Vec<(usize, usize)> = entities
@@ -192,6 +213,7 @@ pub(in crate::level::scene) fn alight_the_squad_from_carriers(
             registry::ANY_PLACE,
         )
         .filter_map(|(number, entry)| entry.payload().carrier().map(|carrier| (number, carrier)))
+        .filter(|(_, carrier)| !riding_on.contains(carrier))
         .collect();
     for (passenger, carrier) in &passengers {
         unboard_state(entities, *carrier, *passenger);
@@ -218,25 +240,6 @@ pub(in crate::level::scene) fn erase_robots(
         cursor.step(entities);
     }
     erased
-}
-
-/// {РЕШ YOLO «Транспорт едет с отрядом»} Техника, которую берём на следующую карту: живая машина или робот, у которых сторона отряда (`4`, взломанный робот) либо на борту боец игрока ([`Body::player_aboard`]). Номера слотов. Чужая и ничья техника едет не сразу — её сносит заход, как у оригинала.
-pub(in crate::level::scene) fn vehicles_to_carry(
-    entities: &registry::Registry<Body>,
-) -> Vec<usize> {
-    entities
-        .walk(
-            registry::KIND_VEHICLE,
-            registry::ANY_TEAM,
-            registry::ANY_PLACE,
-        )
-        .filter(|(_, entry)| {
-            !entry.payload().placement.is_gone()
-                && (entry.word().team() == registry::TEAM_PLAYER_SQUAD
-                    || entry.payload().player_aboard > 0)
-        })
-        .map(|(slot, _)| slot)
-        .collect()
 }
 
 /// Снос №3 захода (всё, что не человек, любой стороны) без слотов `kept` — для YOLO «Транспорт едет с отрядом». Механика сноса та же, что [`erase_robots`]: курсор, слот обнуляется, соседние не сдвигаются.

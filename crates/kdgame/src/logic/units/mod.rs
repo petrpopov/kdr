@@ -13,4 +13,5 @@ pub mod ranks;
 pub mod registry;
 pub mod squad;
 pub mod stun;
+pub mod transport_carry;
 pub mod unit_inv;
