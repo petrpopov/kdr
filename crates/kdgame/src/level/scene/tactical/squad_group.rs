@@ -260,6 +260,14 @@ impl GameScene {
         for (&member, cell) in movers.iter().zip(cells) {
             let Some(cell) = cell else { continue };
             let body = members[member];
+            // Клетка кучки — его собственная: стоит на ней, приказа нет; раздача не пересчитывается (клетка уже его и в `taken`).
+            if self
+                .try_body(body)
+                .is_some_and(|placement| placement.hex == cell)
+            {
+                orders[member] = Some((cell, Vec::new()));
+                continue;
+            }
             let reach = reach[member].unwrap_or(0);
             // Обходимые клетки: стоящие товарищи, конечные других и уже разобранные места остановки. Клетки старта ИДУЩИХ не обходятся: они освободятся, а встречу на ходу разводит ожидание ([`Self::group_step_gate`]).
             let avoid: Vec<usize> = taken.iter().copied().filter(|&hex| hex != cell).collect();
@@ -319,7 +327,7 @@ impl GameScene {
         }
     }
 
-    /// Групповой приказ к `target`: клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими не выдаются, клетки группы свободны; точка — ближнему, кучка — по наименьшей сумме путей), каждый идёт своим [`Self::order_player_move_ignoring`] к клетке из [`Self::plan_group_orders_to`]. Камера следит за ведущим (первым пошедшим). `true` — пошёл хоть один.
+    /// Групповой приказ к `target`: клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими не выдаются, клетки группы свободны; точка — ближнему, кучка — по наименьшей сумме путей), каждый идёт своим [`Self::order_player_move_on_route`] к клетке из [`Self::plan_group_routes_to`] выбранным там путём; кому досталась его собственная клетка — стоит. Камера следит за ведущим (первым пошедшим). `true` — пошёл хоть один.
     pub(in crate::level::scene) fn order_group_to_hex(&mut self, target: usize) -> bool {
         if self.world.group.is_empty() || self.group_order_locked() {
             eprintln!(
@@ -348,7 +356,7 @@ impl GameScene {
                 .try_body(body)
                 .is_some_and(|placement| placement.hex == cell)
             {
-                // Клетка кучки — его собственная: стоит.
+                // Клетка кучки — его собственная ([`Self::plan_group_round`]): стоит.
                 continue;
             }
             if self.order_player_move_on_route(body, cell, &route) {

@@ -742,6 +742,29 @@ fn in_combat_a_walking_mates_start_is_not_detoured_at_the_cost_of_points() {
     done();
 }
 
+/// Щелчок в клетку бойца группы: точка — ему (путь ноль), он стоит на ней без приказа, остальные встают вокруг на разные клетки.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_member_already_on_his_cell_stays_put() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let still = members[1];
+    let own = scene.body(still).hex;
+    let plan = scene.plan_group_orders_to(own);
+    assert_eq!(plan[1], Some(own), "ему его же клетка: {plan:?}");
+    assert!(scene.order_group_to_hex(own), "остальные пошли");
+    assert!(!scene.movement.group_walkers.contains(&still), "он не идёт");
+    run_out(&mut scene);
+    assert_eq!(scene.body(still).hex, own, "стоит на своей");
+    let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
+    let mut unique = ends.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
+    done();
+}
+
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn end_turn_during_a_group_walk_waits_for_everyone() {
