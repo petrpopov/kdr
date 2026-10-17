@@ -11,7 +11,10 @@ impl GameScene {
         if !crate::core::yolo::flag(crate::core::config::DISARMED_DRIVER_KEY) {
             return false;
         }
-        if self.is_gone(body) || self.try_body(body).is_none_or(|placement| !placement.is_vehicle)
+        if self.is_gone(body)
+            || self
+                .try_body(body)
+                .is_none_or(|placement| !placement.is_vehicle)
         {
             return false;
         }
@@ -151,11 +154,7 @@ impl GameScene {
             .list_directory("Scripts/Spawn")
             .into_iter()
             .filter_map(|path| {
-                let level = path
-                    .rsplit('/')
-                    .next()?
-                    .strip_suffix(".txt")?
-                    .to_owned();
+                let level = path.rsplit('/').next()?.strip_suffix(".txt")?.to_owned();
                 let bytes = assets.read_bytes(&path)?;
                 crate::logic::spawn::SpawnTable::parse(&level, &bytes).ok()
             })

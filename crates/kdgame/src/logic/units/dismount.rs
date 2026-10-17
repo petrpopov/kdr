@@ -243,9 +243,18 @@ lt_p\tpatroltech\tliar_t\r\n";
     #[test]
     fn a_robot_has_nobody_inside() {
         let class = Behaviour::PatrolTech;
-        let level = table("x", "police\t0\tz\t1\tp_p\t1\tenemy\t-\t-\t-\t-\t-\t-\t-\r\n");
+        let level = table(
+            "x",
+            "police\t0\tz\t1\tp_p\t1\tenemy\t-\t-\t-\t-\t-\t-\t-\r\n",
+        );
         assert_eq!(
-            driver_row(&machine(&class, "police", 0), &ai(), people, &level.entries, []),
+            driver_row(
+                &machine(&class, "police", 0),
+                &ai(),
+                people,
+                &level.entries,
+                []
+            ),
             Err(NoDriver::NoSeats)
         );
     }
@@ -260,8 +269,14 @@ lt_p\tpatroltech\tliar_t\r\n";
 police_n\t0\tz\t3\tp_a\t1\tenemy\t-\t-\t-\t-\t-\t-\t-\r\n\
 police\t0.1\tz\t2\tp_p\t1\tenemy\tpenta6_normal\t-\t-\t-\t-\t-\t-\r\n",
         );
-        let row = driver_row(&machine(&class, "police", 2), &ai(), people, &level.entries, [])
-            .expect("водитель");
+        let row = driver_row(
+            &machine(&class, "police", 2),
+            &ai(),
+            people,
+            &level.entries,
+            [],
+        )
+        .expect("водитель");
         assert_eq!(row.people, "police");
         assert_eq!(row.label, "p_p");
         assert_eq!(row.quantity, 1);
@@ -276,8 +291,14 @@ police\t0.1\tz\t2\tp_p\t1\tenemy\tpenta6_normal\t-\t-\t-\t-\t-\t-\r\n",
     #[test]
     fn without_a_fighter_on_this_level_other_levels_are_asked() {
         let class = Behaviour::PatrolTech;
-        let level = table("x", "police\t0\tz\t1\tp_p\t1\tenemy\t-\t-\t-\t-\t-\t-\t-\r\n");
-        let other = table("y", "commando\t0\tz\t1\ta_a\t1\tenemy\t-\t-\t-\t-\t-\t-\t-\r\n");
+        let level = table(
+            "x",
+            "police\t0\tz\t1\tp_p\t1\tenemy\t-\t-\t-\t-\t-\t-\t-\r\n",
+        );
+        let other = table(
+            "y",
+            "commando\t0\tz\t1\ta_a\t1\tenemy\t-\t-\t-\t-\t-\t-\t-\r\n",
+        );
         let row = driver_row(
             &machine(&class, "army", 2),
             &ai(),
@@ -287,7 +308,13 @@ police\t0.1\tz\t2\tp_p\t1\tenemy\tpenta6_normal\t-\t-\t-\t-\t-\t-\r\n",
         )
         .expect("водитель из другой карты");
         assert_eq!(row.people, "commando");
-        let none = driver_row(&machine(&class, "army", 2), &ai(), people, &level.entries, []);
+        let none = driver_row(
+            &machine(&class, "army", 2),
+            &ai(),
+            people,
+            &level.entries,
+            [],
+        );
         assert_eq!(
             none,
             Err(NoDriver::NoFighterRow {

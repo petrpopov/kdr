@@ -229,7 +229,10 @@ fn a_machine_whose_driver_got_out_spends_its_turn_without_trying_to_fire() {
 
     assert!(world.fired.is_empty(), "машина не стреляет");
     assert!(world.approached.is_empty(), "машина не подъезжает");
-    assert!(world.reposition_calls.is_empty(), "клетку обстрела не выбирает");
+    assert!(
+        world.reposition_calls.is_empty(),
+        "клетку обстрела не выбирает"
+    );
     assert!(world.turned.is_empty(), "на цель не доворачивает");
     assert!(tick.done, "ход стороны доигран: машина сдала свой");
 
