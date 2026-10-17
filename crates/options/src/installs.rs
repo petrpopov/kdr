@@ -38,19 +38,33 @@ pub struct Install {
     /// Игра, определённая при добавлении или последнем выборе ([`GameKind::Unknown`] — ещё не
     /// определялась: перенесённый путь с отключённого диска).
     pub game: GameKind,
+    /// Версия игры по данным ([`crate::game_version::detect_version`]): определяется при
+    /// добавлении в список, в файл не пишется. `None` — каталог недоступен или версии в данных нет.
+    pub version: Option<String>,
 }
 
 impl Install {
-    /// Подпись игры для списка.
+    /// Установка с версией, определённой по данным каталога.
     #[must_use]
-    pub fn game_label(&self) -> &'static str {
-        match self.game {
-            GameKind::Unknown => "игра не определена",
-            game => game.short_title(),
+    pub fn detected(path: &Path, game: GameKind) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            game,
+            version: crate::game_version::detect_version(path, game),
         }
     }
 
-    /// Строка для выпадающего списка: «КДР ремастер — /путь».
+    /// Подпись игры для списка: «КДР ремастер 2.05» (без версии — просто игра).
+    #[must_use]
+    pub fn game_label(&self) -> String {
+        match (self.game, &self.version) {
+            (GameKind::Unknown, _) => "игра не определена".to_owned(),
+            (game, Some(version)) => format!("{} {version}", game.short_title()),
+            (game, None) => game.short_title().to_owned(),
+        }
+    }
+
+    /// Строка для выпадающего списка: «КДР ремастер 2.05 — /путь».
     #[must_use]
     pub fn label(&self) -> String {
         format!("{} — {}", self.game_label(), self.path.display())
@@ -119,15 +133,12 @@ impl Installs {
     /// теперь известна). Возвращает номер установки. «Последнюю выбранную» не меняет.
     pub fn add(&mut self, path: &Path, game: GameKind) -> usize {
         if let Some(index) = self.position(path) {
-            if game != GameKind::Unknown {
-                self.items[index].game = game;
+            if game != GameKind::Unknown && game != self.items[index].game {
+                self.items[index] = Install::detected(&self.items[index].path, game);
             }
             return index;
         }
-        self.items.push(Install {
-            path: path.to_path_buf(),
-            game,
-        });
+        self.items.push(Install::detected(path, game));
         self.items.len() - 1
     }
 

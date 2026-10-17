@@ -108,6 +108,8 @@ pub struct OptionsApp {
     pending_root: Option<PathBuf>,
     /// Игра в открытом каталоге (подпись, если его нет в списке).
     root_game: GameKind,
+    /// Версия игры открытой установки ([`options::game_version::detect_version`]).
+    root_version: Option<String>,
     /// Сохранённые установки (`options::installs`) и доступна ли папка (проверяется при открытии окна).
     installs: Installs,
     available: Vec<bool>,
@@ -146,6 +148,7 @@ impl OptionsApp {
         let port_dir = options::port_config::active_dir_in(user_dir.as_deref());
         let mut app = Self::with_paths(root, cfg_path, port_dir, show_all, tab, plan);
         app.root_game = options::detect_game(&app.root);
+        app.root_version = options::game_version::detect_version(&app.root, app.root_game);
         app.use_installs_dir(options::game_dir::user_dir());
         app
     }
@@ -179,6 +182,7 @@ impl OptionsApp {
                     Install {
                         path: self.root.clone(),
                         game: self.root_game,
+                        version: self.root_version.clone(),
                     },
                     true,
                 ),
@@ -273,6 +277,7 @@ impl OptionsApp {
             message: None,
             pending_root: None,
             root_game: GameKind::Unknown,
+            root_version: None,
             installs: Installs::default(),
             available: Vec::new(),
             installs_dir: None,
@@ -954,7 +959,7 @@ impl OptionsApp {
             table.row(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        let mut title = item.game_label().to_owned();
+                        let mut title = item.game_label();
                         if open {
                             title.push_str("  (открыта)");
                         } else if !available {
