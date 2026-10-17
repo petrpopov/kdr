@@ -12,7 +12,9 @@ pub use combat::{
     shoot_activity, shot, throw_activity, treatment, vehicle_muzzle,
 };
 mod motion;
-pub use motion::{activity, anim_jitter, facing, hold, idle, movement, movepoints, path, walkers};
+pub use motion::{
+    activity, anim_jitter, facing, group_cells, hold, idle, movement, movepoints, path, walkers,
+};
 mod ai;
 #[cfg_attr(
     not(feature = "internals"),
