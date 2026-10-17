@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12356,
-  "distinct_addresses": 5297,
-  "distinct_symbols": 3586,
+  "entries": 12366,
+  "distinct_addresses": 5299,
+  "distinct_symbols": 3590,
   "wired_false": 165,
-  "verified_gold": 562,
-  "verified_test": 5640,
-  "verified_none": 6154,
+  "verified_gold": 563,
+  "verified_test": 5645,
+  "verified_none": 6158,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1212,7 +1212,7 @@
   {
    "rva_fn": "sub_403B20",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -5355,7 +5355,7 @@
   {
    "rva_fn": "sub_427870",
    "ours": "logic::saves::SaveError",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:530",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:545",
    "role": "Чем не удалось прочитать сейв.",
    "verified": "test",
    "wired": true,
@@ -10287,7 +10287,7 @@
   {
    "rva_fn": "sub_4463A0",
    "ours": "logic::saves::SaveCorpse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:351",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:358",
    "role": "Труп человека — объект показа куска `CPOOL` оригинала (`Person::vt[28]` = `sub_4463A0`): облик,",
    "verified": "none",
    "wired": true,
@@ -15624,7 +15624,7 @@
   {
    "rva_fn": "sub_4649F0",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:655",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:670",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -15756,7 +15756,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_load_source",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:679",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:694",
    "role": "Источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (`sub_465200` в направлении «load»",
    "verified": "none",
    "wired": true,
@@ -15767,7 +15767,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_save_target",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:667",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:682",
    "role": "Цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime (`sub_465200`: `mtime(save0) <=",
    "verified": "none",
    "wired": true,
@@ -15778,7 +15778,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:655",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:670",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -17818,7 +17818,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::menu::MenuScene::presentation",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:468",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:470",
    "role": "Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный ([`crate::core::config::MENU_BLUR_KEY`], `0` — чёрные поля). Второй выбор владельца: показывать меню в родном размере ",
    "verified": "none",
    "wired": true,
@@ -19908,7 +19908,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:712",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:714",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -19930,7 +19930,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:712",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:714",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -20590,7 +20590,7 @@
   {
    "rva_fn": "sub_477610",
    "ours": "logic::saves::slot_path",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:627",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:642",
    "role": "Путь ЗАПИСИ слота: `<каталог сейвов>/<слот>.json`; сам каталог `<корень игры>/saves`",
    "verified": "test",
    "wired": true,
@@ -21834,7 +21834,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:938",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:989",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -21845,7 +21845,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:568",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:583",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -21856,7 +21856,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::slot_rows",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1013",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1064",
    "role": "Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.",
    "verified": "test",
    "wired": true,
@@ -22021,7 +22021,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:938",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:989",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -22032,7 +22032,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:568",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:583",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -22043,7 +22043,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot::original_name",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:593",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:608",
    "role": "Имя слота, как пишет оригинал (`sub_47DEA0`: `\"save\" + номер`): что покажет панель и что",
    "verified": "test",
    "wired": true,
@@ -22054,7 +22054,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::format_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1089",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1140",
    "role": "Время записи в правой колонке строки слота: `HH:MM DD/MM/YY` ({ПСК sub_47DEA0}: `\"%0.2d:%0.2d %0.2d/%0.2d/%0.2d\"` по `localtime` файла: час, минута, день, месяц, год по модулю 100). Календарь «civil_from_days».",
    "verified": "test",
    "wired": true,
@@ -33777,7 +33777,7 @@
   {
    "rva_fn": "sub_4BCA70",
    "ours": "shell::scenes::menu::load_tga",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:746",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:748",
    "role": "Картинки меню — 2D-картинки движка, грузятся С КЛЮЧОМ ПРОЗРАЧНОСТИ ([`skin_ui::tga::SOURCE_COLOR_KEY`]): оригинал вешает `DDCKEY_SRCBLT` с голубым из масок формата экрана (`0x4BCA70`); без него «ВИДЕО» — сплошной голубой",
    "verified": "none",
    "wired": true,
@@ -41090,7 +41090,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "level::scene::load::node_loaders::GameScene::apply_loaded",
-   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:282",
+   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:283",
    "role": "Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::open`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери/разрушенное/записи героев) к этому моменту уже в синглтонах ([",
    "verified": "test",
    "wired": true,
@@ -41178,7 +41178,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveData",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:384",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:391",
    "role": "Тело сейва: шапка + куски. Порядок полей = порядок кусков `sub_50EC10`; незаполненные куски — `None`.",
    "verified": "test",
    "wired": true,
@@ -41189,7 +41189,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveEnemyDetector",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:144",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:151",
    "role": "Кусок `logic_enemy_detector` (`sub_50EC10`, кусок 235): оба контейнера",
    "verified": "none",
    "wired": true,
@@ -41981,7 +41981,7 @@
   {
    "rva_fn": "sub_50FC80",
    "ours": "level::scene::load::node_loaders::GameScene::apply_loaded",
-   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:282",
+   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:283",
    "role": "Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::open`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери/разрушенное/записи героев) к этому моменту уже в синглтонах ([",
    "verified": "test",
    "wired": true,
@@ -42675,7 +42675,7 @@
   {
    "rva_fn": "sub_5107C0",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42686,7 +42686,7 @@
   {
    "rva_fn": "sub_5107C0",
    "ours": "logic::squad::land_vehicles",
-   "at": "crates/kdgame/src/logic/units/squad.rs:624",
+   "at": "crates/kdgame/src/logic/units/squad.rs:628",
    "role": "{РЕШ YOLO «Транспорт едет с отрядом»} Посадка техники отряда на участок входа новой карты. Оригинал 1.64 технику на заходе сносит целиком (`{ДИЗ 0x5107C0}`, снос №3 в [`crate::level::scene`] `level_enter_sweep`); доремас",
    "verified": "none",
    "wired": true,
@@ -42697,7 +42697,7 @@
   {
    "rva_fn": "sub_5107EB",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42708,7 +42708,7 @@
   {
    "rva_fn": "sub_510944",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42741,7 +42741,7 @@
   {
    "rva_fn": "sub_510971",
    "ours": "logic::squad::LANDING_TEST_RINGS",
-   "at": "crates/kdgame/src/logic/units/squad.rs:666",
+   "at": "crates/kdgame/src/logic/units/squad.rs:670",
    "role": "Ширина проверки «клетка свободна», с которой [`land`] зовёт [`draw_free_hex`]: `0` — «свободна",
    "verified": "none",
    "wired": true,
@@ -42752,7 +42752,7 @@
   {
    "rva_fn": "sub_510971",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42774,7 +42774,7 @@
   {
    "rva_fn": "sub_510977",
    "ours": "logic::squad::LANDING_TEST_RINGS",
-   "at": "crates/kdgame/src/logic/units/squad.rs:666",
+   "at": "crates/kdgame/src/logic/units/squad.rs:670",
    "role": "Ширина проверки «клетка свободна», с которой [`land`] зовёт [`draw_free_hex`]: `0` — «свободна",
    "verified": "none",
    "wired": true,
@@ -42785,7 +42785,7 @@
   {
    "rva_fn": "sub_510977",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42807,7 +42807,7 @@
   {
    "rva_fn": "sub_51097F",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42818,7 +42818,7 @@
   {
    "rva_fn": "sub_5109B8",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42829,7 +42829,7 @@
   {
    "rva_fn": "sub_5109D7",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42851,7 +42851,7 @@
   {
    "rva_fn": "sub_510A19",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42862,7 +42862,7 @@
   {
    "rva_fn": "sub_510A1E",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42873,7 +42873,7 @@
   {
    "rva_fn": "sub_510A81",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42895,7 +42895,7 @@
   {
    "rva_fn": "sub_510AE0",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -42906,7 +42906,7 @@
   {
    "rva_fn": "sub_510AE5",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -46130,7 +46130,7 @@
   {
    "rva_fn": "sub_515B80",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -47893,7 +47893,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:290",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:297",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -60979,7 +60979,7 @@
   {
    "rva_fn": "sub_52BAD0",
    "ours": "logic::saves::SavePurse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:153",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:160",
    "role": "Кусок `logic_money` (5) — кошелёк, ≙ `sub_52BAD0` (`dword_703F60`, `byte_703F5C`).",
    "verified": "test",
    "wired": true,
@@ -62035,7 +62035,7 @@
   {
    "rva_fn": "sub_52D410",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:290",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:297",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -62167,7 +62167,7 @@
   {
    "rva_fn": "sub_52DF70",
    "ours": "logic::saves::SaveGroundFire",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:305",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:312",
    "role": "Запись горящей земли (`AIUtilsDetail::RiskSiteImp`, секция `logic_risk_area`, `sub_52DF70`): сколько ходов горит (`+8`), урон за пятый шаг (`+4`), три клетки клина и центроид эффекта `ground_flame`.",
    "verified": "test",
    "wired": true,
@@ -62189,7 +62189,7 @@
   {
    "rva_fn": "sub_52E0C0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:276",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:283",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -68815,7 +68815,7 @@
   {
    "rva_fn": "sub_546DA0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:276",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:283",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -71227,7 +71227,7 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::saves::SaveCampaign",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:108",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:115",
    "role": "Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.",
    "verified": "test",
    "wired": true,
@@ -72173,7 +72173,7 @@
   {
    "rva_fn": "sub_54DD60",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -72217,7 +72217,7 @@
   {
    "rva_fn": "sub_54E267",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -72261,7 +72261,7 @@
   {
    "rva_fn": "sub_54E294",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -75818,7 +75818,7 @@
   {
    "rva_fn": "sub_55A360",
    "ours": "logic::squad::land_vehicles",
-   "at": "crates/kdgame/src/logic/units/squad.rs:624",
+   "at": "crates/kdgame/src/logic/units/squad.rs:628",
    "role": "{РЕШ YOLO «Транспорт едет с отрядом»} Посадка техники отряда на участок входа новой карты. Оригинал 1.64 технику на заходе сносит целиком (`{ДИЗ 0x5107C0}`, снос №3 в [`crate::level::scene`] `level_enter_sweep`); доремас",
    "verified": "none",
    "wired": true,
@@ -77735,7 +77735,7 @@
   {
    "rva_fn": "sub_55CB70",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -86565,7 +86565,7 @@
   {
    "rva_fn": "sub_5744A0",
    "ours": "logic::saves::SaveCampaign",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:108",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:115",
    "role": "Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.",
    "verified": "test",
    "wired": true,
@@ -102461,7 +102461,7 @@
   {
    "rva_fn": "sub_5ACC60",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:336",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:343",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -102549,7 +102549,7 @@
   {
    "rva_fn": "sub_5ACED0",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:336",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:343",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -118706,10 +118706,43 @@
    "noisy_symbol": true
   },
   {
+   "rva_fn": "sub_5C9300",
+   "ours": "logic::squad::HeroRoster::allow",
+   "at": "crates/kdgame/src/logic/units/squad.rs:354",
+   "role": "≙ `sub_5C9640` — счётчик `sys_id` растёт на один (`{ДИЗ}` узел по требованию `sub_5CB3B0` /",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5C9300",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5C9640",
    "ours": "level::scene::script_world::GameScene::roster_set",
    "at": "crates/kdgame/src/level/scene/script_world.rs:893",
    "role": "≙ `sub_5C9640` / `sub_5CA730` на ростере `sub_5CA090()` — половина `force_` от `PoL::HeroAct`, и только она.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5C9640",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C9640",
+   "ours": "logic::pol::hero_tally",
+   "at": "crates/kdgame/src/logic/pol/hero_tally.rs:1",
+   "role": "Итог уже исполненных глаголов героя (`add_hero`, `force_add_hero`, `remove_hero`) по состоянию",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C9640",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C9640",
+   "ours": "logic::pol::hero_tally::Registry::executed_hero_tally",
+   "at": "crates/kdgame/src/logic/pol/hero_tally.rs:37",
+   "role": "Сумма глаголов героя по уже исполненным актам: `sys_id` → счётчик, каким его оставили бы",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5C9640",
@@ -118752,8 +118785,8 @@
   {
    "rva_fn": "sub_5C9640",
    "ours": "logic::squad::HeroRoster::allow",
-   "at": "crates/kdgame/src/logic/units/squad.rs:353",
-   "role": "≙ `sub_5C9640` — счётчик `sys_id` растёт на один.",
+   "at": "crates/kdgame/src/logic/units/squad.rs:354",
+   "role": "≙ `sub_5C9640` — счётчик `sys_id` растёт на один (`{ДИЗ}` узел по требованию `sub_5CB3B0` /",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5C9640",
@@ -118906,7 +118939,7 @@
   {
    "rva_fn": "sub_5CA090",
    "ours": "logic::squad::ROSTER",
-   "at": "crates/kdgame/src/logic/units/squad.rs:420",
+   "at": "crates/kdgame/src/logic/units/squad.rs:424",
    "role": "≙ объект за `sub_5CA090()`.",
    "verified": "none",
    "wired": true,
@@ -118939,7 +118972,7 @@
   {
    "rva_fn": "sub_5CA0A0",
    "ours": "logic::squad::HeroRoster::allows",
-   "at": "crates/kdgame/src/logic/units/squad.rs:380",
+   "at": "crates/kdgame/src/logic/units/squad.rs:382",
    "role": "≙ `sub_5CA0A0` — проверка, которой открывается путь вступления; зовётся из",
    "verified": "test",
    "wired": true,
@@ -119224,6 +119257,28 @@
   },
   {
    "rva_fn": "sub_5CA730",
+   "ours": "logic::pol::hero_tally",
+   "at": "crates/kdgame/src/logic/pol/hero_tally.rs:1",
+   "role": "Итог уже исполненных глаголов героя (`add_hero`, `force_add_hero`, `remove_hero`) по состоянию",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CA730",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA730",
+   "ours": "logic::pol::hero_tally::Registry::executed_hero_tally",
+   "at": "crates/kdgame/src/logic/pol/hero_tally.rs:37",
+   "role": "Сумма глаголов героя по уже исполненным актам: `sys_id` → счётчик, каким его оставили бы",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5CA730",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA730",
    "ours": "logic::pol::world::roster_set",
    "at": "crates/kdgame/src/logic/pol/world.rs:146",
    "role": "≙ `sub_5C9640`/`sub_5CA730` над составом `sub_5CA090()`; `force_` и только `force_`.",
@@ -119247,11 +119302,22 @@
   {
    "rva_fn": "sub_5CA730",
    "ours": "logic::squad::HeroRoster::forbid",
-   "at": "crates/kdgame/src/logic/units/squad.rs:365",
-   "role": "≙ `sub_5CA730` — счётчик падает на один. Отвечает, вывело ли это имя ИЗ допущенных (`1 →",
+   "at": "crates/kdgame/src/logic/units/squad.rs:363",
+   "role": "≙ `sub_5CA730` — счётчик падает на один. Отвечает, вывело ли это имя ИЗ допущенных. Достижимо",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5CA730",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA7B2",
+   "ours": "logic::squad::HeroRoster::forbid",
+   "at": "crates/kdgame/src/logic/units/squad.rs:363",
+   "role": "≙ `sub_5CA730` — счётчик падает на один. Отвечает, вывело ли это имя ИЗ допущенных. Достижимо",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5CA7B2",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -119456,13 +119522,24 @@
   {
    "rva_fn": "sub_5CAC80",
    "ours": "logic::squad::HeroRoster::new",
-   "at": "crates/kdgame/src/logic/units/squad.rs:328",
+   "at": "crates/kdgame/src/logic/units/squad.rs:329",
    "role": "Пустой состав — состояние новой игры и оригинала: `sub_5CAC80` очищает таблицу, и ничто её",
    "verified": "gold",
    "wired": true,
    "cited_as": "sub_5CAC80",
    "kind": "fn",
    "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_5CAC80",
+   "ours": "logic::squad::roster::reset",
+   "at": "crates/kdgame/src/logic/units/squad.rs:445",
+   "role": "Очистить состав ≙ `sub_5CAC80` (новая игра: кнопка `new` главного меню; загрузка сейва — та",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5CAC80",
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_5CAE80",
@@ -119478,7 +119555,7 @@
   {
    "rva_fn": "sub_5CAE80",
    "ours": "logic::squad::HeroRoster::saved",
-   "at": "crates/kdgame/src/logic/units/squad.rs:334",
+   "at": "crates/kdgame/src/logic/units/squad.rs:335",
    "role": "Состав для сейва: пары «`sys_id`, счётчик» ≙ запись `sub_5CAE80`.",
    "verified": "test",
    "wired": true,
@@ -119599,9 +119676,9 @@
   },
   {
    "rva_fn": "sub_5CB3B0",
-   "ours": "logic::squad::HeroRoster::forbid",
-   "at": "crates/kdgame/src/logic/units/squad.rs:365",
-   "role": "≙ `sub_5CA730` — счётчик падает на один. Отвечает, вывело ли это имя ИЗ допущенных (`1 →",
+   "ours": "logic::squad::HeroRoster::allow",
+   "at": "crates/kdgame/src/logic/units/squad.rs:354",
+   "role": "≙ `sub_5C9640` — счётчик `sys_id` растёт на один (`{ДИЗ}` узел по требованию `sub_5CB3B0` /",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5CB3B0",
@@ -121149,6 +121226,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x5D11E0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D11E0",
+   "ours": "logic::pol::hero_tally",
+   "at": "crates/kdgame/src/logic/pol/hero_tally.rs:1",
+   "role": "Итог уже исполненных глаголов героя (`add_hero`, `force_add_hero`, `remove_hero`) по состоянию",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5D11E0",
    "kind": "module",
    "noisy_symbol": false
   },
@@ -122942,6 +123030,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_625B20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625C00",
+   "ours": "logic::pol::hero_tally::executed_hooks",
+   "at": "crates/kdgame/src/logic/pol/hero_tally.rs:99",
+   "role": "Какие поля-обработчики квеста уже отыграли, если он стоит в `state`. `short_circuit` — флаг",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x625C00",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -127538,7 +127637,7 @@
   {
    "rva_fn": "sub_63FB92",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -128673,7 +128772,7 @@
   {
    "rva_fn": "sub_6821B0",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -129973,7 +130072,7 @@
   {
    "rva_fn": "sub_684A04",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -131074,7 +131173,7 @@
   {
    "rva_fn": "sub_68FC3C",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -133628,7 +133727,7 @@
   {
    "rva_fn": "sub_702B4C",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -133650,7 +133749,7 @@
   {
    "rva_fn": "sub_702B50",
    "ours": "logic::squad::land",
-   "at": "crates/kdgame/src/logic/units/squad.rs:567",
+   "at": "crates/kdgame/src/logic/units/squad.rs:571",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes` (клетки",
    "verified": "test",
    "wired": true,
@@ -134510,6 +134609,17 @@
    "ours": "logic::game_stats",
    "at": "crates/kdgame/src/logic/session/game_stats.rs:1",
    "role": "YOLO «статистика игры»: сколько врагов убил отряд игрока и сколько заданий закрыто — за всю",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x709E48",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_709E48",
+   "ours": "logic::pol::hero_tally",
+   "at": "crates/kdgame/src/logic/pol/hero_tally.rs:1",
+   "role": "Итог уже исполненных глаголов героя (`add_hero`, `force_add_hero`, `remove_hero`) по состоянию",
    "verified": "none",
    "wired": true,
    "cited_as": "0x709E48",

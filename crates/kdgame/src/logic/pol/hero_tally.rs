@@ -16,7 +16,7 @@
 //! Сейв хранит не журнал исполненных актов, а состояние узлов, поэтому сумма берётся по узлам,
 //! чей акт ЗАВЕДОМО отыграл:
 //! * квест — по таблице переходов `0x709E48` ([`super::quest::TRANSITIONS`]): какие ребра уже
-//!   пройдены, видно по конечному состоянию и флагу `short_circuit` ([`executed_hooks`]);
+//!   пройдены, видно по конечному состоянию и флагу `short_circuit` (`executed_hooks`);
 //! * триггер с отметкой «сработал» (`Trigger + 29`) — его акт, ОДИН раз. Для `strigger` это точно.
 //!   Повторяемый `trigger` мог сработать больше раза; в кампании такие узлы с глаголом героя — только
 //!   `team_*_in_again` из `_rejoining.act` (`remove_hero`), и после первого срабатывания герой уже
@@ -29,31 +29,6 @@ use super::ast::{ActExpr, ActVerbKind, Arg, QuestHook};
 use super::quest::QuestState;
 use super::registry::{ActId, Registry};
 use std::collections::BTreeMap;
-
-/// Какие поля-обработчики квеста уже отыграли, если он стоит в `state`. `short_circuit` — флаг
-/// `+96`: квест закрыт «на выдаче» (`ReadyToPass → TaskDone`, `on complons`), и `on success` на
-/// ребре `TaskDone → Completed` молчит (`{ПСК}` `0x625C00`).
-#[must_use]
-pub fn executed_hooks(state: QuestState, short_circuit: bool) -> &'static [QuestHook] {
-    match (state, short_circuit) {
-        (QuestState::Started | QuestState::ReadyToFail, _) | (QuestState::TaskDone, false) => {
-            &[QuestHook::Start]
-        }
-        (QuestState::TaskDone | QuestState::Completed, true) => &[QuestHook::CompletedOnStart],
-        (QuestState::Completed, false) => {
-            &[QuestHook::Start, QuestHook::PreSuccess, QuestHook::Success]
-        }
-        (QuestState::Failed, _) => &[QuestHook::Start, QuestHook::Failure],
-        (QuestState::Passed, _) => &[QuestHook::FailedOnStart],
-        (
-            QuestState::NotStarted
-            | QuestState::ReadyToPass
-            | QuestState::ReadyToPassBad
-            | QuestState::Destroyed,
-            _,
-        ) => &[],
-    }
-}
 
 impl Registry {
     /// Сумма глаголов героя по уже исполненным актам: `sys_id` → счётчик, каким его оставили бы
@@ -114,6 +89,31 @@ impl Registry {
                 }
             }
         }
+    }
+}
+
+/// Какие поля-обработчики квеста уже отыграли, если он стоит в `state`. `short_circuit` — флаг
+/// `+96`: квест закрыт «на выдаче» (`ReadyToPass → TaskDone`, `on complons`), и `on success` на
+/// ребре `TaskDone → Completed` молчит (`{ПСК}` `0x625C00`).
+#[must_use]
+fn executed_hooks(state: QuestState, short_circuit: bool) -> &'static [QuestHook] {
+    match (state, short_circuit) {
+        (QuestState::Started | QuestState::ReadyToFail, _) | (QuestState::TaskDone, false) => {
+            &[QuestHook::Start]
+        }
+        (QuestState::TaskDone | QuestState::Completed, true) => &[QuestHook::CompletedOnStart],
+        (QuestState::Completed, false) => {
+            &[QuestHook::Start, QuestHook::PreSuccess, QuestHook::Success]
+        }
+        (QuestState::Failed, _) => &[QuestHook::Start, QuestHook::Failure],
+        (QuestState::Passed, _) => &[QuestHook::FailedOnStart],
+        (
+            QuestState::NotStarted
+            | QuestState::ReadyToPass
+            | QuestState::ReadyToPassBad
+            | QuestState::Destroyed,
+            _,
+        ) => &[],
     }
 }
 
