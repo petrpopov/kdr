@@ -187,13 +187,15 @@ fn click_hex(scene: &mut GameScene, hex: usize) -> CursorManager {
     manager
 }
 
-/// Враги, враждебные отряду, сняты с карты: тесты приказа меряют раздачу клеток и ОД, а не остановку по новому врагу (её — свой тест).
+/// Враги, враждебные отряду (и герою, и отряду в целом — гейт врага на ходу спрашивает второе), сняты с карты: тесты приказа меряют раздачу клеток и ОД, а не остановку по новому врагу (её — свой тест).
 fn without_enemies(scene: &mut GameScene, members: &[usize]) {
     let hostile: Vec<usize> = scene
         .bodies_on_map()
         .map(|(number, _)| number)
         .filter(|number| !members.contains(number))
-        .filter(|&number| scene.debug_hostile_between(members[0], number))
+        .filter(|&number| {
+            scene.debug_hostile_between(members[0], number) || scene.is_hostile_to_player(number)
+        })
         .collect();
     for number in hostile {
         scene.debug_disappear_body(number);
@@ -1125,5 +1127,93 @@ fn without_the_option_shift_digit_is_a_plain_digit() {
     chord(&mut scene, KeyCode::ShiftLeft, KeyCode::Digit2);
     assert!(scene.world.group.is_empty(), "группы нет");
     assert_eq!(scene.world.selected, Some(members[1]), "выбран боец слота");
+    done();
+}
+
+/// Настоящий путь гейта врага (насос шага → `interrupt_walk_on_new_enemy`): на h_house враг отряда, которого при приказе не видит никто (`controller_w`), открывается одному из группы посреди ходьбы к дальней точке. Встают все, сообщение `enemy_spotted` ровно одно, никто не делает двух шагов за кадр, товарищи заметившего стоят в центрах своих клеток.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_new_enemy_on_the_real_walk_gate_stops_the_whole_group_once() {
+    let (mut scene, members) = trio(true);
+    let enemy = scene
+        .bodies_on_map()
+        .map(|(number, _)| number)
+        .filter(|number| !members.contains(number))
+        .find(|&number| scene.is_hostile_to_player(number) && !scene.body(number).is_vehicle)
+        .expect("на h_house есть враг-человек");
+    // Остальные враги отряда сняты, этот — «забыт»: в начале приказа он не известен (проверено ниже).
+    let others: Vec<usize> = scene
+        .bodies_on_map()
+        .map(|(number, _)| number)
+        .filter(|&number| number != enemy && !members.contains(&number))
+        .filter(|&number| scene.is_hostile_to_player(number))
+        .collect();
+    for number in others {
+        scene.debug_disappear_body(number);
+    }
+    scene.sighting.ever_seen.remove(&enemy);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let leader = members[0];
+    let target = far_target(&scene, scene.body(leader).hex);
+    assert!(scene.order_group_to_hex(target));
+    assert!(
+        scene
+            .movement
+            .active
+            .iter()
+            .all(|active| !active.known_hostiles.contains(&enemy)),
+        "в начале приказа враг не известен"
+    );
+    let lines = scene.messages.lines.len();
+    let mut frames = 0;
+    while scene.is_moving() {
+        let before: Vec<(usize, u32)> = scene
+            .movement
+            .active
+            .iter()
+            .map(|active| (active.index, active.body.hexes_traveled()))
+            .collect();
+        scene.debug_advance_movement(FRAME);
+        for active in &scene.movement.active {
+            if let Some(&(_, was)) = before.iter().find(|(index, _)| *index == active.index) {
+                assert!(
+                    active.body.hexes_traveled() <= was + 1,
+                    "#{} сделал два шага за кадр",
+                    active.index
+                );
+            }
+        }
+        frames += 1;
+        assert!(frames < 5_000, "ходьбы не кончились");
+    }
+    assert!(
+        scene.sighting.ever_seen.contains(&enemy),
+        "враг замечен на ходу"
+    );
+    assert_eq!(scene.messages.lines.len(), lines + 1, "сообщение одно");
+    let spotted: Vec<Option<usize>> = scene
+        .bus
+        .trace
+        .iter()
+        .filter(|event| event.kind == "enemy_spotted")
+        .map(|event| event.actor)
+        .collect();
+    assert_eq!(spotted.len(), 1, "замечание одно: {spotted:?}");
+    let spotter = spotted[0];
+    for &body in &members {
+        assert_ne!(scene.body(body).hex, target, "до точки никто не дошёл");
+        if Some(body) != spotter {
+            assert!(
+                on_cell_centre(&scene, body),
+                "#{body} встал между клетками: {:?}",
+                scene.body(body).position
+            );
+        }
+    }
+    let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
+    let mut unique = ends.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
     done();
 }
