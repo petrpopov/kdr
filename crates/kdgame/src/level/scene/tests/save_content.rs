@@ -3,14 +3,14 @@
 
 use super::*;
 
-fn probe_campaign() {
+pub(super) fn probe_campaign() {
     crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
         vec![("probe.act".to_owned(), b"counter nturns;".to_vec())],
     ));
 }
 
 /// Снести все синглтоны запуска — «новый процесс» перед загрузкой.
-fn fresh_process() {
+pub(super) fn fresh_process() {
     crate::logic::pol::runtime::reset();
     crate::logic::campaign::reset();
     crate::logic::kills::reset_for_tests();
@@ -36,7 +36,7 @@ fn owned_figures(scene: &GameScene) -> usize {
 }
 
 /// Открыть сейв в свежем процессе через JSON-файл — тем же путём, что кнопка «загрузить».
-fn reopen_through_json(save: &crate::logic::saves::SaveData) -> GameScene {
+pub(super) fn reopen_through_json(save: &crate::logic::saves::SaveData) -> GameScene {
     let path = std::env::temp_dir().join(format!(
         "kdr-save-content-{}-{:?}.json",
         std::process::id(),

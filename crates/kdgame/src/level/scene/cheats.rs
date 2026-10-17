@@ -133,6 +133,22 @@ impl GameScene {
     }
 }
 
+impl GameScene {
+    /// Консольные `money_set`/`money_add` {ОТСТ добавка порта}: записать в кошелёк отряда ровно `amount` (не ниже 0) тем же сеттером, что торговля и скриптовый `money()` (`sub_52F9E0`, [`crate::logic::trade::Purse::set`]). Кошелёк едет в сейв куском `logic_money`. Возвращает (было, стало); при выключенном счёте денег (`byte_703F5C`) сеттер молчит — отказ.
+    pub(in crate::level::scene) fn cheat_set_money(
+        &mut self,
+        amount: i64,
+    ) -> Result<(i32, i32), String> {
+        let before = self.trade.purse.amount();
+        if !self.trade.purse.saved().enabled {
+            return Err("деньги в этой игре не считаются (кошелёк выключен)".to_owned());
+        }
+        let value = i32::try_from(amount.max(0)).unwrap_or(i32::MAX);
+        self.trade.purse.set(value);
+        Ok((before, self.trade.purse.amount()))
+    }
+}
+
 /// Здоровье, которое чит-клавиша `A` записывает живым бойцам отряда поверх родного максимума.
 pub(in crate::level::scene) const CHEAT_HP: i32 = 999;
 

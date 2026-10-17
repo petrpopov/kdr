@@ -39,7 +39,7 @@ pub(in crate::level::scene) use self::first_phrase::*;
 pub use self::hidden_movement::*;
 pub(in crate::level::scene) use self::hostility::*;
 pub use self::item_actions::*;
-pub(in crate::level::scene) use self::level_up::apply_trait_gains;
+pub(in crate::level::scene) use self::level_up::{apply_trait_gains, TRAIT_EDIT_MAX};
 pub(in crate::level::scene) use self::movement::*;
 #[cfg(test)]
 pub(in crate::level::scene) use self::push_ally::PushRefusal;

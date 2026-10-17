@@ -6,7 +6,7 @@ use crate::logic::interface::Body;
 use crate::logic::screens::GameScreenState;
 
 /// Центр виджета листа в пикселях холста.
-fn widget_center(scene: &mut GameScene, screen: &str, widget: &str) -> (i32, i32) {
+pub(super) fn widget_center(scene: &mut GameScene, screen: &str, widget: &str) -> (i32, i32) {
     scene.layout_in_game_screens(800, 600);
     let sheet = scene.ui.in_game_screens.get(screen).expect("лист загружен");
     let (origin_x, origin_y) = sheet.origin();

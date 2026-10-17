@@ -13,6 +13,9 @@ impl GameScene {
     ) -> Option<([bool; 8], [bool; 8])> {
         use crate::logic::levelup;
         let placement = self.try_body(self.world.selected?)?;
+        if crate::core::dev_mode::free_edit_on() {
+            return Some(self.free_edit_button_visibility(placement));
+        }
         let free = placement.experience?.free_points;
         let remaining = levelup::free_points(free, &self.inventory.leveluper_temps);
         let b_plus_temps = self.leveluper_b_plus_temps(placement);
@@ -62,6 +65,10 @@ impl GameScene {
         let Some(number) = self.world.selected else {
             return;
         };
+        if crate::core::dev_mode::free_edit_on() {
+            self.free_edit_step(number, index, 1);
+            return;
+        }
         let Some(placement) = self.try_body(number) else {
             return;
         };
@@ -85,7 +92,14 @@ impl GameScene {
     }
 
     /// ≙ `sub_589AF0` под проверкой `sub_58B1B0`: «минус» — только при ненулевой временной.
+    /// При свободной правке ([`crate::core::dev_mode::free_edit_on`]) «минус» сперва снимает временную прибавку, как у оригинала, а без неё снижает настоящее значение ([`Self::free_edit_step`]).
     pub(in crate::level::scene) fn leveluper_minus(&mut self, index: usize) {
+        if self.inventory.leveluper_temps[index] == 0 && crate::core::dev_mode::free_edit_on() {
+            if let Some(number) = self.world.selected {
+                self.free_edit_step(number, index, -1);
+            }
+            return;
+        }
         if self.inventory.leveluper_temps[index] > 0 {
             self.inventory.leveluper_temps[index] -= 1;
             self.note_trace(
@@ -127,6 +141,68 @@ impl GameScene {
             format!("temps={temps:?} spent={spent}"),
         );
     }
+
+    /// Свободная правка {ОТСТ добавка порта, консоль `free_edit`}: кнопки листа видны по пределам [`free_edit_allows`], без остатка очков и потолков `unit_inv.txt`.
+    fn free_edit_button_visibility(
+        &self,
+        placement: &PopulationPlacement,
+    ) -> ([bool; 8], [bool; 8]) {
+        let mut plus = [false; 8];
+        let mut minus = [false; 8];
+        for index in 0..crate::logic::levelup::TRAIT_COUNT {
+            let shown = self.leveluper_channel_b(placement, index);
+            plus[index] = shown.is_some_and(|value| free_edit_allows(index, value + 1));
+            minus[index] = self.inventory.leveluper_temps[index] != 0
+                || shown.is_some_and(|value| free_edit_allows(index, value - 1));
+        }
+        (plus, minus)
+    }
+
+    /// Шаг свободной правки: настоящее значение характеристики `index` меняется на `delta` СРАЗУ, тем же писателем, что применение листа ([`apply_trait_gains`]), без списания свободных очков и без потолков прокачки; пределы — [`free_edit_allows`]. Записанное — поля тела, поэтому едет в сейв как обычная прокачка.
+    pub(in crate::level::scene) fn free_edit_step(
+        &mut self,
+        number: usize,
+        index: usize,
+        delta: i32,
+    ) {
+        let Some(placement) = self.try_body(number) else {
+            return;
+        };
+        let Some(shown) = self.leveluper_channel_b(placement, index) else {
+            return;
+        };
+        if !free_edit_allows(index, shown + delta) {
+            return;
+        }
+        let mut gains = [0; crate::logic::levelup::TRAIT_COUNT];
+        gains[index] = delta;
+        let Some(placement) = self.try_body_mut(number) else {
+            return;
+        };
+        apply_trait_gains(placement, &gains);
+        self.refresh_movement_of(number);
+        self.overlay.invalidate();
+        self.note_trace(
+            "free_edit",
+            Some(number),
+            Some(number),
+            format!("trait={index} delta={delta}"),
+        );
+    }
+}
+
+/// Верхний предел ручной правки характеристики (свободная правка листа и консольная `set_stat`): выше записи ячейки листа не ждут {ВЫВ}.
+pub(in crate::level::scene) const TRAIT_EDIT_MAX: i32 = 999;
+
+/// Можно ли свободной правкой поставить характеристике `index` значение `value` (правая колонка листа, блок B): от 0 до [`TRAIT_EDIT_MAX`]; максимум здоровья — не ниже 1, иначе боец умер бы от правки {ВЫВ}.
+#[must_use]
+fn free_edit_allows(index: usize, value: i32) -> bool {
+    let floor = if index == crate::logic::levelup::HEALTH {
+        1
+    } else {
+        0
+    };
+    (floor..=TRAIT_EDIT_MAX).contains(&value)
 }
 
 /// Запись прибавок восьми характеристик в тело: блок B (`levelup`, `health.max`) и каналы A (парные бонусы) — одним местом для коммита листа персонажа ([`GameScene::leveluper_commit`]) и консольной `set_stat`. Отрицательные прибавки допустимы (консоль снижает). Списание свободных очков и пересчёт движения — на вызывающем.
@@ -162,4 +238,21 @@ pub(in crate::level::scene) fn apply_trait_gains(
     placement.wisdom_bonus += temps[levelup::WISDOM];
     placement.sight_bonus += temps[levelup::SIGHT] as f32;
     // У ловкости и механики парных бонусов нет (`sub_581860` = `A[13]`, `sub_5165A0` = `A[14]`) — их живой канал в порту и есть `base + levelup`.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logic::levelup::{HEALTH, SIGHT, STRENGTH};
+
+    #[test]
+    fn free_edit_keeps_values_between_zero_and_the_edit_ceiling_and_health_above_zero() {
+        assert!(free_edit_allows(SIGHT, 121), "выше потолка зрения 120");
+        assert!(free_edit_allows(STRENGTH, 0));
+        assert!(!free_edit_allows(STRENGTH, -1));
+        assert!(free_edit_allows(STRENGTH, TRAIT_EDIT_MAX));
+        assert!(!free_edit_allows(STRENGTH, TRAIT_EDIT_MAX + 1));
+        assert!(free_edit_allows(HEALTH, 1));
+        assert!(!free_edit_allows(HEALTH, 0), "максимум здоровья не ниже 1");
+    }
 }
