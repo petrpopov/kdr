@@ -240,6 +240,10 @@ impl GameScene {
         index: usize,
         target_hex: usize,
     ) -> bool {
+        // YOLO «группа отряда»: одиночный приказ выводит тело из ходоков группового приказа (двойной щелчок и остановка группы его больше не касаются); в составе приказа оно остаётся — его клетку и путь ходоки группы по-прежнему обходят при остановке ([`Self::group_cell_taken`]).
+        self.movement
+            .group_walkers
+            .retain(|&walker| walker != index);
         self.order_player_move_ignoring(index, target_hex, &[])
     }
 

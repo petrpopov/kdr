@@ -977,3 +977,47 @@ fn a_group_undo_is_refused_when_a_member_moved_alone_after_it() {
     set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, None);
     done();
 }
+
+/// С параллельными приказами: член группы, вставший раньше других, получает свой одиночный приказ посреди групповой ходьбы — он больше не ходок группы: групповая остановка его не снимает, и он доходит до своей цели.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_member_ordered_alone_mid_group_walk_leaves_the_group_order() {
+    set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, Some(true));
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    // Третий встал раньше (его ходьба снята), кадр прошёл.
+    let early = members[2];
+    scene.movement.active.retain(|active| active.index != early);
+    scene.debug_advance_movement(FRAME);
+    assert!(
+        !scene.movement.group_walkers.contains(&early),
+        "вставший — уже не ходок группы"
+    );
+    scene.debug_click_body(early);
+    assert_eq!(scene.world.selected, Some(early));
+    let sealed = scene.world.sealed_grid.as_ref().expect("сетка");
+    let occupancy = scene.occupancy_by_hex();
+    let field = PassField::compute(sealed, scene.body(early).hex, occupant_lookup(&occupancy));
+    let own = (0..sealed.hexes.len())
+        .find(|&hex| {
+            occupancy.get(hex).copied().flatten().is_none()
+                && field
+                    .distance(hex)
+                    .is_some_and(|hops| (4..=6).contains(&hops))
+        })
+        .expect("клетка в 4..6 шагах");
+    assert!(scene.order_player_move(early, own), "пошёл один");
+    assert!(!scene.movement.group_walkers.contains(&early));
+    // Группа встаёт, одиночный приказ идёт дальше.
+    let spotter = members[1];
+    let hex = reached(&scene, spotter).unwrap_or_else(|| scene.body(spotter).hex);
+    let enemy = any_stranger(&scene, &members);
+    scene.interrupt_walk_at_hex(spotter, enemy, hex);
+    run_out(&mut scene);
+    assert_eq!(scene.body(early).hex, own, "одиночный приказ доведён");
+    set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, None);
+    done();
+}

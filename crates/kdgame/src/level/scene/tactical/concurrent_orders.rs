@@ -215,7 +215,7 @@ impl GameScene {
             return;
         }
         // YOLO «группа отряда»: ходоки одного группового приказа камеру друг у друга не отбирают — за ведущим её оставляет сам приказ ([`Self::order_group_to_hex`]).
-        let group = &self.movement.group_members;
+        let group = &self.movement.group_walkers;
         let own_group = group.contains(&owner);
         let walking: Vec<usize> = self
             .movement

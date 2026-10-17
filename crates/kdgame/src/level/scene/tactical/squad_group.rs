@@ -272,6 +272,7 @@ impl GameScene {
         let cells = self.plan_group_orders_to(target);
         // Состав приказа известен до первого старта: слежение камерой, которое строит каждый старт, внутри приказа друг у друга не отбирается ([`Self::hand_camera_to_latest_order`]).
         self.movement.group_members.clone_from(&members);
+        self.movement.group_walkers.clone_from(&members);
         let mut walkers = Vec::new();
         for (&body, cell) in members.iter().zip(cells) {
             let Some(cell) = cell else {
@@ -315,9 +316,13 @@ impl GameScene {
         !started.is_empty()
     }
 
-    /// Кадр ходьбы: групповой приказ закрыт, когда никто из его ходоков уже не идёт.
+    /// Кадр ходьбы: вставший ходок уходит из ходоков группового приказа (новый одиночный приказ ему — уже не групповой: ни двойной щелчок группы, ни групповая остановка его не трогают); приказ закрыт, когда никто из ходоков уже не идёт.
     pub(in crate::level::scene) fn close_finished_group_walk(&mut self) {
-        if !self.movement.group_walkers.is_empty() && !self.group_walk_in_flight() {
+        let active = &self.movement.active;
+        self.movement
+            .group_walkers
+            .retain(|&walker| active.iter().any(|walk| walk.index == walker));
+        if !self.movement.group_members.is_empty() && !self.group_walk_in_flight() {
             self.movement.group_walkers.clear();
             self.movement.group_members.clear();
             self.movement.group_halt = false;
@@ -331,7 +336,6 @@ impl GameScene {
             .group_members
             .iter()
             .copied()
-            .into_iter()
             .filter(|&mate| mate != walker)
             .any(|mate| {
                 match self
