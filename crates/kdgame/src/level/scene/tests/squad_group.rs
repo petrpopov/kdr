@@ -815,3 +815,68 @@ fn a_halt_keeps_off_a_standing_members_cell_after_the_group_was_dropped() {
     assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
     done();
 }
+
+/// Обе опции («группа» и «приказы нескольким бойцам»): камера после группового приказа следит за ведущим, а не теряет всех.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn with_concurrent_orders_the_camera_follows_the_group_leader() {
+    set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, Some(true));
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    // Слежение за своими ходьбами строится маской показа (на ходу игрока она пуста, поэтому — маска со всеми битами ходов); группа видна камере вся.
+    scene.turn.camera_mask = hidden_movement::CameraMask::for_computer_turn(0x3FF00);
+    assert!(members.iter().all(|&body| scene.shows_move_of(body)));
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    let leader = scene.movement.group_walkers[0];
+    let owners: Vec<usize> = scene.rig.takes.iter().map(|take| take.owner()).collect();
+    assert_eq!(owners, vec![leader], "камера только за ведущим");
+    set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, None);
+    done();
+}
+
+/// Обе опции: бой начался посреди групповой ходьбы — встаёт вся группа по правилам группы (на клетку стоящего своего никто не встаёт), а не каждый на той клетке, где его застало.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn with_concurrent_orders_combat_halts_the_group_by_group_rules() {
+    set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, Some(true));
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    let (walker, parked) = (members[0], members[2]);
+    let path = walk_path(&scene, walker);
+    assert!(path.len() > 4, "путь длинный: {path:?}");
+    let blocked = path[2];
+    // Третий стоит на пути первого: ходьба снята, клетка — на пути.
+    scene
+        .movement
+        .active
+        .retain(|active| active.index != parked);
+    park_on(&mut scene, parked, blocked);
+    // Бой — на клетке перед стоящим: стоп по бою спрашивается на следующей вошедшей, то есть на клетке стоящего.
+    walk_until_reached(&mut scene, walker, path[1]);
+    scene.debug_pin_combat_mode(Some(true));
+    for _ in 0..2_000 {
+        if !scene.is_moving() {
+            break;
+        }
+        scene.debug_advance_movement(FRAME);
+    }
+    assert!(!scene.is_moving(), "встали все");
+    assert_ne!(
+        scene.body(walker).hex,
+        blocked,
+        "на клетке стоящего не встал"
+    );
+    assert_ne!(scene.body(walker).hex, target, "до точки не дошёл");
+    let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
+    let mut unique = ends.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
+    set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, None);
+    done();
+}

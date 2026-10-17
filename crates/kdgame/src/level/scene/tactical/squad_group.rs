@@ -270,6 +270,8 @@ impl GameScene {
         }
         let members = self.world.group.clone();
         let cells = self.plan_group_orders_to(target);
+        // Состав приказа известен до первого старта: слежение камерой, которое строит каждый старт, внутри приказа друг у друга не отбирается ([`Self::hand_camera_to_latest_order`]).
+        self.movement.group_members.clone_from(&members);
         let mut walkers = Vec::new();
         for (&body, cell) in members.iter().zip(cells) {
             let Some(cell) = cell else {

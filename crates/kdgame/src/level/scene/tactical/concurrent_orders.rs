@@ -6,9 +6,9 @@
 //! * поверх чужой ходьбы приказ можно отдать, только если та ходьба — обычный приказ игрока бойцу отряда ([`GameScene::walk_admits_other_orders`]); скриптовая, толчок союзника, ход ИИ, подход к двери/собеседнику/машине, поворот, выстрел, бросок, первая фраза 1.8, очередь выстрелов реакции запирают ввод целиком, как раньше;
 //! * сам идущий боец нового приказа не получает (как у оригинала, второй клик посреди ходьбы не доходит до менеджера);
 //! * путь нового приказа обходит остаток чужих путей и их габарит ([`GameScene::reserve_concurrent_routes`]) — двое на одну клетку не встают и сквозь друг друга не идут;
-//! * камера смотрит на последний приказ ([`GameScene::hand_camera_to_latest_order`]);
+//! * камера смотрит на последний приказ ([`GameScene::hand_camera_to_latest_order`]); групповой приказ (YOLO «группа отряда») — один приказ, камера за его ведущим;
 //! * конец хода, нажатый посреди ходьб, ждёт, пока все остановятся ([`GameScene::press_end_turn`]); замеченный враг отменяет ожидание;
-//! * у каждого ходока свой стоп по замеченному врагу (как и было: гейт пер-тельный); если посреди параллельных ходьб начался бой, каждая из них встаёт на ближайшей клетке ([`GameScene::concurrent_walk_halts_for_combat`]).
+//! * у каждого ходока свой стоп по замеченному врагу (как и было: гейт пер-тельный); если посреди параллельных ходьб начался бой, каждая из них встаёт на ближайшей клетке ([`GameScene::concurrent_walk_halts_for_combat`]); ходоки группового приказа встают всей группой по её правилам.
 //!
 //! Выключено — каждая проверка отвечает ровно как [`GameScene::player_input_locked`], поведение оригинала не меняется.
 
@@ -214,11 +214,18 @@ impl GameScene {
         {
             return;
         }
+        // YOLO «группа отряда»: ходоки одного группового приказа камеру друг у друга не отбирают — за ведущим её оставляет сам приказ ([`Self::order_group_to_hex`]).
+        let group = &self.movement.group_members;
+        let own_group = group.contains(&owner);
         let walking: Vec<usize> = self
             .movement
             .active
             .iter()
-            .filter(|active| active.index != owner && self.walk_admits_other_orders(active))
+            .filter(|active| {
+                active.index != owner
+                    && self.walk_admits_other_orders(active)
+                    && !(own_group && group.contains(&active.index))
+            })
             .map(|active| active.index)
             .collect();
         if walking.is_empty() {
@@ -237,6 +244,23 @@ impl GameScene {
         let Some(active) = self.movement.active.get(slot) else {
             return false;
         };
+        // YOLO «группа отряда»: ходок группового приказа встаёт не сам по себе, а со всей группой и по её правилам (на клетку своего не встаёт, [`Self::halt_pending_group_mate`]).
+        if self.movement.group_walkers.contains(&active.index) {
+            if !active.started_in_combat
+                && self.world.combat.current
+                && !self.movement.group_halt
+                && self.concurrent_orders_on()
+            {
+                eprintln!(
+                    "kdr level {}: combat began during a group walk -- the whole group halts \
+                     (YOLO concurrent_orders + squad_group)",
+                    self.level.name
+                );
+                self.turn.end_turn_deferred = false;
+                self.movement.group_halt = true;
+            }
+            return false;
+        }
         if !active.concurrent
             || active.started_in_combat
             || !self.world.combat.current
