@@ -554,10 +554,10 @@ fn in_combat_a_member_without_points_keeps_his_cell() {
     done();
 }
 
-/// Бой: на пути насквозь стоит товарищ без очков, обход есть, но длиннее (на него не хватит очков, нужных дойти, — берётся путь насквозь), а очков у бойца ровно до клетки стоящего. Место остановки занято — боец отступает по пути на клетку раньше (путь приказа — начало пути насквозь) и в «недошедшие» не попадает; клетки всех разные.
+/// Бой: на пути насквозь стоит товарищ без очков, обход есть, но длиннее, а очков у бойца ровно до клетки стоящего. Сквозь стоящего не ходят ({ВЫВ решение порта}, решение владельца): боец идёт в обход и встаёт там, где кончились очки; в клетку стоящего не входит ни разу, клетки всех разные. Не дошёл по запасу — в «недошедших», как одиночный.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn in_combat_a_member_short_of_points_retreats_off_a_standing_mate() {
+fn in_combat_a_member_short_of_points_detours_a_standing_mate() {
     let (mut scene, members) = trio(true);
     without_enemies(&mut scene, &members);
     scene.debug_pin_combat_mode(Some(true));
@@ -567,12 +567,12 @@ fn in_combat_a_member_short_of_points_retreats_off_a_standing_mate() {
         set_mp(&mut scene, body, 9_999);
     }
     set_mp(&mut scene, still, 0);
-    let (target, held, _, through) = park_mate_on_walkers_route(&mut scene, &members, short, still);
+    let (target, held, cell, through) =
+        park_mate_on_walkers_route(&mut scene, &members, short, still);
     let at = through
         .iter()
         .position(|&hex| hex == held)
         .expect("на пути");
-    assert!(at >= 1, "перед стоящим есть клетка пути");
     let per_hex = scene
         .body(short)
         .movement
@@ -582,23 +582,176 @@ fn in_combat_a_member_short_of_points_retreats_off_a_standing_mate() {
     let hexes = i32::try_from(at + 1).expect("малое");
     set_mp(&mut scene, short, hexes * per_hex);
     assert!(scene.order_group_to_hex(target), "группа пошла");
-    assert_eq!(
-        walk_path(&scene, short),
-        through[..at].to_vec(),
-        "путь приказа — начало пути насквозь до клетки перед стоящим"
-    );
-    run_out(&mut scene);
-    assert_eq!(scene.body(still).hex, held, "стоящий стоит");
-    assert_eq!(scene.body(short).hex, through[at - 1], "отступил на клетку");
+    let route = walk_path(&scene, short);
     assert!(
-        scene.turn.walkers.target_of(short).is_none(),
-        "отступивший не в недошедших"
+        !route.contains(&held),
+        "путь обходит стоящего: {route:?} (насквозь {through:?})"
+    );
+    assert_eq!(route.last(), Some(&cell), "идёт к своей клетке в обход");
+    let mut frames = 0;
+    while scene.is_moving() {
+        assert!(frames < 40_000, "ходьбы не кончились");
+        assert_ne!(
+            live_hex(&scene, short),
+            held,
+            "кадр {frames}: вошёл к стоящему"
+        );
+        scene.debug_advance_movement(FRAME);
+        frames += 1;
+    }
+    assert_eq!(scene.body(still).hex, held, "стоящий стоит");
+    assert_ne!(scene.body(short).hex, held, "не на клетке стоящего");
+    assert!(
+        route.contains(&scene.body(short).hex),
+        "встал на своём пути"
+    );
+    assert!(
+        scene.turn.walkers.target_of(short).is_some(),
+        "не дошёл по запасу — в «недошедших»"
     );
     let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
     let mut unique = ends.clone();
     unique.sort_unstable();
     unique.dedup();
     assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
+    done();
+}
+
+/// Бой: стоящий товарищ без очков перекрыл проход шириной в клетку, обхода нет вовсе. Боец идёт по пути насквозь только до последней свободной клетки ПЕРЕД стоящим и встаёт там ({ВЫВ решение порта}, решение владельца «нет прохода — остановиться»); в клетку стоящего не входит ни разу, в «недошедшие» не попадает.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_standing_mate_in_a_one_cell_passage_stops_the_walker_before_him() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    scene.debug_pin_combat_mode(Some(true));
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let (walker, still) = (members[0], members[2]);
+    for &body in &members {
+        set_mp(&mut scene, body, 9_999);
+    }
+    set_mp(&mut scene, still, 0);
+    let (target, held, through) = park_mate_in_a_passage(&mut scene, &members, walker, still)
+        .expect("на h_house нет прохода шириной в клетку");
+    let at = through
+        .iter()
+        .position(|&hex| hex == held)
+        .expect("на пути");
+    assert!(at >= 1, "перед стоящим есть клетка пути");
+    assert!(scene.order_group_to_hex(target), "группа пошла");
+    let route = walk_path(&scene, walker);
+    assert!(
+        route.len() <= at && route == through[..route.len()],
+        "путь — начало пути насквозь до стоящего: {route:?} (насквозь {through:?})"
+    );
+    let mut frames = 0;
+    while scene.is_moving() {
+        assert!(frames < 40_000, "ходьбы не кончились");
+        assert_ne!(
+            live_hex(&scene, walker),
+            held,
+            "кадр {frames}: вошёл к стоящему"
+        );
+        scene.debug_advance_movement(FRAME);
+        frames += 1;
+    }
+    assert_eq!(scene.body(still).hex, held, "стоящий стоит");
+    assert_eq!(
+        Some(&scene.body(walker).hex),
+        route.last(),
+        "встал в конце укороченного пути"
+    );
+    assert!(
+        scene.turn.walkers.target_of(walker).is_none(),
+        "вставший перед стоящим не в недошедших"
+    );
+    let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
+    let mut unique = ends.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
+    done();
+}
+
+/// Постановка «стоящий товарищ `mate` в проходе шириной в клетку на пути ходока `walker`»: клетка пути, без которой до клетки ходока не дойти вовсе. Сначала ищется такая клетка на пути к точке (дёшево, без раздачи), потом раздача с товарищем на ней. Ответ — (точка, клетка товарища, путь насквозь к клетке ходока).
+fn park_mate_in_a_passage(
+    scene: &mut GameScene,
+    members: &[usize],
+    walker: usize,
+    mate: usize,
+) -> Option<(usize, usize, Vec<usize>)> {
+    let walker_rank = members.iter().position(|&b| b == walker).expect("в группе");
+    let home = scene.body(mate).hex;
+    let start = scene.body(walker).hex;
+    let sealed = scene.world.sealed_grid.as_ref().expect("сетка");
+    let occupancy = scene.occupancy_by_hex();
+    let field = PassField::compute(sealed, start, occupant_lookup(&occupancy));
+    let mut targets: Vec<usize> = (0..sealed.hexes.len())
+        .filter(|&hex| {
+            occupancy.get(hex).copied().flatten().is_none()
+                && field.distance(hex).is_some_and(|hops| hops >= 3)
+        })
+        .collect();
+    targets.sort_by_key(|&hex| field.distance(hex));
+    for target in targets {
+        park_on(scene, mate, home);
+        let Some(path) = scene.player_route_ignoring(walker, target, members) else {
+            continue;
+        };
+        for &hex in path.iter().take(path.len().saturating_sub(1)).skip(1) {
+            if scene
+                .player_route_avoiding(walker, target, members, &[hex])
+                .is_some()
+            {
+                continue;
+            }
+            park_on(scene, mate, hex);
+            let cells = scene.plan_group_cells_to(target);
+            let Some(cell) = cells[walker_rank] else {
+                park_on(scene, mate, home);
+                continue;
+            };
+            let through = scene.player_route_ignoring(walker, cell, members);
+            let around = scene.player_route_avoiding(walker, cell, members, &[hex]);
+            if let (Some(through), None) = (through, around) {
+                if through.contains(&hex) {
+                    return Some((target, hex, through));
+                }
+            }
+            park_on(scene, mate, home);
+        }
+    }
+    park_on(scene, mate, home);
+    None
+}
+
+/// Бой: путь насквозь идёт через клетку стоящего товарища, а обход длиннее больше чем на три клетки. Сквозь стоящего не ходят: боец идёт в обход, какой бы длины он ни был, и доходит.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_long_detour_around_a_standing_mate_is_taken() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    scene.debug_pin_combat_mode(Some(true));
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let (walker, still) = (members[0], members[2]);
+    for &body in &members {
+        set_mp(&mut scene, body, 9_999);
+    }
+    set_mp(&mut scene, still, 0);
+    let (target, held, cell, through) =
+        find_parked_mate(&mut scene, &members, walker, still, |through, around| {
+            around.is_some_and(|around| around.len() > through.len() + 3)
+        })
+        .expect("на h_house нет обхода длиннее трёх клеток");
+    assert!(scene.order_group_to_hex(target), "группа пошла");
+    let route = walk_path(&scene, walker);
+    assert_eq!(route.last(), Some(&cell), "идёт к своей клетке");
+    assert!(
+        !route.contains(&held),
+        "путь обходит стоящего: {route:?} (насквозь {through:?})"
+    );
+    run_out(&mut scene);
+    assert_eq!(scene.body(walker).hex, cell, "дошёл");
+    assert_eq!(scene.body(still).hex, held, "стоящий стоит");
     done();
 }
 
@@ -654,19 +807,33 @@ fn far_targets(scene: &GameScene, from: usize) -> Vec<usize> {
         .collect()
 }
 
-/// Постановка «товарищ `mate` на пути насквозь ходока `walker`, обход которого на 1..=3 клетки длиннее» (обход есть, но не бесплатный): перебор точек приказа и клеток пути, раздача после перестановки считается заново. Ответ — (точка, клетка товарища, клетка ходока, путь насквозь).
+/// Постановка «товарищ `mate` на пути насквозь ходока `walker`, обход которого на 1..=3 клетки длиннее» (обход есть, но не бесплатный). Ответ — (точка, клетка товарища, клетка ходока, путь насквозь).
 fn park_mate_on_walkers_route(
     scene: &mut GameScene,
     members: &[usize],
     walker: usize,
     mate: usize,
 ) -> (usize, usize, usize, Vec<usize>) {
+    find_parked_mate(scene, members, walker, mate, |through, around| {
+        around.is_some_and(|around| (1..=3).contains(&around.len().saturating_sub(through.len())))
+    })
+    .expect("на h_house нет постановки «обход длиннее»")
+}
+
+/// Перебор точек приказа и клеток пути: товарищ `mate` ставится на клетку пути насквозь ходока `walker` к клетке, которую ему раздали ([`GameScene::plan_group_cells_to`]: раздача не зависит от выбора пути), и постановка берётся, если `fits(путь насквозь, путь в обход клетки товарища)`. Ответ — (точка, клетка товарища, клетка ходока, путь насквозь).
+fn find_parked_mate(
+    scene: &mut GameScene,
+    members: &[usize],
+    walker: usize,
+    mate: usize,
+    fits: impl Fn(&[usize], Option<&[usize]>) -> bool,
+) -> Option<(usize, usize, usize, Vec<usize>)> {
     let walker_rank = members.iter().position(|&b| b == walker).expect("в группе");
     let home = scene.body(mate).hex;
     for target in far_targets(scene, scene.body(walker).hex) {
         park_on(scene, mate, home);
-        let plan = scene.plan_group_orders_to(target);
-        let Some(cell) = plan[walker_rank] else {
+        let cells = scene.plan_group_cells_to(target);
+        let Some(cell) = cells[walker_rank] else {
             continue;
         };
         let Some(first_path) = scene.player_route_ignoring(walker, cell, members) else {
@@ -678,23 +845,21 @@ fn park_mate_on_walkers_route(
             .skip(1)
         {
             park_on(scene, mate, hex);
-            let plan = scene.plan_group_orders_to(target);
-            let Some(cell) = plan[walker_rank] else {
+            let cells = scene.plan_group_cells_to(target);
+            let Some(cell) = cells[walker_rank] else {
                 continue;
             };
-            let (Some(through), Some(around)) = (
-                scene.player_route_ignoring(walker, cell, members),
-                scene.player_route_avoiding(walker, cell, members, &[hex]),
-            ) else {
+            let Some(through) = scene.player_route_ignoring(walker, cell, members) else {
                 continue;
             };
-            let extra = around.len().saturating_sub(through.len());
-            if through.contains(&hex) && (1..=3).contains(&extra) {
-                return (target, hex, cell, through);
+            let around = scene.player_route_avoiding(walker, cell, members, &[hex]);
+            if through.contains(&hex) && fits(&through, around.as_deref()) {
+                return Some((target, hex, cell, through));
             }
         }
     }
-    panic!("на h_house нет постановки «обход длиннее»");
+    park_on(scene, mate, home);
+    None
 }
 
 /// Задать очки бойцу (бой).
@@ -1592,5 +1757,84 @@ fn a_head_on_swap_resolves_through_the_wait_limit() {
     assert!(passed, "разошлись страховкой");
     assert_eq!(scene.body(east).hex, line[6]);
     assert_eq!(scene.body(west).hex, line[0]);
+    done();
+}
+
+/// Ходок группы в этом кадре встаёт перед стоящим: не входит в `held`, страховкой насквозь не идёт. Кадры до конца всех ходьб; ответ — сколько кадров шли.
+fn walk_out_never_entering(scene: &mut GameScene, walker: usize, held: usize) -> usize {
+    let mut frames = 0;
+    while scene.is_moving() {
+        assert!(frames < 4_000, "ходьбы не кончились");
+        assert_ne!(
+            live_hex(scene, walker),
+            held,
+            "кадр {frames}: вошёл к стоящему"
+        );
+        assert!(
+            !passing(scene, walker),
+            "кадр {frames}: пошёл насквозь страховкой"
+        );
+        scene.debug_advance_movement(FRAME);
+        frames += 1;
+    }
+    frames
+}
+
+/// Ведущий доходит раньше и встаёт на своей клетке, а она — на пути догоняющего (бежит). Догоняющий не ждёт 1,5 с и не идёт насквозь: встаёт в центре клетки перед стоящим ({ВЫВ решение порта}, решение владельца «нет прохода — остановиться»).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_mate_who_arrived_on_the_path_stops_the_walker_before_him() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    let (leader, runner) = (members[0], members[1]);
+    let line = group_line(&scene, &members);
+    park_on(&mut scene, runner, line[0]);
+    park_on(&mut scene, leader, line[3]);
+    let aside = far_target(&scene, line[line.len() - 1]);
+    park_on(&mut scene, members[2], aside);
+    let _ = scene.switch_to_run(runner);
+    let last = line.len() - 1;
+    // Ведущему — одна клетка вперёд, догоняющему — вся линия сквозь неё.
+    walk_pair(
+        &mut scene,
+        [leader, runner],
+        [&line[4..=4], &line[1..=last]],
+    );
+    walk_out_never_entering(&mut scene, runner, line[4]);
+    assert_eq!(scene.body(leader).hex, line[4], "ведущий дошёл");
+    assert_eq!(
+        scene.body(runner).hex,
+        line[3],
+        "догоняющий встал перед ним"
+    );
+    assert!(on_cell_centre(&scene, runner), "в центре клетки");
+    done();
+}
+
+/// Стоящий товарищ (без ходьбы) на пути ходока группы: ходок встаёт в центре клетки перед ним сразу, без 1,5 с ожидания и без прохода насквозь.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_standing_mate_on_the_path_stops_the_walker_at_once() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    let (walker, still) = (members[0], members[2]);
+    let line = group_line(&scene, &members);
+    park_on(&mut scene, still, line[4]);
+    let aside = far_target(&scene, line[line.len() - 1]);
+    park_on(&mut scene, members[1], aside);
+    scene.movement.group_members = vec![walker, still];
+    scene.movement.group_walkers = vec![walker];
+    scene.movement.group_halt = false;
+    let last = line.len() - 1;
+    assert!(
+        scene.order_player_move_on_route(walker, line[last], &line[1..=last]),
+        "пошёл"
+    );
+    let frames = walk_out_never_entering(&mut scene, walker, line[4]);
+    assert_eq!(scene.body(walker).hex, line[3], "встал перед стоящим");
+    assert!(on_cell_centre(&scene, walker), "в центре клетки");
+    // Три клетки ходьбы, а не три клетки и 1,5 с ожидания.
+    let walked = frames as f32 * FRAME.as_secs_f32();
+    assert!(walked < 6.0, "встал без долгого ожидания: {walked:.1} с");
     done();
 }

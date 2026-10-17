@@ -26,6 +26,16 @@ pub(in crate::level::scene) enum GroupStep {
 /// Приказ члену группы: клетка и путь к ней (порядком движения, без клетки старта).
 pub(in crate::level::scene) type GroupRoute = (usize, Vec<usize>);
 
+/// Итог одного круга раздачи ([`GameScene::plan_group_round`]).
+struct GroupRound {
+    /// Приказ каждому члену группы (порядком `world.group`); `None` — стоит.
+    orders: Vec<Option<GroupRoute>>,
+    /// Члены группы, ставшие стоящими в этом круге (пусто — раздача окончательная).
+    newly: Vec<usize>,
+    /// Клетка, которую раздача дала идущему (до мест остановки); стоящим — `None`.
+    assigned: Vec<Option<usize>>,
+}
+
 impl GameScene {
     /// Включена ли функция (общий YOLO и своя галка).
     #[must_use]
@@ -172,6 +182,20 @@ impl GameScene {
         &mut self,
         target: usize,
     ) -> Vec<Option<GroupRoute>> {
+        self.plan_group_to(target).orders
+    }
+
+    /// Клетки, которые [`Self::plan_group_routes_to`] раздал членам группы (до мест остановки): куда боец шёл бы, будь путь свободен. Тестам — чтобы ставить товарища на путь, не завися от выбора пути.
+    #[cfg(test)]
+    pub(in crate::level::scene) fn plan_group_cells_to(
+        &mut self,
+        target: usize,
+    ) -> Vec<Option<usize>> {
+        self.plan_group_to(target).assigned
+    }
+
+    /// Раздача [`Self::plan_group_routes_to`]: круги [`Self::plan_group_round`], пока множество стоящих растёт.
+    fn plan_group_to(&mut self, target: usize) -> GroupRound {
         let members = self.world.group.clone();
         let reach: Vec<Option<usize>> = members
             .iter()
@@ -179,27 +203,31 @@ impl GameScene {
             .collect();
         let mut standing: Vec<bool> = reach.iter().map(Option::is_none).collect();
         loop {
-            let (orders, newly) = self.plan_group_round(target, &members, &reach, &standing);
-            if newly.is_empty() {
-                return orders;
+            let round = self.plan_group_round(target, &members, &reach, &standing);
+            if round.newly.is_empty() {
+                return round;
             }
-            for member in newly {
+            for &member in &round.newly {
                 standing[member] = true;
             }
         }
     }
 
-    /// Один круг [`Self::plan_group_orders_to`] при известных стоящих: клетки идущим и места их остановки. Второе — члены группы, ставшие стоящими в этом круге (пусто — раздача окончательная).
+    /// Один круг [`Self::plan_group_orders_to`] при известных стоящих: клетки идущим и места их остановки ([`GroupRound`]).
     fn plan_group_round(
         &self,
         target: usize,
         members: &[usize],
         reach: &[Option<usize>],
         standing: &[bool],
-    ) -> (Vec<Option<GroupRoute>>, Vec<usize>) {
-        let mut orders = vec![None; members.len()];
+    ) -> GroupRound {
+        let mut round = GroupRound {
+            orders: vec![None; members.len()],
+            newly: Vec::new(),
+            assigned: vec![None; members.len()],
+        };
         let Some(sealed) = self.world.sealed_grid.as_ref() else {
-            return (orders, Vec::new());
+            return round;
         };
         let member_of = |owner: Option<u32>| {
             owner.and_then(|owner| {
@@ -238,14 +266,17 @@ impl GameScene {
         let cells = group_cells::assign_group_cells(&ranked, movers.len(), ring, |mover, hex| {
             fields[mover].as_ref().and_then(|field| field.distance(hex))
         });
-        let newly: Vec<usize> = movers
+        for (&member, &cell) in movers.iter().zip(&cells) {
+            round.assigned[member] = cell;
+        }
+        round.newly = movers
             .iter()
             .zip(&cells)
             .filter(|(_, cell)| cell.is_none())
             .map(|(&member, _)| member)
             .collect();
-        if !newly.is_empty() {
-            return (orders, newly);
+        if !round.newly.is_empty() {
+            return round;
         }
         // Места остановки: конечные клетки всех идущих и клетки стоящих заняты; разобранный боец занимает своё место.
         let mut taken: std::collections::HashSet<usize> = cells.iter().flatten().copied().collect();
@@ -256,7 +287,6 @@ impl GameScene {
                 }
             }
         }
-        let mut newly = Vec::new();
         for (&member, cell) in movers.iter().zip(cells) {
             let Some(cell) = cell else { continue };
             let body = members[member];
@@ -265,7 +295,7 @@ impl GameScene {
                 .try_body(body)
                 .is_some_and(|placement| placement.hex == cell)
             {
-                orders[member] = Some((cell, Vec::new()));
+                round.orders[member] = Some((cell, Vec::new()));
                 continue;
             }
             let reach = reach[member].unwrap_or(0);
@@ -280,7 +310,7 @@ impl GameScene {
             match stop {
                 Some(stop) => {
                     taken.insert(stop);
-                    orders[member] = Some(if Some(stop) == natural {
+                    round.orders[member] = Some(if Some(stop) == natural {
                         (cell, route)
                     } else {
                         eprintln!(
@@ -296,10 +326,10 @@ impl GameScene {
                         (stop, route[..upto].to_vec())
                     });
                 }
-                None => newly.push(member),
+                None => round.newly.push(member),
             }
         }
-        (orders, newly)
+        round
     }
 
     /// Путь члена группы `body` к `cell` ({ВЫВ решение порта}): сначала в обход клеток `avoid` (стоящие товарищи, конечные других, места их остановки); обход берётся, если он есть, длиннее пути насквозь не больше чем на [`GROUP_DETOUR_HEXES`] клетки и не отодвигает место остановки от клетки: при запасе `reach` клеток недошедший остаток обхода не больше остатка пути насквозь (вне боя запас не ограничен — условие всегда выполнено). Иначе — путь насквозь (свои не занимают, [`Self::player_route_ignoring`]). Недостижимо — пусто.
