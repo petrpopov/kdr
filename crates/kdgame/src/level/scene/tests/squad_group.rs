@@ -1096,3 +1096,23 @@ fn the_group_cursor_is_plain_while_the_group_order_is_locked() {
     set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, None);
     done();
 }
+
+/// Опцию выключили, пока группа выделена: щелчок по полу группового приказа не отдаёт, а кадр снимает группу.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn switching_the_option_off_drops_the_group() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    assert_eq!(scene.world.group, members);
+    set_test_flag(YOLO_SQUAD_GROUP_KEY, Some(false));
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    click_hex(&mut scene, target);
+    assert!(
+        scene.movement.group_walkers.is_empty() && !scene.is_moving(),
+        "группового приказа нет"
+    );
+    scene.prune_squad_group();
+    assert!(scene.world.group.is_empty(), "группа снята");
+    done();
+}

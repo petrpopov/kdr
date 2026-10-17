@@ -81,12 +81,13 @@ impl GameScene {
         self.set_squad_group(&wanted);
     }
 
-    /// Раз в кадр: выбывшие (погибли, ушли с карты, сели в носитель, перестали быть отрядом) уходят из группы; остался один — обычный выбор; сценарий ведёт игру — группа снимается.
+    /// Раз в кадр: выбывшие (погибли, ушли с карты, сели в носитель, перестали быть отрядом) уходят из группы; остался один — обычный выбор; сценарий ведёт игру или опция выключена — группа снимается.
     pub(in crate::level::scene) fn prune_squad_group(&mut self) {
         if self.world.group.is_empty() {
             return;
         }
-        if self.script_leads_the_game() {
+        // Опцию выключили, пока группа выделена, или сценарий ведёт игру — группа снимается.
+        if self.script_leads_the_game() || !self.squad_group_on() {
             self.world.group.clear();
             return;
         }
@@ -419,7 +420,7 @@ impl GameScene {
         &self,
         chosen: CursorManager,
     ) -> CursorManager {
-        if self.world.group.is_empty() || chosen == CursorManager::Menu {
+        if self.world.group.is_empty() || !self.squad_group_on() || chosen == CursorManager::Menu {
             return chosen;
         }
         match self.cursor.pick {

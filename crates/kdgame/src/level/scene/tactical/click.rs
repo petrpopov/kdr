@@ -94,7 +94,7 @@ impl GameScene {
             }
             CursorManager::Move => {
                 // YOLO «группа отряда»: щелчок по полу при группе — групповой приказ.
-                if !self.world.group.is_empty() {
+                if !self.world.group.is_empty() && self.squad_group_on() {
                     if let Some(target) = self.cursor_target_hex() {
                         self.order_group_to_hex(target);
                     }
