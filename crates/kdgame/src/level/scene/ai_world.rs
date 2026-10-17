@@ -220,6 +220,11 @@ impl AiWorld for GameScene {
         self.ai_refused_shot_ends_turn(body, target)
     }
 
+    /// YOLO «Безоружная техника высаживает водителя» — [`Self::disarmed_machine_stands_down`].
+    fn disarmed_machine_stands_down(&mut self, body: usize) -> bool {
+        GameScene::disarmed_machine_stands_down(self, body)
+    }
+
     /// Повторный вопрос по цели дальности машины — [`Self::ai_out_of_reach`], как у `sense`.
     fn out_of_reach(&self, body: usize, target: usize) -> bool {
         self.ai_out_of_reach(body, target)

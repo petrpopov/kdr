@@ -207,6 +207,8 @@ pub(in crate::level::scene) struct ScriptedSpawn<'a> {
     pub(in crate::level::scene) occupied: Occupancy,
     /// Строки, дописанные к таблице спавна карты только на этот проход. В игре пусто; полигон (`tests/arena`) сажает так стрелка и цель, которых в таблице этой карты нет ([`GameScene::debug_spawn_row`]).
     pub(in crate::level::scene) extra_rows: &'a [crate::logic::spawn::SpawnEntry],
+    /// {РЕШ YOLO} Ставить ТОЛЬКО [`Self::extra_rows`], без строк таблицы карты: водитель безоружной машины ([`crate::logic::dismount`]) берёт строку бойца, чей `sys_id` на карте может стоять и в строках с пустой фазой (`specops` на `h_house` — семь тел). В игре `false`.
+    pub(in crate::level::scene) only_extra_rows: bool,
 }
 
 /// Один вызов заселения: окружение загрузки и приёмники, которые вызов дополняет. Генератор приходит снаружи: у движка он один на процесс (`crate::logic::rng`), его несёт сцена через все загрузки.
@@ -522,7 +524,11 @@ pub(in crate::level::scene) fn load_population(
     // Сценарный проход приносит ЖИВУЮ занятость карты, загрузка уровня стартует с пустого набора ([`ScriptedSpawn`]). Генератор в обоих случаях один — переданный вызывающим (у движка один на процесс).
     let (scripted_sys_id, scripted_occupancy) = match scripted {
         Some(pass) => {
-            tables.table.entries.extend(pass.extra_rows.iter().cloned());
+            if pass.only_extra_rows {
+                tables.table.entries = pass.extra_rows.to_vec();
+            } else {
+                tables.table.entries.extend(pass.extra_rows.iter().cloned());
+            }
             (Some(pass.sys_id), Some(pass.occupied))
         }
         None => (None, None),

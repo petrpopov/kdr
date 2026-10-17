@@ -205,6 +205,8 @@ impl GameScene {
                     .map(|(&number, &ammo)| (number, ammo))
                     .collect()
             }),
+            dismounted_machines: (!self.inflight.dismounted.is_empty())
+                .then(|| self.inflight.dismounted.iter().copied().collect()),
             shields: Some(shields),
             thrown_cameras: Some(thrown_cameras),
             ground_fires: Some(self.audio.effects.saved_ground_fires()),
@@ -379,6 +381,14 @@ impl GameScene {
             for &(number, ammo) in saved {
                 if self.machine_ammo_of(number).is_some() {
                     self.inflight.machine_ammo.insert(number, ammo.max(0));
+                }
+            }
+        }
+        // YOLO: машины, из которых водитель уже вышел, встают по номеру; номер без машины с оружием отбрасывается.
+        if let Some(saved) = &save.dismounted_machines {
+            for &number in saved {
+                if self.machine_ammo_of(number).is_some() {
+                    self.inflight.dismounted.insert(number);
                 }
             }
         }

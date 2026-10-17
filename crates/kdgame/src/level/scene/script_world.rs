@@ -173,6 +173,16 @@ impl GameScene {
         sys_id: &str,
         extra_rows: &[crate::logic::spawn::SpawnEntry],
     ) -> usize {
+        self.script_spawn_pass(sys_id, extra_rows, false)
+    }
+
+    /// Скриптовая расстановка: строки карты с пустой фазой и `sys_id` плюс `extra_rows`, а при `only_extra_rows` — только `extra_rows` ([`ScriptedSpawn::only_extra_rows`]).
+    pub(in crate::level::scene) fn script_spawn_pass(
+        &mut self,
+        sys_id: &str,
+        extra_rows: &[crate::logic::spawn::SpawnEntry],
+        only_extra_rows: bool,
+    ) -> usize {
         let Some(grid) = self.world.grid.as_ref() else {
             eprintln!(
                 "kdr level {}: spawnz({sys_id}) -- no grid, nothing can be seated",
@@ -211,6 +221,7 @@ impl GameScene {
                 sys_id,
                 occupied,
                 extra_rows,
+                only_extra_rows,
             }),
             rng: &mut rng,
             diagnostics: &mut diagnostics,

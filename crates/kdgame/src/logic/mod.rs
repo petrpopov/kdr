@@ -28,7 +28,7 @@ pub use ai::{
 };
 mod units;
 pub use units::{
-    alignment, carrier, experience, hero_records, implant_fade, implants, levelup, observers,
+    alignment, carrier, dismount, experience, hero_records, implant_fade, implants, levelup, observers,
     people, placement, ranks, registry, squad, transport_carry, unit_inv,
 };
 mod gear;

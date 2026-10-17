@@ -206,6 +206,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (CARRY_TRANSPORT_KEY, Setting::Int(0)),
     (CARRY_ROBOTS_KEY, Setting::Int(0)),
     (KEEP_VEHICLES_KEY, Setting::Int(0)),
+    (DISARMED_DRIVER_KEY, Setting::Int(0)),
     (YOLO_IMPLANT_EXTRACTION_KEY, Setting::Int(0)),
     (YOLO_FPS_COUNTER_KEY, Setting::Int(0)),
     (YOLO_GAME_STATS_KEY, Setting::Int(0)),
@@ -329,6 +330,8 @@ pub const CARRY_TRANSPORT_KEY: &str = "port.yolo.carry_transport";
 pub const CARRY_ROBOTS_KEY: &str = "port.yolo.carry_robots";
 /// Ключ порта (YOLO): брошенная машина ждёт отряд там, где её оставили, см. [`crate::logic::vehicle_memory`] и [`PORT_DEFAULTS`].
 pub const KEEP_VEHICLES_KEY: &str = "port.yolo.keep_vehicles";
+/// Ключ порта (YOLO): машина ИИ с пустым боезапасом высаживает водителя и больше не стреляет, см. [`crate::logic::dismount`] и [`PORT_DEFAULTS`].
+pub const DISARMED_DRIVER_KEY: &str = "port.yolo.disarmed_driver";
 /// Ключ порта (YOLO): вынуть имплант с вопросом и последствиями (`1`); `0` — молча и без последствий, как у оригинала, см. [`crate::core::yolo_gear`].
 pub const YOLO_IMPLANT_EXTRACTION_KEY: &str = "port.yolo.implant_extraction";
 

@@ -24,6 +24,11 @@ pub trait AiWorld {
     fn aimed_at(&self, _body: usize, _target: usize) -> bool {
         false
     }
+    /// {РЕШ YOLO «Безоружная техника высаживает водителя», `port.yolo.disarmed_driver`} Машина ИИ `body` с пустым боезапасом: мир высаживает из неё водителя (один раз на машину, [`crate::logic::dismount`]) и отвечает `true` — машина, из которой вышел водитель, сдаёт ход, не думая и не пытаясь стрелять.
+    /// `false` — галка выключена, у машины есть патроны, водителя нет по данным (робот) или ему некуда встать: ход идёт как у оригинала. По умолчанию `false`.
+    fn disarmed_machine_stands_down(&mut self, _body: usize) -> bool {
+        false
+    }
     /// Машина не достаёт цель: пер-цельная половина [`Sensed::out_of_reach`] (отказ `sub_5283B0` с кодом `4`). По умолчанию `false`: у человека проверки дальности нет.
     fn out_of_reach(&self, _body: usize, _target: usize) -> bool {
         false

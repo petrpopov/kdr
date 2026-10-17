@@ -443,6 +443,9 @@ pub struct SaveData {
     /// Остаток патронов машин, которые уже стреляли: (номер тела, остаток) — `VehicleContext+0x44`, его пишет `sub_518A20` в кусок сущности. ОТСТУПЛЕНИЕ порта: отдельным куском, а не словом `SaveBody` (запись тела сравнивается и читается старыми сейвами как есть). Тела без записи после загрузки несут начальный остаток (колонка `shots` строки `tech.txt`); `None` — файл без куска.
     #[serde(default)]
     pub machine_ammo: Option<Vec<(usize, i32)>>,
+    /// YOLO «Безоружная техника высаживает водителя» (`port.yolo.disarmed_driver`): номера машин, из которых водитель уже вышел. У оригинала куска нет; `None` — файл без куска (никто не выходил).
+    #[serde(default)]
+    pub dismounted_machines: Option<Vec<usize>>,
     /// `logic_shield_pool`: стоящие силовые щиты, по порядку гнёзд пула. `None` — файл без куска.
     pub shields: Option<Vec<SaveShield>>,
     /// `logic_camera_pool`: брошенные камеры.
@@ -528,6 +531,7 @@ impl SaveData {
             hacked_vehicles: None,
             door_phases: None,
             machine_ammo: None,
+            dismounted_machines: None,
             shields: None,
             thrown_cameras: None,
             ground_fires: None,
@@ -877,6 +881,7 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         // Фазы дверей — тоже кусок сцены.
         door_phases: None,
         machine_ammo: None,
+        dismounted_machines: None,
         shields: None,
         thrown_cameras: None,
         ground_fires: None,
