@@ -1116,3 +1116,14 @@ fn switching_the_option_off_drops_the_group() {
     assert!(scene.world.group.is_empty(), "группа снята");
     done();
 }
+
+/// Без опции Shift+цифра — обычная цифра: выбор бойца слота, группы нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn without_the_option_shift_digit_is_a_plain_digit() {
+    let (mut scene, members) = trio(false);
+    chord(&mut scene, KeyCode::ShiftLeft, KeyCode::Digit2);
+    assert!(scene.world.group.is_empty(), "группы нет");
+    assert_eq!(scene.world.selected, Some(members[1]), "выбран боец слота");
+    done();
+}
