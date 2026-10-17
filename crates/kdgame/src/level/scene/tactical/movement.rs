@@ -412,9 +412,14 @@ impl GameScene {
     /// Нажатие ЛКМ посреди ИГРОКОВОЙ ходьбы ≙ слот 1 `ActivityInputManager` (`sub_569E80`): ввод в это время не читается, но снимок мыши смотрят. Двойной клик (`0x70DA78`) → режим `2` (ходьба доигрывается мгновенно), иначе нажатие ЛКМ → режим `0`; из режима `1` выход один раз ([`ActivityInput`]). ОТСТУПЛЕНИЕ: условие времени оригинала `GetDoubleClickTime() + *(форма+0x104) > часы` ({ДИЗ 0x569EA1..0x569EDE}) не воспроизведено — поле +0x104 никто не пишет (конструктор обнуляет объект +0xFC), смысл не установлен; считается выполненным. Зовётся ДО разбора клика: клик, ставящий новую ходьбу, ещё не видит своей активности.
     pub(in crate::level::scene) fn activity_input_press(&mut self, was_double: bool) {
         // YOLO «приказы нескольким бойцам»: щелчок, которым отдают приказ другому бойцу, не трогает чужие ходьбы — только ходьбу выбранного.
-        let only = self.concurrent_orders_on().then_some(self.world.selected);
+        // YOLO «группа отряда»: двойной щелчок при групповом приказе доводит всю группу (выбранного при группе нет), и только её.
+        let group = self.movement.group_walkers.clone();
+        let only = (self.concurrent_orders_on() && group.is_empty()).then_some(self.world.selected);
         for active in &mut self.movement.active {
             if only.is_some_and(|selected| selected != Some(active.index)) {
+                continue;
+            }
+            if !group.is_empty() && !group.contains(&active.index) {
                 continue;
             }
             if active.mask == activity::MASK_MOVE_PLAYER && active.input_mode == ActivityInput::Open
@@ -440,6 +445,10 @@ impl GameScene {
         }
         let mut slot = 0usize;
         while slot < self.movement.active.len() {
+            // YOLO «группа отряда»: один из группы заметил врага — остальные ходоки группы встают до своего шага (слот снят — следующий съехал в тот же номер).
+            if self.halt_pending_group_mate(slot) {
+                continue;
+            }
             let keeps = if self.walk_runs_in_real_time(slot) {
                 self.pump_walk_slot(slot, WalkStep::Time(dt))
             } else {
@@ -1108,6 +1117,10 @@ impl GameScene {
         }
         // YOLO «приказы нескольким бойцам»: отложенный конец хода снимается — игрок должен увидеть врага до передачи хода.
         self.turn.end_turn_deferred = false;
+        // YOLO «группа отряда»: заметил один — встают все ходоки группового приказа (в этом же кадре, [`Self::halt_pending_group_mate`]).
+        if self.movement.group_walkers.contains(&walker) {
+            self.movement.group_halt = true;
+        }
         // Хвост тот же, что у прибытия: трасса, стоп-кадр, позиция/разворот, слои, боевой режим, отложенные подходы («снимается всегда, дошёл боец или нет»).
         self.halt_walk_at_hex(walker, hex, final_position, final_facing);
     }

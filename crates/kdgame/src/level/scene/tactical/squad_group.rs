@@ -206,6 +206,36 @@ impl GameScene {
         }
     }
 
+    /// Слот `slot` — ходок группового приказа, а группа уже встала (один из группы заметил врага, [`Self::interrupt_walk_at_hex`]): снять ходьбу на клетке, куда он вошёл, тем же финишем, что у обрыва, без сообщения — `enemy_spotted` пишет только заметивший. `true` — слот снят. {ВЫВ решение порта}: у оригинала группового приказа игрока нет.
+    pub(in crate::level::scene) fn halt_pending_group_mate(&mut self, slot: usize) -> bool {
+        if !self.movement.group_halt {
+            return false;
+        }
+        let Some(active) = self.movement.active.get(slot) else {
+            return false;
+        };
+        if !self.movement.group_walkers.contains(&active.index) {
+            return false;
+        }
+        let active = self.movement.active.remove(slot);
+        let walker = active.index;
+        let hex = active
+            .body
+            .reached_hex()
+            .unwrap_or_else(|| self.body(walker).hex);
+        if active.run_accuracy {
+            self.apply_run_accuracy_fall(walker, active.body.hexes_traveled());
+        }
+        eprintln!(
+            "kdr level {}: body #{walker}: group mate spotted an enemy -- halting at hex {hex} \
+             (YOLO squad_group)",
+            self.level.name
+        );
+        self.note_trace("group_halt", Some(walker), None, format!("hex={hex}"));
+        self.halt_walk_at_hex(walker, hex, active.body.position(), active.body.facing());
+        true
+    }
+
     /// Менеджер курсора при группе: над интерфейсом — как был; над своим бойцом — выбор (щелчок выделит только его); над клеткой — ход; иначе (враг, дверь, предмет) — ничего: групповой стрельбы и действий нет. Без группы — `chosen` как есть.
     #[must_use]
     pub(in crate::level::scene) fn group_cursor_manager(

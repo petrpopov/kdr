@@ -1,7 +1,7 @@
 //! Тесты сцены: YOLO «группа отряда» (`port.yolo.squad_group`) на h_house. Клавиши — настоящими событиями окна.
 
 use super::*;
-use crate::core::config::YOLO_SQUAD_GROUP_KEY;
+use crate::core::config::{YOLO_CONCURRENT_ORDERS_KEY, YOLO_SQUAD_GROUP_KEY};
 
 const FRAME: Duration = Duration::from_millis(16);
 
@@ -336,4 +336,75 @@ fn clicking_one_member_while_grouped_selects_only_him() {
     assert!(scene.world.group.is_empty());
     assert_eq!(scene.world.selected, Some(members[1]));
     done();
+}
+
+/// Заметил врага один — встают все ходоки группового приказа, сообщение одно.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn when_one_spots_an_enemy_the_whole_group_stops() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    for _ in 0..10 {
+        scene.debug_advance_movement(FRAME);
+    }
+    assert_eq!(scene.movement.active.len(), members.len(), "идут все");
+    // `interrupt_walk_at_hex` враждебность не проверяет (её проверяет `interrupt_walk_on_new_enemy`): «врагом» годится любое чужое тело на карте.
+    let enemy = scene
+        .bodies_on_map()
+        .find(|(number, placement)| !members.contains(number) && !placement.is_vehicle)
+        .map(|(number, _)| number)
+        .expect("чужой");
+    let spotter = members[1];
+    let hex = scene
+        .movement
+        .active
+        .iter()
+        .find(|active| active.index == spotter)
+        .and_then(|active| active.body.reached_hex())
+        .unwrap_or_else(|| scene.body(spotter).hex);
+    let lines = scene.messages.lines.len();
+    scene.interrupt_walk_at_hex(spotter, enemy, hex);
+    scene.debug_advance_movement(FRAME);
+    assert!(!scene.is_moving(), "встали все");
+    assert!(scene.messages.lines.len() <= lines + 1, "сообщение одно");
+    for &body in &members {
+        assert_ne!(scene.body(body).hex, target, "до точки никто не дошёл");
+    }
+    assert!(
+        scene.movement.group_walkers.is_empty() && !scene.movement.group_halt,
+        "групповой приказ закрыт"
+    );
+    done();
+}
+
+/// Двойной щелчок посреди группового приказа — вся группа доходит за кадр.
+fn double_click_finishes_the_group(concurrent: bool) {
+    set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, Some(concurrent));
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    scene.activity_input_press(true);
+    scene.debug_advance_movement(FRAME);
+    assert!(!scene.is_moving(), "все дошли за кадр");
+    assert_eq!(scene.body(members[0]).hex, target);
+    set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, None);
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_double_click_finishes_the_whole_group_walk_at_once() {
+    double_click_finishes_the_group(false);
+}
+
+/// То же при включённых «приказах нескольким бойцам»: там щелчок трогает только ходьбу выбранного, а при группе выбранного нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_double_click_finishes_the_whole_group_walk_with_concurrent_orders_on() {
+    double_click_finishes_the_group(true);
 }
