@@ -159,6 +159,12 @@ impl AiTable {
         self.by_label.get(label).map(|&index| &self.rows[index])
     }
 
+    /// Все строки в порядке файла.
+    #[must_use]
+    pub fn rows(&self) -> &[AiRow] {
+        &self.rows
+    }
+
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {

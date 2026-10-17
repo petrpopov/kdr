@@ -492,6 +492,8 @@ impl GameScene {
             last_shot_from_rear: None,
             line_refusals: Vec::new(),
             machine_ammo: std::collections::BTreeMap::new(),
+            dismounted: std::collections::BTreeSet::new(),
+            no_driver: std::collections::BTreeSet::new(),
             muzzle_cycles: std::cell::RefCell::new(std::collections::BTreeMap::new()),
             posed_mesh_seam: std::collections::BTreeMap::new(),
         }

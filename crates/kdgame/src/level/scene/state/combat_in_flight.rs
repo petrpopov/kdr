@@ -34,6 +34,10 @@ pub(in crate::level::scene) struct CombatInFlight {
     /// Остаток патронов машин, которые уже стреляли: номер тела → остаток (`VehicleContext+0x44` оригинала). Нет записи — остаток начальный, колонка `shots` строки `tech.txt` ([`GameScene::machine_ammo_of`]).
     /// В сейв идёт отдельным куском `SaveData::machine_ammo` (у оригинала ячейка пишется, `sub_518A20`); старый файл без куска даёт начальный остаток.
     pub(in crate::level::scene) machine_ammo: std::collections::BTreeMap<usize, i32>,
+    /// {РЕШ YOLO «Безоружная техника высаживает водителя»} Машины, из которых водитель уже вышел: второй раз не выходит, машина сдаёт ход ([`GameScene::disarmed_machine_stands_down`]). В сейв — кусок `SaveData::dismounted_machines`.
+    pub(in crate::level::scene) dismounted: std::collections::BTreeSet<usize>,
+    /// Машины без водителя по данным ([`crate::logic::dismount::NoDriver`]): ответ записан в журнал один раз, дальше ход как у оригинала. В сейв не идёт: ответ данных тот же после загрузки.
+    pub(in crate::level::scene) no_driver: std::collections::BTreeSet<usize>,
     /// Флаг двух костей дула машины (`Vehicle+0x3E0`, [`crate::logic::vehicle_muzzle`]): номер тела → какая кость ответит следующей. Живёт на модели всю её жизнь на карте; нет записи — первая кость.
     /// В сейв не идёт: модель машины строится заново при загрузке карты {ВЫВ}. `RefCell` — пуля зовёт слот 5 посреди заимствования тел (`trace_first_bullet`), как у оригинала, где флаг живёт на модели, а не в записи выстрела.
     pub(in crate::level::scene) muzzle_cycles: std::cell::RefCell<
@@ -56,6 +60,9 @@ pub(in crate::level::scene) struct LineRefusal {
 impl CombatInFlight {
     /// СТРЕЛОК. Цель записи очереди остаётся номером нарочно (док двери [`GameScene::forget_body_number`]).
     pub(in crate::level::scene) fn forget(&mut self, number: usize) {
+        // Освобождённый номер получит новое тело: память о водителе прежней машины ему не принадлежит.
+        self.dismounted.remove(&number);
+        self.no_driver.remove(&number);
         if self
             .shot
             .as_ref()

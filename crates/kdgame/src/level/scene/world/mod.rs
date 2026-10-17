@@ -3,6 +3,7 @@
 mod bus_routes;
 mod carriers;
 mod death;
+mod dismount;
 mod figures;
 mod kept_doors;
 mod lifts;

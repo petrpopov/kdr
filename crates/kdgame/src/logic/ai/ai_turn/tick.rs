@@ -331,6 +331,11 @@ impl AiSide {
         move_points_spent: bool,
         frame: &mut CursorFrame,
     ) {
+        // {РЕШ YOLO «Безоружная техника высаживает водителя»} Машина без патронов, из которой вышел водитель, ход сдаёт сразу: у оригинала она доворачивала на цель и получала отказ фабрики (`sub_5283B0` код `1`) каждый ход.
+        if sensed.tech && world.disarmed_machine_stands_down(body) {
+            self.spent.insert(body);
+            return;
+        }
         // Где стоит тело, для теста «дошел до заданной точки» в `thinkPursuit`; преследуемая клетка живёт на УЗЛЕ (`+72/+76`), в `sense` сравнение не сделать.
         let here = world.body_hex(body);
         let assault = sensed.assault;

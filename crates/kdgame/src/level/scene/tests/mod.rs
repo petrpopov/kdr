@@ -39,6 +39,7 @@ mod cutscene_input;
 mod death;
 mod debug_port;
 mod difficulty;
+mod disarmed_driver;
 mod doors;
 mod first_phrase;
 mod floor_height;

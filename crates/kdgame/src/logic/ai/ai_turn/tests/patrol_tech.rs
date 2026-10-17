@@ -217,3 +217,27 @@ fn a_machine_without_a_line_of_fire_still_comes_closer() {
 
     assert_eq!(tick.acted, Some(Act::Approach { body: 1, target: 9 }));
 }
+
+/// YOLO `port.yolo.disarmed_driver`: машина, из которой вышел водитель, ход сдаёт сразу — ни доворота, ни выстрела, ни подхода; без галки (мир отвечает `false`) та же машина стреляет как прежде.
+#[test]
+fn a_machine_whose_driver_got_out_spends_its_turn_without_trying_to_fire() {
+    let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+    world.stood_down.insert(1);
+    let mut side = tech_in_attack(&mut world);
+
+    let tick = side.tick(&mut world);
+
+    assert!(world.fired.is_empty(), "машина не стреляет");
+    assert!(world.approached.is_empty(), "машина не подъезжает");
+    assert!(
+        world.reposition_calls.is_empty(),
+        "клетку обстрела не выбирает"
+    );
+    assert!(world.turned.is_empty(), "на цель не доворачивает");
+    assert!(tick.done, "ход стороны доигран: машина сдала свой");
+
+    let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+    let mut side = tech_in_attack(&mut world);
+    side.tick(&mut world);
+    assert_eq!(world.fired, vec![(1, 9)], "без высадки машина стреляет");
+}

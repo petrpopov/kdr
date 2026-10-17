@@ -1,6 +1,7 @@
 //! Тела: фракции, люди, опыт, импланты, отряд, реестр.
 pub mod alignment;
 pub mod carrier;
+pub mod dismount;
 pub mod experience;
 pub mod hero_records;
 pub mod implant_fade;
