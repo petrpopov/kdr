@@ -157,6 +157,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_BOARD_TRAMS_KEY`] — YOLO: садиться в скриптовый трамвай/автобус стороны «враг» (`0`: нельзя, как в оригинале ремастера);
 /// * [`YOLO_SCRIPT_DOORS_NO_WAIT_KEY`] — YOLO: скриптовое `open`/`close` вне катсцены не держит очередь актов и ввод на время движения створки (`0`: ждать, как в оригинале);
 /// * [`YOLO_SQUAD_GROUP_KEY`] — YOLO: выделение отряда группой (Ctrl/Cmd+A, Shift+цифра) и групповой приказ идти (`0`: один выбранный, как в оригинале);
+/// * [`YOLO_PEACE_HIDE_MOVE_COST_KEY`] — YOLO: вне боя ходовой курсор не подписывает цену хода в ОД (`0`: подписывает, как в оригинале);
 /// * [`CONSOLE_ENABLED_KEY`] — консоль на тильде доступна и без режима разработчика (`0`: только в режиме разработчика);
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
@@ -201,6 +202,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_SCRIPT_DOORS_NO_WAIT_KEY, Setting::Int(0)),
     (YOLO_BOARD_TRAMS_KEY, Setting::Int(0)),
     (YOLO_SQUAD_GROUP_KEY, Setting::Int(0)),
+    (YOLO_PEACE_HIDE_MOVE_COST_KEY, Setting::Int(0)),
     (PATHFINDING_KEY, Setting::Int(0)),
     (BIG_SQUAD_KEY, Setting::Int(0)),
     (CARRY_TRANSPORT_KEY, Setting::Int(0)),
@@ -318,6 +320,8 @@ pub const YOLO_SCRIPT_DOORS_NO_WAIT_KEY: &str = "port.yolo.script_doors_no_wait"
 pub const YOLO_BOARD_TRAMS_KEY: &str = "port.yolo.board_trams";
 /// Ключ порта: YOLO «группа отряда», см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].
 pub const YOLO_SQUAD_GROUP_KEY: &str = "port.yolo.squad_group";
+/// Ключ порта: YOLO «вне боя без цены хода под курсором», см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].
+pub const YOLO_PEACE_HIDE_MOVE_COST_KEY: &str = "port.yolo.peace_hide_move_cost";
 
 /// Ключ порта (YOLO): способ поиска маршрута: `0` — спуск по волне как у оригинала, `1` — A*, `2` — меньше поворотов, см. [`crate::logic::path::PathAlgo`]. Действует только при [`YOLO_ENABLED_KEY`].
 pub const PATHFINDING_KEY: &str = "port.yolo.pathfinding";

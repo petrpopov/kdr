@@ -1286,6 +1286,39 @@ fn the_move_cursor_shows_a_red_shortfall_when_the_price_exceeds_the_balance() {
     assert_eq!(colour, crate::logic::cursors::HINT_REFUSAL);
 }
 
+/// YOLO «вне боя без цены хода» (`port.yolo.peace_hide_move_cost`): с галкой вне боя строки цены нет, в бою есть; без галки цена есть в обоих режимах, как у оригинала.
+/// Мутация: убрать проверку боевого режима в `move_price_line` — краснеет ветка «в бою с галкой».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_peace_hide_move_cost_option_hides_the_price_only_out_of_combat() {
+    use crate::core::config::YOLO_PEACE_HIDE_MOVE_COST_KEY;
+    let Some(mut scene) = h_house_with_a_mouse() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
+    move_mouse(&mut scene, &mut ctx, x, y);
+    assert_eq!(scene.cursor_target_hex(), Some(target_hex));
+    assert_eq!(scene.cursor.manager, CursorManager::Move);
+    for (option, combat, shown) in [
+        (false, false, true),
+        (false, true, true),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        set_test_flag(YOLO_PEACE_HIDE_MOVE_COST_KEY, Some(option));
+        scene.debug_pin_combat_mode(Some(combat));
+        assert_eq!(
+            scene.cursor_hint_lines()[0].is_some(),
+            shown,
+            "галка {option}, бой {combat}"
+        );
+    }
+    set_test_flag(YOLO_PEACE_HIDE_MOVE_COST_KEY, None);
+}
+
 /// Двойной клик по гексу ≙ `ActivityInputManager` (`sub_569E80` → режим `2` → `sub_4507D0`/`sub_450130`): второй клик пары, пришедший ВО ВРЕМЯ ходьбы, доигрывает путь за кадр. Одиночный клик (контроль) ходьбу не ускоряет и закрывает мгновенный режим насовсем.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

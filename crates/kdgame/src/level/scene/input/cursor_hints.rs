@@ -376,6 +376,10 @@ impl GameScene {
     #[must_use]
     fn move_price_line(&self) -> Option<(String, u32)> {
         use crate::logic::cursors::{HINT_REFUSAL, HINT_TEXT};
+        // {ВЫВ решение порта} YOLO «вне боя без цены хода»: у оригинала строка есть и вне боя.
+        if !self.combat_mode() && yolo_on(crate::core::config::YOLO_PEACE_HIDE_MOVE_COST_KEY) {
+            return None;
+        }
         let actor = self.world.selected?;
         let target = self.cursor_target_hex()?;
         let placement = self.try_body(actor)?;

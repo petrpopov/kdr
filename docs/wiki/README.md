@@ -105,6 +105,7 @@
 - [`port.yolo.music_no_heavy`](yolo.md#portyolomusic_no_heavy) — Не включать тяжёлую тему боя
 - [`port.yolo.music_peace_only`](yolo.md#portyolomusic_peace_only) — Всегда мирная музыка
 - [`port.yolo.pathfinding`](yolo.md#portyolopathfinding) — Поиск пути
+- [`port.yolo.peace_hide_move_cost`](yolo.md#portyolopeace_hide_move_cost) — Без цены хода вне боя
 - [`port.yolo.push_ally`](yolo.md#portyolopush_ally) — Подвинуть союзника
 - [`port.yolo.run_accuracy_penalty`](yolo.md#portyolorun_accuracy_penalty) — Штраф точности за бег, %
 - [`port.yolo.script_doors_no_wait`](yolo.md#portyoloscript_doors_no_wait) — Не ждать скриптовых дверей

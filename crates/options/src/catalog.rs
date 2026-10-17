@@ -92,6 +92,7 @@ pub fn yolo_section(key: &str) -> &'static str {
         | "port.yolo.concurrent_orders"
         | "port.yolo.script_doors_no_wait"
         | "port.yolo.squad_group"
+        | "port.yolo.peace_hide_move_cost"
         | "port.yolo.board_trams" => "Тактика",
         _ => "Затеи YOLO",
     }
@@ -468,6 +469,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.pathfinding", G::Yolo, Basic, K::Choice(PATHFINDING_MODES), D::Int(0),
         "Поиск пути", "Другие способы дают путь той же длины, но другой формы.",
         "Ключ порта: у оригинала один способ (sub_55A080 + sub_55A720). Проверка в коде — logic::path::PathAlgo::configured()."),
+    p("port.yolo.peace_hide_move_cost", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Без цены хода вне боя", "Вне боя курсор над клеткой не показывает, сколько очков действия стоит дойти до неё. В бою цена видна, как обычно.",
+        "Ключ порта: у оригинала ходовой курсор (MoveCursorMgr::test sub_563700, визитор sub_572470) подписывает цену и вне боя, гейт sub_5C3800 лишь отключает нехватку. Читает level::scene::input::cursor_hints (move_price_line)."),
     p("port.yolo.push_ally", G::Yolo, Basic, K::Bool, D::Int(0),
         "Подвинуть союзника", "Зажмите «Подвинуть» (D) и щёлкните по союзнику рядом — он шагнёт в сторону. В бою стоит очков действия.",
         "Ключ порта: у оригинала такой возможности нет (его режим «обмен» Swap не подключён и меняет предметы, а не двигает тело)."),
@@ -818,7 +822,7 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(real.len(), original + 40, "плюс сорок ключей порта");
+        assert_eq!(real.len(), original + 41, "плюс сорок один ключ порта");
     }
 
     #[test]
