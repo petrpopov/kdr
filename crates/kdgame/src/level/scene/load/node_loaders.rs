@@ -216,6 +216,7 @@ impl GameScene {
             corpses: Some(self.saved_corpses()),
             helper: crate::logic::helper::saved(),
             hero_roster: Some(crate::logic::squad::roster::peek(|roster| roster.saved())),
+            hero_roster_rev: Some(crate::logic::saves::HERO_ROSTER_REV),
             game_stats: Some(crate::logic::game_stats::snapshot()),
             // YOLO: незавершённые штрафы вынутых имплантов (в `SaveBody` их нет).
             implant_penalties: {

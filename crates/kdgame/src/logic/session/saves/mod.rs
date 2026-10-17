@@ -13,6 +13,8 @@
 //!   `None`. Интерфейс (панель SaveLoad, F5/F9, `-load`) — вне модуля.
 
 pub mod msav;
+#[cfg(test)]
+mod roster_tests;
 
 use crate::data::Assets;
 use crate::logic::carried::Carried;
@@ -36,6 +38,11 @@ pub const SAVE_FORMAT: &str = "kdr-save";
 /// JSON прежней версии читается, недостающий кусок — `None`. Версию поднимать только при
 /// НЕСОВМЕСТИМОМ изменении (переименование, смена смысла поля).
 pub const SAVE_FORMAT_VERSION: u32 = 9;
+
+/// Ревизия куска «список допущенных героев» ([`SaveData::hero_roster_rev`]): `2` — список,
+/// которому можно верить как есть (новая игра и загрузка заменяют его целиком). Первая ревизия —
+/// кусок без отметки: его писали сборки, где список переживал новую игру и загрузку.
+pub const HERO_ROSTER_REV: u32 = 2;
 
 /// Самая старая версия JSON, которую читает эта сборка.
 pub const SAVE_FORMAT_FIRST_JSON: u32 = 9;
@@ -459,6 +466,13 @@ pub struct SaveData {
     /// Список допущенных героев (`add_hero`/`force_add_hero`/`remove_hero`): `sys_id` и счётчик узла. {ДИЗ sub_5C2A50} секция `logic_scr_scenes` зовёт `sub_5CA090()` + `sub_5CAE80(поток, версия)`; читатель берёт слово-метку (≥ `0xFFFFFFFE`), число пар и пары «строка, i32». Без куска после загрузки никто не допущен и вербовка закрыта. `None` — файл без куска (старые сейвы: список пуст, как раньше).
     #[serde(default)]
     pub hero_roster: Option<Vec<(String, i32)>>,
+    /// Ревизия [`SaveData::hero_roster`] — отметка порта, у оригинала её нет. [`HERO_ROSTER_REV`]:
+    /// список писала сборка, где новая игра и загрузка заменяют его целиком, ему можно верить как
+    /// есть. `None` — сейв более ранней сборки: список протекал из прошлой партии или прошлого сейва
+    /// того же запуска (или его нет вовсе), и загрузка восстанавливает его из состояния скриптов
+    /// ([`crate::logic::pol::hero_tally`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hero_roster_rev: Option<u32>,
     /// YOLO «статистика игры» ([`crate::logic::game_stats`]): убитые отрядом и закрытые задания за партию. Кусок ПОРТА, у оригинала его нет; `None`/нет в файле (старый сейв порта, импорт `.sav`) — счёт с нуля.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_stats: Option<crate::logic::game_stats::GameStats>,
@@ -519,6 +533,7 @@ impl SaveData {
             helper: None,
             implant_penalties: None,
             hero_roster: None,
+            hero_roster_rev: None,
             game_stats: None,
         }
     }
@@ -870,6 +885,7 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         // Кусок сцены (снимает `GameScene::snapshot`).
         implant_penalties: None,
         hero_roster: Some(crate::logic::squad::roster::peek(|roster| roster.saved())),
+        hero_roster_rev: Some(HERO_ROSTER_REV),
         game_stats: Some(crate::logic::game_stats::snapshot()),
     })
 }
@@ -924,12 +940,47 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     if let Some(records) = &data.hero_records {
         crate::logic::hero_records::replace_all(records);
     }
-    if let Some(roster) = &data.hero_roster {
-        crate::logic::squad::roster::with(|live| live.restore(roster));
-    }
+    // Список допущенных ЗАМЕНЯЕТСЯ всегда, есть кусок или нет: {ДИЗ} чтение `sub_5C2A50` начинается со
+    // стёрки `sub_5C2970` → `sub_5CAC80` (таблица `+0x8C`), потом пары `sub_5CAE80`.
+    let roster = saved_or_rebuilt_roster(data);
+    crate::logic::squad::roster::with(|live| live.restore(&roster));
     // Счёт партии ставится всегда: сейв без куска (старый сейв порта, импорт `.sav` оригинала) — нули, а не счёт той партии, что шла до загрузки.
     crate::logic::game_stats::replace(data.game_stats.as_ref());
     Ok(())
+}
+
+/// Список допущенных героев, который ляжет в живой синглтон при загрузке `data`.
+///
+/// Сейв ревизии [`HERO_ROSTER_REV`] (и импорт `.sav` оригинала) — как записан. Сейв без отметки
+/// писали сборки, где список переживал новую игру и загрузку другого сейва: в нём бывает и чужое
+/// (герой прошлой партии), и недостающее (сейв ещё без куска загружался поверх пустого списка, и
+/// закрытая до того вербовка Джерома пропадала навсегда). Для такого сейва `{ВЫВ решение порта}`
+/// список строится заново из ЕГО ЖЕ состояния скриптов — суммой исполненных глаголов героя
+/// ([`crate::logic::pol::registry::Registry::executed_hero_tally`]; почему так можно и где это приближение —
+/// в доке [`crate::logic::pol::hero_tally`]), а записанный список не берётся вовсе. Без куска
+/// скриптов строить не из чего — список пуст.
+fn saved_or_rebuilt_roster(data: &SaveData) -> Vec<(String, i32)> {
+    if let (Some(roster), Some(rev)) = (&data.hero_roster, data.hero_roster_rev) {
+        if rev >= HERO_ROSTER_REV {
+            return roster.clone();
+        }
+    }
+    if data.pol.is_none() {
+        return Vec::new();
+    }
+    let rebuilt: Vec<(String, i32)> = crate::logic::pol::runtime::peek(|runtime| {
+        runtime
+            .registry()
+            .executed_hero_tally()
+            .into_iter()
+            .collect()
+    })
+    .unwrap_or_default();
+    eprintln!(
+        "kdr saves: список допущенных героев восстановлен по скриптам сейва (записан {:?}, стал {rebuilt:?})",
+        data.hero_roster
+    );
+    rebuilt
 }
 
 /// Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,

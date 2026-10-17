@@ -386,6 +386,8 @@ fn import_scripts(
             .map(|(name, count)| (name.clone(), *count))
             .collect(),
     );
+    // Список оригинала читается как есть: `sub_5C2A50` чистит таблицу и пишет её из куска.
+    data.hero_roster_rev = Some(super::HERO_ROSTER_REV);
     let mut runtime = PolRuntime::load(assets);
     match runtime.apply_original(&campaign) {
         Ok(applied) => {

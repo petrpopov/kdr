@@ -56,6 +56,7 @@ pub mod ast;
 pub mod cond;
 pub mod counter;
 pub mod death_place;
+pub mod hero_tally;
 pub mod journal;
 pub mod lex;
 pub mod parse;
