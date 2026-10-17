@@ -243,6 +243,29 @@ impl GameScene {
         self.order_player_move_ignoring(index, target_hex, &[])
     }
 
+    /// Путь, которым [`Self::order_player_move_ignoring`] поведёт тело `index` к `target_hex`: ходоковая занятость, резерв чужих идущих путей, тела `ignore` не занимают. `None` — недостижимо (или тела/сетки нет); путь — порядком движения, без клетки старта.
+    #[must_use]
+    pub(in crate::level::scene) fn player_route_ignoring(
+        &self,
+        index: usize,
+        target_hex: usize,
+        ignore: &[usize],
+    ) -> Option<Vec<usize>> {
+        let sealed = self.world.sealed_grid.as_ref()?;
+        let placement = self.try_body(index)?;
+        let mut occupancy = self.walker_occupancy(index, placement);
+        // YOLO «приказы нескольким бойцам»: чужие идущие пути заняты (выключено — ничего).
+        self.reserve_concurrent_routes(index, ignore, &mut occupancy);
+        // YOLO «группа отряда»: свои стоя не занимают.
+        for slot in occupancy.iter_mut() {
+            if slot.is_some_and(|owner| ignore.contains(&(owner as usize))) {
+                *slot = None;
+            }
+        }
+        let field = self.walker_pass_field(index, sealed, placement.hex, &occupancy);
+        field.path_to(sealed, target_hex)
+    }
+
     /// [`Self::order_player_move`], у которого тела `ignore` (члены группы) не занимают клеток ни стоя, ни путями ([`Self::reserve_concurrent_routes`]): группа проходит сквозь своих, различаются только конечные клетки (YOLO «группа отряда», {ВЫВ решение порта}).
     pub(in crate::level::scene) fn order_player_move_ignoring(
         &mut self,
@@ -250,13 +273,13 @@ impl GameScene {
         target_hex: usize,
         ignore: &[usize],
     ) -> bool {
-        let Some(sealed) = self.world.sealed_grid.as_ref() else {
+        if self.world.sealed_grid.is_none() {
             eprintln!(
                 "kdr level {}: move order REFUSED for body #{index}: no sealed grid",
                 self.level.name
             );
             return false;
-        };
+        }
         let Some(placement) = self.try_body(index) else {
             eprintln!(
                 "kdr level {}: move order REFUSED: selected body #{index} is not on the map",
@@ -274,17 +297,7 @@ impl GameScene {
             return false;
         }
         // Снимок движения и скорость клипа проверяются (и диагностируются) в `Self::start_move_along`, который и строит ходока. Занятость — ходоковая ([`Self::walker_occupancy`]): СОБСТВЕННЫЙ габарит ходока себя не блокирует (волна должна выйти из центра footprint), ЧУЖИЕ тела для техники блокируют ЦЕЛЫМ sweep'ом габарита (`sub_55AD30` → `sub_55C3F0`, 1/3/5 клеток): поле проходимости оригинала строит отдельный визитор, которому передаётся сама сущность (`sub_55D4C0` → `sub_55A3D0`); детали не разобраны. Пешеход (`rings == 0`) получает ПОЛНУЮ одинарную занятость — пеший поток блокирует и враждебные клетки (правило «давить врагов» корпусное, [`Self::walker_occupancy`]).
-        let mut occupancy = self.walker_occupancy(index, placement);
-        // YOLO «приказы нескольким бойцам»: чужие идущие пути заняты (выключено — ничего).
-        self.reserve_concurrent_routes(index, ignore, &mut occupancy);
-        // YOLO «группа отряда»: свои стоя не занимают.
-        for slot in occupancy.iter_mut() {
-            if slot.is_some_and(|owner| ignore.contains(&(owner as usize))) {
-                *slot = None;
-            }
-        }
-        let field = self.walker_pass_field(index, sealed, start_hex, &occupancy);
-        let Some(path) = field.path_to(sealed, target_hex) else {
+        let Some(path) = self.player_route_ignoring(index, target_hex, ignore) else {
             eprintln!(
                 "kdr level {}: body #{index}: hex {target_hex} is unreachable from hex {start_hex}",
                 self.level.name

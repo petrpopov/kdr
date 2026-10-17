@@ -112,7 +112,151 @@ impl GameScene {
         self.player_input_locked()
     }
 
-    /// Групповой приказ к `target`: клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими не выдаются, клетки группы свободны), каждый идёт своим [`Self::order_player_move_ignoring`]. Камера следит за ведущим (первым пошедшим). `true` — пошёл хоть один.
+    /// Запас клеток члена группы на этот приказ: `None` — он не пойдёт (выбыл, оглушён извлечением импланта, нет снимка движения или скорости, запас `0` — гейт первого шага); вне боя запас не ограничен (очки не списываются, `mp_accounting_enabled`).
+    fn group_member_reach(&mut self, body: usize) -> Option<usize> {
+        if self.is_gone(body) || self.implant_immobilized(body) {
+            return None;
+        }
+        let budget = self.walk_budget_hexes(body);
+        if budget == 0 || self.try_body(body)?.move_speed().is_none() {
+            return None;
+        }
+        Some(if self.world.combat.current {
+            usize::try_from(budget).unwrap_or(usize::MAX)
+        } else {
+            usize::MAX
+        })
+    }
+
+    /// Куда послать каждого члена группы (порядком `world.group`) при приказе к `target`; `None` — стоит. {ВЫВ решение порта}: место, где боец РЕАЛЬНО встанет, у всех разное и не совпадает с клеткой стоящего:
+    /// * стоящие (нет запаса, [`Self::group_member_reach`]) держат свою клетку — её не раздают;
+    /// * конечные клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими и стоящими не выдаются, клетки идущих членов группы свободны); не получивший клетки — тоже стоящий;
+    /// * в бою боец встаёт там, где кончится запас: если это место занято (конечная другого, место остановки уже разобранного, клетка стоящего), он идёт к ближайшей свободной клетке назад по своему пути ([`group_cells::retreat_target`]) — такой путь не длиннее запаса, поэтому в «недошедшие» он не попадает; свободной нет — стоит.
+    ///
+    /// Каждый новый стоящий не освобождает свою клетку, а держит её — раздача повторяется, пока множество стоящих растёт.
+    pub(in crate::level::scene) fn plan_group_orders_to(
+        &mut self,
+        target: usize,
+    ) -> Vec<Option<usize>> {
+        let members = self.world.group.clone();
+        let reach: Vec<Option<usize>> = members
+            .iter()
+            .map(|&body| self.group_member_reach(body))
+            .collect();
+        let mut standing: Vec<bool> = reach.iter().map(Option::is_none).collect();
+        loop {
+            let (orders, newly) = self.plan_group_round(target, &members, &reach, &standing);
+            if newly.is_empty() {
+                return orders;
+            }
+            for member in newly {
+                standing[member] = true;
+            }
+        }
+    }
+
+    /// Один круг [`Self::plan_group_orders_to`] при известных стоящих: клетки идущим и места их остановки. Второе — члены группы, ставшие стоящими в этом круге (пусто — раздача окончательная).
+    fn plan_group_round(
+        &self,
+        target: usize,
+        members: &[usize],
+        reach: &[Option<usize>],
+        standing: &[bool],
+    ) -> (Vec<Option<usize>>, Vec<usize>) {
+        let mut orders = vec![None; members.len()];
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
+            return (orders, Vec::new());
+        };
+        let member_of = |owner: Option<u32>| {
+            owner.and_then(|owner| {
+                let owner = usize::try_from(owner).ok()?;
+                members.iter().position(|&body| body == owner)
+            })
+        };
+        // Занятость всеведущая; клетки идущих членов группы свободны, стоящие свою держат.
+        let mut occupancy = self.occupancy_by_hex();
+        for slot in occupancy.iter_mut() {
+            if member_of(*slot).is_some_and(|member| !standing[member]) {
+                *slot = None;
+            }
+        }
+        let from_target = PassField::compute(sealed, target, occupant_lookup(&occupancy));
+        let ranked = group_cells::ranked_cells(&from_target, |hex| {
+            occupancy.get(hex).copied().flatten().is_some()
+        });
+        let movers: Vec<usize> = (0..members.len()).filter(|&m| !standing[m]).collect();
+        // Достижимость — волной каждого бойца от его клетки, сквозь своих (тем же правилом, что путь [`Self::player_route_ignoring`]).
+        let fields: Vec<Option<PassField>> = movers
+            .iter()
+            .map(|&member| {
+                let body = members[member];
+                let placement = self.try_body(body)?;
+                let mut own = self.walker_occupancy(body, placement);
+                for slot in own.iter_mut() {
+                    if member_of(*slot).is_some() {
+                        *slot = None;
+                    }
+                }
+                Some(self.walker_pass_field(body, sealed, placement.hex, &own))
+            })
+            .collect();
+        let cells = group_cells::assign_group_cells(&ranked, movers.len(), |mover, hex| {
+            fields[mover]
+                .as_ref()
+                .is_some_and(|field| field.distance(hex).is_some())
+        });
+        let newly: Vec<usize> = movers
+            .iter()
+            .zip(&cells)
+            .filter(|(_, cell)| cell.is_none())
+            .map(|(&member, _)| member)
+            .collect();
+        if !newly.is_empty() {
+            return (orders, newly);
+        }
+        // Места остановки: конечные клетки всех идущих и клетки стоящих заняты; разобранный боец занимает своё место.
+        let mut taken: std::collections::HashSet<usize> = cells.iter().flatten().copied().collect();
+        for (member, &body) in members.iter().enumerate() {
+            if standing[member] {
+                if let Some(placement) = self.try_body(body) {
+                    taken.insert(placement.hex);
+                }
+            }
+        }
+        let mut newly = Vec::new();
+        for (&member, cell) in movers.iter().zip(cells) {
+            let Some(cell) = cell else { continue };
+            let body = members[member];
+            let reach = reach[member].unwrap_or(0);
+            let route = self
+                .player_route_ignoring(body, cell, members)
+                .unwrap_or_default();
+            // Где кончится запас — туда и встанет; приказ остаётся к конечной клетке (запас короче — боец «недошедший», как одиночный).
+            let natural = route.get(route.len().min(reach).wrapping_sub(1)).copied();
+            let stop = group_cells::retreat_target(&route, reach, |hex| {
+                hex != cell && taken.contains(&hex)
+            });
+            match stop {
+                Some(stop) => {
+                    taken.insert(stop);
+                    orders[member] = Some(if Some(stop) == natural {
+                        cell
+                    } else {
+                        eprintln!(
+                            "kdr level {}: group order: body #{body} would stop on a held cell \
+                             short of hex {cell} -- sent to hex {stop} instead",
+                            self.level.name
+                        );
+                        stop
+                    });
+                }
+                None => newly.push(member),
+            }
+        }
+        (orders, newly)
+    }
+
+    /// Групповой приказ к `target`: клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими не выдаются, клетки группы свободны), каждый идёт своим [`Self::order_player_move_ignoring`] к клетке из [`Self::plan_group_orders_to`]. Камера следит за ведущим (первым пошедшим). `true` — пошёл хоть один.
     pub(in crate::level::scene) fn order_group_to_hex(&mut self, target: usize) -> bool {
         if self.world.group.is_empty() || self.group_order_locked() {
             eprintln!(
@@ -123,43 +267,8 @@ impl GameScene {
             );
             return false;
         }
-        let Some(sealed) = self.world.sealed_grid.as_ref() else {
-            return false;
-        };
         let members = self.world.group.clone();
-        let is_member = |owner: Option<u32>| {
-            owner.is_some_and(|owner| usize::try_from(owner).is_ok_and(|n| members.contains(&n)))
-        };
-        // Занятость всеведущая; клетки самих членов группы свободны.
-        let mut occupancy = self.occupancy_by_hex();
-        for slot in occupancy.iter_mut() {
-            if is_member(*slot) {
-                *slot = None;
-            }
-        }
-        let from_target = PassField::compute(sealed, target, occupant_lookup(&occupancy));
-        let ranked = group_cells::ranked_cells(&from_target, |hex| {
-            occupancy.get(hex).copied().flatten().is_some()
-        });
-        // Достижимость — волной каждого бойца от его клетки, сквозь своих.
-        let fields: Vec<Option<PassField>> = members
-            .iter()
-            .map(|&body| {
-                let placement = self.try_body(body)?;
-                let mut own = self.walker_occupancy(body, placement);
-                for slot in own.iter_mut() {
-                    if is_member(*slot) {
-                        *slot = None;
-                    }
-                }
-                Some(self.walker_pass_field(body, sealed, placement.hex, &own))
-            })
-            .collect();
-        let cells = group_cells::assign_group_cells(&ranked, members.len(), |member, hex| {
-            fields[member]
-                .as_ref()
-                .is_some_and(|field| field.distance(hex).is_some())
-        });
+        let cells = self.plan_group_orders_to(target);
         let mut walkers = Vec::new();
         for (&body, cell) in members.iter().zip(cells) {
             let Some(cell) = cell else {

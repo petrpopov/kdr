@@ -43,6 +43,22 @@ pub fn assign_group_cells(
         .collect()
 }
 
+/// Куда на самом деле послать бойца, идущего по `path` (порядок движения, без клетки старта) с
+/// запасом `reach` клеток: встанет он на последней клетке пути, до которой хватит запаса, — если
+/// она занята (`taken`: чужая конечная, чужое место остановки, клетка стоящего), отступить по пути
+/// назад до ближайшей свободной. `None` — свободной нет до самого старта (или запаса нет), боец
+/// стоит. {ВЫВ решение порта}: отступивший получает путь не длиннее запаса и потому не попадает в
+/// «недошедшие».
+#[must_use]
+pub fn retreat_target(
+    path: &[usize],
+    reach: usize,
+    taken: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let stop = path.len().min(reach);
+    path[..stop].iter().rev().copied().find(|&hex| !taken(hex))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +163,36 @@ mod tests {
         let ranked = ranked_cells(&field, |_| false);
         let cells = assign_group_cells(&ranked, 3, |_, _| true);
         assert_eq!(cells, vec![Some(0), Some(1), Some(2)]);
+    }
+
+    #[test]
+    fn a_free_stop_is_kept() {
+        assert_eq!(
+            retreat_target(&[1, 2, 3, 4], 9, |_| false),
+            Some(4),
+            "весь путь"
+        );
+        assert_eq!(
+            retreat_target(&[1, 2, 3, 4], 2, |_| false),
+            Some(2),
+            "до запаса"
+        );
+    }
+
+    #[test]
+    fn a_taken_stop_retreats_to_the_nearest_free_cell_behind() {
+        assert_eq!(retreat_target(&[1, 2, 3, 4], 3, |hex| hex == 3), Some(2));
+        assert_eq!(
+            retreat_target(&[1, 2, 3, 4], 4, |hex| hex >= 3),
+            Some(2),
+            "две занятые подряд"
+        );
+    }
+
+    #[test]
+    fn with_no_free_cell_or_no_points_the_member_stays() {
+        assert_eq!(retreat_target(&[1, 2], 2, |_| true), None);
+        assert_eq!(retreat_target(&[1, 2], 0, |_| false), None);
+        assert_eq!(retreat_target(&[], 5, |_| false), None);
     }
 }

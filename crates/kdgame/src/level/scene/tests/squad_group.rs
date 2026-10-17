@@ -496,3 +496,101 @@ fn a_halted_mate_does_not_stop_on_a_standing_mates_cell() {
 fn the_spotter_does_not_stop_on_a_standing_mates_cell() {
     group_halt_on_a_mate_cell(true);
 }
+
+/// Бой: у бойца нет очков — он стоит, и его клетку никто из группы не получает, даже если щёлкнули прямо в неё.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn in_combat_a_member_without_points_keeps_his_cell() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    scene.debug_pin_combat_mode(Some(true));
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let still = members[2];
+    // Идущим очков с запасом на любой путь: проверяется раздача, а не нехватка.
+    for &body in &members[..2] {
+        scene.body_mut(body).current_mp = Some(9_999);
+        scene.refresh_movement_of(body);
+    }
+    scene.body_mut(still).current_mp = Some(0);
+    scene.refresh_movement_of(still);
+    let held = scene.body(still).hex;
+    let plan = scene.plan_group_orders_to(held);
+    assert_eq!(plan[2], None, "стоящему приказа нет");
+    assert!(
+        !plan.contains(&Some(held)),
+        "его клетку не раздали: {plan:?}"
+    );
+    assert!(scene.order_group_to_hex(held), "группа пошла");
+    assert!(
+        !scene.movement.group_walkers.contains(&still),
+        "без очков не пошёл"
+    );
+    run_out(&mut scene);
+    assert_eq!(scene.body(still).hex, held, "стоит на своей");
+    for (&body, cell) in members.iter().zip(&plan) {
+        if let Some(cell) = cell {
+            assert_eq!(scene.body(body).hex, *cell, "#{body} дошёл до своей клетки");
+        }
+    }
+    let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
+    let mut unique = ends.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
+    done();
+}
+
+/// Бой: у бойца очков ровно до клетки стоящего на его пути — он отступает на клетку раньше и в «недошедшие» не попадает; клетки всех разные.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn in_combat_a_member_short_of_points_does_not_stop_on_a_held_cell() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    scene.debug_pin_combat_mode(Some(true));
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    let (short, still) = (members[1], members[2]);
+    // Конечная клетка второго при полном запасе и его путь к ней.
+    let plan = scene.plan_group_orders_to(target);
+    let end = plan[1].expect("второму клетка есть");
+    let path = scene
+        .player_route_ignoring(short, end, &members)
+        .expect("путь второго");
+    assert!(path.len() > 3, "путь длинный: {path:?}");
+    let held = path[1];
+    // Третий без очков стоит на второй клетке пути второго, у второго очков ровно на две клетки.
+    let center = scene.world.sealed_grid.as_ref().expect("сетка").hexes[held].center;
+    scene.body_mut(still).hex = held;
+    scene.body_mut(still).position = center;
+    scene.body_mut(still).current_mp = Some(0);
+    scene.refresh_movement_of(still);
+    let per_hex = scene
+        .body(short)
+        .movement
+        .as_ref()
+        .expect("снимок")
+        .mp_per_hex;
+    scene.body_mut(short).current_mp = Some(2 * per_hex);
+    assert_eq!(scene.walk_budget_hexes(short), 2, "запас на две клетки");
+    assert_eq!(
+        scene
+            .player_route_ignoring(short, end, &members)
+            .map(|route| route[1]),
+        Some(held),
+        "путь второго идёт через стоящего"
+    );
+    assert!(scene.order_group_to_hex(target), "группа пошла");
+    run_out(&mut scene);
+    assert_eq!(scene.body(still).hex, held, "третий стоит");
+    assert_eq!(scene.body(short).hex, path[0], "второй отступил на клетку");
+    assert!(
+        scene.turn.walkers.target_of(short).is_none(),
+        "отступивший не в недошедших"
+    );
+    let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
+    let mut unique = ends.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
+    done();
+}
