@@ -22,7 +22,8 @@ pub fn ranked_cells(field: &PassField, occupied: impl Fn(usize) -> bool) -> Vec<
 }
 
 /// Сколько клеток кучки вокруг точки на каждого бойца, кроме взявшего точку, перебирает
-/// [`assign_group_cells`]: первые по [`ranked_cells`], до которых дойдёт хоть кто-то из них.
+/// [`assign_group_cells`]: первые по [`ranked_cells`], до которых дойдёт хоть кто-то из них, и
+/// ещё первые столько же доступных КАЖДОМУ.
 pub const CANDIDATES_PER_MEMBER: usize = 3;
 
 /// Больше бойцов (без взявшего точку) точный перебор не берёт: раздача по порядку (запасной путь,
@@ -34,8 +35,10 @@ const EXACT_MEMBERS: usize = 12;
 /// дойдёт. {ВЫВ решение порта}, чтобы пути группы не перекрещивались:
 /// * точка (первая из `ranked`, до которой дойдёт хоть кто-то) — тому, чей путь до неё короче;
 ///   при равенстве — первому по порядку;
-/// * остальным — клетки из первых [`CANDIDATES_PER_MEMBER`] × (их число) клеток `ranked` после
-///   точки, до которых дойдёт хоть кто-то из них. Раздача точная, лучшая по порядку признаков:
+/// * остальным — клетки окна: первые [`CANDIDATES_PER_MEMBER`] × (их число) клеток `ranked` после
+///   точки, до которых дойдёт хоть кто-то из них, плюс первые [`CANDIDATES_PER_MEMBER`] доступные
+///   каждому (боец с узкой доступностью — габарит, своя занятость — иначе мог не найти в окне ни
+///   одной своей). Раздача точная, лучшая по порядку признаков:
 ///   1. как можно больше получивших клетку;
 ///   2. наименьшая сумма `ring` — кучка плотная: ближнее к точке кольцо занято раньше дальнего
 ///      (иначе в коридоре шириной в клетку бойцы вставали бы, не дойдя, с дырами до точки);
@@ -44,6 +47,8 @@ const EXACT_MEMBERS: usize = 12;
 ///   4. наименьшая сумма квадратов длин: при равных суммах — ровные пути (в коридоре любая
 ///      раздача даёт одну сумму, а без обгона — меньшие квадраты);
 ///   5. ранние по порядку бойцы получают более ранние по `ranked` клетки.
+/// * оставшийся и после этого без клетки (несколько бойцов делят одни и те же клетки окна)
+///   добирает по порядку бойцов первую ещё не выданную доступную ему клетку из всего `ranked`.
 ///
 /// `None` — клетки не хватило (или ни до одной не дойти), боец стоит.
 #[must_use]
@@ -68,11 +73,27 @@ pub fn assign_group_cells(
     if rest.is_empty() {
         return cells;
     }
-    let candidates: Vec<usize> = ranked[point_rank + 1..]
+    let after_point = &ranked[point_rank + 1..];
+    let mut window: std::collections::HashSet<usize> = after_point
         .iter()
         .copied()
         .filter(|&hex| rest.iter().any(|&member| cost(member, hex).is_some()))
         .take(CANDIDATES_PER_MEMBER * rest.len())
+        .collect();
+    for &member in &rest {
+        window.extend(
+            after_point
+                .iter()
+                .copied()
+                .filter(|&hex| cost(member, hex).is_some())
+                .take(CANDIDATES_PER_MEMBER),
+        );
+    }
+    // Кандидаты — порядком `ranked`.
+    let candidates: Vec<usize> = after_point
+        .iter()
+        .copied()
+        .filter(|hex| window.contains(hex))
         .collect();
     // Таблица цен: строка — боец из `rest`, столбец — кандидат.
     let table: Vec<Vec<Option<u32>>> = rest
@@ -87,6 +108,17 @@ pub fn assign_group_cells(
     };
     for (&member, pick) in rest.iter().zip(picks) {
         cells[member] = pick.map(|column| candidates[column]);
+    }
+    // Добор: оставшемуся без клетки — первая не выданная доступная ему из всего списка.
+    for &member in &rest {
+        if cells[member].is_some() {
+            continue;
+        }
+        let spare = after_point
+            .iter()
+            .copied()
+            .find(|&hex| !cells.contains(&Some(hex)) && cost(member, hex).is_some());
+        cells[member] = spare;
     }
     cells
 }
@@ -384,6 +416,64 @@ mod tests {
             "за стеной без обхода клетки нет вовсе"
         );
         assert_eq!(&ranked[..2], &[2, 1]);
+    }
+
+    /// Боец с узкой доступностью (габарит, своя занятость): его третья доступная клетка лежит за
+    /// окном «3 × число бойцов» — окно её всё равно берёт (первые три доступные каждому).
+    #[test]
+    fn the_window_holds_each_members_first_reachable_cells() {
+        let ranked: Vec<usize> = (0..=60).collect();
+        // Точка 0 — только бойцу 0. Боец 1 доходит до 1..=20, бойцы 2 и 3 — только до 1, 2, а
+        // боец 3 ещё до 50 (третья его клетка, за окном из девяти).
+        let cells = assign_group_cells(
+            &ranked,
+            4,
+            |_| 0,
+            |member, hex| {
+                let reach = match member {
+                    0 => hex == 0,
+                    1 => (1..=20).contains(&hex),
+                    2 => hex == 1 || hex == 2,
+                    _ => hex == 1 || hex == 2 || hex == 50,
+                };
+                reach.then_some(1)
+            },
+        );
+        assert!(
+            cells.iter().all(Option::is_some),
+            "клетка каждому: {cells:?}"
+        );
+        assert_eq!(cells[3], Some(50), "третьему — его дальняя клетка");
+    }
+
+    /// Четверо делят три одни и те же клетки: точная раздача оставляет одного без клетки — тот
+    /// добирает первую ещё не выданную доступную ему клетку из всего списка.
+    #[test]
+    fn a_member_left_without_a_cell_takes_the_next_free_one_from_the_whole_list() {
+        let ranked: Vec<usize> = (0..=80).collect();
+        let cells = assign_group_cells(
+            &ranked,
+            6,
+            |_| 0,
+            |member, hex| {
+                let reach = match member {
+                    0 => hex == 0,
+                    1 => (1..=20).contains(&hex),
+                    2 | 3 => (1..=3).contains(&hex),
+                    4 => (1..=3).contains(&hex) || hex == 60,
+                    _ => (1..=3).contains(&hex) || hex == 70,
+                };
+                reach.then_some(1)
+            },
+        );
+        assert!(
+            cells.iter().all(Option::is_some),
+            "клетка каждому: {cells:?}"
+        );
+        let mut unique: Vec<usize> = cells.iter().flatten().copied().collect();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), cells.len(), "клетки разные: {cells:?}");
     }
 
     #[test]
