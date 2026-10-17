@@ -3,6 +3,7 @@
 //! {ВЫВ решение порта} У оригинала игрок выделяет одно тело (`GameForm+0x30`); групповая ходьба `PoL::MultiMoveActivity` (`sub_5ADBC0`) есть только у скриптов. Функция живёт за галкой и общим YOLO; выключено — ни одна клавиша сюда не ведёт.
 
 use crate::level::scene::*;
+use crate::logic::group_cells;
 
 impl GameScene {
     /// Включена ли функция (общий YOLO и своя галка).
@@ -93,6 +94,139 @@ impl GameScene {
         if self.world.group.len() == 1 {
             let last = self.world.group.remove(0);
             self.select(last);
+        }
+    }
+
+    /// Идёт ли групповой приказ: кто-то из его ходоков ещё в пути.
+    #[must_use]
+    pub(in crate::level::scene) fn group_walk_in_flight(&self) -> bool {
+        self.movement
+            .active
+            .iter()
+            .any(|active| self.movement.group_walkers.contains(&active.index))
+    }
+
+    /// Заперт ли групповой приказ: как одиночный ([`Self::player_input_locked`]); второй приказ посреди групповой ходьбы не принимается (подмена приказа на ходу строит путь от клетки старта и берёт плату второй раз — doc [`Self::start_move_to_cursor`]).
+    #[must_use]
+    pub(in crate::level::scene) fn group_order_locked(&self) -> bool {
+        self.player_input_locked()
+    }
+
+    /// Групповой приказ к `target`: клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими не выдаются, клетки группы свободны), каждый идёт своим [`Self::order_player_move_ignoring`]. Камера следит за ведущим (первым пошедшим). `true` — пошёл хоть один.
+    pub(in crate::level::scene) fn order_group_to_hex(&mut self, target: usize) -> bool {
+        if self.world.group.is_empty() || self.group_order_locked() {
+            eprintln!(
+                "kdr level {}: group order to hex {target} REFUSED (group={:?}, locked={})",
+                self.level.name,
+                self.world.group,
+                self.group_order_locked()
+            );
+            return false;
+        }
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
+            return false;
+        };
+        let members = self.world.group.clone();
+        let is_member = |owner: Option<u32>| {
+            owner.is_some_and(|owner| usize::try_from(owner).is_ok_and(|n| members.contains(&n)))
+        };
+        // Занятость всеведущая; клетки самих членов группы свободны.
+        let mut occupancy = self.occupancy_by_hex();
+        for slot in occupancy.iter_mut() {
+            if is_member(*slot) {
+                *slot = None;
+            }
+        }
+        let from_target = PassField::compute(sealed, target, occupant_lookup(&occupancy));
+        let ranked = group_cells::ranked_cells(&from_target, |hex| {
+            occupancy.get(hex).copied().flatten().is_some()
+        });
+        // Достижимость — волной каждого бойца от его клетки, сквозь своих.
+        let fields: Vec<Option<PassField>> = members
+            .iter()
+            .map(|&body| {
+                let placement = self.try_body(body)?;
+                let mut own = self.walker_occupancy(body, placement);
+                for slot in own.iter_mut() {
+                    if is_member(*slot) {
+                        *slot = None;
+                    }
+                }
+                Some(self.walker_pass_field(body, sealed, placement.hex, &own))
+            })
+            .collect();
+        let cells = group_cells::assign_group_cells(&ranked, members.len(), |member, hex| {
+            fields[member]
+                .as_ref()
+                .is_some_and(|field| field.distance(hex).is_some())
+        });
+        let mut walkers = Vec::new();
+        for (&body, cell) in members.iter().zip(cells) {
+            let Some(cell) = cell else {
+                eprintln!(
+                    "kdr level {}: group order: body #{body} gets no free cell near hex {target}",
+                    self.level.name
+                );
+                continue;
+            };
+            if self.order_player_move_ignoring(body, cell, &members) {
+                walkers.push(body);
+            }
+        }
+        // Камера — за ведущим: слежение остальных ходоков группы снимается.
+        if let Some(&leader) = walkers.first() {
+            self.rig
+                .takes
+                .retain(|take| take.owner() == leader || !walkers.contains(&take.owner()));
+        }
+        let started: Vec<usize> = walkers
+            .into_iter()
+            .filter(|&body| {
+                self.movement
+                    .active
+                    .iter()
+                    .any(|active| active.index == body)
+            })
+            .collect();
+        eprintln!(
+            "kdr level {}: group order to hex {target}: walking {started:?} (YOLO squad_group)",
+            self.level.name
+        );
+        self.movement.group_walkers.clone_from(&started);
+        self.movement.group_halt = false;
+        self.tag_group_undo(&started);
+        !started.is_empty()
+    }
+
+    /// Кадр ходьбы: групповой приказ закрыт, когда никто из его ходоков уже не идёт.
+    pub(in crate::level::scene) fn close_finished_group_walk(&mut self) {
+        if !self.movement.group_walkers.is_empty() && !self.group_walk_in_flight() {
+            self.movement.group_walkers.clear();
+            self.movement.group_halt = false;
+        }
+    }
+
+    /// Менеджер курсора при группе: над интерфейсом — как был; над своим бойцом — выбор (щелчок выделит только его); над клеткой — ход; иначе (враг, дверь, предмет) — ничего: групповой стрельбы и действий нет. Без группы — `chosen` как есть.
+    #[must_use]
+    pub(in crate::level::scene) fn group_cursor_manager(
+        &self,
+        chosen: CursorManager,
+    ) -> CursorManager {
+        if self.world.group.is_empty() || chosen == CursorManager::Menu {
+            return chosen;
+        }
+        match self.cursor.pick {
+            Some(Pick::Body { id, .. })
+                if self
+                    .world
+                    .entities
+                    .entry(id as usize)
+                    .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD) =>
+            {
+                CursorManager::Select
+            }
+            _ if self.cursor_target_hex().is_some() => CursorManager::Move,
+            _ => CursorManager::Null,
         }
     }
 }

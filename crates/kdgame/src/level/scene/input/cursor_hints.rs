@@ -151,6 +151,8 @@ impl GameScene {
             cursor_manager::adviser(self.input.held_keys, self.sticky_modes()),
             self.cursor_target(),
         );
+        // YOLO «группа отряда»: при группе — свой выбор менеджера (выбрать / идти / ничего).
+        let manager = self.group_cursor_manager(manager);
         self.cursor.manager = manager;
         manager
     }
@@ -388,7 +390,7 @@ impl GameScene {
         let sealed = self.world.sealed_grid.as_ref()?;
         let mut occupancy = self.walker_occupancy(actor, placement);
         // YOLO «приказы нескольким бойцам»: цена — по тому же пути, что построит приказ ([`Self::reserve_concurrent_routes`]).
-        self.reserve_concurrent_routes(actor, &mut occupancy);
+        self.reserve_concurrent_routes(actor, &[], &mut occupancy);
         let field = PassField::compute(sealed, placement.hex, occupant_lookup(&occupancy));
         let hexes = i64::from(field.distance(target)?);
         let mut price = hexes * i64::from(movement.mp_per_hex);

@@ -93,6 +93,13 @@ impl GameScene {
                 }
             }
             CursorManager::Move => {
+                // YOLO «группа отряда»: щелчок по полу при группе — групповой приказ.
+                if !self.world.group.is_empty() {
+                    if let Some(target) = self.cursor_target_hex() {
+                        self.order_group_to_hex(target);
+                    }
+                    return;
+                }
                 // Приказ идти наполняет `EntityMoveManager` (`sub_56BB00`), и ТАМ же живёт «нет водителя»: машина без водителя ОБНУЛЯЕТ сущность менеджера (`{ДИЗ 0x56BBC5: mov [esi+4], 0}`), и слот 1 исполнения (`sub_568480`: `this+20 == 0` → return 0) хода не делает.
                 if self.warn_if_the_move_order_has_no_driver() {
                     return;
@@ -233,6 +240,16 @@ impl GameScene {
         index: usize,
         target_hex: usize,
     ) -> bool {
+        self.order_player_move_ignoring(index, target_hex, &[])
+    }
+
+    /// [`Self::order_player_move`], у которого тела `ignore` (члены группы) не занимают клеток ни стоя, ни путями ([`Self::reserve_concurrent_routes`]): группа проходит сквозь своих, различаются только конечные клетки (YOLO «группа отряда», {ВЫВ решение порта}).
+    pub(in crate::level::scene) fn order_player_move_ignoring(
+        &mut self,
+        index: usize,
+        target_hex: usize,
+        ignore: &[usize],
+    ) -> bool {
         let Some(sealed) = self.world.sealed_grid.as_ref() else {
             eprintln!(
                 "kdr level {}: move order REFUSED for body #{index}: no sealed grid",
@@ -259,7 +276,13 @@ impl GameScene {
         // Снимок движения и скорость клипа проверяются (и диагностируются) в `Self::start_move_along`, который и строит ходока. Занятость — ходоковая ([`Self::walker_occupancy`]): СОБСТВЕННЫЙ габарит ходока себя не блокирует (волна должна выйти из центра footprint), ЧУЖИЕ тела для техники блокируют ЦЕЛЫМ sweep'ом габарита (`sub_55AD30` → `sub_55C3F0`, 1/3/5 клеток): поле проходимости оригинала строит отдельный визитор, которому передаётся сама сущность (`sub_55D4C0` → `sub_55A3D0`); детали не разобраны. Пешеход (`rings == 0`) получает ПОЛНУЮ одинарную занятость — пеший поток блокирует и враждебные клетки (правило «давить врагов» корпусное, [`Self::walker_occupancy`]).
         let mut occupancy = self.walker_occupancy(index, placement);
         // YOLO «приказы нескольким бойцам»: чужие идущие пути заняты (выключено — ничего).
-        self.reserve_concurrent_routes(index, &mut occupancy);
+        self.reserve_concurrent_routes(index, ignore, &mut occupancy);
+        // YOLO «группа отряда»: свои стоя не занимают.
+        for slot in occupancy.iter_mut() {
+            if slot.is_some_and(|owner| ignore.contains(&(owner as usize))) {
+                *slot = None;
+            }
+        }
         let field = self.walker_pass_field(index, sealed, start_hex, &occupancy);
         let Some(path) = field.path_to(sealed, target_hex) else {
             eprintln!(

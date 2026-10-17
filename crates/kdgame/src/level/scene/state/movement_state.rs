@@ -32,6 +32,10 @@ pub(in crate::level::scene) struct MovementState {
     /// Живой `FirstPhraseDrv` ходьбы игрока (1.8, [`FirstPhraseRun`]): один на сцену — ход отдаёт
     /// приказ одному бойцу за раз, а держащий драйвер запирает ввод.
     pub(in crate::level::scene) first_phrase: Option<FirstPhraseRun>,
+    /// YOLO «группа отряда»: тела, идущие по последнему групповому приказу (порядок раздачи, первый — ведущий). Снимается, когда никто из них уже не идёт ([`GameScene::close_finished_group_walk`]).
+    pub(in crate::level::scene) group_walkers: Vec<usize>,
+    /// YOLO «группа отряда»: один из группы встал (замечен враг) — остальные встают в этом же кадре.
+    pub(in crate::level::scene) group_halt: bool,
 }
 
 impl MovementState {

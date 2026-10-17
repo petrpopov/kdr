@@ -468,6 +468,8 @@ impl GameScene {
             script_tickets: BTreeMap::new(),
             next_script_ticket: 1,
             first_phrase: None,
+            group_walkers: Vec::new(),
+            group_halt: false,
         }
     }
 

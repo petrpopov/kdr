@@ -68,7 +68,7 @@ impl GameScene {
     }
 
     /// Общая часть двух ослабленных проверок: чей ход, защёлка разговора, дверь — как у [`Self::player_input_locked`]; активности — [`Self::concurrent_blocker_in_flight`].
-    fn concurrent_gate_locked(&self) -> bool {
+    pub(in crate::level::scene) fn concurrent_gate_locked(&self) -> bool {
         self.concurrent_blocker_in_flight()
             || !self.player_side_has_the_turn()
             || self.world.talk_hold
@@ -111,10 +111,11 @@ impl GameScene {
         }
     }
 
-    /// Резервирование клеток для приказа идти бойцу `walker`: остаток пути каждой ДРУГОЙ ходьбы, допускающей чужие приказы, вместе с клеткой, где тело сейчас, и его габаритом, помечается занятым этим ходоком. Выключено — ничего.
+    /// Резервирование клеток для приказа идти бойцу `walker`: остаток пути каждой ДРУГОЙ ходьбы, допускающей чужие приказы, вместе с клеткой, где тело сейчас, и его габаритом, помечается занятым этим ходоком. Ходьбы тел `ignore` (члены группы, YOLO «группа отряда») не резервируются. Выключено — ничего.
     pub(in crate::level::scene) fn reserve_concurrent_routes(
         &self,
         walker: usize,
+        ignore: &[usize],
         occupancy: &mut [Option<u32>],
     ) {
         if !self.concurrent_orders_on() {
@@ -124,7 +125,10 @@ impl GameScene {
             return;
         };
         for active in &self.movement.active {
-            if active.index == walker || !self.walk_admits_other_orders(active) {
+            if active.index == walker
+                || ignore.contains(&active.index)
+                || !self.walk_admits_other_orders(active)
+            {
                 continue;
             }
             let rings = self

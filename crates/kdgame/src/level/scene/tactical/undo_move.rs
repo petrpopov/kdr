@@ -102,6 +102,9 @@ impl GameScene {
         })
     }
 
+    /// Сшить верхние снимки отмены тел `bodies` в один групповой приказ (YOLO «группа отряда»). Пока пусто: сшивку дописывает групповая отмена.
+    pub(in crate::level::scene) fn tag_group_undo(&mut self, _bodies: &[usize]) {}
+
     /// Приказ принят и ходьба пошла: снимок встаёт в стопку, отпечаток необратимого берётся ТЕПЕРЬ (старт ходьбы сам пишет `walk_start` -- обратимое).
     pub(in crate::level::scene) fn push_move_undo(&mut self, mut snapshot: MoveUndo) {
         snapshot.epoch = self.bus.irreversible_events;

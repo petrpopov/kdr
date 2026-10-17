@@ -11,10 +11,6 @@ use crate::logic::path::PassField;
 /// расстояния от точки; при равенстве — по номеру клетки. Точка первая, если не занята.
 /// `occupied(hex)` — занята ли клетка чужим телом.
 #[must_use]
-#[cfg_attr(
-    not(feature = "internals"),
-    expect(dead_code, reason = "подключается в задаче 6")
-)]
 pub fn ranked_cells(field: &PassField, occupied: impl Fn(usize) -> bool) -> Vec<usize> {
     let mut cells: Vec<(u32, usize)> = field
         .reachable(u32::MAX)
@@ -29,10 +25,6 @@ pub fn ranked_cells(field: &PassField, occupied: impl Fn(usize) -> bool) -> Vec<
 /// дойдёт (`reachable(боец, клетка)`), каждому следующему — первая ещё не выданная, до которой
 /// дойдёт ОН. `None` — свободной достижимой клетки не нашлось, боец стоит.
 #[must_use]
-#[cfg_attr(
-    not(feature = "internals"),
-    expect(dead_code, reason = "подключается в задаче 6")
-)]
 pub fn assign_group_cells(
     ranked: &[usize],
     members: usize,

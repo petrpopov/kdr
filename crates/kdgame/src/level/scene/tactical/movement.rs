@@ -449,6 +449,8 @@ impl GameScene {
                 slot += 1;
             }
         }
+        // YOLO «группа отряда»: все ходоки группового приказа встали — приказ закрыт.
+        self.close_finished_group_walk();
     }
 
     /// Условие «живой» ходьбы мувера `sub_4507D0`: не `stop` (двойной клик — [`ActivityInput::Instant`]) И ходок нарисован (`entity+0x249`, [`Self::fog_hides_body`] ложно) И мир рисуется (`byte_70BC94`, [`Self::world_is_drawn`]).

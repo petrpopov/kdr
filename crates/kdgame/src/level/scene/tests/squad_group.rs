@@ -3,7 +3,6 @@
 use super::*;
 use crate::core::config::YOLO_SQUAD_GROUP_KEY;
 
-#[expect(dead_code, reason = "кадр ходьбы — для тестов приказа, задача 6")]
 const FRAME: Duration = Duration::from_millis(16);
 
 /// Отряд из трёх на h_house: свой герой, Бартоломью и ещё один житель, переведённые в отряд. Вне боя, очки с запасом.
@@ -177,5 +176,164 @@ fn every_group_member_gets_a_selection_ring() {
     assert!(one > 0, "у одиночного выбора кольцо есть");
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
     assert_eq!(scene.selection_ring_sprites().len(), one * members.len());
+    done();
+}
+
+/// Наводит курсор на клетку `hex`, прогоняет кадровую цепочку курсора и щёлкает, как мышь. Возвращает менеджер кадра.
+fn click_hex(scene: &mut GameScene, hex: usize) -> CursorManager {
+    scene.debug_set_cursor_hex(Some(hex));
+    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+    scene.debug_tactical_click();
+    manager
+}
+
+/// Враги, враждебные отряду, сняты с карты: тесты приказа меряют раздачу клеток и ОД, а не остановку по новому врагу (её — свой тест).
+fn without_enemies(scene: &mut GameScene, members: &[usize]) {
+    let hostile: Vec<usize> = scene
+        .bodies_on_map()
+        .map(|(number, _)| number)
+        .filter(|number| !members.contains(number))
+        .filter(|&number| scene.debug_hostile_between(members[0], number))
+        .collect();
+    for number in hostile {
+        scene.debug_disappear_body(number);
+    }
+}
+
+/// Кадры ходьбы, пока все не встанут.
+fn run_out(scene: &mut GameScene) {
+    for _ in 0..40_000 {
+        if !scene.is_moving() {
+            return;
+        }
+        scene.debug_advance_movement(FRAME);
+    }
+    panic!("ходьбы не кончились");
+}
+
+/// Свободная клетка в 8..=12 шагах от клетки `from`.
+fn far_target(scene: &GameScene, from: usize) -> usize {
+    let sealed = scene.world.sealed_grid.as_ref().expect("сетка");
+    let occupancy = scene.occupancy_by_hex();
+    let field = PassField::compute(sealed, from, occupant_lookup(&occupancy));
+    (0..sealed.hexes.len())
+        .find(|&hex| {
+            occupancy.get(hex).copied().flatten().is_none()
+                && field
+                    .distance(hex)
+                    .is_some_and(|hops| (8..=12).contains(&hops))
+        })
+        .expect("есть клетка в 8..12 шагах")
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_group_order_sends_everyone_and_each_ends_on_his_own_cell() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert_eq!(click_hex(&mut scene, target), CursorManager::Move);
+    assert_eq!(
+        scene.movement.group_walkers, members,
+        "пошли все, порядком панели"
+    );
+    run_out(&mut scene);
+    let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
+    assert_eq!(ends[0], target, "первый — в точку");
+    let mut unique = ends.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
+    assert!(
+        scene.movement.group_walkers.is_empty(),
+        "групповой приказ закрыт"
+    );
+    assert_eq!(scene.world.group, members, "группа осталась выделенной");
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_cell_held_by_a_stranger_is_not_handed_out() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    // Точка — клетка, где стоит чужое живое тело на карте (не из отряда, не техника), в той же части карты, что отряд (по геометрии, без тел).
+    let occupancy = scene.occupancy_by_hex();
+    let sealed = scene.world.sealed_grid.as_ref().expect("сетка");
+    let empty = vec![None; occupancy.len()];
+    let from_first =
+        PassField::compute(sealed, scene.body(members[0]).hex, occupant_lookup(&empty));
+    let stranger_hex = scene
+        .bodies_on_map()
+        .filter(|(number, placement)| {
+            !members.contains(number)
+                && !placement.is_vehicle
+                && placement.health.is_some_and(|h| h.current > 0)
+                && occupancy.get(placement.hex).copied().flatten() == u32::try_from(*number).ok()
+        })
+        .map(|(_, placement)| placement.hex)
+        .find(|&hex| from_first.distance(hex).is_some())
+        .expect("на h_house есть чужие в той же части карты");
+    scene.debug_set_cursor_hex(Some(stranger_hex));
+    assert!(scene.order_group_to_hex(stranger_hex), "группа пошла");
+    run_out(&mut scene);
+    for &body in &members {
+        assert_ne!(
+            scene.body(body).hex,
+            stranger_hex,
+            "в занятую клетку не встали"
+        );
+    }
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn in_combat_a_member_short_of_points_stops_on_the_way() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    scene.debug_pin_combat_mode(Some(true));
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let poor = members[2];
+    let per_hex = scene
+        .body(poor)
+        .movement
+        .as_ref()
+        .expect("снимок")
+        .mp_per_hex;
+    scene.body_mut(poor).current_mp = Some(3 * per_hex);
+    scene.refresh_movement_of(poor);
+    let start = scene.body(poor).hex;
+    // Точка — далеко от бедного: его клетка у точки дальше трёх шагов.
+    let target = far_target(&scene, start);
+    assert!(scene.order_group_to_hex(target), "группа пошла");
+    assert!(
+        scene.movement.group_walkers.contains(&poor),
+        "бедный пошёл со всеми"
+    );
+    run_out(&mut scene);
+    assert_ne!(scene.body(poor).hex, start, "дошёл, сколько хватило");
+    assert_eq!(
+        scene.body(poor).current_mp,
+        Some(0),
+        "очки кончились в пути"
+    );
+    assert!(
+        scene.turn.walkers.target_of(poor).is_some(),
+        "записан в недошедшие"
+    );
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn clicking_one_member_while_grouped_selects_only_him() {
+    let (mut scene, members) = trio(true);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    scene.debug_click_body(members[1]);
+    assert!(scene.world.group.is_empty());
+    assert_eq!(scene.world.selected, Some(members[1]));
     done();
 }
