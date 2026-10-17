@@ -532,6 +532,9 @@ impl GameScene {
                     GroupStep::Wait => {}
                 },
                 WalkStep::NextHex => {
+                    // YOLO «группа отряда»: мгновенный проход не ждёт — ожидание прошлых кадров снято.
+                    active.group_wait.waiting = false;
+                    active.group_wait.secs = 0.0;
                     active.body.finish_next_hex();
                 }
             }
