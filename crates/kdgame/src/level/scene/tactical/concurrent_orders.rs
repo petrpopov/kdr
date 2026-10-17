@@ -105,6 +105,8 @@ impl GameScene {
             return self.player_input_locked();
         }
         match self.cursor.manager {
+            // YOLO «группа отряда»: ход при группе — групповой приказ, у него своя проверка.
+            CursorManager::Move if !self.world.group.is_empty() => self.group_order_locked(),
             CursorManager::Select => self.selection_input_locked(),
             CursorManager::Move | CursorManager::Attack => self.move_or_shot_order_locked(),
             _ => self.player_input_locked(),

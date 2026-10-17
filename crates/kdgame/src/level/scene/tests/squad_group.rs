@@ -1021,3 +1021,78 @@ fn a_member_ordered_alone_mid_group_walk_leaves_the_group_order() {
     set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, None);
     done();
 }
+
+/// Курсор при группе: ход — только над голой клеткой; над дверью и чужим телом — ничего (групповых действий и стрельбы нет); над своим — выбор.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_group_cursor_offers_a_walk_only_over_bare_floor() {
+    let (mut scene, members) = trio(true);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let manager_over_hex = |scene: &mut GameScene, hex: usize| {
+        scene.debug_set_cursor_hex(Some(hex));
+        scene.debug_cursor_over_pick(1280, 720).0
+    };
+    let manager_over_body = |scene: &mut GameScene, body: usize| {
+        scene.debug_set_cursor_body(Some(body));
+        scene.debug_cursor_over_pick(1280, 720).0
+    };
+    let hexes = scene.world.sealed_grid.as_ref().expect("сетка").hexes.len();
+    let door = (0..hexes)
+        .find(|&hex| {
+            scene
+                .usable_object_on_hex(hex)
+                .is_some_and(|name| !scene.objects.lifts.contains_key(&name.to_ascii_lowercase()))
+        })
+        .expect("на h_house есть дверь или шкаф");
+    assert_eq!(
+        manager_over_hex(&mut scene, door),
+        CursorManager::Null,
+        "над дверью — ничего"
+    );
+    let stranger = scene
+        .bodies_on_map()
+        .map(|(number, _)| number)
+        .find(|number| !members.contains(number))
+        .expect("чужой");
+    assert_eq!(
+        manager_over_body(&mut scene, stranger),
+        CursorManager::Null,
+        "над чужим — ничего"
+    );
+    assert_eq!(
+        manager_over_body(&mut scene, members[1]),
+        CursorManager::Select,
+        "над своим — выбор"
+    );
+    let floor = far_target(&scene, scene.body(members[0]).hex);
+    assert_eq!(
+        manager_over_hex(&mut scene, floor),
+        CursorManager::Move,
+        "над полом — ход"
+    );
+    done();
+}
+
+/// С параллельными приказами посреди групповой ходьбы второй групповой приказ не принимается — и курсор над полом не обещает хода.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_group_cursor_is_plain_while_the_group_order_is_locked() {
+    set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, Some(true));
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    scene.debug_advance_movement(FRAME);
+    assert!(scene.group_order_locked(), "групповой приказ заперт");
+    let floor = far_target(&scene, scene.body(members[1]).hex);
+    scene.debug_set_cursor_hex(Some(floor));
+    scene.debug_cursor_over_pick(1280, 720);
+    assert_eq!(
+        scene.cursor_kind(),
+        crate::logic::cursors::CursorKind::Normal,
+        "курсор не обещает хода"
+    );
+    set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, None);
+    done();
+}
