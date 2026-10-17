@@ -10,6 +10,7 @@ mod corpus_levels_table;
 mod debug_flags;
 mod game_kinds;
 mod helper_window;
+mod hero_roster_owner_save;
 mod level_big_squad_exits;
 mod level_carry_transport;
 mod level_cursor_object;
