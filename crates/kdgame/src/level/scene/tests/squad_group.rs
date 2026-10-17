@@ -371,7 +371,7 @@ fn when_one_spots_an_enemy_the_whole_group_stops() {
     scene.interrupt_walk_at_hex(spotter, enemy, hex);
     scene.debug_advance_movement(FRAME);
     assert!(!scene.is_moving(), "встали все");
-    assert!(scene.messages.lines.len() <= lines + 1, "сообщение одно");
+    assert_eq!(scene.messages.lines.len(), lines + 1, "сообщение одно");
     for &body in &members {
         assert_ne!(scene.body(body).hex, target, "до точки никто не дошёл");
     }
@@ -479,7 +479,7 @@ fn group_halt_on_a_mate_cell(spotter_walks_on: bool) {
         blocked,
         "на клетке стоящего не встал"
     );
-    assert!(scene.messages.lines.len() <= lines + 1, "сообщение одно");
+    assert_eq!(scene.messages.lines.len(), lines + 1, "сообщение одно");
     assert!(
         scene.movement.group_walkers.is_empty() && !scene.movement.group_halt,
         "групповой приказ закрыт"
