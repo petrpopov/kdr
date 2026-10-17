@@ -935,3 +935,45 @@ fn a_group_halt_stands_every_mate_on_a_cell_centre() {
 fn a_group_halt_holds_through_a_double_click() {
     mates_halt_on_cell_centres(true);
 }
+
+/// Отмена группового приказа — всё или ничего: один из группы после приказа ходил отдельно (его верхний снимок новее) — отмена группового хода отказывает и никого не двигает.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_group_undo_is_refused_when_a_member_moved_alone_after_it() {
+    set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, Some(true));
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    run_out(&mut scene);
+    // Второй отдельно идёт дальше.
+    assert!(scene.debug_select(members[1]));
+    let alone = far_target(&scene, scene.body(members[1]).hex);
+    assert!(
+        scene.order_player_move(members[1], alone),
+        "второй пошёл один"
+    );
+    run_out(&mut scene);
+    let walked: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
+    // Отмена от первого: его верхний снимок — групповой.
+    assert!(scene.debug_select(members[0]));
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
+    let after: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
+    assert_eq!(after, walked, "никто не вернулся");
+    assert_eq!(
+        scene.messages.lines.last().map(String::as_str),
+        Some("Групповой ход уже нельзя отменить целиком.")
+    );
+    // Сначала отменить одиночный ход второго — тогда групповой откатывается весь.
+    assert!(scene.debug_select(members[1]));
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
+    assert!(scene.debug_select(members[0]));
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
+    assert_eq!(
+        scene.messages.lines.last().map(String::as_str),
+        Some("Ход отменён: 3 бойцов вернулись на места, очки действия возвращены.")
+    );
+    set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, None);
+    done();
+}

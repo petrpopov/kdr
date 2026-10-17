@@ -53,6 +53,8 @@ pub(in crate::level::scene) struct MoveUndo {
     pub(in crate::level::scene) gait: movepoints::Gait,
     /// Номер группового приказа: снимки с одним номером откатываются вместе.
     pub(in crate::level::scene) group: Option<u32>,
+    /// Состав группового приказа (все тела со снимком этого номера): откат — всё или ничего, у каждого из них снимок приказа обязан быть верхним.
+    pub(in crate::level::scene) group_bodies: Vec<usize>,
 }
 
 /// Почему отмена отказала (текст для ленты сообщений).
@@ -64,6 +66,8 @@ pub(in crate::level::scene) enum UndoRefusal {
     Sealed,
     /// Исходный гекс занят другим телом (пункт 7).
     OriginTaken,
+    /// YOLO «группа отряда»: снимок группового приказа у кого-то из группы уже не верхний (после приказа он ходил отдельно) — откат всем сразу невозможен. Стопки не трогаются: отменив сначала одиночный ход, групповой снова откатывается весь. {ВЫВ решение порта}
+    GroupSplit,
 }
 
 impl UndoRefusal {
@@ -72,6 +76,7 @@ impl UndoRefusal {
             UndoRefusal::Nothing => "Нечего отменять.",
             UndoRefusal::Sealed => "Ход уже нельзя отменить: после него случилось необратимое.",
             UndoRefusal::OriginTaken => "Отменить ход нельзя: прежнее место занято.",
+            UndoRefusal::GroupSplit => "Групповой ход уже нельзя отменить целиком.",
         }
     }
 }
@@ -102,6 +107,7 @@ impl GameScene {
             stance: placement.stance,
             gait: placement.gait,
             group: None,
+            group_bodies: Vec::new(),
         })
     }
 
@@ -120,6 +126,7 @@ impl GameScene {
                 .and_then(|stack| stack.last_mut())
             {
                 top.group = Some(id);
+                top.group_bodies = bodies.to_vec();
             }
         }
     }
@@ -213,16 +220,27 @@ impl GameScene {
             self.post_message(UndoRefusal::Nothing.line());
             return false;
         };
-        // Групповой снимок: все тела, чей верхний снимок того же приказа.
+        // Групповой снимок: у каждого тела состава приказа верхний снимок — этого приказа, иначе отказ без движения (всё или ничего).
         let batch: Vec<MoveUndo> = match undo.group {
-            Some(id) => self
-                .turn
-                .move_undo
-                .values()
-                .filter_map(|stack| stack.last())
-                .filter(|top| top.group == Some(id))
-                .cloned()
-                .collect(),
+            Some(id) => {
+                let tops: Option<Vec<MoveUndo>> = undo
+                    .group_bodies
+                    .iter()
+                    .map(|body| {
+                        self.turn
+                            .move_undo
+                            .get(body)
+                            .and_then(|stack| stack.last())
+                            .filter(|top| top.group == Some(id))
+                            .cloned()
+                    })
+                    .collect();
+                let Some(tops) = tops else {
+                    self.post_message(UndoRefusal::GroupSplit.line());
+                    return false;
+                };
+                tops
+            }
             None => vec![undo],
         };
         let bodies: Vec<usize> = batch.iter().map(|undo| undo.body).collect();
