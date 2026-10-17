@@ -98,6 +98,27 @@ fn new_game_load_error_switches_to_canvas_diagnostic() {
     ));
 }
 
+/// Новая игра начинается с пустого списка допущенных героев, что бы ни набрала прошлая партия
+/// этого же запуска. {ДИЗ} кнопка `new` (`0x47A276 call 0x5C28F0`) → `sub_5C2970` →
+/// `0x5C2998 call 0x5CA090` / `0x5C299F call 0x5CAC80`, а `sub_5CAC80` кончается
+/// `0x5CACA3 lea ecx, [edi + 0x8c]` / `jmp 0x4B6350` — очисткой таблицы `+0x8C`.
+#[test]
+fn new_game_empties_the_hero_roster_of_the_previous_game() {
+    let _audio = crate::test_support::audio_singleton();
+    crate::logic::squad::roster::reset();
+    crate::logic::squad::roster::with(|roster| {
+        roster.allow("jerom");
+        roster.allow("dinara");
+    });
+    let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+    let mut menu = MenuScene::open(assets, "GameMenu", SystemConfig::default());
+    let _ = menu.act(MenuAction::NewGame);
+    assert!(
+        crate::logic::squad::roster::peek(crate::logic::squad::HeroRoster::is_empty),
+        "новая игра обязана начинаться с пустого списка допущенных"
+    );
+}
+
 /// Нечитаемый экран больше не молчит: если `.txt` экрана не читается или не разбирается, остаётся заметка с именем экрана и файла. Иначе на чужом дереве данных отказ неотличим от пустого меню.
 #[test]
 fn an_unreadable_screen_leaves_a_diagnostic_note() {
