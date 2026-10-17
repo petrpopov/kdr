@@ -19,6 +19,7 @@ mod occupancy;
 mod push_ally;
 mod scanner;
 mod selection;
+mod squad_group;
 mod stall_watch;
 mod stance;
 mod treat_approach;

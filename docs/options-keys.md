@@ -63,6 +63,7 @@
 | `port.yolo.push_ally` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала такой возможности нет (его режим «обмен» Swap не подключён и меняет предметы, а не двигает тело). |
 | `port.yolo.run_accuracy_penalty` | int | 0…300 | 100 | — | YOLO | — | применяется: Ключ порта: множитель штрафа DecAccuracyDrv (sub_5C0720: (клеток-1) × accuracy_fall_factor из unit_inv.txt); восстановление 20 за ход (sub_530710, 0x703EF4) не меняется. Читает logic::accuracy::run_penalty_percent. |
 | `port.yolo.script_doors_no_wait` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала PoL::DoorAct (0x62FFA0/0x630040) держит очередь актов на клип двери + 0.2 с, а пока очередь непуста, ввод игрока не читается (sub_510260). Читает level::scene::script_world (door). |
+| `port.yolo.squad_group` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала игрок выделяет одно тело (GameForm+0x30), групповая ходьба PoL::MultiMoveActivity (sub_5ADBC0) есть только у скриптов. Читает level::scene::tactical::squad_group. |
 | `port.yolo.undo_move` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала отмены хода нет. |
 | `port.yolo.voice_command_chance` | int | 0…100 | 100 | — | YOLO | — | применяется: Ключ порта: множитель шанса клетки move command / attack command (sub_445AD0). Действует при YOLO mode. |
 | `port.yolo.voice_lazy_npc_chance` | int | 0…100 | 100 | — | YOLO | — | применяется: Ключ порта: множитель шанса клетки lazy (sub_444510/sub_445AD0) для тел не стороны игрока. |

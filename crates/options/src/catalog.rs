@@ -91,6 +91,7 @@ pub fn yolo_section(key: &str) -> &'static str {
         | "port.yolo.run_accuracy_penalty"
         | "port.yolo.concurrent_orders"
         | "port.yolo.script_doors_no_wait"
+        | "port.yolo.squad_group"
         | "port.yolo.board_trams" => "Тактика",
         _ => "Затеи YOLO",
     }
@@ -470,6 +471,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.script_doors_no_wait", G::Yolo, Basic, K::Bool, D::Int(0),
         "Не ждать скриптовых дверей", "Дверь, которую открывает или закрывает сюжет вне сценки, едет сама, а отряд сразу слушается.",
         "Ключ порта: у оригинала PoL::DoorAct (0x62FFA0/0x630040) держит очередь актов на клип двери + 0.2 с, а пока очередь непуста, ввод игрока не читается (sub_510260). Читает level::scene::script_world (door)."),
+    p("port.yolo.squad_group", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Выделение отряда группой", "Ctrl+A (на Mac Cmd+A) или Shift+цифра выделяют несколько бойцов; щелчок по полу отправляет всех, каждый встаёт на свою клетку.",
+        "Ключ порта: у оригинала игрок выделяет одно тело (GameForm+0x30), групповая ходьба PoL::MultiMoveActivity (sub_5ADBC0) есть только у скриптов. Читает level::scene::tactical::squad_group."),
     p("port.yolo.undo_move", G::Yolo, Basic, K::Bool, D::Int(0),
         "Отмена хода", "Ctrl+Z возвращает бойца на место до приказа идти, пока не случилось ничего необратимого.",
         "Ключ порта: у оригинала отмены хода нет."),
@@ -808,7 +812,11 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(real.len(), original + 37, "плюс тридцать семь ключей порта");
+        assert_eq!(
+            real.len(),
+            original + 38,
+            "плюс тридцать восемь ключей порта"
+        );
     }
 
     #[test]

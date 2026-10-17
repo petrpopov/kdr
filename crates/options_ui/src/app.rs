@@ -1516,8 +1516,8 @@ mod tests {
         assert!(text.contains("future.key \"keep\"\r\n"));
         assert_eq!(
             text.lines().count(),
-            56 - options::catalog::RETIRED_KEYS.len() + 36 + 1,
-            "реестр без снятых с поддержки, тридцать шесть порт-ключей и один чужой"
+            56 - options::catalog::RETIRED_KEYS.len() + 38 + 1,
+            "реестр без снятых с поддержки, тридцать восемь порт-ключей и один чужой"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
