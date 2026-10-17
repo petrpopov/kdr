@@ -203,6 +203,7 @@ impl GameScene {
             // Реестр при сцене, в держатель не сдавался ([`super::entities`]).
             entities_lent_out: false,
             selected: None,
+            group: Vec::new(),
             active_item_seen: None,
             squad_introduced: false,
             alignment: alignment_graph,

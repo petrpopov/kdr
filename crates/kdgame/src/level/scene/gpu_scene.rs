@@ -8,6 +8,8 @@ impl GpuScene for GameScene {
         self.bus.trace_tick += 1;
         // YOLO «отмена хода»: акт сценария, прошедший между нажатиями, запечатывает отмену.
         self.watch_move_undo_seals();
+        // YOLO «группа отряда»: выбывшие уходят из группы.
+        self.prune_squad_group();
         // Отладочный порт (`-debugport`): ответы между кадрами, до логики этого кадра — состояние целое. Без порта — пустой вызов.
         self.serve_debug_port();
         if let Some(error) = self.world.gpu_error.take() {

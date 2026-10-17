@@ -95,6 +95,8 @@ impl GameScene {
     /// Печатает диагностическую строку, которую просил закрывающий чеклист расследования наложения персонажей (`sys_name`, `record`, индекс гекса, позиция в мире, дистанция до ближайшего ДРУГОГО тела) — в stderr, а не оверлеем: у сцены нет текстового композитинга для прямого-`wgpu` [`GpuScene`] (в отличие от Canvas-основы [`DiagnosticScene`] с совсем другим CPU-растровым путём), и строить его ради одной диагностики сочли вне объёма. Под [`DebugFlags::selection_diagnostics`] (по умолчанию `true`), а не безусловно: цикл `Tab`/`Shift+N` по отряду или капчура с выбором многих тел в цикле иначе спамили бы строкой при обычной игре.
     /// К той же строке добавляется снимок [`PopulationPlacement::movement`](crate::logic::placement::PopulationPlacement::movement) этого тела (`mp_per_hex`/`turn_start_mp`/вес/перегруз). Цена маршрута к цели под курсором НЕ включена: выбор лишь двигает [`Self::overlay_anchor_hex`] на этот вызов, а [`GridOverlay::anchored`] обновит только СЛЕДУЮЩИЙ [`Self::grid_overlay_layers`] (обычно следующий `render`), и [`Self::cursor_route_cost`] изнутри `select` почти всегда читал бы ПРОТУХШЕЕ поле прежнего якоря; метод остаётся публичным для вызывающего, который знает, что `grid_overlay_layers` в этом кадре отработал. Также добавляется, КОГО тело видит сейчас ([`Self::visible_bodies`], `crate::logic::vision`) — на ту же единственную диагностическую строку, не на новый HUD.
     pub(in crate::level::scene) fn select(&mut self, index: usize) {
+        // YOLO «группа отряда»: одиночный выбор снимает группу.
+        self.world.group.clear();
         self.world.selected = Some(index);
         if !self.debug.selection_diagnostics {
             return;
@@ -201,6 +203,8 @@ impl GameScene {
 
     /// Снимает [`World::selected`], если что-то выбрано; единственный вызывающий — `Escape` в `Self::on_event`. НЕ зовётся кликом по самому выбранному: ветка [`CursorManager::Null`] в [`Self::handle_tactical_click`] пуста нарочно, не `self.deselect()` — бриф описывает только «target == selected → idx 0 (Null)», no-op менеджер курсора, без поведения «клик снимает выделение» где-либо в цепочке оригинала.
     pub(in crate::level::scene) fn deselect(&mut self) {
+        // YOLO «группа отряда»: снятие выбора снимает и группу.
+        self.world.group.clear();
         if self.world.selected.take().is_some() {
             eprintln!("kdr level {}: selection cleared", self.level.name);
         }

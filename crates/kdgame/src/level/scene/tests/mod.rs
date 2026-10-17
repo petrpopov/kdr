@@ -66,6 +66,7 @@ mod save_restore;
 mod scene_dump;
 mod selection_and_vision;
 mod shots;
+mod squad_group;
 mod stall_and_curtain;
 mod stun;
 mod throw_and_destruction;

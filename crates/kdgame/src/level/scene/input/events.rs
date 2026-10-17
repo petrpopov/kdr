@@ -467,7 +467,8 @@ impl GameScene {
             self.toggle_hack_mode();
             return SceneCmd::Redraw;
         }
-        if self.world.selected.is_some() {
+        // YOLO «группа отряда»: при группе `selected` пуст, `Esc` снимает группу той же ступенью, что и выбор.
+        if self.world.selected.is_some() || !self.world.group.is_empty() {
             self.deselect();
             return SceneCmd::Redraw;
         }
