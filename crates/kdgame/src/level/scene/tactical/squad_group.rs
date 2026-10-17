@@ -99,6 +99,32 @@ impl GameScene {
         let Some(body) = self.squad_member_index(slot) else {
             return;
         };
+        if !self.toggle_body_in_group(body) {
+            self.select_squad_slot(slot);
+        }
+    }
+
+    /// {ВЫВ решение порта} Shift+щелчок по телу своего бойца на карте или по его аватарке — то же, что Shift+цифра его слота ([`Self::toggle_body_in_group`]); ни группы, ни выбора — обычный выбор щелчком ([`Self::try_select_by_player`]). `false` — Shift не зажат, опция выключена или `body` в группу не берётся (не человек отряда, сидит в носителе): щелчок идёт своим обычным путём.
+    pub(in crate::level::scene) fn shift_click_squad_body(&mut self, body: usize) -> bool {
+        if !self.shift_picks_group_member(body) {
+            return false;
+        }
+        if !self.toggle_body_in_group(body) {
+            self.try_select_by_player(body);
+        }
+        true
+    }
+
+    /// Разбирает ли Shift над телом `body` группа (а не поворот оригинала): опция включена, Shift зажат, `body` — кандидат группы ([`Self::group_candidates`]: человек отряда не в носителе).
+    #[must_use]
+    pub(in crate::level::scene) fn shift_picks_group_member(&self, body: usize) -> bool {
+        self.input.held_keys.shift
+            && self.squad_group_on()
+            && self.group_candidates().contains(&body)
+    }
+
+    /// Боец `body` входит в группу (или выходит, если уже в ней); при одиночном выборе группа = {выбранный, боец}; остался один — обычный выбор. `false` — ни группы, ни выбора: вызывающий выбирает бойца обычным путём (своим для цифры и для щелчка).
+    fn toggle_body_in_group(&mut self, body: usize) -> bool {
         let mut wanted: Vec<usize> = if self.world.group.is_empty() {
             self.world.selected.into_iter().collect()
         } else {
@@ -110,13 +136,13 @@ impl GameScene {
             wanted.push(body);
         }
         if wanted.is_empty() {
-            return;
+            return true;
         }
         if wanted.len() == 1 && self.world.group.is_empty() {
-            self.select_squad_slot(slot);
-            return;
+            return false;
         }
         self.set_squad_group(&wanted);
+        true
     }
 
     /// Раз в кадр: выбывшие (погибли, ушли с карты, сели в носитель, перестали быть отрядом) уходят из группы; остался один — обычный выбор; сценарий ведёт игру или опция выключена — группа снимается.
@@ -686,13 +712,22 @@ impl GameScene {
         self.halt_group_walker(slot, "a standing mate blocks the way", "group_stop")
     }
 
-    /// Менеджер курсора при группе: над интерфейсом — как был; над своим бойцом — выбор (щелчок выделит только его); над голой клеткой (и проходимой платформой лифта) — ход; иначе (враг, чужой, дверь, шкаф, предмет, промах) — ничего: групповой стрельбы и действий нет. Цепочка оригинала при пустом выборе отвечает «выбор» над чем угодно, поэтому цель разбирается здесь — тем же ответом трассы, что у цепочки ([`Self::cursor_target`]). Без группы — `chosen` как есть.
+    /// Менеджер курсора при группе (и при Shift над своим бойцом с опцией — выбор): над интерфейсом — как был; над своим бойцом — выбор (щелчок выделит только его); над голой клеткой (и проходимой платформой лифта) — ход; иначе (враг, чужой, дверь, шкаф, предмет, промах) — ничего: групповой стрельбы и действий нет. Цепочка оригинала при пустом выборе отвечает «выбор» над чем угодно, поэтому цель разбирается здесь — тем же ответом трассы, что у цепочки ([`Self::cursor_target`]). Без группы — `chosen` как есть.
     #[must_use]
     pub(in crate::level::scene) fn group_cursor_manager(
         &self,
         chosen: CursorManager,
     ) -> CursorManager {
-        if self.world.group.is_empty() || !self.squad_group_on() || chosen == CursorManager::Menu {
+        if chosen == CursorManager::Menu {
+            return chosen;
+        }
+        // {ВЫВ решение порта} Shift над своим бойцом (с опцией) — выбор с его именем, как без Shift: щелчок добавит его в группу или уберёт ([`Self::shift_click_squad_body`]). Цепочка оригинала при одиночном выбранном отвечала бы поворотом (`0x56ED80`, [`CursorManager::Rotate`]); над полом поворот остаётся.
+        if let Some(Pick::Body { id, .. }) = self.cursor.pick {
+            if self.shift_picks_group_member(id as usize) {
+                return CursorManager::Select;
+            }
+        }
+        if self.world.group.is_empty() || !self.squad_group_on() {
             return chosen;
         }
         match self.cursor.pick {

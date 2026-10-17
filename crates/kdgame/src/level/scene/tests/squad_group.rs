@@ -1836,3 +1836,172 @@ fn a_standing_mate_on_the_path_stops_the_walker_at_once() {
     assert!(walked < 6.0, "встал без долгого ожидания: {walked:.1} с");
     done();
 }
+
+// Shift+щелчок по телу и по аватарке: живые события окна (наведение, нажатие, дрожь, отпускание).
+
+/// Зажать или отпустить Shift событием окна.
+fn hold_shift(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, held: bool) {
+    scene.on_event(key_event(KeyCode::ShiftLeft, held), ctx);
+}
+
+/// Точка экрана, под которой пик — тело `body` (проверено живым наведением): проекция груди и точки вокруг неё; не нашлась — камера наводится на бойца, и поиск повторяется.
+fn body_point(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, body: usize) -> (i32, i32) {
+    for attempt in 0..2 {
+        if attempt == 1 {
+            let position = scene.body(body).position;
+            scene.center_camera_on_body(position);
+        }
+        let feet = Vec3::from_array(scene.body(body).position);
+        for height in [1.2, 1.0, 1.4, 0.8, 1.6] {
+            let (cx, cy) = screen_of(scene, feet + Vec3::Z * height);
+            for (dx, dy) in [(0, 0), (-4, 0), (4, 0), (0, -4), (0, 4)] {
+                let (x, y) = (cx + dx, cy + dy);
+                live_move(scene, ctx, x, y);
+                if matches!(scene.cursor.pick, Some(Pick::Body { id, .. }) if id as usize == body) {
+                    return (x, y);
+                }
+            }
+        }
+    }
+    panic!("тело #{body} не находится под курсором");
+}
+
+/// Часы уровня — на секунду вперёд: следующий щелчок в ту же точку не станет вторым щелчком пары (детектор пары считает по часам уровня).
+fn let_the_pair_expire(scene: &mut GameScene) {
+    scene.world.clock_seconds += 1.0;
+}
+
+/// Shift+щелчок по телу своего бойца на карте: при одиночном выбранном — группа {выбранный, он}; повторный — выходит, остался один — обычный выбор.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn shift_click_on_a_body_adds_him_to_the_group_and_again_removes_him() {
+    let (mut scene, members) = trio(true);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let (x, y) = body_point(&mut scene, &mut ctx, members[1]);
+    hold_shift(&mut scene, &mut ctx, true);
+    live_click(&mut scene, &mut ctx, x, y);
+    let_the_pair_expire(&mut scene);
+    assert_eq!(scene.world.group, vec![members[0], members[1]], "добавлен");
+    assert_eq!(scene.world.selected, None);
+    let (x, y) = body_point(&mut scene, &mut ctx, members[1]);
+    live_click(&mut scene, &mut ctx, x, y);
+    let_the_pair_expire(&mut scene);
+    assert!(
+        scene.world.group.is_empty(),
+        "убран, остался один — группы нет"
+    );
+    assert_eq!(scene.world.selected, Some(members[0]), "он выбран");
+    // Из группы всего отряда щелчок убирает одного.
+    hold_shift(&mut scene, &mut ctx, false);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    assert_eq!(scene.world.group, members);
+    hold_shift(&mut scene, &mut ctx, true);
+    let (x, y) = body_point(&mut scene, &mut ctx, members[1]);
+    live_click(&mut scene, &mut ctx, x, y);
+    let_the_pair_expire(&mut scene);
+    assert_eq!(
+        scene.world.group,
+        vec![members[0], members[2]],
+        "щелчок по члену группы убирает его"
+    );
+    live_click(&mut scene, &mut ctx, x, y);
+    hold_shift(&mut scene, &mut ctx, false);
+    assert_eq!(scene.world.group, members, "и возвращает");
+    done();
+}
+
+/// Shift+щелчок по телу, когда никто не выбран, — обычный выбор этого бойца.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn shift_click_on_a_body_with_nothing_selected_selects_him() {
+    let (mut scene, members) = trio(true);
+    scene.deselect();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let (x, y) = body_point(&mut scene, &mut ctx, members[1]);
+    hold_shift(&mut scene, &mut ctx, true);
+    live_click(&mut scene, &mut ctx, x, y);
+    let_the_pair_expire(&mut scene);
+    hold_shift(&mut scene, &mut ctx, false);
+    assert!(scene.world.group.is_empty());
+    assert_eq!(scene.world.selected, Some(members[1]));
+    done();
+}
+
+/// Shift+щелчок по аватарке (левая панель отряда) — то же, что по телу.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn shift_click_on_an_avatar_adds_him_to_the_group_and_again_removes_him() {
+    let (mut scene, members) = trio(true);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    hold_shift(&mut scene, &mut ctx, true);
+    let (x, y) = monitor_point_of(&mut scene, members[2]);
+    live_click(&mut scene, &mut ctx, x, y);
+    let_the_pair_expire(&mut scene);
+    assert_eq!(scene.world.group, vec![members[0], members[2]], "добавлен");
+    let (x, y) = monitor_point_of(&mut scene, members[2]);
+    live_click(&mut scene, &mut ctx, x, y);
+    let_the_pair_expire(&mut scene);
+    hold_shift(&mut scene, &mut ctx, false);
+    assert!(scene.world.group.is_empty(), "убран, остался один");
+    assert_eq!(scene.world.selected, Some(members[0]));
+    done();
+}
+
+/// Курсор с Shift над своим бойцом при одиночном выбранном: выбор с именем бойца, как без Shift (а не поворот). Над полом Shift — по-прежнему поворот.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn shift_over_an_own_body_shows_the_selection_cursor_with_his_name() {
+    let (mut scene, members) = trio(true);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let (x, y) = body_point(&mut scene, &mut ctx, members[1]);
+    let plain_hint = scene.debug_cursor_hint_lines()[0].clone();
+    assert!(plain_hint.is_some(), "без Shift есть имя");
+    hold_shift(&mut scene, &mut ctx, true);
+    live_move(&mut scene, &mut ctx, x, y);
+    assert_eq!(scene.cursor.manager, CursorManager::Select, "курсор выбора");
+    assert_eq!(
+        scene.debug_drawn_cursor_kind(1280, 720),
+        crate::logic::cursors::CursorKind::Select,
+        "картинка выбора"
+    );
+    assert_eq!(
+        scene.debug_cursor_hint_lines()[0],
+        plain_hint,
+        "подсказка — имя бойца"
+    );
+    // Над голой клеткой Shift остаётся поворотом.
+    let floor = far_target(&scene, scene.body(members[0]).hex);
+    scene.debug_set_cursor_hex(Some(floor));
+    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+    assert_eq!(manager, CursorManager::Rotate, "над полом — поворот");
+    hold_shift(&mut scene, &mut ctx, false);
+    done();
+}
+
+/// Без опции Shift над своим бойцом — как в оригинале: поворот, щелчок поворачивает, группы нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn without_the_option_shift_over_a_body_stays_the_original_rotate() {
+    let (mut scene, members) = trio(false);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let (x, y) = body_point(&mut scene, &mut ctx, members[1]);
+    hold_shift(&mut scene, &mut ctx, true);
+    live_move(&mut scene, &mut ctx, x, y);
+    assert_eq!(scene.cursor.manager, CursorManager::Rotate, "поворот");
+    live_click(&mut scene, &mut ctx, x, y);
+    let_the_pair_expire(&mut scene);
+    hold_shift(&mut scene, &mut ctx, false);
+    assert!(scene.world.group.is_empty());
+    assert_eq!(scene.world.selected, Some(members[0]));
+    done();
+}

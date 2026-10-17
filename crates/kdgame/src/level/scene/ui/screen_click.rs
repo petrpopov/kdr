@@ -369,6 +369,10 @@ impl GameScene {
                 self.messages.collapse();
             }
             HudAction::SelectSquadMember(body) => {
+                // YOLO «группа отряда»: Shift+щелчок по аватарке — в группу или из неё.
+                if self.shift_click_squad_body(body) {
+                    return;
+                }
                 // `sub_56E140(idx, 1)` — «выбрать этого бойца» монитора.
                 self.try_select_by_player(body);
             }

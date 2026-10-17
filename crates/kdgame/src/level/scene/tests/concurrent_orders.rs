@@ -288,66 +288,6 @@ fn a_second_soldier_shoots_while_the_first_walks_only_with_the_option_on() {
 
 // Живой путь: события окна, как их шлёт игра. Дрожь мыши между нажатием и отпусканием обязательна — клик без неё слеп (проект уже выпускал сборку, где не работала ни одна кнопка, при зелёных тестах).
 
-/// Физическая точка кадра, в которую камера проецирует `world`.
-fn screen_of(scene: &GameScene, world: Vec3) -> (i32, i32) {
-    let (width, height) = scene.input.frame_size;
-    let clip = scene
-        .rig
-        .camera
-        .view_projection_matrix(width as f32 / height as f32)
-        * world.extend(1.0);
-    let ndc = clip.truncate() / clip.w;
-    (
-        ((ndc.x + 1.0) * 0.5 * width as f32) as i32,
-        ((1.0 - ndc.y) * 0.5 * height as f32) as i32,
-    )
-}
-
-/// Движение мыши событием окна и кадр после него (`GameForm::updateCursor`).
-fn live_move(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
-    scene.on_event(
-        UiEvent::CursorPosition {
-            physical: (f64::from(x), f64::from(y)),
-        },
-        ctx,
-    );
-    let (width, height) = scene.ui_canvas_i32();
-    scene.refresh_cursor_manager(width, height);
-}
-
-/// Целый щелчок ЛКМ событиями окна: навести, нажать, дрогнуть на пиксель, отпустить, вернуться.
-fn live_click(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
-    live_move(scene, ctx, x, y);
-    scene.on_event(mouse_event(true), ctx);
-    live_move(scene, ctx, x + 1, y + 1);
-    scene.on_event(mouse_event(false), ctx);
-    live_move(scene, ctx, x, y);
-}
-
-/// Точка панели бойца `body` в отряде (`HudHit::Monitor`).
-fn monitor_point_of(scene: &mut GameScene, body: usize) -> (i32, i32) {
-    let (width, height) = scene.input.frame_size;
-    let (width, height) = (width as i32, height as i32);
-    let state = scene.hud_state();
-    let panel = state
-        .monitors
-        .iter()
-        .position(|row| row.body == body)
-        .expect("у второго бойца есть панель отряда");
-    let hud = scene.ui.hud.as_mut().expect("HUD h_house");
-    hud.layout(width, height);
-    hud.sync(&state);
-    for y in (0..height).step_by(4) {
-        for x in (0..width).step_by(4) {
-            if matches!(hud.hit_test(x, y), Some(crate::level::hud::HudHit::Monitor(index)) if index == panel)
-            {
-                return (x, y);
-            }
-        }
-    }
-    panic!("панель {panel} не находится на экране");
-}
-
 /// Точка экрана над свободным гексом пола в 3..=10 шагах от `walker`, не на `avoid`: гекс под курсором совпадает с проекцией, менеджер курсора — `Move`. Возвращает точку и гекс.
 fn live_floor_point_for(
     scene: &mut GameScene,

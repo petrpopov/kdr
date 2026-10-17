@@ -58,7 +58,10 @@ impl GameScene {
             CursorManager::Select => {
                 // `sub_5692D0` → `sub_56B0E0(target, 1)`. Нет тела под курсором (голый гекс, пустота): `Select` покрывает и «ещё ничего не выбрано, курсор над пустотой», где кликать не по чему.
                 if let Some(Pick::Body { id, .. }) = self.cursor.pick {
-                    self.try_select_by_player(id as usize);
+                    // YOLO «группа отряда»: Shift+щелчок по своему бойцу — в группу или из неё.
+                    if !self.shift_click_squad_body(id as usize) {
+                        self.try_select_by_player(id as usize);
+                    }
                 }
             }
             CursorManager::Use => {
