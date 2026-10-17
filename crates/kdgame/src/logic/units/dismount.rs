@@ -16,12 +16,9 @@
 //! (Новый порядок), `rgt_p` (частная охрана). Машины с меткой `some_label` (`type none`) — стоянка
 //! без ИИ, они не стреляют.
 //!
-//! 1. **Есть ли кому выходить.** {ДАН} `tech.txt`, колонка `capacity`: у всех 22 роботов
+//! 1. **Есть ли кому выходить.** {ДАН} `tech.txt`, колонка `capacity`: у всех роботов
 //!    (`type = robot`: дроны, пауки, «Горны», Защитник) она `0` — сидеть в них некому, водителя
-//!    нет. Высаживают только машины с местами (`type = tech`, `capacity > 0`): ремастер и
-//!    доремастер — `rocket_tank_police`/`rocket_tank_army` (2 места), `rc_tank` (2),
-//!    `walking_death` (1), `armored_vechicle_` (6), `loader` (1, но патронов `1000000`); ВЗ — ещё
-//!    `mortar_tank`, `storm_tank` (2).
+//!    нет. Высаживают только машины с местами (`type = tech`, `capacity > 0`).
 //! 2. **Метка водителя.** Строка `ai.txt` той же подкоманды, чей класс — класс машины без `tech`
 //!    (`patroltech` → `patrol`, `assaulttech` → `assault`, `fixedtech` → `fixed`): `pt_p` → `p_p`,
 //!    `at_p` → `a_p`, `sst_p` → `ss_p`, `not_a` → `no_a`, `rgt_p` → `rg_p`. Такой строки нет —
@@ -32,11 +29,23 @@
 //!    `antihero`/`hero` не выходят): сперва из таблицы ЭТОЙ карты (с меткой водителя, затем с любой
 //!    меткой подкоманды), потом из таблиц всех карт по алфавиту. Берётся первая по файлу; её
 //!    `hands`/`implants`/`backpack`/броня — снаряжение водителя (те же ячейки, что разбирает
-//!    обычная расстановка). Пример замера (ремастер): `cityhall` `rocket_tank_police` (`pt_p`) →
-//!    первая строка `p_p` карты; `crossroad` `walking_death` (`at_p`) → `commando` (`a_p`);
-//!    `crossroad` `rocket_tank_army` (`sst_p`) → `agent` (`ss_p`); `club_out` `rocket_tank_army`
-//!    (`sst_p`) → `specops`; `radar` `walking_death` (`not_a`) → `specops` (`no_a`). Доремастер:
-//!    `club_out` `walking_death` (`at_a`) армейцев на карте нет → `commando` из таблиц других карт.
+//!    обычная расстановка).
+//!
+//! {ДАН} Что правило даёт на поставочных таблицах (вооружённые машины ИИ с местами):
+//!
+//! | игра | карта: машина (метка) | водитель |
+//! |---|---|---|
+//! | ремастер | `bar`, `cityhall`, `police_dept`: `rocket_tank_police` (`pt_p`, police) | `p_p`: `police` / `controller` / `controller` |
+//! | ремастер | `club_out`, `gigamarket`, `police_dept`: `rocket_tank_army`/`rc_tank` (`sst_p`, s_service) | `ss_p`: `specops` |
+//! | ремастер | `crossroad`: `rocket_tank_army` (`sst_p`) | `ss_p`: `agent` |
+//! | ремастер | `crossroad`, `spaceport`: `walking_death`/`rocket_tank_army` (`at_p`, army) | `a_p`: `commando` |
+//! | ремастер | `crossroad`, `radar`: `walking_death` (`not_p`/`not_a`, new_order) | `no_p`/`no_a`: `specops` |
+//! | ВЗ | `c_road44`, `delichi_1`, `gardens`: `rc_tank`/`mortar_tank`/`armored_vechicle` (`pt_a`, htpd) | `p_a`: `police_n` / `police_sniper` |
+//! | ВЗ | `plaza`: `armored_vechicle` (`pt_f`, htpd) | `p_f`: `police_n` |
+//! | доремастер | `cityhall`, `police_dept`: `rocket_tank_police` (`pt_a`, police) | `p_a`: `police` |
+//! | доремастер | `police_dept`: `rc_tank` (`sst_a`) | `ss_a`: `specops` |
+//! | доремастер | `crossroad`, `spaceport`: `walking_death`/`rocket_tank_army` (`at_a`) | `a_a`: `commando` |
+//! | доремастер | `club_out`, `gigamarket`: `walking_death`/`rc_tank` (`at_a`) | армейцев на карте нет — `commando` из таблиц других карт |
 //!
 //! Строка водителя переписывается: одна штука, фаза пустая (ставит только этот вызов), метка —
 //! из правила 2, сторона (`team`) — машины.
