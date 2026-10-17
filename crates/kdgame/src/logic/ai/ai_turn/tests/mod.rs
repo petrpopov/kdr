@@ -15,6 +15,8 @@ mod stance_and_kit;
 #[derive(Debug, Default)]
 struct FakeWorld {
     in_combat: bool,
+    /// Машины, которые [`AiWorld::disarmed_machine_stands_down`] объявляет «водитель вышел» (YOLO `port.yolo.disarmed_driver`).
+    stood_down: BTreeSet<usize>,
     bodies: Vec<usize>,
     sensed: BTreeMap<usize, Sensed>,
     refuse_fire: BTreeSet<usize>,
@@ -245,6 +247,9 @@ impl FakeWorld {
 impl AiWorld for FakeWorld {
     fn in_combat(&self) -> bool {
         self.in_combat
+    }
+    fn disarmed_machine_stands_down(&mut self, body: usize) -> bool {
+        self.stood_down.contains(&body)
     }
     fn side_bodies(&self, _side_code: i32) -> Vec<usize> {
         self.bodies.clone()
