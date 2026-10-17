@@ -59,6 +59,8 @@ pub struct MenuScene {
     pub(super) ambient: MenuAmbient,
     /// Строка-ссылка порта на GitHub внизу `MainMenu` ({ОТСТ добавка порта}, [`super::port_link`]).
     pub(super) port_link: super::port_link::PortLink,
+    /// Строка версии оригинала «Ver. …» в левом нижнем углу ≙ виджет `version` `MenuMgr` (`sub_477CF0`, [`super::version_line`]); у ремастера и без номера — `None`.
+    pub(super) version_line: Option<super::version_line::VersionLine>,
 }
 
 /// Диагностика нечитаемой формы: `eprintln!` и заметка в `MenuScene::screen_notes`.
@@ -130,7 +132,9 @@ impl MenuScene {
             screen_notes: Vec::new(),
             ambient: MenuAmbient::silent(),
             port_link: Default::default(),
+            version_line: None,
         };
+        scene.version_line = super::version_line::VersionLine::load(&scene.assets);
         // ≙ два `sub_478110` из ctor'а оболочки (`sub_477860`): noise.txt, затем thunder.txt {ДИЗ 0x477893..0x4778b9}. Нечитаемый файл — пустой пул (тишина). Сид — время: CRT `rand()` оригинала глобален и засеян при старте {ВЫВ}, порт сводит РАСПРЕДЕЛЕНИЕ, не поток.
         scene.ambient = MenuAmbient::new(
             read_ambient_pool(&scene.assets, "Noise"),
@@ -421,6 +425,23 @@ impl MenuScene {
             && self.saveload.is_none()
     }
 
+    /// Шов тестов: текст строки версии оригинала в левом нижнем углу (`None` — строки нет).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn version_line_text(&self) -> Option<&str> {
+        self.version_line.as_ref().map(|line| line.text())
+    }
+
+    /// Шов тестов: прямоугольник строки порта `[l, t, r, b]`, пока она видна и щёлкается ([`Self::port_link_live`]).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn port_link_rect(&self, text: &skin_ui::text::TextRenderer) -> Option<[i32; 4]> {
+        self.port_link_live().then(|| {
+            let rect = super::port_link::rect(text);
+            [rect.l, rect.t, rect.r, rect.b]
+        })
+    }
+
     /// Шов headless-прогона: имя активной формы (`Self::active` ≙ активный ребёнок `MenuMgr`); `SceneNode` из [`SceneCmd::Switch`] тип не раскрывает.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -686,6 +707,10 @@ impl Scene for MenuScene {
         // Экран списка сейвов — над формой, под вопросом выхода.
         if let Some(saveload) = &self.saveload {
             saveload.render(&mut canvas);
+        }
+        // Строка версии — после всех форм и их диалогов (`sub_47AB50`: формы, затем виджет `version`), на любой форме меню.
+        if let Some(line) = &self.version_line {
+            line.draw(&mut canvas);
         }
         // Вопрос выхода — последним, модальный ребёнок (`sub_47A9C0`).
         if let Some(question) = &self.question {

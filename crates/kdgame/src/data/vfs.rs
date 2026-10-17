@@ -565,18 +565,22 @@ fn pack_dirs(base: &Path, game_mod: &str) -> Vec<PathBuf> {
             break;
         }
     }
-    let mod_name = game_mod.trim();
-    if !mod_name.is_empty() {
-        for parent in ["mods", "Mods"] {
-            let dir = base.join(parent).join(mod_name);
-            // {ДИЗ} sub_4AEE60 @0x4AEE60: каталог мода монтируется, только если открывается `<Mods>/<имя>/info.txt` (sub_404530, ifstream); у оригинала на Windows имя файла без учёта регистра, порт повторяет это и на чувствительных ФС.
-            if dir.is_dir() && find_ci(&dir, "info.txt").is_some() {
-                dirs.push(dir);
-                break;
-            }
-        }
-    }
+    dirs.extend(active_mod_dir(base, game_mod));
     dirs
+}
+
+/// Каталог активного мода `game_mod` под `mods/` (`Mods/`), если мод запущен; `None` — имя пустое или у каталога нет `info.txt`.
+#[must_use]
+pub fn active_mod_dir(base: &Path, game_mod: &str) -> Option<PathBuf> {
+    let mod_name = game_mod.trim();
+    if mod_name.is_empty() {
+        return None;
+    }
+    // {ДИЗ} sub_4AEE60 @0x4AEE60: каталог мода монтируется, только если открывается `<Mods>/<имя>/info.txt` (sub_404530, ifstream); у оригинала на Windows имя файла без учёта регистра, порт повторяет это и на чувствительных ФС.
+    ["mods", "Mods"]
+        .iter()
+        .map(|parent| base.join(parent).join(mod_name))
+        .find(|dir| dir.is_dir() && find_ci(dir, "info.txt").is_some())
 }
 
 /// Файл `name` в каталоге `dir` без учёта регистра имени (точное совпадение предпочтительнее).

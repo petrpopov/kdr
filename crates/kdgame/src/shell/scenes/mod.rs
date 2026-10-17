@@ -33,6 +33,7 @@ mod port_link;
 mod saveload;
 #[cfg(test)]
 mod tests;
+mod version_line;
 mod widget_sounds;
 
 pub(crate) use self::ambient::*;
