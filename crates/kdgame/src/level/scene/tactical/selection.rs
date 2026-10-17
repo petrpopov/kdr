@@ -161,9 +161,23 @@ impl GameScene {
     pub(in crate::level::scene) fn selection_ring_sprites(
         &self,
     ) -> Vec<(String, Vec<crate::level::particles::ParticleSprite>)> {
-        let Some(selected) = self.world.selected else {
-            return Vec::new();
+        // YOLO «группа отряда»: кольцо под каждым членом группы.
+        let owners: Vec<usize> = if self.world.group.is_empty() {
+            self.world.selected.into_iter().collect()
+        } else {
+            self.world.group.clone()
         };
+        owners
+            .into_iter()
+            .flat_map(|owner| self.ring_sprites_of(owner))
+            .collect()
+    }
+
+    /// Кольцо выделения одного тела (тело прежнего `selection_ring_sprites`).
+    fn ring_sprites_of(
+        &self,
+        selected: usize,
+    ) -> Vec<(String, Vec<crate::level::particles::ParticleSprite>)> {
         // Кольцо сидящего рисуется НЕ на его собственной клетке. У оригинала кольцо — реакция ГРАФА на выделение (`byte [ctx+0x30]` → граф vft[1] case 11 → слот 9 графа: GraphHuman `sub_548020` / GraphVehicle `sub_548410` → `sub_547D10(this,3, активен? 1:2)` → слот 24 `sub_449A90` SetEffect), а у скрытой фигуры эффекты сняты циклом `sub_4444A0`: у посаженного своего кольца НЕТ, зато `Selector` (хвост `sub_572F80`) активирует и НОСИТЕЛЬ, и `sub_548410` рисует кольцо вокруг МАШИНЫ. Здесь то же: центр кольца — носитель выделенного сидящего («кружочки остаются рядом с трамваем»).
         let ring_owner = self.carrier_of(selected).unwrap_or(selected);
         // «Где тело ПРЯМО СЕЙЧАС», а не «где стоит его размещение»: идущее тело живёт на [`ActiveMovement::body`], а [`PopulationPlacement::position`] дописывается только по концу ходьбы ([`Self::advance_active_movement`]) — кольцо оставалось на клетке, с которой боец ушёл, и прыгало к нему в конце. У оригинала такого разделения нет: сущность И ЕСТЬ ходок ([`Self::entity_position`]), поэтому спрашивается [`Self::entity_world_position`], как у камеры.

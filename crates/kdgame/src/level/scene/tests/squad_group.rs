@@ -61,10 +61,6 @@ fn tap(scene: &mut GameScene, code: KeyCode) {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-#[cfg_attr(
-    feature = "scene",
-    ignore = "аватарки группы подсвечиваются в задаче 5"
-)]
 fn ctrl_a_selects_the_whole_squad_and_empties_the_lower_panel() {
     let (mut scene, members) = trio(true);
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
@@ -170,5 +166,16 @@ fn cmd_a_selects_the_whole_squad_on_macos() {
     let (mut scene, members) = trio(true);
     chord(&mut scene, KeyCode::SuperLeft, KeyCode::KeyA);
     assert_eq!(scene.world.group, members);
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn every_group_member_gets_a_selection_ring() {
+    let (mut scene, members) = trio(true);
+    let one = scene.selection_ring_sprites().len();
+    assert!(one > 0, "у одиночного выбора кольцо есть");
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    assert_eq!(scene.selection_ring_sprites().len(), one * members.len());
     done();
 }

@@ -56,6 +56,9 @@ impl GameScene {
         } else {
             MONITORS
         };
+        // YOLO «группа отряда»: подсвечен каждый член группы (у оригинала флаг выделения на каждом теле, `ctx+0x30`).
+        let highlighted =
+            |index: usize| self.world.selected == Some(index) || self.world.group.contains(&index);
         let monitors: Vec<MonitorRow> = self
             .squad_panel_order()
             .into_iter()
@@ -74,7 +77,7 @@ impl GameScene {
                     .movement
                     .as_ref()
                     .map_or(0, |movement| movement.turn_start_mp),
-                selected: self.world.selected == Some(index),
+                selected: highlighted(index),
                 // Сидящий в носителе — поле `carrier` записи (`HumanContext+0x118`), не строка расстановки.
                 in_vehicle: self
                     .world
@@ -102,7 +105,7 @@ impl GameScene {
                 portrait: match placement.health {
                     Some(health) if health.current > 0 => {
                         // Никто не выделен ⇒ серые ВСЕ: `Deselector` пишет `0` бывшему выделенному, а состоянию `1` больше неоткуда взяться.
-                        if self.world.selected == Some(index) {
+                        if highlighted(index) {
                             crate::level::hud::PortraitState::Normal
                         } else {
                             crate::level::hud::PortraitState::Gray
