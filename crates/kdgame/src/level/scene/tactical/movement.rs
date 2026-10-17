@@ -508,6 +508,10 @@ impl GameScene {
             WalkStep::Time(dt) => self.group_step_gate(slot, dt),
             WalkStep::NextHex => GroupStep::Free,
         };
+        // Путь впереди держит стоящий товарищ — ходок встаёт на своей клетке (в её центре).
+        if gate == GroupStep::Stop && self.stop_group_walker_before_mate(slot) {
+            return false;
+        }
         // Группа встала, а ходок ждёт товарища — встаёт там, где стоит (в центре своей клетки, если она не занята своим).
         if gate == GroupStep::Wait
             && self.movement.group_halt
@@ -528,8 +532,8 @@ impl GameScene {
                     GroupStep::ToCentre => {
                         active.body.advance_to_heading_centre(dt);
                     }
-                    // Ожидание: ни шага, ни списания.
-                    GroupStep::Wait => {}
+                    // Ожидание (и не снятая остановка — её клетку держит свой): ни шага, ни списания.
+                    GroupStep::Wait | GroupStep::Stop => {}
                 },
                 WalkStep::NextHex => {
                     // YOLO «группа отряда»: мгновенный проход не ждёт — ожидание прошлых кадров снято.

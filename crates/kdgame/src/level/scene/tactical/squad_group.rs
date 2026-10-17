@@ -6,10 +6,7 @@ use crate::level::scene::input::HotKey;
 use crate::level::scene::*;
 use crate::logic::group_cells;
 
-/// Насколько обход товарищей может быть длиннее пути насквозь, клеток ([`GameScene::plan_group_orders_to`]). {ВЫВ решение порта}.
-const GROUP_DETOUR_HEXES: usize = 3;
-
-/// Сколько секунд подряд ходок группы ждёт товарища на пути, прежде чем пойти насквозь (страховка от взаимного ожидания: встречные в коридоре, кольцо). {ВЫВ решение порта}.
+/// Сколько секунд подряд ходок группы ждёт ИДУЩЕГО товарища на пути, прежде чем пойти насквозь (страховка от взаимного ожидания: встречные в коридоре, кольцо). Перед стоящим не ждут — встают ([`GameScene::group_step_gate`]). {ВЫВ решение порта}.
 pub(in crate::level::scene) const GROUP_WAIT_LIMIT_SECS: f32 = 1.5;
 
 /// Как ходоку группы шагнуть в этом кадре ([`GameScene::group_step_gate`]).
@@ -19,8 +16,19 @@ pub(in crate::level::scene) enum GroupStep {
     Free,
     /// Шаг не дальше центра гекса, к которому идёт: гекс после него держит товарищ.
     ToCentre,
-    /// Стоять: гекс, к которому идёт, держит товарищ.
+    /// Стоять: гекс, к которому идёт, держит идущий товарищ.
     Wait,
+    /// Встать совсем ([`GameScene::stop_group_walker_before_mate`]): путь впереди держит стоящий товарищ.
+    Stop,
+}
+
+/// Кто держит гекс на пути ходока группы ([`GameScene::group_hex_holder`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::level::scene) enum GroupHold {
+    /// Идущий товарищ: освободит, ожидание (и страховка) разводит.
+    Walking,
+    /// Стоящий товарищ (без ходьбы): не уйдёт, ходок встаёт перед ним.
+    Standing,
 }
 
 /// Приказ члену группы: клетка и путь к ней (порядком движения, без клетки старта).
@@ -163,7 +171,8 @@ impl GameScene {
     /// Куда послать каждого члена группы (порядком `world.group`) при приказе к `target`; `None` — стоит. {ВЫВ решение порта}: место, где боец РЕАЛЬНО встанет, у всех разное и не совпадает с клеткой стоящего:
     /// * стоящие (нет запаса, [`Self::group_member_reach`]) держат свою клетку — её не раздают;
     /// * конечные клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими и стоящими не выдаются, клетки идущих членов группы свободны; точка — ближнему по пути, остальным — кучка вокруг неё с наименьшей суммой путей, чтобы пути не перекрещивались); не получивший клетки — тоже стоящий;
-    /// * в бою боец встаёт там, где кончится запас: если это место занято (конечная другого, место остановки уже разобранного, клетка стоящего), он идёт к ближайшей свободной клетке назад по своему пути ([`group_cells::retreat_target`]) — такой путь не длиннее запаса, поэтому в «недошедшие» он не попадает; свободной нет — стоит.
+    /// * путь — [`Self::group_member_route`]: сквозь стоящих никогда; нет обхода — только до клетки перед первым стоящим;
+    /// * в бою боец встаёт там, где кончится запас: если это место занято (конечная другого, место остановки уже разобранного, клетка стоящего), он идёт к ближайшей свободной клетке назад по своему пути ([`group_cells::retreat_target`]) — такой путь не длиннее запаса, поэтому в «недошедшие» он не попадает; свободной нет — стоит. Так же выбирается место остановки на пути, укороченном перед стоящим (и вне боя).
     ///
     /// Каждый новый стоящий не освобождает свою клетку, а держит её — раздача повторяется, пока множество стоящих растёт.
     #[cfg(test)]
@@ -280,13 +289,13 @@ impl GameScene {
         }
         // Места остановки: конечные клетки всех идущих и клетки стоящих заняты; разобранный боец занимает своё место.
         let mut taken: std::collections::HashSet<usize> = cells.iter().flatten().copied().collect();
-        for (member, &body) in members.iter().enumerate() {
-            if standing[member] {
-                if let Some(placement) = self.try_body(body) {
-                    taken.insert(placement.hex);
-                }
-            }
-        }
+        let standing_cells: Vec<usize> = members
+            .iter()
+            .enumerate()
+            .filter(|&(member, _)| standing[member])
+            .filter_map(|(_, &body)| self.try_body(body).map(|placement| placement.hex))
+            .collect();
+        taken.extend(standing_cells.iter().copied());
         for (&member, cell) in movers.iter().zip(cells) {
             let Some(cell) = cell else { continue };
             let body = members[member];
@@ -301,7 +310,8 @@ impl GameScene {
             let reach = reach[member].unwrap_or(0);
             // Обходимые клетки: стоящие товарищи, конечные других и уже разобранные места остановки. Клетки старта ИДУЩИХ не обходятся: они освободятся, а встречу на ходу разводит ожидание ([`Self::group_step_gate`]).
             let avoid: Vec<usize> = taken.iter().copied().filter(|&hex| hex != cell).collect();
-            let route = self.group_member_route(body, cell, members, &avoid, reach);
+            let (route, whole) =
+                self.group_member_route(body, cell, members, &standing_cells, &avoid, reach);
             // Где кончится запас — туда и встанет; приказ остаётся к конечной клетке (запас короче — боец «недошедший», как одиночный).
             let natural = route.get(route.len().min(reach).wrapping_sub(1)).copied();
             let stop = group_cells::retreat_target(&route, reach, |hex| {
@@ -310,12 +320,13 @@ impl GameScene {
             match stop {
                 Some(stop) => {
                     taken.insert(stop);
-                    round.orders[member] = Some(if Some(stop) == natural {
+                    round.orders[member] = Some(if whole && Some(stop) == natural {
                         (cell, route)
                     } else {
                         eprintln!(
                             "kdr level {}: group order: body #{body} would stop on a held cell \
-                             short of hex {cell} -- sent to hex {stop} instead",
+                             short of hex {cell} (or a standing mate blocks every way to it) -- \
+                             sent to hex {stop} instead",
                             self.level.name
                         );
                         // Путь к месту остановки — начало того же пути.
@@ -332,29 +343,47 @@ impl GameScene {
         round
     }
 
-    /// Путь члена группы `body` к `cell` ({ВЫВ решение порта}): сначала в обход клеток `avoid` (стоящие товарищи, конечные других, места их остановки); обход берётся, если он есть, длиннее пути насквозь не больше чем на [`GROUP_DETOUR_HEXES`] клетки и не отодвигает место остановки от клетки: при запасе `reach` клеток недошедший остаток обхода не больше остатка пути насквозь (вне боя запас не ограничен — условие всегда выполнено). Иначе — путь насквозь (свои не занимают, [`Self::player_route_ignoring`]). Недостижимо — пусто.
+    /// Путь члена группы `body` к `cell` ({ВЫВ решение порта}, решение владельца «если прохода совсем нет — остановиться»). Второе — путь доходит до `cell` (`false` — укорочен перед стоящим).
+    /// * Сквозь клетки стоящих товарищей (`standing`) путь не идёт никогда: есть путь в их обход — берётся он, какой бы длины ни был.
+    /// * Из таких путей предпочтителен обход и всех клеток `avoid` (стоящие, конечные других, их места остановки) — тоже любой длины: товарищ, дошедший до своей клетки раньше, стоит на ней, и ходок встал бы перед ним ([`Self::group_step_gate`]). Только в бою обход не должен отодвигать место остановки: при запасе `reach` клеток недошедший остаток обхода не больше остатка пути в обход одних стоящих (вне боя запас не ограничен — условие всегда выполнено).
+    /// * Обойти стоящих нельзя вовсе — путь насквозь ([`Self::player_route_ignoring`]) до последней клетки ПЕРЕД первым стоящим; место остановки на нём выбирает [`group_cells::retreat_target`].
+    ///
+    /// Недостижимо — пусто.
     fn group_member_route(
         &self,
         body: usize,
         cell: usize,
         members: &[usize],
+        standing: &[usize],
         avoid: &[usize],
         reach: usize,
-    ) -> Vec<usize> {
+    ) -> (Vec<usize>, bool) {
+        let short_of = |route: &[usize]| route.len().saturating_sub(reach);
+        let past_standing = self
+            .player_route_avoiding(body, cell, members, standing)
+            .filter(|route| !route.is_empty());
+        if let Some(past_standing) = past_standing {
+            let around = self
+                .player_route_avoiding(body, cell, members, avoid)
+                .filter(|route| !route.is_empty() && short_of(route) <= short_of(&past_standing));
+            return (around.unwrap_or(past_standing), true);
+        }
         let through = self
             .player_route_ignoring(body, cell, members)
             .unwrap_or_default();
-        let short_of = |route: &[usize]| route.len().saturating_sub(reach);
-        match self.player_route_avoiding(body, cell, members, avoid) {
-            Some(around)
-                if !around.is_empty()
-                    && around.len() <= through.len() + GROUP_DETOUR_HEXES
-                    && short_of(&around) <= short_of(&through) =>
-            {
-                around
-            }
-            _ => through,
+        let upto = through
+            .iter()
+            .position(|hex| standing.contains(hex))
+            .unwrap_or(through.len());
+        if upto < through.len() {
+            eprintln!(
+                "kdr level {}: group order: body #{body}: a standing mate at hex {} blocks every \
+                 way to hex {cell} -- walking only up to the cell before him",
+                self.level.name, through[upto]
+            );
         }
+        let whole = upto == through.len();
+        (through[..upto].to_vec(), whole)
     }
 
     /// Групповой приказ к `target`: клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими не выдаются, клетки группы свободны; точка — ближнему, кучка — по наименьшей сумме путей), каждый идёт своим [`Self::order_player_move_on_route`] к клетке из [`Self::plan_group_routes_to`] выбранным там путём; кому досталась его собственная клетка — стоит. Камера следит за ведущим (первым пошедшим). `true` — пошёл хоть один.
@@ -465,45 +494,62 @@ impl GameScene {
             })
     }
 
-    /// Держит ли гекс `hex` товарищ ходока группы `walker` по составу приказа ([`MovementState::group_members`]) — так, что входить в него сейчас нельзя ({ВЫВ решение порта}):
-    /// * стоящий товарищ (без ходьбы) стоит на нём;
-    /// * идущий товарищ в нём (вошёл, [`crate::logic::movement::MovingBody::reached_hex`]; ещё не вошедший никуда — клетка старта);
-    /// * идущий товарищ, стоящий раньше по составу приказа, идёт в него ([`crate::logic::movement::MovingBody::heading_hex`]) — из двоих, сходящихся в один гекс, уступает поздний.
+    /// Кто из товарищей ходока группы `walker` по составу приказа ([`MovementState::group_members`]) держит гекс `hex` — так, что входить в него сейчас нельзя ({ВЫВ решение порта}); `None` — никто:
+    /// * стоящий товарищ (без ходьбы: дошёл, встал, не шёл) стоит на нём — [`GroupHold::Standing`];
+    /// * идущий товарищ в нём (вошёл, [`crate::logic::movement::MovingBody::reached_hex`]; ещё не вошедший никуда — клетка старта) — [`GroupHold::Walking`];
+    /// * идущий товарищ, стоящий раньше по составу приказа, идёт в него ([`crate::logic::movement::MovingBody::heading_hex`]) — из двоих, сходящихся в один гекс, уступает поздний; тоже [`GroupHold::Walking`].
+    ///
+    /// Держат оба вида — ответ [`GroupHold::Standing`]: стоящий не уйдёт.
     #[must_use]
-    pub(in crate::level::scene) fn group_hex_held(&self, walker: usize, hex: usize) -> bool {
+    pub(in crate::level::scene) fn group_hex_holder(
+        &self,
+        walker: usize,
+        hex: usize,
+    ) -> Option<GroupHold> {
         let members = &self.movement.group_members;
         let rank = members.iter().position(|&mate| mate == walker);
-        members
-            .iter()
-            .enumerate()
-            .filter(|&(_, &mate)| mate != walker)
-            .any(|(mate_rank, &mate)| {
-                match self
-                    .movement
-                    .active
-                    .iter()
-                    .find(|active| active.index == mate)
-                {
-                    Some(active) => {
-                        let here = active
-                            .body
-                            .reached_hex()
-                            .or_else(|| self.try_body(mate).map(|placement| placement.hex));
-                        let first = rank.is_none_or(|rank| mate_rank < rank);
-                        here == Some(hex) || (first && active.body.heading_hex() == Some(hex))
-                    }
-                    None => {
-                        !self.is_gone(mate)
-                            && self
-                                .try_body(mate)
-                                .is_some_and(|placement| placement.hex == hex)
+        let mut holder = None;
+        for (mate_rank, &mate) in members.iter().enumerate() {
+            if mate == walker {
+                continue;
+            }
+            match self
+                .movement
+                .active
+                .iter()
+                .find(|active| active.index == mate)
+            {
+                Some(active) => {
+                    let here = active
+                        .body
+                        .reached_hex()
+                        .or_else(|| self.try_body(mate).map(|placement| placement.hex));
+                    let first = rank.is_none_or(|rank| mate_rank < rank);
+                    if here == Some(hex) || (first && active.body.heading_hex() == Some(hex)) {
+                        holder = Some(GroupHold::Walking);
                     }
                 }
-            })
+                None => {
+                    if !self.is_gone(mate)
+                        && self
+                            .try_body(mate)
+                            .is_some_and(|placement| placement.hex == hex)
+                    {
+                        return Some(GroupHold::Standing);
+                    }
+                }
+            }
+        }
+        holder
     }
 
-    /// Шаг ходока группы в слоте `slot` в реальном времени ({ВЫВ решение порта}, YOLO «группа отряда»): гекс, к которому он идёт, держит товарищ ([`Self::group_hex_held`]) — стоять (без шага и списания, тело играет «стоять»); держит гекс после него — дойти до центра своего и там встать; иначе — обычный шаг. Не ходок группового приказа, доворот на месте — обычный шаг.
-    /// Страховка от взаимного ожидания: прождав подряд [`GROUP_WAIT_LIMIT_SECS`], ходок идёт насквозь, пока не войдёт в гекс, которого ждал (как до ожидания — группа сквозь своих).
+    /// Шаг ходока группы в слоте `slot` в реальном времени ({ВЫВ решение порта}, YOLO «группа отряда»), по тому, кто держит гексы впереди ([`Self::group_hex_holder`]):
+    /// * гекс, к которому он идёт, держит СТОЯЩИЙ товарищ — встать на своей клетке сейчас же ([`GroupStep::Stop`], решение владельца «нет прохода — остановиться»); так же, если стоящий держит гекс после него, а на гексе, к которому идёт, встать нельзя (клетка другого из группы, [`Self::group_cell_taken`]);
+    /// * гекс, к которому он идёт, держит ИДУЩИЙ товарищ — стоять (без шага и списания, тело играет «стоять»);
+    /// * держат гекс после него — дойти до центра своего и там встать (ждать или остановиться — решит следующий кадр);
+    /// * иначе — обычный шаг. Не ходок группового приказа, доворот на месте — обычный шаг.
+    ///
+    /// Страховка от взаимного ожидания (встречные идущие): прождав подряд [`GROUP_WAIT_LIMIT_SECS`], ходок идёт насквозь, пока не войдёт в гекс, которого ждал. Стоящего страховка не касается — перед ним встают. Исключение: собственную клетку ходока держит другой из группы (идёт через конечную клетку товарища), встать на ней нельзя — тогда ждёт и проходит страховкой, как перед идущим (двое на одной клетке хуже).
     pub(in crate::level::scene) fn group_step_gate(&mut self, slot: usize, dt: f32) -> GroupStep {
         let Some(active) = self.movement.active.get(slot) else {
             return GroupStep::Free;
@@ -517,13 +563,27 @@ impl GameScene {
         let traveled = active.body.hexes_traveled();
         let heading = active.body.heading_hex();
         let after = active.body.hex_after_heading();
+        let here = active
+            .body
+            .reached_hex()
+            .unwrap_or_else(|| self.body(walker).hex);
         let mut wait = active.group_wait;
         if wait.pass_until.is_some_and(|until| traveled >= until) {
             wait.pass_until = None;
         }
+        let ahead = heading.and_then(|hex| self.group_hex_holder(walker, hex));
+        let beyond = after.and_then(|hex| self.group_hex_holder(walker, hex));
+        let can_stop_here = !self.group_cell_taken(walker, here);
         let step = if wait.pass_until.is_some() {
             GroupStep::Free
-        } else if heading.is_some_and(|hex| self.group_hex_held(walker, hex)) {
+        } else if can_stop_here
+            && (ahead == Some(GroupHold::Standing)
+                || (ahead.is_none()
+                    && beyond == Some(GroupHold::Standing)
+                    && heading.is_some_and(|hex| self.group_cell_taken(walker, hex))))
+        {
+            GroupStep::Stop
+        } else if ahead.is_some() {
             wait.secs += dt;
             if wait.secs >= GROUP_WAIT_LIMIT_SECS {
                 eprintln!(
@@ -536,7 +596,7 @@ impl GameScene {
             } else {
                 GroupStep::Wait
             }
-        } else if after.is_some_and(|hex| self.group_hex_held(walker, hex)) {
+        } else if beyond.is_some() {
             GroupStep::ToCentre
         } else {
             GroupStep::Free
@@ -553,7 +613,7 @@ impl GameScene {
 
     /// Слот `slot` — ходок группового приказа, а группа уже встала (один из группы заметил врага, [`Self::interrupt_walk_at_hex`], или начался бой при параллельных приказах): снять ходьбу тем же финишем, что у обрыва, без сообщения — `enemy_spotted` пишет только заметивший. `true` — слот снят. {ВЫВ решение порта}: у оригинала группового приказа игрока нет.
     ///
-    /// Встаёт ходок, как обрыв оригинала, только на вошедшей клетке: `entered` — в этом шаге он вошёл в новую клетку (зовёт насос шага, [`Self::pump_walk_slot`]); иначе — лишь ещё не тронувшийся с места (доворот на старте). Место — центр клетки, а не точка сплайна, проскочившая центр за кадр: тело не стоит между клетками.
+    /// Встаёт ходок, как обрыв оригинала, только на вошедшей клетке: `entered` — в этом шаге он вошёл в новую клетку (зовёт насос шага, [`Self::pump_walk_slot`]); иначе — лишь ещё не тронувшийся с места (доворот на старте). Место — [`Self::halt_group_walker`].
     pub(in crate::level::scene) fn halt_pending_group_mate(
         &mut self,
         slot: usize,
@@ -568,13 +628,29 @@ impl GameScene {
         if !self.movement.group_walkers.contains(&active.index) {
             return false;
         }
-        let walker = active.index;
-        let start = self.try_body(walker).map(|placement| placement.position);
-        let unmoved =
-            active.body.hexes_traveled() == 0 && start == Some(active.body.position().to_array());
-        if !entered && !unmoved {
+        if !entered && !self.group_walker_unmoved(slot) {
             return false;
         }
+        self.halt_group_walker(slot, "the group halts", "group_halt")
+    }
+
+    /// Ходок в слоте `slot` ещё не тронулся с места (доворот на старте).
+    fn group_walker_unmoved(&self, slot: usize) -> bool {
+        self.movement.active.get(slot).is_some_and(|active| {
+            let start = self
+                .try_body(active.index)
+                .map(|placement| placement.position);
+            active.body.hexes_traveled() == 0 && start == Some(active.body.position().to_array())
+        })
+    }
+
+    /// Снять ходьбу ходока группы в слоте `slot` на клетке, в которую он вошёл последней (до первого шага — клетка старта), тем же финишем, что у обрыва ([`Self::halt_walk_at_hex`]). Место — центр клетки, а не точка сплайна, проскочившая центр за кадр или ушедшая к следующей клетке: тело не стоит между клетками; не тронувшийся с места стоит, где стоял. На клетке другого из группы ([`Self::group_cell_taken`]) не встаёт — `false`, ходьба идёт дальше. `why` — строка лога, `trace` — имя записи трассы.
+    fn halt_group_walker(&mut self, slot: usize, why: &str, trace: &str) -> bool {
+        let unmoved = self.group_walker_unmoved(slot);
+        let Some(active) = self.movement.active.get(slot) else {
+            return false;
+        };
+        let walker = active.index;
         let hex = active
             .body
             .reached_hex()
@@ -597,13 +673,17 @@ impl GameScene {
             self.apply_run_accuracy_fall(walker, active.body.hexes_traveled());
         }
         eprintln!(
-            "kdr level {}: body #{walker}: the group halts -- halting at hex {hex} \
-             (YOLO squad_group)",
+            "kdr level {}: body #{walker}: {why} -- halting at hex {hex} (YOLO squad_group)",
             self.level.name
         );
-        self.note_trace("group_halt", Some(walker), None, format!("hex={hex}"));
+        self.note_trace(trace, Some(walker), None, format!("hex={hex}"));
         self.halt_walk_at_hex(walker, hex, position, active.body.facing());
         true
+    }
+
+    /// [`GroupStep::Stop`]: ходок в слоте `slot` встаёт перед стоящим товарищем на своей клетке ([`Self::halt_group_walker`]). `true` — слот снят. Запись «недошедшего» (бой) остаётся, какой её сделал приказ: путь длиннее запаса — записан, иначе нет.
+    pub(in crate::level::scene) fn stop_group_walker_before_mate(&mut self, slot: usize) -> bool {
+        self.halt_group_walker(slot, "a standing mate blocks the way", "group_stop")
     }
 
     /// Менеджер курсора при группе: над интерфейсом — как был; над своим бойцом — выбор (щелчок выделит только его); над голой клеткой (и проходимой платформой лифта) — ход; иначе (враг, чужой, дверь, шкаф, предмет, промах) — ничего: групповой стрельбы и действий нет. Цепочка оригинала при пустом выборе отвечает «выбор» над чем угодно, поэтому цель разбирается здесь — тем же ответом трассы, что у цепочки ([`Self::cursor_target`]). Без группы — `chosen` как есть.

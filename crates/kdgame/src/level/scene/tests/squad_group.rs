@@ -440,12 +440,11 @@ fn group_halt_on_a_mate_cell(spotter_walks_on: bool) {
         .expect("ходок идёт");
     assert!(path.len() > 4, "путь длинный: {path:?}");
     let blocked = path[2];
-    // Третий стоит на пути первого: ходьба снята, клетка — на пути.
+    // Третий ходьбы лишён (стоящий).
     scene
         .movement
         .active
         .retain(|active| active.index != parked);
-    scene.body_mut(parked).hex = blocked;
     let reached = |scene: &GameScene| {
         scene
             .movement
@@ -460,11 +459,9 @@ fn group_halt_on_a_mate_cell(spotter_walks_on: bool) {
         }
         scene.debug_advance_movement(FRAME);
     }
-    assert_eq!(
-        reached(&scene),
-        Some(blocked),
-        "ходок вошёл в клетку стоящего"
-    );
+    assert_eq!(reached(&scene), Some(blocked), "ходок вошёл в клетку");
+    // Стоящий — на клетке, где ходок уже стоит. Живая ходьба в клетку стоящего не входит ([`GameScene::group_step_gate`]), но мгновенный доход и страховка с чужой конечной клетки — входят: правило остановки проверяется на таком положении, поставленном вручную.
+    scene.body_mut(parked).hex = blocked;
     let spotter = if spotter_walks_on { walker } else { members[1] };
     let hex = scene
         .movement
@@ -755,7 +752,7 @@ fn a_long_detour_around_a_standing_mate_is_taken() {
     done();
 }
 
-/// Бой: путь насквозь идёт через клетку СТОЯЩЕГО товарища (без очков), а обход на пару клеток длиннее есть и очков на него хватает — боец идёт в обход ({ВЫВ решение порта}: обход не длиннее пути насквозь на три клетки).
+/// Бой: путь насквозь идёт через клетку СТОЯЩЕГО товарища (без очков), а обход на пару клеток длиннее есть и очков на него хватает — боец идёт в обход ({ВЫВ решение порта}: сквозь стоящего не ходят, обход берётся любой длины).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_member_walks_around_a_standing_mate() {
@@ -1121,11 +1118,12 @@ fn a_halt_keeps_off_a_standing_members_cell_after_the_group_was_dropped() {
     let path = walk_path(&scene, walker);
     assert!(path.len() > 4, "путь длинный: {path:?}");
     let blocked = path[2];
-    park_on(&mut scene, still, blocked);
     // Выделение снято посреди ходьбы — приказ идёт дальше.
     scene.deselect();
     assert!(scene.world.group.is_empty());
     walk_until_reached(&mut scene, walker, blocked);
+    // Стоящий — на клетке, где ходок уже стоит (живая ходьба к стоящему не входит, положение поставлено вручную, как в [`group_halt_on_a_mate_cell`]).
+    park_on(&mut scene, still, blocked);
     let spotter = members[1];
     let hex = reached(&scene, spotter).unwrap_or_else(|| scene.body(spotter).hex);
     let enemy = any_stranger(&scene, &members);
