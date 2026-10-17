@@ -2005,3 +2005,143 @@ fn without_the_option_shift_over_a_body_stays_the_original_rotate() {
     assert_eq!(scene.world.selected, Some(members[0]));
     done();
 }
+
+// Кнопки «бег» и «сидя» нижней левой панели при группе.
+
+fn group_looks(scene: &GameScene) -> crate::level::hud::GroupStances {
+    scene
+        .hud_state()
+        .group
+        .expect("при группе кнопки стоек живы")
+}
+
+/// Вид кнопок по членам группы: все — включена, никто — выключена, часть — половинная; обе включены.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_group_run_and_sit_buttons_show_how_many_members_have_the_stance() {
+    use crate::level::hud::ToggleLook;
+    let (mut scene, members) = trio(true);
+    assert!(
+        scene.hud_state().group.is_none(),
+        "одиночный выбор — не группа"
+    );
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let looks = group_looks(&scene);
+    assert!(looks.can_run && looks.can_crouch, "обе кнопки включены");
+    assert_eq!(looks.running, ToggleLook::Off, "никто не бежит");
+    assert_eq!(looks.crouching, ToggleLook::Off, "никто не сидит");
+    for &body in &members {
+        let _ = scene.switch_to_run(body);
+    }
+    assert_eq!(group_looks(&scene).running, ToggleLook::On, "бегут все");
+    let _ = scene.switch_to_sit(members[1]);
+    assert_eq!(
+        group_looks(&scene).crouching,
+        ToggleLook::Half,
+        "сидит один из трёх"
+    );
+    assert!(
+        scene.hud_state().selected.is_none(),
+        "прочее нижнее левое пусто"
+    );
+    done();
+}
+
+/// Точка экрана над виджетом HUD `name` (`HudHit::Widget`).
+fn hud_widget_point(scene: &mut GameScene, name: &str) -> (i32, i32) {
+    let (width, height) = scene.input.frame_size;
+    let (width, height) = (width as i32, height as i32);
+    let state = scene.hud_state();
+    let hud = scene.ui.hud.as_mut().expect("HUD h_house");
+    hud.layout(width, height);
+    hud.sync(&state);
+    for y in (0..height).step_by(2) {
+        for x in (0..width).step_by(2) {
+            if matches!(hud.hit_test(x, y), Some(crate::level::hud::HudHit::Widget(hit)) if hit == name)
+            {
+                return (x, y);
+            }
+        }
+    }
+    panic!("виджет {name} не находится на экране");
+}
+
+/// Щелчок по кнопке «бег» при группе — как клавиша R: бегут все; повторный — все на шаг. «Сидя» — как S.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn clicking_the_run_and_sit_buttons_while_grouped_acts_on_the_whole_group() {
+    let (mut scene, members) = trio(true);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let _ = scene.switch_to_run(members[1]);
+    let (x, y) = hud_widget_point(&mut scene, "run_hot");
+    live_click(&mut scene, &mut ctx, x, y);
+    let_the_pair_expire(&mut scene);
+    assert!(
+        members
+            .iter()
+            .all(|&body| scene.body(body).gait == movepoints::Gait::Run),
+        "бегут все"
+    );
+    assert_eq!(scene.world.group, members, "группа не снята");
+    live_click(&mut scene, &mut ctx, x, y);
+    let_the_pair_expire(&mut scene);
+    assert!(
+        members
+            .iter()
+            .all(|&body| scene.body(body).gait != movepoints::Gait::Run),
+        "все на шаг"
+    );
+    let (x, y) = hud_widget_point(&mut scene, "sit_hot");
+    live_click(&mut scene, &mut ctx, x, y);
+    assert!(
+        members
+            .iter()
+            .all(|&body| scene.body(body).stance.is_crouching()),
+        "сели все"
+    );
+    done();
+}
+
+/// Половинная картинка собирается из настоящей `run.tga`: верхний левый треугольник — её пиксели, нижний правый — прозрачный (у кнопки нет картинки «выключено»).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_half_run_picture_is_composed_from_the_shipped_one() {
+    let (mut scene, members) = trio(true);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let _ = scene.switch_to_run(members[0]);
+    let _ = scene.interface_overlay(1280, 720);
+    let requests = scene.ui.hud.as_ref().expect("HUD").half_pictures();
+    let request = requests
+        .iter()
+        .find(|request| request.on.ends_with("run.tga"))
+        .expect("кнопка бега рисует половинную");
+    let on = scene
+        .ui
+        .resources
+        .picture(&request.on)
+        .expect("run.tga загружена")
+        .clone();
+    let half = scene
+        .ui
+        .resources
+        .picture(&request.key)
+        .expect("половинная собрана")
+        .clone();
+    assert_eq!((half.width, half.height), (on.width, on.height));
+    let (w, h) = (on.width as usize, on.height as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let offset = (y * w + x) * 4;
+            let texel = &half.rgba[offset..offset + 4];
+            if 2 * (x + y + 1) < w + h {
+                assert_eq!(texel, &on.rgba[offset..offset + 4], "({x}, {y}) из run.tga");
+            } else {
+                assert_eq!(texel[3], 0, "({x}, {y}) прозрачный");
+            }
+        }
+    }
+    done();
+}

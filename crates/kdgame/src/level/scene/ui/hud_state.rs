@@ -202,6 +202,35 @@ impl GameScene {
                 .collect(),
             // Модель `dword_70D960` — топливо мигания `levelup`.
             clock_seconds: self.world.clock_seconds,
+            group: self.group_stances(),
         }
+    }
+
+    /// {ВЫВ решение порта} YOLO «группа отряда»: вид кнопок «бег» и «сидя» по членам выделенной группы ([`crate::level::hud::GroupStances`]); включена — если стойка доступна хоть одному (щелчок действует, как клавиши `R`/`S`, [`Self::group_stance_key`]). `None` — группы нет или выбран одиночный.
+    fn group_stances(&self) -> Option<crate::level::hud::GroupStances> {
+        use crate::level::hud::{GroupStances, ToggleLook};
+        if self.world.selected.is_some() || self.world.group.is_empty() || !self.squad_group_on() {
+            return None;
+        }
+        let members: Vec<_> = self
+            .world
+            .group
+            .iter()
+            .filter_map(|&body| self.try_body(body))
+            .collect();
+        let count = |have: fn(&crate::logic::placement::PopulationPlacement) -> bool| {
+            ToggleLook::of(
+                members.iter().filter(|placement| have(placement)).count(),
+                members.len(),
+            )
+        };
+        Some(GroupStances {
+            running: count(|placement| placement.gait == movepoints::Gait::Run),
+            crouching: count(|placement| placement.stance.is_crouching()),
+            can_run: members.iter().any(|placement| placement.can_run),
+            can_crouch: members
+                .iter()
+                .any(|placement| movepoints::can_crouch(placement.wears_scuba)),
+        })
     }
 }

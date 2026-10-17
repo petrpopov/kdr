@@ -508,6 +508,7 @@ fn a_selected_body_lights_the_whole_panel() {
         messages: vec!["дверь заперта".to_owned()],
         message_extent_px: 265,
         clock_seconds: 0.0,
+        group: None,
         vehicles: Vec::new(),
     };
     hud.sync(&state);
@@ -945,4 +946,80 @@ fn the_journal_sign_clip_comes_from_the_game_screen_row() {
     let mut empty = hud();
     empty.screen = Screen::parse("GameScreen.txt", none.as_bytes()).expect("hud");
     assert_eq!(empty.journal_sign_clip(), None);
+}
+
+/// {ВЫВ решение порта} «Группа отряда»: при группе (выбранного нет) кнопки бега и сидя видны и включены, вид — по членам группы; прочее нижнее левое пусто.
+#[test]
+fn a_group_keeps_the_run_and_sit_toggles_alive() {
+    let mut hud = hud();
+    hud.sync(&HudState {
+        group: Some(GroupStances {
+            running: ToggleLook::On,
+            crouching: ToggleLook::Off,
+            can_run: true,
+            can_crouch: true,
+        }),
+        ..HudState::default()
+    });
+    assert_eq!(state_of(&hud, "run"), 1, "все бегут — зажжена");
+    assert_eq!(state_of(&hud, "sit"), 0, "никто не сидит — погашена");
+    assert!(hud.accepts_input("run_hot"));
+    assert!(hud.accepts_input("sit_hot"));
+    assert!(!hud.accepts_input("special_hot"), "прочие кнопки выключены");
+    // Группа снята — снова сброс «никто не выбран».
+    hud.sync(&HudState::default());
+    assert!(!hud.accepts_input("run_hot"));
+    assert_eq!(state_of(&hud, "run"), 2);
+}
+
+/// Часть группы сидит: кнопка «сидя» показывает половинную картинку — третье состояние со своим ключом, собранным из картинок «включено» и «выключено».
+#[test]
+fn a_mixed_group_shows_the_half_picture() {
+    let mut hud = hud();
+    let state = HudState {
+        group: Some(GroupStances {
+            running: ToggleLook::Off,
+            crouching: ToggleLook::Half,
+            can_run: true,
+            can_crouch: true,
+        }),
+        ..HudState::default()
+    };
+    hud.sync(&state);
+    let key = half_picture_key("sit.tga", "");
+    let Some(Body::Static(art)) = hud.screen.widget("sit").map(|widget| &widget.body) else {
+        panic!("sit");
+    };
+    assert_eq!(art.images.get(art.state), Some(&key), "рисуется половинная");
+    assert_eq!(
+        hud.half_pictures(),
+        vec![HalfPicture {
+            key: key.clone(),
+            on: "sit.tga".to_owned(),
+            off: String::new(),
+        }]
+    );
+    // Каждый кадр — то же состояние, картинка не размножается.
+    hud.sync(&state);
+    hud.sync(&state);
+    let Some(Body::Static(art)) = hud.screen.widget("sit").map(|widget| &widget.body) else {
+        panic!("sit");
+    };
+    assert_eq!(art.images.len(), 4, "три своих и одна половинная");
+    // Вся группа села — обычная зажжённая.
+    hud.sync(&HudState {
+        group: Some(GroupStances {
+            crouching: ToggleLook::On,
+            ..state.group.clone().expect("group")
+        }),
+        ..HudState::default()
+    });
+    assert_eq!(state_of(&hud, "sit"), 1);
+}
+
+#[test]
+fn the_look_of_a_group_toggle_counts_the_members() {
+    assert_eq!(ToggleLook::of(0, 3), ToggleLook::Off);
+    assert_eq!(ToggleLook::of(1, 3), ToggleLook::Half);
+    assert_eq!(ToggleLook::of(3, 3), ToggleLook::On);
 }

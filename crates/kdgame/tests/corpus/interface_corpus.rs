@@ -769,6 +769,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
         message_extent_px: 265,
         vehicles: Vec::new(),
         clock_seconds: 0.0,
+        group: None,
     };
     hud.sync(&armed);
 

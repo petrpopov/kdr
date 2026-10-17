@@ -280,6 +280,31 @@ impl GameScene {
         }
     }
 
+    /// {ВЫВ решение порта} YOLO «группа отряда»: собрать в [`UiRoot::resources`] половинные картинки, которые HUD показывает в этом кадре ([`crate::level::hud::Hud::half_pictures`]), — один раз на ключ, из двух картинок кнопки ([`crate::level::ui::diagonal_half`]).
+    pub(in crate::level::scene) fn ensure_half_pictures(&mut self) {
+        let Some(requests) = self
+            .ui
+            .hud
+            .as_ref()
+            .map(crate::level::hud::Hud::half_pictures)
+        else {
+            return;
+        };
+        for request in requests {
+            if self.ui.resources.picture(&request.key).is_some() {
+                continue;
+            }
+            self.ensure_picture(&request.on);
+            self.ensure_picture(&request.off);
+            let Some(on) = self.ui.resources.picture(&request.on).cloned() else {
+                continue;
+            };
+            let off = self.ui.resources.picture(&request.off).cloned();
+            let half = crate::level::ui::diagonal_half(&on, off.as_deref());
+            self.ui.resources.insert_picture(&request.key, half);
+        }
+    }
+
     /// Догрузить одну ГАРНИТУРУ в [`UiRoot::resources`], если её там ещё нет. Брат [`Self::ensure_picture`], по той же причине: загрузочная перепись (`ui::screen_assets`) ходит только по листам, которые знает `load_interface`, а листы внутриигрового меню (`OptionsScreen`, четыре страницы, `TipOfTheDay`, `QuestionBox`) строятся по требованию. Заполняются оба кэша, как у `load_face` самого `load_interface`: [`UiRoot::fonts`] — `FontMgr` (мемо `sub_4B9130` оригинала, включая ОТРИЦАТЕЛЬНЫЕ записи) и [`UiRoot::resources`] — атлас, из которого сэмплирует построитель квадов.
     pub(in crate::level::scene) fn ensure_font(&mut self, name: &str) {
         if name.is_empty() || self.ui.fonts.is_resolved(name) {

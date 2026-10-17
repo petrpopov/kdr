@@ -385,6 +385,37 @@ pub fn tint_icon_variant(source: &DecodedTexture, fill: [u8; 3]) -> DecodedTextu
     }
 }
 
+/// {ВЫВ решение порта} Половинная картинка кнопки стойки при группе (YOLO «группа отряда», у оригинала такого состояния нет): пиксель `(x, y)` (от верхнего левого угла) берётся из `on`, если его центр выше-левее линии под 45° через центр картинки — `2·(x + y + 1) < w + h`, — иначе из `off` (пиксель на самой линии — из `off`); `off` нет или он меньше — прозрачный. Размер — у `on`. Слово владельца: «по углом 45 градусов сверху активная снизу неактивная».
+#[must_use]
+pub fn diagonal_half(on: &DecodedTexture, off: Option<&DecodedTexture>) -> DecodedTexture {
+    let (width, height) = (on.width as usize, on.height as usize);
+    let mut rgba = vec![0u8; width * height * 4];
+    for y in 0..height {
+        for x in 0..width {
+            let offset = (y * width + x) * 4;
+            let source = if 2 * (x + y + 1) < width + height {
+                on.rgba.get(offset..offset + 4)
+            } else {
+                off.filter(|off| x < off.width as usize && y < off.height as usize)
+                    .and_then(|off| {
+                        let at = (y * off.width as usize + x) * 4;
+                        off.rgba.get(at..at + 4)
+                    })
+            };
+            if let Some(texel) = source {
+                rgba[offset..offset + 4].copy_from_slice(texel);
+            }
+        }
+    }
+    DecodedTexture {
+        width: on.width,
+        height: on.height,
+        rgba,
+        // Мип-цепочка источника описывает другие пиксели; загрузка текстуры строит цепочку сама.
+        shipped_mips: Vec::new(),
+    }
+}
+
 /// Строит один [`UiFrame`], вводя текстуры по мере обхода.
 pub struct UiBuilder<'a> {
     resources: &'a UiResources,
@@ -1010,6 +1041,47 @@ label\ttext\t200,200,260,212\t\t\t\t\t\tmsg_s\t65280\tab\tleft|top\r\n";
             texels.concat(),
         )
         .expect("texture")
+    }
+
+    /// Половинная картинка ({ВЫВ решение порта}, «группа отряда»): пиксель `(x, y)` берётся из картинки «включено», если его центр выше-левее диагонали под 45° через центр картинки (`2·(x + y + 1) < w + h`), иначе из «выключено»; нет картинки «выключено» — прозрачный.
+    #[test]
+    fn the_half_picture_takes_the_upper_left_triangle_from_on_and_the_rest_from_off() {
+        let solid = |width: u32, height: u32, texel: [u8; 4]| {
+            DecodedTexture::new(width, height, texel.repeat((width * height) as usize))
+                .expect("texture")
+        };
+        let red = [200, 0, 0, 255];
+        let blue = [0, 0, 200, 255];
+        let half = diagonal_half(&solid(4, 4, red), Some(&solid(4, 4, blue)));
+        assert_eq!((half.width, half.height), (4, 4));
+        let at = |x: usize, y: usize| -> [u8; 4] {
+            let offset = (y * 4 + x) * 4;
+            half.rgba[offset..offset + 4].try_into().expect("texel")
+        };
+        for y in 0..4 {
+            for x in 0..4 {
+                let expected = if x + y < 3 { red } else { blue };
+                assert_eq!(at(x, y), expected, "пиксель ({x}, {y})");
+            }
+        }
+        // Неквадратная: линия идёт через центр, под 45°.
+        let wide = diagonal_half(&solid(6, 2, red), Some(&solid(6, 2, blue)));
+        let row: Vec<bool> = (0..6).map(|x| wide.rgba[x * 4] == 200).collect();
+        assert_eq!(
+            row,
+            [true, true, true, false, false, false],
+            "верхняя строка"
+        );
+        let row: Vec<bool> = (0..6).map(|x| wide.rgba[(6 + x) * 4] == 200).collect();
+        assert_eq!(
+            row,
+            [true, true, false, false, false, false],
+            "нижняя строка"
+        );
+        // Без картинки «выключено» нижний правый треугольник прозрачен.
+        let lone = diagonal_half(&solid(2, 2, red), None);
+        assert_eq!(&lone.rgba[0..4], &red);
+        assert_eq!(&lone.rgba[12..16], &[0, 0, 0, 0]);
     }
 
     #[test]

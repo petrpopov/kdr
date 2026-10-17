@@ -130,6 +130,8 @@ impl GameScene {
             // ≙ `sub_466610(gameScreen, 8, 1)`. Повторяется ПОСЛЕ `sync`: путь снятия выделения `sub_56BEC0` гасит переключатель 8 каждый кадр без выделенного, и свет под открытым меню погас бы.
             hud.set_toggle(crate::level::hud::MENU_BUTTON, menu_open);
         }
+        // YOLO «группа отряда»: половинные картинки кнопок стоек собираются до построителя кадра.
+        self.ensure_half_pictures();
         // ≙ тик игровой формы `sub_569F30`: `sub_4667B0(sub_58D9F0() ? 2 : 0)` — значок журнала мигает, пока хоть один раздел непрочитан. Новости (`sub_43D2D0` = всегда «нет») в предикат не входят.
         let journal_unread = self.journal_unread_sections().contains(&true);
         if let Some(hud) = self.ui.hud.as_mut() {

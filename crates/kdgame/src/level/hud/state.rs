@@ -55,6 +55,40 @@ pub struct HudState {
     pub clock_seconds: f32,
     /// Насколько выдвинута панель, в ПИКСЕЛЯХ видимой высоты: три точки покоя цели протяжённости `GameScreen::MessageWindow` (`0` убрана, `132` — полушаг, на который `sub_56E350` поднимает убранную, `265` — весь лист). Лист рисуется обрезанным до этой высоты и ПОД строками `GameScreen`, поэтому правая колонка `message_control` и `metal2` остаются поверх его края.
     pub message_extent_px: i32,
+    /// YOLO «группа отряда» ({ВЫВ решение порта}): группа выделена (тогда [`Self::selected`] — `None`) — вид и доступность кнопок «бег» и «сидя» по её членам; `None` — группы нет.
+    pub group: Option<GroupStances>,
+}
+
+/// {ВЫВ решение порта} Вид кнопки стойки при группе: у всех членов — включена, ни у кого — выключена, у части — половинная (диагональ под 45°: сверху-слева картинка «включено», снизу-справа «выключено», [`crate::level::ui::diagonal_half`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ToggleLook {
+    #[default]
+    Off,
+    Half,
+    On,
+}
+
+impl ToggleLook {
+    /// Вид по числу членов со стойкой `have` из `total`.
+    #[must_use]
+    pub fn of(have: usize, total: usize) -> ToggleLook {
+        if have == 0 {
+            ToggleLook::Off
+        } else if have >= total {
+            ToggleLook::On
+        } else {
+            ToggleLook::Half
+        }
+    }
+}
+
+/// {ВЫВ решение порта} Кнопки «бег» (`k = 0`) и «сидя» (`k = 1`) при группе: вид по её членам, включена — если стойка доступна хоть одному.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GroupStances {
+    pub running: ToggleLook,
+    pub crouching: ToggleLook,
+    pub can_run: bool,
+    pub can_crouch: bool,
 }
 
 /// Выбранное тело в виде, который читают три обновителя.

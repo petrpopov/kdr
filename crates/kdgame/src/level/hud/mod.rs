@@ -59,6 +59,30 @@ use crate::logic::screens::{set_static_state, set_visible};
 /// Состояние виджета `journal`, в котором он играет `binks-kdr/sign.bik` (третья картинка строки).
 pub const JOURNAL_SIGN_STATE: usize = 2;
 
+/// {ВЫВ решение порта} Половинная картинка кнопки (YOLO «группа отряда»): ключ в кэше картинок и две картинки, из которых она собирается ([`crate::level::ui::diagonal_half`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HalfPicture {
+    pub key: String,
+    /// Картинка «включено» — верхний левый треугольник.
+    pub on: String,
+    /// Картинка «выключено» — нижний правый; пустая — прозрачный.
+    pub off: String,
+}
+
+/// Ключ половинной картинки из картинок «включено» и «выключено». Не путь к файлу и без расширения: перепись картинок листа ([`super::ui::screen_assets`]) его не грузит с диска.
+#[must_use]
+pub fn half_picture_key(on: &str, off: &str) -> String {
+    format!("kdr-half[{on}|{off}]")
+}
+
+/// Обратное к [`half_picture_key`]: `(on, off)`; `None` — обычная картинка.
+#[must_use]
+pub fn parse_half_picture_key(key: &str) -> Option<(&str, &str)> {
+    key.strip_prefix("kdr-half[")?
+        .strip_suffix(']')?
+        .split_once('|')
+}
+
 mod actions;
 mod state;
 #[cfg(test)]
@@ -293,6 +317,57 @@ impl Hud {
             return;
         }
         self.set_state(base, usize::from(on));
+    }
+
+    /// {ВЫВ решение порта} YOLO «группа отряда»: [`Self::set_toggle`] с третьим видом — половинной картинкой ([`ToggleLook::Half`]). Её у оригинала нет: состояние дописывается к картинкам `base[k]` при первом показе, ключом [`half_picture_key`] из картинок «включено» (`1`) и «выключено» (`0`); саму картинку собирает сцена ([`Self::half_pictures`], [`crate::level::ui::diagonal_half`]).
+    pub fn set_toggle_look(&mut self, button: usize, look: ToggleLook) {
+        if look != ToggleLook::Half {
+            self.set_toggle(button, look == ToggleLook::On);
+            return;
+        }
+        let Some(&(base, hot)) = BUTTONS.get(button) else {
+            return;
+        };
+        if !self.screen.widget(hot).is_some_and(|widget| widget.visible) {
+            return;
+        }
+        let Some(widget) = self.screen.widget_mut(base) else {
+            return;
+        };
+        let Body::Static(art) = &mut widget.body else {
+            return;
+        };
+        let (Some(off), Some(on)) = (art.images.first(), art.images.get(1)) else {
+            return;
+        };
+        let key = half_picture_key(on, off);
+        let state = match art.images.iter().position(|image| *image == key) {
+            Some(state) => state,
+            None => {
+                art.images.push(key);
+                art.images.len() - 1
+            }
+        };
+        set_static_state(widget, state);
+    }
+
+    /// Половинные картинки, которые показывают кнопки сейчас: что сцене собрать в кэш картинок до рисования кадра.
+    #[must_use]
+    pub fn half_pictures(&self) -> Vec<HalfPicture> {
+        BUTTONS
+            .iter()
+            .filter_map(|&(base, _)| match &self.screen.widget(base)?.body {
+                Body::Static(art) => art.images.get(art.state).and_then(|key| {
+                    let (on, off) = parse_half_picture_key(key)?;
+                    Some(HalfPicture {
+                        key: key.clone(),
+                        on: on.to_owned(),
+                        off: off.to_owned(),
+                    })
+                }),
+                _ => None,
+            })
+            .collect()
     }
 
     /// ≙ `sub_4667B0(unread ? 2 : 0)` из тика игровой формы (`sub_569F30`): виджет `journal` — три состояния (`GameScreen.txt`: пусто / `sign.tga` / `binks-kdr/sign.bik`), значок-«мигалка» — состояние 2, погашен — 0. Состояние 1 ставит только `sub_56B2B0` (возврат из экрана) и перекрывается следующим тиком, порт его не держит.
@@ -553,12 +628,25 @@ impl Hud {
         self.set_toggle(9, state.visibility_shown);
 
         let Some(body) = state.selected.as_ref() else {
+            // YOLO «группа отряда» ({ВЫВ решение порта}): при группе кнопки «бег» (0) и «сидя» (1) живут ниже, сброс их не трогает.
+            let kept: &[usize] = if state.group.is_some() { &[0, 1] } else { &[] };
             // ≙ `sub_56BEC0`: все переключатели выключены, четыре кнопки действий отключены, тело очищено.
             for button in [0, 1, 3, 8, 5, 7] {
-                self.set_toggle(button, false);
+                if !kept.contains(&button) {
+                    self.set_toggle(button, false);
+                }
             }
             for button in [3, 2, 1, 0, 12, 11, 10, 13] {
-                self.set_button_enabled(button, false);
+                if !kept.contains(&button) {
+                    self.set_button_enabled(button, false);
+                }
+            }
+            // Порядок пути «выбран» (`sub_571D00`): включение, затем вид поверх.
+            if let Some(group) = &state.group {
+                self.set_button_enabled(1, group.can_crouch);
+                self.set_button_enabled(0, group.can_run);
+                self.set_toggle_look(1, group.crouching);
+                self.set_toggle_look(0, group.running);
             }
             // ≙ `sub_567990`: три повторяемых выключены, оружия и цен нет.
             for repeat in 0..REPEATS.len() {

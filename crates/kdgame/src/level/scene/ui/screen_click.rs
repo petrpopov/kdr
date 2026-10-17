@@ -302,11 +302,19 @@ impl GameScene {
 
         match action {
             HudAction::ToggleRun => {
+                // YOLO «группа отряда»: при группе кнопка — как клавиша `R` всей группе.
+                if self.group_stance_key(HotKey::Run) {
+                    return;
+                }
                 if !self.player_input_locked() {
                     self.toggle_selected_gait();
                 }
             }
             HudAction::ToggleCrouch => {
+                // YOLO «группа отряда»: при группе кнопка — как клавиша `S` всей группе.
+                if self.group_stance_key(HotKey::Crouch) {
+                    return;
+                }
                 if !self.player_input_locked() {
                     self.toggle_selected_stance();
                 }
