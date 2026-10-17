@@ -26,8 +26,9 @@ pub fn ranked_cells(field: &PassField, occupied: impl Fn(usize) -> bool) -> Vec<
 /// ещё первые столько же доступных КАЖДОМУ.
 pub const CANDIDATES_PER_MEMBER: usize = 3;
 
-/// Больше бойцов (без взявшего точку) точный перебор не берёт: раздача по порядку (запасной путь,
-/// отряда такого размера у игры нет — восемь аватарок).
+/// Больше бойцов (без взявшего точку) точный перебор не берёт (он растёт как 2^N): такая группа
+/// бывает только у большого отряда YOLO (до [`crate::logic::units::squad::YOLO_SQUAD_MAX`] бойцов),
+/// ей раздача жадная — [`nearest_pair_assignment`].
 const EXACT_MEMBERS: usize = 12;
 
 /// Клетка каждому из `members` бойцов. `ring(клетка)` — расстояние клетки от точки по пути (как в
@@ -104,7 +105,7 @@ pub fn assign_group_cells(
     let picks = if rest.len() <= EXACT_MEMBERS {
         cheapest_assignment(&table, &rings)
     } else {
-        in_order_assignment(&table)
+        nearest_pair_assignment(&table)
     };
     for (&member, pick) in rest.iter().zip(picks) {
         cells[member] = pick.map(|column| candidates[column]);
@@ -132,11 +133,16 @@ fn cheapest_assignment(table: &[Vec<Option<u32>>], rings: &[u32]) -> Vec<Option<
     /// Номер кандидата у не получившего клетку: больше любого настоящего.
     const NONE: usize = usize::MAX;
     let rows = table.len();
+    assert!(
+        rows <= EXACT_MEMBERS,
+        "точный перебор — не больше {EXACT_MEMBERS} бойцов"
+    );
     let columns = table.first().map_or(0, Vec::len);
-    // Состояние на маску: (сумма колец, сумма цен, сумма квадратов, номер кандидата каждому бойцу).
-    type State = (u64, u64, u64, Vec<usize>);
+    // Состояние на маску: (сумма колец, сумма цен, сумма квадратов, номер кандидата каждому бойцу —
+    // массив на предел, копируется без выделения памяти).
+    type State = (u64, u64, u64, [usize; EXACT_MEMBERS]);
     let mut best: Vec<Option<State>> = vec![None; 1 << rows];
-    best[0] = Some((0, 0, 0, vec![NONE; rows]));
+    best[0] = Some((0, 0, 0, [NONE; EXACT_MEMBERS]));
     let better = |new: &State, old: &Option<State>| old.as_ref().is_none_or(|old| new < old);
     for column in 0..columns {
         let mut next = best.clone();
@@ -149,7 +155,7 @@ fn cheapest_assignment(table: &[Vec<Option<u32>>], rings: &[u32]) -> Vec<Option<
                     continue;
                 }
                 let Some(hops) = costs[column] else { continue };
-                let mut picks = picks.clone();
+                let mut picks = *picks;
                 picks[row] = column;
                 let hops = u64::from(hops);
                 let candidate = (
@@ -173,25 +179,38 @@ fn cheapest_assignment(table: &[Vec<Option<u32>>], rings: &[u32]) -> Vec<Option<
         // Больше получивших; при равенстве — меньшая (сумма, список).
         .min_by(|(count_a, a), (count_b, b)| count_b.cmp(count_a).then_with(|| a.cmp(b)))
         .map(|(_, state)| state)
-        .unwrap_or_else(|| (0, 0, 0, vec![NONE; rows]));
-    picks
-        .into_iter()
-        .map(|column| (column != NONE).then_some(column))
+        .unwrap_or((0, 0, 0, [NONE; EXACT_MEMBERS]));
+    picks[..rows]
+        .iter()
+        .map(|&column| (column != NONE).then_some(column))
         .collect()
 }
 
-/// Запасная раздача по порядку: каждому бойцу — первый ещё не выданный кандидат, до которого он
-/// дойдёт.
-fn in_order_assignment(table: &[Vec<Option<u32>>]) -> Vec<Option<usize>> {
+/// Жадная раздача для группы больше [`EXACT_MEMBERS`]: раз за разом — самая короткая пара
+/// «боец без клетки — невыданный кандидат» (при равенстве — ранний боец, затем ранний кандидат).
+/// Не точная, но короткие пути разбираются первыми, и перекрёстков меньше, чем по порядку аватарок.
+fn nearest_pair_assignment(table: &[Vec<Option<u32>>]) -> Vec<Option<usize>> {
+    let mut picks = vec![None; table.len()];
     let mut taken = std::collections::HashSet::new();
-    table
-        .iter()
-        .map(|costs| {
-            let column = (0..costs.len()).find(|&c| !taken.contains(&c) && costs[c].is_some())?;
-            taken.insert(column);
-            Some(column)
-        })
-        .collect()
+    loop {
+        let pair = table
+            .iter()
+            .enumerate()
+            .filter(|&(row, _)| picks[row].is_none())
+            .flat_map(|(row, costs)| {
+                costs
+                    .iter()
+                    .enumerate()
+                    .filter_map(move |(column, hops)| hops.map(|hops| (hops, row, column)))
+            })
+            .filter(|(_, _, column)| !taken.contains(column))
+            .min();
+        let Some((_, row, column)) = pair else {
+            return picks;
+        };
+        picks[row] = Some(column);
+        taken.insert(column);
+    }
 }
 
 /// Куда на самом деле послать бойца, идущего по `path` (порядок движения, без клетки старта) с
@@ -474,6 +493,33 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), cells.len(), "клетки разные: {cells:?}");
+    }
+
+    /// Сверх предела точного перебора (большой отряд) — жадно: первой разбирается самая короткая
+    /// пара боец–клетка, а не первый по порядку.
+    #[test]
+    fn beyond_the_exact_limit_the_shortest_pair_goes_first() {
+        let members = EXACT_MEMBERS + 3;
+        let last = members - 1;
+        let ranked: Vec<usize> = (0..200).collect();
+        let cells = assign_group_cells(
+            &ranked,
+            members,
+            |_| 0,
+            |member, hex| match (member, hex) {
+                (0, 0) => Some(0),
+                (_, 0) | (0, _) => None,
+                (m, 1) if m == last => Some(0),
+                (1, 1) => Some(1),
+                _ => Some(5),
+            },
+        );
+        assert_eq!(
+            cells[last],
+            Some(1),
+            "клетка 1 — тому, кому до неё ближе: {cells:?}"
+        );
+        assert!(cells.iter().all(Option::is_some));
     }
 
     #[test]
