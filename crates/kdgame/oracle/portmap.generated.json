@@ -44777,7 +44777,7 @@
   {
    "rva_fn": "sub_5142C0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:102",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:116",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -44854,7 +44854,7 @@
   {
    "rva_fn": "sub_514310",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:102",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:116",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -63850,7 +63850,7 @@
   {
    "rva_fn": "sub_531020",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_ceilings",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:30",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:33",
    "role": "Потолки прокачки: из `unit_inv.txt` уровня (`sub_531020` → `0x703E90..A0`), без файла — значения образа.",
    "verified": "none",
    "wired": true,
@@ -95805,7 +95805,7 @@
   {
    "rva_fn": "sub_5897B0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:102",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:116",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -95827,7 +95827,7 @@
   {
    "rva_fn": "sub_589840",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:102",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:116",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -95904,7 +95904,7 @@
   {
    "rva_fn": "sub_589AF0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_minus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:88",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:96",
    "role": "≙ `sub_589AF0` под проверкой `sub_58B1B0`: «минус» — только при ненулевой временной.",
    "verified": "none",
    "wired": true,
@@ -95937,7 +95937,7 @@
   {
    "rva_fn": "sub_589BE0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_channel_b",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:38",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:41",
    "role": "≙ слот 4, `sub_589BE0`: блок B тела **плюс временная прибавка** индекса.",
    "verified": "none",
    "wired": true,
@@ -96256,7 +96256,7 @@
   {
    "rva_fn": "sub_58A310",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_plus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:60",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:63",
    "role": "≙ `sub_58A310` под проверкой `sub_58B1B0`: «плюс» — только при остатке > 0 и разрешении пределов; сам mutator оригинала проверок не несёт, они в обработчике событий, поэтому и здесь стоят в обработчике клика. Событие `9`",
    "verified": "none",
    "wired": true,
@@ -96344,7 +96344,7 @@
   {
    "rva_fn": "sub_58AA00",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:102",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:116",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -96421,7 +96421,7 @@
   {
    "rva_fn": "sub_58B1B0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_minus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:88",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:96",
    "role": "≙ `sub_589AF0` под проверкой `sub_58B1B0`: «минус» — только при ненулевой временной.",
    "verified": "none",
    "wired": true,
@@ -96432,7 +96432,7 @@
   {
    "rva_fn": "sub_58B1B0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_plus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:60",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:63",
    "role": "≙ `sub_58A310` под проверкой `sub_58B1B0`: «плюс» — только при остатке > 0 и разрешении пределов; сам mutator оригинала проверок не несёт, они в обработчике событий, поэтому и здесь стоят в обработчике клика. Событие `9`",
    "verified": "none",
    "wired": true,
@@ -133892,7 +133892,7 @@
   {
    "rva_fn": "sub_703E90",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_ceilings",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:30",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:33",
    "role": "Потолки прокачки: из `unit_inv.txt` уровня (`sub_531020` → `0x703E90..A0`), без файла — значения образа.",
    "verified": "none",
    "wired": true,
