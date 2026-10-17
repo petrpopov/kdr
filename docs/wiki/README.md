@@ -97,6 +97,7 @@
 - [`port.yolo.carry_robots`](yolo.md#portyolocarry_robots) — Взломанные роботы едут с отрядом
 - [`port.yolo.carry_transport`](yolo.md#portyolocarry_transport) — Машина едет с отрядом
 - [`port.yolo.concurrent_orders`](yolo.md#portyoloconcurrent_orders) — Приказы нескольким бойцам
+- [`port.yolo.disarmed_driver`](yolo.md#portyolodisarmed_driver) — Безоружная техника высаживает водителя
 - [`port.yolo.enabled`](yolo.md#portyoloenabled) — YOLO mode
 - [`port.yolo.fps_counter`](yolo.md#portyolofps_counter) — Счётчик кадров
 - [`port.yolo.game_stats`](yolo.md#portyologame_stats) — Статистика игры
