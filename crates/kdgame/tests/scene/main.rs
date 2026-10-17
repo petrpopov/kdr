@@ -70,6 +70,7 @@ mod logic_ui_hidpi;
 mod logic_vision;
 mod logic_walk_interrupt;
 mod logic_weapon_unload;
+mod menu_version_line;
 mod model_font;
 mod model_skin_mesh;
 mod model_skn2_masce;
