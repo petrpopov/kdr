@@ -484,6 +484,10 @@ impl GameScene {
             .map_or(0, |active| active.body.path().len() + 2);
         let mut keeps = true;
         while keeps && budget > 0 && !self.walk_runs_in_real_time(slot) {
+            // YOLO «группа отряда»: группа встала посреди мгновенного прохода — ходок встаёт на первой свободной клетке.
+            if self.halt_pending_group_mate(slot) {
+                return false;
+            }
             budget -= 1;
             keeps = self.pump_walk_slot(slot, WalkStep::NextHex);
             if keeps {
@@ -561,8 +565,12 @@ impl GameScene {
                 // Ходьба идёт дальше, но вопрос слота 2 цепочки задаётся раз на каждый ВОШЕДШИЙ гекс, где его и задаёт `sub_5BBA40` (сначала списать, потом спросить), а вновь замеченный враг закрывает активность, как отказ шага.
                 // Вопрос задаётся ЭТОЙ ходьбе (`walker`), не «единственному слоту».
                 if self.interrupt_walk_on_new_enemy(walker) {
-                    // Активность закрыта гейтом — слот освободился.
-                    return false;
+                    // Активность закрыта гейтом — слот освободился. YOLO «группа отряда»: ходок группы на клетке другого из группы идёт дальше — слот остался его.
+                    return self
+                        .movement
+                        .active
+                        .get(slot)
+                        .is_some_and(|active| active.index == walker);
                 }
                 // Тот же вопрос слота 2 у `FirstPhraseDrv` (1.8): замечен NPC с несказанной первой фразой.
                 if self.first_phrase_gate(walker) {
@@ -1060,14 +1068,26 @@ impl GameScene {
         else {
             return;
         };
-        let active = self.movement.active.remove(slot);
-        // Обрыв замеченным врагом — тоже завершение активности (`sub_5BB8B0`/`sub_5BBA40` закрывают её на отказе, слот 1 срабатывает с `a3 == 0`): штраф по вошедшим НА МОМЕНТ ОБРЫВА гексам, ровно один раз.
-        if active.run_accuracy {
-            let entered = active.body.hexes_traveled();
-            self.apply_run_accuracy_fall(walker, entered);
-        }
-        let final_position = active.body.position();
-        let final_facing = active.body.facing();
+        // YOLO «группа отряда»: клетка заметившего занята другим из группы — ходьба не обрывается здесь, а идёт до первой свободной клетки, где её снимет [`Self::halt_pending_group_mate`] (там же штраф точности за бег). Гейт врага ей больше не нужен: сообщение и замечание отданы здесь, один раз.
+        let defer =
+            self.movement.group_walkers.contains(&walker) && self.group_cell_taken(walker, hex);
+        let (spot_message, finish) = if defer {
+            let active = &mut self.movement.active[slot];
+            active.interruptible = false;
+            active.gated_hexes = active.body.hexes_traveled();
+            (active.spot_message, None)
+        } else {
+            let active = self.movement.active.remove(slot);
+            // Обрыв замеченным врагом — тоже завершение активности (`sub_5BB8B0`/`sub_5BBA40` закрывают её на отказе, слот 1 срабатывает с `a3 == 0`): штраф по вошедшим НА МОМЕНТ ОБРЫВА гексам, ровно один раз.
+            if active.run_accuracy {
+                let entered = active.body.hexes_traveled();
+                self.apply_run_accuracy_fall(walker, entered);
+            }
+            (
+                active.spot_message,
+                Some((active.body.position(), active.body.facing())),
+            )
+        };
         let enemy_name = self
             .try_body(enemy)
             .map(|placement| placement.sys_name.clone())
@@ -1082,7 +1102,7 @@ impl GameScene {
                     .unwrap_or_else(|| "?".to_owned())
             });
         // {ДАН str_res.txt `enemy_spotted` = "%s: обнаружен враг!!!"}, {ДИЗ sub_5C0FF0: ветка режима 2 → `sub_56E350`} — только у слова игрока (бит `0x8000`).
-        if active.spot_message {
+        if spot_message {
             let line = str_res::format1(self.level.strings.get("enemy_spotted"), &name);
             self.post_message(line);
         }
@@ -1121,6 +1141,14 @@ impl GameScene {
         if self.movement.group_walkers.contains(&walker) {
             self.movement.group_halt = true;
         }
+        let Some((final_position, final_facing)) = finish else {
+            eprintln!(
+                "kdr level {}: body #{walker}: hex {hex} is held by a group mate -- walking on to \
+                 a free cell (YOLO squad_group)",
+                self.level.name
+            );
+            return;
+        };
         // Хвост тот же, что у прибытия: трасса, стоп-кадр, позиция/разворот, слои, боевой режим, отложенные подходы («снимается всегда, дошёл боец или нет»).
         self.halt_walk_at_hex(walker, hex, final_position, final_facing);
     }

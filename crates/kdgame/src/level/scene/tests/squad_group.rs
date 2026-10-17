@@ -408,3 +408,91 @@ fn a_double_click_finishes_the_whole_group_walk_at_once() {
 fn a_double_click_finishes_the_whole_group_walk_with_concurrent_orders_on() {
     double_click_finishes_the_group(true);
 }
+
+/// Групповая остановка застаёт ходока `members[0]` на клетке стоящего члена группы (`members[2]` поставлен на его пути без ходьбы): ходок не встаёт на неё, а идёт до свободной. `spotter_walks_on` — заметил врага сам этот ходок (иначе — `members[1]`).
+fn group_halt_on_a_mate_cell(spotter_walks_on: bool) {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    let (walker, parked) = (members[0], members[2]);
+    let path: Vec<usize> = scene
+        .movement
+        .active
+        .iter()
+        .find(|active| active.index == walker)
+        .map(|active| active.body.path().to_vec())
+        .expect("ходок идёт");
+    assert!(path.len() > 4, "путь длинный: {path:?}");
+    let blocked = path[2];
+    // Третий стоит на пути первого: ходьба снята, клетка — на пути.
+    scene
+        .movement
+        .active
+        .retain(|active| active.index != parked);
+    scene.body_mut(parked).hex = blocked;
+    let reached = |scene: &GameScene| {
+        scene
+            .movement
+            .active
+            .iter()
+            .find(|active| active.index == walker)
+            .and_then(|active| active.body.reached_hex())
+    };
+    for _ in 0..2_000 {
+        if reached(&scene) == Some(blocked) {
+            break;
+        }
+        scene.debug_advance_movement(FRAME);
+    }
+    assert_eq!(
+        reached(&scene),
+        Some(blocked),
+        "ходок вошёл в клетку стоящего"
+    );
+    let spotter = if spotter_walks_on { walker } else { members[1] };
+    let hex = scene
+        .movement
+        .active
+        .iter()
+        .find(|active| active.index == spotter)
+        .and_then(|active| active.body.reached_hex())
+        .unwrap_or_else(|| scene.body(spotter).hex);
+    let enemy = scene
+        .bodies_on_map()
+        .find(|(number, placement)| !members.contains(number) && !placement.is_vehicle)
+        .map(|(number, _)| number)
+        .expect("чужой");
+    let lines = scene.messages.lines.len();
+    scene.interrupt_walk_at_hex(spotter, enemy, hex);
+    run_out(&mut scene);
+    let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
+    let mut unique = ends.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
+    assert_ne!(
+        scene.body(walker).hex,
+        blocked,
+        "на клетке стоящего не встал"
+    );
+    assert!(scene.messages.lines.len() <= lines + 1, "сообщение одно");
+    assert!(
+        scene.movement.group_walkers.is_empty() && !scene.movement.group_halt,
+        "групповой приказ закрыт"
+    );
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_halted_mate_does_not_stop_on_a_standing_mates_cell() {
+    group_halt_on_a_mate_cell(false);
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_spotter_does_not_stop_on_a_standing_mates_cell() {
+    group_halt_on_a_mate_cell(true);
+}

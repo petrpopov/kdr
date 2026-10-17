@@ -206,6 +206,35 @@ impl GameScene {
         }
     }
 
+    /// Занята ли клетка `hex` для остановки ходока группы `walker` другим из группы: стоящий (его клетка), идущий (клетка, куда он вошёл, и его конечная клетка). Конечные клетки разные, а встающие обходят чужие конечные — поэтому идущий дальше в худшем случае встанет на свою. {ВЫВ решение порта}.
+    #[must_use]
+    pub(in crate::level::scene) fn group_cell_taken(&self, walker: usize, hex: usize) -> bool {
+        let mut mates: Vec<usize> = self.world.group.clone();
+        mates.extend(self.movement.group_walkers.iter().copied());
+        mates
+            .into_iter()
+            .filter(|&mate| mate != walker)
+            .any(|mate| {
+                match self
+                    .movement
+                    .active
+                    .iter()
+                    .find(|active| active.index == mate)
+                {
+                    Some(active) => {
+                        let here = active
+                            .body
+                            .reached_hex()
+                            .or_else(|| self.try_body(mate).map(|placement| placement.hex));
+                        here == Some(hex) || active.body.path().last() == Some(&hex)
+                    }
+                    None => self
+                        .try_body(mate)
+                        .is_some_and(|placement| placement.hex == hex),
+                }
+            })
+    }
+
     /// Слот `slot` — ходок группового приказа, а группа уже встала (один из группы заметил врага, [`Self::interrupt_walk_at_hex`]): снять ходьбу на клетке, куда он вошёл, тем же финишем, что у обрыва, без сообщения — `enemy_spotted` пишет только заметивший. `true` — слот снят. {ВЫВ решение порта}: у оригинала группового приказа игрока нет.
     pub(in crate::level::scene) fn halt_pending_group_mate(&mut self, slot: usize) -> bool {
         if !self.movement.group_halt {
@@ -217,12 +246,16 @@ impl GameScene {
         if !self.movement.group_walkers.contains(&active.index) {
             return false;
         }
-        let active = self.movement.active.remove(slot);
         let walker = active.index;
         let hex = active
             .body
             .reached_hex()
             .unwrap_or_else(|| self.body(walker).hex);
+        // На клетке другого из группы не встаёт: идёт дальше, вопрос повторится на следующем проходе слота.
+        if self.group_cell_taken(walker, hex) {
+            return false;
+        }
+        let active = self.movement.active.remove(slot);
         if active.run_accuracy {
             self.apply_run_accuracy_fall(walker, active.body.hexes_traveled());
         }
