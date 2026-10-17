@@ -285,3 +285,232 @@ fn a_second_soldier_shoots_while_the_first_walks_only_with_the_option_on() {
     }
     done();
 }
+
+// Живой путь: события окна, как их шлёт игра. Дрожь мыши между нажатием и отпусканием обязательна — клик без неё слеп (проект уже выпускал сборку, где не работала ни одна кнопка, при зелёных тестах).
+
+/// Физическая точка кадра, в которую камера проецирует `world`.
+fn screen_of(scene: &GameScene, world: Vec3) -> (i32, i32) {
+    let (width, height) = scene.input.frame_size;
+    let clip = scene
+        .rig
+        .camera
+        .view_projection_matrix(width as f32 / height as f32)
+        * world.extend(1.0);
+    let ndc = clip.truncate() / clip.w;
+    (
+        ((ndc.x + 1.0) * 0.5 * width as f32) as i32,
+        ((1.0 - ndc.y) * 0.5 * height as f32) as i32,
+    )
+}
+
+/// Движение мыши событием окна и кадр после него (`GameForm::updateCursor`).
+fn live_move(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
+    scene.on_event(
+        UiEvent::CursorPosition {
+            physical: (f64::from(x), f64::from(y)),
+        },
+        ctx,
+    );
+    let (width, height) = scene.ui_canvas_i32();
+    scene.refresh_cursor_manager(width, height);
+}
+
+/// Целый щелчок ЛКМ событиями окна: навести, нажать, дрогнуть на пиксель, отпустить, вернуться.
+fn live_click(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
+    live_move(scene, ctx, x, y);
+    scene.on_event(mouse_event(true), ctx);
+    live_move(scene, ctx, x + 1, y + 1);
+    scene.on_event(mouse_event(false), ctx);
+    live_move(scene, ctx, x, y);
+}
+
+/// Точка панели бойца `body` в отряде (`HudHit::Monitor`).
+fn monitor_point_of(scene: &mut GameScene, body: usize) -> (i32, i32) {
+    let (width, height) = scene.input.frame_size;
+    let (width, height) = (width as i32, height as i32);
+    let state = scene.hud_state();
+    let panel = state
+        .monitors
+        .iter()
+        .position(|row| row.body == body)
+        .expect("у второго бойца есть панель отряда");
+    let hud = scene.ui.hud.as_mut().expect("HUD h_house");
+    hud.layout(width, height);
+    hud.sync(&state);
+    for y in (0..height).step_by(4) {
+        for x in (0..width).step_by(4) {
+            if matches!(hud.hit_test(x, y), Some(crate::level::hud::HudHit::Monitor(index)) if index == panel)
+            {
+                return (x, y);
+            }
+        }
+    }
+    panic!("панель {panel} не находится на экране");
+}
+
+/// Точка экрана над свободным гексом пола в 3..=10 шагах от `walker`, не на `avoid`: гекс под курсором совпадает с проекцией, менеджер курсора — `Move`. Возвращает точку и гекс.
+fn live_floor_point_for(
+    scene: &mut GameScene,
+    ctx: &mut SceneCtx<'_>,
+    walker: usize,
+    avoid: &[usize],
+) -> ((i32, i32), usize) {
+    let from = live_hex(scene, walker);
+    let floor = scene.body(walker).position[2];
+    let candidates: Vec<usize> = {
+        let sealed = scene.world.sealed_grid.as_ref().expect("сетка");
+        let occupancy = scene.occupancy_by_hex();
+        let field = PassField::compute(sealed, from, occupant_lookup(&occupancy));
+        (0..sealed.hexes.len())
+            .filter(|hex| !avoid.contains(hex))
+            .filter(|&hex| {
+                field
+                    .distance(hex)
+                    .is_some_and(|hops| (3..=10).contains(&hops))
+            })
+            .filter(|&hex| {
+                field
+                    .path_to(sealed, hex)
+                    .is_some_and(|path| path.iter().all(|step| !avoid.contains(step)))
+            })
+            .collect()
+    };
+    let (width, height) = scene.input.frame_size;
+    let (width, height) = (width as i32, height as i32);
+    for hex in candidates {
+        let Some(point) = scene.hex_world_point(hex) else {
+            continue;
+        };
+        let (x, y) = screen_of(scene, Vec3::new(point[0], point[1], floor));
+        if !(40..width - 40).contains(&x) || !(40..height - 40).contains(&y) {
+            continue;
+        }
+        live_move(scene, ctx, x, y);
+        if scene.cursor_target_hex() == Some(hex) && scene.cursor.manager == CursorManager::Move {
+            return ((x, y), hex);
+        }
+    }
+    panic!("на экране нет свободного гекса пола для второго бойца");
+}
+
+/// Второй (уже выбранный) получает приказ идти щелчком по полу событиями окна; первый всё ещё идёт.
+fn send_b_live(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, pair: &Pair) {
+    assert!(walking(scene, pair.a), "первый ещё идёт");
+    let mut avoid = route_of(scene, pair.a);
+    avoid.push(live_hex(scene, pair.a));
+    let ((x, y), target_b) = live_floor_point_for(scene, ctx, pair.b, &avoid);
+    live_click(scene, ctx, x, y);
+    assert_eq!(scene.world.selected, Some(pair.b), "выбран второй");
+    assert!(
+        walking(scene, pair.b),
+        "второй пошёл к гексу {target_b} по живому щелчку"
+    );
+    assert!(walking(scene, pair.a), "первый не остановлен");
+}
+
+/// Включено, живые события окна: пока первый идёт, щелчок по панели второго выбирает его, щелчок по полу отправляет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn live_events_select_the_second_by_his_panel_and_send_him_while_the_first_walks() {
+    let (mut scene, pair) = pair(true);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    send_a(&mut scene, &pair);
+    let (x, y) = monitor_point_of(&mut scene, pair.b);
+    live_click(&mut scene, &mut ctx, x, y);
+    assert_eq!(scene.world.selected, Some(pair.b), "второй выбран панелью");
+    send_b_live(&mut scene, &mut ctx, &pair);
+    done();
+}
+
+/// Включено, живые события окна: пока первый идёт, щелчок по ТЕЛУ второго на карте выбирает его, щелчок по полу отправляет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn live_events_select_the_second_by_his_body_and_send_him_while_the_first_walks() {
+    let (mut scene, pair) = pair(true);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    send_a(&mut scene, &pair);
+    let chest = Vec3::from_array(scene.body(pair.b).position) + Vec3::Z * 1.2;
+    let (x, y) = screen_of(&scene, chest);
+    live_move(&mut scene, &mut ctx, x, y);
+    assert_eq!(
+        scene
+            .cursor
+            .pick
+            .map(|pick| matches!(pick, Pick::Body { id, .. } if id as usize == pair.b)),
+        Some(true),
+        "курсор над телом второго"
+    );
+    assert_eq!(scene.cursor.manager, CursorManager::Select, "курсор выбора");
+    live_click(&mut scene, &mut ctx, x, y);
+    assert_eq!(
+        scene.world.selected,
+        Some(pair.b),
+        "второй выбран щелчком по телу"
+    );
+    send_b_live(&mut scene, &mut ctx, &pair);
+    done();
+}
+
+/// Включено, живые события окна, в БОЮ (пошаговый режим): то же — панель второго выбирает его, щелчок по полу отправляет, пока первый идёт.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn live_events_send_the_second_while_the_first_walks_in_combat_too() {
+    let (mut scene, pair) = pair(true);
+    scene.debug_pin_combat_mode(Some(true));
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    send_a(&mut scene, &pair);
+    let (x, y) = monitor_point_of(&mut scene, pair.b);
+    live_click(&mut scene, &mut ctx, x, y);
+    assert_eq!(scene.world.selected, Some(pair.b), "второй выбран панелью");
+    send_b_live(&mut scene, &mut ctx, &pair);
+    done();
+}
+
+/// Щелчок событиями окна с НАСТОЯЩИМИ кадрами сцены (`tick`) между каждым событием, как в игре.
+fn ticked_click(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
+    live_move(scene, ctx, x, y);
+    scene.tick(FRAME, ctx);
+    scene.on_event(mouse_event(true), ctx);
+    scene.tick(FRAME, ctx);
+    live_move(scene, ctx, x + 1, y + 1);
+    scene.tick(FRAME, ctx);
+    scene.on_event(mouse_event(false), ctx);
+    scene.tick(FRAME, ctx);
+}
+
+/// Включено, весь путь живой: первый уходит щелчком по полу, кадры идут настоящим `tick`, второй выбирается панелью и уходит щелчком по полу.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn live_events_and_real_frames_send_two_soldiers_one_after_another() {
+    let (mut scene, pair) = pair(true);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.tick(FRAME, &mut ctx);
+    let avoid_b = [scene.body(pair.b).hex];
+    let ((x, y), _) = live_floor_point_for(&mut scene, &mut ctx, pair.a, &avoid_b);
+    ticked_click(&mut scene, &mut ctx, x, y);
+    assert!(walking(&scene, pair.a), "первый пошёл по живому щелчку");
+    for _ in 0..5 {
+        scene.tick(FRAME, &mut ctx);
+    }
+    assert!(walking(&scene, pair.a), "первый ещё идёт");
+    let (x, y) = monitor_point_of(&mut scene, pair.b);
+    ticked_click(&mut scene, &mut ctx, x, y);
+    assert_eq!(scene.world.selected, Some(pair.b), "второй выбран панелью");
+    let mut avoid = route_of(&scene, pair.a);
+    avoid.push(live_hex(&scene, pair.a));
+    let ((x, y), target_b) = live_floor_point_for(&mut scene, &mut ctx, pair.b, &avoid);
+    ticked_click(&mut scene, &mut ctx, x, y);
+    assert!(
+        walking(&scene, pair.b),
+        "второй пошёл к гексу {target_b} по живому щелчку"
+    );
+    done();
+}
