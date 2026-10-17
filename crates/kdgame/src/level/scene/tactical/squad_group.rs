@@ -256,26 +256,14 @@ impl GameScene {
                 }
             }
         }
-        // Клетки старта всех членов группы: в момент приказа каждый стоит на своей.
-        let starts: Vec<Option<usize>> = members
-            .iter()
-            .map(|&body| self.try_body(body).map(|placement| placement.hex))
-            .collect();
         let mut newly = Vec::new();
         for (&member, cell) in movers.iter().zip(cells) {
             let Some(cell) = cell else { continue };
             let body = members[member];
             let reach = reach[member].unwrap_or(0);
-            // Обходимые клетки: старты других, конечные других и уже разобранные места остановки.
-            let avoid: Vec<usize> = starts
-                .iter()
-                .enumerate()
-                .filter(|&(mate, _)| mate != member)
-                .filter_map(|(_, start)| *start)
-                .chain(taken.iter().copied())
-                .filter(|&hex| hex != cell)
-                .collect();
-            let route = self.group_member_route(body, cell, members, &avoid);
+            // Обходимые клетки: стоящие товарищи, конечные других и уже разобранные места остановки. Клетки старта ИДУЩИХ не обходятся: они освободятся, а встречу на ходу разводит ожидание ([`Self::group_step_gate`]).
+            let avoid: Vec<usize> = taken.iter().copied().filter(|&hex| hex != cell).collect();
+            let route = self.group_member_route(body, cell, members, &avoid, reach);
             // Где кончится запас — туда и встанет; приказ остаётся к конечной клетке (запас короче — боец «недошедший», как одиночный).
             let natural = route.get(route.len().min(reach).wrapping_sub(1)).copied();
             let stop = group_cells::retreat_target(&route, reach, |hex| {
@@ -306,20 +294,24 @@ impl GameScene {
         (orders, newly)
     }
 
-    /// Путь члена группы `body` к `cell` ({ВЫВ решение порта}): сначала в обход клеток `avoid` (старты и конечные товарищей, места их остановки); обход берётся, если он есть и длиннее пути насквозь не больше чем на [`GROUP_DETOUR_HEXES`] клетки, иначе — путь насквозь (свои не занимают, [`Self::player_route_ignoring`]). Недостижимо — пусто.
+    /// Путь члена группы `body` к `cell` ({ВЫВ решение порта}): сначала в обход клеток `avoid` (стоящие товарищи, конечные других, места их остановки); обход берётся, если он есть, длиннее пути насквозь не больше чем на [`GROUP_DETOUR_HEXES`] клетки и не отодвигает место остановки от клетки: при запасе `reach` клеток недошедший остаток обхода не больше остатка пути насквозь (вне боя запас не ограничен — условие всегда выполнено). Иначе — путь насквозь (свои не занимают, [`Self::player_route_ignoring`]). Недостижимо — пусто.
     fn group_member_route(
         &self,
         body: usize,
         cell: usize,
         members: &[usize],
         avoid: &[usize],
+        reach: usize,
     ) -> Vec<usize> {
         let through = self
             .player_route_ignoring(body, cell, members)
             .unwrap_or_default();
+        let short_of = |route: &[usize]| route.len().saturating_sub(reach);
         match self.player_route_avoiding(body, cell, members, avoid) {
             Some(around)
-                if !around.is_empty() && around.len() <= through.len() + GROUP_DETOUR_HEXES =>
+                if !around.is_empty()
+                    && around.len() <= through.len() + GROUP_DETOUR_HEXES
+                    && short_of(&around) <= short_of(&through) =>
             {
                 around
             }
