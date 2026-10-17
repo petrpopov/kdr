@@ -445,8 +445,8 @@ impl GameScene {
         }
         let mut slot = 0usize;
         while slot < self.movement.active.len() {
-            // YOLO «группа отряда»: один из группы заметил врага — остальные ходоки группы встают до своего шага (слот снят — следующий съехал в тот же номер).
-            if self.halt_pending_group_mate(slot) {
+            // YOLO «группа отряда»: группа встала — ещё не тронувшийся с места ходок группы встаёт до своего шага (слот снят — следующий съехал в тот же номер); остальные — на первой вошедшей клетке ([`Self::pump_walk_slot`]).
+            if self.halt_pending_group_mate(slot, false) {
                 continue;
             }
             let keeps = if self.walk_runs_in_real_time(slot) {
@@ -484,8 +484,8 @@ impl GameScene {
             .map_or(0, |active| active.body.path().len() + 2);
         let mut keeps = true;
         while keeps && budget > 0 && !self.walk_runs_in_real_time(slot) {
-            // YOLO «группа отряда»: группа встала посреди мгновенного прохода — ходок встаёт на первой свободной клетке.
-            if self.halt_pending_group_mate(slot) {
+            // YOLO «группа отряда»: группа встала посреди мгновенного прохода — не тронувшийся ходок встаёт сразу, остальные на первой вошедшей свободной клетке ([`Self::pump_walk_slot`]).
+            if self.halt_pending_group_mate(slot, false) {
                 return false;
             }
             budget -= 1;
@@ -505,6 +505,7 @@ impl GameScene {
             let Some(active) = self.movement.active.get_mut(slot) else {
                 return false;
             };
+            let entered_before = active.body.hexes_traveled();
             match step {
                 WalkStep::Time(dt) => {
                     active.body.advance(dt);
@@ -560,6 +561,10 @@ impl GameScene {
                 }
                 // YOLO «приказы нескольким бойцам»: параллельная ходьба встаёт, если посреди неё начался бой (выключено — ничего). До гейта врага: он сдвигает счётчик спрошенных гексов.
                 if self.concurrent_walk_halts_for_combat(slot) {
+                    return false;
+                }
+                // YOLO «группа отряда»: группа встала — ходок группы встаёт на клетке, в которую в этом шаге вошёл (если она не занята своим).
+                if crossed > entered_before && self.halt_pending_group_mate(slot, true) {
                     return false;
                 }
                 // Ходьба идёт дальше, но вопрос слота 2 цепочки задаётся раз на каждый ВОШЕДШИЙ гекс, где его и задаёт `sub_5BBA40` (сначала списать, потом спросить), а вновь замеченный враг закрывает активность, как отказ шага.

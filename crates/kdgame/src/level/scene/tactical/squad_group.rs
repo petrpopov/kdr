@@ -354,8 +354,14 @@ impl GameScene {
             })
     }
 
-    /// Слот `slot` — ходок группового приказа, а группа уже встала (один из группы заметил врага, [`Self::interrupt_walk_at_hex`]): снять ходьбу на клетке, куда он вошёл, тем же финишем, что у обрыва, без сообщения — `enemy_spotted` пишет только заметивший. `true` — слот снят. {ВЫВ решение порта}: у оригинала группового приказа игрока нет.
-    pub(in crate::level::scene) fn halt_pending_group_mate(&mut self, slot: usize) -> bool {
+    /// Слот `slot` — ходок группового приказа, а группа уже встала (один из группы заметил врага, [`Self::interrupt_walk_at_hex`], или начался бой при параллельных приказах): снять ходьбу тем же финишем, что у обрыва, без сообщения — `enemy_spotted` пишет только заметивший. `true` — слот снят. {ВЫВ решение порта}: у оригинала группового приказа игрока нет.
+    ///
+    /// Встаёт ходок, как обрыв оригинала, только на вошедшей клетке: `entered` — в этом шаге он вошёл в новую клетку (зовёт насос шага, [`Self::pump_walk_slot`]); иначе — лишь ещё не тронувшийся с места (доворот на старте). Место — центр клетки, а не точка сплайна, проскочившая центр за кадр: тело не стоит между клетками.
+    pub(in crate::level::scene) fn halt_pending_group_mate(
+        &mut self,
+        slot: usize,
+        entered: bool,
+    ) -> bool {
         if !self.movement.group_halt {
             return false;
         }
@@ -366,25 +372,40 @@ impl GameScene {
             return false;
         }
         let walker = active.index;
+        let start = self.try_body(walker).map(|placement| placement.position);
+        let unmoved =
+            active.body.hexes_traveled() == 0 && start == Some(active.body.position().to_array());
+        if !entered && !unmoved {
+            return false;
+        }
         let hex = active
             .body
             .reached_hex()
             .unwrap_or_else(|| self.body(walker).hex);
-        // На клетке другого из группы не встаёт: идёт дальше, вопрос повторится на следующем проходе слота.
+        // На клетке другого из группы не встаёт: идёт дальше, вопрос повторится на следующей вошедшей клетке.
         if self.group_cell_taken(walker, hex) {
             return false;
         }
+        let position = if unmoved {
+            active.body.position()
+        } else {
+            self.world
+                .sealed_grid
+                .as_ref()
+                .and_then(|grid| grid.hexes.get(hex))
+                .map_or(active.body.position(), |cell| Vec3::from_array(cell.center))
+        };
         let active = self.movement.active.remove(slot);
         if active.run_accuracy {
             self.apply_run_accuracy_fall(walker, active.body.hexes_traveled());
         }
         eprintln!(
-            "kdr level {}: body #{walker}: group mate spotted an enemy -- halting at hex {hex} \
+            "kdr level {}: body #{walker}: the group halts -- halting at hex {hex} \
              (YOLO squad_group)",
             self.level.name
         );
         self.note_trace("group_halt", Some(walker), None, format!("hex={hex}"));
-        self.halt_walk_at_hex(walker, hex, active.body.position(), active.body.facing());
+        self.halt_walk_at_hex(walker, hex, position, active.body.facing());
         true
     }
 

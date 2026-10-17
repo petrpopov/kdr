@@ -880,3 +880,58 @@ fn with_concurrent_orders_combat_halts_the_group_by_group_rules() {
     set_test_flag(YOLO_CONCURRENT_ORDERS_KEY, None);
     done();
 }
+
+/// Стоит ли тело `body` в центре своей клетки (по плоскости, с допуском).
+fn on_cell_centre(scene: &GameScene, body: usize) -> bool {
+    let placement = scene.body(body);
+    let center = scene.world.sealed_grid.as_ref().expect("сетка").hexes[placement.hex].center;
+    let dx = placement.position[0] - center[0];
+    let dy = placement.position[1] - center[1];
+    (dx * dx + dy * dy).sqrt() < 1e-3
+}
+
+/// Групповая остановка застаёт товарищей заметившего посреди шага: каждый встаёт, войдя в клетку, — в её центре, а не между клетками. `instant` — после остановки двойной щелчок (мгновенный доход): остановка действует и там.
+fn mates_halt_on_cell_centres(instant: bool) {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    assert!(scene.order_group_to_hex(target));
+    // Кадры, пока все не уйдут со старта и не окажутся посреди шага.
+    for _ in 0..25 {
+        scene.debug_advance_movement(FRAME);
+    }
+    assert_eq!(scene.movement.active.len(), members.len(), "идут все");
+    let spotter = members[1];
+    let hex = reached(&scene, spotter).unwrap_or_else(|| scene.body(spotter).hex);
+    let enemy = any_stranger(&scene, &members);
+    scene.interrupt_walk_at_hex(spotter, enemy, hex);
+    if instant {
+        scene.activity_input_press(true);
+    }
+    run_out(&mut scene);
+    for &body in &members {
+        assert_ne!(scene.body(body).hex, target, "до точки никто не дошёл");
+        if body != spotter {
+            assert!(
+                on_cell_centre(&scene, body),
+                "#{body} встал между клетками: {:?} на клетке {}",
+                scene.body(body).position,
+                scene.body(body).hex
+            );
+        }
+    }
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_group_halt_stands_every_mate_on_a_cell_centre() {
+    mates_halt_on_cell_centres(false);
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_group_halt_holds_through_a_double_click() {
+    mates_halt_on_cell_centres(true);
+}
