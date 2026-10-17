@@ -20,8 +20,8 @@
   "distinct_symbols": 3586,
   "wired_false": 165,
   "verified_gold": 562,
-  "verified_test": 5630,
-  "verified_none": 6164,
+  "verified_test": 5640,
+  "verified_none": 6154,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -342,7 +342,7 @@
   {
    "rva_fn": "sub_401950",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -629,7 +629,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:393",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:405",
    "role": "Левый клик, предложенный интерфейсу: сначала открытый внутриигровой экран, затем HUD; `true` — поглощён, до мира не доходит. Открытый экран поглощает ВСЁ внутри своего листа, а он после [`crate::logic::screens::apply_anc",
    "verified": "none",
    "wired": true,
@@ -9249,7 +9249,7 @@
   {
    "rva_fn": "sub_443F20",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -12439,7 +12439,7 @@
   {
    "rva_fn": "sub_44E1C0",
    "ours": "level::scene::tactical::click::GameScene::start_move_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:185",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:188",
    "role": "Начинает ходьбу [`World::selected`] по маршруту, который слой `path` в [`Self::grid_overlay_layers`] уже превьюит, к [`Self::cursor_target_hex`] — построение ходока `sub_44E1C0`, воспроизведённое [`crate::logic::movement",
    "verified": "test",
    "wired": true,
@@ -14115,7 +14115,7 @@
   {
    "rva_fn": "sub_45CC10",
    "ours": "level::hud::Hud::layout",
-   "at": "crates/kdgame/src/level/hud/mod.rs:152",
+   "at": "crates/kdgame/src/level/hud/mod.rs:176",
    "role": "≙ `Dialog::ApplyAnchors` (слот 40, `sub_45CC10`) на `GameScreen` плюс размещение трёх вложенных панелей — всё, что зависит от ТЕКУЩЕГО видеорежима. Звать до [`Self::hit_test`] или [`Self::draw`]; нижний применитель инкре",
    "verified": "gold",
    "wired": true,
@@ -14126,7 +14126,7 @@
   {
    "rva_fn": "sub_45CC10",
    "ours": "level::hud::Hud::panel_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:235",
+   "at": "crates/kdgame/src/level/hud/mod.rs:259",
    "role": "Где вложенная панель ложится при этом размере окна: по тем же пяти угловым правилам `Dialog::ApplyAnchors` (`sub_45CC10`), что у виджета, по метке `link` её собственных строк — `PersonMonitor.txt` `left_top`, `MessageWin",
    "verified": "test",
    "wired": true,
@@ -14236,7 +14236,7 @@
   {
    "rva_fn": "sub_45CDC0",
    "ours": "level::hud::Hud::panel_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:235",
+   "at": "crates/kdgame/src/level/hud/mod.rs:259",
    "role": "Где вложенная панель ложится при этом размере окна: по тем же пяти угловым правилам `Dialog::ApplyAnchors` (`sub_45CC10`), что у виджета, по метке `link` её собственных строк — `PersonMonitor.txt` `left_top`, `MessageWin",
    "verified": "test",
    "wired": true,
@@ -14907,7 +14907,7 @@
   {
    "rva_fn": "sub_460320",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:362",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -14918,7 +14918,7 @@
   {
    "rva_fn": "sub_460320",
    "ours": "level::ui::UiBuilder::picture",
-   "at": "crates/kdgame/src/level/ui.rs:472",
+   "at": "crates/kdgame/src/level/ui.rs:503",
    "role": "Одна картинка в `(x, y)` своего размера, обрезанная. Незагруженная молча ничего не рисует — как незагруженный `WidgetImage` оригинала (`sub_460320` отвечает `0` для нулевой поверхности).",
    "verified": "test",
    "wired": true,
@@ -15161,7 +15161,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::hud::Hud",
-   "at": "crates/kdgame/src/level/hud/mod.rs:71",
+   "at": "crates/kdgame/src/level/hud/mod.rs:95",
    "role": "`GameScreen` и его панели. Четыре `.txt` — отдельные экраны и у оригинала: `sub_461C70` создаёт `MessageWindow` (`0x74` байт), шесть `PersonIconMgr::Monitor` (`0x6C`) и один `VehicleMonitor` (`0x48`), каждый — `Dialog` с",
    "verified": "test",
    "wired": true,
@@ -15172,7 +15172,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::hud::Hud::monitor_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:160",
+   "at": "crates/kdgame/src/level/hud/mod.rs:184",
    "role": "Где верхний левый i-го монитора относительно листа панели — `i * (region.h + 2)` из `sub_461C70`.",
    "verified": "test",
    "wired": true,
@@ -15183,7 +15183,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::hud::Hud::new",
-   "at": "crates/kdgame/src/level/hud/mod.rs:107",
+   "at": "crates/kdgame/src/level/hud/mod.rs:131",
    "role": "≙ `GameScreen::GameScreen` (`sub_461C70`, `0x461C70`): берёт разобранные листы и подключает панели конструктора. Десять анонимных оверлейных виджетов (курсоры, слой перетаскивания) и два менеджера иконок не имеют строк `",
    "verified": "gold",
    "wired": true,
@@ -15194,7 +15194,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::hud::Hud::panel_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:235",
+   "at": "crates/kdgame/src/level/hud/mod.rs:259",
    "role": "Где вложенная панель ложится при этом размере окна: по тем же пяти угловым правилам `Dialog::ApplyAnchors` (`sub_45CC10`), что у виджета, по метке `link` её собственных строк — `PersonMonitor.txt` `left_top`, `MessageWin",
    "verified": "test",
    "wired": true,
@@ -15227,7 +15227,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::hud::state::MONITORS",
-   "at": "crates/kdgame/src/level/hud/state.rs:125",
+   "at": "crates/kdgame/src/level/hud/state.rs:159",
    "role": "`sub_461C70` строит ровно шесть (`\"vm0\"..\"vm5\"`, `this+88 .. this+135`, шаг 8).",
    "verified": "none",
    "wired": true,
@@ -15238,7 +15238,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::hud::state::MONITOR_GAP",
-   "at": "crates/kdgame/src/level/hud/state.rs:160",
+   "at": "crates/kdgame/src/level/hud/state.rs:194",
    "role": "Зазор между двумя стопкой мониторов — `i * (region.bottom - region.top + 2)` в `sub_461C70`.",
    "verified": "none",
    "wired": true,
@@ -15249,7 +15249,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::hud::state::VEHICLE_MONITORS",
-   "at": "crates/kdgame/src/level/hud/state.rs:146",
+   "at": "crates/kdgame/src/level/hud/state.rs:180",
    "role": "Сколько панелей `VehicleMonitor` строит `sub_461C70`: тот же ctor строит их циклом `sprintf(\"vm%d\", i)` из ШЕСТИ (`lea esi, [edi+58h]`, `new(0x6C)` на итерацию, ctor `sub_4637F0`, раскладка — литерал `off_6F20FC` → `\"Veh",
    "verified": "none",
    "wired": true,
@@ -15337,7 +15337,7 @@
   {
    "rva_fn": "sub_461E06",
    "ours": "level::hud::state::VEHICLE_MONITORS",
-   "at": "crates/kdgame/src/level/hud/state.rs:146",
+   "at": "crates/kdgame/src/level/hud/state.rs:180",
    "role": "Сколько панелей `VehicleMonitor` строит `sub_461C70`: тот же ctor строит их циклом `sprintf(\"vm%d\", i)` из ШЕСТИ (`lea esi, [edi+58h]`, `new(0x6C)` на итерацию, ctor `sub_4637F0`, раскладка — литерал `off_6F20FC` → `\"Veh",
    "verified": "none",
    "wired": true,
@@ -15359,7 +15359,7 @@
   {
    "rva_fn": "sub_461E4F",
    "ours": "level::hud::state::VEHICLE_MONITORS",
-   "at": "crates/kdgame/src/level/hud/state.rs:146",
+   "at": "crates/kdgame/src/level/hud/state.rs:180",
    "role": "Сколько панелей `VehicleMonitor` строит `sub_461C70`: тот же ctor строит их циклом `sprintf(\"vm%d\", i)` из ШЕСТИ (`lea esi, [edi+58h]`, `new(0x6C)` на итерацию, ctor `sub_4637F0`, раскладка — литерал `off_6F20FC` → `\"Veh",
    "verified": "none",
    "wired": true,
@@ -15381,7 +15381,7 @@
   {
    "rva_fn": "sub_462E50",
    "ours": "level::hud::state::VEHICLE_MONITORS",
-   "at": "crates/kdgame/src/level/hud/state.rs:146",
+   "at": "crates/kdgame/src/level/hud/state.rs:180",
    "role": "Сколько панелей `VehicleMonitor` строит `sub_461C70`: тот же ctor строит их циклом `sprintf(\"vm%d\", i)` из ШЕСТИ (`lea esi, [edi+58h]`, `new(0x6C)` на итерацию, ctor `sub_4637F0`, раскладка — литерал `off_6F20FC` → `\"Veh",
    "verified": "none",
    "wired": true,
@@ -15392,7 +15392,7 @@
   {
    "rva_fn": "sub_463120",
    "ours": "level::hud::state::VEHICLE_MONITORS",
-   "at": "crates/kdgame/src/level/hud/state.rs:146",
+   "at": "crates/kdgame/src/level/hud/state.rs:180",
    "role": "Сколько панелей `VehicleMonitor` строит `sub_461C70`: тот же ctor строит их циклом `sprintf(\"vm%d\", i)` из ШЕСТИ (`lea esi, [edi+58h]`, `new(0x6C)` на итерацию, ctor `sub_4637F0`, раскладка — литерал `off_6F20FC` → `\"Veh",
    "verified": "none",
    "wired": true,
@@ -15437,7 +15437,7 @@
   {
    "rva_fn": "sub_463640",
    "ours": "level::hud::Hud::vehicle_monitor_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:521",
+   "at": "crates/kdgame/src/level/hud/mod.rs:596",
    "role": "Где верхний левый угол n-й панели `VehicleMonitor` в её листе: столбик вниз от правого верхнего угла с зазором `+2`, как `sub_463640` складывает стопку `pm0..pm5` (`i * (region.h + 2)`). Раскладка нескольких vm-панелей у",
    "verified": "none",
    "wired": true,
@@ -15448,7 +15448,7 @@
   {
    "rva_fn": "sub_4637F0",
    "ours": "level::hud::state::VEHICLE_MONITORS",
-   "at": "crates/kdgame/src/level/hud/state.rs:146",
+   "at": "crates/kdgame/src/level/hud/state.rs:180",
    "role": "Сколько панелей `VehicleMonitor` строит `sub_461C70`: тот же ctor строит их циклом `sprintf(\"vm%d\", i)` из ШЕСТИ (`lea esi, [edi+58h]`, `new(0x6C)` на итерацию, ctor `sub_4637F0`, раскладка — литерал `off_6F20FC` → `\"Veh",
    "verified": "none",
    "wired": true,
@@ -15525,7 +15525,7 @@
   {
    "rva_fn": "sub_4647E0",
    "ours": "level::hud::Hud::set_repeat_enabled",
-   "at": "crates/kdgame/src/level/hud/mod.rs:355",
+   "at": "crates/kdgame/src/level/hud/mod.rs:430",
    "role": "≙ `sub_4647E0` (`0x4647E0`): те же две записи для одной из трёх повторяемых кнопок, которые конструктор держит в отдельном блоке `+276 + 4j`, а не в парах.",
    "verified": "none",
    "wired": true,
@@ -15558,7 +15558,7 @@
   {
    "rva_fn": "sub_464830",
    "ours": "level::hud::Hud::set_button_enabled",
-   "at": "crates/kdgame/src/level/hud/mod.rs:344",
+   "at": "crates/kdgame/src/level/hud/mod.rs:419",
    "role": "≙ `sub_464830` (`0x464830`): `base[k]->SetState(on ? 0 : 2)` и `hot[k]->SetEnabled(on)`. Состояние `0` — ПУСТАЯ колонка шипнутых данных намеренно: включённая неактивная кнопка показывает гравировку `metal.tga` и ничего с",
    "verified": "test",
    "wired": true,
@@ -15602,7 +15602,7 @@
   {
    "rva_fn": "sub_4649D0",
    "ours": "level::hud::Hud::toggle",
-   "at": "crates/kdgame/src/level/hud/mod.rs:333",
+   "at": "crates/kdgame/src/level/hud/mod.rs:408",
    "role": "≙ `GameScreen::getToggle` (`sub_4649D0`, `0x4649D0`): текущий индекс картинки `base[k]` прямо из `+76` `Static`.",
    "verified": "test",
    "wired": true,
@@ -15943,7 +15943,7 @@
   {
    "rva_fn": "sub_4657B0",
    "ours": "level::hud::Hud::accepts_input",
-   "at": "crates/kdgame/src/level/hud/mod.rs:626",
+   "at": "crates/kdgame/src/level/hud/mod.rs:714",
    "role": "≙ `GameScreen::onStaticEvent`, слот 42 (`sub_4657B0`, `0x4657B0`): что значит клик по именованному виджету. Три блока оригинала в его порядке: четырнадцать пар по ИНДЕКСУ, три повторяемых (перерисовывают себя), три ветки",
    "verified": "test",
    "wired": true,
@@ -16020,7 +16020,7 @@
   {
    "rva_fn": "sub_465BD0",
    "ours": "level::hud::Hud::set_message_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:270",
+   "at": "crates/kdgame/src/level/hud/mod.rs:294",
    "role": "Тот же `SetState` на виджете собственного листа `MessageWindow`: `sub_465BD0` зажигает левую колонку `message_scroll` панели через `sub_48A730(this, \"message_scroll\")` + `sub_4BC060(state)` на панели, не на `GameScreen`.",
    "verified": "none",
    "wired": true,
@@ -16130,7 +16130,7 @@
   {
    "rva_fn": "sub_466550",
    "ours": "level::hud::Hud::set_body_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:277",
+   "at": "crates/kdgame/src/level/hud/mod.rs:301",
    "role": "≙ `GameScreen::setBodyState` (`sub_466550`, `0x466550`): четыре части тела, затем маска статуса по биту. `state[0..4]` — голова, тело, руки, ноги; `state[4]` — маска (`& 1` электро, `& 2` шок, `& 4` пламя). Состояние за ",
    "verified": "test",
    "wired": true,
@@ -16152,7 +16152,7 @@
   {
    "rva_fn": "sub_466610",
    "ours": "level::hud::Hud::set_toggle",
-   "at": "crates/kdgame/src/level/hud/mod.rs:288",
+   "at": "crates/kdgame/src/level/hud/mod.rs:312",
    "role": "≙ `GameScreen::setToggle` (`sub_466610`, `0x466610`): `hot[k]` виден ⇒ `base[k]->SetState(on)`; `SetState` идёт на `base[k]` (см. поправку в модуле).",
    "verified": "test",
    "wired": true,
@@ -16229,7 +16229,7 @@
   {
    "rva_fn": "sub_466690",
    "ours": "level::hud::Hud::set_vehicle_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:491",
+   "at": "crates/kdgame/src/level/hud/mod.rs:566",
    "role": "Одна панель пула `vm0..vm5` против одной строки списка взлома; видна ТА, у которой есть строка ([`HudState::vehicles`]); «занято» = `live_vehicle_monitors` (как [`Self::monitors`]). Тексты — живые значения тела, MP вне б",
    "verified": "none",
    "wired": true,
@@ -16251,7 +16251,7 @@
   {
    "rva_fn": "sub_4666F0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:394",
+   "at": "crates/kdgame/src/level/hud/mod.rs:469",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -16262,7 +16262,7 @@
   {
    "rva_fn": "sub_4667B0",
    "ours": "level::hud::Hud::set_journal_sign",
-   "at": "crates/kdgame/src/level/hud/mod.rs:299",
+   "at": "crates/kdgame/src/level/hud/mod.rs:374",
    "role": "≙ `sub_4667B0(unread ? 2 : 0)` из тика игровой формы (`sub_569F30`): виджет `journal` — три состояния (`GameScreen.txt`: пусто / `sign.tga` / `binks-kdr/sign.bik`), значок-«мигалка» — состояние 2, погашен — 0. Состояние ",
    "verified": "none",
    "wired": true,
@@ -16284,7 +16284,7 @@
   {
    "rva_fn": "sub_466820",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:394",
+   "at": "crates/kdgame/src/level/hud/mod.rs:469",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -16295,7 +16295,7 @@
   {
    "rva_fn": "sub_4668C0",
    "ours": "level::hud::state::PortraitState",
-   "at": "crates/kdgame/src/level/hud/state.rs:152",
+   "at": "crates/kdgame/src/level/hud/state.rs:186",
    "role": "Какой из трёх вариантов портрета показывает монитор бойца. Коды — значения поля `a2[1]` записи монитора в `sub_4682A0`; суффиксы — из образа по `off_6F2100` (`_gray`) и `off_6F2104` (`_dead`).",
    "verified": "test",
    "wired": true,
@@ -16317,7 +16317,7 @@
   {
    "rva_fn": "sub_4668F0",
    "ours": "level::hud::Hud::set_shot_costs",
-   "at": "crates/kdgame/src/level/hud/mod.rs:380",
+   "at": "crates/kdgame/src/level/hud/mod.rs:455",
    "role": "≙ `sub_4668F0` (`0x4668F0`): три цены по режимам, каждая цветом, выбранным `sub_55E4B0`.",
    "verified": "none",
    "wired": true,
@@ -16328,7 +16328,7 @@
   {
    "rva_fn": "sub_4668F0",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:530",
+   "at": "crates/kdgame/src/level/hud/mod.rs:605",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -16383,7 +16383,7 @@
   {
    "rva_fn": "sub_4669B0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:394",
+   "at": "crates/kdgame/src/level/hud/mod.rs:469",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -16405,7 +16405,7 @@
   {
    "rva_fn": "sub_4669B0",
    "ours": "level::hud::state::MonitorRow",
-   "at": "crates/kdgame/src/level/hud/state.rs:101",
+   "at": "crates/kdgame/src/level/hud/state.rs:135",
    "role": "Содержимое одного монитора бойца — запись `sub_4669B0` без полей, которыми порту нечего заполнять (шестисегментная полоса `+8`/`+12` и состояние портрета `+28`).",
    "verified": "test",
    "wired": true,
@@ -16460,7 +16460,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::hud::Hud::set_weapon",
-   "at": "crates/kdgame/src/level/hud/mod.rs:366",
+   "at": "crates/kdgame/src/level/hud/mod.rs:441",
    "role": "≙ `GameScreen::setWeapon` (`sub_466B30`, `0x466B30`). С предметом в руке картинка иконки — `\"pictures/interface/inventory/\" + stem + \".tga\"`, а регион виджета сжимается до размера картинки, ЦЕНТРИРОВАННОЙ в авторской кор",
    "verified": "test",
    "wired": true,
@@ -16471,7 +16471,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:530",
+   "at": "crates/kdgame/src/level/hud/mod.rs:605",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -16537,7 +16537,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::ui::UiBuilder::picture_centered",
-   "at": "crates/kdgame/src/level/ui.rs:497",
+   "at": "crates/kdgame/src/level/ui.rs:528",
    "role": "≙ размещение `sub_466B30` для `weapon_icon`: картинка сохраняет свой размер и ЦЕНТРИРУЕТСЯ в коробке, а не от левого верхнего угла. Оригинал сужает регион виджета до картинки (`v24 = x + (right - w - x) / 2`, `sub_4BA8C0",
    "verified": "none",
    "wired": true,
@@ -16559,7 +16559,7 @@
   {
    "rva_fn": "sub_466FC0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:393",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:405",
    "role": "Левый клик, предложенный интерфейсу: сначала открытый внутриигровой экран, затем HUD; `true` — поглощён, до мира не доходит. Открытый экран поглощает ВСЁ внутри своего листа, а он после [`crate::logic::screens::apply_anc",
    "verified": "none",
    "wired": true,
@@ -16581,7 +16581,7 @@
   {
    "rva_fn": "sub_467620",
    "ours": "level::hud::Hud::draw",
-   "at": "crates/kdgame/src/level/hud/mod.rs:758",
+   "at": "crates/kdgame/src/level/hud/mod.rs:846",
    "role": "Всё, что HUD рисует в этом кадре, в порядке оригинала. Лист панели идёт ПЕРВЫМ — под строками `GameScreen`: шипнутые листы пересекаются намеренно (панель `230..630`, `metal2` с `592`, колонка `message_control` с `614`), ",
    "verified": "gold",
    "wired": true,
@@ -16637,7 +16637,7 @@
   {
    "rva_fn": "sub_467800",
    "ours": "level::hud::state::LEVELUP_BLINK_PERIOD",
-   "at": "crates/kdgame/src/level/hud/state.rs:128",
+   "at": "crates/kdgame/src/level/hud/state.rs:162",
    "role": "Период переворота фазы мигания `levelup` — {ПСК sub_467800}: `if (*(float*)&dword_70D960 − штамп) > 0.5 → toggle`; порт подаёт `clock_seconds` в секундах вместо счётчика кадров, полпериода = 0.5 с.",
    "verified": "none",
    "wired": true,
@@ -16703,7 +16703,7 @@
   {
    "rva_fn": "sub_468060",
    "ours": "level::hud::Hud::free_panel_top",
-   "at": "crates/kdgame/src/level/hud/mod.rs:208",
+   "at": "crates/kdgame/src/level/hud/mod.rs:232",
    "role": "Абсолютный `rect.top` первой СВОБОДНОЙ панели стопки мониторов — единственное, что `sub_468060` (`0x468060`) берёт у HUD, чтобы узнать, докуда вверх растёт колонка иконок врагов ([`crate::level::enemy_icons::EnemyGrid`])",
    "verified": "none",
    "wired": true,
@@ -16813,7 +16813,7 @@
   {
    "rva_fn": "sub_4681A0",
    "ours": "level::hud::Hud::monitor_panel_right",
-   "at": "crates/kdgame/src/level/hud/mod.rs:222",
+   "at": "crates/kdgame/src/level/hud/mod.rs:246",
    "role": "Абсолютный правый край панели мониторов — от него `sub_4681A0` (`0x4681A0`) отмеряет `+50` до ряда иконок взламываемой техники ([`crate::level::enemy_icons::HackGrid`]).",
    "verified": "none",
    "wired": true,
@@ -16879,7 +16879,7 @@
   {
    "rva_fn": "sub_4682A0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:394",
+   "at": "crates/kdgame/src/level/hud/mod.rs:469",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -16901,7 +16901,7 @@
   {
    "rva_fn": "sub_4682A0",
    "ours": "level::hud::state::PortraitState",
-   "at": "crates/kdgame/src/level/hud/state.rs:152",
+   "at": "crates/kdgame/src/level/hud/state.rs:186",
    "role": "Какой из трёх вариантов портрета показывает монитор бойца. Коды — значения поля `a2[1]` записи монитора в `sub_4682A0`; суффиксы — из образа по `off_6F2100` (`_gray`) и `off_6F2104` (`_dead`).",
    "verified": "test",
    "wired": true,
@@ -16912,7 +16912,7 @@
   {
    "rva_fn": "sub_4682A0",
    "ours": "level::hud::state::VehicleRow",
-   "at": "crates/kdgame/src/level/hud/state.rs:132",
+   "at": "crates/kdgame/src/level/hud/state.rs:166",
    "role": "Одна строка `VehicleMonitor`: содержимое, которое порт кладёт в панель пула `vm0..vm5` для робота из списка взлома. Виджеты листа (`health`, `movepoints`, `icon`) названы в `Scripts/interface/VehicleMonitor.txt`; писател",
    "verified": "none",
    "wired": true,
@@ -17022,7 +17022,7 @@
   {
    "rva_fn": "sub_4683FB",
    "ours": "level::hud::state::PortraitState",
-   "at": "crates/kdgame/src/level/hud/state.rs:152",
+   "at": "crates/kdgame/src/level/hud/state.rs:186",
    "role": "Какой из трёх вариантов портрета показывает монитор бойца. Коды — значения поля `a2[1]` записи монитора в `sub_4682A0`; суффиксы — из образа по `off_6F2100` (`_gray`) и `off_6F2104` (`_dead`).",
    "verified": "test",
    "wired": true,
@@ -17873,7 +17873,7 @@
   {
    "rva_fn": "sub_46C4E0",
    "ours": "level::hud::state::hero_move_text",
-   "at": "crates/kdgame/src/level/hud/state.rs:254",
+   "at": "crates/kdgame/src/level/hud/state.rs:288",
    "role": "Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`. {ДИЗ} `sub_46D580`",
    "verified": "test",
    "wired": true,
@@ -17906,7 +17906,7 @@
   {
    "rva_fn": "sub_46D580",
    "ours": "level::hud::state::hero_moral_text",
-   "at": "crates/kdgame/src/level/hud/state.rs:238",
+   "at": "crates/kdgame/src/level/hud/state.rs:272",
    "role": "Виджет `moral` листа персонажа: `\"%0.3d/%0.3d\"` — текущая и максимальная мораль (`sub_46D580`, поля `a2[19]`/`a2[20]` из `sub_516740` и `sub_4BB400`). {ДИЗ}",
    "verified": "none",
    "wired": true,
@@ -17917,7 +17917,7 @@
   {
    "rva_fn": "sub_46D580",
    "ours": "level::hud::state::hero_move_text",
-   "at": "crates/kdgame/src/level/hud/state.rs:254",
+   "at": "crates/kdgame/src/level/hud/state.rs:288",
    "role": "Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`. {ДИЗ} `sub_46D580`",
    "verified": "test",
    "wired": true,
@@ -17972,7 +17972,7 @@
   {
    "rva_fn": "sub_46E0B0",
    "ours": "level::hud::state::hero_portrait_path",
-   "at": "crates/kdgame/src/level/hud/state.rs:178",
+   "at": "crates/kdgame/src/level/hud/state.rs:212",
    "role": "Портрет ЛИСТА ПЕРСОНАЖА — большой, не монитора. {ДИЗ} `sub_46E0B0` (`0x46E0B0`) строит путь как `off_6F25F8 + sys_name + off_6F25FC` и отдаёт виджету `hero_portrait` (`0x46E1C3 push dword ptr [0x6f25fc]`); указатели в об",
    "verified": "test",
    "wired": true,
@@ -17983,7 +17983,7 @@
   {
    "rva_fn": "sub_46E1C3",
    "ours": "level::hud::state::hero_portrait_path",
-   "at": "crates/kdgame/src/level/hud/state.rs:178",
+   "at": "crates/kdgame/src/level/hud/state.rs:212",
    "role": "Портрет ЛИСТА ПЕРСОНАЖА — большой, не монитора. {ДИЗ} `sub_46E0B0` (`0x46E0B0`) строит путь как `off_6F25F8 + sys_name + off_6F25FC` и отдаёт виджету `hero_portrait` (`0x46E1C3 push dword ptr [0x6f25fc]`); указатели в об",
    "verified": "test",
    "wired": true,
@@ -18192,7 +18192,7 @@
   {
    "rva_fn": "sub_4712B0",
    "ours": "level::scene::ui::screen_click::GameScene::activate_journal_tab",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:827",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:839",
    "role": "≙ `sub_4712B0`: вкладка `page` становится активной (зажата), остальные отпущены; лист показан.",
    "verified": "none",
    "wired": true,
@@ -18203,7 +18203,7 @@
   {
    "rva_fn": "sub_4712B0",
    "ours": "level::scene::ui::screen_click::GameScene::journal_update_line",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:884",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:896",
    "role": "Клик по строчке `*_update` экрана журнала ≙ слот 2 контроллера формы `sub_58F260`: лист раздела показывается «к непрочитанному» (`slot2(sheet, 1)`), затем включается вкладка раздела (`sub_4712B0`). Тёмная строчка (раздел",
    "verified": "none",
    "wired": true,
@@ -18302,7 +18302,7 @@
   {
    "rva_fn": "sub_4717E0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:522",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:534",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -18313,7 +18313,7 @@
   {
    "rva_fn": "sub_4717E0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_widget_is_static",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:561",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:573",
    "role": "Статик ли виджет открытого экрана — второй кандидат на «нажатие-отпускание» ([`Self::screen_click`]): вкладки журнала, под-вкладки базы, `ok`/`cancel` редактора, кнопки режима карты — все `static` в таблицах, и у оригина",
    "verified": "none",
    "wired": true,
@@ -18335,7 +18335,7 @@
   {
    "rva_fn": "sub_471BB0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:522",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:534",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -18346,7 +18346,7 @@
   {
    "rva_fn": "sub_471BB0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_widget_is_static",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:561",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:573",
    "role": "Статик ли виджет открытого экрана — второй кандидат на «нажатие-отпускание» ([`Self::screen_click`]): вкладки журнала, под-вкладки базы, `ok`/`cancel` редактора, кнопки режима карты — все `static` в таблицах, и у оригина",
    "verified": "none",
    "wired": true,
@@ -18830,7 +18830,7 @@
   {
    "rva_fn": "sub_474BF0",
    "ours": "level::ui::UiBuilder::fill",
-   "at": "crates/kdgame/src/level/ui.rs:444",
+   "at": "crates/kdgame/src/level/ui.rs:475",
    "role": "≙ blit `DDBLT_COLORFILL`: прямоугольник плоского цвета. Оригинал — через DirectDraw:",
    "verified": "gold",
    "wired": true,
@@ -18885,7 +18885,7 @@
   {
    "rva_fn": "sub_474C28",
    "ours": "level::ui::UiBuilder::fill",
-   "at": "crates/kdgame/src/level/ui.rs:444",
+   "at": "crates/kdgame/src/level/ui.rs:475",
    "role": "≙ blit `DDBLT_COLORFILL`: прямоугольник плоского цвета. Оригинал — через DirectDraw:",
    "verified": "gold",
    "wired": true,
@@ -18907,7 +18907,7 @@
   {
    "rva_fn": "sub_474C64",
    "ours": "level::ui::UiBuilder::fill",
-   "at": "crates/kdgame/src/level/ui.rs:444",
+   "at": "crates/kdgame/src/level/ui.rs:475",
    "role": "≙ blit `DDBLT_COLORFILL`: прямоугольник плоского цвета. Оригинал — через DirectDraw:",
    "verified": "gold",
    "wired": true,
@@ -23628,7 +23628,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "level::ui::UiBuilder::centered_rect",
-   "at": "crates/kdgame/src/level/ui.rs:512",
+   "at": "crates/kdgame/src/level/ui.rs:543",
    "role": "Где [`Self::picture_centered`] реально поставит картинку — её СОБСТВЕННАЯ коробка в `region`, `None`, если не загружена. Метка счёта висит на нижней полосе иконки (`text` у `SEItemView` — `(0, H-20, W, H)` в координатах ",
    "verified": "none",
    "wired": true,
@@ -23639,7 +23639,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "level::ui::UiBuilder::text_in_box",
-   "at": "crates/kdgame/src/level/ui.rs:617",
+   "at": "crates/kdgame/src/level/ui.rs:648",
    "role": "≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки",
    "verified": "none",
    "wired": true,
@@ -23771,7 +23771,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:362",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -23837,7 +23837,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:362",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -23881,7 +23881,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:362",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -24442,7 +24442,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "level::scene::ui::hud_icons::GameScene::icon_variants",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:363",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:388",
    "role": "≙ `sub_486360` (`0x486360`) по всей раскладке: какой из четырёх растров показать у каждого предмета, и догрузка нужных. Возвращает вариант на каждый [`crate::logic::slot_view::SlotItem`] в нумерации `[группа][предмет]`, ",
    "verified": "none",
    "wired": true,
@@ -24959,7 +24959,7 @@
   {
    "rva_fn": "sub_4885F0",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:852",
+   "at": "crates/kdgame/src/level/ui.rs:883",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -25091,7 +25091,7 @@
   {
    "rva_fn": "sub_48A730",
    "ours": "level::hud::Hud::set_message_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:270",
+   "at": "crates/kdgame/src/level/hud/mod.rs:294",
    "role": "Тот же `SetState` на виджете собственного листа `MessageWindow`: `sub_465BD0` зажигает левую колонку `message_scroll` панели через `sub_48A730(this, \"message_scroll\")` + `sub_4BC060(state)` на панели, не на `GameScreen`.",
    "verified": "none",
    "wired": true,
@@ -25102,7 +25102,7 @@
   {
    "rva_fn": "sub_48A730",
    "ours": "level::hud::Hud::set_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:263",
+   "at": "crates/kdgame/src/level/hud/mod.rs:287",
    "role": "≙ `Static::SetState` на виджете `GameScreen` по имени — форма всех сеттеров оригинала (`sub_48A730(this, \"head\")`, затем `sub_4BC060(state)`).",
    "verified": "test",
    "wired": true,
@@ -27052,7 +27052,7 @@
   {
    "rva_fn": "sub_492000",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -27342,7 +27342,7 @@
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
    "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4939E0",
    "kind": "fn",
@@ -28111,7 +28111,7 @@
   {
    "rva_fn": "sub_4979C0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -30829,7 +30829,7 @@
   {
    "rva_fn": "sub_4AF970",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -32743,7 +32743,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_font",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:284",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:309",
    "role": "Догрузить одну ГАРНИТУРУ в [`UiRoot::resources`], если её там ещё нет. Брат [`Self::ensure_picture`], по той же причине: загрузочная перепись (`ui::screen_assets`) ходит только по листам, которые знает `load_interface`, ",
    "verified": "test",
    "wired": true,
@@ -32809,7 +32809,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "level::ui::UiBuilder::glyph",
-   "at": "crates/kdgame/src/level/ui.rs:653",
+   "at": "crates/kdgame/src/level/ui.rs:684",
    "role": "≙ `sub_4B9580` (`0x4B9580`): blit одного глифа и ответ, где начинается следующий. Перо двигается на СУММУ трёх метрик, рисовалось что-то или нет — оригинал пишет выходной аргумент на каждом вызове.",
    "verified": "test",
    "wired": true,
@@ -33007,7 +33007,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "level::ui::UiBuilder::paragraph",
-   "at": "crates/kdgame/src/level/ui.rs:525",
+   "at": "crates/kdgame/src/level/ui.rs:556",
    "role": "≙ `sub_4B9F50` (`0x4B9F50`): рисует уже уложенный абзац в коробке с левым верхним `(box_x, box_y)` и размером `(box_w, box_h)`. Вертикальный обход — оригинала с обоими стражами: строка, чей верх достиг низа коробки, ЗАКА",
    "verified": "test",
    "wired": true,
@@ -33018,7 +33018,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:541",
+   "at": "crates/kdgame/src/level/ui.rs:572",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -33029,7 +33029,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "level::ui::UiBuilder::text_in_box",
-   "at": "crates/kdgame/src/level/ui.rs:617",
+   "at": "crates/kdgame/src/level/ui.rs:648",
    "role": "≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки",
    "verified": "none",
    "wired": true,
@@ -33161,7 +33161,7 @@
   {
    "rva_fn": "sub_4BA6F0",
    "ours": "level::ui::UiBuilder::screen",
-   "at": "crates/kdgame/src/level/ui.rs:730",
+   "at": "crates/kdgame/src/level/ui.rs:761",
    "role": "Целый `Dialog`: подложка, затем каждый видимый виджет в порядке файла. Порядок оригинала и он важен: дети — двусвязный список, обходимый с ГОЛОВЫ в каждом слоте рисования, поэтому ПОСЛЕДНЯЯ строка таблицы лежит сверху (с",
    "verified": "gold",
    "wired": true,
@@ -33205,7 +33205,7 @@
   {
    "rva_fn": "sub_4BA8C0",
    "ours": "level::hud::Hud::set_weapon",
-   "at": "crates/kdgame/src/level/hud/mod.rs:366",
+   "at": "crates/kdgame/src/level/hud/mod.rs:441",
    "role": "≙ `GameScreen::setWeapon` (`sub_466B30`, `0x466B30`). С предметом в руке картинка иконки — `\"pictures/interface/inventory/\" + stem + \".tga\"`, а регион виджета сжимается до размера картинки, ЦЕНТРИРОВАННОЙ в авторской кор",
    "verified": "test",
    "wired": true,
@@ -33227,7 +33227,7 @@
   {
    "rva_fn": "sub_4BA8C0",
    "ours": "level::ui::UiBuilder::picture_centered",
-   "at": "crates/kdgame/src/level/ui.rs:497",
+   "at": "crates/kdgame/src/level/ui.rs:528",
    "role": "≙ размещение `sub_466B30` для `weapon_icon`: картинка сохраняет свой размер и ЦЕНТРИРУЕТСЯ в коробке, а не от левого верхнего угла. Оригинал сужает регион виджета до картинки (`v24 = x + (right - w - x) / 2`, `sub_4BA8C0",
    "verified": "none",
    "wired": true,
@@ -33403,7 +33403,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::UiBuilder::screen",
-   "at": "crates/kdgame/src/level/ui.rs:730",
+   "at": "crates/kdgame/src/level/ui.rs:761",
    "role": "Целый `Dialog`: подложка, затем каждый видимый виджет в порядке файла. Порядок оригинала и он важен: дети — двусвязный список, обходимый с ГОЛОВЫ в каждом слоте рисования, поэтому ПОСЛЕДНЯЯ строка таблицы лежит сверху (с",
    "verified": "gold",
    "wired": true,
@@ -33414,7 +33414,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::UiBuilder::screen_at",
-   "at": "crates/kdgame/src/level/ui.rs:735",
+   "at": "crates/kdgame/src/level/ui.rs:766",
    "role": "[`Self::screen`] со сдвигом листа на `(offset_x, offset_y)` пикселей — так до кадра доходит ВЛОЖЕННЫЙ `Dialog`: `GameScreen::MessageWindow`, `PersonIconMgr::Monitor` и `VehicleMonitor` — полноэкранные таблицы (`MessageWi",
    "verified": "none",
    "wired": true,
@@ -33447,7 +33447,7 @@
   {
    "rva_fn": "sub_4BB100",
    "ours": "level::hud::Hud::accepts_input",
-   "at": "crates/kdgame/src/level/hud/mod.rs:626",
+   "at": "crates/kdgame/src/level/hud/mod.rs:714",
    "role": "≙ `GameScreen::onStaticEvent`, слот 42 (`sub_4657B0`, `0x4657B0`): что значит клик по именованному виджету. Три блока оригинала в его порядке: четырнадцать пар по ИНДЕКСУ, три повторяемых (перерисовывают себя), три ветки",
    "verified": "test",
    "wired": true,
@@ -33469,7 +33469,7 @@
   {
    "rva_fn": "sub_4BB400",
    "ours": "level::hud::state::hero_moral_text",
-   "at": "crates/kdgame/src/level/hud/state.rs:238",
+   "at": "crates/kdgame/src/level/hud/state.rs:272",
    "role": "Виджет `moral` листа персонажа: `\"%0.3d/%0.3d\"` — текущая и максимальная мораль (`sub_46D580`, поля `a2[19]`/`a2[20]` из `sub_516740` и `sub_4BB400`). {ДИЗ}",
    "verified": "none",
    "wired": true,
@@ -33590,7 +33590,7 @@
   {
    "rva_fn": "sub_4BBF40",
    "ours": "level::scene::ui::screen_click::GameScene::static_click_sound_name",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:623",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:635",
    "role": "Имя `static_sound_click` статика открытого экрана (`{ДИЗ}` `sub_4BBF40`): играется на нажатии. Пустая колонка и не-статик — `None`.",
    "verified": "none",
    "wired": true,
@@ -33612,7 +33612,7 @@
   {
    "rva_fn": "sub_4BC060",
    "ours": "level::hud::Hud::set_message_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:270",
+   "at": "crates/kdgame/src/level/hud/mod.rs:294",
    "role": "Тот же `SetState` на виджете собственного листа `MessageWindow`: `sub_465BD0` зажигает левую колонку `message_scroll` панели через `sub_48A730(this, \"message_scroll\")` + `sub_4BC060(state)` на панели, не на `GameScreen`.",
    "verified": "none",
    "wired": true,
@@ -33623,7 +33623,7 @@
   {
    "rva_fn": "sub_4BC060",
    "ours": "level::hud::Hud::set_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:263",
+   "at": "crates/kdgame/src/level/hud/mod.rs:287",
    "role": "≙ `Static::SetState` на виджете `GameScreen` по имени — форма всех сеттеров оригинала (`sub_48A730(this, \"head\")`, затем `sub_4BC060(state)`).",
    "verified": "test",
    "wired": true,
@@ -33844,7 +33844,7 @@
   {
    "rva_fn": "sub_4BD3E0",
    "ours": "level::scene::ui::screen_click::GameScene::play_button_release_sound",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:646",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:658",
    "role": "Слот `normal` кнопки (звук отпускания, ветка C `sub_4BD3E0`). У статика колонки нет.",
    "verified": "none",
    "wired": true,
@@ -33855,7 +33855,7 @@
   {
    "rva_fn": "sub_4BD3E0",
    "ours": "level::scene::ui::screen_click::GameScene::refresh_screen_button_states",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:577",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:589",
    "role": "Три состояния кнопки открытого экрана по одному кадровому вопросу «где курсор» (`{ДИЗ}` `sub_4BD3E0` + `sub_4BD5F0`): вдавленная — `Pushed`, под курсором — `Selected`, остальные — `Normal`. У оригинала это события `Mouse",
    "verified": "none",
    "wired": true,
@@ -33866,7 +33866,7 @@
   {
    "rva_fn": "sub_4BD3E0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:522",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:534",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -33910,7 +33910,7 @@
   {
    "rva_fn": "sub_4BD5F0",
    "ours": "level::scene::ui::screen_click::GameScene::refresh_screen_button_states",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:577",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:589",
    "role": "Три состояния кнопки открытого экрана по одному кадровому вопросу «где курсор» (`{ДИЗ}` `sub_4BD3E0` + `sub_4BD5F0`): вдавленная — `Pushed`, под курсором — `Selected`, остальные — `Normal`. У оригинала это события `Mouse",
    "verified": "none",
    "wired": true,
@@ -33921,7 +33921,7 @@
   {
    "rva_fn": "sub_4BD5F0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:522",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:534",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -34141,7 +34141,7 @@
   {
    "rva_fn": "sub_4BE3E0",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:541",
+   "at": "crates/kdgame/src/level/ui.rs:572",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -34152,7 +34152,7 @@
   {
    "rva_fn": "sub_4BE3E0",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:852",
+   "at": "crates/kdgame/src/level/ui.rs:883",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -34240,7 +34240,7 @@
   {
    "rva_fn": "sub_4BE4F0",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:541",
+   "at": "crates/kdgame/src/level/ui.rs:572",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -34251,7 +34251,7 @@
   {
    "rva_fn": "sub_4BE58B",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:541",
+   "at": "crates/kdgame/src/level/ui.rs:572",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -34262,7 +34262,7 @@
   {
    "rva_fn": "sub_4BE5F2",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:541",
+   "at": "crates/kdgame/src/level/ui.rs:572",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -34273,7 +34273,7 @@
   {
    "rva_fn": "sub_4BE5FF",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:541",
+   "at": "crates/kdgame/src/level/ui.rs:572",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -34295,7 +34295,7 @@
   {
    "rva_fn": "sub_4BEDE0",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:852",
+   "at": "crates/kdgame/src/level/ui.rs:883",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -34328,7 +34328,7 @@
   {
    "rva_fn": "sub_4BEF30",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:852",
+   "at": "crates/kdgame/src/level/ui.rs:883",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -34559,7 +34559,7 @@
   {
    "rva_fn": "sub_4C0C50",
    "ours": "level::ui::UiBuilder::text_in_box",
-   "at": "crates/kdgame/src/level/ui.rs:617",
+   "at": "crates/kdgame/src/level/ui.rs:648",
    "role": "≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки",
    "verified": "none",
    "wired": true,
@@ -46350,7 +46350,7 @@
   {
    "rva_fn": "sub_515D60",
    "ours": "level::hud::state::body_state",
-   "at": "crates/kdgame/src/level/hud/state.rs:187",
+   "at": "crates/kdgame/src/level/hud/state.rs:221",
    "role": "≙ `sub_571B50` (`0x571B50`): массив из пяти int для `setBodyState` по счётчикам ран зон выбранного тела и трём статусным эффектам. Пороги дизассемблированы (`cmp ecx,1` / `cmp ecx,5` / `cmp ecx,0xf` с `setg`, модуль); по",
    "verified": "test",
    "wired": true,
@@ -46416,7 +46416,7 @@
   {
    "rva_fn": "sub_515EE0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -46526,7 +46526,7 @@
   {
    "rva_fn": "sub_515EF0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -46658,7 +46658,7 @@
   {
    "rva_fn": "sub_516360",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -46669,7 +46669,7 @@
   {
    "rva_fn": "sub_516362",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -46680,7 +46680,7 @@
   {
    "rva_fn": "sub_51636E",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -48146,7 +48146,7 @@
   {
    "rva_fn": "sub_516740",
    "ours": "level::hud::state::hero_moral_text",
-   "at": "crates/kdgame/src/level/hud/state.rs:238",
+   "at": "crates/kdgame/src/level/hud/state.rs:272",
    "role": "Виджет `moral` листа персонажа: `\"%0.3d/%0.3d\"` — текущая и максимальная мораль (`sub_46D580`, поля `a2[19]`/`a2[20]` из `sub_516740` и `sub_4BB400`). {ДИЗ}",
    "verified": "none",
    "wired": true,
@@ -48345,7 +48345,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::tactical::click::GameScene::announce_attack_order",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:424",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:427",
    "role": "Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и ",
    "verified": "none",
    "wired": true,
@@ -50173,7 +50173,7 @@
   {
    "rva_fn": "sub_517300",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -50283,7 +50283,7 @@
   {
    "rva_fn": "sub_517340",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -50580,7 +50580,7 @@
   {
    "rva_fn": "sub_518BA0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -52758,7 +52758,7 @@
   {
    "rva_fn": "sub_51F950",
    "ours": "level::hud::state::PortraitState",
-   "at": "crates/kdgame/src/level/hud/state.rs:152",
+   "at": "crates/kdgame/src/level/hud/state.rs:186",
    "role": "Какой из трёх вариантов портрета показывает монитор бойца. Коды — значения поля `a2[1]` записи монитора в `sub_4682A0`; суффиксы — из образа по `off_6F2100` (`_gray`) и `off_6F2104` (`_dead`).",
    "verified": "test",
    "wired": true,
@@ -54916,7 +54916,7 @@
   {
    "rva_fn": "sub_522510",
    "ours": "level::scene::ui::screen_click::GameScene::screen_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:393",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:405",
    "role": "Левый клик, предложенный интерфейсу: сначала открытый внутриигровой экран, затем HUD; `true` — поглощён, до мира не доходит. Открытый экран поглощает ВСЁ внутри своего листа, а он после [`crate::logic::screens::apply_anc",
    "verified": "none",
    "wired": true,
@@ -57491,7 +57491,7 @@
   {
    "rva_fn": "sub_527760",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:142",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:145",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -60649,7 +60649,7 @@
   {
    "rva_fn": "sub_52B5B0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -60761,7 +60761,7 @@
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
    "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_52B850",
    "kind": "fn",
@@ -61496,7 +61496,7 @@
   {
    "rva_fn": "sub_52CBC0",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:415",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:418",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -63324,7 +63324,7 @@
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
    "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_530660",
    "kind": "fn",
@@ -63379,7 +63379,7 @@
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
    "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x53067F",
    "kind": "fn",
@@ -63390,7 +63390,7 @@
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
    "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x530684",
    "kind": "fn",
@@ -63412,7 +63412,7 @@
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
    "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x530689",
    "kind": "fn",
@@ -67076,7 +67076,7 @@
   {
    "rva_fn": "sub_545650",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -68476,7 +68476,7 @@
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
    "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x546990",
    "kind": "fn",
@@ -69863,7 +69863,7 @@
   {
    "rva_fn": "sub_548450",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -72560,7 +72560,7 @@
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
    "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_54F580",
    "kind": "fn",
@@ -78265,7 +78265,7 @@
   {
    "rva_fn": "sub_55E4B0",
    "ours": "level::hud::Hud::set_shot_costs",
-   "at": "crates/kdgame/src/level/hud/mod.rs:380",
+   "at": "crates/kdgame/src/level/hud/mod.rs:455",
    "role": "≙ `sub_4668F0` (`0x4668F0`): три цены по режимам, каждая цветом, выбранным `sub_55E4B0`.",
    "verified": "none",
    "wired": true,
@@ -78287,7 +78287,7 @@
   {
    "rva_fn": "sub_55E4B0",
    "ours": "level::hud::state::shot_cost_texts",
-   "at": "crates/kdgame/src/level/hud/state.rs:208",
+   "at": "crates/kdgame/src/level/hud/state.rs:242",
    "role": "≙ `sub_55E4B0` (`0x55E4B0`): текст и цвет цены выстрела. Зелёный, когда тело может оплатить ИЛИ боя нет: `v9 = v7 >= v4 || v14 != 0`, `v14` — `sub_5C3800` (`true` при «боя НЕТ»); иначе красный. Режим, которого у оружия н",
    "verified": "test",
    "wired": true,
@@ -78926,7 +78926,7 @@
   {
    "rva_fn": "sub_563D70",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:142",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:145",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -79972,7 +79972,7 @@
   {
    "rva_fn": "sub_567990",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:530",
+   "at": "crates/kdgame/src/level/hud/mod.rs:605",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -80248,7 +80248,7 @@
   {
    "rva_fn": "sub_568070",
    "ours": "level::scene::tactical::click::GameScene::order_player_move",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:238",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:241",
    "role": "Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из т",
    "verified": "test",
    "wired": true,
@@ -80402,7 +80402,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:415",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:418",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -80534,7 +80534,7 @@
   {
    "rva_fn": "sub_568480",
    "ours": "level::scene::tactical::click::GameScene::order_player_move",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:238",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:241",
    "role": "Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из т",
    "verified": "test",
    "wired": true,
@@ -80545,7 +80545,7 @@
   {
    "rva_fn": "sub_568480",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -80721,7 +80721,7 @@
   {
    "rva_fn": "sub_568800",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:142",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:145",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -80754,7 +80754,7 @@
   {
    "rva_fn": "sub_568852",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:142",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:145",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -80886,7 +80886,7 @@
   {
    "rva_fn": "sub_568EB0",
    "ours": "level::scene::tactical::click::GameScene::announce_attack_order",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:424",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:427",
    "role": "Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и ",
    "verified": "none",
    "wired": true,
@@ -80985,7 +80985,7 @@
   {
    "rva_fn": "sub_569120",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -80996,7 +80996,7 @@
   {
    "rva_fn": "sub_569139",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -81007,7 +81007,7 @@
   {
    "rva_fn": "sub_569166",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -81018,7 +81018,7 @@
   {
    "rva_fn": "sub_56916B",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -81029,7 +81029,7 @@
   {
    "rva_fn": "sub_5691D0",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:142",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:145",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -81106,7 +81106,7 @@
   {
    "rva_fn": "sub_569380",
    "ours": "level::scene::tactical::click::GameScene::body_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:378",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:381",
    "role": "ТЕЛО под курсором, если оно есть: половина `sub_569380`, отвечающая на «а это вообще сущность?». Проверки «торговец ли» здесь нет, и это не упрощение: у оригинала клик наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем",
    "verified": "none",
    "wired": true,
@@ -81117,7 +81117,7 @@
   {
    "rva_fn": "sub_569380",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:415",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:418",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -81359,7 +81359,7 @@
   {
    "rva_fn": "sub_569F30",
    "ours": "level::hud::Hud::set_journal_sign",
-   "at": "crates/kdgame/src/level/hud/mod.rs:299",
+   "at": "crates/kdgame/src/level/hud/mod.rs:374",
    "role": "≙ `sub_4667B0(unread ? 2 : 0)` из тика игровой формы (`sub_569F30`): виджет `journal` — три состояния (`GameScreen.txt`: пусто / `sign.tga` / `binks-kdr/sign.bik`), значок-«мигалка» — состояние 2, погашен — 0. Состояние ",
    "verified": "none",
    "wired": true,
@@ -81920,7 +81920,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::tactical::click::GameScene::body_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:378",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:381",
    "role": "ТЕЛО под курсором, если оно есть: половина `sub_569380`, отвечающая на «а это вообще сущность?». Проверки «торговец ли» здесь нет, и это не упрощение: у оригинала клик наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем",
    "verified": "none",
    "wired": true,
@@ -81931,7 +81931,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:142",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:145",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -81942,7 +81942,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:415",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:418",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -82206,7 +82206,7 @@
   {
    "rva_fn": "sub_56B2B0",
    "ours": "level::hud::Hud::set_journal_sign",
-   "at": "crates/kdgame/src/level/hud/mod.rs:299",
+   "at": "crates/kdgame/src/level/hud/mod.rs:374",
    "role": "≙ `sub_4667B0(unread ? 2 : 0)` из тика игровой формы (`sub_569F30`): виджет `journal` — три состояния (`GameScreen.txt`: пусто / `sign.tga` / `binks-kdr/sign.bik`), значок-«мигалка» — состояние 2, погашен — 0. Состояние ",
    "verified": "none",
    "wired": true,
@@ -82514,7 +82514,7 @@
   {
    "rva_fn": "sub_56BB00",
    "ours": "level::scene::tactical::click::GameScene::order_player_move",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:238",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:241",
    "role": "Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из т",
    "verified": "test",
    "wired": true,
@@ -82525,7 +82525,7 @@
   {
    "rva_fn": "sub_56BB00",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82591,7 +82591,7 @@
   {
    "rva_fn": "sub_56BB6D",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82602,7 +82602,7 @@
   {
    "rva_fn": "sub_56BB83",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82624,7 +82624,7 @@
   {
    "rva_fn": "sub_56BBA0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82635,7 +82635,7 @@
   {
    "rva_fn": "sub_56BBB8",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82646,7 +82646,7 @@
   {
    "rva_fn": "sub_56BBC5",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82657,7 +82657,7 @@
   {
    "rva_fn": "sub_56BBD5",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82679,7 +82679,7 @@
   {
    "rva_fn": "sub_56BBDC",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82690,7 +82690,7 @@
   {
    "rva_fn": "sub_56BBEB",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82701,7 +82701,7 @@
   {
    "rva_fn": "sub_56BBF8",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82712,7 +82712,7 @@
   {
    "rva_fn": "sub_56BC44",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82723,7 +82723,7 @@
   {
    "rva_fn": "sub_56BC4F",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82734,7 +82734,7 @@
   {
    "rva_fn": "sub_56BC72",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82767,7 +82767,7 @@
   {
    "rva_fn": "sub_56BC79",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82800,7 +82800,7 @@
   {
    "rva_fn": "sub_56BCB4",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82811,7 +82811,7 @@
   {
    "rva_fn": "sub_56BCD6",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82822,7 +82822,7 @@
   {
    "rva_fn": "sub_56BD21",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -82833,7 +82833,7 @@
   {
    "rva_fn": "sub_56BD50",
    "ours": "level::scene::tactical::click::GameScene::announce_attack_order",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:424",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:427",
    "role": "Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и ",
    "verified": "none",
    "wired": true,
@@ -82866,7 +82866,7 @@
   {
    "rva_fn": "sub_56BDF0",
    "ours": "level::scene::tactical::click::GameScene::announce_attack_order",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:424",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:427",
    "role": "Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и ",
    "verified": "none",
    "wired": true,
@@ -82910,7 +82910,7 @@
   {
    "rva_fn": "sub_56BEC0",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:530",
+   "at": "crates/kdgame/src/level/hud/mod.rs:605",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -83031,7 +83031,7 @@
   {
    "rva_fn": "sub_56C750",
    "ours": "level::hud::state::VEHICLE_MONITORS",
-   "at": "crates/kdgame/src/level/hud/state.rs:146",
+   "at": "crates/kdgame/src/level/hud/state.rs:180",
    "role": "Сколько панелей `VehicleMonitor` строит `sub_461C70`: тот же ctor строит их циклом `sprintf(\"vm%d\", i)` из ШЕСТИ (`lea esi, [edi+58h]`, `new(0x6C)` на итерацию, ctor `sub_4637F0`, раскладка — литерал `off_6F20FC` → `\"Veh",
    "verified": "none",
    "wired": true,
@@ -83405,7 +83405,7 @@
   {
    "rva_fn": "sub_56DAC0",
    "ours": "level::scene::tactical::click::GameScene::order_player_move",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:238",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:241",
    "role": "Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из т",
    "verified": "test",
    "wired": true,
@@ -83845,7 +83845,7 @@
   {
    "rva_fn": "sub_56E350",
    "ours": "level::hud::Hud::set_messages",
-   "at": "crates/kdgame/src/level/hud/mod.rs:611",
+   "at": "crates/kdgame/src/level/hud/mod.rs:699",
    "role": "`message_box` окна сообщений, новые строки последними ≙ то, что `sub_56E350` накапливает в `textbox` оригинала; пишется в НЕсдвинутый оверлей [`Self::message_text`], прижимающий строки к низу коробки.",
    "verified": "none",
    "wired": true,
@@ -84528,7 +84528,7 @@
   {
    "rva_fn": "sub_56FD70",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:415",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:418",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -85244,7 +85244,7 @@
   {
    "rva_fn": "sub_571B50",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:530",
+   "at": "crates/kdgame/src/level/hud/mod.rs:605",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -85266,7 +85266,7 @@
   {
    "rva_fn": "sub_571B50",
    "ours": "level::hud::state::body_state",
-   "at": "crates/kdgame/src/level/hud/state.rs:187",
+   "at": "crates/kdgame/src/level/hud/state.rs:221",
    "role": "≙ `sub_571B50` (`0x571B50`): массив из пяти int для `setBodyState` по счётчикам ран зон выбранного тела и трём статусным эффектам. Пороги дизассемблированы (`cmp ecx,1` / `cmp ecx,5` / `cmp ecx,0xf` с `setg`, модуль); по",
    "verified": "test",
    "wired": true,
@@ -85332,7 +85332,7 @@
   {
    "rva_fn": "sub_571D00",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:530",
+   "at": "crates/kdgame/src/level/hud/mod.rs:605",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -85376,7 +85376,7 @@
   {
    "rva_fn": "sub_571F50",
    "ours": "level::hud::state::PortraitState",
-   "at": "crates/kdgame/src/level/hud/state.rs:152",
+   "at": "crates/kdgame/src/level/hud/state.rs:186",
    "role": "Какой из трёх вариантов портрета показывает монитор бойца. Коды — значения поля `a2[1]` записи монитора в `sub_4682A0`; суффиксы — из образа по `off_6F2100` (`_gray`) и `off_6F2104` (`_dead`).",
    "verified": "test",
    "wired": true,
@@ -85398,7 +85398,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::tactical::click::GameScene::body_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:378",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:381",
    "role": "ТЕЛО под курсором, если оно есть: половина `sub_569380`, отвечающая на «а это вообще сущность?». Проверки «торговец ли» здесь нет, и это не упрощение: у оригинала клик наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем",
    "verified": "none",
    "wired": true,
@@ -85409,7 +85409,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:415",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:418",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -85453,7 +85453,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::ui::screen_click::GameScene::handle_screen_widget",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:666",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:678",
    "role": "Действия рамки, которые порт честно умеет: закрыться, переключить вкладки (три листа `JournalScreen`, пять фильтров `TradeScreen`) и `buy`/`sell`/`up_buy`/`down_buy` `TradeScreen`. Остальное на этих пяти экранах — данные",
    "verified": "test",
    "wired": true,
@@ -85607,7 +85607,7 @@
   {
    "rva_fn": "sub_5723F0",
    "ours": "level::scene::tactical::click::GameScene::body_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:378",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:381",
    "role": "ТЕЛО под курсором, если оно есть: половина `sub_569380`, отвечающая на «а это вообще сущность?». Проверки «торговец ли» здесь нет, и это не упрощение: у оригинала клик наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем",
    "verified": "none",
    "wired": true,
@@ -85618,7 +85618,7 @@
   {
    "rva_fn": "sub_5723F0",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:415",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:418",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -85861,7 +85861,7 @@
   {
    "rva_fn": "sub_572F80",
    "ours": "level::hud::state::PortraitState",
-   "at": "crates/kdgame/src/level/hud/state.rs:152",
+   "at": "crates/kdgame/src/level/hud/state.rs:186",
    "role": "Какой из трёх вариантов портрета показывает монитор бойца. Коды — значения поля `a2[1]` записи монитора в `sub_4682A0`; суффиксы — из образа по `off_6F2100` (`_gray`) и `off_6F2104` (`_dead`).",
    "verified": "test",
    "wired": true,
@@ -87150,7 +87150,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:415",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:418",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -91706,7 +91706,7 @@
   {
    "rva_fn": "sub_5816E0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -91904,7 +91904,7 @@
   {
    "rva_fn": "sub_581A90",
    "ours": "level::scene::tactical::click::GameScene::order_player_move",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:238",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:241",
    "role": "Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из т",
    "verified": "test",
    "wired": true,
@@ -92575,7 +92575,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -93027,7 +93027,7 @@
   {
    "rva_fn": "sub_5823E0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -93116,7 +93116,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -96663,7 +96663,7 @@
   {
    "rva_fn": "sub_58F260",
    "ours": "level::scene::ui::screen_click::GameScene::journal_update_line",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:884",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:896",
    "role": "Клик по строчке `*_update` экрана журнала ≙ слот 2 контроллера формы `sub_58F260`: лист раздела показывается «к непрочитанному» (`slot2(sheet, 1)`), затем включается вкладка раздела (`sub_4712B0`). Тёмная строчка (раздел",
    "verified": "none",
    "wired": true,
@@ -97632,7 +97632,7 @@
   {
    "rva_fn": "sub_597C10",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -97709,7 +97709,7 @@
   {
    "rva_fn": "sub_597C80",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:672",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:674",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -99667,7 +99667,7 @@
   {
    "rva_fn": "sub_59C750",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -103287,7 +103287,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:415",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:418",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -103798,7 +103798,7 @@
   {
    "rva_fn": "sub_5ADFC0",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:142",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:145",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -104029,7 +104029,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "level::scene::tactical::click::GameScene::announce_attack_order",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:424",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:427",
    "role": "Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и ",
    "verified": "none",
    "wired": true,
@@ -105350,7 +105350,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -112297,7 +112297,7 @@
   {
    "rva_fn": "sub_5BB8B0",
    "ours": "level::scene::tactical::click::GameScene::start_move_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:185",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:188",
    "role": "Начинает ходьбу [`World::selected`] по маршруту, который слой `path` в [`Self::grid_overlay_layers`] уже превьюит, к [`Self::cursor_target_hex`] — построение ходока `sub_44E1C0`, воспроизведённое [`crate::logic::movement",
    "verified": "test",
    "wired": true,
@@ -115216,7 +115216,7 @@
   {
    "rva_fn": "sub_5C2060",
    "ours": "level::scene::tactical::click::GameScene::start_use_approach_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:415",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:418",
    "role": "Левый клик по ТЕЛУ: вход во весь тракт «использовать»:",
    "verified": "none",
    "wired": true,
@@ -115712,7 +115712,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::hud::state::hero_move_text",
-   "at": "crates/kdgame/src/level/hud/state.rs:254",
+   "at": "crates/kdgame/src/level/hud/state.rs:288",
    "role": "Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`. {ДИЗ} `sub_46D580`",
    "verified": "test",
    "wired": true,
@@ -115723,7 +115723,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::hud::state::shot_cost_texts",
-   "at": "crates/kdgame/src/level/hud/state.rs:208",
+   "at": "crates/kdgame/src/level/hud/state.rs:242",
    "role": "≙ `sub_55E4B0` (`0x55E4B0`): текст и цвет цены выстрела. Зелёный, когда тело может оплатить ИЛИ боя нет: `v9 = v7 >= v4 || v14 != 0`, `v14` — `sub_5C3800` (`true` при «боя НЕТ»); иначе красный. Режим, которого у оружия н",
    "verified": "test",
    "wired": true,
@@ -115800,7 +115800,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::tactical::click::GameScene::rotate_to_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:142",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:145",
    "role": "Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даё",
    "verified": "none",
    "wired": true,
@@ -126726,7 +126726,7 @@
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
    "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_633E20",
    "kind": "fn",
@@ -128510,7 +128510,7 @@
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
    "at": "crates/kdgame/src/level/scene/camera.rs:158",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x68210C",
    "kind": "fn",
@@ -130105,7 +130105,7 @@
   {
    "rva_fn": "sub_685060",
    "ours": "level::hud::state::hero_portrait_path",
-   "at": "crates/kdgame/src/level/hud/state.rs:178",
+   "at": "crates/kdgame/src/level/hud/state.rs:212",
    "role": "Портрет ЛИСТА ПЕРСОНАЖА — большой, не монитора. {ДИЗ} `sub_46E0B0` (`0x46E0B0`) строит путь как `off_6F25F8 + sys_name + off_6F25FC` и отдаёт виджету `hero_portrait` (`0x46E1C3 push dword ptr [0x6f25fc]`); указатели в об",
    "verified": "test",
    "wired": true,
@@ -130193,7 +130193,7 @@
   {
    "rva_fn": "sub_6864B4",
    "ours": "level::hud::state::hero_portrait_path",
-   "at": "crates/kdgame/src/level/hud/state.rs:178",
+   "at": "crates/kdgame/src/level/hud/state.rs:212",
    "role": "Портрет ЛИСТА ПЕРСОНАЖА — большой, не монитора. {ДИЗ} `sub_46E0B0` (`0x46E0B0`) строит путь как `off_6F25F8 + sys_name + off_6F25FC` и отдаёт виджету `hero_portrait` (`0x46E1C3 push dword ptr [0x6f25fc]`); указатели в об",
    "verified": "test",
    "wired": true,
@@ -130600,7 +130600,7 @@
   {
    "rva_fn": "sub_68903C",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:852",
+   "at": "crates/kdgame/src/level/ui.rs:883",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -131624,7 +131624,7 @@
   {
    "rva_fn": "sub_693CA0",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -131646,7 +131646,7 @@
   {
    "rva_fn": "sub_693CBC",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
@@ -133419,7 +133419,7 @@
   {
    "rva_fn": "sub_6F25F8",
    "ours": "level::hud::state::hero_portrait_path",
-   "at": "crates/kdgame/src/level/hud/state.rs:178",
+   "at": "crates/kdgame/src/level/hud/state.rs:212",
    "role": "Портрет ЛИСТА ПЕРСОНАЖА — большой, не монитора. {ДИЗ} `sub_46E0B0` (`0x46E0B0`) строит путь как `off_6F25F8 + sys_name + off_6F25FC` и отдаёт виджету `hero_portrait` (`0x46E1C3 push dword ptr [0x6f25fc]`); указатели в об",
    "verified": "test",
    "wired": true,
@@ -133430,7 +133430,7 @@
   {
    "rva_fn": "sub_6F25FC",
    "ours": "level::hud::state::hero_portrait_path",
-   "at": "crates/kdgame/src/level/hud/state.rs:178",
+   "at": "crates/kdgame/src/level/hud/state.rs:212",
    "role": "Портрет ЛИСТА ПЕРСОНАЖА — большой, не монитора. {ДИЗ} `sub_46E0B0` (`0x46E0B0`) строит путь как `off_6F25F8 + sys_name + off_6F25FC` и отдаёт виджету `hero_portrait` (`0x46E1C3 push dword ptr [0x6f25fc]`); указатели в об",
    "verified": "test",
    "wired": true,
@@ -135950,7 +135950,7 @@
   {
    "rva_fn": "sub_710D8C",
    "ours": "level::scene::tactical::click::GameScene::warn_if_the_move_order_has_no_driver",
-   "at": "crates/kdgame/src/level/scene/tactical/click.rs:465",
+   "at": "crates/kdgame/src/level/scene/tactical/click.rs:468",
    "role": "«Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по",
    "verified": "none",
    "wired": true,
