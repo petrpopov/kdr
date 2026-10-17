@@ -303,6 +303,11 @@ impl GameScene {
             self.level.name
         );
         self.movement.group_walkers.clone_from(&started);
+        self.movement.group_members = if started.is_empty() {
+            Vec::new()
+        } else {
+            members
+        };
         self.movement.group_halt = false;
         self.tag_group_undo(&started);
         !started.is_empty()
@@ -312,16 +317,18 @@ impl GameScene {
     pub(in crate::level::scene) fn close_finished_group_walk(&mut self) {
         if !self.movement.group_walkers.is_empty() && !self.group_walk_in_flight() {
             self.movement.group_walkers.clear();
+            self.movement.group_members.clear();
             self.movement.group_halt = false;
         }
     }
 
-    /// Занята ли клетка `hex` для остановки ходока группы `walker` другим из группы: стоящий (его клетка), идущий (клетка, куда он вошёл, и его конечная клетка). Конечные клетки разные, а встающие обходят чужие конечные — поэтому идущий дальше в худшем случае встанет на свою. {ВЫВ решение порта}.
+    /// Занята ли клетка `hex` для остановки ходока группы `walker` другим из состава приказа ([`MovementState::group_members`], не выделение: оно могло сняться посреди ходьбы): стоящий (его клетка), идущий (клетка, куда он вошёл, и его конечная клетка). Конечные клетки разные, а встающие обходят чужие конечные — поэтому идущий дальше в худшем случае встанет на свою. {ВЫВ решение порта}.
     #[must_use]
     pub(in crate::level::scene) fn group_cell_taken(&self, walker: usize, hex: usize) -> bool {
-        let mut mates: Vec<usize> = self.world.group.clone();
-        mates.extend(self.movement.group_walkers.iter().copied());
-        mates
+        self.movement
+            .group_members
+            .iter()
+            .copied()
             .into_iter()
             .filter(|&mate| mate != walker)
             .any(|mate| {

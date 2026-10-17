@@ -34,6 +34,8 @@ pub(in crate::level::scene) struct MovementState {
     pub(in crate::level::scene) first_phrase: Option<FirstPhraseRun>,
     /// YOLO «группа отряда»: тела, идущие по последнему групповому приказу (порядок раздачи, первый — ведущий). Снимается, когда никто из них уже не идёт ([`GameScene::close_finished_group_walk`]).
     pub(in crate::level::scene) group_walkers: Vec<usize>,
+    /// YOLO «группа отряда»: весь состав последнего группового приказа на момент приказа, вместе со стоящими (без очков, без клетки). По нему ходоки не встают на клетки своих ([`GameScene::group_cell_taken`]): выделение группы (`world.group`) посреди ходьбы может сняться (Esc, сценарий, гибель, щелчок по аватарке). Снимается вместе с приказом ([`GameScene::close_finished_group_walk`]).
+    pub(in crate::level::scene) group_members: Vec<usize>,
     /// YOLO «группа отряда»: один из группы встал (замечен враг) — остальные встают в этом же кадре.
     pub(in crate::level::scene) group_halt: bool,
 }

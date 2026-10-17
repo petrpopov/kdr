@@ -719,3 +719,99 @@ fn in_combat_a_member_without_points_keeps_his_stance() {
     );
     done();
 }
+
+/// Путь ходока `walker` из идущих ходьб.
+fn walk_path(scene: &GameScene, walker: usize) -> Vec<usize> {
+    scene
+        .movement
+        .active
+        .iter()
+        .find(|active| active.index == walker)
+        .map(|active| active.body.path().to_vec())
+        .expect("ходок идёт")
+}
+
+/// Клетка, в которую ходок `walker` уже вошёл (до первого шага — его клетка).
+fn reached(scene: &GameScene, walker: usize) -> Option<usize> {
+    scene
+        .movement
+        .active
+        .iter()
+        .find(|active| active.index == walker)
+        .and_then(|active| active.body.reached_hex())
+}
+
+/// Поставить тело `body` на клетку `hex` (место — центр клетки).
+fn park_on(scene: &mut GameScene, body: usize, hex: usize) {
+    let center = scene.world.sealed_grid.as_ref().expect("сетка").hexes[hex].center;
+    scene.body_mut(body).hex = hex;
+    scene.body_mut(body).position = center;
+}
+
+/// Чужое тело на карте — «враг» для прямого `interrupt_walk_at_hex` (враждебность он не проверяет).
+fn any_stranger(scene: &GameScene, members: &[usize]) -> usize {
+    scene
+        .bodies_on_map()
+        .find(|(number, placement)| !members.contains(number) && !placement.is_vehicle)
+        .map(|(number, _)| number)
+        .expect("чужой")
+}
+
+/// Ходить кадрами, пока ходок `walker` не войдёт в клетку `hex`.
+fn walk_until_reached(scene: &mut GameScene, walker: usize, hex: usize) {
+    for _ in 0..2_000 {
+        if reached(scene, walker) == Some(hex) {
+            return;
+        }
+        scene.debug_advance_movement(FRAME);
+    }
+    panic!("ходок #{walker} не вошёл в клетку {hex}");
+}
+
+/// Бой: стоящий без очков член группы держит клетку на пути ходока, а выделение группы снято посреди ходьбы (Esc). Групповая остановка всё равно не ставит ходока на его клетку: состав приказа помнится с момента приказа, а не берётся из выделения.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_halt_keeps_off_a_standing_members_cell_after_the_group_was_dropped() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    scene.debug_pin_combat_mode(Some(true));
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let (walker, still) = (members[0], members[2]);
+    for &body in &members[..2] {
+        scene.body_mut(body).current_mp = Some(9_999);
+        scene.refresh_movement_of(body);
+    }
+    scene.body_mut(still).current_mp = Some(0);
+    scene.refresh_movement_of(still);
+    let target = far_target(&scene, scene.body(walker).hex);
+    assert!(scene.order_group_to_hex(target), "группа пошла");
+    assert!(
+        !scene.movement.group_walkers.contains(&still),
+        "без очков не пошёл"
+    );
+    let path = walk_path(&scene, walker);
+    assert!(path.len() > 4, "путь длинный: {path:?}");
+    let blocked = path[2];
+    park_on(&mut scene, still, blocked);
+    // Выделение снято посреди ходьбы — приказ идёт дальше.
+    scene.deselect();
+    assert!(scene.world.group.is_empty());
+    walk_until_reached(&mut scene, walker, blocked);
+    let spotter = members[1];
+    let hex = reached(&scene, spotter).unwrap_or_else(|| scene.body(spotter).hex);
+    let enemy = any_stranger(&scene, &members);
+    scene.interrupt_walk_at_hex(spotter, enemy, hex);
+    run_out(&mut scene);
+    assert_eq!(scene.body(still).hex, blocked, "стоящий на месте");
+    assert_ne!(
+        scene.body(walker).hex,
+        blocked,
+        "на клетке стоящего не встал"
+    );
+    let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
+    let mut unique = ends.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
+    done();
+}

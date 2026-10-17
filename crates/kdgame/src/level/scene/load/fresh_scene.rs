@@ -470,6 +470,7 @@ impl GameScene {
             next_script_ticket: 1,
             first_phrase: None,
             group_walkers: Vec::new(),
+            group_members: Vec::new(),
             group_halt: false,
         }
     }
