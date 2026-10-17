@@ -255,6 +255,18 @@ impl GameScene {
         target_hex: usize,
         ignore: &[usize],
     ) -> Option<Vec<usize>> {
+        self.player_route_avoiding(index, target_hex, ignore, &[])
+    }
+
+    /// [`Self::player_route_ignoring`], у которого клетки `avoid` заняты (YOLO «группа отряда»: клетки товарищей, которые путь обходит, если обход недлинный, — [`Self::plan_group_orders_to`]). Клетка старта и `target_hex` не блокируются никогда.
+    #[must_use]
+    pub(in crate::level::scene) fn player_route_avoiding(
+        &self,
+        index: usize,
+        target_hex: usize,
+        ignore: &[usize],
+        avoid: &[usize],
+    ) -> Option<Vec<usize>> {
         let sealed = self.world.sealed_grid.as_ref()?;
         let placement = self.try_body(index)?;
         let mut occupancy = self.walker_occupancy(index, placement);
@@ -264,6 +276,14 @@ impl GameScene {
         for slot in occupancy.iter_mut() {
             if slot.is_some_and(|owner| ignore.contains(&(owner as usize))) {
                 *slot = None;
+            }
+        }
+        // {ВЫВ решение порта}: обходимые клетки — «заняты» безымянным телом (волне важно лишь «занято»).
+        for &hex in avoid {
+            if hex != placement.hex && hex != target_hex {
+                if let Some(slot) = occupancy.get_mut(hex) {
+                    *slot = Some(u32::MAX);
+                }
             }
         }
         let field = self.walker_pass_field(index, sealed, placement.hex, &occupancy);
@@ -308,6 +328,19 @@ impl GameScene {
             );
             return false;
         };
+        self.order_player_move_on_route(index, target_hex, &path)
+    }
+
+    /// Хвост [`Self::order_player_move_ignoring`] по уже построенному пути `path` (порядком движения, без клетки старта, последняя — `target_hex`): снимок отмены, запуск ходьбы, запись недошедшего. Групповой приказ зовёт его прямо с путём, выбранным при раздаче ([`Self::plan_group_orders_to`]).
+    pub(in crate::level::scene) fn order_player_move_on_route(
+        &mut self,
+        index: usize,
+        target_hex: usize,
+        path: &[usize],
+    ) -> bool {
+        let Some(start_hex) = self.try_body(index).map(|placement| placement.hex) else {
+            return false;
+        };
         if path.is_empty() {
             eprintln!(
                 "kdr level {}: move order REFUSED for body #{index}: the wave returned an empty \
@@ -327,7 +360,7 @@ impl GameScene {
         // `sub_568480` = `EntityMoveManager` слот 1, обработчик ЭТОГО клика: `sub_5AD870(entity, path, 0x8FBB)` @ `0x568426`/`0x5685EA` {ДИЗ}. Слово несёт `0x10`, поэтому собственный приказ игрока — тот, что зажигает маршрут.
         // YOLO «отмена хода» (E4): снимок ДО запуска (запуск стирает запись недошедшего и пишет живой баланс). Выключено -- `None`, ничего не запоминается.
         let undo = self.snapshot_for_undo(index);
-        let started = self.start_move_along(index, &path, activity::MASK_MOVE_PLAYER);
+        let started = self.start_move_along(index, path, activity::MASK_MOVE_PLAYER);
         if let Some(undo) = undo.filter(|_| started) {
             self.push_move_undo(undo);
         }

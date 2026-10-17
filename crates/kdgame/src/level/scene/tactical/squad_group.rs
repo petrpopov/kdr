@@ -6,6 +6,12 @@ use crate::level::scene::input::HotKey;
 use crate::level::scene::*;
 use crate::logic::group_cells;
 
+/// Насколько обход товарищей может быть длиннее пути насквозь, клеток ([`GameScene::plan_group_orders_to`]). {ВЫВ решение порта}.
+const GROUP_DETOUR_HEXES: usize = 3;
+
+/// Приказ члену группы: клетка и путь к ней (порядком движения, без клетки старта).
+pub(in crate::level::scene) type GroupRoute = (usize, Vec<usize>);
+
 impl GameScene {
     /// Включена ли функция (общий YOLO и своя галка).
     #[must_use]
@@ -136,10 +142,22 @@ impl GameScene {
     /// * в бою боец встаёт там, где кончится запас: если это место занято (конечная другого, место остановки уже разобранного, клетка стоящего), он идёт к ближайшей свободной клетке назад по своему пути ([`group_cells::retreat_target`]) — такой путь не длиннее запаса, поэтому в «недошедшие» он не попадает; свободной нет — стоит.
     ///
     /// Каждый новый стоящий не освобождает свою клетку, а держит её — раздача повторяется, пока множество стоящих растёт.
+    #[cfg(test)]
     pub(in crate::level::scene) fn plan_group_orders_to(
         &mut self,
         target: usize,
     ) -> Vec<Option<usize>> {
+        self.plan_group_routes_to(target)
+            .into_iter()
+            .map(|order| order.map(|(cell, _)| cell))
+            .collect()
+    }
+
+    /// [`Self::plan_group_orders_to`] вместе с путём каждого: `(клетка приказа, путь к ней)` — путь порядком движения, без клетки старта; им боец и пойдёт ([`Self::order_player_move_on_route`]).
+    pub(in crate::level::scene) fn plan_group_routes_to(
+        &mut self,
+        target: usize,
+    ) -> Vec<Option<GroupRoute>> {
         let members = self.world.group.clone();
         let reach: Vec<Option<usize>> = members
             .iter()
@@ -164,7 +182,7 @@ impl GameScene {
         members: &[usize],
         reach: &[Option<usize>],
         standing: &[bool],
-    ) -> (Vec<Option<usize>>, Vec<usize>) {
+    ) -> (Vec<Option<GroupRoute>>, Vec<usize>) {
         let mut orders = vec![None; members.len()];
         let Some(sealed) = self.world.sealed_grid.as_ref() else {
             return (orders, Vec::new());
@@ -224,14 +242,26 @@ impl GameScene {
                 }
             }
         }
+        // Клетки старта всех членов группы: в момент приказа каждый стоит на своей.
+        let starts: Vec<Option<usize>> = members
+            .iter()
+            .map(|&body| self.try_body(body).map(|placement| placement.hex))
+            .collect();
         let mut newly = Vec::new();
         for (&member, cell) in movers.iter().zip(cells) {
             let Some(cell) = cell else { continue };
             let body = members[member];
             let reach = reach[member].unwrap_or(0);
-            let route = self
-                .player_route_ignoring(body, cell, members)
-                .unwrap_or_default();
+            // Обходимые клетки: старты других, конечные других и уже разобранные места остановки.
+            let avoid: Vec<usize> = starts
+                .iter()
+                .enumerate()
+                .filter(|&(mate, _)| mate != member)
+                .filter_map(|(_, start)| *start)
+                .chain(taken.iter().copied())
+                .filter(|&hex| hex != cell)
+                .collect();
+            let route = self.group_member_route(body, cell, members, &avoid);
             // Где кончится запас — туда и встанет; приказ остаётся к конечной клетке (запас короче — боец «недошедший», как одиночный).
             let natural = route.get(route.len().min(reach).wrapping_sub(1)).copied();
             let stop = group_cells::retreat_target(&route, reach, |hex| {
@@ -241,20 +271,46 @@ impl GameScene {
                 Some(stop) => {
                     taken.insert(stop);
                     orders[member] = Some(if Some(stop) == natural {
-                        cell
+                        (cell, route)
                     } else {
                         eprintln!(
                             "kdr level {}: group order: body #{body} would stop on a held cell \
                              short of hex {cell} -- sent to hex {stop} instead",
                             self.level.name
                         );
-                        stop
+                        // Путь к месту остановки — начало того же пути.
+                        let upto = route
+                            .iter()
+                            .position(|&hex| hex == stop)
+                            .map_or(0, |at| at + 1);
+                        (stop, route[..upto].to_vec())
                     });
                 }
                 None => newly.push(member),
             }
         }
         (orders, newly)
+    }
+
+    /// Путь члена группы `body` к `cell` ({ВЫВ решение порта}): сначала в обход клеток `avoid` (старты и конечные товарищей, места их остановки); обход берётся, если он есть и длиннее пути насквозь не больше чем на [`GROUP_DETOUR_HEXES`] клетки, иначе — путь насквозь (свои не занимают, [`Self::player_route_ignoring`]). Недостижимо — пусто.
+    fn group_member_route(
+        &self,
+        body: usize,
+        cell: usize,
+        members: &[usize],
+        avoid: &[usize],
+    ) -> Vec<usize> {
+        let through = self
+            .player_route_ignoring(body, cell, members)
+            .unwrap_or_default();
+        match self.player_route_avoiding(body, cell, members, avoid) {
+            Some(around)
+                if !around.is_empty() && around.len() <= through.len() + GROUP_DETOUR_HEXES =>
+            {
+                around
+            }
+            _ => through,
+        }
     }
 
     /// Групповой приказ к `target`: клетки раздаёт [`group_cells::assign_group_cells`] (по пути от точки, занятые чужими не выдаются, клетки группы свободны; точка — ближнему, кучка — по наименьшей сумме путей), каждый идёт своим [`Self::order_player_move_ignoring`] к клетке из [`Self::plan_group_orders_to`]. Камера следит за ведущим (первым пошедшим). `true` — пошёл хоть один.
@@ -269,20 +325,27 @@ impl GameScene {
             return false;
         }
         let members = self.world.group.clone();
-        let cells = self.plan_group_orders_to(target);
+        let orders = self.plan_group_routes_to(target);
         // Состав приказа известен до первого старта: слежение камерой, которое строит каждый старт, внутри приказа друг у друга не отбирается ([`Self::hand_camera_to_latest_order`]).
         self.movement.group_members.clone_from(&members);
         self.movement.group_walkers.clone_from(&members);
         let mut walkers = Vec::new();
-        for (&body, cell) in members.iter().zip(cells) {
-            let Some(cell) = cell else {
+        for (&body, order) in members.iter().zip(orders) {
+            let Some((cell, route)) = order else {
                 eprintln!(
                     "kdr level {}: group order: body #{body} gets no free cell near hex {target}",
                     self.level.name
                 );
                 continue;
             };
-            if self.order_player_move_ignoring(body, cell, &members) {
+            if self
+                .try_body(body)
+                .is_some_and(|placement| placement.hex == cell)
+            {
+                // Клетка кучки — его собственная: стоит.
+                continue;
+            }
+            if self.order_player_move_on_route(body, cell, &route) {
                 walkers.push(body);
             }
         }

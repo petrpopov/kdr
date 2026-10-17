@@ -554,10 +554,10 @@ fn in_combat_a_member_without_points_keeps_his_cell() {
     done();
 }
 
-/// Бой: у бойца очков ровно до клетки стоящего на его пути — он отступает на клетку раньше и в «недошедшие» не попадает; клетки всех разные.
+/// Бой: у бойца очков ровно до клетки стоящего на его пути насквозь — путь обходит стоящего (обход недлинный), боец не встаёт на его клетку; клетки всех разные. (Отступ назад по пути, [`crate::logic::group_cells::retreat_target`], остаётся для случая, когда обхода нет, — путь насквозь.)
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn in_combat_a_member_short_of_points_does_not_stop_on_a_held_cell() {
+fn in_combat_a_member_short_of_points_walks_around_a_standing_mate() {
     let (mut scene, members) = trio(true);
     without_enemies(&mut scene, &members);
     scene.debug_pin_combat_mode(Some(true));
@@ -573,9 +573,7 @@ fn in_combat_a_member_short_of_points_does_not_stop_on_a_held_cell() {
     assert!(path.len() > 3, "путь длинный: {path:?}");
     let held = path[1];
     // Третий без очков стоит на второй клетке пути второго, у второго очков ровно на две клетки.
-    let center = scene.world.sealed_grid.as_ref().expect("сетка").hexes[held].center;
-    scene.body_mut(still).hex = held;
-    scene.body_mut(still).position = center;
+    park_on(&mut scene, still, held);
     scene.body_mut(still).current_mp = Some(0);
     scene.refresh_movement_of(still);
     let per_hex = scene
@@ -591,21 +589,67 @@ fn in_combat_a_member_short_of_points_does_not_stop_on_a_held_cell() {
             .player_route_ignoring(short, end, &members)
             .map(|route| route[1]),
         Some(held),
-        "путь второго идёт через стоящего"
+        "путь второго насквозь идёт через стоящего"
     );
     assert!(scene.order_group_to_hex(target), "группа пошла");
+    assert!(
+        !walk_path(&scene, short).contains(&held),
+        "путь обходит стоящего: {:?}",
+        walk_path(&scene, short)
+    );
     run_out(&mut scene);
     assert_eq!(scene.body(still).hex, held, "третий стоит");
-    assert_eq!(scene.body(short).hex, path[0], "второй отступил на клетку");
-    assert!(
-        scene.turn.walkers.target_of(short).is_none(),
-        "отступивший не в недошедших"
-    );
+    assert_ne!(scene.body(short).hex, held, "на клетке стоящего не встал");
     let ends: Vec<usize> = members.iter().map(|&body| scene.body(body).hex).collect();
     let mut unique = ends.clone();
     unique.sort_unstable();
     unique.dedup();
     assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
+    done();
+}
+
+/// Путь насквозь идёт через клетку старта товарища, а обход на пару клеток длиннее есть — боец идёт в обход ({ВЫВ решение порта}: обход не длиннее пути насквозь на три клетки).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_member_walks_around_a_mates_start_cell() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    let (walker, mate) = (members[0], members[2]);
+    let first_path = {
+        let plan = scene.plan_group_orders_to(target);
+        let cell = plan[0].expect("первому клетка есть");
+        scene
+            .player_route_ignoring(walker, cell, &members)
+            .expect("путь первого")
+    };
+    assert!(first_path.len() > 4, "путь длинный: {first_path:?}");
+    // Товарищ встаёт на клетку пути первого (после перестановки раздача считается заново): берём первую клетку пути, которую путь насквозь к новой клетке первого всё ещё пересекает.
+    let (parked, cell, through) = first_path[1..first_path.len() - 1]
+        .iter()
+        .find_map(|&hex| {
+            park_on(&mut scene, mate, hex);
+            let plan = scene.plan_group_orders_to(target);
+            let cell = plan[0]?;
+            let through = scene.player_route_ignoring(walker, cell, &members)?;
+            through.contains(&hex).then_some((hex, cell, through))
+        })
+        .expect("товарищ стоит на пути насквозь");
+    assert!(scene.order_group_to_hex(target), "группа пошла");
+    let route = walk_path(&scene, walker);
+    assert_eq!(route.last(), Some(&cell), "идёт к своей клетке");
+    assert!(
+        !route.contains(&parked),
+        "путь обходит старт товарища: {route:?} (насквозь {through:?})"
+    );
+    assert!(
+        route.len() <= through.len() + 3,
+        "обход не длиннее трёх клеток сверх: {} против {}",
+        route.len(),
+        through.len()
+    );
+    run_out(&mut scene);
     done();
 }
 
