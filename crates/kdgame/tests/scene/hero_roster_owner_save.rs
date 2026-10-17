@@ -189,3 +189,39 @@ fn the_owners_early_save_offers_jerome_on_redhot_and_keeps_offering_after_reentr
     );
     fresh_process();
 }
+
+/// Новая игра (вход на карту без `Incoming`) начинается без записей героев прошлой партии. {ДИЗ}
+/// разбор игры `sub_510110` чистит хранилище (`sub_57C460` → `sub_57C070`); его зовёт конструктор
+/// главного меню `sub_477860` (`0x4778C2 call 0x510110`; внутри `0x510243 call 0x57C460`), через которое идёт любая новая игра.
+#[test]
+fn a_new_game_starts_without_the_hero_records_of_the_previous_one() {
+    let base = game_dir();
+    if !base.exists() {
+        eprintln!("skip: нет каталога игры");
+        return;
+    }
+    fresh_process();
+    let assets = Rc::new(Assets::new(base));
+    // Прошлая партия оставила запись ушедшего героя.
+    kdgame::logic::hero_records::replace_all(&[(
+        "job".to_owned(),
+        kdgame::logic::hero_records::HeroRecord {
+            implants: Vec::new(),
+            items: Vec::new(),
+            levelup: Default::default(),
+            health_max: None,
+            experience: None,
+            rank: Some(4),
+        },
+    )]);
+    let _scene = GameScene::load(Rc::clone(&assets), "h_house").expect("h_house грузится");
+    assert!(
+        kdgame::logic::hero_records::all().is_empty(),
+        "новая игра унаследовала записи: {:?}",
+        kdgame::logic::hero_records::all()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>()
+    );
+    fresh_process();
+}

@@ -5355,7 +5355,7 @@
   {
    "rva_fn": "sub_427870",
    "ours": "logic::saves::SaveError",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:545",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:547",
    "role": "Чем не удалось прочитать сейв.",
    "verified": "test",
    "wired": true,
@@ -10287,7 +10287,7 @@
   {
    "rva_fn": "sub_4463A0",
    "ours": "logic::saves::SaveCorpse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:358",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:360",
    "role": "Труп человека — объект показа куска `CPOOL` оригинала (`Person::vt[28]` = `sub_4463A0`): облик,",
    "verified": "none",
    "wired": true,
@@ -15624,7 +15624,7 @@
   {
    "rva_fn": "sub_4649F0",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:670",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:672",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -15756,7 +15756,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_load_source",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:694",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:696",
    "role": "Источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (`sub_465200` в направлении «load»",
    "verified": "none",
    "wired": true,
@@ -15767,7 +15767,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_save_target",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:682",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:684",
    "role": "Цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime (`sub_465200`: `mtime(save0) <=",
    "verified": "none",
    "wired": true,
@@ -15778,7 +15778,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:670",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:672",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -20590,7 +20590,7 @@
   {
    "rva_fn": "sub_477610",
    "ours": "logic::saves::slot_path",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:642",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:644",
    "role": "Путь ЗАПИСИ слота: `<каталог сейвов>/<слот>.json`; сам каталог `<корень игры>/saves`",
    "verified": "test",
    "wired": true,
@@ -21834,7 +21834,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:989",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1001",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -21845,7 +21845,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:583",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:585",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -21856,7 +21856,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::slot_rows",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1064",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1076",
    "role": "Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.",
    "verified": "test",
    "wired": true,
@@ -22021,7 +22021,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:989",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1001",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -22032,7 +22032,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:583",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:585",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -22043,7 +22043,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot::original_name",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:608",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:610",
    "role": "Имя слота, как пишет оригинал (`sub_47DEA0`: `\"save\" + номер`): что покажет панель и что",
    "verified": "test",
    "wired": true,
@@ -22054,7 +22054,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::format_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1140",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:1152",
    "role": "Время записи в правой колонке строки слота: `HH:MM DD/MM/YY` ({ПСК sub_47DEA0}: `\"%0.2d:%0.2d %0.2d/%0.2d/%0.2d\"` по `localtime` файла: час, минута, день, месяц, год по модулю 100). Календарь «civil_from_days».",
    "verified": "test",
    "wired": true,
@@ -41178,7 +41178,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveData",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:391",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:393",
    "role": "Тело сейва: шапка + куски. Порядок полей = порядок кусков `sub_50EC10`; незаполненные куски — `None`.",
    "verified": "test",
    "wired": true,
@@ -41189,7 +41189,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveEnemyDetector",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:151",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:153",
    "role": "Кусок `logic_enemy_detector` (`sub_50EC10`, кусок 235): оба контейнера",
    "verified": "none",
    "wired": true,
@@ -47893,7 +47893,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:297",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:299",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -60979,7 +60979,7 @@
   {
    "rva_fn": "sub_52BAD0",
    "ours": "logic::saves::SavePurse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:160",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:162",
    "role": "Кусок `logic_money` (5) — кошелёк, ≙ `sub_52BAD0` (`dword_703F60`, `byte_703F5C`).",
    "verified": "test",
    "wired": true,
@@ -62035,7 +62035,7 @@
   {
    "rva_fn": "sub_52D410",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:297",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:299",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -62167,7 +62167,7 @@
   {
    "rva_fn": "sub_52DF70",
    "ours": "logic::saves::SaveGroundFire",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:312",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:314",
    "role": "Запись горящей земли (`AIUtilsDetail::RiskSiteImp`, секция `logic_risk_area`, `sub_52DF70`): сколько ходов горит (`+8`), урон за пятый шаг (`+4`), три клетки клина и центроид эффекта `ground_flame`.",
    "verified": "test",
    "wired": true,
@@ -62189,7 +62189,7 @@
   {
    "rva_fn": "sub_52E0C0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:283",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:285",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -68815,7 +68815,7 @@
   {
    "rva_fn": "sub_546DA0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:283",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:285",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -71227,7 +71227,7 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::saves::SaveCampaign",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:115",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:117",
    "role": "Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.",
    "verified": "test",
    "wired": true,
@@ -86565,7 +86565,7 @@
   {
    "rva_fn": "sub_5744A0",
    "ours": "logic::saves::SaveCampaign",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:115",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:117",
    "role": "Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.",
    "verified": "test",
    "wired": true,
@@ -102461,7 +102461,7 @@
   {
    "rva_fn": "sub_5ACC60",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:343",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:345",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -102549,7 +102549,7 @@
   {
    "rva_fn": "sub_5ACED0",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:343",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:345",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,

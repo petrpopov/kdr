@@ -12,6 +12,8 @@
 //! * **Порядок полей** [`SaveData`] = порядок кусков `sub_50EC10`; куски, которых в файле нет, —
 //!   `None`. Интерфейс (панель SaveLoad, F5/F9, `-load`) — вне модуля.
 
+#[cfg(test)]
+mod hero_records_tests;
 pub mod msav;
 #[cfg(test)]
 mod roster_tests;
@@ -937,8 +939,18 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     if let Some(destroyed) = &data.destroyed {
         crate::logic::destroyed_memory::with(|live| *live = destroyed.clone());
     }
-    if let Some(records) = &data.hero_records {
-        crate::logic::hero_records::replace_all(records);
+    // Записи героев ЗАМЕНЯЮТСЯ всегда: {ДИЗ} чтение хвоста `game_logic` `sub_57B220` начинается с
+    // очистки хранилища (`0x57B54F call 0x57C070`). Сейв без куска (ранняя сборка порта) записей не
+    // несёт, а вывести их не из чего — вещи и прокачка ушедшего героя нигде больше не лежат: загрузка
+    // оставляет хранилище пустым, а не записи прошлой партии.
+    match &data.hero_records {
+        Some(records) => crate::logic::hero_records::replace_all(records),
+        None => {
+            crate::logic::hero_records::reset();
+            eprintln!(
+                "kdr saves: в сейве нет записей героев (ранняя сборка) -- ушедшие с карты герои вернутся без своих вещей и прокачки"
+            );
+        }
     }
     // Список допущенных ЗАМЕНЯЕТСЯ всегда, есть кусок или нет: {ДИЗ} чтение `sub_5C2A50` начинается со
     // стёрки `sub_5C2970` → `sub_5CAC80` (таблица `+0x8C`), потом пары `sub_5CAE80`.
