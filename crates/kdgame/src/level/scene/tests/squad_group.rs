@@ -667,3 +667,55 @@ fn a_sealed_member_refuses_the_group_undo_for_everyone() {
     set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, None);
     done();
 }
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn stance_keys_change_everyone_in_the_group() {
+    let (mut scene, members) = trio(true);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    tap(&mut scene, KeyCode::KeyS);
+    assert!(
+        members.iter().all(|&b| scene.body(b).stance.is_crouching()),
+        "S — сели все"
+    );
+    tap(&mut scene, KeyCode::KeyS);
+    assert!(
+        members
+            .iter()
+            .all(|&b| !scene.body(b).stance.is_crouching()),
+        "S ещё раз — встали все"
+    );
+    tap(&mut scene, KeyCode::KeyR);
+    assert!(
+        members
+            .iter()
+            .all(|&b| !scene.body(b).can_run || scene.body(b).gait == movepoints::Gait::Run),
+        "R — бегут все, кто умеет"
+    );
+    tap(&mut scene, KeyCode::KeyS);
+    tap(&mut scene, KeyCode::KeyW);
+    assert!(
+        members
+            .iter()
+            .all(|&b| !scene.body(b).stance.is_crouching()),
+        "W — встали все"
+    );
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn in_combat_a_member_without_points_keeps_his_stance() {
+    let (mut scene, members) = trio(true);
+    scene.debug_pin_combat_mode(Some(true));
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    // Закрепление боя возвращает очки к началу хода — обнуляем после него. Цена перемены стойки 7 (`mps_for_pose_change`), с нулём гейт отказывает.
+    scene.body_mut(members[2]).current_mp = Some(0);
+    tap(&mut scene, KeyCode::KeyS);
+    assert!(scene.body(members[0]).stance.is_crouching());
+    assert!(
+        !scene.body(members[2]).stance.is_crouching(),
+        "без очков не сел"
+    );
+    done();
+}

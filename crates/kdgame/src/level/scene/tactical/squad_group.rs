@@ -2,6 +2,7 @@
 //!
 //! {ВЫВ решение порта} У оригинала игрок выделяет одно тело (`GameForm+0x30`); групповая ходьба `PoL::MultiMoveActivity` (`sub_5ADBC0`) есть только у скриптов. Функция живёт за галкой и общим YOLO; выключено — ни одна клавиша сюда не ведёт.
 
+use crate::level::scene::input::HotKey;
 use crate::level::scene::*;
 use crate::logic::group_cells;
 
@@ -400,6 +401,49 @@ impl GameScene {
             _ if self.cursor_target_hex().is_some() => CursorManager::Move,
             _ => CursorManager::Null,
         }
+    }
+    /// {ВЫВ решение порта} R/S/W при группе: каждому члену по обычным правилам ([`Self::switch_posture`]: в бою каждый платит свои очки, кому не хватает — без изменений). R: хоть один не бежит — бегут все, иначе все на шаг. S: хоть один стоит — садятся все, иначе встают все. W: встают все. `false` — группы нет, клавишу разбирает одиночный путь.
+    pub(in crate::level::scene) fn group_stance_key(&mut self, key: HotKey) -> bool {
+        if self.world.group.is_empty() {
+            return false;
+        }
+        if self.player_input_locked() {
+            return true;
+        }
+        let members = self.world.group.clone();
+        match key {
+            HotKey::Run => {
+                let all_run = members
+                    .iter()
+                    .all(|&body| self.body(body).gait == movepoints::Gait::Run);
+                for body in members {
+                    if all_run {
+                        self.switch_to_stand(body);
+                    } else {
+                        self.switch_to_run(body);
+                    }
+                }
+            }
+            HotKey::Crouch => {
+                let any_standing = members
+                    .iter()
+                    .any(|&body| !self.body(body).stance.is_crouching());
+                for body in members {
+                    if any_standing {
+                        self.switch_to_sit(body);
+                    } else {
+                        self.switch_to_stand(body);
+                    }
+                }
+            }
+            HotKey::StandUp => {
+                for body in members {
+                    self.switch_to_stand(body);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 }
 

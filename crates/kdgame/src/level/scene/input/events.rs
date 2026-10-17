@@ -529,6 +529,12 @@ impl GameScene {
 
     /// Родные привязки оригинала (всё, кроме быстрой загрузки, которая меняет сцену).
     fn run_native_hotkey(&mut self, hotkey: HotKey) {
+        // YOLO «группа отряда»: стойки — всей группе.
+        if matches!(hotkey, HotKey::Run | HotKey::Crouch | HotKey::StandUp)
+            && self.group_stance_key(hotkey)
+        {
+            return;
+        }
         match hotkey {
             // Родные привязки. `Enter`/`NumpadEnter` (DIK 0x1C / 0x9C, `byte_70DBA4` + `byte_70DC24`): передать ход, пока виден `endturn_hot`.
             // Через [`Self::request_end_turn`], не прямо в кольцо: `sub_56A420` тоже поднимает состояние `6`, а передать ход или увести отряд решает `sub_569F30`.
