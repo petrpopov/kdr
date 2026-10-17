@@ -1273,3 +1273,131 @@ fn a_new_enemy_on_the_real_walk_gate_stops_the_whole_group_once() {
     assert_eq!(unique.len(), ends.len(), "клетки разные: {ends:?}");
     done();
 }
+
+/// Линия клеток для ручной постановки ходьбы двоих: клетка старта первого и его путь к дальней клетке.
+fn group_line(scene: &GameScene, members: &[usize]) -> Vec<usize> {
+    let start = scene.body(members[0]).hex;
+    let target = far_target(scene, start);
+    let mut line = vec![start];
+    line.extend(
+        scene
+            .player_route_ignoring(members[0], target, members)
+            .expect("путь"),
+    );
+    assert!(line.len() >= 8, "линия длинная: {line:?}");
+    line
+}
+
+/// Ручной групповой приказ двоим `pair` по готовым путям (раздача и обход не участвуют: проверяется только ожидание на ходу).
+fn walk_pair(scene: &mut GameScene, pair: [usize; 2], routes: [&[usize]; 2]) {
+    scene.movement.group_members = pair.to_vec();
+    scene.movement.group_walkers = pair.to_vec();
+    scene.movement.group_halt = false;
+    for (body, route) in pair.into_iter().zip(routes) {
+        let end = *route.last().expect("путь не пуст");
+        assert!(
+            scene.order_player_move_on_route(body, end, route),
+            "#{body} пошёл"
+        );
+    }
+}
+
+/// Где ходок сейчас: вошедшая клетка, до первого шага — клетка старта.
+fn live_hex(scene: &GameScene, body: usize) -> usize {
+    reached(scene, body).unwrap_or_else(|| scene.body(body).hex)
+}
+
+/// Идёт ли ходок насквозь после долгого ожидания.
+fn passing(scene: &GameScene, body: usize) -> bool {
+    scene
+        .movement
+        .active
+        .iter()
+        .any(|active| active.index == body && active.group_wait.pass_until.is_some())
+}
+
+/// Догоняющий (бежит) идёт за ведущим по той же линии: ни в одном кадре они не в одной клетке, догоняющий ждёт, оба доходят; страховка не понадобилась.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_runner_behind_a_walker_waits_instead_of_walking_through_him() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    let (leader, runner) = (members[0], members[1]);
+    let line = group_line(&scene, &members);
+    // Догоняющий в начале линии, ведущий двумя клетками дальше; конечные — последняя и предпоследняя.
+    park_on(&mut scene, runner, line[0]);
+    park_on(&mut scene, leader, line[2]);
+    // Третий — в стороне от линии, никому не мешает.
+    let aside = far_target(&scene, line[line.len() - 1]);
+    park_on(&mut scene, members[2], aside);
+    let _ = scene.switch_to_run(runner);
+    let last = line.len() - 1;
+    walk_pair(
+        &mut scene,
+        [leader, runner],
+        [&line[3..=last], &line[1..last]],
+    );
+    let mut waited = false;
+    for frame in 0..4_000 {
+        if !scene.is_moving() {
+            break;
+        }
+        assert!(
+            !passing(&scene, leader) && !passing(&scene, runner),
+            "страховка не нужна (кадр {frame})"
+        );
+        assert_ne!(
+            live_hex(&scene, leader),
+            live_hex(&scene, runner),
+            "кадр {frame}: двое в одной клетке"
+        );
+        let waiting = scene
+            .movement
+            .active
+            .iter()
+            .any(|active| active.index == runner && active.group_wait.waiting);
+        if waiting {
+            assert!(
+                scene
+                    .active_movement_actions()
+                    .contains(&(runner, crate::model::species::Action::Stay)),
+                "ждущий стоит, а не шагает на месте"
+            );
+        }
+        waited |= waiting;
+        scene.debug_advance_movement(FRAME);
+    }
+    assert!(!scene.is_moving(), "оба дошли");
+    assert!(waited, "догоняющий ждал");
+    assert_eq!(scene.body(leader).hex, line[last], "ведущий дошёл");
+    assert_eq!(scene.body(runner).hex, line[last - 1], "догоняющий дошёл");
+    done();
+}
+
+/// Встречные на одной линии ждут друг друга, страховка разводит их насквозь за ограниченное число кадров: оба доходят.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_head_on_swap_resolves_through_the_wait_limit() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    let (east, west) = (members[0], members[1]);
+    let line = group_line(&scene, &members);
+    let aside = far_target(&scene, line[line.len() - 1]);
+    park_on(&mut scene, members[2], aside);
+    park_on(&mut scene, east, line[1]);
+    park_on(&mut scene, west, line[4]);
+    let back: Vec<usize> = line[..4].iter().rev().copied().collect();
+    walk_pair(&mut scene, [east, west], [&line[2..=6], &back]);
+    let mut passed = false;
+    let mut frames = 0;
+    while scene.is_moving() {
+        assert!(frames < 1_000, "встречные не разошлись");
+        passed |= passing(&scene, east) || passing(&scene, west);
+        scene.debug_advance_movement(FRAME);
+        frames += 1;
+    }
+    assert!(passed, "разошлись страховкой");
+    assert_eq!(scene.body(east).hex, line[6]);
+    assert_eq!(scene.body(west).hex, line[0]);
+    done();
+}

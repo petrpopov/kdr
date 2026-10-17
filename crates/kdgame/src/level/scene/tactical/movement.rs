@@ -1,5 +1,6 @@
 //! Тактика: ход бойца вдоль маршрута, реакции на врага, остановки.
 
+use crate::level::scene::tactical::squad_group::GroupStep;
 use crate::level::scene::*;
 use crate::logic::placement::PopulationPlacement;
 
@@ -352,6 +353,7 @@ impl GameScene {
             input_mode: ActivityInput::Open,
             concurrent: false,
             started_in_combat: self.world.combat.current,
+            group_wait: GroupWait::default(),
         });
         // YOLO «приказы нескольким бойцам»: пометить параллельные ходьбы (выключено — ничего).
         self.mark_concurrent_walks(index);
@@ -501,15 +503,34 @@ impl GameScene {
 
     /// Один шаг ходьбы в слоте `slot` (прежнее тело цикла [`Self::advance_active_movement`]). `true` — та же ходьба осталась в слоте; `false` — слот освободился (прибытие, гейт, давка): следующий ходок уже съехал в тот же номер.
     fn pump_walk_slot(&mut self, slot: usize, step: WalkStep) -> bool {
+        // YOLO «группа отряда»: в реальном времени ходок группы ждёт, пока товарищ освободит его следующий гекс (мгновенный проход не ждёт).
+        let gate = match step {
+            WalkStep::Time(dt) => self.group_step_gate(slot, dt),
+            WalkStep::NextHex => GroupStep::Free,
+        };
+        // Группа встала, а ходок ждёт товарища — встаёт там, где стоит (в центре своей клетки, если она не занята своим).
+        if gate == GroupStep::Wait
+            && self.movement.group_halt
+            && self.halt_pending_group_mate(slot, true)
+        {
+            return false;
+        }
         {
             let Some(active) = self.movement.active.get_mut(slot) else {
                 return false;
             };
             let entered_before = active.body.hexes_traveled();
             match step {
-                WalkStep::Time(dt) => {
-                    active.body.advance(dt);
-                }
+                WalkStep::Time(dt) => match gate {
+                    GroupStep::Free => {
+                        active.body.advance(dt);
+                    }
+                    GroupStep::ToCentre => {
+                        active.body.advance_to_heading_centre(dt);
+                    }
+                    // Ожидание: ни шага, ни списания.
+                    GroupStep::Wait => {}
+                },
                 WalkStep::NextHex => {
                     active.body.finish_next_hex();
                 }
@@ -1355,6 +1376,19 @@ pub(in crate::level::scene) struct ActiveMovement {
     pub(in crate::level::scene) concurrent: bool,
     /// Был ли бой на старте ходьбы: параллельная ходьба, начатая вне боя, встаёт, когда бой начался ([`GameScene::concurrent_walk_halts_for_combat`]).
     pub(in crate::level::scene) started_in_combat: bool,
+    /// YOLO «группа отряда»: ожидание товарища на пути ([`GameScene::group_step_gate`]). Вне группового приказа — всегда по умолчанию.
+    pub(in crate::level::scene) group_wait: GroupWait,
+}
+
+/// YOLO «группа отряда», {ВЫВ решение порта}: ходок группы ждёт, пока товарищ освободит его следующий гекс ([`GameScene::group_step_gate`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(in crate::level::scene) struct GroupWait {
+    /// Сколько секунд ходок ждёт подряд.
+    pub(in crate::level::scene) secs: f32,
+    /// Ждёт в этом кадре: тело играет «стоять», а не ходьбу ([`GameScene::active_movement_actions`]).
+    pub(in crate::level::scene) waiting: bool,
+    /// Ждал слишком долго ([`crate::level::scene::tactical::squad_group::GROUP_WAIT_LIMIT_SECS`]) — идёт насквозь, пока счётчик пройденных гексов не дорастёт до этого числа (вошёл в гекс, которого ждал).
+    pub(in crate::level::scene) pass_until: Option<u32>,
 }
 
 /// Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` выход один раз и насовсем: в `0` (одиночное нажатие ЛКМ — двойной клик после него уже не работает) или в `2` (двойной клик — мувер `sub_4507D0` видит `controller->slot1() == (mode == 2)` и зовёт `sub_450130`, доигрывающий весь путь за кадр).

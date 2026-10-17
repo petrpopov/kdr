@@ -763,3 +763,36 @@ fn walking_clip_pool_crouched_run_equals_crouched_walk_on_real_data() {
              by accident"
     );
 }
+
+/// YOLO «группа отряда»: шаг «не дальше центра следующего гекса» входит в гекс ровно в его центре и
+/// дальше не идёт при любом `dt`; следующий такой шаг доходит до центра следующего.
+#[test]
+fn advancing_to_the_heading_centre_stops_exactly_on_it() {
+    let (start, centers) = straight_line_centers();
+    let mut body = start_pre_aligned(start, &centers, 100, 4, 2.0);
+    assert_eq!(body.heading_hex(), Some(0));
+    body.advance_to_heading_centre(10.0);
+    assert_eq!(body.hexes_traveled(), 1, "вошёл в гекс 0");
+    assert!(
+        body.position().distance(centers[0]) < 1.0e-4,
+        "в его центре"
+    );
+    assert_eq!(body.heading_hex(), Some(1));
+    assert_eq!(body.mp_remaining(), 96, "списан ровно один гекс");
+    // Маленький шаг до центра не доходит.
+    body.advance_to_heading_centre(0.1);
+    assert_eq!(body.hexes_traveled(), 1);
+    body.advance_to_heading_centre(10.0);
+    assert_eq!(body.hexes_traveled(), 2);
+    assert!(body.position().distance(centers[1]) < 1.0e-4);
+}
+
+/// На последнем гексе пути шаг до центра — прибытие; заголовка дальше нет.
+#[test]
+fn advancing_to_the_last_centre_arrives() {
+    let (start, centers) = straight_line_centers();
+    let mut body = start_pre_aligned(start, &centers[..1], 100, 4, 2.0);
+    body.advance_to_heading_centre(10.0);
+    assert!(body.is_arrived());
+    assert_eq!(body.heading_hex(), None);
+}

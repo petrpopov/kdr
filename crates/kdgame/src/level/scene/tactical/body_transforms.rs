@@ -236,10 +236,13 @@ impl GameScene {
                 let gait = self
                     .try_body(active.index)
                     .map_or(movepoints::Gait::Walk, |placement| placement.gait);
-                (
-                    active.index,
-                    movement::action_for(active.body.progress(), gait),
-                )
+                // YOLO «группа отряда»: ждущий товарища ходок стоит, а не шагает на месте.
+                let action = if active.group_wait.waiting {
+                    Action::Stay
+                } else {
+                    movement::action_for(active.body.progress(), gait)
+                };
+                (active.index, action)
             })
             .collect()
     }

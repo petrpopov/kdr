@@ -512,6 +512,40 @@ impl MovingBody {
         self.advance_arc((milestone - self.s).max(1e-3))
     }
 
+    /// [`Self::advance`], но не дальше центра гекса, к которому тело идёт ([`Self::heading_hex`]): тело входит в него (списание, счётчик — как обычно) и встаёт ровно в центре, даже если `dt` хватило бы на большее. {ВЫВ решение порта} YOLO «группа отряда»: ходок, у которого следующий гекс держит товарищ, ждёт в центре своего гекса, а не между гексами.
+    pub fn advance_to_heading_centre(&mut self, dt: f32) -> Progress {
+        if dt <= 0.0 || self.arrived {
+            return self.progress();
+        }
+        if self.turning {
+            return self.advance(dt);
+        }
+        let Some(&milestone) = self.spline.milestones().get(self.cursor) else {
+            return self.advance(dt);
+        };
+        // Нулевой остаток не засчитал бы гекс (как в `finish_next_hex`).
+        let to_centre = (milestone - self.s).max(1e-3);
+        self.advance_arc((self.speed * dt).min(to_centre))
+    }
+
+    /// Гекс пути, к центру которого тело сейчас идёт (следующий ещё не пересечённый); `None` — пришло.
+    #[must_use]
+    pub fn heading_hex(&self) -> Option<usize> {
+        if self.arrived {
+            return None;
+        }
+        self.path.get(self.cursor).copied()
+    }
+
+    /// Гекс пути после [`Self::heading_hex`]; `None` — его нет (идёт к последнему) или тело пришло.
+    #[must_use]
+    pub fn hex_after_heading(&self) -> Option<usize> {
+        if self.arrived {
+            return None;
+        }
+        self.path.get(self.cursor + 1).copied()
+    }
+
     /// Общая часть шагов: проехать `remaining` длины дуги вдоль сплайна (гексы, оплата, финиш).
     fn advance_arc(&mut self, mut remaining: f32) -> Progress {
         let mut snapped_center: Option<Vec3> = None;
