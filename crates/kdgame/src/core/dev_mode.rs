@@ -17,6 +17,9 @@ thread_local! {
     /// Инспектор гекса включён ([`toggle_inspector`]); показывается, только пока [`enabled`]. Поток сцены один (окно и кадр в одном потоке), поэтому состояние потоковое: тесты параллельны и друг друга не видят.
     static INSPECTOR: Cell<bool> = const { Cell::new(false) };
 
+    /// Свободная правка характеристик на листе персонажа (консоль `free_edit`, [`set_free_edit`]): на время запуска, в сейв не пишется. Действует, только пока [`enabled`]. Поток сцены один, поэтому состояние потоковое, как у инспектора.
+    static FREE_EDIT: Cell<bool> = const { Cell::new(false) };
+
     /// Подмена для тестов одного потока: `Some(true/false)` перекрывает ключ и сеанс. В бою `None`.
     static OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
 
@@ -87,6 +90,19 @@ pub fn inspector_on() -> bool {
     INSPECTOR.with(Cell::get) && enabled()
 }
 
+/// Включить или выключить свободную правку характеристик {ОТСТ добавка порта}; включить можно только в режиме разработчика. Возвращает новое состояние.
+pub fn set_free_edit(on: bool) -> bool {
+    let now = on && enabled();
+    FREE_EDIT.with(|cell| cell.set(now));
+    now
+}
+
+/// Действует ли свободная правка: включена И режим разработчика не выключили после этого.
+#[must_use]
+pub fn free_edit_on() -> bool {
+    FREE_EDIT.with(Cell::get) && enabled()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +126,25 @@ mod tests {
         assert!(!inspector_on());
         set_thread_override(Some(true));
         assert!(!toggle_inspector());
+        set_thread_override(None);
+    }
+
+    #[test]
+    fn free_edit_needs_developer_mode_and_switches_both_ways() {
+        set_thread_override(Some(false));
+        assert!(
+            !set_free_edit(true),
+            "без режима разработчика не включается"
+        );
+        assert!(!free_edit_on());
+        set_thread_override(Some(true));
+        assert!(set_free_edit(true));
+        assert!(free_edit_on());
+        set_thread_override(Some(false));
+        assert!(!free_edit_on(), "режим выключили — правка не действует");
+        set_thread_override(Some(true));
+        assert!(!set_free_edit(false));
+        assert!(!free_edit_on());
         set_thread_override(None);
     }
 }

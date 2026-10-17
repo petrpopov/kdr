@@ -153,6 +153,18 @@ const BUILTIN: &[Command] = &[
         run: give,
     },
     Command {
+        name: "money_set",
+        usage: "money_set <сумма>",
+        help: "деньги отряда стали ровно столько (0 и больше); пишутся в сейв",
+        run: money_set,
+    },
+    Command {
+        name: "money_add",
+        usage: "money_add <сумма>",
+        help: "прибавить к деньгам отряда (можно с минусом, итог не ниже 0); пишутся в сейв",
+        run: money_add,
+    },
+    Command {
         name: "level",
         usage: "level",
         help: "имя уровня, фаза, число тел, выбранный боец",
@@ -275,6 +287,38 @@ fn give(scene: &mut GameScene, args: &[&str]) -> Reply {
             Ok(scene.cheat_give(target, names))
         }
     }
+}
+
+/// Число суммы денег; без числа — подсказка с текущей суммой.
+fn money_arg(scene: &GameScene, args: &[&str], usage: &str) -> Result<i64, String> {
+    let [value] = args else {
+        return Err(format!(
+            "{usage}; сейчас у отряда {}",
+            scene.trade.purse.amount()
+        ));
+    };
+    value
+        .parse::<i64>()
+        .map_err(|_| format!("«{value}» — не целое число"))
+}
+
+/// Строка ответа денежной команды: новая сумма и прежняя.
+fn money_reply((before, after): (i32, i32)) -> Reply {
+    Ok(vec![format!("деньги отряда: {after} (было {before})")])
+}
+
+fn money_set(scene: &mut GameScene, args: &[&str]) -> Reply {
+    let amount = money_arg(scene, args, "money_set <сумма>")?;
+    if amount < 0 {
+        return Err("сумма не может быть меньше 0; убавить — money_add -N".to_owned());
+    }
+    money_reply(scene.cheat_set_money(amount)?)
+}
+
+fn money_add(scene: &mut GameScene, args: &[&str]) -> Reply {
+    let amount = money_arg(scene, args, "money_add <сумма>")?;
+    let current = i64::from(scene.trade.purse.amount());
+    money_reply(scene.cheat_set_money(current.saturating_add(amount))?)
 }
 
 fn give_list(scene: &GameScene, filter: &str) -> Reply {
@@ -558,6 +602,9 @@ mod tests {
             "peace",
             "war",
             "set_stat",
+            "money_set",
+            "money_add",
+            "free_edit",
             "all_npcs",
             "pos",
             "stats",

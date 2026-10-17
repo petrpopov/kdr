@@ -99,6 +99,12 @@ pub(super) const COMMANDS: &[Command] = &[
         help: "поставить характеристику НАВСЕГДА (потолок прокачки можно превысить); имена: stats",
         run: set_stat,
     },
+    Command {
+        name: "free_edit",
+        usage: "free_edit [on|off]",
+        help: "свободная правка характеристик на листе персонажа: кнопки +/- без очков развития и выше потолков (0..999, здоровье от 1); без аргумента показывает состояние; до выхода из игры",
+        run: free_edit,
+    },
 ];
 
 /// Тело участвует в составах: живое, не труп.
@@ -465,8 +471,8 @@ fn stats(scene: &mut GameScene, args: &[&str]) -> Reply {
     Ok(lines)
 }
 
-/// Потолок значения для `set_stat`: выше записи ячейки листа не ждут.
-const STAT_MAX: i32 = 999;
+/// Потолок значения для `set_stat` — общий с свободной правкой листа.
+const STAT_MAX: i32 = TRAIT_EDIT_MAX;
 
 fn set_stat(scene: &mut GameScene, args: &[&str]) -> Reply {
     let (name, value, who) = match args {
@@ -488,5 +494,23 @@ fn set_stat(scene: &mut GameScene, args: &[&str]) -> Reply {
         HERO_TRAIT_WIDGETS[index],
         change.before,
         change.after
+    )])
+}
+
+/// Свободная правка листа персонажа {ОТСТ добавка порта}: состояние живёт до выхода из игры ([`crate::core::dev_mode::set_free_edit`]), в сейв не пишется; без аргумента — только показать.
+fn free_edit(_scene: &mut GameScene, args: &[&str]) -> Reply {
+    let on = match args {
+        [] => crate::core::dev_mode::free_edit_on(),
+        ["on" | "1"] => crate::core::dev_mode::set_free_edit(true),
+        ["off" | "0"] => crate::core::dev_mode::set_free_edit(false),
+        _ => return Err("free_edit [on|off]".to_owned()),
+    };
+    Ok(vec![format!(
+        "free_edit = {}",
+        if on {
+            "ВКЛ -- на листе персонажа +/- меняют характеристики без очков и потолков (0..999, здоровье от 1)"
+        } else {
+            "выкл"
+        }
     )])
 }

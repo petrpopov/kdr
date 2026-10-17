@@ -385,3 +385,172 @@ fn item_lists_filter_and_give_commands_fill_the_backpack() {
         .iter()
         .any(|t| matches!(t, Carried::Key(name) if name == "notebook")));
 }
+
+/// `money_set`/`money_add`: ровно N, прибавка с минусом не опускает ниже 0, мусор — ошибка без изменений; сумма переживает сейв и загрузку (кусок `logic_money`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn money_commands_set_and_add_the_squad_purse_and_it_survives_a_save() {
+    super::save_content::fresh_process();
+    super::save_content::probe_campaign();
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+
+    let set = run(&mut scene, "money_set 1234");
+    assert_eq!(scene.trade.purse.amount(), 1234);
+    assert!(set.contains("деньги отряда: 1234"), "{set}");
+    let added = run(&mut scene, "money_add 66");
+    assert_eq!(scene.trade.purse.amount(), 1300);
+    assert!(added.contains("1300 (было 1234)"), "{added}");
+    run(&mut scene, "money_add -300");
+    assert_eq!(scene.trade.purse.amount(), 1000, "минус убавляет");
+    let floor = run(&mut scene, "money_add -5000");
+    assert_eq!(scene.trade.purse.amount(), 0, "итог не ниже нуля: {floor}");
+
+    for bad in [
+        "money_set -1",
+        "money_set abc",
+        "money_add",
+        "money_set 1 2",
+    ] {
+        let output = run(&mut scene, bad);
+        assert!(output.contains("ошибка"), "{bad}: {output}");
+        assert_eq!(scene.trade.purse.amount(), 0, "{bad} ничего не меняет");
+    }
+
+    run(&mut scene, "money_set 98765");
+    let save = scene.snapshot().expect("сейв снимается");
+    drop(scene);
+    let restored = super::save_content::reopen_through_json(&save);
+    assert_eq!(
+        restored.trade.purse.amount(),
+        98765,
+        "деньги из консоли загрузились"
+    );
+}
+
+/// `free_edit`: выключенный — лист персонажа как у оригинала (без очков «+» не поднимает, на потолке зрения 120 тоже); включённый — «+»/«−» сразу меняют настоящее значение без очков и выше потолка, вниз до 0 (здоровье до 1); изменения переживают сейв и загрузку. Щелчки — настоящие, по кнопкам листа.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn free_edit_lifts_the_ceilings_and_the_point_cost_and_the_values_survive_a_save() {
+    use super::ui_hero_info::widget_center;
+    use super::ui_textbox_scroll::hand_click;
+    use crate::logic::levelup::{ACCURACY, HEALTH, SIGHT, STRENGTH};
+    use crate::logic::screens::GameScreenState;
+    super::save_content::fresh_process();
+    super::save_content::probe_campaign();
+    let mut scene = real_h_house();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let hero = scene.world.selected.expect("вход на карту выделяет бойца");
+    let id = scene.body_id(hero);
+    let free_points = |scene: &GameScene| {
+        scene
+            .body(hero)
+            .experience
+            .expect("у героя есть опыт")
+            .free_points
+    };
+    let max_of = |scene: &GameScene, index: usize| hero_max_trait_values(scene.body(hero))[index];
+    let set_points = |scene: &mut GameScene, points: i32| {
+        scene
+            .body_mut(hero)
+            .experience
+            .as_mut()
+            .expect("у героя есть опыт")
+            .free_points = points;
+    };
+    let mut click = |scene: &mut GameScene, widget: &str| {
+        scene.sync_in_game_screens();
+        let (x, y) = widget_center(scene, "InventoryScreen", widget);
+        hand_click(scene, &mut ctx, x, y);
+        scene.sync_in_game_screens();
+    };
+
+    let off = run(&mut scene, "free_edit");
+    assert!(
+        off.contains("free_edit = выкл"),
+        "по умолчанию выключено: {off}"
+    );
+    run(&mut scene, &format!("set_stat sight 120 {id}"));
+    assert_eq!(max_of(&scene, SIGHT), Some(120), "зрение на потолке образа");
+    scene.open_screen(GameScreenState::Inventory);
+
+    // Выключено, очков нет: «+» силы ничего не делает.
+    set_points(&mut scene, 0);
+    let strength = max_of(&scene, STRENGTH).expect("сила есть");
+    click(&mut scene, "strength_flash_plus");
+    assert_eq!(max_of(&scene, STRENGTH), Some(strength));
+    assert_eq!(scene.inventory.leveluper_temps, [0; 8]);
+    // Выключено, очки есть, но зрение на потолке: «+» не поднимает.
+    set_points(&mut scene, 5);
+    click(&mut scene, "sight_flash_plus");
+    assert_eq!(
+        scene.inventory.leveluper_temps[SIGHT], 0,
+        "потолок 120 держит"
+    );
+    // Обычная покупка за очки по-прежнему работает (временная прибавка).
+    click(&mut scene, "strength_flash_plus");
+    assert_eq!(scene.inventory.leveluper_temps[STRENGTH], 1);
+    click(&mut scene, "strength_flash_minus");
+    assert_eq!(scene.inventory.leveluper_temps[STRENGTH], 0);
+
+    // Включено: без очков и выше потолка, значение настоящее сразу.
+    set_points(&mut scene, 0);
+    let on = run(&mut scene, "free_edit on");
+    assert!(on.contains("free_edit = ВКЛ"), "{on}");
+    assert!(
+        run(&mut scene, "free_edit").contains("ВКЛ"),
+        "без аргумента — показ"
+    );
+    click(&mut scene, "sight_flash_plus");
+    click(&mut scene, "sight_flash_plus");
+    assert_eq!(max_of(&scene, SIGHT), Some(122), "выше потолка 120");
+    assert_eq!(hero_trait_values(scene.body(hero))[SIGHT], Some(122));
+    click(&mut scene, "strength_flash_plus");
+    assert_eq!(max_of(&scene, STRENGTH), Some(strength + 1));
+    assert_eq!(free_points(&scene), 0, "очки не тратятся");
+    assert_eq!(
+        scene.inventory.leveluper_temps, [0; 8],
+        "не временная прибавка"
+    );
+
+    // Вниз: до 0, здоровье до 1.
+    run(&mut scene, &format!("set_stat accuracy 1 {id}"));
+    click(&mut scene, "accuracy_flash_minus");
+    assert_eq!(max_of(&scene, ACCURACY), Some(0));
+    click(&mut scene, "accuracy_flash_minus");
+    assert_eq!(max_of(&scene, ACCURACY), Some(0), "ниже нуля нельзя");
+    run(&mut scene, &format!("set_stat hp 2 {id}"));
+    click(&mut scene, "health_flash_minus");
+    click(&mut scene, "health_flash_minus");
+    let health = scene.body(hero).health.expect("здоровье");
+    assert_eq!(
+        (health.current, health.max),
+        (1, 1),
+        "максимум здоровья не ниже 1"
+    );
+    click(&mut scene, "health_flash_plus");
+    assert_eq!(scene.body(hero).health.map(|h| h.max), Some(2));
+
+    // Выключили — потолок снова держит, очков нет — «+» молчит.
+    run(&mut scene, "free_edit off");
+    click(&mut scene, "sight_flash_plus");
+    assert_eq!(max_of(&scene, SIGHT), Some(122));
+    assert_eq!(scene.inventory.leveluper_temps, [0; 8]);
+
+    // Сейв и загрузка: значения настоящие.
+    scene.open_screen(GameScreenState::None);
+    let save = scene.snapshot().expect("сейв снимается");
+    let name = scene.body(hero).sys_name.clone();
+    drop(scene);
+    let restored = super::save_content::reopen_through_json(&save);
+    let body = restored.body(hero);
+    assert_eq!(body.sys_name, name, "то же тело");
+    let max = hero_max_trait_values(body);
+    assert_eq!(max[SIGHT], Some(122));
+    assert_eq!(max[STRENGTH], Some(strength + 1));
+    assert_eq!(max[ACCURACY], Some(0));
+    assert_eq!(max[HEALTH], Some(2));
+    assert_eq!(body.experience.map(|e| e.free_points), Some(0));
+}
