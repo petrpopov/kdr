@@ -48,6 +48,19 @@ pub(super) fn apply_hero_verb(registry: &mut Registry, verb: ActVerbKind, args: 
     }
 }
 
+/// `phase(N)`: кампания запоминает фазу в `act_campaign`, а условия `context(L, фаза)` узнают о ней
+/// здесь ([`Registry::change_phase`], ≙ событие шины kind 13).
+pub(super) fn apply_phase_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) {
+    if verb != ActVerbKind::Phase {
+        return;
+    }
+    let Some(value) = args.first().and_then(Arg::as_int) else {
+        return;
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    registry.change_phase(value as i32);
+}
+
 /// Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и
 /// `PoL::AddNewsAct::Do` (`sub_6308C0`). Локаль спрашивается ЗДЕСЬ (дважды), журналу отдаётся ТЕКСТ
 /// — `{ДИЗ}` `sub_630A00` `0x630a31`/`0x630a47`. Возвращает, вырос ли журнал заданий (только

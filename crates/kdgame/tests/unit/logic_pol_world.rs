@@ -552,3 +552,61 @@ fn two_exp_acts_sum_into_one_line() {
         "сумма обоих exp одним сообщением"
     );
 }
+
+// phase(N)
+
+/// `phase(N)` посреди уровня будит `context(L, фаза)` (≙ событие шины kind 13 → `sub_62EAB0`):
+/// `lower.act` ВЗ запирает проводника `context(plaza,0)` и открывает пароль `context(plaza,1)`
+/// после `phase(1)` на той же карте. Без пересчёта проводник говорил реплику Фича и не брал пароль.
+#[test]
+fn a_phase_act_wakes_context_with_a_phase_on_the_same_level() {
+    let mut runtime = campaign(
+        "strigger advance = on_use(lever) : phase(1).\n\
+         trigger before = context(h_house,0) : wait(0).\n\
+         trigger after = context(h_house,1) : wait(0).\n",
+    );
+    let mut world = SpyWorld::with_squad(1);
+    runtime.enter_level("h_house", 0, &[]);
+    run_to_empty(&mut runtime, &mut world);
+    assert!(runtime.fired().iter().any(|name| name == "before"));
+    assert!(!runtime.fired().iter().any(|name| name == "after"));
+
+    runtime.object_used("lever", None);
+    run_to_empty(&mut runtime, &mut world);
+    assert!(
+        runtime.fired().iter().any(|name| name == "after"),
+        "context(h_house,1) обязан стать истинным сразу после phase(1): {:?}",
+        runtime.fired()
+    );
+    assert_eq!(runtime.registry().phase(), 1);
+}
+
+/// Тот же пересчёт включает квест: `mayor_hunt_1` из `lower.act` ВЗ (`depends_on :
+/// not_started(mayor_hunt_0) & completed(dead(alexander)) & context(plaza,1)`) открывался только
+/// после повторного входа на карту, и Рой после `phase(1)` отвечал дежурной фразой.
+#[test]
+fn a_phase_act_enables_a_quest_that_depends_on_the_new_phase() {
+    let mut runtime = campaign(
+        "strigger advance = on_use(lever) : phase(1).\n\
+         quest hunt =\n\
+         \x20holder : roy;\n\
+         \x20depends_on : context(h_house,1);\n\
+         \x20start_task : talk(roy);\n\
+         \x20end_task : talk(roy);\n.\n",
+    );
+    let mut world = SpyWorld::with_squad(1);
+    runtime.enter_level("h_house", 0, &[]);
+    run_to_empty(&mut runtime, &mut world);
+    let hunt = runtime
+        .registry()
+        .quest_by_name("hunt")
+        .expect("квест объявлен");
+    assert!(!runtime.registry().quest(hunt).enabled);
+
+    runtime.object_used("lever", None);
+    run_to_empty(&mut runtime, &mut world);
+    assert!(
+        runtime.registry().quest(hunt).enabled,
+        "depends_on context(h_house,1) обязан включить квест сразу после phase(1)"
+    );
+}

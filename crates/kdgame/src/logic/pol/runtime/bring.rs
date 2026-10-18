@@ -286,6 +286,7 @@ impl PolRuntime {
             // хвостовым `pump()` в [`Self::tick`], чтобы пересчитанные листья взвели
             // `moru_disappear`/`tomas_disappear` тем же кадром.
             apply_hero_verb(&mut self.registry, event.verb, &event.args);
+            apply_phase_verb(&mut self.registry, event.verb, &event.args);
             if apply_journal_verb(
                 &mut self.journal,
                 &mut self.news,

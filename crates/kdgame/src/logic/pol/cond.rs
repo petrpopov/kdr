@@ -380,6 +380,30 @@ impl Registry {
         }
     }
 
+    /// Акт `phase(N)` посреди уровня ≙ событие шины kind 13: `sub_54BFD0` → наблюдатель
+    /// `sub_556470` case 2 → `sub_5C2450` → `sub_5D02A0` (`sub_5CFB20(this, 13)`). `{ПСК}` ctor
+    /// `sub_62E6C0` подписывает на kind 13 (`sub_62EAB0` → `sub_62EB50(1)`) ТОЛЬКО `context(L, фаза)`
+    /// с фазой (`this+32 != -1`); флаг ухода `+36` не трогается. Без этого `context(plaza,0)` после
+    /// `phase(1)` оставался истинным, а `context(plaza,1)` ложным до следующего входа на карту:
+    /// проводник ВЗ говорил реплику Фича и не брал пароль.
+    pub fn change_phase(&mut self, phase: i32) {
+        self.phase = phase;
+        let nodes: Vec<CondId> = self
+            .context_leaves()
+            .iter()
+            .copied()
+            .filter(|id| {
+                matches!(
+                    self.conditions[id.index()].kind,
+                    CondKind::Context { phase: Some(_), .. }
+                )
+            })
+            .collect();
+        for id in nodes {
+            self.cond_recompute(id);
+        }
+    }
+
     /// Уход с уровня: все `context(...)` падают в ложь С уведомлением ≙ `sub_62EAA0` на kind 11.
     /// Без этого `(context(a) | context(b))` при переходе a -> b не падает и `trigger` не берёт
     /// фронт: тела, пересозданные из шаблона карты, не убираются повторно.
