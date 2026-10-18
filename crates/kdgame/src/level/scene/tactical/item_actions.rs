@@ -378,7 +378,7 @@ impl GameScene {
         let taker = crate::logic::slots::Taker {
             move_points: placement.current_mp.unwrap_or(0),
             wisdom: placement.wisdom + placement.wisdom_bonus,
-            strength: placement.strength.unwrap_or(0),
+            strength: placement.effective_strength(),
             // Группа 7 этого поля не читает (см. док).
             can_use_scuba: false,
         };

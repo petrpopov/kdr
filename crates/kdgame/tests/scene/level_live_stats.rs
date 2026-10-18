@@ -319,3 +319,64 @@ fn the_character_sheet_shows_progress_and_gates_the_level_buttons() {
         "«−» скрыта, пока нечего снимать"
     );
 }
+
+/// Проверка силы при надевании (`sub_52CC20` в `sub_527F80`) читает ЖИВУЮ силу `sub_516760` =
+/// база + бонус, как лист и вес. Живой случай ВЗ: Максиму с 58 на листе (база + повышения)
+/// не давали ствол с требованием 55 — проверка брала голую базу `people.txt`.
+#[test]
+fn strength_bonus_reaches_the_wear_check() {
+    let Some(mut scene) = load(0x1e7e_1e7e) else {
+        return;
+    };
+    let tables = ItemTables::load(&Assets::new(game_dir())).expect("таблицы предметов");
+    let player = body_by_name(&scene, "player");
+    scene.debug_select(player);
+    scene.debug_open_screen(kdgame::logic::screens::GameScreenState::Inventory);
+    scene.debug_set_frame_size(1280, 720);
+
+    let layout = scene
+        .debug_inventory_layout()
+        .expect("раскладка инвентаря открывается");
+    let hands = layout
+        .groups
+        .iter()
+        .find(|group| group.def.name == "S_HANDS")
+        .expect("S_HANDS в раскладке");
+    let rect = hands.items.first().expect("в руках ствол").rect;
+    let (x, y) = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2);
+
+    scene.debug_click_inventory_slot(x, y);
+    let gun = scene
+        .debug_held_description()
+        .expect("ствол взят на курсор");
+    let need = tables
+        .weapons
+        .get(&gun)
+        .expect("ствол в weapons.txt")
+        .strength;
+    assert!(need > 0, "у {gun} есть требование силы");
+
+    // База ноль, бонус покрывает: живая сила = требованию, ствол ложится в руки.
+    scene.body_mut(player).strength = Some(0);
+    scene.body_mut(player).strength_bonus = need;
+    scene.debug_click_inventory_slot(x, y);
+    assert_eq!(
+        scene.debug_held_description(),
+        None,
+        "база 0 + бонус {need}: ствол в руках"
+    );
+
+    // Без бонуса той же базы не хватает — отказ, ствол остаётся на курсоре.
+    scene.debug_click_inventory_slot(x, y);
+    assert_eq!(
+        scene.debug_held_description().as_deref(),
+        Some(gun.as_str())
+    );
+    scene.body_mut(player).strength_bonus = 0;
+    scene.debug_click_inventory_slot(x, y);
+    assert_eq!(
+        scene.debug_held_description().as_deref(),
+        Some(gun.as_str()),
+        "без бонуса силы не хватает"
+    );
+}

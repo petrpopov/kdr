@@ -372,6 +372,13 @@ impl PopulationPlacement {
             - self.stun.accuracy_loss as f32
     }
 
+    /// Действующая сила — `sub_516760` = `A[11] + A[21]`: база `people.txt` плюс живой бонус ([`Self::strength_bonus`]: надетое, импланты, повышения).
+    /// Её сравнивает с требованием предмета `sub_52CC20` в `sub_527F80` ([`crate::logic::slots::can_take`]); голая база отказывала прокачанному герою (Максим ВЗ: 58 на листе, отказ на 55). `0` у машины и торговца.
+    #[must_use]
+    pub fn effective_strength(&self) -> i32 {
+        self.strength.unwrap_or(0) + self.strength_bonus
+    }
+
     /// Процент попадания машины: `tech.txt accuracy` минус снятое электричеством, в `[0, 100]` {ПСК sub_5B7360: `sub_52E700(entity, sub_515D10(stats))`, `stats+80`}.
     /// `None` у человека: его точность считает формула `sub_527930`.
     #[must_use]

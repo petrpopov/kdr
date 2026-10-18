@@ -103,7 +103,7 @@ impl GameScene {
         let taker = crate::logic::slots::Taker {
             move_points: placement.current_mp.unwrap_or(0),
             wisdom: placement.wisdom + placement.wisdom_bonus,
-            strength: placement.strength.unwrap_or(0),
+            strength: placement.effective_strength(),
             can_use_scuba: false, // см. doc-комментарий метода
         };
         let position = placement.position;
@@ -464,7 +464,7 @@ impl GameScene {
         let taker = crate::logic::slots::Taker {
             move_points: placement.current_mp.unwrap_or(0),
             wisdom: placement.wisdom + placement.wisdom_bonus,
-            strength: placement.strength.unwrap_or(0),
+            strength: placement.effective_strength(),
             can_use_scuba: false, // см. doc-комментарий `Self::click_inventory_slot`
         };
         let position = placement.position;
@@ -841,7 +841,7 @@ impl GameScene {
         let taker = crate::logic::slots::Taker {
             move_points: placement.current_mp.unwrap_or(0),
             wisdom: placement.wisdom + placement.wisdom_bonus,
-            strength: placement.strength.unwrap_or(0),
+            strength: placement.effective_strength(),
             can_use_scuba: false,
         };
         let group = crate::logic::death::Group::Backpack;

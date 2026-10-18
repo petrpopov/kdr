@@ -397,7 +397,7 @@ impl GameScene {
             .map(|placement| crate::logic::slots::Taker {
                 move_points: placement.current_mp.unwrap_or(0),
                 wisdom: placement.wisdom + placement.wisdom_bonus,
-                strength: placement.strength.unwrap_or(0),
+                strength: placement.effective_strength(),
                 can_use_scuba: false, // тот же пробел, что у `Self::click_inventory_slot`
             });
         // Что под курсором СЕЙЧАС — та же пара «группа, номер», которой отвечает клик.
