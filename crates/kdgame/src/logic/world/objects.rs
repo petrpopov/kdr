@@ -148,7 +148,7 @@ impl LevelObject {
         // `call tolower` по строкам `[ebp-0x1cc]` (ключ) и `[ebp-0x1d8]` (значение). {ДАН} карты ВЗ
         // пишут ключи с заглавной (`pd_5floor` `armory_door`: `Use=uo_autodoor`, `HitPoints=80`),
         // карты КДР — строчными; без перевода регистра двери ВЗ не открывались.
-        // `Name`/`name` читаются отдельно и точно (ниже): это два разных ключа архива.
+        // `Name`/`name` читаются точно (ниже): это два разных ключа архива; имя — `Name`, без него `name` ([`ObjectPlacement::name`]).
         let lowered: Vec<(String, String)> = placement
             .properties
             .iter()
@@ -196,7 +196,7 @@ impl LevelObject {
 
         LevelObject {
             name: placement
-                .property("Name")
+                .name()
                 .map(str::trim)
                 .unwrap_or_default()
                 .to_ascii_lowercase(),
@@ -796,6 +796,26 @@ mod tests {
         let object =
             LevelObject::from_placement(&placement(&[("crushtype", "no"), ("hitpoints", "800")]));
         assert!(!object.is_destructible());
+    }
+
+    #[test]
+    fn without_name_the_object_is_named_by_lowercase_name() {
+        // Ящик ВЗ `plaza`: `Name` нет, только `name` — `sub_42B440` берёт его.
+        let object = LevelObject::from_placement(&placement(&[
+            (
+                "Storage",
+                "Wisdom(20),Items(advanced_medikit),Weight(10),Experience=10",
+            ),
+            ("Use", "uo_box"),
+            ("name", "Container_252"),
+        ]));
+        assert_eq!(object.name, "container_252");
+        // `Name` побеждает `name`, как у дверей.
+        let door = LevelObject::from_placement(&placement(&[
+            ("Name", "door124_125"),
+            ("name", "door124"),
+        ]));
+        assert_eq!(door.name, "door124_125");
     }
 
     #[test]

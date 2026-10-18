@@ -28,9 +28,10 @@ impl ObjectPlacement {
     }
 
     /// Редакторская идентичность, на которую `.grid` ссылается через `ManObjName`/`HeightObjName`.
+    /// {ДИЗ sub_42B440} `DynObjectOldData::ReadVars`: `Name`, а без него — `name` (ни того, ни другого — исключение «No object name»). {ДАН} ящики ВЗ (`plaza` `Container_252`) несут только `name`: без второй ветки все они звались `""` и путались между собой.
     #[must_use]
     pub fn name(&self) -> Option<&str> {
-        self.property("Name")
+        self.property("Name").or_else(|| self.property("name"))
     }
 
     /// Длительность клипа детали — `KeyTracks::duration` (`sub_4369A0`).
