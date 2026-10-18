@@ -52,9 +52,15 @@ impl ActResolver for ActMap {
 
 /// Превращает разобранное выражение в дерево объектов для планировщика.
 ///
-/// Цепочки `&` и `|` СПЛЮЩИВАЮТСЯ в один составной акт (как `vector<Act*>` оригинала); поведение
-/// кадр в кадр то же,
-/// но защита `sub_633BC0` считает тех же детей, что и оригинал.
+/// Каждый узел `&`/`|` — СВОЙ составной акт из двух детей, ничего не сплющивается. {ПСК} обход
+/// дерева `sub_5F2DB0` (узел 7) на каждом узле заводит новый сборщик (`sub_5D1F50` → `sub_5D20E0`:
+/// новый узел цепочки `sub_5D1E60` в обеих ветках) и кладёт в него ровно левого и правого ребёнка
+/// (два вызова `sub_5D3B40`); вложенный узел собирается в своём сборщике и попадает к родителю одним
+/// актом. Кадр в кадр это то же, что плоская цепочка, кроме защиты `sub_633BC0`: она считает
+/// детей ОДНОГО узла. {ДАН} ВЗ `law.act` `law_quest_a1_act`: `(runz(…) & camfollow(…))` — узел, где
+/// бесконечный `camfollow` последний, защита его отклоняет, узел кончается сразу, сцена идёт дальше
+/// (у оригинала не виснет — замер владельца). Сплющенная в общую цепочку сцена проходила защиту и
+/// висела на `camfollow` навсегда.
 #[must_use]
 pub fn build(expr: &ActExpr, resolver: &dyn ActResolver) -> Box<dyn Act> {
     build_at(expr, resolver, 0)
@@ -62,16 +68,14 @@ pub fn build(expr: &ActExpr, resolver: &dyn ActResolver) -> Box<dyn Act> {
 
 pub(super) fn build_at(expr: &ActExpr, resolver: &dyn ActResolver, depth: usize) -> Box<dyn Act> {
     match expr {
-        ActExpr::Sequential(..) => {
-            let mut children = Vec::new();
-            flatten(expr, resolver, depth, &mut children, true);
-            Box::new(SequentialAct::new(children))
-        }
-        ActExpr::Parallel(..) => {
-            let mut children = Vec::new();
-            flatten(expr, resolver, depth, &mut children, false);
-            Box::new(ParallelAct::new(children))
-        }
+        ActExpr::Sequential(left, right) => Box::new(SequentialAct::new(vec![
+            build_at(left, resolver, depth),
+            build_at(right, resolver, depth),
+        ])),
+        ActExpr::Parallel(left, right) => Box::new(ParallelAct::new(vec![
+            build_at(left, resolver, depth),
+            build_at(right, resolver, depth),
+        ])),
         ActExpr::Verb(call) => build_verb(call, resolver, depth),
         ActExpr::Ref(reference) => match resolver.resolve(&reference.name) {
             Some(target) if depth < MAX_REF_DEPTH => build_at(target, resolver, depth + 1),
@@ -81,27 +85,6 @@ pub(super) fn build_at(expr: &ActExpr, resolver: &dyn ActResolver, depth: usize)
                 done: false,
             }),
         },
-    }
-}
-
-pub(super) fn flatten(
-    expr: &ActExpr,
-    resolver: &dyn ActResolver,
-    depth: usize,
-    out: &mut Vec<Box<dyn Act>>,
-    sequential: bool,
-) {
-    let halves = match expr {
-        ActExpr::Sequential(left, right) if sequential => Some((left, right)),
-        ActExpr::Parallel(left, right) if !sequential => Some((left, right)),
-        _ => None,
-    };
-    match halves {
-        Some((left, right)) => {
-            flatten(left, resolver, depth, out, sequential);
-            flatten(right, resolver, depth, out, sequential);
-        }
-        None => out.push(build_at(expr, resolver, depth)),
     }
 }
 

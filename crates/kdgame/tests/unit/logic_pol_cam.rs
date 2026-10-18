@@ -391,6 +391,32 @@ fn camfollow_aims_every_frame_and_never_holds_a_parallel_group_up() {
     );
 }
 
+/// **`camfollow` последним в скобках `( … & camfollow(X))` — узел отклоняется, сцена идёт
+/// дальше.** {ПСК} `sub_5F2DB0`: каждый узел `&` — своя `SequentialAct` из двух детей, ничего не
+/// сплющивается; защита `sub_633BC0` отклоняет узел, где единственный бесконечный ребёнок
+/// последний, — узел кончается при старте, ни `wait`, ни `camfollow` не работают. {ДАН} ВЗ
+/// `law.act` `law_quest_a1_act` (сцена после снайпера на `plaza`); у оригинала не виснет — замер
+/// владельца. Сплющенная цепочка проходила защиту и висела на `camfollow` навсегда.
+#[test]
+fn camfollow_last_in_a_bracketed_sequence_is_skipped_and_the_scene_goes_on() {
+    const SOURCE: &str =
+        "scene = camfocus(agent) & (wait(1) & camfollow(agent)) & camfocus(agent);";
+    death_place::reset();
+    let mut world = SpyWorld::with_body("agent", [4.0, 5.0, 6.0]);
+    let mut acts = queue(SOURCE, "scene");
+    let frames = run_to_empty(&mut acts, 0.25, &mut world);
+    assert_eq!(
+        world.aims,
+        [
+            ([4.0, 5.0, 6.0], CAMFOCUS_SECONDS),
+            ([4.0, 5.0, 6.0], CAMFOCUS_SECONDS)
+        ],
+        "только два camfocus: узел со скобками не наводил камеру ни разу"
+    );
+    // Два camfocus по 0.5 с при шаге 0.25 — без секунды `wait(1)`.
+    assert!(frames < 10, "wait(1) в отклонённом узле не ждали: {frames} кадров");
+}
+
 /// Тела не было в момент `start` ⇒ `camfollow` не наведётся никогда, даже когда тело появится.
 /// `{ПСК}` `0x631E70` кладёт УКАЗАТЕЛЬ в `this+24`, а `0x631EA0` проверяет именно его
 /// (`if (*(this + 24) != nullptr)`), не имя; порт хранит ответ «нашли ли», что даёт то же поведение.
