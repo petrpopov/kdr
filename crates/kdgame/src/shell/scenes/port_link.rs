@@ -1,4 +1,4 @@
-//! Строка «KDRPort <версия> · github.com/petrpopov/kdr» на главном меню: щелчок открывает страницу проекта в браузере. {ОТСТ добавка порта}: у оригинала ссылки нет, форма `MainMenu.txt` не меняется — строка рисуется поверх холста 800×600. Место своё у каждой игры ([`place`]): у ремастера и ВЗ — слева внизу над номером версии (просьба владельца 2026-10-18), у доремастера там логотип «Бука» — справа над строкой авторских прав.
+//! Строка «KDRPort <версия> · github.com/petrpopov/kdr» на главном меню: щелчок открывает страницу проекта в браузере. {ОТСТ добавка порта}: у оригинала ссылки нет, форма `MainMenu.txt` не меняется — строка рисуется поверх холста 800×600. Строка стоит слева внизу над номером версии или логотипом (просьба владельца 2026-10-18), высота своя у каждой игры ([`place`]).
 
 use crate::core::game_dir::GameKind;
 use skin_ui::raster::Canvas;
@@ -13,77 +13,46 @@ const HEIGHT: i32 = 17;
 const COLOR: u32 = 0xFFB4_B4B4;
 const HOVER_COLOR: u32 = 0xFFFF_FFFF;
 
-/// Место строки на фоне меню игры (холст 800×600; подобрано по картинкам фона).
+/// Место строки на фоне меню игры: левый край и верх (холст 800×600; подобрано по картинкам фона).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Place {
-    /// Левый край (или правый при `right_aligned`).
-    x: i32,
-    /// Верх первой строчки.
+    left: i32,
     top: i32,
-    right_aligned: bool,
-    /// Версия и адрес двумя строчками: у ремастера свободная полоса слева узкая (≈ 110 пикселей).
-    two_lines: bool,
 }
 
 /// Место строки для игры `game`:
-/// * ремастер — тёмная полоса левой панели между нижней рамкой окошек (≈ 497) и плашкой «ver. 2.04» (≈ 550), двумя строчками;
-/// * ВЗ — чёрный фон над «Ver. 1.64.000» (5, 585), одной строчкой от того же левого края;
-/// * доремастер — слева логотип «Бука» и зелёная строка версии, поэтому справа над строкой авторских прав (как было).
+/// * ремастер и доремастер — тёмная полоса левой панели между нижней рамкой окошек (≈ 497) и плашкой «ver. 2.04» / логотипом «Бука» (≈ 550–558); дальше рамки строка идёт по тёмному низу картинки;
+/// * ВЗ — чёрный фон над «Ver. 1.64.000» (5, 585), от того же левого края, ниже троса (≈ 550 у правого конца строки).
 fn place(game: GameKind) -> Place {
     match game {
-        GameKind::PowerOfLaw => Place {
-            x: 5,
-            top: 566,
-            right_aligned: false,
-            two_lines: false,
-        },
-        GameKind::PreRemaster18 => Place {
-            x: 615,
-            top: 537,
-            right_aligned: true,
-            two_lines: false,
-        },
-        GameKind::KdrRemaster | GameKind::Unknown => Place {
-            x: 12,
-            top: 506,
-            right_aligned: false,
-            two_lines: true,
-        },
+        GameKind::PowerOfLaw => Place { left: 5, top: 554 },
+        GameKind::KdrRemaster | GameKind::PreRemaster18 | GameKind::Unknown => {
+            Place { left: 12, top: 515 }
+        }
     }
 }
 
-/// Адрес страницы проекта без схемы.
-fn url() -> &'static str {
-    options::links::GITHUB_URL.trim_start_matches("https://")
-}
-
-/// Текст строки одной строчкой.
+/// Текст строки.
 #[must_use]
 pub fn text() -> String {
-    format!("{} · {}", options::links::version_line(), url())
+    format!(
+        "{} · {}",
+        options::links::version_line(),
+        options::links::GITHUB_URL.trim_start_matches("https://")
+    )
 }
 
-/// Строчки, как они рисуются у игры `game`.
-fn lines(game: GameKind) -> Vec<String> {
-    if place(game).two_lines {
-        vec![options::links::version_line(), url().to_owned()]
-    } else {
-        vec![text()]
-    }
-}
-
-/// Прямоугольник строки на холсте у игры `game` (все строчки вместе — щёлкается целиком).
+/// Прямоугольник строки на холсте у игры `game`.
 #[must_use]
 pub fn rect(font: &TextRenderer, game: GameKind) -> Rect {
     let place = place(game);
-    let lines = lines(game);
-    let width = lines.iter().map(|l| font.measure(l, PX)).max().unwrap_or(0);
-    let bottom = place.top + HEIGHT * lines.len() as i32;
-    if place.right_aligned {
-        Rect::new(place.x - width - 1, place.top, place.x + 2, bottom)
-    } else {
-        Rect::new(place.x - 1, place.top, place.x + width + 2, bottom)
-    }
+    let width = font.measure(&text(), PX);
+    Rect::new(
+        place.left - 1,
+        place.top,
+        place.left + width + 2,
+        place.top + HEIGHT,
+    )
 }
 
 /// Состояние строки-ссылки: под курсором ли она и нажата ли на ней кнопка.
@@ -117,22 +86,13 @@ impl PortLink {
 
     /// Нарисовать строку; под курсором — белым и с подчёркиванием.
     pub fn draw(&self, canvas: &mut Canvas, font: &TextRenderer, game: GameKind) {
-        let place = place(game);
+        let rect = rect(font, game);
         let color = if self.hover { HOVER_COLOR } else { COLOR };
-        for (row, line) in lines(game).iter().enumerate() {
-            let top = place.top + HEIGHT * row as i32;
-            let width = font.measure(line, PX);
-            let left = if place.right_aligned {
-                place.x - width
-            } else {
-                place.x
-            };
-            font.draw_str(canvas, left, top + 2, line, PX, color);
-            if self.hover {
-                let y = (top + HEIGHT - 1).clamp(0, canvas.h as i32 - 1) as u32;
-                for x in left.max(0)..(left + width + 1).min(canvas.w as i32) {
-                    canvas.px[(y * canvas.w + x as u32) as usize] = color;
-                }
+        font.draw_str(canvas, rect.l + 1, rect.t + 2, &text(), PX, color);
+        if self.hover {
+            let y = (rect.t + HEIGHT - 1).clamp(0, canvas.h as i32 - 1) as u32;
+            for x in rect.l.max(0)..rect.r.min(canvas.w as i32) {
+                canvas.px[(y * canvas.w + x as u32) as usize] = color;
             }
         }
     }
@@ -161,35 +121,30 @@ mod tests {
     ];
 
     #[test]
-    fn the_line_names_the_version_and_fits_its_free_spot_on_each_menu() {
+    fn the_line_names_the_version_and_sits_bottom_left_on_each_menu() {
         assert!(text().contains(options::links::VERSION));
         assert!(text().contains("github.com/petrpopov/kdr"));
-        // Строка с коммитом (сборка не с метки) — самая длинная версия.
+        // Строка с коммитом (сборка не с метки) — самая длинная.
         let long = format!(
-            "KDRPort {}",
+            "KDRPort {} · github.com/petrpopov/kdr",
             options::links::format_version(options::links::VERSION, Some("abcdef0"), None)
         );
         let font = font();
         for game in GAMES {
             let rect = rect(&font, game);
+            let place = place(game);
+            assert!(rect.l >= 0 && rect.l < 20, "{game:?} {rect:?}");
             assert!(
-                rect.l >= 0 && rect.r <= 800 && rect.b <= 600,
-                "{game:?} {rect:?}"
+                place.left + font.measure(&long, PX) < 600,
+                "{game:?} {long}"
             );
             match game {
-                // Левая панель ремастера: между рамкой окошек и плашкой «ver. 2.04», уже ≈ 190 пикселей.
-                GameKind::KdrRemaster | GameKind::Unknown => {
+                // Между окошками левой панели (≈ 497) и плашкой версии / логотипом «Бука» (≈ 550).
+                GameKind::KdrRemaster | GameKind::PreRemaster18 | GameKind::Unknown => {
                     assert!(rect.t >= 497 && rect.b <= 550, "{game:?} {rect:?}");
-                    assert!(12 + font.measure(&long, PX) < 190, "{long}");
-                    assert!(12 + font.measure(url(), PX) < 190);
                 }
-                // Над «Ver. 1.64.000» (верх 585), от того же левого края.
-                GameKind::PowerOfLaw => assert!(rect.l <= 5 && rect.b <= 585, "{rect:?}"),
-                // Справа в нижней тёмной панели (≈ 130..615), слева логотип «Бука».
-                GameKind::PreRemaster18 => {
-                    assert!(rect.r <= 618 && rect.l > 130, "{rect:?}");
-                    assert!(615 - font.measure(&format!("{long} · {}", url()), PX) > 130);
-                }
+                // Над «Ver. 1.64.000» (верх 585).
+                GameKind::PowerOfLaw => assert!(rect.b < 585, "{rect:?}"),
             }
         }
     }
