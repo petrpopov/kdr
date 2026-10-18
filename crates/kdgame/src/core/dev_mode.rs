@@ -17,7 +17,7 @@ thread_local! {
     /// Инспектор гекса включён ([`toggle_inspector`]); показывается, только пока [`enabled`]. Поток сцены один (окно и кадр в одном потоке), поэтому состояние потоковое: тесты параллельны и друг друга не видят.
     static INSPECTOR: Cell<bool> = const { Cell::new(false) };
 
-    /// Свободная правка характеристик на листе персонажа (консоль `free_edit`, [`set_free_edit`]): на время запуска, в сейв не пишется. Действует, только пока [`enabled`]. Поток сцены один, поэтому состояние потоковое, как у инспектора.
+    /// Свободная правка характеристик на листе персонажа (консоль `free_edit`, [`set_free_edit`]): на время запуска, в сейв не пишется. Действует, только пока разрешена консоль ([`console_allowed`]). Поток сцены один, поэтому состояние потоковое, как у инспектора.
     static FREE_EDIT: Cell<bool> = const { Cell::new(false) };
 
     /// Подмена для тестов одного потока: `Some(true/false)` перекрывает ключ и сеанс. В бою `None`.
@@ -90,17 +90,17 @@ pub fn inspector_on() -> bool {
     INSPECTOR.with(Cell::get) && enabled()
 }
 
-/// Включить или выключить свободную правку характеристик {ОТСТ добавка порта}; включить можно только в режиме разработчика. Возвращает новое состояние.
+/// Включить или выключить свободную правку характеристик {ОТСТ добавка порта}; включить можно, когда разрешена консоль ([`console_allowed`], решение владельца 2026-10-18: «должно просто работать, если включена консоль»). Возвращает новое состояние.
 pub fn set_free_edit(on: bool) -> bool {
-    let now = on && enabled();
+    let now = on && console_allowed();
     FREE_EDIT.with(|cell| cell.set(now));
     now
 }
 
-/// Действует ли свободная правка: включена И режим разработчика не выключили после этого.
+/// Действует ли свободная правка: включена И консоль не запретили после этого.
 #[must_use]
 pub fn free_edit_on() -> bool {
-    FREE_EDIT.with(Cell::get) && enabled()
+    FREE_EDIT.with(Cell::get) && console_allowed()
 }
 
 #[cfg(test)]
@@ -130,21 +130,23 @@ mod tests {
     }
 
     #[test]
-    fn free_edit_needs_developer_mode_and_switches_both_ways() {
+    fn free_edit_needs_only_the_console_and_switches_both_ways() {
         set_thread_override(Some(false));
-        assert!(
-            !set_free_edit(true),
-            "без режима разработчика не включается"
-        );
+        set_console_thread_override(Some(false));
+        assert!(!set_free_edit(true), "консоль запрещена — не включается");
         assert!(!free_edit_on());
-        set_thread_override(Some(true));
-        assert!(set_free_edit(true));
+        set_console_thread_override(Some(true));
+        assert!(
+            set_free_edit(true),
+            "режим разработчика не нужен, хватает консоли"
+        );
         assert!(free_edit_on());
-        set_thread_override(Some(false));
-        assert!(!free_edit_on(), "режим выключили — правка не действует");
-        set_thread_override(Some(true));
+        set_console_thread_override(Some(false));
+        assert!(!free_edit_on(), "консоль запретили — правка не действует");
+        set_console_thread_override(Some(true));
         assert!(!set_free_edit(false));
         assert!(!free_edit_on());
+        set_console_thread_override(None);
         set_thread_override(None);
     }
 }

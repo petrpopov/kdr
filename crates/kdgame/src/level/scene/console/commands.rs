@@ -106,10 +106,25 @@ pub(in crate::level::scene) fn split_words(line: &str) -> Vec<String> {
     words
 }
 
-/// Команды, безопасные без режима разработчика: справка, чтение и перечни, показывающие то же, что игрок видит сам. Всё остальное, включая любую будущую команду, — читерское: оно меняет игру или показывает скрытое.
+/// Команды, доступные без режима разработчика (достаточно разрешённой консоли): справка, чтение и перечни, показывающие то же, что игрок видит сам, и читы деньгами и свободной правкой листа (решение владельца 2026-10-18: «должно просто работать, если включена консоль»). Всё остальное, включая любую будущую команду, — читерское: оно меняет игру или показывает скрытое.
 const SAFE_WITHOUT_DEVELOPER_MODE: &[&str] = &[
-    "help", "about", "clear", "echo", "level", "get", "find", "team", "npcs", "enemies",
-    "factions", "guns", "ammo", "implants",
+    "help",
+    "about",
+    "clear",
+    "echo",
+    "level",
+    "get",
+    "find",
+    "team",
+    "npcs",
+    "enemies",
+    "factions",
+    "guns",
+    "ammo",
+    "implants",
+    "money_set",
+    "money_add",
+    "free_edit",
 ];
 
 /// Строка отказа читерской команды без режима разработчика.
@@ -586,7 +601,18 @@ mod tests {
     #[test]
     fn only_reading_commands_are_safe_without_developer_mode() {
         let registry = Registry::builtin();
-        for name in ["help", "get", "find", "team", "guns", "factions", "HELP"] {
+        for name in [
+            "help",
+            "get",
+            "find",
+            "team",
+            "guns",
+            "factions",
+            "HELP",
+            "money_set",
+            "money_add",
+            "free_edit",
+        ] {
             assert!(!needs_developer_mode(name), "{name}");
         }
         for name in [
@@ -602,9 +628,6 @@ mod tests {
             "peace",
             "war",
             "set_stat",
-            "money_set",
-            "money_add",
-            "free_edit",
             "all_npcs",
             "pos",
             "stats",
