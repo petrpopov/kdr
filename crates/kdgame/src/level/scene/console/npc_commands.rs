@@ -45,6 +45,12 @@ pub(super) const COMMANDS: &[Command] = &[
         run: pos,
     },
     Command {
+        name: "look",
+        usage: "look <id>",
+        help: "навести камеру на тело (и невидимое): камера летит как обычно, тело остаётся скрытым",
+        run: look,
+    },
+    Command {
         name: "heal",
         usage: "heal [id|team] [очки]",
         help: "поднять здоровье (до максимума или на N очков) тем же писателем, что аптечка",
@@ -229,6 +235,26 @@ fn pos(scene: &mut GameScene, args: &[&str]) -> Reply {
         world[0], world[1], world[2]
     ));
     Ok(lines)
+}
+
+/// Тот же перелёт, что щелчок по значку тела ([`GameScene::center_camera_on_body`], точка + метр); туман и видимость не трогаются — скрытое тело остаётся скрытым.
+fn look(scene: &mut GameScene, args: &[&str]) -> Reply {
+    let [word] = args else {
+        return Err("нужен id тела: look <id> (id — в all_npcs, team)".to_owned());
+    };
+    let number = scene.resolve_body(word)?;
+    let body = scene
+        .try_body(number)
+        .ok_or_else(|| GameScene::no_such_body(number))?;
+    // Идущее тело — у ходока, как в `pos`.
+    let position = scene
+        .movement
+        .active
+        .iter()
+        .find(|active| active.index == number)
+        .map_or(body.position, |active| active.body.position().to_array());
+    scene.center_camera_on_body(position);
+    Ok(vec![format!("камера на {}", scene.body_id(number))])
 }
 
 fn heal(scene: &mut GameScene, args: &[&str]) -> Reply {

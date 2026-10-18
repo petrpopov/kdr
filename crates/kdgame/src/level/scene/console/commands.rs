@@ -617,6 +617,7 @@ mod tests {
         }
         for name in [
             "god",
+            "look",
             "possess",
             "give",
             "give_gun",

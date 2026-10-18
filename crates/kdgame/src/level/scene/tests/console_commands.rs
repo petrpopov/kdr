@@ -554,3 +554,34 @@ fn free_edit_lifts_the_ceilings_and_the_point_cost_and_the_values_survive_a_save
     assert_eq!(max[HEALTH], Some(2));
     assert_eq!(body.experience.map(|e| e.free_points), Some(0));
 }
+
+/// `look`: камера летит к скрытому врагу (точка тела + метр), а он остаётся скрытым.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn look_flies_the_camera_to_a_hidden_body_without_revealing_it() {
+    let mut scene = real_level("h_house");
+    quiet_after_load();
+    let hidden = scene
+        .bodies()
+        .map(|(number, _)| number)
+        .find(|&number| {
+            let body = scene.body(number);
+            !body.is_gone() && body.corpse.is_none() && scene.fog_hides_body(number)
+        })
+        .expect("СТЕНД: на h_house есть скрытое туманом тело");
+    let id = scene.body_id(hidden);
+    let output = run(&mut scene, &format!("look {id}"));
+    assert!(output.contains("камера на"), "{output}");
+    let expected = glam::Vec3::from_array(scene.body(hidden).position) + glam::Vec3::Z;
+    let target = scene
+        .rig
+        .camera
+        .flight_target()
+        .expect("камера летит к телу");
+    assert!(
+        (target - expected).length() < 0.01,
+        "цель полёта {target:?} = грудь тела {expected:?}"
+    );
+    assert!(scene.fog_hides_body(hidden), "тело осталось скрытым");
+    assert!(run(&mut scene, "look").contains("ошибка"));
+}
