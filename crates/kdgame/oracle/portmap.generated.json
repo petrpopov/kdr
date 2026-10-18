@@ -19930,7 +19930,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:739",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:740",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -19952,7 +19952,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:739",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:740",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -34019,7 +34019,7 @@
   {
    "rva_fn": "sub_4BCA70",
    "ours": "shell::scenes::menu::load_tga",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:773",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:774",
    "role": "Картинки меню — 2D-картинки движка, грузятся С КЛЮЧОМ ПРОЗРАЧНОСТИ ([`skin_ui::tga::SOURCE_COLOR_KEY`]): оригинал вешает `DDCKEY_SRCBLT` с голубым из масок формата экрана (`0x4BCA70`); без него «ВИДЕО» — сплошной голубой",
    "verified": "none",
    "wired": true,

@@ -1012,7 +1012,7 @@ fn the_port_link_on_the_main_menu_opens_the_project_page() {
     let mut menu = menu_with_one_options_button();
     let held = TestCtx::new();
     let mut ctx = held.ctx();
-    let rect = super::port_link::rect(&held.text);
+    let rect = super::port_link::rect(&held.text, menu.assets.game());
     let (x, y) = (rect.l + 3, rect.t + 4);
     let _ = crate::core::browser::take_opened();
 

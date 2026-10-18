@@ -437,7 +437,7 @@ impl MenuScene {
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn port_link_rect(&self, text: &skin_ui::text::TextRenderer) -> Option<[i32; 4]> {
         self.port_link_live().then(|| {
-            let rect = super::port_link::rect(text);
+            let rect = super::port_link::rect(text, self.assets.game());
             [rect.l, rect.t, rect.r, rect.b]
         })
     }
@@ -567,7 +567,7 @@ impl Scene for MenuScene {
         }
         // Ссылка порта внизу главного меню: только на голой форме `MainMenu` (диалоги и ролик выше её закрывают). Нажатие на ней форме не достаётся.
         if self.port_link_live() {
-            let rect = super::port_link::rect(ctx.text);
+            let rect = super::port_link::rect(ctx.text, self.assets.game());
             match &event {
                 UiEvent::MouseMove { x, y } => {
                     self.port_link.on_move(rect, (*x, *y));
@@ -695,7 +695,8 @@ impl Scene for MenuScene {
             }
         }
         if self.port_link_live() {
-            self.port_link.draw(&mut canvas, ctx.text);
+            self.port_link
+                .draw(&mut canvas, ctx.text, self.assets.game());
         }
         // Дочерний диалог — последним, поверх подложки родителя.
         if let Some(options) = &self.options {
