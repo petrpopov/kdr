@@ -752,9 +752,11 @@ fn polarity_is_voted_in_the_space_where_the_stored_normals_live() {
     let quarter_turn = [
         0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
     ];
+    // Третий случай — динамические объекты карт «Власти Закона» (`hide_fact`, шкафы `DynObj_*`): нормали НЕ повёрнуты, лежат в осях объекта, как у `.bsp` 1.8. В мировых осях такой кусок голосует `Reversed`/`Ambiguous`, и у повёрнутого шкафа отсекался фасад.
     for (world, normal) in [
         (identity, [0.0, 1.0, 0.0]),
         (quarter_turn, [-1.0, 0.0, 0.0]),
+        (quarter_turn, [0.0, 1.0, 0.0]),
     ] {
         let prepared = PreparedLevel::from_pieces(
             [(

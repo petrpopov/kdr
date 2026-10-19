@@ -520,7 +520,15 @@ pub(super) fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, G
             })
             .collect()
     };
-    let polarity = vote_front_face_polarity(&world_positions, &piece.normals, &piece.indices);
+    // {ДАН} Не у всех карт: динамические объекты карт «Власти Закона» (`hide_fact`, повёрнутые шкафы `DynObj_*`) хранят нормали в осях ОБЪЕКТА, как `.bsp` 1.8 (`bsp.rs` поворачивает их при чтении, у `.mllev` признака нет). Замер `examples/probe_winding.rs`: на hide_fact 15 кусков голосуют `Reversed`/`Ambiguous` после `model` и чисто `MatchesBasis` в осях объекта; на police_dept/cityhall/china_town ремастера таких нет. Куску, не сошедшемуся в мировых осях, верим голосу в осях объекта, если тот чист.
+    let polarity = match vote_front_face_polarity(&world_positions, &piece.normals, &piece.indices)
+    {
+        FrontFacePolarity::MatchesBasis => FrontFacePolarity::MatchesBasis,
+        world => match vote_front_face_polarity(&piece.positions, &piece.normals, &piece.indices) {
+            FrontFacePolarity::Ambiguous => world,
+            local => local,
+        },
+    };
     // Центроид в локальном пространстве (среднее позиций вершин) до `model`. У куска без вершин усреднять нечего — откат на начало координат; и в отличие от непустого куска с плохим индексом он НЕ отвергается ниже: ноль индексов тривиально удовлетворяет и проверке кратности 3, и проверке индексов в диапазоне, так что пустой кусок доходит до настоящего (вырожденного, с нулём индексов) draw'а с центроидом в начале координат. На практике безвредно — пустой кусок ничего не рисует — но откат достижим, а не только защитен.
     let centroid = if piece.positions.is_empty() {
         [0.0, 0.0, 0.0]
