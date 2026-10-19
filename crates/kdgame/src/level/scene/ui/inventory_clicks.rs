@@ -45,7 +45,7 @@ impl GameScene {
             return;
         }
         // YOLO «извлечение имплантов»: у оригинала установленный имплант не вынимается никогда ([`slot_drag::take`]); при включённой опции клик спрашивает «да/нет». Опция выключена — путь прежний.
-        if self.try_ask_implant_extraction(layout, index, (x, y), false) {
+        if self.try_ask_implant_extraction(layout, index, (x, y)) {
             return;
         }
         // Слот, из которого предмет вот-вот уйдёт: его ячейку помнить будет нечему, иначе следующий предмет в этом слоте унаследовал бы чужое место. Считается ДО взятия, пока раскладка описывает нынешнее состояние.
@@ -84,29 +84,36 @@ impl GameScene {
     }
 
     /// Клик по слоту инвентаря с предметом на курсоре: по исходу `drop_into` — свой обработчик.
-    pub(in crate::level::scene) fn drop_held_into_inventory(
+    fn drop_held_into_inventory(
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
         index: usize,
         held: crate::logic::slot_drag::Held,
         (x, y): (i32, i32),
     ) {
-        // YOLO «извлечение имплантов»: новый имплант поверх установленного — то же извлечение, что клик по нему, и спрашивается так же. Раньше обмен молча уничтожал старый имплант (промах мышью стоил импланта). «Нет» — имплант остаётся на курсоре, «да» — старый извлечён, новый лёг на его место.
-        if matches!(held.item, carried::Carried::Implant(_)) {
+        // Решение владельца 2026-10-19: имплант встаёт только в ПУСТОЕ гнездо. Сброс на установленный имплант не делает ничего — ни обмена (у оригинала `sub_5B1CF0` менял, вытесненный уезжал на курсор), ни извлечения: вынимать можно только отдельным кликом по импланту при включённой галке YOLO ([`Self::try_ask_implant_extraction`]). Промах мышью вторым имплантом стоил владельцу первого.
+        if Self::hits_installed_implant(layout, (x, y)) {
             self.inventory.held = Some(held);
-            if self.try_ask_implant_extraction(layout, index, (x, y), true) {
-                return;
-            }
-            let Some(back) = self.inventory.held.take() else {
-                return;
-            };
-            self.drop_held_into_inventory_now(layout, index, back, (x, y));
             return;
         }
         self.drop_held_into_inventory_now(layout, index, held, (x, y));
     }
 
-    /// Сброс без вопроса об извлечении: по исходу `drop_into` — свой обработчик.
+    /// Попадает ли точка в занятое гнездо импланта.
+    fn hits_installed_implant(
+        layout: &crate::logic::slot_view::SlotLayout,
+        at: (i32, i32),
+    ) -> bool {
+        matches!(
+            layout.hit(at.0, at.1),
+            Some(crate::logic::slot_view::SlotHit::Item { group, .. })
+                if layout.groups.get(group).is_some_and(|view| {
+                    view.strategy.kind == crate::logic::slots::StrategyKind::Implant
+                })
+        )
+    }
+
+    /// Сброс: по исходу `drop_into` — свой обработчик.
     fn drop_held_into_inventory_now(
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
@@ -279,14 +286,6 @@ impl GameScene {
         self.inventory.held = Some(evicted);
         // Своп ТОЖЕ размещает: `sub_5B1CF0` доходит до общего размещения (`sub_516F50` срабатывает и здесь). Обратного писателя в корпусе нет, поэтому бонус вытесненного импланта не откатывается ([`PopulationPlacement::receive_implant_bonus`]).
         if drop.is_implant_group(group) {
-            // YOLO «извлечение имплантов»: вытесненный имплант — тоже извлечённый, те же последствия (вопроса нет: обмен игрок сделал сам).
-            if crate::core::yolo_gear::implant_extraction() {
-                // Вытесненный имплант уничтожается, как и вынутый вручную: на курсор он не попадает.
-                if let Some(evicted) = self.inventory.held.take() {
-                    let effect = self.implant_effect_of(&evicted.item);
-                    self.apply_implant_extraction(drop.index, effect);
-                }
-            }
             self.apply_implant_writer(drop.index, &drop.held.item);
         }
         self.tech_note(format!("своп: на курсоре теперь {icon}"));

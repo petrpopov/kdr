@@ -15,8 +15,6 @@ pub(in crate::level::scene) struct ImplantQuestion {
     pub(in crate::level::scene) body: usize,
     /// Где кликнули (точка в экранных пикселях): «да» повторяет клик по свежей раскладке, предмет под точкой не мог уйти (вопрос модален).
     pub(in crate::level::scene) at: (i32, i32),
-    /// Вопрос поднят сбросом нового импланта поверх установленного: «да» после извлечения кладёт имплант с курсора в освободившийся слот.
-    pub(in crate::level::scene) then_drop: bool,
 }
 
 impl GameScene {
@@ -36,7 +34,6 @@ impl GameScene {
         layout: &crate::logic::slot_view::SlotLayout,
         index: usize,
         at: (i32, i32),
-        then_drop: bool,
     ) -> bool {
         use crate::logic::slot_view::SlotHit;
 
@@ -88,7 +85,6 @@ impl GameScene {
             question,
             body: index,
             at,
-            then_drop,
         });
         true
     }
@@ -231,14 +227,6 @@ impl GameScene {
                 let Some(effect) = self.take_out_implant(pending.body, pending.at) else {
                     return Some(SceneCmd::Redraw);
                 };
-                // Обмен: новый имплант ложится в освободившееся гнездо ДО штрафа — в бою штраф обнуляет очки хода, и сброс после него отказал бы (`aui_no_movepnts`), как не отказывал прежний обмен.
-                if pending.then_drop {
-                    if let (Some(held), Some(layout)) =
-                        (self.inventory.held.take(), self.inventory_layout())
-                    {
-                        self.drop_held_into_inventory(&layout, pending.body, held, pending.at);
-                    }
-                }
                 self.apply_implant_extraction(pending.body, effect);
                 Some(SceneCmd::Redraw)
             }
