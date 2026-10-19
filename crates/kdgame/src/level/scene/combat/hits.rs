@@ -284,15 +284,8 @@ impl GameScene {
         let lost = bullet.damage.map_or(0, |block| block.health_lost);
         let mut after = health;
         after.apply_delta(-lost);
-        // Режим «бога» headless-прогона ([`Self::debug_god_mode`]): защищённое тело ОЗ не теряет ниже единицы. Зажим ПОСЛЕ обычного применения — урон считается честно, зажимает только итог; мёртвым защищённое тело от пули стать не может.
-        if after.current < 1
-            && (self.debug.god_bodies.contains(&target_index)
-                || self
-                    .try_body(target_index)
-                    .is_some_and(|body| self.debug.god_teams.contains(&body.team)))
-        {
-            after.current = 1;
-        }
+        // Режим «бога» ([`Self::god_floor`]): зажим ПОСЛЕ обычного применения — урон считается честно, зажимает только итог.
+        self.god_floor(target_index, &mut after);
         let died = after.is_dead();
         if let Some(block) = bullet.damage {
             self.apply_shock_and_electric(target_index, &block, died);

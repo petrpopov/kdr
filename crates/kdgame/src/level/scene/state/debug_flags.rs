@@ -13,7 +13,7 @@ pub(in crate::level::scene) struct DebugFlags {
     /// Номер освобождается (`disappear`) и выдаётся заново `{ДИЗ 0x516EB7..0x516ECC}`, а новый жилец может быть другой команды,
     /// поэтому запись чистится при освобождении ([`GameScene::forget_body_number`]).
     pub(in crate::level::scene) refused_selection_diagnostics: BTreeSet<usize>,
-    /// Режим «бога» headless-прогона: команды (`team`), чьи тела не падают ниже 1 ОЗ. Пишет [`GameScene::debug_god_mode`], читает [`GameScene::apply_bullet_arrival`].
+    /// Режим «бога» headless-прогона: команды (`team`), чьи тела не падают ниже 1 ОЗ. Пишет [`GameScene::debug_god_mode`], читает [`GameScene::god_protects`].
     pub(in crate::level::scene) god_teams: HashSet<String>,
     /// Тела-исключения того же режима: защищаются поимённо.
     pub(in crate::level::scene) god_bodies: HashSet<usize>,
