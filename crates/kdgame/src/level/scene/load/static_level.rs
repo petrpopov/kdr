@@ -474,6 +474,34 @@ pub(in crate::level::scene) fn load_portraits<'a>(
     }
 }
 
+/// Набор материалов, по которому разрешаются куски `general/basis` и размещённые объекты карты. {ДИЗ sub_41EF70/sub_497750} У оригинала реестр материалов один (`GraphPipe`): шаг «шейдеры» грузит в него `shaders.sys/effects.shader`, затем `shaders.sys/units.shader`, затем шейдер карты. {ДИЗ sub_4F92F0/sub_497330/sub_4F9440} Повтор имени отбрасывается: начало определения спрашивает реестр «уже есть?», при «да» снимает флаг, и конец определения его не добавляет — побеждает ПЕРВОЕ загруженное. Склейка в этом порядке и поиск [`ShaderFile::definition`] (первое совпадение) дают то же. {ДАН} На второй миссии ВЗ (`hover`) припаркованные полицейские машины и автобусы — объекты карты с материалами `new_police_car_shad`/`new_police_bus_shad` из `units.shader`: без общего набора они рисовались шахматкой.
+pub(in crate::level::scene) fn load_material_registry(
+    assets: &Assets,
+    level_name: &str,
+    diagnostics: &mut BTreeSet<String>,
+) -> Result<ShaderFile, GameLoadError> {
+    let mut registry = ShaderFile::default();
+    for path in [EFFECT_SHADER_PATH, UNITS_SHADER_PATH] {
+        let parsed = assets
+            .environment_shader_bytes(path)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| ShaderFile::parse_bytes(&bytes).map_err(|error| error.to_string()));
+        match parsed {
+            Ok(file) => {
+                registry.definitions.extend(file.definitions);
+                registry.diagnostics.extend(file.diagnostics);
+            }
+            Err(error) => {
+                diagnostics.insert(format!("shared shader {path:?} not loaded: {error}"));
+            }
+        }
+    }
+    let level = load_level_shader_or_fallback(assets, level_name, diagnostics)?;
+    registry.definitions.extend(level.definitions);
+    registry.diagnostics.extend(level.diagnostics);
+    Ok(registry)
+}
+
 pub(in crate::level::scene) fn load_level_shader_or_fallback(
     assets: &Assets,
     level_name: &str,

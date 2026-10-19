@@ -146,7 +146,7 @@ impl LoadStages<'_> {
         self.enter(LoadStage::Level)?;
         let document =
             LevelDocument::parse(level_name, level_bytes).map_err(GameLoadError::Document)?;
-        let shader = load_level_shader_or_fallback(self.assets, level_name, &mut self.diagnostics)?;
+        let shader = load_material_registry(self.assets, level_name, &mut self.diagnostics)?;
         // Шаг «геометрия»: разбор `general/basis` в отрисовываемые куски.
         self.enter(LoadStage::Geometry)?;
         // Рендер идёт из `general/basis` — потока, который рисует сам оригинал; репозитории полов MASCEV04 — запасной путь для документа без такой секции. Они декодируются в любом случае: питают трассировку и корпусную проверку.

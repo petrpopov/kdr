@@ -57,6 +57,43 @@ fn missing_level_shader_uses_empty_material_set_and_reports_it() {
     );
 }
 
+/// {ДИЗ sub_41EF70/sub_4F92F0} Объект карты берёт материал из общего `units.shader` (полицейские машины `hover` ВЗ), а при повторе имени побеждает первое загруженное: `effects.shader`, затем `units.shader`, затем шейдер карты.
+#[test]
+fn material_registry_resolves_shared_materials_and_keeps_the_first_definition() {
+    let base = std::env::temp_dir().join("kdr-material-registry-fixture");
+    let system = base.join("Shaders.sys");
+    let level = base.join("Shaders");
+    std::fs::create_dir_all(&system).expect("create fixture Shaders.sys");
+    std::fs::create_dir_all(&level).expect("create fixture Shaders");
+    std::fs::write(system.join("effects.shader"), "shared { { map fx.tga } }\n")
+        .expect("write effects.shader");
+    std::fs::write(
+        system.join("units.shader"),
+        "car_shad { { map car.tga } }\nshared { { map unit.tga } }\n",
+    )
+    .expect("write units.shader");
+    std::fs::write(
+        level.join("fixture.shader"),
+        "car_shad { { map level_car.tga } }\nwall { { map wall.tga } }\n",
+    )
+    .expect("write level shader");
+    let assets = Assets::new(base);
+    let mut diagnostics = BTreeSet::new();
+    let registry =
+        load_material_registry(&assets, "fixture", &mut diagnostics).expect("registry loads");
+
+    let texture = |name: &str| {
+        registry
+            .definition(name)
+            .and_then(ShaderDef::base_material)
+            .map(|material| material.texture)
+    };
+    assert_eq!(texture("car_shad").as_deref(), Some("car.tga"));
+    assert_eq!(texture("shared").as_deref(), Some("fx.tga"));
+    assert_eq!(texture("wall").as_deref(), Some("wall.tga"));
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}
+
 #[test]
 fn empty_shader_assembles_missing_material_as_checkerboard_with_diagnostic() {
     let assets = Assets::new(std::env::temp_dir().join("kdr-empty-shader-assembly"));
