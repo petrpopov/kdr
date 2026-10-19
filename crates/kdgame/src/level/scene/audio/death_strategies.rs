@@ -500,6 +500,18 @@ impl GameScene {
         let Some(victim_side) = self.engine_kill_side(victim) else {
             return;
         };
+        // {РЕШ YOLO «Случайные жертвы не ссорят с фракцией»} Отряд убил не того, в кого целил (осколки, взрыв погибшей техники, пуля в прохожего на линии огня) — отношения не трогаются. Убийство цели ссорит, как в оригинале; сигналы кампании (`on_kill`/`on_dead`) идут своим путём и не затронуты.
+        if killer_side == alignment::KillSide::Player
+            && self.accidental_victim(victim)
+            && yolo_on(crate::core::config::YOLO_STRAY_KILLS_NO_GRUDGE_KEY)
+        {
+            eprintln!(
+                "kdr level {}: body {victim} died as a stray victim of the squad -- \
+                 faction relations untouched (YOLO)",
+                self.level.name
+            );
+            return;
+        }
         // Жертва player → выход; прочее — спросить контейнеры (B2/B3 пишут здесь же).
         let outcome = crate::logic::campaign::with(|campaign| {
             campaign
@@ -529,6 +541,11 @@ impl GameScene {
             Some(alignment::KillOutcome::SubteamVsNamed { .. }) => {}
             None => {}
         }
+    }
+
+    /// Погиб ли `victim` от удара, который целил не в него ([`CombatInFlight::strike_aim`]): `false` вне удара (давка, кровотечение, скрипт).
+    pub(in crate::level::scene) fn accidental_victim(&self, victim: usize) -> bool {
+        matches!(self.inflight.strike_aim, Some(aim) if aim != Some(victim))
     }
 
     /// Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`]: типы `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ из слота 3 контекста подкоманды.

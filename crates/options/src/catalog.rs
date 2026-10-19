@@ -91,6 +91,8 @@ pub fn yolo_section(key: &str) -> &'static str {
         | "port.yolo.run_accuracy_penalty"
         | "port.yolo.concurrent_orders"
         | "port.yolo.script_doors_no_wait"
+        | "port.yolo.door_speed"
+        | "port.yolo.stray_kills_no_grudge"
         | "port.yolo.squad_group"
         | "port.yolo.peace_hide_move_cost"
         | "port.yolo.board_trams" => "Тактика",
@@ -448,6 +450,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.disarmed_driver", G::Yolo, Basic, K::Bool, D::Int(0),
         "Безоружная техника высаживает водителя", "Танк или машина противника, расстрелявшие все патроны, высаживают водителя, а сами больше не стреляют.",
         "Ключ порта: у оригинала машина без патронов каждый ход доворачивает на цель и получает отказ выстрела (sub_5283B0 код 1, sub_5B7360 → фаза 3); водителя в машине ИИ нет. Водитель — рядовой боец подкоманды машины по таблицам спавна и ai.txt; роботы (capacity 0) не высаживают. Читает kdgame::logic::dismount."),
+    p("port.yolo.door_speed", G::Yolo, Basic, K::Int { min: 100, max: 400 }, D::Int(100),
+        "Скорость дверей, %", "Как быстро открываются и закрываются двери: 100 — как в оригинале, 400 — вчетверо быстрее.",
+        "Ключ порта: у оригинала створка едет |Δфазы| × длину клипа двери (sub_426BD0), скрипт ждёт её столько же + 0.2 с (PoL::DoorAct 0x62FFA0). Ползунок делит время хода; лифты не трогает. Читает logic::world::doors::door_speed_percent."),
     p("port.yolo.enabled", G::Yolo, Basic, K::Bool, D::Int(0),
         "YOLO mode", "Включает разделы «Тактика» и «Затеи YOLO». Остальное на вкладке от него не зависит.",
         "Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled()."),
@@ -487,6 +492,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.squad_group", G::Yolo, Basic, K::Bool, D::Int(0),
         "Выделение отряда группой", "Ctrl+A (на Mac Cmd+A) или Shift+цифра выделяют несколько бойцов; щелчок по полу отправляет всех, каждый встаёт на свою клетку.",
         "Ключ порта: у оригинала игрок выделяет одно тело (GameForm+0x30), групповая ходьба PoL::MultiMoveActivity (sub_5ADBC0) есть только у скриптов. Читает level::scene::tactical::squad_group."),
+    p("port.yolo.stray_kills_no_grudge", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Случайные жертвы не ссорят с фракцией", "Если отряд убил не того, в кого целился (осколками, взрывом робота или машины, пулей в прохожего на линии огня), фракция погибшего не становится врагом.",
+        "Ключ порта: у оригинала любое убийство бойцом отряда члена фракции ссорит фракцию с игроком (EnemyDetector sub_575330 → sub_577D30), убийцей взрыва считается бросивший или убивший взорвавшуюся машину. С галкой ссору пишет только смерть той цели, в которую целились; сигналы сценария on_kill/on_dead не меняются. Читает level::scene::audio::death_strategies (enemy_detector_hears_a_death)."),
     p("port.yolo.undo_move", G::Yolo, Basic, K::Bool, D::Int(0),
         "Отмена хода", "Ctrl+Z возвращает бойца на место до приказа идти, пока не случилось ничего необратимого.",
         "Ключ порта: у оригинала отмены хода нет."),
@@ -825,7 +833,7 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(real.len(), original + 42, "плюс сорок два ключа порта");
+        assert_eq!(real.len(), original + 44, "плюс сорок четыре ключа порта");
     }
 
     #[test]

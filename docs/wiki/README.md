@@ -98,6 +98,7 @@
 - [`port.yolo.carry_transport`](yolo.md#portyolocarry_transport) — Машина едет с отрядом
 - [`port.yolo.concurrent_orders`](yolo.md#portyoloconcurrent_orders) — Приказы нескольким бойцам
 - [`port.yolo.disarmed_driver`](yolo.md#portyolodisarmed_driver) — Безоружная техника высаживает водителя
+- [`port.yolo.door_speed`](yolo.md#portyolodoor_speed) — Скорость дверей, %
 - [`port.yolo.enabled`](yolo.md#portyoloenabled) — YOLO mode
 - [`port.yolo.fps_counter`](yolo.md#portyolofps_counter) — Счётчик кадров
 - [`port.yolo.game_stats`](yolo.md#portyologame_stats) — Статистика игры
@@ -111,6 +112,7 @@
 - [`port.yolo.run_accuracy_penalty`](yolo.md#portyolorun_accuracy_penalty) — Штраф точности за бег, %
 - [`port.yolo.script_doors_no_wait`](yolo.md#portyoloscript_doors_no_wait) — Не ждать скриптовых дверей
 - [`port.yolo.squad_group`](yolo.md#portyolosquad_group) — Выделение отряда группой
+- [`port.yolo.stray_kills_no_grudge`](yolo.md#portyolostray_kills_no_grudge) — Случайные жертвы не ссорят с фракцией
 - [`port.yolo.undo_move`](yolo.md#portyoloundo_move) — Отмена хода
 - [`port.yolo.voice_command_chance`](yolo.md#portyolovoice_command_chance) — Реплики при команде, % от обычного
 - [`port.yolo.voice_lazy_npc_chance`](yolo.md#portyolovoice_lazy_npc_chance) — Болтовня от безделья у NPC, % от обычного

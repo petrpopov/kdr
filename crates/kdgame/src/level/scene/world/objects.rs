@@ -964,10 +964,10 @@ impl GameScene {
             );
             return None;
         };
+        // Окно хода, которое только что завёл `toggle` (с YOLO-скоростью дверей), а не голый клип.
         let move_seconds = doors
             .get(&name.to_ascii_lowercase())
-            .map_or(0.0, |door| door.clip_seconds)
-            + doors::MOVE_TAIL_SECONDS;
+            .map_or(doors::MOVE_TAIL_SECONDS, |door| door.moving_until - now);
         // Открытость между заходами НЕ запоминается: байт фазы писала бы файловая часть `levels.dat` (`sub_522C10` при уходе), но чтение скользящей секции на перезаходах мимо {ВЕЩ}, и восстановление фаз (`sub_524280`) не исполняется; сессионная память ломала запирание. Память клика — только мемо «уже употреблено» (`record_used` выше). Взрыв ([`Self::blow_doors_open`]) память не пишет: `sub_56FE80` — единственный писатель дерева 1, а взрыв-`ForceOpen` идёт мимо него.
         let centre = grid.hex(x, y).map(|hex| hex.center);
         *grid_overlay_dirty = true;

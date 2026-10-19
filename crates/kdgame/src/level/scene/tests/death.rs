@@ -990,3 +990,75 @@ fn a_corpse_is_not_under_the_cursor_ray() {
         "над трупом нет цели Use"
     );
 }
+
+/// YOLO «случайные жертвы не ссорят с фракцией» (`port.yolo.stray_kills_no_grudge`) на freezone: боец синдиката (`soldier_b`, `s_a` → `syndicate`, нейтрален игроку) погибает от взрыва погибшей техники, убийца — боец отряда.
+/// С галкой — случайная жертва, синдикат остаётся нейтральным; без галки — враг, как в оригинале; убийство ЦЕЛИ (пуля в того, в кого целились) ссорит и с галкой.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_stray_blast_victim_does_not_turn_the_faction_hostile_under_yolo() {
+    use crate::core::config::YOLO_STRAY_KILLS_NO_GRUDGE_KEY;
+    use crate::logic::alignment::Relation;
+    let fresh = |flag: bool| {
+        crate::logic::campaign::reset();
+        crate::logic::pol::runtime::reset();
+        crate::logic::squad::roster::reset();
+        set_test_flag(YOLO_STRAY_KILLS_NO_GRUDGE_KEY, Some(flag));
+        let mut scene = real_level("freezone");
+        let killer = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "tomas")
+            .map(|(number, _)| number)
+            .expect("СТЕНД: на freezone стоит tomas");
+        assert!(scene.debug_set_body_team(killer, registry::TEAM_PLAYER_SQUAD));
+        let soldier = scene
+            .bodies()
+            .find(|(_, placement)| {
+                placement.sys_name == "soldier_b"
+                    && crate::logic::turn::side_of_team(&placement.team)
+                        == Some(crate::logic::turn::Side::Enemy)
+            })
+            .map(|(number, _)| number)
+            .expect("СТЕНД: на freezone стоят боевики soldier_b");
+        assert_eq!(
+            scene.debug_relation("syndicate", "player"),
+            Relation::Neutral
+        );
+        (scene, killer, soldier)
+    };
+    let blast = |scene: &mut GameScene, killer: usize, soldier: usize| {
+        let point = scene.body(soldier).position;
+        let damage = crate::logic::people::TechDamage {
+            amount: 100_000,
+            damage_type: crate::logic::items::DamageType::Strike,
+        };
+        scene.deliver_vehicle_death_blast(damage, 1.0, point, Some(killer));
+        assert!(scene.is_gone(soldier), "взрыв убил бойца");
+    };
+
+    let (mut scene, killer, soldier) = fresh(true);
+    blast(&mut scene, killer, soldier);
+    assert_eq!(
+        scene.debug_relation("syndicate", "player"),
+        Relation::Neutral,
+        "с галкой случайная жертва взрыва не ссорит"
+    );
+
+    let (mut scene, killer, soldier) = fresh(false);
+    blast(&mut scene, killer, soldier);
+    assert_eq!(
+        scene.debug_relation("syndicate", "player"),
+        Relation::Enemy,
+        "без галки — как оригинал"
+    );
+
+    let (mut scene, killer, soldier) = fresh(true);
+    scene.inflight.strike_aim = Some(Some(soldier));
+    scene.debug_kill_body(soldier, Some(killer));
+    scene.inflight.strike_aim = None;
+    assert_eq!(
+        scene.debug_relation("syndicate", "player"),
+        Relation::Enemy,
+        "убита цель — ссора и с галкой"
+    );
+    set_test_flag(YOLO_STRAY_KILLS_NO_GRUDGE_KEY, None);
+}

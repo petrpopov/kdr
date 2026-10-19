@@ -968,3 +968,29 @@ fn uv_set_fields_select_the_second_set_with_its_file_remap() {
         (1.0, [2.0, 4.0, -0.5, -0.25])
     );
 }
+
+/// Проходы одного куска рисуются друг поверх друга с `LessEqual` и без записи глубины, поэтому позиция вершины обязана выходить из каждого шейдера уровня бит в бит одинаковой: одно и то же выражение `(VP * M) * v` и `@invariant`, иначе компилятор считает её по-разному в разных конвейерах. Шейдер отражения считал `VP * (M * v)` — последний бит глубины расходился, слой отражения «дрался» с основой и мигал пятнами при малейшем движении камеры (полицейские машины hover, лимузин suburb, стёкла).
+#[test]
+fn every_layered_level_shader_emits_the_same_invariant_position() {
+    for (name, source) in [
+        ("base_texture.wgsl", include_str!("../../base_texture.wgsl")),
+        ("lightmap.wgsl", include_str!("../../lightmap.wgsl")),
+        (
+            "stage_lightmap.wgsl",
+            include_str!("../../stage_lightmap.wgsl"),
+        ),
+        ("reflection.wgsl", include_str!("../../reflection.wgsl")),
+        ("folded_pair.wgsl", include_str!("../../folded_pair.wgsl")),
+    ] {
+        assert!(
+            source.contains("@builtin(position) @invariant position: vec4<f32>"),
+            "{name}: позиция без @invariant"
+        );
+        assert!(
+            source.contains(
+                "output.position = camera.view_projection * draw.model * vec4<f32>(input.position, 1.0);"
+            ),
+            "{name}: позиция считается не тем выражением, что у остальных проходов"
+        );
+    }
+}

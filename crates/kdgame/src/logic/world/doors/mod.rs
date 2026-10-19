@@ -75,6 +75,32 @@ pub const SHUT_COST: i32 = 100;
 /// по `0x6833C0` лежит `cd cc 4c 3e` = `0.2` {ДАН}. Дедлайн = `t + max(длительность_детали × |Δфазы|) + 0.2`
 pub const MOVE_TAIL_SECONDS: f32 = 0.2;
 
+/// Наибольшее значение ползунка YOLO `port.yolo.door_speed`, в процентах.
+pub const DOOR_SPEED_MAX_PERCENT: i64 = 400;
+
+thread_local! {
+    /// Подмена для тестов одного потока: перекрывает и выключатель YOLO, и реестр. В игре `None`.
+    static DOOR_SPEED_OVERRIDE: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Шов тестов: закрепить ответ [`door_speed_percent`] для ТЕКУЩЕГО потока (`None` — снять).
+pub fn set_thread_door_speed(forced: Option<i64>) {
+    DOOR_SPEED_OVERRIDE.with(|cell| cell.set(forced));
+}
+
+/// Скорость дверей в процентах {ОТСТ решение владельца}: `100` (как у оригинала), пока YOLO mode выключен; иначе ключ [`crate::core::config::YOLO_DOOR_SPEED_KEY`], зажатый в `100..=`[`DOOR_SPEED_MAX_PERCENT`]. Читается при каждом старте хода двери — правка в окне настроек действует сразу. Лифты ([`Door::start_move`]) её не читают.
+#[must_use]
+pub fn door_speed_percent() -> i64 {
+    if let Some(forced) = DOOR_SPEED_OVERRIDE.with(std::cell::Cell::get) {
+        return forced.clamp(100, DOOR_SPEED_MAX_PERCENT);
+    }
+    if !crate::core::yolo::enabled() {
+        return 100;
+    }
+    crate::core::config::registry_int(crate::core::config::YOLO_DOOR_SPEED_KEY)
+        .clamp(100, DOOR_SPEED_MAX_PERCENT)
+}
+
 /// Клетки каждого проходо-блокирующего объекта: замена реестра `dword_70FC4C+44`, который
 /// `sub_532750` (`0x532750`) строит при загрузке, с поиском по имени владельца (как `sub_4370A0`),
 /// имена в нижнем регистре, как у `sub_532750`.
@@ -368,12 +394,20 @@ impl Door {
     /// `else *(this+2200) = 0`); `|Δфазы| ≤ 0.001`: движение не заводится. `pub(crate)`: та же
     /// арифметика у лифта (`ElevatorProperty::Toggle` `sub_437920`).
     pub(crate) fn start_move(&mut self, target: f32, now: f32) -> f32 {
+        self.start_move_at_speed(target, now, 100)
+    }
+
+    /// [`Self::start_move`] со створкой, едущей `speed_percent`/100 быстрее (YOLO [`door_speed_percent`]): делится только время хода, хвост [`MOVE_TAIL_SECONDS`] остаётся. `100` — ровно арифметика оригинала.
+    pub(crate) fn start_move_at_speed(&mut self, target: f32, now: f32, speed_percent: i64) -> f32 {
         let phase = self.phase_at(now);
         let delta = (target - phase).abs();
         let mut ride = 0.0_f32;
         if self.clip_seconds >= 0.001 {
             if delta > 0.001 {
                 ride = delta * self.clip_seconds;
+                if speed_percent != 100 {
+                    ride *= 100.0 / speed_percent.clamp(100, DOOR_SPEED_MAX_PERCENT) as f32;
+                }
                 self.phase_from = phase;
                 self.target = target;
                 self.move_seconds = ride;
@@ -587,7 +621,7 @@ impl Doors {
         door.open = !door.open;
         // `sub_426B50`: `SetAnim(1.0 - round(фаза), t)`; флаг состояния на фазу не влияет.
         let target = 1.0 - door.phase_at(now).round();
-        door.start_move(target, now);
+        door.start_move_at_speed(target, now, door_speed_percent());
         let open = door.open;
         write_edges(grid, self.cells.cells(&key), open);
         self.sync_twins(&key, grid);
@@ -605,7 +639,8 @@ impl Doors {
         let key = name.to_ascii_lowercase();
         let door = self.doors.get_mut(&key)?;
         door.open = open;
-        let seconds = door.start_move(f32::from(open), now) + MOVE_TAIL_SECONDS;
+        let seconds = door.start_move_at_speed(f32::from(open), now, door_speed_percent())
+            + MOVE_TAIL_SECONDS;
         write_edges(grid, self.cells.cells(&key), open);
         self.sync_twins(&key, grid);
         Some(seconds)

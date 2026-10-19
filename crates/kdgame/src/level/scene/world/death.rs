@@ -477,7 +477,10 @@ impl GameScene {
             self.announce_damage_pairs(index, &hit.reported);
             if hit.died {
                 // Та же проводка, что у гранатного взрыва: убитый уходит полным путём смерти, его `death_effect`/`death_damage` (если он техника) сработают из его `retire_dead_body`.
+                // Взрыв погибшей машины ни в кого не целил: каждый, кого он убил, — случайная жертва (YOLO, [`CombatInFlight::strike_aim`]).
+                let outer_aim = self.inflight.strike_aim.replace(None);
                 self.retire_dead_body(index, hit.torn_apart, killer);
+                self.inflight.strike_aim = outer_aim;
             }
         }
         self.overlay.invalidate();

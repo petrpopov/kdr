@@ -272,6 +272,7 @@ impl GameScene {
             slot,
             flight: None,
             detonate_at: None,
+            target,
         });
         // Бросок — тоже активность (`ActivityStatusSender`): флаги автомата промахов гаснут, как на старте ходьбы.
         self.shoot_voice_other_activity(thrower_index);
@@ -450,7 +451,9 @@ impl GameScene {
                     // Полилиния последнего полёта — приёмочный шов (запись здесь: ниже активность покидает очередь).
                     self.inflight.last_flight =
                         throw.flight.as_ref().map(|(flight, _)| flight.clone());
+                    let outer_aim = self.inflight.strike_aim.replace(throw.target);
                     self.detonate_grenade(thrower, &grenade, landing);
+                    self.inflight.strike_aim = outer_aim;
                     // Запись умирает вместе со взрывом: manager+60 = 0, state == 2 — активности больше нет.
                 }
                 _ => remaining.push(throw),
@@ -827,6 +830,8 @@ pub(in crate::level::scene) struct ActiveThrow {
     pub(in crate::level::scene) flight: Option<(crate::logic::grenade::Flight, f32)>,
     /// Отложенная детонация: порог `GrenadeThrowManager+52` — длительность проигранного эффекта полёта; взрыв, когда часы сцены СТРОГО больше (`sub_5BE9C0`). `None` до кадра броска.
     pub(in crate::level::scene) detonate_at: Option<f32>,
+    /// Тело, в которое бросали (бросок по телу); `None` — бросок в точку. Только для YOLO «случайные жертвы» ([`CombatInFlight::strike_aim`]).
+    pub(in crate::level::scene) target: Option<usize>,
 }
 
 /// Груз активной броска: гранату взрывает кадр детонации, щит кладёт в пул щитов.

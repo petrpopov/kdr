@@ -972,10 +972,12 @@ impl GameScene {
         };
         for hit in shot.activity.take_arrivals() {
             let hit_body = hit.outcome.hit.then_some(hit.target).flatten();
+            let outer_aim = self.inflight.strike_aim.replace(activity_target);
             match shell_blast {
                 Some(template) => self.shell_arrival(shooter, &hit, template, &hit_effect),
                 None => self.apply_bullet_arrival(shooter, hit, &hit_effect),
             }
+            self.inflight.strike_aim = outer_aim;
             if let Some(aim) = activity_target {
                 self.shoot_snd_player_under_fire(shooter, aim);
             } else {

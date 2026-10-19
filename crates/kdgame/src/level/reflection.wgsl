@@ -66,7 +66,7 @@ struct VertexInput {
 };
 
 struct VertexOutput {
-    @builtin(position) position: vec4<f32>,
+    @builtin(position) @invariant position: vec4<f32>,
     @location(0) uv: vec2<f32>,
 };
 
@@ -81,8 +81,13 @@ fn safe_normalize(v: vec3<f32>) -> vec3<f32> {
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
+    // Same expression, same evaluation order as every other level shader: `(VP * M) * v`, not
+    // `VP * (M * v)`. The two round differently in the last bit of depth, and this stage is drawn
+    // over the base pass with `LessEqual` -- a one-ulp mismatch made the reflection layer z-fight
+    // its own surface and flicker on every slight camera move (cars, water). `@invariant` below
+    // keeps the compiler from re-associating it per pipeline.
+    output.position = camera.view_projection * draw.model * vec4<f32>(input.position, 1.0);
     let world_position = draw.model * vec4<f32>(input.position, 1.0);
-    output.position = camera.view_projection * world_position;
 
     let view_model = camera.view * draw.model;
     let normal_view = safe_normalize((view_model * vec4<f32>(input.normal, 0.0)).xyz);

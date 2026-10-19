@@ -642,3 +642,32 @@ fn a_keyed_object_with_no_authored_threshold_cannot_be_picked() {
         "150 is out of reach of any people.txt wisdom"
     );
 }
+
+/// YOLO «скорость дверей»: 200 % — створка едет полклипа, и столько же (плюс прежний хвост) ждёт скрипт; фаза доезжает к концу укороченного окна. 100 % — ровно оригинал.
+#[test]
+fn door_speed_divides_the_ride_and_the_script_wait_but_not_the_tail() {
+    let mut grid = walled_grid();
+    let mut doors = Doors::from_grid(&grid);
+    let clip = 100.0 / 30.0;
+    doors.max_clip_seconds("door4", clip);
+
+    set_thread_door_speed(Some(200));
+    let seconds = doors.set_open("door4", &mut grid, true, 5.0);
+    set_thread_door_speed(None);
+    assert_eq!(seconds, Some(clip / 2.0 + MOVE_TAIL_SECONDS));
+    let door = doors.get("door4").unwrap();
+    assert!(
+        (door.phase_at(5.0 + clip / 4.0) - 0.5).abs() < 1e-4,
+        "на четверти клипа уже полпути"
+    );
+    assert_eq!(door.phase_at(5.0 + clip / 2.0), 1.0, "доехала за полклипа");
+
+    set_thread_door_speed(Some(100));
+    doors.toggle("door4", &mut grid, 50.0);
+    set_thread_door_speed(None);
+    assert_eq!(
+        doors.get("door4").map(|door| door.moving_until),
+        Some(50.0 + clip + MOVE_TAIL_SECONDS),
+        "100 % — арифметика оригинала"
+    );
+}
