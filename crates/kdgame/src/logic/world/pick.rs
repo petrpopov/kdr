@@ -78,6 +78,8 @@ pub struct ObjectCandidate {
     pub low: [f32; 3],
     /// Верхний угол AABB.
     pub high: [f32; 3],
+    /// Параметр луча до ближайшего треугольника СЕТКИ объекта, когда вызывающий её трассировал: тогда ящик не используется вовсе. {ДИЗ sub_570DA0} оригинал ловит именованный объект по мешу; ящик `box_size` — запасной путь (у `Box127` карты `pd_5floor_ua` он 33×26 м и накрывал весь зал).
+    pub mesh_distance: Option<f32>,
 }
 
 /// Один кандидат-тело: только id и позиция, без ссылки на тип `level::scene` (обратная зависимость
@@ -270,7 +272,9 @@ fn pick_ray_impl(
     let object_hit = objects
         .iter()
         .filter_map(|object| {
-            ray_vs_aabb(origin, direction, object.low, object.high)
+            object
+                .mesh_distance
+                .or_else(|| ray_vs_aabb(origin, direction, object.low, object.high))
                 .filter(|&distance| (0.0..=max_distance).contains(&distance))
                 .map(|distance| (object.id, distance))
         })
@@ -288,6 +292,10 @@ fn pick_ray_impl(
             let Some(object) = objects.iter().find(|candidate| candidate.id == id) else {
                 return true;
             };
+            // Попадание по сетке точное — уступать телу незачем.
+            if object.mesh_distance.is_some() {
+                return true;
+            }
             !(object.low[0]..=object.high[0]).contains(&body.base[0])
                 || !(object.low[1]..=object.high[1]).contains(&body.base[1])
                 || !(object.low[2]..=object.high[2]).contains(&body.base[2])
@@ -959,6 +967,7 @@ mod tests {
             id,
             low: [11.6, 2.8, 0.0],
             high: [12.4, 3.4, 2.0],
+            mesh_distance: None,
         }
     }
 
@@ -995,6 +1004,7 @@ mod tests {
             id: 1,
             low: [2.6, -6.4, 0.0],
             high: [3.4, -5.8, 2.0],
+            mesh_distance: None,
         };
         let pick = pick_ray_world(
             origin,
@@ -1012,6 +1022,7 @@ mod tests {
             id: 2,
             low: [0.1, 5.6, 0.0],
             high: [0.9, 6.4, 2.0],
+            mesh_distance: None,
         };
         let pick = pick_ray_world(
             origin,

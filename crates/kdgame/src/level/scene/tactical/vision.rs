@@ -36,6 +36,49 @@ impl GameScene {
         self.door_parts_cross(Some(name), from, to)
     }
 
+    /// Параметр луча `origin + direction·t` до створки двери `name` в её ТЕКУЩЕЙ позе — то же преобразование, что у [`Self::door_mesh_crossed`], но с расстоянием: курсор выбирает ближайшее. `None` — луч мимо, выбитая дверь или у имени нет анимируемых деталей.
+    #[must_use]
+    pub(in crate::level::scene) fn door_mesh_distance(
+        &self,
+        name: &str,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Option<f32> {
+        let mut best: Option<f32> = None;
+        for (part, traces) in self
+            .objects
+            .anim_parts
+            .iter()
+            .zip(self.level.door_vision.iter())
+        {
+            if !part.name.eq_ignore_ascii_case(name) {
+                continue;
+            }
+            let phase = match self.objects.doors.get(&part.name) {
+                Some(door) if door.forced => continue,
+                Some(door) => door.phase_at(self.world.clock_seconds),
+                None => 0.0,
+            };
+            let sampled = part.tracks.sample_matrix(phase * part.tracks.duration());
+            for (trace, (_, local)) in traces.iter().zip(&part.draws) {
+                let world = engine_matrix3_to_glam(mat_mul(&sampled, local));
+                let inverse = world.inverse();
+                let local_origin = inverse.transform_point3(glam::Vec3::from(origin));
+                let local_direction = inverse.transform_vector3(glam::Vec3::from(direction));
+                // Параметр луча сохраняется при аффинной матрице: направление переводится как вектор, не нормируется.
+                if let Some(hit) = trace.cast(
+                    local_origin.to_array(),
+                    local_direction.to_array(),
+                    max_distance,
+                ) {
+                    best = Some(best.map_or(hit.distance, |known: f32| known.min(hit.distance)));
+                }
+            }
+        }
+        best
+    }
+
     /// Общее тело [`Self::door_vision_occluded`] и [`Self::door_mesh_crossed`]: детали (все или одного имени) в живой фазе, отрезок переводится обратной матрицей.
     fn door_parts_cross(&self, only: Option<&str>, from: [f32; 3], to: [f32; 3]) -> bool {
         for (part, traces) in self

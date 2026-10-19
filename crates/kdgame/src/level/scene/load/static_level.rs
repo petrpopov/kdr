@@ -3,7 +3,7 @@
 use crate::core::game_dir::GameKind;
 use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
-use crate::level::shader::{SecondUnitOp, SecondUnitRules, StageList, StageUvSet};
+use crate::level::shader::{BlendFactor, SecondUnitOp, SecondUnitRules, StageList, StageUvSet};
 use crate::level::ui_overlays::HiddenMovementDraw;
 use crate::logic::placement::PopulationPlacement;
 
@@ -772,7 +772,17 @@ fn plan_piece(
     let any_second_set = stages
         .iter()
         .any(|(_, uv_set, _)| !matches!(uv_set, StageUvSet::Surface));
-    let plan = if folds || (stages.len() <= 1 && !any_dynamic && !any_second_set) {
+    // Единственный слой с источником `dst_color` legacy-путь рисует непрозрачным (`ModulateOpaqueFallback` — приближение для слоя, перед которым пропущен непрозрачный). {ДИЗ sub_4B2E00} Оригинал решает смешивание по самому слою: выключено только у «нет `blendFunc`» и `ONE ZERO`. {ДАН} Таких материалов четыре (`destr_mask` у `pd_5floor_ua`, `light_grad` у `to_mars01`, `P_Roof` у `prison`, `SPark_G_2Shad` у `stone_park`); на `pd_5floor_ua` они были серыми квадратами с кляксой.
+    let lone_modulate = stages.len() == 1
+        && matches!(
+            stages[0].0.blend,
+            BlendMode::Blend {
+                source: BlendFactor::DstColor,
+                ..
+            }
+        );
+    let plan = if folds || (stages.len() <= 1 && !any_dynamic && !any_second_set && !lone_modulate)
+    {
         if folds {
             tally.folded_count = tally.folded_count.saturating_add(1);
         }

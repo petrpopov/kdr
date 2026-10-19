@@ -185,35 +185,74 @@ impl GameScene {
         );
         // Труп (запись сущности стёрта смертью, `sub_51F590`) луч курсора НЕ ловит: трасса курсора `sub_55D980` (`ShotTracer` маской 103) обходит РЕЕСТР сущностей, а стёртой записи в нём нет. Даже если бы попадание было, `device->entity()` (`0x569740`: `[this+0x64]`, слот реестра `sub_515C40`) отдал бы нуль, и посетитель `sub_573360` вернул бы `Null`, а клик Use-менеджера (`sub_569380`: `this+5 == 0`, имени нет) ничего не открыл бы. Раньше порт достраивал «осиротевшие» трупы кандидатами луча {ВЫВ: «иначе use-клик по трупу недостижим»} — над трупом и лежащей рядом добычей курсор становился активным `Use`, а клик открывал полку; у оригинала так нет. Добыча трупа берётся из слота земли `S_GROUND` (радиус 2.0 вокруг ног стоящего бойца), а не кликом по трупу.
         self.cursor.body_scratch = scratch;
-        // kind-4 кандидаты: каждое размещение с `use` и `box_size` ловит луч своим AABB ([`crate::logic::pick::ObjectCandidate`]); у оригинала трасса по мешу, AABB — та же аппроксимация, что у пули. Идентификатор — индекс записи в `level_objects`; [`Self::cursor_target`] и [`Self::use_object_at_cursor`] разворачивают его в имя.
+        // kind-4 кандидаты: каждое размещение с `use` и `box_size` ([`crate::logic::pick::ObjectCandidate`]). {ДИЗ sub_570DA0} У оригинала трасса по мешу: объект с нарисованной сеткой ловит луч своими треугольниками — неподвижные куски ([`Destruction::object_static_mesh_trace`]) и створка в ТЕКУЩЕЙ позе ([`Self::door_mesh_distance`]); промах по сетке — не кандидат. {ДАН} Ящик `box_size` бывает ошибкой данных: у `Box127` карты `pd_5floor_ua` он 33×26 м и стоит не там, где шкафы, — по ящику курсор над всем залом показывал «использовать», а клик уводил бойца к шкафу. Ящик остаётся только у объекта без сетки. Идентификатор — индекс записи в `level_objects`; [`Self::cursor_target`] и [`Self::use_object_at_cursor`] разворачивают его в имя.
         let mut objects = std::mem::take(&mut self.cursor.object_scratch);
         objects.clear();
-        objects.extend(
-            self.objects
-                .level
-                .iter()
-                .enumerate()
-                .filter(|(index, object)| u32::try_from(*index).is_ok() && object.is_usable())
-                // Открытая дверь ловит луч только своей створкой в ТЕКУЩЕЙ позе, выбитая — никак: оригинал выбирает по мешу, а статичная рамка (закрытая поза) перехватывала бы клики сквозь проём ([`Self::door_is_passed_through`]).
-                .filter(|(_, object)| {
-                    !self.door_is_passed_through(&object.name)
-                        || (!self
-                            .objects
-                            .doors
-                            .get(&object.name)
-                            .is_some_and(|door| door.forced)
-                            && self.door_mesh_crossed(&object.name, origin.to_array(), far))
-                })
-                .filter_map(|(index, object)| {
-                    object
-                        .box_aabb()
-                        .map(|(low, high)| crate::logic::pick::ObjectCandidate {
-                            id: index as u32,
-                            low,
-                            high,
-                        })
-                }),
-        );
+        let usable: Vec<(usize, String, [f32; 3], [f32; 3])> = self
+            .objects
+            .level
+            .iter()
+            .enumerate()
+            .filter(|(index, object)| u32::try_from(*index).is_ok() && object.is_usable())
+            // Открытая дверь ловит луч только своей створкой в ТЕКУЩЕЙ позе, выбитая — никак: оригинал выбирает по мешу, а статичная рамка (закрытая поза) перехватывала бы клики сквозь проём ([`Self::door_is_passed_through`]).
+            .filter(|(_, object)| {
+                !self.door_is_passed_through(&object.name)
+                    || (!self
+                        .objects
+                        .doors
+                        .get(&object.name)
+                        .is_some_and(|door| door.forced)
+                        && self.door_mesh_crossed(&object.name, origin.to_array(), far))
+            })
+            .filter_map(|(index, object)| {
+                let (low, high) = object.box_aabb()?;
+                Some((index, object.name.clone(), low, high))
+            })
+            .collect();
+        for (index, name, low, high) in usable {
+            let has_mesh = self
+                .objects
+                .object_draws
+                .get(&index)
+                .is_some_and(|draws| !draws.is_empty());
+            let mesh_distance = if has_mesh {
+                let moving: Vec<usize> = self
+                    .objects
+                    .anim_parts
+                    .iter()
+                    .filter(|part| part.name.eq_ignore_ascii_case(&name))
+                    .flat_map(|part| part.draws.iter().map(|(draw, _)| *draw))
+                    .collect();
+                let fixed = self
+                    .destruction
+                    .object_static_mesh_trace(
+                        index,
+                        &self.objects.object_draws,
+                        &moving,
+                        &self.world.prepared,
+                    )
+                    .cast(origin.to_array(), direction.to_array(), max_distance)
+                    .map(|hit| hit.distance);
+                let live = self.door_mesh_distance(
+                    &name,
+                    origin.to_array(),
+                    direction.to_array(),
+                    max_distance,
+                );
+                match fixed.into_iter().chain(live).min_by(f32::total_cmp) {
+                    Some(distance) => Some(distance),
+                    None => continue,
+                }
+            } else {
+                None
+            };
+            objects.push(crate::logic::pick::ObjectCandidate {
+                id: index as u32,
+                low,
+                high,
+                mesh_distance,
+            });
+        }
         self.cursor.object_scratch = objects;
         self.cursor.pick = Some(pick::pick_ray_world(
             origin,

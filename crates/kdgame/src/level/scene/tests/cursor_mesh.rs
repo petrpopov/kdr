@@ -143,3 +143,99 @@ fn a_jittery_click_on_the_edge_of_a_wide_hull_selects_it() {
         "клик по краю корпуса своего бойца обязан выделить его"
     );
 }
+
+/// ВЗ, `pd_5floor_ua`: у `Box127` в данных `box_size` 33×26 м — ящик накрывает весь зал. {ДИЗ sub_570DA0} Оригинал ловит именованный объект по мешу, поэтому курсор над полом зала — гекс, а не «использовать box127»; раньше порт ловил по ящику, и клик уводил бойца к ящику. Краснеет на ящике: почти каждый гекс зала отвечал объектом.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn power_of_law_an_oversized_box_size_does_not_capture_the_cursor_over_the_hall() {
+    let Some(base) = crate::test_support::paths::stock_dir()
+        .filter(|dir| dir.join("Data").is_dir() && dir.join("PoLmis").is_dir())
+    else {
+        eprintln!("нет данных «Власти Закона» (KDR_STOCK_DIR) — тест пропущен");
+        return;
+    };
+    let mut scene = GameScene::load(Rc::new(Assets::new(base)), "pd_5floor_ua")
+        .expect("pd_5floor_ua must load");
+    let (index, (low, high)) = scene
+        .objects
+        .level
+        .iter()
+        .enumerate()
+        .find(|(_, object)| object.name.eq_ignore_ascii_case("box127"))
+        .and_then(|(index, object)| Some((index, object.box_aabb()?)))
+        .expect("на pd_5floor_ua есть Box127 с box_size");
+    assert!(
+        high[0] - low[0] > 20.0,
+        "ящик Box127 огромный — иначе тест ничего не меряет: {low:?}..{high:?}"
+    );
+    let hexes: Vec<(usize, Vec3)> = scene
+        .debug_grid()
+        .expect("сетка pd_5floor_ua")
+        .hexes
+        .iter()
+        .enumerate()
+        .map(|(hex, cell)| (hex, Vec3::from_array(cell.center)))
+        .filter(|(_, c)| {
+            (low[0]..=high[0]).contains(&c.x)
+                && (low[1]..=high[1]).contains(&c.y)
+                && c.z < high[2]
+                && c.z > low[2] - 0.5
+        })
+        .collect();
+    scene.input.frame_size = (800, 600);
+    scene.rig.tactical_cursor = true;
+    let (mut total, mut named) = (0usize, 0usize);
+    for (hex, centre) in hexes.iter().step_by(25) {
+        assert!(scene.debug_camera_to(*hex));
+        scene.settle_camera();
+        let (x, y) = screen_of(&scene, *centre);
+        scene.input.cursor_screen = Some((x as f32, y as f32));
+        scene.update_cursor_pick();
+        total += 1;
+        if matches!(scene.cursor.pick, Some(Pick::Named { id, .. }) if id as usize == index) {
+            named += 1;
+        }
+    }
+    assert!(total >= 10, "в ящике мало гексов: {total}");
+    assert!(
+        named * 10 <= total,
+        "курсор над полом зала ловит Box127 на {named} из {total} гексов"
+    );
+
+    // Сам шкаф ловится: луч в центр каждого его треугольника — хоть один отвечает Box127.
+    let centres: Vec<Vec3> = scene.objects.object_draws[&index]
+        .iter()
+        .flat_map(|&draw| {
+            let draw = &scene.world.prepared.draws[draw];
+            let model = glam::Mat4::from_cols_array(&draw.model);
+            draw.indices
+                .chunks_exact(3)
+                .map(|corners| {
+                    corners
+                        .iter()
+                        .map(|&i| {
+                            model.transform_point3(Vec3::from(draw.vertices[i as usize].position))
+                        })
+                        .sum::<Vec3>()
+                        / 3.0
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut caught = 0usize;
+    for centre in &centres {
+        scene.center_camera_on_over(centre.to_array(), 0.0);
+        scene.settle_camera();
+        let (x, y) = screen_of(&scene, *centre);
+        scene.input.cursor_screen = Some((x as f32, y as f32));
+        scene.update_cursor_pick();
+        if matches!(scene.cursor.pick, Some(Pick::Named { id, .. }) if id as usize == index) {
+            caught += 1;
+        }
+    }
+    assert!(
+        caught > 0,
+        "луч в треугольники шкафа ни разу не выбрал Box127 ({} треугольников)",
+        centres.len()
+    );
+}

@@ -546,6 +546,7 @@ impl GameScene {
             debris: Vec::new(),
             shards: Vec::new(),
             object_traces: BTreeMap::new(),
+            cursor_traces: BTreeMap::new(),
             // Лежащих предметов при загрузке нет — ни видов, ни бросков.
             scattered_looks: BTreeMap::new(),
             scattered_kinds: BTreeMap::new(),

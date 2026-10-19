@@ -11,6 +11,8 @@ pub(in crate::level::scene) struct Destruction {
     /// Ленивые трейсы мешей destructible-размещений: `индекс размещения → WorldTrace` мировых треугольников его дроу.
     /// Строится по первому запросу пули ([`Destruction::destructible_mesh_hit`]) из [`crate::level::gpu::draw_raw_triangles`]; геометрия статична, кэш не инвалидируется.
     pub(in crate::level::scene) object_traces: BTreeMap<usize, WorldTrace>,
+    /// Ленивые трейсы НЕПОДВИЖНЫХ кусков используемых размещений для луча курсора: дроу размещения без анимируемых деталей (створку в живой позе трассирует [`GameScene::door_mesh_distance`]). Отдельно от [`Self::object_traces`]: там куски ВСЕ.
+    pub(in crate::level::scene) cursor_traces: BTreeMap<usize, WorldTrace>,
     /// Случайные угол и масштаб каждой лежащей вещи, по одному броску на предмет
     /// (`{ДИЗ 0x40F5CF..0x40F604}`). Ключ -- номер записи реестра; записи, которых больше нет,
     /// выгляд вместе с моделью (`sub_545B60` -> `sub_401720`), что и делает
@@ -520,29 +522,31 @@ impl Destruction {
         prepared: &PreparedLevel,
     ) -> &WorldTrace {
         self.object_traces.entry(placement).or_insert_with(|| {
-            let mut triangles = Vec::new();
-            for draw_index in object_draws.get(&placement).into_iter().flatten().copied() {
-                let Some(draw) = prepared.draws.get(draw_index) else {
-                    continue;
-                };
-                if draw.indices.is_empty() {
-                    continue;
-                }
-                let model = glam::Mat4::from_cols_array(&draw.model);
-                let position = |index: u32| {
-                    model
-                        .transform_point3(glam::Vec3::from(draw.vertices[index as usize].position))
-                        .to_array()
-                };
-                for corners in draw.indices.chunks_exact(3) {
-                    triangles.push([
-                        position(corners[0]),
-                        position(corners[1]),
-                        position(corners[2]),
-                    ]);
-                }
-            }
-            WorldTrace::build(triangles)
+            draws_trace(
+                object_draws.get(&placement).into_iter().flatten().copied(),
+                prepared,
+            )
+        })
+    }
+
+    /// Трейс неподвижных кусков размещения для луча курсора: [`Self::object_mesh_trace`] без дроу из `moving` (детали дверей рисуются в живой позе, их трассирует створка). Кэш — [`Self::cursor_traces`].
+    pub(in crate::level::scene) fn object_static_mesh_trace(
+        &mut self,
+        placement: usize,
+        object_draws: &BTreeMap<usize, Vec<usize>>,
+        moving: &[usize],
+        prepared: &PreparedLevel,
+    ) -> &WorldTrace {
+        self.cursor_traces.entry(placement).or_insert_with(|| {
+            draws_trace(
+                object_draws
+                    .get(&placement)
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|draw| !moving.contains(draw)),
+                prepared,
+            )
         })
     }
 
@@ -684,4 +688,31 @@ fn world_triangles(world: &World, draw_indices: &[usize]) -> Vec<(ShardTriangle,
         }
     }
     collected
+}
+
+/// Мировые треугольники дроу `draws` одной трассой (у каждого дроу своя матрица `model`).
+fn draws_trace(draws: impl Iterator<Item = usize>, prepared: &PreparedLevel) -> WorldTrace {
+    let mut triangles = Vec::new();
+    for draw_index in draws {
+        let Some(draw) = prepared.draws.get(draw_index) else {
+            continue;
+        };
+        if draw.indices.is_empty() {
+            continue;
+        }
+        let model = glam::Mat4::from_cols_array(&draw.model);
+        let position = |index: u32| {
+            model
+                .transform_point3(glam::Vec3::from(draw.vertices[index as usize].position))
+                .to_array()
+        };
+        for corners in draw.indices.chunks_exact(3) {
+            triangles.push([
+                position(corners[0]),
+                position(corners[1]),
+                position(corners[2]),
+            ]);
+        }
+    }
+    WorldTrace::build(triangles)
 }
