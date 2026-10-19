@@ -120,9 +120,17 @@ impl GameScene {
         let Some(placement) = self.try_body_mut(number) else {
             return false;
         };
+        let name = placement.sys_name.clone();
         placement.team = squad::PLAYER_TEAM.to_owned();
         // `{ДИЗ 0x528979} sub_51F9E0(e, 0)` — контекст подкоманды стёрт.
         placement.subteam = String::new();
+        // {ДИЗ 0x528AC9} `sub_54B1B0(3, {тело, 1})` (то же событие 3, что слушает `RobotIcons` ниже; (`sub_556470`, ветка 3 с байтом 1 → `sub_5C2250` → `sub_5CFEB0`) — событие 9 словаря задач: перешедший к игроку выбывает из `eliminate`, как убитый. Без этого взломанные роботы Синдиката навсегда держали `eliminate(syndicate,hide_fact)` ВЗ, и эпизод 1 не кончался. Через очередь: сюда заходят и из актов, изнутри `runtime::with`.
+        self.world
+            .script_eliminate_queue
+            .push(EliminateEvent::JoinedPlayer {
+                entity: number,
+                name,
+            });
         self.world
             .entities
             .set_team(number, registry::TEAM_PLAYER_SQUAD);

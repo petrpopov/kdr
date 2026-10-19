@@ -37,13 +37,20 @@ impl GameScene {
                 (index, placement.sys_name.clone(), placement.subteam.clone())
             })
             .collect();
-        if !spawns.is_empty() {
-            crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
-                for (index, name, group) in spawns {
-                    campaign.eliminate_spawn(&name, index, &group);
-                }
-            });
-        }
+        // Тела стороны игрока — после спавн-прохода, когда своё имя уже привязали тела-НЕигроки: оставшаяся непривязанной запись того же имени — взломанный до сейва робот.
+        let joined: Vec<String> = self
+            .bodies()
+            .filter(|(_, placement)| placement.team == crate::logic::squad::PLAYER_TEAM)
+            .map(|(_, placement)| placement.sys_name.clone())
+            .collect();
+        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
+            for (index, name, group) in spawns {
+                campaign.eliminate_spawn(&name, index, &group);
+            }
+            for name in joined {
+                campaign.eliminate_drop_joined(&name);
+            }
+        });
     }
 
     /// Один кадр планировщика актов кампании ≙ `sub_5C27D0`, который ведёт покадровый апдейт оригинала; `dt` — та же реальная дельта, что взяли остальные активности кадра.
@@ -106,7 +113,8 @@ impl GameScene {
                         name,
                         group,
                     } => campaign.eliminate_spawn(&name, entity, &group),
-                    EliminateEvent::Destroy { entity, name } => {
+                    EliminateEvent::Destroy { entity, name }
+                    | EliminateEvent::JoinedPlayer { entity, name } => {
                         campaign.eliminate_destroy(&name, entity);
                     }
                 }

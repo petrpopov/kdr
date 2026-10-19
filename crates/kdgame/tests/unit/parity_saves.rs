@@ -2125,3 +2125,42 @@ fn the_slot_stamp_follows_the_original_format() {
     assert_eq!(saves::format_stamp(0), "00:00 01/01/70");
     assert_eq!(saves::format_stamp(1_791_212_520), "15:02 05/10/26");
 }
+
+/// Сейв, записанный до того, как порт понимал событие 9 (переход к игроку): взломанный робот
+/// остался в `eliminate` записью своего имени. При входе на уровень тело стороны игрока с этим
+/// именем снимает непривязанную запись, а запись, которую уже привязало одноимённое тело-НЕигрок,
+/// не трогает.
+#[test]
+fn a_body_that_joined_the_player_before_the_save_leaves_the_eliminate_on_entry() {
+    runtime::reset();
+    campaign::reset();
+    runtime::install(probe_runtime());
+    drive(|runtime| {
+        runtime.enter_level("h_house", 0, &["husky".to_owned()]);
+        runtime.eliminate_spawn("guard_a", 7, "guards");
+        runtime.eliminate_spawn("guard_b", 8, "guards");
+        runtime.eliminate_spawn("guard_b", 9, "guards");
+    });
+    assert_eq!(watched_eliminate(), ["guard_a", "guard_b", "guard_b"]);
+    // Повторный вход (загрузка): номера отвязаны. Один guard_b по-прежнему враг, второй — у
+    // игрока, guard_a — у игрока.
+    drive(|runtime| {
+        runtime.enter_level("h_house", 0, &["husky".to_owned()]);
+        runtime.eliminate_spawn("guard_b", 9, "guards");
+        runtime.eliminate_drop_joined("guard_b");
+    });
+    assert_eq!(
+        watched_eliminate(),
+        ["guard_a", "guard_b"],
+        "снята только непривязанная запись guard_b"
+    );
+    drive(|runtime| {
+        runtime.eliminate_drop_joined("guard_b");
+        runtime.eliminate_drop_joined("guard_a");
+    });
+    assert_eq!(
+        watched_eliminate(),
+        ["guard_b"],
+        "привязанный к живому врагу guard_b остаётся"
+    );
+}

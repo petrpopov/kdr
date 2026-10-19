@@ -215,6 +215,15 @@ impl PolRuntime {
             .eliminate_spawn(sys_name, entity, group, &level);
     }
 
+    /// Тело стороны игрока на ТЕКУЩЕМ уровне снимает непривязанную запись своего имени в
+    /// `eliminate` этого уровня — сейв, записанный до события 9 ([`Registry::eliminate_drop_joined`]).
+    pub fn eliminate_drop_joined(&mut self, sys_name: &str) {
+        let Some(level) = self.level.clone() else {
+            return;
+        };
+        self.registry.eliminate_drop_joined(sys_name, &level);
+    }
+
     /// Деструкция сущности (не `on_dead` — другой словарь).
     pub fn eliminate_destroy(&mut self, sys_name: &str, entity: usize) {
         self.registry.eliminate_destroy(sys_name, entity);

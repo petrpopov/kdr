@@ -952,48 +952,71 @@ impl Registry {
     /// соседи остаются. Тело без своей записи снимает непривязанную запись своего имени (сейв,
     /// прошлый визит).
     pub fn eliminate_destroy(&mut self, sys_name: &str, entity: usize) {
-        let nodes: Vec<TaskNodeId> = self.eliminate_nodes();
-        for id in nodes {
-            let removed = {
-                let node = &mut self.task_nodes[id.index()];
-                let slot = node
-                    .watched
-                    .iter()
-                    .position(|w| w.entity == Some(entity))
-                    .or_else(|| {
-                        node.watched
-                            .iter()
-                            .position(|w| w.entity.is_none() && w.name == sys_name)
-                    });
-                match slot {
-                    Some(slot) => {
-                        node.watched.remove(slot);
-                        true
-                    }
-                    None => false,
+        for id in self.eliminate_nodes() {
+            self.eliminate_destroy_in(id, sys_name, Some(entity));
+        }
+    }
+
+    /// Снять одну запись в одной задаче: своего тела (`entity`), иначе непривязанную своего имени.
+    fn eliminate_destroy_in(&mut self, id: TaskNodeId, sys_name: &str, entity: Option<usize>) {
+        let removed = {
+            let node = &mut self.task_nodes[id.index()];
+            let slot = entity
+                .and_then(|entity| node.watched.iter().position(|w| w.entity == Some(entity)))
+                .or_else(|| {
+                    node.watched
+                        .iter()
+                        .position(|w| w.entity.is_none() && w.name == sys_name)
+                });
+            match slot {
+                Some(slot) => {
+                    node.watched.remove(slot);
+                    true
                 }
-            };
-            if !removed {
-                continue;
+                None => false,
             }
-            let completed = {
-                let node = &self.task_nodes[id.index()];
-                node.watched.is_empty() && node.internal == TaskState::NotCompleted
-            };
-            if completed {
-                let published = {
-                    let node = &mut self.task_nodes[id.index()];
-                    node.internal = TaskState::Completed;
-                    if node.enabled && node.published != TaskState::Completed {
-                        node.published = TaskState::Completed;
-                        true
-                    } else {
-                        false
-                    }
-                };
-                if published {
-                    self.task_notify(id, TaskState::Completed);
+        };
+        if !removed {
+            return;
+        }
+        let completed = {
+            let node = &self.task_nodes[id.index()];
+            node.watched.is_empty() && node.internal == TaskState::NotCompleted
+        };
+        if completed {
+            let published = {
+                let node = &mut self.task_nodes[id.index()];
+                node.internal = TaskState::Completed;
+                if node.enabled && node.published != TaskState::Completed {
+                    node.published = TaskState::Completed;
+                    true
+                } else {
+                    false
                 }
+            };
+            if published {
+                self.task_notify(id, TaskState::Completed);
+            }
+        }
+    }
+
+    /// Сейв, записанный до того, как порт понимал событие 9 (переход тела к игроку): запись
+    /// `eliminate` ЭТОГО уровня, оставшаяся непривязанной после спавн-прохода входа, а на уровне
+    /// стоит тело стороны игрока с тем же именем, — тело, перешедшее к игроку, и снимается, как
+    /// снял бы его `sub_62CC60`. `{ВЫВ}` у оригинала такой записи не бывает: событие 9 снимает её
+    /// в момент взлома. Чужие уровни не трогаются — одноимённые тела там другие.
+    pub fn eliminate_drop_joined(&mut self, sys_name: &str, level: &str) {
+        for id in self.eliminate_nodes() {
+            let on_level = matches!(
+                &self.task_nodes[id.index()].kind,
+                TaskKind::Eliminate { level: want, .. } if want.eq_ignore_ascii_case(level)
+            );
+            let unbound = self.task_nodes[id.index()]
+                .watched
+                .iter()
+                .any(|w| w.entity.is_none() && w.name == sys_name);
+            if on_level && unbound {
+                self.eliminate_destroy_in(id, sys_name, None);
             }
         }
     }

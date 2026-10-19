@@ -96,4 +96,6 @@ pub(in crate::level::scene) enum EliminateEvent {
     },
     /// Тело снято с уровня по-настоящему (`disappear`: `sub_5C6960` → `sub_51F590`, удаляющий деструктор).
     Destroy { entity: usize, name: String },
+    /// Тело перешло на сторону игрока (`sub_5287F0` → `sub_54B1B0(3, {тело, 1})` → `sub_5C2250` → событие 9 словаря задач): наблюдатель `sub_62CC60` подписан на 9 так же, как на 14, и снимает запись; заново тело добавил бы `sub_62CEA0`, но сторону 4 он отсекает.
+    JoinedPlayer { entity: usize, name: String },
 }

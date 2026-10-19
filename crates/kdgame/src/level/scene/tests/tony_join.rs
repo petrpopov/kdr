@@ -152,3 +152,39 @@ fn eliminate_completes_only_after_the_last_of_several_same_named_bodies() {
         "смерть последнего тела группы завершает eliminate"
     );
 }
+
+/// Перешедший на сторону игрока выбывает из `eliminate`, как убитый: `sub_5287F0` рассылает
+/// событие 9 словаря задач (`{ДИЗ 0x528AC9}` → `sub_5C2250`), на которое `sub_62C740` подписал
+/// тот же `sub_62CC60`, что и на смерть. Без этого взломанные роботы Синдиката держали
+/// `eliminate(syndicate,hide_fact)` ВЗ вечно, и эпизод 1 не кончался.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_body_that_joins_the_player_leaves_the_eliminate_count() {
+    kdr112_reset();
+    let mut house = real_level("h_sandbox");
+    let Some(mut park) = house.arrive_at_named_level("stone_park", None) else {
+        panic!("stone_park must load as a named-level destination");
+    };
+    kdr112_settle(&mut park, 200);
+    let police = police_bodies(&park);
+    let (&joiner, killed) = police
+        .split_last()
+        .expect("СТЕНД НЕ СОБРАЛСЯ: на stone_park нет полиции");
+    let killer = kdr112_body(&park, "player");
+    for &body in killed {
+        park.debug_kill_body(body, Some(killer));
+        kdr112_run_frames(&mut park, 3);
+    }
+    assert_eq!(
+        park_police_task(&park),
+        Some(crate::logic::pol::task::TaskState::NotCompleted),
+        "последний полицейский #{joiner} ещё на своей стороне"
+    );
+    assert!(park.recruit_into_player_squad(joiner));
+    kdr112_run_frames(&mut park, 3);
+    assert_eq!(
+        park_police_task(&park),
+        Some(crate::logic::pol::task::TaskState::Completed),
+        "перешедший к игроку снят с наблюдения — задача завершена"
+    );
+}
