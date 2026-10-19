@@ -32,11 +32,7 @@ impl GameScene {
         // Спавн-событие расстановки: каждое живое тело НЕигрока со своей группой (`subteam`, эквивалент `554120`) наблюдается всеми eliminate-задачами этой группы. Сторона игрока отфильтрована (`62CEA0`: player не добавляется никогда).
         let spawns: Vec<(usize, String, String)> = self
             .bodies()
-            .filter(|(_, placement)| {
-                !placement.subteam.trim().is_empty()
-                    && !placement.subteam.eq_ignore_ascii_case("none")
-                    && placement.team != crate::logic::squad::PLAYER_TEAM
-            })
+            .filter(|(_, placement)| watched_by_eliminate(placement))
             .map(|(index, placement)| {
                 (index, placement.sys_name.clone(), placement.subteam.clone())
             })
@@ -76,6 +72,8 @@ impl GameScene {
             self.poll_journal(campaign);
         });
         self.settle_rejoin_offer();
+        // Спавны и уничтожения от актов этого кадра — ДО сценарных смертей: в очереди они стояли раньше.
+        self.flush_script_eliminate_events();
         // Сценарные смерти, отложенные актами этого кадра (внутри `with` гибель реентрантна). Полный путь `sub_518BC0`: оповещение `3` с виновником, реплика смерти, стратегия гибели, снятие записи.
         let pending_kills = std::mem::take(&mut self.world.script_kill_queue);
         for (target, perpetrator) in pending_kills {
@@ -90,6 +88,30 @@ impl GameScene {
         }
         // Прогон скриптовой очереди кончился, а чей-то экипаж так и НЕ был подобран новым корпусом (носитель исчез без `spawnz`-продолжения — финал маршрута трамвая `china_train_01_move_3`). Остаток выбрасывается видимо на клетки вокруг СТАРОГО места носителя — путь гибели `sub_5824F0` (`{ДИЗ 0x582666}` показать фигуру + `sub_598770` на свободные клетки), тот же, что до заведения [`World::respawn_crew`].
         self.drop_stranded_respawn_crews();
+    }
+
+    /// Отдать кампании спавны и уничтожения, накопленные скриптовыми актами ([`World::script_eliminate_queue`]). Звать только вне `runtime::with`.
+    /// Без этого тела из `spawnz` не попадали в `eliminate`: на plaza ВЗ однажды выполненная `eliminate(syndicate,plaza)` не переоткрывалась
+    /// девятью бойцами `mayor_under_attack`, и «Синдикат зачищен» (`mayor_was_defended`) звучал сразу после ухода Сильвио.
+    pub(in crate::level::scene) fn flush_script_eliminate_events(&mut self) {
+        if self.world.script_eliminate_queue.is_empty() {
+            return;
+        }
+        let events = std::mem::take(&mut self.world.script_eliminate_queue);
+        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
+            for event in events {
+                match event {
+                    EliminateEvent::Spawn {
+                        entity,
+                        name,
+                        group,
+                    } => campaign.eliminate_spawn(&name, entity, &group),
+                    EliminateEvent::Destroy { entity, name } => {
+                        campaign.eliminate_destroy(&name, entity);
+                    }
+                }
+            }
+        });
     }
 
     /// Фолбэк ожидания пересадки — см. [`GameScene::pump_campaign`] и [`RespawnCrew`]. Выбрасывает только ПРОСРОЧЕННЫЕ записи (дедлайн 2 с): межкадровые разрывы листьев не должны превращать переезд в высадку на месте посадки.
@@ -165,3 +187,12 @@ impl GameScene {
 
 /// Как часто форма уровня опрашивает дневник на изменения, секунды. ≙ `GameFormImp+85`, конструктор формы пишет `1051931443` = `0x3EB33333` = `0.35f32` (`{ДИЗ 0x55DE70}`); сам опрос — голова `GameFormImp::Do` (`sub_569F30`), гейтится прохождением часов уровня (`dword_70D960`) мимо следующего срока (`this+84`).
 pub(in crate::level::scene) const JOURNAL_POLL_PERIOD: f32 = 0.35;
+
+/// Наблюдает ли тело задача `eliminate`: НЕигрок со своей группой (`subteam`, эквивалент `554120`); сторону игрока `62CEA0` не добавляет никогда.
+pub(in crate::level::scene) fn watched_by_eliminate(
+    placement: &crate::logic::placement::PopulationPlacement,
+) -> bool {
+    !placement.subteam.trim().is_empty()
+        && !placement.subteam.eq_ignore_ascii_case("none")
+        && placement.team != crate::logic::squad::PLAYER_TEAM
+}

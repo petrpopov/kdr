@@ -414,7 +414,10 @@ fn camfollow_last_in_a_bracketed_sequence_is_skipped_and_the_scene_goes_on() {
         "только два camfocus: узел со скобками не наводил камеру ни разу"
     );
     // Два camfocus по 0.5 с при шаге 0.25 — без секунды `wait(1)`.
-    assert!(frames < 10, "wait(1) в отклонённом узле не ждали: {frames} кадров");
+    assert!(
+        frames < 10,
+        "wait(1) в отклонённом узле не ждали: {frames} кадров"
+    );
 }
 
 /// Тела не было в момент `start` ⇒ `camfollow` не наведётся никогда, даже когда тело появится.

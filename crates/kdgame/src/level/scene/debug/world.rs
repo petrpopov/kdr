@@ -490,6 +490,7 @@ impl GameScene {
     pub fn debug_spawn_at(&mut self, sys_id: &str, hex: usize) -> usize {
         let before: std::collections::BTreeSet<usize> = self.body_numbers().collect();
         let placed = self.script_spawn(sys_id);
+        self.flush_script_eliminate_events();
         if placed == 0 {
             return 0;
         }

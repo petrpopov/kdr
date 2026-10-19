@@ -80,4 +80,20 @@ pub(in crate::level::scene) struct World {
     /// Отложенные сценарные смерти (`die(X)`/`kill(A,B)`): акт идёт внутри `runtime::with`, а гибель рассылает оповещение через тот же `with` (реентрантно нельзя),
     /// поэтому заявка кладётся сюда и выполняется в [`GameScene::pump_campaign`] после прогона очереди.
     pub(in crate::level::scene) script_kill_queue: Vec<(String, Option<String>)>,
+    /// Спавны и уничтожения тел от скриптовых актов (`spawnz`, `disappear`) для задач `eliminate`: акт идёт внутри `runtime::with`, словарь задач живёт там же,
+    /// поэтому события копятся здесь в порядке появления и уходят в кампанию в [`GameScene::pump_campaign`] после прогона очереди ([`GameScene::flush_script_eliminate_events`]).
+    pub(in crate::level::scene) script_eliminate_queue: Vec<EliminateEvent>,
+}
+
+/// Событие словаря TaskDatabase для `eliminate` ≙ спавн (`62CEA0`) и деструкция (сигнал 14, `62CC60`) сущности.
+#[derive(Debug, Clone)]
+pub(in crate::level::scene) enum EliminateEvent {
+    /// Тело НЕигрока со своей группой появилось на уровне.
+    Spawn {
+        entity: usize,
+        name: String,
+        group: String,
+    },
+    /// Тело снято с уровня по-настоящему (`disappear`: `sub_5C6960` → `sub_51F590`, удаляющий деструктор).
+    Destroy { entity: usize, name: String },
 }

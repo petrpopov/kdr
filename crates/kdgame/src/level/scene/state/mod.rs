@@ -61,4 +61,4 @@ pub(in crate::level::scene) use self::ui_root::{ScrollHold, UiRoot};
 mod level_data;
 pub(in crate::level::scene) use self::level_data::LevelData;
 mod world;
-pub(in crate::level::scene) use self::world::World;
+pub(in crate::level::scene) use self::world::{EliminateEvent, World};

@@ -8,6 +8,17 @@ impl GameScene {
     /// Тело `disappear` по номерам: всё, что глагол делает после выбора тел по имени.
     pub(in crate::level::scene) fn disappear_numbers(&mut self, bodies: &[usize]) {
         let bodies = bodies.to_vec();
+        // Удаление — деструкция сущности, сигнал 14 словаря задач: `eliminate` снимает наблюдаемого, как при смерти (иначе ушедший Сильвио навсегда держал бы `eliminate(syndicate,plaza)` открытой).
+        for &number in &bodies {
+            if let Some(placement) = self.try_body(number) {
+                self.world
+                    .script_eliminate_queue
+                    .push(EliminateEvent::Destroy {
+                        entity: number,
+                        name: placement.sys_name.clone(),
+                    });
+            }
+        }
         // Наглядная часть снимается ПЕРВОЙ, как у оригинала: `{ДИЗ 0x5C69DF..0x5C69F3}` `sub_5C6960` зовёт `sub_5164E0` (→ `sub_546430`, снять узел со сцены) вплотную перед `sub_51F590`.
         // ⚠️ У СМЕРТИ этой пары нет — узел остаётся и становится трупом (`undraw_bodies`). У порта порядок ещё и обязателен: рисуемый индекс лежит в записи, после `erase` спрашивать было бы не у кого.
         self.undraw_bodies(&bodies);
@@ -112,6 +123,20 @@ impl GameScene {
             .body_numbers()
             .filter(|number| !before.contains(number))
             .collect();
+        // Спавн-событие для `eliminate` (`62CEA0`) — как у расстановки входа, только позже: кампания сейчас занята актом.
+        for &number in &fresh {
+            if let Some(placement) = self.try_body(number) {
+                if watched_by_eliminate(placement) {
+                    self.world
+                        .script_eliminate_queue
+                        .push(EliminateEvent::Spawn {
+                            entity: number,
+                            name: placement.sys_name.clone(),
+                            group: placement.subteam.clone(),
+                        });
+                }
+            }
+        }
         self.world.last_spawnz = (sys_id.to_owned(), fresh);
         placed
     }

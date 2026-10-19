@@ -137,3 +137,85 @@ fn eliminate_quest_task_completes_on_wiping_the_group() {
     talk(&mut scene, "bartolomiu");
     assert_eq!(quest_state("q"), Some(QuestState::Completed));
 }
+
+/// Тела скриптового `spawnz` тоже наблюдаются (`62CEA0` на каждый спавн, не только на расстановку входа), а `disappear` снимает их, как смерть (удаление ≙ деструкция, сигнал 14).
+/// Живой случай ВЗ, plaza: `mayor_under_attack` = `spawnz(soldier_b)&spawnz(soldier_a)&spawnz(silvio)…&disappear(silvio)&inc(mayor_attack)`, а `mayor_was_defended` ждёт
+/// `completed(eliminate(syndicate,plaza))&mayor_attack=1`. Однажды выполненная задача не переоткрывалась новыми бойцами — «Синдикат зачищен» звучал сразу после ухода Сильвио.
+#[test]
+fn script_spawned_bodies_reopen_eliminate_and_disappear_removes_them() {
+    let spawn = "strigger s = on_talk(controller) : spawnz(specops).";
+    let group = {
+        let mut probe = level(format!("counter c; {spawn}"));
+        talk(&mut probe, "controller");
+        let group = probe
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "specops" && !placement.is_gone())
+            .map(|(_, placement)| placement.subteam.clone())
+            .expect("spawnz(specops) ставит тела на h_house");
+        group
+    };
+    assert!(!group.trim().is_empty() && !group.eq_ignore_ascii_case("none"));
+    let source = format!(
+        "counter c; counter fired=0; {spawn} \
+         strigger again = on_talk(bartolomiu) & completed(eliminate({group},h_house)) : spawnz(specops). \
+         strigger gone = on_talk(tony) : disappear(specops). \
+         trigger t = completed(eliminate({group},h_house)) : inc(fired)."
+    );
+    let mut scene = level(source);
+    // Тела группы, стоящие на карте с входа, — в счёт; убираем их настоящей смертью.
+    let members: Vec<usize> = scene
+        .bodies()
+        .filter(|(_, placement)| placement.subteam == group && !placement.is_gone())
+        .map(|(index, _)| index)
+        .collect();
+    for index in members {
+        if scene.body(index).team != kdgame::logic::squad::PLAYER_TEAM {
+            scene.debug_kill_body(index, None);
+        }
+    }
+    settle(&mut scene);
+    let before = counter("fired").expect("счётчик объявлен");
+
+    // spawnz: новые бойцы обязаны переоткрыть задачу — пока они живы, «зачищено» не срабатывает.
+    talk(&mut scene, "controller");
+    settle(&mut scene);
+    let spawned: Vec<usize> = scene
+        .bodies()
+        .filter(|(_, placement)| placement.sys_name == "specops" && !placement.is_gone())
+        .map(|(index, _)| index)
+        .collect();
+    assert!(!spawned.is_empty(), "spawnz(specops) поставил тела");
+    assert_eq!(
+        counter("fired"),
+        Some(before),
+        "живые тела из spawnz держат eliminate открытой"
+    );
+
+    // Все убиты — задача выполнена.
+    for index in spawned {
+        scene.debug_kill_body(index, None);
+        settle(&mut scene);
+    }
+    assert_eq!(
+        counter("fired"),
+        Some(before + 1),
+        "последний убитый из spawnz замыкает eliminate"
+    );
+
+    // Повторный spawnz переоткрывает, disappear (не смерть) снова замыкает.
+    talk(&mut scene, "bartolomiu");
+    settle(&mut scene);
+    assert!(
+        scene
+            .bodies()
+            .any(|(_, placement)| placement.sys_name == "specops" && !placement.is_gone()),
+        "второй spawnz поставил тела"
+    );
+    talk(&mut scene, "tony");
+    settle(&mut scene);
+    assert_eq!(
+        counter("fired"),
+        Some(before + 2),
+        "disappear снимает наблюдаемых, как смерть: задача снова выполнена"
+    );
+}

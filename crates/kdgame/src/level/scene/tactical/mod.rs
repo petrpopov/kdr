@@ -5,6 +5,7 @@ mod boarding;
 mod body_skin;
 mod body_transforms;
 mod campaign;
+pub(in crate::level::scene) use self::campaign::watched_by_eliminate;
 mod click;
 mod combat_mode;
 mod concurrent_orders;
