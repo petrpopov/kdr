@@ -1181,7 +1181,11 @@ fn a_player_mechanic(scene: &mut GameScene, hex: usize) -> usize {
 /// Первый свободный гекс из ОБЛОЧКИ габарита носителя ([`carrier::drop_cells`]) — где игрок встал бы, чтобы сесть.
 fn a_free_cell_beside(scene: &GameScene, carrier: usize, step_back: usize) -> usize {
     let placement = scene.body(carrier);
-    let grid = scene.debug_grid().expect("china_town ships a grid");
+    let grid = scene
+        .world
+        .sealed_grid
+        .as_ref()
+        .expect("china_town ships a grid");
     let occupied: Vec<bool> = (0..grid.hexes.len())
         .map(|hex| scene.debug_occupant_of_hex(hex).is_some())
         .collect();

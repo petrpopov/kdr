@@ -110,9 +110,15 @@ pub const NO_DRIVER_KEY: &str = "gf_no_driver";
 /// стоимость берётся у клетки-ИСТОЧНИКА. Клетка, соседняя двум клеткам габарита, попадает в список
 /// ДВАЖДЫ и вдвое вероятнее достаётся (`sub_598770` тянет равномерным `sub_510C20`); «уникальные»
 /// клетки поменяли бы распределение. `occupied` — по номеру гекса, `запись+48`.
+///
+/// Сетка — РАБОЧАЯ, запечатанная ([`crate::logic::hex::SealedGrid`]): `dword_70FC4C`, из которого
+/// читает `sub_55C560`, — тот же объект, что запечатывает загрузчик `sub_532750` (`dword_70FC4C =
+/// this` в его же конструкторе). У сырой `.grid` ребро СВОБОДНОЙ клетки в сторону стены стоит `0`
+/// (запрет пишет только запечатка), и высадка ставила бойца в стену, откуда не выйти: west_giga ВЗ,
+/// клетка 6749 рядом с танком (все шесть рёбер `100`).
 #[must_use]
 pub fn drop_cells(
-    grid: &crate::logic::grid::Grid,
+    grid: &crate::logic::hex::SealedGrid,
     occupied: &[bool],
     hex: usize,
     rings: usize,
@@ -301,9 +307,15 @@ impl CrewStrategy {
 mod tests {
     use super::*;
     use crate::logic::grid::{Grid, Hex};
+    use crate::logic::hex::SealedGrid;
     use crate::logic::registry::{TEAM_CREATED, TEAM_ENEMY, TEAM_PLAYER_SQUAD};
 
     // `sub_55C0D0` / `sub_55C560`: клетки высадки.
+
+    /// Рабочая форма сетки, как у загрузчика (`sub_532750`).
+    fn sealed(grid: &Grid) -> SealedGrid {
+        SealedGrid::seal(grid.clone())
+    }
 
     /// Ровное поле `w × h`, все шесть рёбер каждой клетки проходимы (стоимость `0`).
     fn field(width: usize, height: usize) -> Grid {
@@ -329,7 +341,7 @@ mod tests {
         let grid = field(5, 5);
         let here = grid.index(2, 2).expect("клетка есть");
         let mut occupied = vec![false; grid.hexes.len()];
-        let all = drop_cells(&grid, &occupied, here, 0);
+        let all = drop_cells(&sealed(&grid), &occupied, here, 0);
         assert_eq!(
             all.len(),
             6,
@@ -343,7 +355,7 @@ mod tests {
         // Занимаем двоих соседей: они обязаны исчезнуть, остальные остаться.
         occupied[all[0]] = true;
         occupied[all[3]] = true;
-        let left = drop_cells(&grid, &occupied, here, 0);
+        let left = drop_cells(&sealed(&grid), &occupied, here, 0);
         assert_eq!(left.len(), 4, "занятые клетки не отброшены: {left:?}");
         assert!(!left.contains(&all[0]) && !left.contains(&all[3]));
         // ...и это НЕ дополнение: оставшиеся четыре те же, что были свободны.
@@ -358,26 +370,39 @@ mod tests {
         let mut grid = field(5, 5);
         let here = grid.index(2, 2).expect("клетка есть");
         let occupied = vec![false; grid.hexes.len()];
-        assert_eq!(drop_cells(&grid, &occupied, here, 0).len(), 6);
+        assert_eq!(drop_cells(&sealed(&grid), &occupied, here, 0).len(), 6);
 
         // Ровно порог: 80 уже стена.
         grid.hexes[here].costs[0] = 80;
         assert_eq!(
-            drop_cells(&grid, &occupied, here, 0).len(),
+            drop_cells(&sealed(&grid), &occupied, here, 0).len(),
             5,
             "стоимость ровно 80 пропущена: сравнение не `>=`"
         );
         // На единицу меньше проходимо.
         grid.hexes[here].costs[0] = 79;
-        assert_eq!(drop_cells(&grid, &occupied, here, 0).len(), 6);
+        assert_eq!(drop_cells(&sealed(&grid), &occupied, here, 0).len(), 6);
         // Стоимость у СОСЕДА на выдачу не влияет: читается у источника.
-        let neighbour = drop_cells(&grid, &occupied, here, 0)[0];
-        grid.hexes[neighbour].costs = [100; 6];
+        let neighbour = drop_cells(&sealed(&grid), &occupied, here, 0)[0];
+        grid.hexes[neighbour].costs = [100, 0, 0, 0, 0, 0];
         assert_eq!(
-            drop_cells(&grid, &occupied, here, 0).len(),
+            drop_cells(&sealed(&grid), &occupied, here, 0).len(),
             6,
             "стоимость прочитана у соседа, а не у клетки-источника"
         );
+    }
+
+    /// Сплошной сосед (все шесть рёбер стена) в круг не попадает: ребро К нему у источника закрывает запечатка загрузчика, а не сам `sub_55C560`. На сырой сетке ребро стоит `0`, и высадка ставила бойца в стену, откуда не выйти (west_giga ВЗ, клетка 6749 у танка).
+    #[test]
+    fn a_solid_neighbour_is_no_drop_cell_once_the_grid_is_sealed() {
+        let mut grid = field(5, 5);
+        let here = grid.index(2, 2).expect("клетка есть");
+        let occupied = vec![false; grid.hexes.len()];
+        let wall = drop_cells(&sealed(&grid), &occupied, here, 0)[0];
+        grid.hexes[wall].costs = [100; 6];
+        let cells = drop_cells(&sealed(&grid), &occupied, here, 0);
+        assert_eq!(cells.len(), 5, "стена осталась в круге высадки: {cells:?}");
+        assert!(!cells.contains(&wall));
     }
 
     /// Край поля: соседи за границей выпадают (`{ДИЗ 0x55C5D2..0x55C5E4}`, четыре сравнения с шириной и высотой), функция не паникует и не заворачивает координаты.
@@ -386,7 +411,7 @@ mod tests {
         let grid = field(4, 4);
         let occupied = vec![false; grid.hexes.len()];
         let corner = grid.index(0, 0).expect("угол есть");
-        let cells = drop_cells(&grid, &occupied, corner, 0);
+        let cells = drop_cells(&sealed(&grid), &occupied, corner, 0);
         assert!(cells.len() < 6, "у угла шесть соседей: границы потеряны");
         assert!(!cells.is_empty(), "у угла не осталось ни одного соседа");
         for cell in cells {
@@ -394,7 +419,7 @@ mod tests {
             assert!(x < grid.width && y < grid.height);
         }
         // Номер клетки вне сетки: пустая выдача, не паника.
-        assert!(drop_cells(&grid, &occupied, grid.hexes.len(), 0).is_empty());
+        assert!(drop_cells(&sealed(&grid), &occupied, grid.hexes.len(), 0).is_empty());
     }
 
     /// Повторы НЕ отсеиваются: пометка `-2` в `sub_55C560` пишется (`{ДИЗ 0x55C643}`) и не читается, так что клетка, соседняя с двумя клетками габарита, в списке дважды (жребий `sub_598770` меняется). Краснеет на `dedup`/`HashSet`.
@@ -404,7 +429,7 @@ mod tests {
         let here = grid.index(4, 4).expect("клетка есть");
         let occupied = vec![false; grid.hexes.len()];
         // Средний габарит: шесть клеток первого кольца, у каждой по шесть соседей.
-        let cells = drop_cells(&grid, &occupied, here, 1);
+        let cells = drop_cells(&sealed(&grid), &occupied, here, 1);
         assert_eq!(cells.len(), 36, "шесть клеток кольца по шесть соседей");
         let mut unique = cells.clone();
         unique.sort_unstable();
@@ -418,7 +443,7 @@ mod tests {
         // ...и исчезает целиком, стоит носителю занять свою клетку.
         let mut occupied = occupied;
         occupied[here] = true;
-        assert!(!drop_cells(&grid, &occupied, here, 1).contains(&here));
+        assert!(!drop_cells(&sealed(&grid), &occupied, here, 1).contains(&here));
     }
 
     /// Оболочка габарита у `sub_55C0D0` — `1 / 6 / 12`, а не `1 / 7 / 19`: `{ДИЗ 0x55C139/0x55C187}` развилка по `прототип+0x30` собирает РАЗНЫЕ наборы (у среднего своя клетка не входит, у крупного ни своя, ни первое кольцо); занятость

@@ -974,7 +974,7 @@ fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
     // Высадка возвращает фигуру: та же длина списка и тот же слот.
     scene.world.selected = Some(ours);
     scene.cursor.manager = crate::logic::cursor_manager::CursorManager::Landing;
-    let grid = scene.debug_grid().expect("grid").clone();
+    let grid = scene.world.sealed_grid.clone().expect("grid");
     let free = vec![false; grid.hexes.len()];
     if let Some(hex) = crate::logic::carrier::drop_cells(
         &grid,

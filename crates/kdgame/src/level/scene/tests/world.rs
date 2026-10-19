@@ -30,7 +30,11 @@ fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
     }
 
     // Снимок занятости и список законных мест — ДО высадки, теми же дверями, что сама высадка.
-    let grid = scene.world.grid.clone().expect("h_house несёт сетку");
+    let grid = scene
+        .world
+        .sealed_grid
+        .clone()
+        .expect("h_house несёт сетку");
     let occupied: Vec<bool> = scene
         .occupancy_by_hex()
         .iter()
@@ -1073,7 +1077,11 @@ fn a_shipment_click_walks_the_selected_body_to_the_vehicle_and_seats_him() {
     // ДВЕ клетки от габарита: маршрут подхода обязан быть непустым (при клетке вплотную `sub_5683A0` ходьбы не строит, посадка идёт сразу).
     let near = a_free_cell_beside(&scene, jeep, 4);
     let start_hex = {
-        let grid = scene.debug_grid().expect("china_town ships a grid");
+        let grid = scene
+            .world
+            .sealed_grid
+            .as_ref()
+            .expect("china_town ships a grid");
         let occupied: Vec<bool> = (0..grid.hexes.len())
             .map(|hex| scene.debug_occupant_of_hex(hex).is_some())
             .collect();
@@ -1525,10 +1533,10 @@ fn boarding_and_landing_in_combat_each_take_eight_move_points() {
     );
 }
 
-/// Клетка выхода — ТОЛЬКО из круга клеток вокруг габарита носителя («высаживается в любом месте карты, даже на другом конце»): клик на дальний конец карты выбирает БЛИЖАЙШУЮ клетку круга, а не гекс под курсором.
+/// Клетка выхода — та, что под курсором, и только из круга вокруг габарита носителя (`sub_562B30`: пометка `-2` у клетки, иначе `gf_no_land_zone`). Клик на дальний конец карты бойца не высаживает вовсе («высадился куда-то между машинами и застрял»); клик по клетке круга ставит ровно на неё.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn a_landing_click_lands_within_the_carriers_drop_ring_only() {
+fn a_landing_click_lands_only_on_the_drop_cell_under_the_cursor() {
     let Some(mut scene) = china_town_for_vehicles() else {
         return;
     };
@@ -1561,14 +1569,23 @@ fn a_landing_click_lands_within_the_carriers_drop_ring_only() {
     let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
     assert_eq!(manager, CursorManager::Landing);
     scene.debug_tactical_click();
+    assert_eq!(
+        scene.debug_body_carrier(moru),
+        Some(jeep),
+        "клик мимо круга высадки высадил бойца"
+    );
 
+    // Клетка круга под курсором: выход ровно на неё.
+    let target = a_free_cell_beside(&scene, jeep, 0);
+    scene.debug_set_cursor_hex(Some(target));
+    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+    assert_eq!(manager, CursorManager::Landing);
+    scene.debug_tactical_click();
     assert_eq!(scene.debug_body_carrier(moru), None, "боец не вышел");
-    let (mx, my) = grid
-        .coords(scene.body(moru).hex)
-        .expect("клетка высадки валидна");
-    assert!(
-        (mx.abs_diff(jx) <= rings + 2) && (my.abs_diff(jy) <= rings + 2),
-        "вышел на ({mx},{my}) — вне круга высадки вокруг машины ({jx},{jy})"
+    assert_eq!(
+        scene.body(moru).hex,
+        target,
+        "вышел не на клетку под курсором"
     );
 }
 

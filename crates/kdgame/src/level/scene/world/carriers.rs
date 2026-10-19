@@ -192,7 +192,7 @@ impl GameScene {
     /// (строка `0x6954D0`, `{ДИЗ 0x59899C}`), отказ уровня; порт прекращает высадку и отвечает
     /// `false` (шов [`crate::logic::ai_bus::BusWorld::drop_passengers`]).
     pub(in crate::level::scene) fn drop_all_passengers(&mut self, carrier: usize) -> bool {
-        let Some(grid) = self.world.grid.as_ref() else {
+        let Some(grid) = self.world.sealed_grid.as_ref() else {
             return false;
         };
         let Some(placement) = self.try_body(carrier) else {

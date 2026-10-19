@@ -234,9 +234,9 @@ impl GameScene {
         }
     }
 
-    /// ≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре — «выйти из техники здесь». Селектор даёт `Landing` сидящему в машине выделенному бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА (`this+1/+2` менеджера) в активность `sub_5AD740(сущность, клетка, 0x8083)`.
-    /// Клетка выхода у порта: свободная под курсором; если её нет (тело) или занята — ближайшая к курсору из свободных вокруг габарита носителя ([`carrier::drop_cells`], тот же список, что у `sub_598770`). Правило выбора клетки у `Landing`-активности не разобрано — расхождение.
-    /// Цена — [`Self::the_passenger_cannot_afford`] с [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`]: `gf_no_mps` в бою; цена из образа — 8, списывается при выходе ([`Self::charge_the_passenger`]).
+    /// ≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре — «выйти из техники здесь». Селектор даёт `Landing` сидящему в машине выделенному бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ПОД КУРСОРОМ (`this+1/+2` менеджера, их пишет `test`) в активность `sub_5AD740(сущность, клетка, 0x8083)`.
+    /// Проверки — `test` `sub_562B30` в его порядке `{ПСК 0x562B30}`: выделенного человека нет — `gf_no_hum`; не сидит — `gf_not_in_crew`; курсор не на клетке карты — `gf_out_of_lvl`; у клетки нет пометки `-2` (её ставит `sub_55C560` только клеткам круга высадки, [`carrier::drop_cells`]) — `gf_no_land_zone`; в бою МП меньше цены — `gf_no_mps`. Ближайшую клетку круга оригинал НЕ подбирает: клик мимо круга ничего не делает.
+    /// Цена — [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`] (`dword_703F50`, 8 из образа), списывается при выходе ([`Self::charge_the_passenger`]).
     pub(in crate::level::scene) fn alight_at_cursor(&mut self) {
         let Some(passenger) = self.world.selected else {
             return;
@@ -244,16 +244,16 @@ impl GameScene {
         let Some(carrier) = self.carrier_of(passenger) else {
             return;
         };
-        let price = self.landing_price();
-        if self.the_passenger_cannot_afford(passenger, price) {
-            self.post_str_res("gf_no_mps");
-            return;
-        }
         let cursor_hex = match self.cursor.pick {
             Some(Pick::Hex { hex, .. }) => Some(hex),
+            Some(Pick::Body { id, .. }) => self.try_body(id as usize).map(|body| body.hex),
             _ => None,
         };
-        let Some(grid) = self.world.grid.as_ref() else {
+        let Some(cell) = cursor_hex else {
+            self.post_str_res("gf_out_of_lvl");
+            return;
+        };
+        let Some(grid) = self.world.sealed_grid.as_ref() else {
             return;
         };
         let Some(placement) = self.try_body(carrier) else {
@@ -266,35 +266,20 @@ impl GameScene {
             .iter()
             .map(Option::is_some)
             .collect();
-        // Точка, ОТ которой меряется «ближайшая» клетка: курсор, а без него сам выходящий пассажир.
-        let from_xy: [f32; 2] = cursor_hex
-            .and_then(|hex| grid.coords(hex))
-            .map(|(x, y)| [x as f32, y as f32])
-            .or_else(|| {
-                let here = self.try_body(passenger)?.hex;
-                let (x, y) = grid.coords(here)?;
-                Some([x as f32, y as f32])
-            })
-            .unwrap_or([0.0, 0.0]);
-        let nearest_to_cursor = |cells: &[usize]| -> Option<usize> {
-            cells.iter().copied().min_by(|&a, &b| {
-                let distance = |hex: usize| {
-                    let (x, y) = grid.coords(hex).unwrap_or((0, 0));
-                    (x as f32 - from_xy[0]).powi(2) + (y as f32 - from_xy[1]).powi(2)
-                };
-                distance(a).total_cmp(&distance(b))
-            })
-        };
-        // Клетка выхода — ТОЛЬКО из круга вокруг габарита НОСИТЕЛЯ (`carrier::drop_cells`, тот же список, что у `sub_598770`/`sub_55C0D0`). «Свободная клетка курсора» отпускала бойца на любой хекс карты, а курсор при `Landing` лишь ВЫБИРАЕТ ближайшую клетку круга.
-        let target = nearest_to_cursor(&carrier::drop_cells(grid, &occupied, carrier_hex, rings));
-        let Some(cell) = target else {
+        if !carrier::drop_cells(grid, &occupied, carrier_hex, rings).contains(&cell) {
             eprintln!(
-                "kdr level {}: no free drop cell around vehicle #{carrier} for body \
-                 #{passenger} -- staying aboard",
+                "kdr level {}: hex {cell} is not a drop cell of vehicle #{carrier} -- \
+                 gf_no_land_zone (sub_562B30)",
                 self.level.name
             );
+            self.post_str_res("gf_no_land_zone");
             return;
-        };
+        }
+        let price = self.landing_price();
+        if self.the_passenger_cannot_afford(passenger, price) {
+            self.post_str_res("gf_no_mps");
+            return;
+        }
         // Активность высадки `sub_5AD740` → слот 5 стратегии (`sub_5814D0`) + постановка на клетку (`sub_547930` + `sub_55CD10`); у порта обе двери уже есть.
         self.note_activity_started(passenger);
         self.unboard_passenger(carrier, passenger);

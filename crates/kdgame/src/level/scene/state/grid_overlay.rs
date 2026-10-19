@@ -100,7 +100,7 @@ impl GridOverlay {
     ///   побеждает;
     /// * `front`/`joint` — [`AnchoredOverlay::front`]/[`AnchoredOverlay::joint`] (цепочка
     ///   `sub_5C1E80` → `sub_55C270` → `sub_55D3B0` → `sub_55A080`, почему кэш по якорю — в доке
-    ///   [`AnchoredOverlay`]); `land` всегда пуст. Волновые запросы получают
+    ///   [`AnchoredOverlay`]); `land` — круг высадки выделенного сидящего (`sub_526FB0`), иначе пуст. Волновые запросы получают
     ///   [`World::occupancy_by_hex`]: поставленное тело блокирует флуд.
     ///   Когда `front` перестраивается: подсветка дальности — слой `1` оригинала (`sub_5478C0(1,
     /// …)`), публикуют его ровно две функции: `sub_527060(entity)` (флуд `sub_55C270(…, 0, 3)`,
@@ -150,21 +150,21 @@ impl GridOverlay {
             .iter()
             .filter_map(|&index| grid.hexes.get(index).map(|hex| hex.center))
             .collect();
-        // У ВЫДЕЛЕННОГО СИДЯЩЕГО нет диапазона ходьбы — его «фронт» это круг клеток высадки вокруг НОСИТЕЛЯ ([`crate::logic::carrier::drop_cells`], тот же список, что выбирает клетку клика [`GameScene::alight_at_cursor`]): «вокруг машины с выделенным персонажем должен быть круг активных точек, куда он может высадиться» (просьба владельца).
-        // Волна от собственной клетки сидящего не строится вовсе: его клетка — точка посадки, давно не его. Поведение оригинала для этого случая не разведано — ОТСТУПЛЕНИЕ.
+        let Some(sealed) = world.sealed_grid.as_ref() else {
+            return GridOverlayLayers::default();
+        };
+        // У ВЫДЕЛЕННОГО СИДЯЩЕГО волны нет: `sub_572720` спрашивает носителя (`sub_515EE0`) и вместо волны `sub_527060` зовёт `sub_526FB0` — круг клеток высадки вокруг НОСИТЕЛЯ ([`crate::logic::carrier::drop_cells`], те же клетки, только по которым и проходит клик [`GameScene::alight_at_cursor`]) в слой `3` (`land`).
         let carrier_of = |number: usize| world.entities.payload(number).and_then(Body::carrier);
         if let Some(selected) = world.selected.filter(|&index| carrier_of(index).is_some()) {
             return self.seated_drop_layers(
                 world,
                 grid,
+                sealed,
                 selected,
                 walking_path,
                 &inputs.open_exits,
             );
         }
-        let Some(sealed) = world.sealed_grid.as_ref() else {
-            return GridOverlayLayers::default();
-        };
         let Some(anchor_hex) = inputs.anchor_hex else {
             return GridOverlayLayers {
                 // Тот же гейт `sub_522910` index-0, что у полного пути ниже.
@@ -202,11 +202,12 @@ impl GridOverlay {
         }
     }
 
-    /// Слои для выделенного СИДЯЩЕГО: «фронт» — круг клеток высадки вокруг носителя.
+    /// Слои для выделенного СИДЯЩЕГО: `land` — круг клеток высадки вокруг носителя (`sub_526FB0`: `sub_55C0D0`, затем `sub_546870(3, клетки)`).
     fn seated_drop_layers(
         &self,
         world: &World,
         grid: &Grid,
+        sealed: &SealedGrid,
         selected: usize,
         walking_path: Vec<[f32; 3]>,
         open_exits: &[u8],
@@ -223,26 +224,20 @@ impl GridOverlay {
             .iter()
             .map(Option::is_some)
             .collect();
-        let landing =
-            carrier::drop_cells(grid, &occupied, placement.hex, placement.footprint_rings)
-                .into_iter()
-                .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
-                .collect();
-        // ≙ `sub_585D60` {ПСК 0x585D60}: фронт-слой (зелёную зону) оригинал рисует ТОЛЬКО в бою — `v3 = sub_5C3800(); if (v3 == 0 && слой включён) рисовать`. Это СЛОТ на отрисовке, не на содержимом, поэтому круг высадки гейтится тем же условием: вне боя слой погашен ЦЕЛИКОМ, какого бы содержимого ни нёс.
-        let front = if self.marks_wave_front && world.combat.current {
-            landing
-        } else {
-            Vec::new()
-        };
+        // ≙ `sub_585D60` {ПСК 0x585D60}: слой `3` (`this+6084`) рисуется при своём флаге без проверки боя — в отличие от `front` (`this+2028`, только в бою). Флаг `land` форсирован включённым (`sub_522910` индекс 3), поэтому круг высадки виден и вне боя.
+        let land = carrier::drop_cells(sealed, &occupied, placement.hex, placement.footprint_rings)
+            .into_iter()
+            .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
+            .collect();
         GridOverlayLayers {
             path: if self.marks_path {
                 walking_path
             } else {
                 Vec::new()
             },
-            front,
+            front: Vec::new(),
             joint: GameScene::joint_hexes(grid, open_exits),
-            land: Vec::new(),
+            land,
         }
     }
 

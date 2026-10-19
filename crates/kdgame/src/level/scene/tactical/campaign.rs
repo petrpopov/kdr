@@ -146,7 +146,7 @@ impl GameScene {
                 .collect();
             let mut cells = self
                 .world
-                .grid
+                .sealed_grid
                 .as_ref()
                 .map(|grid| carrier::drop_cells(grid, &occupied, crew.hex, crew.rings))
                 .unwrap_or_default();

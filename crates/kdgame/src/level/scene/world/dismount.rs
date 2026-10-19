@@ -84,7 +84,7 @@ impl GameScene {
             .iter()
             .map(Option::is_some)
             .collect();
-        let Some(grid) = self.world.grid.as_ref() else {
+        let Some(grid) = self.world.sealed_grid.as_ref() else {
             return DismountOutcome::NoRoom;
         };
         let cells = crate::logic::carrier::drop_cells(grid, &occupied, hex, rings);

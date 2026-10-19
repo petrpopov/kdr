@@ -345,10 +345,10 @@ fn cursor_route_cost_is_none_with_no_cursor_target() {
     assert_eq!(scene.cursor_route_cost(), None);
 }
 
-/// Фронт подсветки выделенного СИДЯЩЕГО — круг клеток высадки вокруг носителя (`carrier::drop_cells`), а не волна ходьбы от устаревшей точки посадки («должен быть круг активных точек, куда он может высадиться»).
+/// У выделенного СИДЯЩЕГО волны нет: `sub_572720` зовёт `sub_526FB0`, и круг клеток высадки вокруг носителя (`carrier::drop_cells`) ложится в слой `3` (`land`), а не во фронт ходьбы («должен быть круг активных точек, куда он может высадиться»).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn a_seated_body_wave_front_is_the_carriers_landing_ring() {
+fn a_seated_body_lights_the_carriers_landing_ring() {
     let Some(mut scene) = china_town_for_vehicles() else {
         return;
     };
@@ -360,15 +360,16 @@ fn a_seated_body_wave_front_is_the_carriers_landing_ring() {
 
     let layers = scene.grid_overlay_layers();
     assert!(
-        !layers.front.is_empty(),
+        !layers.land.is_empty(),
         "круг высадки обязан подсвечиваться"
     );
+    assert!(layers.front.is_empty(), "волны ходьбы у сидящего нет");
     let grid = scene.debug_grid().expect("china_town ships a grid").clone();
     let (jx, jy) = grid
         .coords(scene.body(jeep).hex)
         .expect("hex джипа валиден");
     let rings = scene.body(jeep).footprint_rings;
-    for point in &layers.front {
+    for point in &layers.land {
         let hex = grid
             .hexes
             .iter()

@@ -52,6 +52,7 @@ impl GameScene {
     }
 
     /// ЕДИНСТВЕННЫЙ гейт на всех путях в [`Self::select`]: `Select`/`Use` в [`Self::handle_tactical_click`] и [`Self::debug_select`] зовут его, а не проверяют [`crate::logic::squad::can_select`] каждый по-своему (раньше проверка дублировалась на обоих местах вызова — разрыв «два места согласны по договорённости, а не по построению»). Возвращает, состоялся ли выбор; отказывает (и сообщает причину, с троттлингом — [`DebugFlags::refused_selection_diagnostics`]), когда `index` вне диапазона или гейт отказывает владеющему телу.
+    #[track_caller]
     pub(in crate::level::scene) fn try_select(&mut self, index: usize) -> bool {
         // Имя и команда снимаются копией: ниже пишется собственный список пожаловавшихся, живущий в той же сцене, что и тело.
         let Some((sys_name, team)) = self
@@ -94,7 +95,10 @@ impl GameScene {
     /// Единственный сеттер выделения — эквивалент `sub_56B0E0`, который разведка устанавливает как НЕЗАВИСИМЫЙ ОТ КОМАНДЫ (делает одно и то же для любого тела). Гейт по команде — [`Self::try_select`] ([`crate::logic::squad::can_select`]), по выводу брифа «овладение — это снятие двух проверок на местах вызова, а не новая механика в сеттере»: этот метод `possess_any` не проверяет вовсе и приватен (его зовут [`Self::try_select`] и [`Self::cycle_squad_selection`]/[`Self::select_squad_slot`], называющие уже-командные `player` тела).
     /// Печатает диагностическую строку, которую просил закрывающий чеклист расследования наложения персонажей (`sys_name`, `record`, индекс гекса, позиция в мире, дистанция до ближайшего ДРУГОГО тела) — в stderr, а не оверлеем: у сцены нет текстового композитинга для прямого-`wgpu` [`GpuScene`] (в отличие от Canvas-основы [`DiagnosticScene`] с совсем другим CPU-растровым путём), и строить его ради одной диагностики сочли вне объёма. Под [`DebugFlags::selection_diagnostics`] (по умолчанию `true`), а не безусловно: цикл `Tab`/`Shift+N` по отряду или капчура с выбором многих тел в цикле иначе спамили бы строкой при обычной игре.
     /// К той же строке добавляется снимок [`PopulationPlacement::movement`](crate::logic::placement::PopulationPlacement::movement) этого тела (`mp_per_hex`/`turn_start_mp`/вес/перегруз). Цена маршрута к цели под курсором НЕ включена: выбор лишь двигает [`Self::overlay_anchor_hex`] на этот вызов, а [`GridOverlay::anchored`] обновит только СЛЕДУЮЩИЙ [`Self::grid_overlay_layers`] (обычно следующий `render`), и [`Self::cursor_route_cost`] изнутри `select` почти всегда читал бы ПРОТУХШЕЕ поле прежнего якоря; метод остаётся публичным для вызывающего, который знает, что `grid_overlay_layers` в этом кадре отработал. Также добавляется, КОГО тело видит сейчас ([`Self::visible_bodies`], `crate::logic::vision`) — на ту же единственную диагностическую строку, не на новый HUD.
+    #[track_caller]
     pub(in crate::level::scene) fn select(&mut self, index: usize) {
+        // Кто выделил: место вызова в строке диагностики (выделения без щелчка по миру в логе иначе неотличимы).
+        let caller = std::panic::Location::caller();
         // YOLO «группа отряда»: одиночный выбор снимает группу.
         self.world.group.clear();
         self.world.selected = Some(index);
@@ -146,7 +150,8 @@ impl GameScene {
         );
         eprintln!(
             "kdr level {}: selected body #{index} sys_name={:?} record={} team={:?} hex={} \
-             pos=({:.3}, {:.3}, {:.3}) nearest_neighbor={neighbor} movement=[{movement}] sees=[{sees}]",
+             pos=({:.3}, {:.3}, {:.3}) nearest_neighbor={neighbor} movement=[{movement}] sees=[{sees}] \
+             by={}:{}",
             self.level.name,
             placement.sys_name,
             placement.record,
@@ -155,6 +160,8 @@ impl GameScene {
             placement.position[0],
             placement.position[1],
             placement.position[2],
+            caller.file().rsplit('/').next().unwrap_or_default(),
+            caller.line(),
         );
     }
 
@@ -216,15 +223,23 @@ impl GameScene {
     }
 
     /// Снимает [`World::selected`], если что-то выбрано; единственный вызывающий — `Escape` в `Self::on_event`. НЕ зовётся кликом по самому выбранному: ветка [`CursorManager::Null`] в [`Self::handle_tactical_click`] пуста нарочно, не `self.deselect()` — бриф описывает только «target == selected → idx 0 (Null)», no-op менеджер курсора, без поведения «клик снимает выделение» где-либо в цепочке оригинала.
+    #[track_caller]
     pub(in crate::level::scene) fn deselect(&mut self) {
         // YOLO «группа отряда»: снятие выбора снимает и группу.
         self.world.group.clear();
         if self.world.selected.take().is_some() {
-            eprintln!("kdr level {}: selection cleared", self.level.name);
+            let caller = std::panic::Location::caller();
+            eprintln!(
+                "kdr level {}: selection cleared by={}:{}",
+                self.level.name,
+                caller.file().rsplit('/').next().unwrap_or_default(),
+                caller.line()
+            );
         }
     }
 
     /// Выделение РУКОЙ ИГРОКА: `try_select` и тот же код `0x29`, что шлёт `sub_56B0E0` при `notify == 1` (`{ДИЗ 0x56B20B}`) — тело отвечает репликой `selection`. Программные выделения (вход на уровень, посадка, торговля) зовут [`Self::select`]/[`Self::try_select`] молча, как `notify == 0` оригинала.
+    #[track_caller]
     pub(in crate::level::scene) fn try_select_by_player(&mut self, index: usize) -> bool {
         let selected = self.try_select(index);
         if selected {
