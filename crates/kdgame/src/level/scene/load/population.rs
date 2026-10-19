@@ -78,6 +78,7 @@ pub(in crate::level::scene) struct RestoredSeat {
     pub(in crate::level::scene) carrier: Option<usize>,
     pub(in crate::level::scene) player_aboard: u32,
     pub(in crate::level::scene) crew_count: u32,
+    pub(in crate::level::scene) crew_driver: Option<usize>,
     pub(in crate::level::scene) stock: Option<Vec<carried::Carried>>,
     pub(in crate::level::scene) death_strategy: crate::logic::death::DeathStrategy,
 }
@@ -753,6 +754,7 @@ fn restore_population(
             carrier: body.carrier,
             player_aboard: body.player_aboard,
             crew_count: body.crew_count,
+            crew_driver: body.crew_driver,
             stock: body.stock.clone(),
             death_strategy: body.death_strategy,
         })

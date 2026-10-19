@@ -597,6 +597,8 @@ pub fn import_original_save(bytes: &[u8], assets: &Assets) -> Result<Imported, S
             carrier: None,
             player_aboard: 0,
             crew_count,
+            // Пассажиров импорт не сажает (`carrier: None`), водителя тоже: поиск при загрузке никого не найдёт.
+            crew_driver: Some(0),
             stock,
             death_strategy: match body.class {
                 entities::BodyClass::Human => DeathStrategy::Human,

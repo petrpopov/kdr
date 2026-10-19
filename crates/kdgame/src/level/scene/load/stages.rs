@@ -1117,6 +1117,7 @@ fn seat_restored_bodies(
 ) -> Vec<RestoredCorpse> {
     let super::population::RestoredSeats { bodies, corpses } = restored;
     let body_count = bodies.len();
+    let mut unknown_driver: Vec<usize> = Vec::new();
     for (index, seat) in bodies.into_iter().enumerate() {
         let Some(placement) = placements.get_mut(index).and_then(Option::take) else {
             continue;
@@ -1133,8 +1134,13 @@ fn seat_restored_bodies(
             playing: None,
             bus: observers::ObserverBus::new(),
             carrier: seat.carrier,
-            crew: (seat.crew_count > 0)
-                .then(|| crate::logic::carrier::CrewStrategy::restore(seat.crew_count)),
+            // Водитель — из файла (`sub_582AF0`, [`crate::logic::carrier::CrewStrategy::restore`]); `0` в файле — место пусто.
+            crew: (seat.crew_count > 0).then(|| {
+                crate::logic::carrier::CrewStrategy::restore(
+                    seat.crew_count,
+                    seat.crew_driver.filter(|&number| number != 0),
+                )
+            }),
             player_aboard: seat.player_aboard,
         };
         // Озвучка человека подписана с рождения записи (`sub_57FC30`) — как в [`seat_bodies`].
@@ -1144,6 +1150,14 @@ fn seat_restored_bodies(
             }
         }
         entities.restore_slot(seat.number, word, body);
+        if seat.crew_count > 0 && seat.crew_driver.is_none() {
+            unknown_driver.push(seat.number);
+        }
+    }
+    // ОТСТУПЛЕНИЕ (сейвы порта без поля водителя, [`crate::logic::saves::SaveBody::crew_driver`]): водитель ищется среди сидящих тем же обходом, что после высадки
+    // водителя ([`super::bodies::seat_a_new_driver`]); иначе машина с бойцом за рулём после загрузки такого сейва писала бы `gf_no_driver`. Оригинал водителя пишет всегда.
+    for carrier in unknown_driver {
+        super::bodies::seat_a_new_driver(entities, carrier);
     }
     corpses
         .into_iter()
