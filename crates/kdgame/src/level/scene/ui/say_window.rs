@@ -194,7 +194,12 @@ impl GameScene {
         // Экран возвращается туда, где был. У оригинала это битовая маска состояний братьев; у порта братьев нет, есть один текущий экран.
         let before = self.say.take_finished();
         if self.ui.screens.current() == crate::logic::screens::GameScreenState::Dialog {
-            self.open_screen(before);
+            // Занавес хода ИИ — не рамка из `IN_GAME_SCREENS` (его строит `sub_473E10` и ведёт машина форм), открыватель ему отказывает, и пустая рамка реплики оставалась висеть. {ПСК sub_45D720} хвост возвращает только видимость братьев, флаги мира не трогает — значит, голый `show`.
+            if before == crate::logic::screens::GameScreenState::HiddenMovement {
+                self.ui.screens.show(before);
+            } else {
+                self.open_screen(before);
+            }
         }
     }
 }

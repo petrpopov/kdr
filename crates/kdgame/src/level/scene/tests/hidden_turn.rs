@@ -937,3 +937,42 @@ fn the_curtain_of_an_unseen_ai_turn_lasts_as_many_seconds_as_the_original_frame_
         "заставка по ограничителю оригинала: {clock:.2} с (ожидалось 0.9..2.4 с для {frames} кадров)"
     );
 }
+
+/// Реплика, открытая скриптом посреди хода ИИ при опущенном занавесе (`syndicate_wipe_out` на metro ВЗ: последнего бойца Синдиката убил чужой), по закрытии возвращает занавес, а не оставляет пустую рамку `DialogScreen`.
+/// {ПСК sub_45D720} хвост окна восстанавливает видимость братьев маской, открывателей не зовёт: занавес — такой же брат, как прочие, и флаги мира он при возврате не трогает. Прежний порт возвращал экран общим открывателем, тот не находил `HiddenMovementScreen` среди рамок и отказывал — окно без портрета висело до конца хода.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_line_said_during_a_shown_ai_turn_gives_the_screen_back_to_the_curtain() {
+    let Some(mut scene) = china_town_for_vehicles() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    lower_the_curtain(&mut scene, &mut ctx);
+    let curtain = crate::logic::screens::GameScreenState::HiddenMovement;
+    assert_eq!(scene.ui.screens.current(), curtain);
+    let speaker = scene
+        .body_numbers()
+        .find(|&index| !scene.is_gone(index))
+        .expect("на china_town есть тела");
+    let sys_name = scene.body(speaker).sys_name.clone();
+    assert!(scene.show_say_window(
+        &sys_name,
+        "no_such_key",
+        crate::logic::say::SayOwner::Act,
+        Some(speaker),
+    ));
+    assert_eq!(
+        scene.ui.screens.current(),
+        crate::logic::screens::GameScreenState::Dialog
+    );
+    assert!(scene.close_say_window());
+    scene.finish_say_window();
+    assert_eq!(
+        scene.ui.screens.current(),
+        curtain,
+        "закрытая реплика вернула экран занавеса"
+    );
+    assert!(scene.world_is_drawn(), "возврат занавеса мир не гасит");
+}
