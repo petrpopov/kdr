@@ -44,6 +44,11 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let level = args.next().expect("level");
     let filter = args.next().unwrap_or_default().to_lowercase();
+    // Необязательно: `x,y,r` — печатать каждый кусок-объект, чей центр в радиусе r от (x,y).
+    let near: Option<[f32; 3]> = args.next().map(|spec| {
+        let v: Vec<f32> = spec.split(',').map(|p| p.trim().parse().unwrap()).collect();
+        [v[0], v[1], v[2]]
+    });
     let assets = Rc::new(Assets::new(kdr_test_paths::require_game_dir()));
     let bytes = assets.level_bytes(&level).expect("read level");
     let scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
@@ -65,6 +70,32 @@ fn main() {
         let l = verdict(vote(&local, &normals, &draw.indices));
         *tally.entry((w, l)).or_default() += 1;
         let suspicious = w != "basis" && l == "basis";
+        let centre = model.transform_point3(Vec3::from(draw.centroid));
+        if let Some([x, y, r]) = near {
+            if (centre.x - x).hypot(centre.y - y) <= r {
+                let stages: Vec<String> = draw
+                    .stages
+                    .iter()
+                    .map(|stage| match stage.source {
+                        kdgame::level::gpu::StageSource::Texture(t) => {
+                            prepared.texture_keys.get(t).cloned().unwrap_or_default()
+                        }
+                        kdgame::level::gpu::StageSource::Lightmap => "$lightmap".into(),
+                    })
+                    .collect();
+                println!(
+                    "NEAR {:12} ({:.1},{:.1},{:.1}) world={w:8} local={l:8} polarity={:?} cull={:?} tris={} {:?}",
+                    draw.name,
+                    centre.x,
+                    centre.y,
+                    centre.z,
+                    draw.polarity,
+                    draw.state.cull,
+                    draw.indices.len() / 3,
+                    stages
+                );
+            }
+        }
         if (filter.is_empty() && suspicious)
             || (!filter.is_empty() && draw.name.to_lowercase().contains(&filter))
         {
