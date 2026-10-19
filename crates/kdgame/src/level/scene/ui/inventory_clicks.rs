@@ -45,7 +45,7 @@ impl GameScene {
             return;
         }
         // YOLO «извлечение имплантов»: у оригинала установленный имплант не вынимается никогда ([`slot_drag::take`]); при включённой опции клик спрашивает «да/нет». Опция выключена — путь прежний.
-        if self.try_ask_implant_extraction(layout, index, (x, y)) {
+        if self.try_ask_implant_extraction(layout, index, (x, y), false) {
             return;
         }
         // Слот, из которого предмет вот-вот уйдёт: его ячейку помнить будет нечему, иначе следующий предмет в этом слоте унаследовал бы чужое место. Считается ДО взятия, пока раскладка описывает нынешнее состояние.
@@ -84,7 +84,30 @@ impl GameScene {
     }
 
     /// Клик по слоту инвентаря с предметом на курсоре: по исходу `drop_into` — свой обработчик.
-    fn drop_held_into_inventory(
+    pub(in crate::level::scene) fn drop_held_into_inventory(
+        &mut self,
+        layout: &crate::logic::slot_view::SlotLayout,
+        index: usize,
+        held: crate::logic::slot_drag::Held,
+        (x, y): (i32, i32),
+    ) {
+        // YOLO «извлечение имплантов»: новый имплант поверх установленного — то же извлечение, что клик по нему, и спрашивается так же. Раньше обмен молча уничтожал старый имплант (промах мышью стоил импланта). «Нет» — имплант остаётся на курсоре, «да» — старый извлечён, новый лёг на его место.
+        if matches!(held.item, carried::Carried::Implant(_)) {
+            self.inventory.held = Some(held);
+            if self.try_ask_implant_extraction(layout, index, (x, y), true) {
+                return;
+            }
+            let Some(back) = self.inventory.held.take() else {
+                return;
+            };
+            self.drop_held_into_inventory_now(layout, index, back, (x, y));
+            return;
+        }
+        self.drop_held_into_inventory_now(layout, index, held, (x, y));
+    }
+
+    /// Сброс без вопроса об извлечении: по исходу `drop_into` — свой обработчик.
+    fn drop_held_into_inventory_now(
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
         index: usize,

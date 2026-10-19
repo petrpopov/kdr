@@ -15,6 +15,8 @@ pub(in crate::level::scene) struct ImplantQuestion {
     pub(in crate::level::scene) body: usize,
     /// Где кликнули (точка в экранных пикселях): «да» повторяет клик по свежей раскладке, предмет под точкой не мог уйти (вопрос модален).
     pub(in crate::level::scene) at: (i32, i32),
+    /// Вопрос поднят сбросом нового импланта поверх установленного: «да» после извлечения кладёт имплант с курсора в освободившийся слот.
+    pub(in crate::level::scene) then_drop: bool,
 }
 
 impl GameScene {
@@ -34,6 +36,7 @@ impl GameScene {
         layout: &crate::logic::slot_view::SlotLayout,
         index: usize,
         at: (i32, i32),
+        then_drop: bool,
     ) -> bool {
         use crate::logic::slot_view::SlotHit;
 
@@ -85,6 +88,7 @@ impl GameScene {
             question,
             body: index,
             at,
+            then_drop,
         });
         true
     }
@@ -96,37 +100,31 @@ impl GameScene {
             .is_some_and(|view| view.strategy.kind == crate::logic::slots::StrategyKind::Implant)
     }
 
-    /// «Да»: имплант уничтожается (не на курсор и не на пол, просьба владельца 2026-10-11), прибавка снята, в бою тело обездвижено, штраф записан. Раскладка берётся свежая (вопрос модален, ничего не сдвинулось).
-    fn extract_implant_confirmed(&mut self, index: usize, at: (i32, i32)) {
+    /// «Да»: имплант уничтожается (не на курсор и не на пол, просьба владельца 2026-10-11) — вынут из гнезда; последствия ([`Self::apply_implant_extraction`]) накладывает вызывающий. Раскладка берётся свежая (вопрос модален, ничего не сдвинулось). `None` — вынимать было нечего; `Some(эффект)` — вынут.
+    fn take_out_implant(
+        &mut self,
+        index: usize,
+        at: (i32, i32),
+    ) -> Option<Option<(crate::logic::implants::EffectChannel, i32)>> {
         use crate::logic::slot_view::SlotHit;
 
-        let Some(layout) = self.inventory_layout() else {
-            return;
-        };
+        let layout = self.inventory_layout()?;
         let Some(SlotHit::Item { group, item }) = layout.hit(at.0, at.1) else {
-            return;
+            return None;
         };
         if !Self::is_implant_slot_group(&layout, group) {
-            return;
+            return None;
         }
-        let Some(slot_item) = layout
+        let slot_item = layout
             .groups
             .get(group)
-            .and_then(|view| view.items.get(item))
-        else {
-            return;
-        };
+            .and_then(|view| view.items.get(item))?;
         let slot = slot_item.inventory_slot;
-        let Some(placement) = self.try_body_mut(index) else {
-            return;
-        };
-        let Some(carried) = placement.inventory.take(slot) else {
-            return;
-        };
+        let placement = self.try_body_mut(index)?;
+        let carried = placement.inventory.take(slot)?;
         self.inventory.cells.forget(group, slot);
-        let effect = self.implant_effect_of(&carried);
         // Вынутый имплант уничтожается: `carried` просто выпадает из области видимости.
-        self.apply_implant_extraction(index, effect);
+        Some(self.implant_effect_of(&carried))
     }
 
     /// Последствия извлечения для тела `index` ({ДИЗ решение порта}): прибавка снята, штраф записан; обездвиживание до конца хода — ТОЛЬКО в пошаговом (боевом) режиме: в мирном ходов нет, и флаг держал бы бойца на месте навсегда. Зовут «да» вопроса и вытеснение импланта при обмене.
@@ -230,7 +228,18 @@ impl GameScene {
                     .implant
                     .take()
                     .expect("окно висит — проверено выше");
-                self.extract_implant_confirmed(pending.body, pending.at);
+                let Some(effect) = self.take_out_implant(pending.body, pending.at) else {
+                    return Some(SceneCmd::Redraw);
+                };
+                // Обмен: новый имплант ложится в освободившееся гнездо ДО штрафа — в бою штраф обнуляет очки хода, и сброс после него отказал бы (`aui_no_movepnts`), как не отказывал прежний обмен.
+                if pending.then_drop {
+                    if let (Some(held), Some(layout)) =
+                        (self.inventory.held.take(), self.inventory_layout())
+                    {
+                        self.drop_held_into_inventory(&layout, pending.body, held, pending.at);
+                    }
+                }
+                self.apply_implant_extraction(pending.body, effect);
                 Some(SceneCmd::Redraw)
             }
             Answer::No => {

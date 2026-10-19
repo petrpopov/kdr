@@ -75,3 +75,90 @@ fn outside_combat_the_penalty_fades_with_time() {
     scene.advance_implant_fades_in_peace(step * 5.0);
     assert_eq!(scene.body(body).implant_fades[0].stage, 0);
 }
+
+/// Новый имплант, брошенный поверх установленного при включённой галке «извлечение имплантов», спрашивает «удалить имплант?» так же, как клик по установленному. Раньше обмен молча уничтожал старый: владелец промахнулся вторым терморегулятором БиКа по первому и потерял его без вопроса. «Нет» — оба на месте (новый на курсоре), «да» — старый извлечён со штрафом, новый лёг в его гнездо.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_implant_dropped_on_an_installed_one_asks_before_destroying_it() {
+    use crate::logic::death::Group;
+    let mut scene = real_h_house();
+    quiet_after_load();
+    crate::core::yolo::set_thread_override(Some(true));
+    crate::core::yolo_gear::set_implant_extraction_override(Some(true));
+    let body = scene.world.selected.expect("h_house стартует с бойцом");
+    let slot = scene
+        .body_mut(body)
+        .inventory
+        .insert(
+            Group::Implants,
+            carried::Carried::Implant("ir_filter".into()),
+        )
+        .expect("гнездо импланта свободно");
+    scene.ensure_inventory_slot_table();
+    let layout = scene.inventory_layout().expect("раскладка листа");
+    let (group, rect) = layout
+        .groups
+        .iter()
+        .enumerate()
+        .find_map(|(index, view)| {
+            view.items
+                .iter()
+                .find(|item| item.inventory_slot == slot)
+                .map(|item| (index, item.rect))
+        })
+        .expect("установленный имплант виден на листе");
+    let [left, top, right, bottom] = rect;
+    let at = ((left + right) / 2, (top + bottom) / 2);
+    let held = || crate::logic::slot_drag::Held {
+        item: carried::Carried::Implant("ir_filter".into()),
+        from_group: group,
+        from_slot: usize::MAX,
+        footprint: (1, 1),
+        icon: String::new(),
+        grab: (0, 0),
+    };
+
+    // «Нет»: ничего не уничтожено, новый имплант остался на курсоре.
+    scene.inventory.held = Some(held());
+    scene.click_inventory_slot(at.0, at.1);
+    assert!(scene.questions.implant.is_some(), "обмен спрашивает");
+    assert!(
+        scene.inventory.held.is_some(),
+        "пока вопрос висит, имплант на курсоре"
+    );
+    let _ = scene.pump_implant_question(&key_event(KeyCode::KeyN, true));
+    assert!(scene.questions.implant.is_none());
+    assert!(
+        scene.inventory.held.is_some(),
+        "«нет» — новый остался на курсоре"
+    );
+    assert!(
+        matches!(
+            scene.body(body).inventory.slot(slot),
+            Some(carried::Carried::Implant(_))
+        ),
+        "«нет» — установленный на месте"
+    );
+    assert!(
+        scene.body(body).implant_fades.is_empty(),
+        "«нет» — штрафа нет"
+    );
+
+    // «Да»: старый извлечён со штрафом, новый лёг в гнездо, курсор пуст.
+    scene.click_inventory_slot(at.0, at.1);
+    assert!(scene.questions.implant.is_some());
+    let _ = scene.pump_implant_question(&key_event(KeyCode::KeyY, true));
+    assert!(
+        scene.inventory.held.is_none(),
+        "«да» — новый имплант ушёл с курсора"
+    );
+    assert!(
+        matches!(
+            scene.body(body).inventory.slot(slot),
+            Some(carried::Carried::Implant(_))
+        ),
+        "«да» — в гнезде новый имплант"
+    );
+    crate::core::yolo_gear::set_implant_extraction_override(None);
+    crate::core::yolo::set_thread_override(None);
+}
