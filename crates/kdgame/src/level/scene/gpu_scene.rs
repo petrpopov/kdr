@@ -449,6 +449,7 @@ impl GameScene {
     /// Создаёт `GpuLevel` при первом кадре (и после пересборки); `false` — создание не удалось, кадр прерван.
     fn ensure_gpu(&mut self, frame: &mut GpuFrame<'_>) -> bool {
         if self.world.gpu.is_none() {
+            self.world.gpu_full_builds += 1;
             match GpuLevel::create(frame, &self.world.prepared) {
                 Ok(mut gpu) => {
                     // Живой `game.world.anispeed` сообщается ДО первого `update`, иначе первые кадры сэмплировали бы клип с дефолтом компиляции, пока логика ходит с конфигом (`GameScene::anispeed`).

@@ -4,6 +4,8 @@ use crate::level::scene::*;
 pub(in crate::level::scene) struct World {
     pub(in crate::level::scene) prepared: PreparedLevel,
     pub(in crate::level::scene) gpu: Option<GpuLevel>,
+    /// Сколько раз уровень собирался на видеокарте ЦЕЛИКОМ (`GpuLevel::create`: шейдеры, все текстуры, вся геометрия). Только счётчик для замера: пересборка после `spawnz`/`disappear` обязана обходиться без полной сборки.
+    pub(in crate::level::scene) gpu_full_builds: u64,
     pub(in crate::level::scene) gpu_error: Option<String>,
     /// Какие этажи рисуются (переключение `KeyF`); по умолчанию все.
     pub(in crate::level::scene) floor_visibility: FloorVisibility,

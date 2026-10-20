@@ -61,6 +61,13 @@ impl GameScene {
         self.world.gpu = None;
     }
 
+    /// Шов замера: сколько раз уровень собирался на видеокарте целиком ([`World::gpu_full_builds`]).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_gpu_full_builds(&self) -> u64 {
+        self.world.gpu_full_builds
+    }
+
     /// Шов: номер РИСУЕМОГО тела для размещения `index` — перевод ([`Self::drawn_body`]), который забывали уже трижды; `None` — тело не рисуется.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

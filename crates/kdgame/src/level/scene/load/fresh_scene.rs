@@ -192,6 +192,7 @@ impl GameScene {
         World {
             prepared,
             gpu: None,
+            gpu_full_builds: 0,
             gpu_error: None,
             floor_visibility: FloorVisibility::default(),
             clock_seconds: 0.0,
