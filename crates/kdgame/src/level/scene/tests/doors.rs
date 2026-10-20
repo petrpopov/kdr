@@ -307,8 +307,11 @@ fn a_key_opens_a_door_and_is_spent() {
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_cursor_names_a_closed_door_and_is_silent_over_an_open_one() {
-    let (mut scene, _) = h_house_beside_door05();
+    let (mut scene, cell) = h_house_beside_door05();
     scene.debug_set_frame_size(1280, 720);
+    // Размер кадра помечает пик устаревшим — курсор на гекс двери ставится заново.
+    let hex = hex_of(&scene, cell);
+    scene.debug_set_cursor_hex(Some(hex));
     let label = scene
         .objects
         .level
