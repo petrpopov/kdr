@@ -47,6 +47,7 @@ fn shipped() -> UnitInv {
         strength_wisdom_max: 220,
         strength_accuracy_max: 190,
         accuracy_drive_max: 250,
+        extra: crate::logic::unit_inv::UnitInvExtra::IMAGE,
     }
 }
 
@@ -190,6 +191,7 @@ fn hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observabl
         strength_wisdom_max: 220,
         strength_accuracy_max: 190,
         accuracy_drive_max: 250,
+        extra: crate::logic::unit_inv::UnitInvExtra::IMAGE,
     };
     // Присед затем бег (порядок спецификации и функции): trunc(10.0) = 10.
     assert_eq!(mp_per_hex(0, Stance::Crouch, Gait::Run, &inv), 10);
