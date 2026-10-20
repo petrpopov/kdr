@@ -1,6 +1,60 @@
 //! Системы частиц: выбор, огонь, дым, светлячки, баллистика, искры.
 
 use super::*;
+use crate::core::consts::BYTE_CHANNEL_MAX;
+
+/// Вклад синуса фазы в угол кольца выбора: `fmod((sinf(phase) * 0.37 + t) * AngVel, 2*pi)`
+/// ({ДИЗ} `SelectionEffect`, vtable `0x68B898`); не даёт точкам вращаться жёстким колесом.
+const SELECTION_PHASE_WOBBLE: f32 = 0.37;
+
+/// Размах пульсации яркости кольца выбора: `(int)(sinf(phase) * 55.0 + 200.0)` ({ДИЗ}
+/// `SelectionEffect`, vtable `0x68B898`).
+const SELECTION_PULSE_AMPLITUDE: f32 = 55.0;
+
+/// Средняя яркость кольца выбора (байт канала): `... + 200.0`, см. [`SELECTION_PULSE_AMPLITUDE`].
+const SELECTION_PULSE_BASE: f32 = 200.0;
+
+/// Число частиц огня на единицу `density`: `density * 50 + 10` (`FireEffect`, ctor `sub_4D6D30`,
+/// колонки `MaxPartNum` у класса нет). Источник формулы в доке [`FireParams`].
+const FIRE_PARTS_PER_DENSITY: f32 = 50.0;
+
+/// Прибавка к числу частиц огня: `density * 50 + 10`, см. [`FIRE_PARTS_PER_DENSITY`].
+const FIRE_COUNT_BASE: f32 = 10.0;
+
+/// Прибавка к числу частиц дыма: `MaxPartNum * density + 10` (`SmokeEffect`/`HeavySmokeEffect`,
+/// тип `0x4D4910`); источник числа не выяснен.
+const SMOKE_COUNT_BASE: f32 = 10.0;
+
+/// Прибавка к числу светлячков: `MaxPartNum * density + 2` (`FlyEffect`); источник числа не выяснен.
+const FLY_COUNT_BASE: f32 = 2.0;
+
+/// Разброс `k` при `start()`: время жизни и скорость вверх `k*rand01 + (1-k)` берут почти весь
+/// диапазон (`0.01..1`), чтобы система не пульсировала синхронно (`FireEffect` `sub_4D75B0`,
+/// `SmokeEffect`).
+const START_SPREAD: f32 = 0.99;
+
+/// Разброс `k` при перерождении частицы (`0.3..1`): `sub_4D71E0` огня и обновление дыма.
+const RESPAWN_SPREAD: f32 = 0.7;
+
+/// Доля зелёного в цвете огня: `R = a, G = 0.7a, B = 0.5a` (`FireEffect`, `R:G:B = 1 : 0.7 : 0.5`).
+const FIRE_GREEN_SHARE: f32 = 0.7;
+
+/// Доля синего в цвете огня, см. [`FIRE_GREEN_SHARE`].
+const FIRE_BLUE_SHARE: f32 = 0.5;
+
+/// Ширина жребия радиальной скорости дыма: `0.8..1.0` от `Vel.x` (`sub_4D4EA0` / `sub_4D4CA0`).
+const SMOKE_RADIAL_SPAN: f32 = 0.2;
+
+/// Нижняя граница того же жребия, см. [`SMOKE_RADIAL_SPAN`].
+const SMOKE_RADIAL_FLOOR: f32 = 0.8;
+
+/// Порог `rand()` для знака скорости светлячка: `rand() > 0x4000` — примерно половина случаев
+/// (`FlyEffect`); источник числа не выяснен.
+const FLY_SIGN_THRESHOLD: u32 = 0x4000;
+
+/// Множитель G/B (и A у гранаты) в цвете `GrenadeEffect`/`ExplosionSmokeEffect`: R = v, G = B = 0.7v
+/// ({ПСК sub_4D9270}, {ПСК sub_4D8F00}).
+const SPARKLE_TINT: f32 = 0.7;
 
 /// Один слой кольца выбора. Кроме параметров и центра состояния нет: всё кольцо — функция `(centre, now)`, поэтому по-частичного хранилища, как у огня и дыма, ему не нужно.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,10 +96,15 @@ impl SelectionSystem {
                     0.0
                 };
                 // `fmod((sinf(phase) * 0.37 + t) * AngVel, 2*pi)` — слагаемое `sin` не даёт точкам вращаться как одному жёсткому колесу.
-                let angle = (phase + delta + ((phase.sin() * 0.37 + now) * self.params.ang_vel))
+                let angle = (phase
+                    + delta
+                    + ((phase.sin() * SELECTION_PHASE_WOBBLE + now) * self.params.ang_vel))
                     .rem_euclid(std::f32::consts::TAU);
                 // `(int)(sinf(phase) * 55.0 + 200.0)` во все три канала — серый, а оранжевый берётся из текстуры.
-                let level = ((angle.sin() * 55.0 + 200.0) as u32).min(255) as f32 / 255.0;
+                let level = ((angle.sin() * SELECTION_PULSE_AMPLITUDE + SELECTION_PULSE_BASE)
+                    as u32)
+                    .min(255) as f32
+                    / BYTE_CHANNEL_MAX;
                 ParticleSprite {
                     position: [
                         self.origin[0] + angle.cos() * self.params.radius,
@@ -79,7 +138,7 @@ impl FireSystem {
     /// `density` — глобальный множитель качества эффектов движка; `now` — часы уровня.
     #[must_use]
     pub fn new(params: FireParams, origin: [f32; 3], density: f32, seed: u32, now: f32) -> Self {
-        let count = particle_count(50.0, density, 10.0);
+        let count = particle_count(FIRE_PARTS_PER_DENSITY, density, FIRE_COUNT_BASE);
         let mut system = Self {
             params,
             origin,
@@ -89,7 +148,7 @@ impl FireSystem {
         for _ in 0..count {
             // `start()` разбрасывает начальные времена жизни почти по всему диапазону (множитель 0.01..1), чтобы система не пульсировала синхронно; перерождение берёт 0.3..1.
             let uv = atlas_quadrant(&mut system.rng);
-            let particle = system.spawn(now, 0.99, uv);
+            let particle = system.spawn(now, START_SPREAD, uv);
             system.particles.push(particle);
         }
         system
@@ -120,7 +179,7 @@ impl FireSystem {
             let mut age = now - self.particles[index].birth;
             if age > self.particles[index].life {
                 let uv = self.particles[index].uv;
-                self.particles[index] = self.spawn(now, 0.7, uv);
+                self.particles[index] = self.spawn(now, RESPAWN_SPREAD, uv);
                 age = 0.0;
             }
             let _ = age;
@@ -151,7 +210,7 @@ impl FireSystem {
                     // Обновление переписывает размер из полей эффекта каждый кадр, так что случайный размер при рождении живёт лишь один кадр — воспроизведено, не исправлено.
                     size: self.params.size_range.mul_add(age, self.params.size_begin),
                     // Единственный тёплый цвет: R = a, G = 0.7a, B = 0.5a, alpha = a. Материал `src_alpha one`, так что гаснет дважды и читается как горячее ядро.
-                    color: [fade, fade * 0.7, fade * 0.5, fade],
+                    color: [fade, fade * FIRE_GREEN_SHARE, fade * FIRE_BLUE_SHARE, fade],
                     uv: particle.uv,
                     orientation: SpriteOrientation::Billboard,
                 }
@@ -177,7 +236,7 @@ pub struct SmokeSystem {
 impl SmokeSystem {
     #[must_use]
     pub fn new(params: SmokeParams, origin: [f32; 3], density: f32, seed: u32, now: f32) -> Self {
-        let count = particle_count(params.max_part_num, density, 10.0);
+        let count = particle_count(params.max_part_num, density, SMOKE_COUNT_BASE);
         let mut system = Self {
             params,
             origin,
@@ -186,7 +245,7 @@ impl SmokeSystem {
         };
         for _ in 0..count {
             let uv = atlas_quadrant(&mut system.rng);
-            let particle = system.spawn(now, 0.99, uv);
+            let particle = system.spawn(now, START_SPREAD, uv);
             system.particles.push(particle);
         }
         system
@@ -205,7 +264,11 @@ impl SmokeSystem {
             .mul_add(self.rng.unit(), self.params.size_begin);
         let angle = self.rng.angle();
         // 0.8..1.0 от `Vel.x` — а `Vel.y` действительно не читается никогда.
-        let radial = self.rng.unit().mul_add(0.2, 0.8) * self.params.velocity[0];
+        let radial = self
+            .rng
+            .unit()
+            .mul_add(SMOKE_RADIAL_SPAN, SMOKE_RADIAL_FLOOR)
+            * self.params.velocity[0];
         let up = self.rng.unit().mul_add(spread, 1.0 - spread) * self.params.velocity[2];
         let life = self.rng.unit().mul_add(spread, 1.0 - spread) * self.params.life_time;
         Particle {
@@ -221,7 +284,7 @@ impl SmokeSystem {
         for index in 0..self.particles.len() {
             if now - self.particles[index].birth > self.particles[index].life {
                 let uv = self.particles[index].uv;
-                self.particles[index] = self.spawn(now, 0.7, uv);
+                self.particles[index] = self.spawn(now, RESPAWN_SPREAD, uv);
             }
         }
     }
@@ -299,7 +362,7 @@ pub struct FlySystem {
 impl FlySystem {
     #[must_use]
     pub fn new(params: FlyParams, origin: [f32; 3], density: f32, seed: u32, now: f32) -> Self {
-        let count = particle_count(params.max_part_num, density, 2.0);
+        let count = particle_count(params.max_part_num, density, FLY_COUNT_BASE);
         let mut rng = Rng::new(seed);
         let flies = (0..count)
             .map(|_| {
@@ -309,7 +372,7 @@ impl FlySystem {
                 // Каждая скорость — её пол плюс до 2 рад/с, затем примерно в половине случаев случайный знак — рой вращается в обе стороны.
                 let rate = |floor: f32, rng: &mut Rng| {
                     let magnitude = (rng.unit() * 2.0) + floor;
-                    if rng.next_u15() > 0x4000 {
+                    if rng.next_u15() > FLY_SIGN_THRESHOLD {
                         -magnitude
                     } else {
                         magnitude
@@ -464,7 +527,7 @@ impl SparkleSystem {
     #[must_use]
     pub fn new(params: SparkleParams, origin: [f32; 3], density: f32, seed: u32, now: f32) -> Self {
         let count = match params.count {
-            SparkleCount::Fixed(part_num) => (part_num.max(0.0) as usize).min(4096),
+            SparkleCount::Fixed(part_num) => (part_num.max(0.0) as usize).min(MAX_SYSTEM_PARTICLES),
             SparkleCount::PerDensity { per, base } => particle_count(per, density, base),
         };
         let mut system = Self {
@@ -528,11 +591,16 @@ impl SparkleSystem {
                     ),
                     SparkleKind::Grenade => (
                         self.params.size_begin + self.params.size_range * age.sqrt(),
-                        [fade, 0.7 * fade, 0.7 * fade, 0.7 * fade],
+                        [
+                            fade,
+                            SPARKLE_TINT * fade,
+                            SPARKLE_TINT * fade,
+                            SPARKLE_TINT * fade,
+                        ],
                     ),
                     SparkleKind::ExplosionSmoke => (
                         self.params.size_begin + self.params.size_range * age.sqrt(),
-                        [fade, 0.7 * fade, 0.7 * fade, fade],
+                        [fade, SPARKLE_TINT * fade, SPARKLE_TINT * fade, fade],
                     ),
                 };
                 ParticleSprite {

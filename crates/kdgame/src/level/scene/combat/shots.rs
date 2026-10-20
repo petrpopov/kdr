@@ -1952,7 +1952,7 @@ fn mesh_bounds(mesh: &[[Vec3; 3]]) -> Option<([f32; 3], [f32; 3])> {
 }
 
 /// Длина широкого луча кандидата отклонения: {ДИЗ 0x51FFD0} `v30 = 1.0e10` — начальное «ближайшее», луч до бесконечности.
-const CANDIDATE_RAY_REACH: f32 = 1.0e10;
+const CANDIDATE_RAY_REACH: f32 = crate::core::consts::FLOAT_CEILING;
 
 /// Итог `sub_5BDF90` для промаха: кого задел принятый кандидат и КУДА он отклонил направление.
 pub(in crate::level::scene) struct MissScatter {

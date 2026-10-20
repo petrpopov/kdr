@@ -1,6 +1,12 @@
 //! Системы частиц: линия, хвост, световое пятно, линия-свет, вращающееся пятно.
 
 use super::*;
+use crate::core::consts::BYTE_CHANNEL_MAX;
+
+/// Насколько темнеет последняя точка вращающегося пятна: серый
+/// `(255 − 200·i·Ring/(Spots·Ring))/255` по номеру точки (`RotateSpotEffect`, ctor `sub_4DF240`;
+/// адрес сабмита не выяснен).
+const ROTATE_SPOT_GRAY_DROP: f32 = 200.0;
 
 /// `LineEffect` (id 1) — трассер-линия между ДВУМЯ точками. Колонки (`sub_4DCBD0`, копировщик `sub_498E10`): `Length` (+28) `WidthFirst` (+32) `WidthSecond` (+36) `VelFactor` (+40); ширины — ПОЛУширины (полная ширина квада = 2W).
 ///
@@ -65,7 +71,10 @@ impl LineSystem {
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         let distance = self.distance();
-        if distance <= 1e-6 || self.length <= 1e-6 || self.vel_factor <= 0.0 {
+        if distance <= DIRECTION_EPSILON
+            || self.length <= DIRECTION_EPSILON
+            || self.vel_factor <= 0.0
+        {
             return Vec::new();
         }
         let axis = [
@@ -119,7 +128,10 @@ impl LineSystem {
     #[must_use]
     pub fn particle_count(&self) -> usize {
         // ОДИН квад на выстрел (ctor `LineEffect`: 4 вершины).
-        if self.distance() > 1e-6 && self.length > 1e-6 && self.vel_factor > 0.0 {
+        if self.distance() > DIRECTION_EPSILON
+            && self.length > DIRECTION_EPSILON
+            && self.vel_factor > 0.0
+        {
             1
         } else {
             0
@@ -572,7 +584,13 @@ impl LineDLightSystem {
         to: [f32; 3],
     ) -> Self {
         // Парсер case 25: каждый канал `if (v > 0xFF) v = 255` — только ВЕРХНИЙ кламп.
-        let channel = |value: f32| (if value > 255.0 { 255.0 } else { value }) / 255.0;
+        let channel = |value: f32| {
+            (if value > BYTE_CHANNEL_MAX {
+                BYTE_CHANNEL_MAX
+            } else {
+                value
+            }) / BYTE_CHANNEL_MAX
+        };
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         let distance = (dx * dx + dy * dy + dz * dz).sqrt();
         let flight_time = if vel_factor > 0.0 {
@@ -845,9 +863,10 @@ impl RotateSpotSystem {
             // Сабмит: размер и цвет — по номеру ТОЧКИ (обновляются на j, кратном N).
             let size = self.size_first
                 - (self.size_first - self.size_last) * (i as f32 / self.spots.max(1) as f32);
-            let gray = (255.0
-                - 200.0 * (i as f32 * self.ring as f32) / (self.spots.max(1) * self.ring) as f32)
-                / 255.0;
+            let gray = (BYTE_CHANNEL_MAX
+                - ROTATE_SPOT_GRAY_DROP * (i as f32 * self.ring as f32)
+                    / (self.spots.max(1) * self.ring) as f32)
+                / BYTE_CHANNEL_MAX;
             let color = [gray, gray, gray, gray];
             for j in 0..self.ring {
                 // Драу: кольцо j = rotate(офсет, dir, 2πj/N)·множитель[j]; j=0 — центр без множителя.

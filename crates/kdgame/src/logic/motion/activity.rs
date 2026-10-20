@@ -62,14 +62,14 @@ pub const SWEEP_SECOND_LEG: f32 = 4.188_790_3;
 /// Байты: VA `0x697C20` = `00 00 08 42` = `34.0`. `thinkBase` передаёт его `sub_596A40`, который обходит соседние узлы,
 /// меряет евклидово 3D-расстояние и зовёт слот 9 соседа («моя команда засекла врага!»). Это дальность ТРЕВОГИ, не патруля и не зрения.
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-pub const ALERT_RADIUS_FIXED: f32 = 34.0;
+pub const ALERT_RADIUS_FIXED: f32 = crate::logic::ai_node::AI_ALERT_RANGE_FIXED;
 
 /// Та же дальность тревоги для `PatrolEnemyNode`; байты: VA `0x697C30` = `00 00 b0 41` = `22.0`.
 ///
 /// Это не «как далеко патрулирующий ищет следующую точку»: точка патруля — равномерно случайная клетка из ограниченного
 /// очками хода поля проходимости, радиус не участвует (`thinkPatrol`, `crate::logic::ai_turn::AiSide::patrol_step`).
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-pub const ALERT_RADIUS_PATROL: f32 = 22.0;
+pub const ALERT_RADIUS_PATROL: f32 = crate::logic::ai_node::AI_ALERT_RANGE_ASSAULT;
 
 /// Слово флагов, которое `thinkBase`/`thinkAttack`/`thinkPatrol` передают `sub_5AD870` для обычной ходьбы.
 /// Биты — переключатели декораторов этой функции (разведка `0x5AD870`): `0x200 | 0x100 | 0x80 | 0x20 | 0x4 | 0x2 | 0x1`.
@@ -203,7 +203,7 @@ pub const MASK_ROTATE_CLICK: u32 = 0x8187;
 /// `sub_5AD870`: `0x1 | 0x2 | 0x80` — три декоратора `Drv`, `0x1000` переводит флаг менеджера `25` в `59`, `0x2000`/`0x4000` подключают
 /// наблюдатель цели и уведомитель выстрела, `0x10000` ставит бит `4` менеджера.
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-pub const MASK_SHOOT_AI: u32 = 0x1_7087;
+pub const MASK_SHOOT_AI: u32 = crate::logic::shoot_activity::MASK_SHOOT_ENTITY;
 
 /// То же слово на пути ИГРОКА: `GameFormDetail::EntityShootManager` (`sub_567BC0`) передаёт `0x1F083`.
 ///

@@ -3,9 +3,7 @@
 use super::*;
 
 /// Логический холст, в который компонуется каждый экран меню (`sub_46BCE0` фиксирует 800×600).
-pub(super) const SCREEN_WIDTH: i32 = 800;
-
-pub(super) const SCREEN_HEIGHT: i32 = 600;
+pub(super) use crate::shell::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 /// `OptionsScreen+156` — трёхзначный режим, который пишет `sub_4807E0` (recon-ingame-menu §3.2). Режим запекается в ЭКЗЕМПЛЯР — у каждого `OptionsScreen` с рождения свой набор кнопок, — а не проверяется при клике.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -49,10 +49,10 @@ pub const PER_WISDOM_POINT: f32 = 2.0;
 pub const BASE_PERCENT: f32 = 30.0;
 
 /// Id события, которое `sub_518BA0` получает при успешном взломе (вызывающий `sub_567AD0`). `0x31` совпадает и с cue «замок открылся» у [`crate::logic::doors`]: столкновение настоящее, оба идут через один диспетчер событий сущности.
-pub const EVENT_SUCCESS: u32 = 0x31;
+pub const EVENT_SUCCESS: u32 = crate::logic::observers::EntityEvent::OPEN_SUCCEED.raw() as u32;
 
-/// Id события провала взлома.
-pub const EVENT_FAILURE: u32 = 0x30;
+/// Id события провала взлома: тот же код `0x30`, что «открыть не удалось» у замка.
+pub const EVENT_FAILURE: u32 = crate::logic::observers::EntityEvent::OPEN_FAILED.raw() as u32;
 
 /// Ключ `str_res.txt` строки успеха: `%s: робот %s взломан` (актёр, затем цель).
 pub const SUCCESS_KEY: &str = "gf_hack_succeed";

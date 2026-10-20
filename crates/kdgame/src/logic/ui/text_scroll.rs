@@ -13,6 +13,14 @@ pub const WHEEL_DIVISOR: i32 = 40;
 /// Сырые единицы колеса на один щелчок (`WM_MOUSEWHEEL`, `{ДИЗ}` `sub_4AD130` case 14).
 pub const WHEEL_UNITS_PER_NOTCH: f32 = 120.0;
 
+/// Пиксельная прокрутка колеса (`f64`, как отдаёт окно) → щелчки: деление на
+/// [`WHEEL_UNITS_PER_NOTCH`] в `f64`, затем сжатие в `f32` — тот же порядок, что у прежних
+/// литералов `(y / 120.0) as f32` в трёх обработчиках колеса.
+#[must_use]
+pub fn wheel_pixels_to_notches(pixels: f64) -> f32 {
+    (pixels / f64::from(WHEEL_UNITS_PER_NOTCH)) as f32
+}
+
 /// `{ДИЗ}` `sub_487B60` (`0x487B60`): повтор при удержании стрелки не чаще чем раз в `0.09` с (`fcomp 0.090000004`).
 pub const REPEAT_SECONDS: f32 = 0.09;
 

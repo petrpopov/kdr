@@ -2,6 +2,38 @@
 
 use super::*;
 
+/// Начальная серость кольца дыма взрыва: фейд `0.7·(1 − t/LifeTime)` во все каналы
+/// ({ДИЗ sub_4D90A0}).
+const SMOKE_RING_GRAY: f32 = 0.7;
+
+/// Доля жизни пятна-волны, которую оно остаётся белым: первые 40 % ({ПСК sub_4E2680}).
+const WAVE_WHITE_SHARE: f32 = 0.4;
+
+/// Крутизна серого фейда пятна-волны после белой фазы: `(1 − t/life)·1.667` ({ПСК sub_4E2680}).
+const WAVE_FADE_GAIN: f32 = 1.666_667;
+
+/// Число квадов растущего пятна: ctor заводит 4 частицы (`this+8 = 4`, `sub_4DF850`).
+const UPSIZING_PARTICLES: usize = 4;
+
+/// Вертикальный разнос квадов растущего пятна на индекс. {ВЫВ} порт: чтобы четыре квада струи
+/// не сливались в один.
+const UPSIZING_STACK_STEP: f32 = 0.01;
+
+/// Число частиц вспышки: литерал ctor'а `this+8 = 6` (`sub_4EA0B0`).
+const FLASH_PARTICLES: usize = 6;
+
+/// Потолок длины хвоста искры `DirectSparkles`. Порт: защита от битой колонки `PartNum`.
+const DIRECT_SPARKS_MAX_TRAIL: u32 = 256;
+
+/// Шаг квадов хвоста искры во времени: `age/PartNum · 0.3 · j` ({ПСК sub_4DBD20}).
+const DIRECT_SPARKS_TRAIL_STEP: f32 = 0.3;
+
+/// Скорость усыхания квада хвоста: размер `(LifeTime − 0.8·t_j) · масштаб` ({ПСК sub_4DBD20}).
+const DIRECT_SPARKS_SHRINK: f32 = 0.8;
+
+/// Зерно жребия кадров капель `MeatEffect`. Порт: детерминированное зерно, у оригинала общий `rand()`.
+const MEAT_RNG_SEED: u32 = 0x5EED_0001;
+
 /// `ExplosionSmokeRing` (id 13) — расширяющееся кольцо взрыва. Колонки (`sub_4D7FE0`): `SizeBegin SizeRange LifeTime`.
 ///
 /// Тик `sub_4D90A0` прочитан: ОДИН плоский ромб на земле, вершины в сторонах света — (+R,0), (0,+R), (−R,0), (0,−R) от центра, радиус `R(t) = SizeBegin + SizeRange·√t` ({ДИЗ} `fsqrt(v4)·this[29] + this[28]`); UV углов квада пишет `sub_4D9B80`; цвет — серый фейд `0.7·(1 − t/LifeTime)` во все четыре канала. `grenade_ring.tga` — ОДНОКАДРОВОЕ кольцо на весь кадр. Мировые единицы, камерного множителя нет.
@@ -41,7 +73,7 @@ impl ExplosionSmokeRingSystem {
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         let t = now.min(self.life_time).max(0.0);
         let radius = self.radius_at(now);
-        let gray = 0.7 * (1.0 - t / self.life_time.max(f32::EPSILON));
+        let gray = SMOKE_RING_GRAY * (1.0 - t / self.life_time.max(f32::EPSILON));
         // {ПСК sub_4D90A0, sub_4D9B80} ОДИН плоский ромб на земле: четыре вершины в сторонах света на расстоянии `R` от центра, UV углов квада; прежние четыре билборда по половине радиуса были другой формой.
         vec![ParticleSprite {
             position: self.origin,
@@ -90,10 +122,11 @@ impl WaveSpotSystem {
         // Тик `sub_4E2680` и bbox-слот `sub_4E09E0` прочитаны: ЧЕТЫРЕ частицы стоят по СТОРОНАМ СВЕТА (±R,0)/(0,±R) и разлетаются наружу, радиус `R = StartSize + SizeVel·t` (ЛИНЕЙНО, не по прогрессу); цвет — БЕЛЫЙ первые 40% жизни, затем серый фейд `(1 − t/life)·1.667·255/255` до нуля к концу. Текстура однокадровая на весь кадр ({ДАН}; четвертование было ошибкой). Размер квада — {ВЫВ}: половина радиуса.
         let t = now.min(self.life_time).max(0.0);
         let radius = self.size_vel.mul_add(t, self.start_size);
-        let gray = if t < self.life_time * 0.4 {
+        let gray = if t < self.life_time * WAVE_WHITE_SHARE {
             1.0
         } else {
-            ((self.life_time - t) * 1.666_667 / self.life_time.max(f32::EPSILON)).clamp(0.0, 1.0)
+            ((self.life_time - t) * WAVE_FADE_GAIN / self.life_time.max(f32::EPSILON))
+                .clamp(0.0, 1.0)
         };
         // {ПСК sub_4E17A0} ОДИН квад: шесть вершин в `(x±s, y±s)` вокруг центра на высоте центра (плашмя на земле), `s` = `+0x68` = размер `StartSize + SizeVel*t` БЕЗ камерного множителя. Прежние четыре билборда по половине радиуса были другой формой.
         vec![ParticleSprite {
@@ -145,7 +178,7 @@ impl UpsizingSpotSystem {
             width_vel,
             life_time,
             origin,
-            count: 4,
+            count: UPSIZING_PARTICLES,
             uv,
         }
     }
@@ -171,7 +204,7 @@ impl UpsizingSpotSystem {
                     self.origin[1],
                     self.start_vel.mul_add(now, self.origin[2])
                         + self.accel * half_square
-                        + index as f32 * 0.01,
+                        + index as f32 * UPSIZING_STACK_STEP,
                 ],
                 size: self.width_vel.mul_add(now, self.width_first),
                 color: [brightness; 4],
@@ -219,7 +252,7 @@ impl FlashSystem {
             life_time,
             origin,
             multi_tex,
-            count: 6,
+            count: FLASH_PARTICLES,
         }
     }
 
@@ -302,7 +335,7 @@ impl DirectSparklesSystem {
         now: f32,
     ) -> Self {
         let mut rng = Rng::new(seed);
-        let count = (params.sparks as usize).min(4096);
+        let count = (params.sparks as usize).min(MAX_SYSTEM_PARTICLES);
         let sparks = (0..count)
             .map(|_| {
                 let r = [rng.signed_unit(), rng.signed_unit(), rng.signed_unit()];
@@ -317,7 +350,7 @@ impl DirectSparklesSystem {
             })
             .collect();
         Self {
-            trail: params.trail.clamp(1, 256),
+            trail: params.trail.clamp(1, DIRECT_SPARKS_MAX_TRAIL),
             acceleration: params.acceleration,
             life_time: params.life_time,
             origin,
@@ -335,7 +368,7 @@ impl DirectSparklesSystem {
             return Vec::new();
         }
         let grey = ((self.life_time - age) / self.life_time).clamp(0.0, 1.0);
-        let step = age / self.trail as f32 * 0.3;
+        let step = age / self.trail as f32 * DIRECT_SPARKS_TRAIL_STEP;
         let mut sprites = Vec::with_capacity(self.sparks.len() * self.trail as usize);
         for spark in &self.sparks {
             for j in 0..self.trail {
@@ -350,7 +383,7 @@ impl DirectSparklesSystem {
                         self.acceleration[2]
                             .mul_add(half_square, spark.velocity[2].mul_add(t, self.origin[2])),
                     ],
-                    size: (self.life_time - 0.8 * t) * spark.size_scale,
+                    size: (self.life_time - DIRECT_SPARKS_SHRINK * t) * spark.size_scale,
                     color: if j == 0 { [1.0; 4] } else { [grey; 4] },
                     uv: FULL_UV,
                     orientation: SpriteOrientation::Billboard,
@@ -420,12 +453,12 @@ impl ShootSmokeSystem {
         // Горизонтальная проекция направления, нормализованная; нулевая — вертикальный фонтан.
         let horizontal = [direction[0], direction[1]];
         let length = (horizontal[0] * horizontal[0] + horizontal[1] * horizontal[1]).sqrt();
-        let direction = if length > 1e-6 {
+        let direction = if length > DIRECTION_EPSILON {
             [horizontal[0] / length, horizontal[1] / length]
         } else {
             [0.0, 0.0]
         };
-        let count = (part_num as usize).min(4096);
+        let count = (part_num as usize).min(MAX_SYSTEM_PARTICLES);
         let mut system = Self {
             direction,
             acceleration: [accel[0] * direction[0], accel[0] * direction[1], accel[2]],
@@ -624,7 +657,7 @@ impl MeatSystem {
             started_at: None,
             last_spawn: 0.0,
             drops: Vec::new(),
-            rng: Rng::new(0x5EED_0001),
+            rng: Rng::new(MEAT_RNG_SEED),
         }
     }
 
@@ -674,7 +707,7 @@ impl MeatSystem {
             }
             let origin = self.tracks[index].position_at(elapsed);
             for k in 1..=due {
-                let frame = (self.rng.unit() * 4.0) as u32;
+                let frame = (self.rng.unit() * ATLAS_QUADRANTS) as u32;
                 self.drops.push(MeatDrop {
                     birth: (k as f32).mul_add(step, self.last_spawn),
                     origin,

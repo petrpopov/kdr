@@ -938,7 +938,7 @@ impl DeadTraders {
     /// торговце, и маска, с которой `sub_50C4C0` строит `DoNotSpawnKilledEntityRule`.
     /// ⚠️ То же число, что у [`TradeCategory::Scanner`], и совсем другое пространство: здесь вид
     /// сущности/спавна, там `ThingInfo::kind`.
-    pub const TRADERS_SPAWN_KIND: i32 = 1024;
+    pub const TRADERS_SPAWN_KIND: i32 = crate::logic::registry::KIND_TRADER as i32;
 
     /// Пустой список — никто не умирал: состояние синглтона `sub_579300` (`0x579300`) до
     /// срабатывания любого наблюдателя смерти.

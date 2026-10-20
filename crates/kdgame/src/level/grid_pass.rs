@@ -69,7 +69,7 @@ use super::assets::DecodedTexture;
 
 /// Литерал `sub_585DE0` (`.data @ 0x7079C8`, байты `3a cd 13 3f`): `1/sqrt(3)`, радиус угла гекса (`R` в выкладках).
 /// Назван не `R`, чтобы не путать с приватным `logic::hex::R` (совпадают до бита, см. модуль).
-pub const HEX_CORNER_RADIUS: f32 = 0.577_350_26;
+pub const HEX_CORNER_RADIUS: f32 = crate::logic::hex::CORNER_RADIUS;
 
 /// Литерал `sub_585DE0` (`.data @ 0x682D40`, байты `cd cc cc 3d`): подобранный подъём над полом вместо depth bias.
 pub const ZLIFT: f32 = 0.1;

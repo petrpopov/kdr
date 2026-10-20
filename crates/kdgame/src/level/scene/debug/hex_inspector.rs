@@ -4,7 +4,7 @@
 use crate::level::scene::*;
 
 /// Мировые смещения вершин гекса от центра: гекс «острием вверх», `R = 1/sqrt(3)` — расстояние до вершины, шаг ряда по `x` равен `1`.
-const HEX_R: f32 = 0.577_350_26;
+const HEX_R: f32 = crate::logic::hex::CORNER_RADIUS;
 const HEX_HALF_R: f32 = 0.5 * HEX_R;
 const HEX_VERTICES: [(f32, f32); 6] = [
     (0.0, HEX_R),

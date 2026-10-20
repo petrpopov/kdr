@@ -28,7 +28,7 @@ fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy
             .size
             .unwrap_or(crate::core::config::WINDOW_FALLBACK_SIZE),
         fit_screen: window.size.is_none(),
-        logical_canvas: (800, 600),
+        logical_canvas: crate::core::consts::CANVAS_SIZE,
         resizable: true,
         transparent: false,
         fullscreen,

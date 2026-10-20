@@ -107,7 +107,10 @@ impl MenuScene {
             assets,
             strings,
             active: screen.to_owned(),
-            background: Canvas::new(800, 600),
+            background: Canvas::new(
+                crate::core::consts::CANVAS_WIDTH,
+                crate::core::consts::CANVAS_HEIGHT,
+            ),
             static_images: Vec::new(),
             videos: Vec::new(),
             hotspots: Vec::new(),
@@ -184,7 +187,10 @@ impl MenuScene {
         // ...подсказки становятся текстом здесь же, где загрузчик их разрешает.
         screen.model.resolve_tips(&self.strings);
 
-        self.background = Canvas::new(800, 600);
+        self.background = Canvas::new(
+            crate::core::consts::CANVAS_WIDTH,
+            crate::core::consts::CANVAS_HEIGHT,
+        );
         if let Some(background) = screen
             .background
             .as_deref()
@@ -464,7 +470,9 @@ impl MenuScene {
             })
             .collect::<Vec<_>>();
         if let Some(options) = self.options.as_mut() {
-            out.extend(options.visible_buttons(800, 600));
+            out.extend(
+                options.visible_buttons(crate::shell::SCREEN_WIDTH, crate::shell::SCREEN_HEIGHT),
+            );
         }
         out
     }
@@ -675,7 +683,10 @@ impl Scene for MenuScene {
     }
 
     fn render(&mut self, ctx: &mut SceneCtx) -> Canvas {
-        let mut canvas = Canvas::new(800, 600);
+        let mut canvas = Canvas::new(
+            crate::core::consts::CANVAS_WIDTH,
+            crate::core::consts::CANVAS_HEIGHT,
+        );
         // Фон — 2D-картинка с ключом (`OptionsScreen/frame.tga`: 1298 голубых пикселей по краю рамки), кладётся ПО АЛЬФЕ на очищенный кадр, не копированием (`blit_opaque` протащил бы голубой). Чёрный — то, что у оригинала в бэкбуфере под меню.
         canvas.fill(0xFF00_0000);
         canvas.blit_alpha(&self.background, 0, 0);

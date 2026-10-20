@@ -89,7 +89,8 @@ pub(in crate::level::scene) const MESSAGE_WINDOW_LINES: usize = 16;
 pub(in crate::level::scene) const MESSAGE_WINDOW_HALF_LINES: usize = 7;
 
 /// Видимая высота окна в ПИКСЕЛЯХ по [`MessageExtent`] — отсечка, которой `Hud::draw` режет лист `MessageWindow`. `265 = 480 − 215` — вся область, половина — `(max − min) · 0.5` оригинала с отбрасыванием дроби, как в C.
-pub(in crate::level::scene) const MESSAGE_WINDOW_FULL_PX: i32 = 265;
+pub(in crate::level::scene) const MESSAGE_WINDOW_FULL_PX: i32 =
+    crate::level::hud::MESSAGE_SHEET_HEIGHT;
 
 pub(in crate::level::scene) const MESSAGE_WINDOW_HALF_PX: i32 = 132;
 

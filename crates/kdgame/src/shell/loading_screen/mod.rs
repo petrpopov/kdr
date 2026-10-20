@@ -50,9 +50,7 @@ mod tests;
 
 /// Холст меню — `800×600`: `sub_4BA8C0(0, 0, 800, 600)` в конструкторе `MenuMgr` `{ДИЗ}` и коробка `0,0,800,600` в `LoadingScreen.txt` `{ДАН}`; числа полосы из `Scripts/progress.txt` — в этих же координатах.
 /// Растягивать холст под окно можно только ЦЕЛЫМ множителем (нецелый рвёт однопиксельные детали арта): масштаб считает `skin_ui::window::letterbox` (`k = min(sw/lw, sh/lh)`, целочисленное деление).
-pub const CANVAS_WIDTH: u32 = 800;
-
-pub const CANVAS_HEIGHT: u32 = 600;
+pub use crate::core::consts::{CANVAS_HEIGHT, CANVAS_WIDTH};
 
 /// Каталог, который перечисляет `sub_473FE0` (`off_6F27F0 → 0x687360`) `{ДИЗ, чтение образа}`.
 pub const LOADING_DIR: &str = "pictures/interface/Loading/";

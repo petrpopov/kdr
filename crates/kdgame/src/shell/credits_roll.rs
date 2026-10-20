@@ -165,7 +165,7 @@ impl CreditsRoll {
         let padding = if font.line_height == 0 {
             0
         } else {
-            600 / font.line_height as usize + 1
+            crate::core::consts::CANVAS_HEIGHT as usize / font.line_height as usize + 1
         };
         let mut text = String::with_capacity(roll.len() + 2 * padding);
         for _ in 0..padding {

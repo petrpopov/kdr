@@ -9,10 +9,32 @@ use std::fmt::Write as _;
 const DEFAULT_RADIUS: f32 = 12.0;
 /// Глубже этого тело считается врезанным в пол: меньше — шум трассы и ступни.
 const BURIED_THRESHOLD: f32 = 0.15;
-/// Строк статических объектов в блоке, кроме скрытых и разрушенных (те печатаются всегда).
 /// Вершина глубже этого под поверхностью пола считается врезанной.
 const BURIED_VERTEX: f32 = 0.08;
+/// Строк статических объектов в блоке, кроме скрытых и разрушенных (те печатаются всегда).
 const STATIC_LINES: usize = 15;
+/// Высота над точкой, с которой луч пола идёт вниз, метры.
+const FLOOR_PROBE_LIFT: f32 = 1.5;
+/// Длина луча пола вниз, метры.
+const FLOOR_PROBE_REACH: f32 = 8.0;
+/// Сколько вершин позы проверять не больше чем примерно: шаг выборки `len / 400`.
+const BURIED_SAMPLE_TARGET: usize = 400;
+/// Высота над вершиной, с которой идёт луч вниз, и его длина, метры.
+const BURIED_PROBE_LIFT: f32 = 0.6;
+/// Дальность луча взгляда камеры при поиске центра снимка без курсора, метры.
+const VIEW_RAY_REACH: f32 = 200.0;
+/// Радиус по горизонтали, в котором строка смерти перечисляет инстансы тел, метры.
+const DEATH_NEAR_INSTANCES: f32 = 6.0;
+/// Радиус по горизонтали и допуск по высоте, в которых строка смерти перечисляет рисуемые части.
+const DEATH_NEAR_DRAW_XY: f32 = 3.0;
+const DEATH_NEAR_DRAW_Z: f32 = 4.0;
+/// Расхождение нарисованного и логического места тела, после которого оно печатается, метры.
+const DRIFT_TOLERANCE: f32 = 0.05;
+/// «Врезано в пол»: не меньше 1/33 выборки (≈3 %, `count * 33 >= of`) и не меньше трёх вершин.
+const BURIED_SHARE_FACTOR: usize = 33;
+const BURIED_MIN_COUNT: usize = 3;
+/// Сколько имён ничейных рисуемых частей печатать.
+const LOOSE_NAMES: usize = 10;
 
 /// Высота пола под точкой тремя способами.
 #[derive(Clone, Copy, Debug, Default)]
@@ -110,23 +132,27 @@ impl GameScene {
         let trace_z = self
             .level
             .world_trace
-            .cast([at[0], at[1], at[2] + 1.5], [0.0, 0.0, -1.0], 8.0)
+            .cast(
+                [at[0], at[1], at[2] + FLOOR_PROBE_LIFT],
+                [0.0, 0.0, -1.0],
+                FLOOR_PROBE_REACH,
+            )
             .map(|hit| hit.point[2]);
         FloorProbe { hex_z, trace_z }
     }
 
     /// Сколько вершин позы лежит ПОД поверхностью пола и насколько глубоко: от каждой выборочной вершины луч вниз с высоты `+0,6 м`; поверхность выше вершины — вершина врезана. Возврат `(врезано, проверено, максимальная глубина)`.
     pub(in crate::level::scene) fn buried_vertices(&self, points: &[Vec3]) -> (usize, usize, f32) {
-        let stride = (points.len() / 400).max(1);
+        let stride = (points.len() / BURIED_SAMPLE_TARGET).max(1);
         let mut buried = 0usize;
         let mut checked = 0usize;
         let mut deepest = 0.0f32;
         for point in points.iter().step_by(stride) {
             checked += 1;
             let hit = self.level.world_trace.cast(
-                [point.x, point.y, point.z + 0.6],
+                [point.x, point.y, point.z + BURIED_PROBE_LIFT],
                 [0.0, 0.0, -1.0],
-                0.6,
+                BURIED_PROBE_LIFT,
             );
             if let Some(hit) = hit {
                 let depth = hit.point[2] - point.z;
@@ -148,7 +174,7 @@ impl GameScene {
         let forward = self.rig.camera.forward();
         self.level
             .world_trace
-            .cast(eye.to_array(), forward.to_array(), 200.0)
+            .cast(eye.to_array(), forward.to_array(), VIEW_RAY_REACH)
             .map_or_else(|| self.rig.camera.pivot().to_array(), |hit| hit.point)
     }
 
@@ -190,7 +216,7 @@ impl GameScene {
             let at = self
                 .instance_logic_position(slot)
                 .unwrap_or(instance.position);
-            if distance_xy(at, position) < 6.0 {
+            if distance_xy(at, position) < DEATH_NEAR_INSTANCES {
                 near.push(format!("inst#{slot}@{}", fmt3(at)));
             }
         }
@@ -206,7 +232,9 @@ impl GameScene {
                 m[1] * c[0] + m[5] * c[1] + m[9] * c[2] + m[13],
                 m[2] * c[0] + m[6] * c[1] + m[10] * c[2] + m[14],
             ];
-            if distance_xy(world, position) < 3.0 && (world[2] - position[2]).abs() < 4.0 {
+            if distance_xy(world, position) < DEATH_NEAR_DRAW_XY
+                && (world[2] - position[2]).abs() < DEATH_NEAR_DRAW_Z
+            {
                 draws.push(format!("{}@{}", draw.name, fmt3(world)));
             }
         }
@@ -368,7 +396,8 @@ impl GameScene {
                     flags.push("предмет в руке");
                 }
                 let drift = logic.filter(|at| {
-                    distance_xy(*at, drawn_at) > 0.05 || (at[2] - drawn_at[2]).abs() > 0.05
+                    distance_xy(*at, drawn_at) > DRIFT_TOLERANCE
+                        || (at[2] - drawn_at[2]).abs() > DRIFT_TOLERANCE
                 });
                 let _ = writeln!(
                     out,
@@ -391,7 +420,7 @@ impl GameScene {
                     } else {
                         format!(" флаги=[{}]", flags.join(","))
                     },
-                    if buried_count * 33 >= buried_of.max(1) && buried_count >= 3 {
+                    if buried_count * BURIED_SHARE_FACTOR >= buried_of.max(1) && buried_count >= BURIED_MIN_COUNT {
                         format!("  <<< ВРЕЗАНО В ПОЛ: {buried_count} из {buried_of} вершин, глубже всего {buried_depth:.2} м")
                     } else {
                         String::new()
@@ -487,7 +516,7 @@ impl GameScene {
         for (index, draw) in self.world.prepared.draws.iter().enumerate() {
             if draw.indices.is_empty() && !owned.contains(&index) {
                 loose += 1;
-                if loose_names.len() < 10 {
+                if loose_names.len() < LOOSE_NAMES {
                     loose_names.push(draw.name.clone());
                 }
             }

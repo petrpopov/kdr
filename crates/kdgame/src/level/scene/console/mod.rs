@@ -270,7 +270,9 @@ impl GameScene {
             UiEvent::Wheel(delta) => {
                 let notches = match delta {
                     UiWheelDelta::Lines(_, y) => *y,
-                    UiWheelDelta::Pixels(_, y) => (*y / 120.0) as f32,
+                    UiWheelDelta::Pixels(_, y) => {
+                        crate::logic::text_scroll::wheel_pixels_to_notches(*y)
+                    }
                 };
                 let lines = (notches.abs().ceil() as usize).max(1) * 3;
                 if notches > 0.0 {

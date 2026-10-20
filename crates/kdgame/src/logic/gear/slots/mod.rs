@@ -129,13 +129,23 @@ pub mod kind {
     pub const ARMOR: i32 = 16;
     /// Деньги. `sub_52D0E0` отвергает их ДО таблицы переходов: их нельзя положить никуда.
     pub const MONEY: i32 = 64;
+    /// Аптечка: `MedikitInfo` (`{ДИЗ 0x5369AE: push 0x20}`).
+    pub const MEDIKIT: i32 = 32;
+    /// Ключ: `KeyInfo` (`{ДИЗ 0x534D60: push 0x80}`).
+    pub const KEY: i32 = 128;
+    /// Камера: `CameraInfo` (`{ДИЗ 0x534A40: push 0x100}`).
+    pub const CAMERA: i32 = 256;
+    /// Щит: `ShieldInfo` (`{ДИЗ 0x535160: push 0x200}`).
+    pub const SHIELD: i32 = 512;
+    /// Сканер/прибор с выключателем: `ScannerInfo` (`{ДИЗ 0x535070: push 0x400}`).
+    pub const SCANNER: i32 = 1024;
 
     /// Один из четырёх НЕ доказанных битов, занимающих слот рук наравне с `1` и `4`.
     /// `32`, `256`, `512`, `1024` ведут себя одинаково везде, кроме геттера требуемого интеллекта
     /// (модульный док, раздел про биты типа). Порт берёт `256` представителем — не потому, что бит
     /// верен, а потому что читающие его предикаты четыре значения не различают.
-    pub const HANDHELD: i32 = 256;
+    pub const HANDHELD: i32 = CAMERA;
 
     /// Множество типов, принимаемое группой `Hands`: `0x52D12D`, шесть сравнений подряд.
-    pub const HANDS_SET: [i32; 6] = [FIREARM, 256, GRENADE, 32, 1024, 512];
+    pub const HANDS_SET: [i32; 6] = [FIREARM, CAMERA, GRENADE, MEDIKIT, SCANNER, SHIELD];
 }

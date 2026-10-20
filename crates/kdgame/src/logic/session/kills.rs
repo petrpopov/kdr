@@ -86,9 +86,9 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 /// kind записи расстановки «люди»: `{ДИЗ 0x50C4C0:127}` (`sub_50BC40(rule, 256, 4)`), маска `DoNotSpawnTeammateRule` и kind-столбец счётчиков.
-pub const PEOPLE_SPAWN_KIND: i32 = 256;
+pub const PEOPLE_SPAWN_KIND: i32 = crate::logic::registry::KIND_PEOPLE as i32;
 /// kind записи расстановки «техника»: `[ДИЗ 0x50E6F6: cmp dword ptr [edx], 0x200]`, маска `DoNotSpawnKilledVehiclesRule`. Счётчики такой записью НЕ ведутся (OnDeath их не пишет), и killed техники в формуле всегда ноль.
-pub const VEHICLES_SPAWN_KIND: i32 = 512;
+pub const VEHICLES_SPAWN_KIND: i32 = crate::logic::registry::KIND_VEHICLE as i32;
 /// kind записи расстановки «торговцы»: `sub_54D270` (`v57 = 1024`).
 pub const TRADERS_SPAWN_KIND: i32 = crate::logic::trade::DeadTraders::TRADERS_SPAWN_KIND;
 

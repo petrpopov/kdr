@@ -48,7 +48,7 @@ pub const EMPTY_QUICK_ROW: &str = "------------------";
 pub(super) const SAVE_LOAD_NEWEST_COLOR: u32 = 0x00C6_F6DE;
 
 /// Цвет строк по умолчанию: {ДИЗ} `0x47D35A push 0x69B1AF; push 0x687DD8 ("msg_s"); call [eax+0xA0]` — `Text::setFont(name, color)` (`sub_487050` пишет `+120`/`+132`, слот 46 `sub_4607D0` отдаёт `+132`) для имени и времени каждой строки.
-pub(super) const SAVE_LOAD_ROW_COLOR: u32 = 0x0069_B1AF;
+pub(super) const SAVE_LOAD_ROW_COLOR: u32 = crate::shell::video_menu::ROW_COLOR;
 
 /// Гарнитура строк: {ДИЗ} та же `setFont` `0x47D361` — `"msg_s"`. Поле правки рисуется своей гарниторой из таблицы (`edit_font msg_b`).
 pub(super) const SAVE_LOAD_ROW_FACE: &str = "msg_s";
@@ -634,8 +634,11 @@ impl OptionsScreenView {
                             (a << 24) | (r << 16) | (g << 8) | b
                         }
                         UiBlend::Glyph => {
-                            let coverage = rgba[offset] as f32 / 255.0;
-                            let channel = |value: f32| ((value * coverage) * 255.0 + 0.5) as u32;
+                            let coverage = crate::core::consts::byte_to_unit(rgba[offset]);
+                            let channel = |value: f32| {
+                                ((value * coverage) * crate::core::consts::BYTE_CHANNEL_MAX + 0.5)
+                                    as u32
+                            };
                             (channel(quad.color[3]) << 24)
                                 | (channel(quad.color[0]) << 16)
                                 | (channel(quad.color[1]) << 8)

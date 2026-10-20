@@ -103,7 +103,11 @@ impl MenuScene {
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn save_slot_rect(&mut self, index: usize) -> Option<[i32; 4]> {
-        self.saveload.as_mut()?.slot_row_rect(index, 800, 600)
+        self.saveload.as_mut()?.slot_row_rect(
+            index,
+            crate::shell::SCREEN_WIDTH,
+            crate::shell::SCREEN_HEIGHT,
+        )
     }
 
     /// Шов headless-прогона: подпись строки `index` экрана списка (имя слева) — то, что видит игрок.
@@ -121,7 +125,11 @@ impl MenuScene {
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn saveload_button_rect(&mut self, name: &str) -> Option<[i32; 4]> {
-        self.saveload.as_mut()?.visible_button_rect(name, 800, 600)
+        self.saveload.as_mut()?.visible_button_rect(
+            name,
+            crate::shell::SCREEN_WIDTH,
+            crate::shell::SCREEN_HEIGHT,
+        )
     }
 
     /// Шов headless-прогона: отказ последней операции на экране списка — то «сообщение», которое обязан оставить битый файл или чужая версия.
