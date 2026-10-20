@@ -696,7 +696,7 @@ impl GameScene {
     /// Кошелёк первой загрузки — `start_money` и `money` из `unit_inv.txt` (`{ДИЗ 0x5322F5}` →
     /// `dword_703F60`, `{ДИЗ 0x5322B8}` → `byte_703F5C`; образ 100 и «счёт включён»), их читает
     /// синглтон `sub_52BAD0`. Файл не прочитан — значения образа.
-    fn fresh_trade(
+    pub(in crate::level::scene) fn fresh_trade(
         incoming: Option<&Incoming>,
         unit_inv: Option<crate::logic::unit_inv::UnitInv>,
     ) -> TradeUi {
