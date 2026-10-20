@@ -96,6 +96,7 @@ pub fn yolo_section(key: &str) -> &'static str {
         | "port.yolo.squad_group"
         | "port.yolo.peace_hide_move_cost"
         | "port.yolo.hide_ai_brawl"
+        | "port.yolo.close_open_doors"
         | "port.yolo.board_trams" => "Тактика",
         _ => "Затеи YOLO",
     }
@@ -445,6 +446,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.carry_transport", G::Yolo, Basic, K::Bool, D::Int(0),
         "Машина едет с отрядом", "Машина с бойцами внутри, целиком стоящая на участке перехода, переезжает с отрядом; бойцы остаются в ней.",
         "Ключ порта: у 1.64 заход на карту высаживает экипаж и сносит технику (sub_5107C0); доремастерный game.exe машину с экипажем не сносил (sub_55A360), у доремастера перенос есть и без галки. Читает level::scene::world::transport (logic::transport_carry)."),
+    p("port.yolo.close_open_doors", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Закрывать открытые двери щелчком", "Щелчок по створке открытой двери закрывает её: боец подходит и тратит очки действия, как при открытии. Без галки над открытой створкой обычная стрелка и щелчок ничего не делает, как в оригинале.",
+        "Ключ порта: у оригинала Use-проверка sub_5663A0 над открытой дверью отказывает: sub_567540 -> sub_522080 -> sub_436BC0 (use && IsClosed) ложно, двери нет в бюро sub_578040; курсор остаётся стрелкой, щелчок не доходит до sub_569380. Скрипты open()/close() и ИИ не затронуты. Читает level::scene::input::cursor (open_door_refuses_use)."),
     p("port.yolo.concurrent_orders", G::Yolo, Basic, K::Bool, D::Int(0),
         "Приказы нескольким бойцам", "Пока один боец идёт, другому можно сразу приказать идти или стрелять.",
         "Ключ порта: у оригинала ввод заперт, пока играет любая активность (sub_569F30, GameForm+0x10). Читает level::scene::tactical::concurrent_orders."),
@@ -840,7 +844,7 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(real.len(), original + 46, "плюс сорок шесть ключей порта");
+        assert_eq!(real.len(), original + 47, "плюс сорок семь ключей порта");
     }
 
     #[test]

@@ -80,44 +80,81 @@ fn a_door_in_motion_holds_the_input_and_ignores_a_second_use() {
     assert!(!scene.door_use_in_flight());
 }
 
-/// Открытая дверь: курсор над гексом проёма «идти»; луч в саму створку — «использовать» (оригинал выбирает по мешу), и такой клик её закрывает.
+/// Открытая дверь: курсор над гексом проёма «идти»; луч в саму створку — у оригинала Use-проверка отказывает ({ДИЗ `sub_5663A0` → `sub_567540` → `sub_436BC0`}): стрелка, щелчок ничего не делает и ОД не тратит. С галкой YOLO «закрывать открытые двери щелчком» — «использовать», и щелчок закрывает.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-fn an_open_door_is_a_walk_through_the_doorway_and_a_use_on_its_leaf() {
-    let (mut scene, cell) = h_house_beside_door05();
-    assert!(
-        matches!(scene.cursor_target(), CursorTarget::Named { .. }),
-        "закрытая дверь предлагает use"
-    );
-    assert!(scene.debug_use_at_cursor());
-    let until = scene
-        .objects
-        .doors
-        .get("door05")
-        .map(|door| door.moving_until)
-        .expect("door05");
-    scene.set_clock_seconds(until + 0.01);
-    let hex = hex_of(&scene, cell);
-    scene.debug_set_cursor_hex(Some(hex));
-    assert!(
-        matches!(scene.cursor_target(), CursorTarget::Hex),
-        "гекс проёма открытой двери: курсор ходьбы"
-    );
-    assert!(
-        !scene.debug_use_at_cursor(),
-        "через проём створку не закрывают"
-    );
-    assert!(cell_is_open(&scene, cell), "проём остался проходимым");
+fn an_open_door_is_a_walk_through_the_doorway_and_its_leaf_is_shut_only_with_the_option() {
+    use crate::core::config::YOLO_CLOSE_OPEN_DOORS_KEY;
+    use crate::logic::cursors::CursorKind;
+    for option in [false, true] {
+        set_test_flag(YOLO_CLOSE_OPEN_DOORS_KEY, Some(option));
+        let (mut scene, cell) = h_house_beside_door05();
+        let actor = scene.world.selected.expect("выделено тело");
+        scene.debug_pin_combat_mode(Some(true));
+        scene.body_mut(actor).current_mp = Some(100);
+        assert!(
+            matches!(scene.cursor_target(), CursorTarget::Named { .. }),
+            "закрытая дверь предлагает use"
+        );
+        assert!(scene.debug_use_at_cursor());
+        let until = scene
+            .objects
+            .doors
+            .get("door05")
+            .map(|door| door.moving_until)
+            .expect("door05");
+        scene.set_clock_seconds(until + 0.01);
+        let hex = hex_of(&scene, cell);
+        scene.debug_set_cursor_hex(Some(hex));
+        assert!(
+            matches!(scene.cursor_target(), CursorTarget::Hex),
+            "гекс проёма открытой двери: курсор ходьбы (галка {option})"
+        );
+        assert!(
+            !scene.debug_use_at_cursor(),
+            "через проём створку не закрывают (галка {option})"
+        );
+        assert!(cell_is_open(&scene, cell), "проём остался проходимым");
 
-    // Луч в створку: use, и клик закрывает.
-    assert!(scene.debug_set_cursor_named("door05"));
-    assert!(matches!(scene.cursor_target(), CursorTarget::Named { .. }));
-    assert!(scene.debug_use_at_cursor());
-    assert_eq!(
-        scene.objects.doors.get("door05").map(|door| door.open),
-        Some(false),
-        "клик по створке закрыл дверь"
-    );
+        // Луч в створку.
+        assert!(scene.debug_set_cursor_named("door05"));
+        assert!(matches!(scene.cursor_target(), CursorTarget::Named { .. }));
+        let mp_before = scene.body(actor).current_mp;
+        let kind = scene.debug_drawn_cursor_kind(1280, 720);
+        assert!(scene.debug_set_cursor_named("door05"));
+        let used = scene.debug_use_at_cursor();
+        let open = scene.objects.doors.get("door05").map(|door| door.open);
+        let mp_after = scene.body(actor).current_mp;
+        eprintln!("MEASURE галка {option}: курсор {kind:?}, ОД {mp_before:?} -> {mp_after:?}");
+        if option {
+            assert_eq!(
+                kind,
+                CursorKind::CanUse,
+                "с галкой над створкой «использовать»"
+            );
+            assert!(used, "с галкой щелчок употреблён");
+            assert_eq!(open, Some(false), "с галкой щелчок по створке закрыл дверь");
+        } else {
+            assert_eq!(
+                kind,
+                CursorKind::Normal,
+                "без галки над открытой створкой стрелка, как у оригинала"
+            );
+            assert!(
+                !used,
+                "без галки щелчок по открытой створке ничего не делает"
+            );
+            assert_eq!(open, Some(true), "без галки дверь осталась открытой");
+            assert!(cell_is_open(&scene, cell), "проём остался проходимым");
+            assert_eq!(mp_after, mp_before, "без галки ОД не тратятся");
+            assert!(
+                !scene.door_use_in_flight(),
+                "без галки использование не начато"
+            );
+            assert!(scene.movement.active.is_empty(), "без галки подхода нет");
+        }
+    }
+    set_test_flag(YOLO_CLOSE_OPEN_DOORS_KEY, None);
 }
 
 /// Выбор мышью идёт по мешу в ТЕКУЩЕЙ позе: вертикальные лучи над рамкой двери пересекают створку закрытой, а у открытой часть лучей проходит насквозь — рамка закрытой позы не перехватывает клики за проёмом.
@@ -338,7 +375,11 @@ fn the_cursor_names_a_closed_door_and_is_silent_over_an_open_one() {
     scene.set_clock_seconds(until + 0.01);
     assert!(scene.debug_set_cursor_named("door05"));
     let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
-    assert_eq!(manager, CursorManager::Use, "луч в створку — всё ещё Use");
+    assert_eq!(
+        manager,
+        CursorManager::Use,
+        "луч в створку — выбран Use, его проверка отказывает"
+    );
     assert_eq!(
         scene.debug_cursor_hint_lines()[0],
         None,

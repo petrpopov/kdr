@@ -201,6 +201,10 @@ impl GameScene {
         if self.cursor.manager == CursorManager::Attack && self.attack_item_refusal().is_some() {
             return self.cursor.manager.refused_kind();
         }
+        // `sub_5663A0` над створкой открытой двери отказывает, не записав вида ([`Self::open_door_refuses_use`]): остаётся стрелка конструктора снимка.
+        if self.cursor.manager == CursorManager::Use && self.cursor_over_refused_open_door() {
+            return CursorKind::Normal;
+        }
         self.cursor
             .manager
             .written_kind(self.cursor_target())
@@ -281,7 +285,7 @@ impl GameScene {
         {
             return lines;
         }
-        // Объект карты под Use-курсором: подпись пишет `sub_567540` (ветка `sub_5663A0` для не-сущности) {ДИЗ}.
+        // Объект карты под Use-курсором: подпись пишет `sub_567540` (ветка `sub_5663A0` для не-сущности) {ДИЗ}. Над открытой дверью строки нет и с галкой «закрывать щелчком» (`sub_436BC0` требует `IsClosed()`).
         if self.cursor.manager == CursorManager::Use {
             if let Some(name) = self.cursor_object_name() {
                 if let Some(label) = self.object_hint_label(&name) {

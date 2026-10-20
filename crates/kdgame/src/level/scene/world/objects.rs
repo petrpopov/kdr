@@ -117,8 +117,8 @@ impl GameScene {
                 }
             }
         };
-        // Луч, попавший в створку, называет дверь прямо — её можно закрыть; гекс проёма открытой двери — ходьба.
-        if !named_by_ray
+        // Гекс проёма открытой двери — ходьба. Луч, попавший в створку открытой двери, у оригинала тоже ничего не делает: Use-проверка `sub_5663A0` → `sub_567540` отказывает (`sub_436BC0` = `use && IsClosed`), щелчок не доходит до `sub_569380` ([`Self::open_door_refuses_use`]). Закрыть её щелчком — YOLO «закрывать открытые двери щелчком».
+        if (!named_by_ray || !yolo_on(crate::core::config::YOLO_CLOSE_OPEN_DOORS_KEY))
             && doors.is_passed_through(&name)
             && !level_objects.opens_as_furniture(&name)
             && !self.objects.lifts.contains_key(&name.to_ascii_lowercase())
