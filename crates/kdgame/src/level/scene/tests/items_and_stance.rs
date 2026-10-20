@@ -1204,8 +1204,8 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
     scene.inflight.shot = None;
     let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
         .expect("a body that fired holds a weapon");
-    let aimed = shot::mp_cost(weapon, accuracy::FireMode::Aimed);
-    let snapshot = shot::mp_cost(weapon, accuracy::FireMode::Snapshot);
+    let aimed = shot::mp_cost(weapon, accuracy::FireMode::Aimed, &scene.level.unit_inv_extra());
+    let snapshot = shot::mp_cost(weapon, accuracy::FireMode::Snapshot, &scene.level.unit_inv_extra());
     let burst = shot::burst_available(weapon);
     assert_ne!(
         aimed, snapshot,

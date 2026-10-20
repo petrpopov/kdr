@@ -149,11 +149,11 @@ impl GameScene {
                 accuracy::FireMode::Autoshot,
             ]
             .into_iter()
-            .map(|mode| shot::mp_cost(weapon, mode))
+            .map(|mode| shot::mp_cost(weapon, mode, &self.level.unit_inv_extra()))
             .min()
             .unwrap_or(i32::MAX)
         } else {
-            shot::mp_cost(weapon, shooter.fire_mode)
+            shot::mp_cost(weapon, shooter.fire_mode, &self.level.unit_inv_extra())
         };
         if cost > shooter.current_mp.unwrap_or(0) {
             return false;
@@ -409,7 +409,7 @@ impl GameScene {
         if placement.is_vehicle {
             let shot_mp = Self::body_weapon(placement, &self.level.item_tables)
                 .map_or(0, |(weapon, _)| {
-                    shot::mp_cost(weapon, accuracy::FireMode::Aimed)
+                    shot::mp_cost(weapon, accuracy::FireMode::Aimed, &self.level.unit_inv_extra())
                 });
             return ai_node::mp_radius_hexes(
                 placement.current_mp.unwrap_or(0) - shot_mp - full_turn_mp,
@@ -421,9 +421,9 @@ impl GameScene {
             Self::body_weapon(placement, &self.level.item_tables).map_or([0; 3], |(weapon, _)| {
                 // Порядок лестницы: режим 0, затем 2, затем 1 (`0x59FD3E`/`0x59FD45`).
                 [
-                    shot::mp_cost(weapon, accuracy::FireMode::Aimed),
-                    shot::mp_cost(weapon, accuracy::FireMode::Autoshot),
-                    shot::mp_cost(weapon, accuracy::FireMode::Snapshot),
+                    shot::mp_cost(weapon, accuracy::FireMode::Aimed, &self.level.unit_inv_extra()),
+                    shot::mp_cost(weapon, accuracy::FireMode::Autoshot, &self.level.unit_inv_extra()),
+                    shot::mp_cost(weapon, accuracy::FireMode::Snapshot, &self.level.unit_inv_extra()),
                 ]
             });
         ai_node::walk_candidate_radius(

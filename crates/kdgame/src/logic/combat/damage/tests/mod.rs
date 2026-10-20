@@ -811,7 +811,18 @@ fn shipped() -> UnitInv {
 /// Непоставляемый второй член нулевой, так что всё правило — плоское `total >= 70`. Закреплено значением, потому что на нём стоит всё чтение `explosion_damage_base`.
 #[test]
 fn the_unshipped_factor_is_zero() {
-    assert_eq!(EXPLOSION_DAMAGE_FACTOR, 0.0);
+    assert_eq!(shipped().extra.explosion_damage_factor, 0.0);
+}
+
+/// ⛔ Краснеет на зашитом нуле: `explosion_damage_factor` — строка `unit_inv.txt`. С `0.5` правило
+/// `total >= total * 0.5 + 70` требует 140 очков за событие.
+#[test]
+fn the_explosion_factor_comes_from_unit_inv() {
+    let mut inv = shipped();
+    inv.extra.explosion_damage_factor = 0.5;
+    assert!(!tears_the_body_apart(139, &inv));
+    assert!(tears_the_body_apart(140, &inv));
+    assert!(tears_the_body_apart(70, &shipped()));
 }
 
 /// Порог при поставляемых константах по обе стороны и ровно на нём: сравнение `>=`, так что 70 само разрывает тело.

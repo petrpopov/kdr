@@ -13,7 +13,6 @@ use crate::logic::carried;
 use crate::logic::death::Group;
 use crate::logic::items::ItemTables;
 use crate::logic::placement::PopulationPlacement;
-use crate::logic::slots;
 
 use super::{GameScene, TreatmentVerdict};
 
@@ -90,9 +89,13 @@ impl GameScene {
         field.distance(hex).is_some()
     }
 
-    /// Цена подъёма предмета — `sub_5278D0`: `ceil(вес * dword_703F1C)`, минимум 1. Коэффициент — [`slots::PICK_UP_MPS_PER_KG`] (тот же «1.0 за кг», снятый при переносе полки пола).
+    /// Цена подъёма предмета — `sub_5278D0`: `ceil(вес * dword_703F1C)`, минимум 1. Коэффициент — `pick_up_mps_per_kg` из `unit_inv.txt` (`{ДИЗ 0x5278E8 mulss xmm0, [0x703F1C]}`, образ 1.0; [`crate::logic::unit_inv::UnitInvExtra::pick_up_mps_per_kg`]).
     #[must_use]
-    pub(super) fn ai_pickup_cost(item: &carried::Carried, tables: &ItemTables) -> i32 {
+    pub(super) fn ai_pickup_cost(
+        item: &carried::Carried,
+        tables: &ItemTables,
+        pick_up_mps_per_kg: f32,
+    ) -> i32 {
         let weight = match item {
             carried::Carried::Weapon { weapon, .. } => tables
                 .weapons
@@ -121,7 +124,7 @@ impl GameScene {
             | carried::Carried::Money(_)
             | carried::Carried::Info { .. } => 0.0,
         };
-        let cost = (weight * slots::PICK_UP_MPS_PER_KG).ceil();
+        let cost = (weight * pick_up_mps_per_kg).ceil();
         if cost < 1.0 {
             1
         } else {
@@ -159,7 +162,11 @@ impl GameScene {
             else {
                 continue;
             };
-            let cost = Self::ai_pickup_cost(&cost_item, &self.level.item_tables);
+            let cost = Self::ai_pickup_cost(
+                &cost_item,
+                &self.level.item_tables,
+                self.level.unit_inv_extra().pick_up_mps_per_kg,
+            );
             let mp = self
                 .try_body(body)
                 .and_then(|live| live.current_mp)

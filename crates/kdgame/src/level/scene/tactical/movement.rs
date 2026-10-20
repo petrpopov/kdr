@@ -857,7 +857,7 @@ impl GameScene {
     /// куда `sub_5C3D60` кладёт `sub_5C38F0`); тот же предикат у `sub_528330` (код 3 = `gf_no_mps`)
     /// и панельного `sub_568A90` (`aui_no_movepnts`); чтение «вне боя спрашивать, в бою нет»
     /// ({СЕГ}) было перевёрнуто и противоречило [`CombatMode::current`]; 4) ролл реакции:
-    /// `(реакция_маркера − реакция_ходока) / [`REACT_PRB_FACTOR`] > rand(0..1)`
+    /// `(реакция_маркера − реакция_ходока) / react_prb_factor > rand(0..1)` (`unit_inv.txt`, [`crate::logic::unit_inv::UnitInvExtra::react_prb_factor`])
     /// (`AIUtilsDetail::EntityReactionCalcer` ≙ [`PopulationPlacement::reaction`] +
     /// [`PopulationPlacement::reaction_bonus`]; один бросок общего генератора на маркер).
     /// Проигравший вопрос уходит в «уже известные» (set `+32`) и в очередь не прыгнет — замечание
@@ -871,7 +871,7 @@ impl GameScene {
             return false;
         };
         if self.world.combat.current {
-            let cost = shot::mp_cost(weapon, placement.fire_mode);
+            let cost = shot::mp_cost(weapon, placement.fire_mode, &self.level.unit_inv_extra());
             if placement.current_mp.unwrap_or(0) < cost {
                 return false;
             }
@@ -885,7 +885,9 @@ impl GameScene {
             reason = "the engine's own int reaction stats entering a float comparison"
         )]
         let (reactor_reaction, walker_reaction) = (reactor_reaction as f32, walker_reaction as f32);
-        (reactor_reaction - walker_reaction) / REACT_PRB_FACTOR > self.world.rng.next_f32()
+        // Знаменатель — `react_prb_factor` из `unit_inv.txt` (`{ДИЗ 0x52830F divss xmm0, [0x703F18]}`; образ 25.0).
+        let react_prb_factor = self.level.unit_inv_extra().react_prb_factor;
+        (reactor_reaction - walker_reaction) / react_prb_factor > self.world.rng.next_f32()
     }
 
     /// Один кадр очереди реакции `sub_5BFE50` (тик `ReactionDrv`); `true` — кадр СЪЕДЕН, ходьба не
@@ -1443,9 +1445,6 @@ pub(in crate::level::scene) struct WalkReaction {
     /// Номера тел, готовых стрелять, в ПОРЯДКЕ МНОЖЕСТВА (`std::set` — по возрастанию; pop начала = `erase(begin())` в `sub_5BFE50`). Кормит `MarkerObserver sub_5C0100` через вопрос готовности `sub_528110` ([`Self::may_react_at`](crate::level::scene::tactical::movement::GameScene::may_react_at)).
     pub(in crate::level::scene) queue: std::collections::VecDeque<usize>,
 }
-
-/// `dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ({ДАН}, золотая таблица в заметке `sub_5275C0`: соседи `pick_up_mps_per_kg = 1.0`, `snapshot_mps_factor = 2.5` подтверждены дизассемблером).
-pub(in crate::level::scene) const REACT_PRB_FACTOR: f32 = 25.0;
 
 /// Итог разбора маршрута [`GameScene::start_move_along`]: живая ходьба и числа для лога.
 struct RoutePlan {
