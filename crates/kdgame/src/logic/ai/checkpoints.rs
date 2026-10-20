@@ -77,8 +77,8 @@ impl CirclePoint {
     }
 }
 
-/// `2 * pi` как пишет оригинал: литерал `6.2831855f` в `sub_523EF0`, ближайший к `2pi` `f32` (`std::f32::consts::TAU` дал бы те же биты; литерал оставлен, чтобы совпадать с воспроизводимым листингом).
-pub const TWO_PI: f32 = 6.283_185_5;
+/// `2 * pi` как пишет оригинал: литерал `6.2831855f` в `sub_523EF0`, ближайший к `2pi` `f32` — ровно биты `std::f32::consts::TAU` (`0x40C90FDB`).
+pub const TWO_PI: f32 = std::f32::consts::TAU;
 
 impl CirclePoints {
     #[must_use]

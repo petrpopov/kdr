@@ -94,7 +94,7 @@ use super::skel::{PositionKey, RotationKey, Skel, Track};
 /// (`crate::level::skin_pass::SkinPass::set_anispeed` через
 /// `crate::level::gpu::GpuLevel::set_anispeed`); константа — то, что получает потребитель без
 /// конфига: умолчание реестра `crate::core::config`.
-pub const DEFAULT_ANISPEED: f32 = 1.5;
+pub const DEFAULT_ANISPEED: f32 = crate::core::config::DEFAULT_ANISPEED;
 
 /// Предел смешивания `sub_4566E0` как доля длины НОВОГО клипа ([`Clip::blend_duration`]).
 pub const BLEND_DURATION_CAP_FRACTION: f32 = 0.9;

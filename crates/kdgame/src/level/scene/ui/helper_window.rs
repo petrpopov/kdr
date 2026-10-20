@@ -228,7 +228,9 @@ impl GameScene {
             UiEvent::Wheel(delta) => {
                 let notches = match delta {
                     UiWheelDelta::Lines(_, y) => *y,
-                    UiWheelDelta::Pixels(_, y) => (*y / 120.0) as f32,
+                    UiWheelDelta::Pixels(_, y) => {
+                        crate::logic::text_scroll::wheel_pixels_to_notches(*y)
+                    }
                 };
                 self.wheel_helper_content(notches);
                 Some(SceneCmd::Redraw)

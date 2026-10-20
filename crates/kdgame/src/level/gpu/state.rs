@@ -127,7 +127,12 @@ pub(super) fn evaluate_stage_animation(
 
 /// `clamp_round(value * 255.0, 0, 255)`, воспроизведено долей `[0.0, 1.0]` от 255 (байтовое квантование `sub_4B41E0`), чтобы множитель с CPU совпадал с байтовой точностью `D3DCOLOR` оригинала, а не пропускал сырое незажатое значение волны.
 pub(super) fn quantize_wave_byte(value: f32) -> f32 {
-    f32::from((value * 255.0).round().clamp(0.0, 255.0) as u8) / 255.0
+    use crate::core::consts::BYTE_CHANNEL_MAX;
+    f32::from(
+        (value * BYTE_CHANNEL_MAX)
+            .round()
+            .clamp(0.0, BYTE_CHANNEL_MAX) as u8,
+    ) / BYTE_CHANNEL_MAX
 }
 
 /// Складывает всю цепочку `tcMod` стадии (`scale`/`rotate`/`scroll`) в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`; шейдер применяет её к UV вершины как есть.

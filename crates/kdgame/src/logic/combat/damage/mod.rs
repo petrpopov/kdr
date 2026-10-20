@@ -145,8 +145,8 @@ pub fn after_falloff(amount: f32, distance: f32, coefficient: f32) -> f32 {
     amount - distance * coefficient / FALLOFF_DIVISOR
 }
 
-/// Верхний конец собственного зажима `sub_584750`; нижний — ноль.
-pub const AMOUNT_CEILING: f32 = 1e10;
+/// Верхний конец собственного зажима `sub_584750` (`{ДИЗ 0x584950}` читает ту же ячейку `0x683360`); нижний — ноль.
+pub const AMOUNT_CEILING: f32 = crate::core::consts::FLOAT_CEILING;
 
 /// Шаги 1-3 вместе в порядке оригинала, до зажима `[0, 1e10]`. `damage_type` — тип этого слота, потому что не для него броня не применяется вовсе; слот, который броня не покрывает, масштабируется на `1.0`, а не `0.0`.
 #[must_use]

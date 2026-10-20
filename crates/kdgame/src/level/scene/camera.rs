@@ -256,7 +256,9 @@ impl GameScene {
 
     /// Лежит ли точка в пирамиде камеры (`CameraDevice` слот 1 → `sub_523AB0` → `sub_4B0030`, отсечение по плоскостям). Точка за камерой или вне экрана — нет; кадр без размера берётся как 4:3.
     fn point_in_camera_view(&self, point: [f32; 3]) -> bool {
-        let aspect = self.frame_aspect().unwrap_or(4.0 / 3.0);
+        let aspect = self
+            .frame_aspect()
+            .unwrap_or(crate::level::camera::Camera::ORIGINAL_ASPECT_RATIO);
         let clip = self.rig.camera.view_projection_matrix(aspect)
             * glam::Vec4::new(point[0], point[1], point[2], 1.0);
         clip.w > 0.0

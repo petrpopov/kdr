@@ -24,8 +24,7 @@ mod tests;
 /// Класс однобитный, битов одиннадцать, сняты с конструкторов `*Info` (`push <imm>` перед `call
 /// 0x535240`, третий аргумент в `[edi+0x14]`); полнота: в `.rdata` ровно одиннадцать имён
 /// (`0x691CA4..0x691D28`), фабрика `sub_536820` — `switch` по ним с `CasusImprovisus` в `default`.
-/// Шесть битов живут в [`slots::kind`]; пять (`32`, `128`, `256`, `512`, `1024`) закрыты только
-/// здесь. ОТСТУПЛЕНИЕ: [`slots::kind_of`] отвечает для КЛЮЧА и энциклопедии `Handheld` (`256`);
+/// Все одиннадцать битов определены в [`slots::kind`], здесь только имена классов. ОТСТУПЛЕНИЕ: [`slots::kind_of`] отвечает для КЛЮЧА и энциклопедии `Handheld` (`256`);
 /// здесь ключ — бит `128`, в руки не идёт.
 pub mod class {
     use super::slots::kind;
@@ -41,18 +40,18 @@ pub mod class {
     /// `ArmorInfo` (`0x534980`): броня, шлем и корпус одним битом.
     pub const ARMOR: i32 = kind::ARMOR;
     /// `MedikitInfo` (`0x5369AE: push 0x20`): аптечка.
-    pub const MEDIKIT: i32 = 32;
+    pub const MEDIKIT: i32 = kind::MEDIKIT;
     /// `MoneyInfo` (`0x534EE0`): деньги.
     pub const MONEY: i32 = kind::MONEY;
     /// `KeyInfo` (`0x534D60: push 0x80`): ключ. В переборе быстрого доступа не участвует и в руки не берётся: ключ ищет отдельный автоматический проход
     /// `sub_566F50` (`sub_520630(боец, it, 8, 128)`, строки `gf_need_key` / `gf_key_used`), у порта его нет.
-    pub const KEY: i32 = 128;
+    pub const KEY: i32 = kind::KEY;
     /// `CameraInfo` (`0x534A40: push 0x100`): камера.
-    pub const CAMERA: i32 = 256;
+    pub const CAMERA: i32 = kind::CAMERA;
     /// `ShieldInfo` (`0x535160: push 0x200`): щит.
-    pub const SHIELD: i32 = 512;
+    pub const SHIELD: i32 = kind::SHIELD;
     /// `ScannerInfo` (`0x535070: push 0x400`): сканер/прибор с выключателем.
-    pub const SCANNER: i32 = 1024;
+    pub const SCANNER: i32 = kind::SCANNER;
 
     /// «Любой класс», маска `0x7FF`, с которой спрашивают активный предмет HUD-иконка (`sub_5736C0`: `0x5736CB push 0x7ff`), описание предмета и звук «достал предмет».
     pub const ANY: i32 = super::slots::TYPE_MASK_ALL;

@@ -88,8 +88,7 @@ use skin_ui::raster::Canvas;
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, Rect};
 
 /// Логический холст меню (`sub_46BCE0` прибивает 800×600), как у соседнего диалога.
-const SCREEN_WIDTH: i32 = 800;
-const SCREEN_HEIGHT: i32 = 600;
+use crate::shell::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 /// Число строк-виджетов, которые конструктор заводит ВСЕГДА `{ДИЗ 0x475C94 cmp edi, 0xC0}`.
 pub const ROWS: usize = 8;

@@ -104,7 +104,7 @@ pub const EDGE_SCROLL_FAR_MARGIN: f32 = 3.0;
 pub const EDGE_SCROLL_MARGIN_PIXELS: f32 = 3.0;
 
 /// Кадр, на котором мерены все пиксельные константы оригинала: `sub_46BCE0` навязывает `800×600` на весь экран, других режимов у краевого скролла нет.
-pub const NATIVE_FRAME_WIDTH: f32 = 800.0;
+pub const NATIVE_FRAME_WIDTH: f32 = crate::core::consts::CANVAS_WIDTH as f32;
 
 /// РЕШЕНИЕ ПОРТА, а не воспроизведение (владелец; `docs/bugs/2026-08-15-edge-scroll-margin-width.md`, вариант 1).
 ///

@@ -190,7 +190,7 @@ pub(super) fn parse_vector3_color(value: &str) -> Option<[f32; 3]> {
         if !component.is_finite() {
             return None;
         }
-        *slot = component / 255.0;
+        *slot = component / crate::core::consts::BYTE_CHANNEL_MAX;
     }
     if components.next().is_some() {
         return None;

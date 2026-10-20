@@ -1,6 +1,7 @@
 //! Системы частиц: линия, хвост, световое пятно, линия-свет, вращающееся пятно.
 
 use super::*;
+use crate::core::consts::BYTE_CHANNEL_MAX;
 
 /// `LineEffect` (id 1) — трассер-линия между ДВУМЯ точками. Колонки (`sub_4DCBD0`, копировщик `sub_498E10`): `Length` (+28) `WidthFirst` (+32) `WidthSecond` (+36) `VelFactor` (+40); ширины — ПОЛУширины (полная ширина квада = 2W).
 ///
@@ -572,7 +573,13 @@ impl LineDLightSystem {
         to: [f32; 3],
     ) -> Self {
         // Парсер case 25: каждый канал `if (v > 0xFF) v = 255` — только ВЕРХНИЙ кламп.
-        let channel = |value: f32| (if value > 255.0 { 255.0 } else { value }) / 255.0;
+        let channel = |value: f32| {
+            (if value > BYTE_CHANNEL_MAX {
+                BYTE_CHANNEL_MAX
+            } else {
+                value
+            }) / BYTE_CHANNEL_MAX
+        };
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         let distance = (dx * dx + dy * dy + dz * dz).sqrt();
         let flight_time = if vel_factor > 0.0 {

@@ -140,8 +140,11 @@ impl QuestionBox {
                         }
                         UiBlend::Glyph => {
                             // Покрытие — из байта атласа, RGB — из цвета квада.
-                            let coverage = rgba[offset] as f32 / 255.0;
-                            let channel = |value: f32| ((value * coverage) * 255.0 + 0.5) as u32;
+                            let coverage = crate::core::consts::byte_to_unit(rgba[offset]);
+                            let channel = |value: f32| {
+                                ((value * coverage) * crate::core::consts::BYTE_CHANNEL_MAX + 0.5)
+                                    as u32
+                            };
                             (channel(quad.color[3]) << 24)
                                 | (channel(quad.color[0]) << 16)
                                 | (channel(quad.color[1]) << 8)

@@ -290,10 +290,11 @@ pub fn clip_blit(dst: Rect, src: Rect, clip: Rect) -> Option<(Rect, Rect)> {
 /// ОТСТУПЛЕНИЕ: оригинал кладёт цвет в DIFFUSE четырёх вершин с альфой НОЛЬ (`sub_48D3B0`/`sub_48D700`, умолчание `-1` = `0xFFFFFFFF`); порт берёт полностью непрозрачным — нулевая альфа сделала бы невидимой каждую строку игры, значит blend оригинала её не читает.
 #[must_use]
 pub fn text_color(rgb: u32) -> [f32; 4] {
+    use crate::core::consts::byte_to_unit;
     [
-        ((rgb >> 16) & 0xFF) as f32 / 255.0,
-        ((rgb >> 8) & 0xFF) as f32 / 255.0,
-        (rgb & 0xFF) as f32 / 255.0,
+        byte_to_unit((rgb >> 16) as u8),
+        byte_to_unit((rgb >> 8) as u8),
+        byte_to_unit(rgb as u8),
         1.0,
     ]
 }

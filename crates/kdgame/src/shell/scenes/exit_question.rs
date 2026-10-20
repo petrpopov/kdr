@@ -10,7 +10,7 @@ impl MenuScene {
             &self.assets,
             &self.strings,
             MENU_EXIT_QUESTION_KEY,
-            (800, 600),
+            (crate::shell::SCREEN_WIDTH, crate::shell::SCREEN_HEIGHT),
         );
         let Some(question) = self.question.as_ref() else {
             return;

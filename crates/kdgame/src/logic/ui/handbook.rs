@@ -37,25 +37,29 @@ use std::collections::BTreeMap;
 /// Бит 0 флагов узла: «непрочитано». `{ДИЗ 0x590E14}`: `and dword ptr [eax + 0x10], 0xfffffffe`: гасится показом записи; ставится при добавлении (вызывающие передают 1).
 pub const UNREAD: u32 = 1;
 
-/// Маски вида вещи: `{ДИЗ 0x53D3F0}`, слот 4 акцептора.
+/// Маски вида вещи: `{ДИЗ 0x53D3F0}`, слот 4 акцептора. Те же биты, что [`crate::logic::slots::kind`] (`ThingInfo + 0x14`).
 pub mod thing_mask {
-    pub const WEAPON: u32 = 1;
-    pub const AMMO: u32 = 2;
-    pub const GRENADE: u32 = 4;
-    pub const IMPLANT: u32 = 8;
-    pub const ARMOR: u32 = 16;
-    pub const MEDIKIT: u32 = 32;
-    pub const KEY: u32 = 128;
-    pub const CAMERA: u32 = 256;
-    pub const SHIELD: u32 = 512;
-    pub const SCANNER: u32 = 1024;
+    use crate::logic::slots::kind;
+
+    pub const WEAPON: u32 = kind::FIREARM as u32;
+    pub const AMMO: u32 = kind::AMMO as u32;
+    pub const GRENADE: u32 = kind::GRENADE as u32;
+    pub const IMPLANT: u32 = kind::IMPLANT as u32;
+    pub const ARMOR: u32 = kind::ARMOR as u32;
+    pub const MEDIKIT: u32 = kind::MEDIKIT as u32;
+    pub const KEY: u32 = kind::KEY as u32;
+    pub const CAMERA: u32 = kind::CAMERA as u32;
+    pub const SHIELD: u32 = kind::SHIELD as u32;
+    pub const SCANNER: u32 = kind::SCANNER as u32;
 }
 
-/// Маски вида сущности: `{ДИЗ 0x53D3F0}`, слот 3 акцептора.
+/// Маски вида сущности: `{ДИЗ 0x53D3F0}`, слот 3 акцептора. Те же биты, что виды реестра сущностей.
 pub mod entity_mask {
-    pub const HUMAN: u32 = 256;
-    pub const VEHICLE: u32 = 512;
-    pub const TRADER: u32 = 1024;
+    use crate::logic::registry;
+
+    pub const HUMAN: u32 = registry::KIND_PEOPLE;
+    pub const VEHICLE: u32 = registry::KIND_VEHICLE;
+    pub const TRADER: u32 = registry::KIND_TRADER;
 }
 
 /// Фильтр вкладки `outfit` (`[КОРПУС sub_58DA20]`): константа при пустой теме: всё, ЧЕГО ПАРСЕР `info(...)` ВООБЩЕ МОЖЕТ НАПИСАТЬ в архив вещей, кроме `key` (128): 1855 = weapon|ammo|grenade|implant|armor|medikit|camera|shield|scanner.

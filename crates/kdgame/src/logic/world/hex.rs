@@ -76,7 +76,11 @@ const NEIGHBOUR_OFFSETS: [[(i32, i32); EDGES]; 2] = [
 pub const HEX_STEP_Y: f32 = 0.866_025_4;
 
 /// Константы `sub_40E9F0` (литералы бинарника, `HexSize` не участвует): `R = 1/sqrt(3)`, `HR = R/2`, `RP = HR + R` (это ровно [`HEX_STEP_Y`], привязано к нему определением), `DP = 2*RP`, `IDP = 1/DP`.
-const R: f32 = 0.577_350_26;
+const R: f32 = CORNER_RADIUS;
+
+/// Радиус угла гекса `1/sqrt(3)` — литерал `sub_40E9F0` и `sub_585DE0` (`{ДИЗ .data 0x7079C8}`, байты
+/// `3a cd 13 3f`); одно определение для логики, прохода сетки и отладочного инспектора.
+pub const CORNER_RADIUS: f32 = 0.577_350_26;
 const HR: f32 = 0.5 * R;
 const RP: f32 = HEX_STEP_Y;
 const DP: f32 = 2.0 * RP;

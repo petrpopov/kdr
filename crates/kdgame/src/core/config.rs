@@ -60,6 +60,15 @@ pub enum Setting {
     Str(&'static str),
 }
 
+/// Умолчание `system.video.gamma`: `{ДИЗ sub_4908A0}` `sub_48FFC0("system.video.gamma", 0x3F4CCCCD)` = `0.8f`.
+pub const DEFAULT_GAMMA: f32 = 0.8;
+/// Умолчание `system.video.effectsquality`: `{ДИЗ sub_4908A0}` `1.0f`.
+pub const DEFAULT_EFFECTS_QUALITY: f32 = 1.0;
+/// Умолчание `game.anispeed`: `{ДИЗ sub_4908A0}` `0x3FC00000` = `1.5f` (не `2.0` из `.data`).
+pub const DEFAULT_ANISPEED: f32 = 1.5;
+/// Умолчание `system.video.shadowrate`: `{ДИЗ sub_4908A0}` `0x3DCCCCCD` = `0.1f`.
+pub const DEFAULT_SHADOW_RATE: f32 = 0.1;
+
 /// {ОТСТ решение владельца} Список порта = регистрации `sub_4908A0` БЕЗ [`RETIRED_KEYS`] (20 снятых с поддержки ключей: устаревшее железо и никем не читаемые, см. её описание); остальные 36 идут В ПОРЯДКЕ оригинала (сверка с дизассемблером построчно). В таблице «ключи, которых никто не читает» ниже остались только те, что порт ещё регистрирует.
 /// ЗАМЕТКА: `system.video.width`/`height` пока в списке — их заменят ключи окна порта.
 ///
@@ -98,16 +107,22 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
     ("game.sound.ambientvol", Setting::Int(50)),
     ("game.sound.effectsvol", Setting::Int(50)),
     ("game.sound.musicvol", Setting::Int(50)),
-    ("system.video.gamma", Setting::Float(0.8)),
-    ("system.video.effectsquality", Setting::Float(1.0)),
+    ("system.video.gamma", Setting::Float(DEFAULT_GAMMA)),
+    (
+        "system.video.effectsquality",
+        Setting::Float(DEFAULT_EFFECTS_QUALITY),
+    ),
     ("system.video.lightmaps", Setting::Int(1)),
-    ("game.anispeed", Setting::Float(1.5)),
+    ("game.anispeed", Setting::Float(DEFAULT_ANISPEED)),
     ("game.animaquality", Setting::Float(1.0)),
     ("game.marks_on_walls", Setting::Int(1)),
     ("game.dynamic_lights", Setting::Int(1)),
     ("game.environment", Setting::Int(1)),
     ("game.camera_speed", Setting::Float(1.5)),
-    ("system.video.shadowrate", Setting::Float(0.1)),
+    (
+        "system.video.shadowrate",
+        Setting::Float(DEFAULT_SHADOW_RATE),
+    ),
     ("system.video.shadowquality", Setting::Int(6)),
     ("game.mark_wave_front", Setting::Int(1)),
     ("game.mark_path", Setting::Int(1)),
@@ -263,7 +278,7 @@ pub const WINDOW_REMEMBER_KEY: &str = "port.window.remember_size";
 /// Запасной размер окна, если размер «по экрану», а монитор не найден: ровно `2 ×` холст меню 800×600 (целый масштаб меню, без полей). До 2026-10-13 это было умолчание ключей; теперь умолчание — «по экрану» ([`options::port_config::BY_SCREEN`], `0`).
 pub const WINDOW_FALLBACK_SIZE: (u32, u32) = (1600, 1200);
 /// Нижняя граница окна: меньше холста меню 800×600 и HUD уровня не помещаются.
-pub const WINDOW_MIN_SIZE: (u32, u32) = (800, 600);
+pub const WINDOW_MIN_SIZE: (u32, u32) = crate::core::consts::CANVAS_SIZE;
 /// Верхняя граница ручного ввода (8K).
 pub const WINDOW_MAX_SIZE: (u32, u32) = (7680, 4320);
 
@@ -441,9 +456,9 @@ impl Default for VideoConfig {
         Self {
             windowed: true,
             lightmaps: true,
-            gamma: 0.8,
-            effects_quality: 1.0,
-            shadow_rate: 0.1,
+            gamma: DEFAULT_GAMMA,
+            effects_quality: DEFAULT_EFFECTS_QUALITY,
+            shadow_rate: DEFAULT_SHADOW_RATE,
         }
     }
 }

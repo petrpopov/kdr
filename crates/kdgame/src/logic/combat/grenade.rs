@@ -349,7 +349,7 @@ pub fn flight_limited(
 }
 
 /// Верхнее плечо зажима радиуса разброса в `sub_5273C0` и `sub_527310`: `1e10`, из VA `0x683360`, а также непосредственное `0x501502F9`, которое возвращает ранний выход.
-pub const RADIUS_CEILING: f32 = 1.0e10;
+pub const RADIUS_CEILING: f32 = crate::core::consts::FLOAT_CEILING;
 
 /// Верхнее плечо зажима точности: `cmp eax, 100 / cmovg`.
 pub const ACCURACY_MAX: i32 = 100;
@@ -401,7 +401,7 @@ pub const SCATTER_BASE: [f32; 3] = [1.0, 0.0, 0.0];
 pub const SCATTER_AXIS: [f32; 3] = [0.0, 0.0, 1.0];
 
 /// `[0x684A04]` = `0x40C90FDB`, одинарной точности `2*pi`, на которую `sub_5BC640` умножает второй розыгрыш (`tools/pe_disasm.py` в `0x5BC6D6`: `mulss xmm0, dword ptr [0x684a04]`).
-pub const SCATTER_FULL_TURN: f32 = 6.283_185_5;
+pub const SCATTER_FULL_TURN: f32 = std::f32::consts::TAU;
 
 /// `sub_5BC750` в `0x5BC872`: на что реально умножается радиус разброса до розыгрыша точки: сырой [`scatter_radius`], сжатый точностью броска.
 ///

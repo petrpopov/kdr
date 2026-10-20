@@ -903,7 +903,7 @@ impl GameScene {
         // Над текстбоксом открытого экрана колесо листает ЕГО текст (`{ДИЗ}` `sub_4879E0`, слот 33 `TextBox`): виджет получает событие раньше камеры.
         let notches = match delta {
             UiWheelDelta::Lines(_, y) => y,
-            UiWheelDelta::Pixels(_, y) => (y / 120.0) as f32,
+            UiWheelDelta::Pixels(_, y) => crate::logic::text_scroll::wheel_pixels_to_notches(y),
         };
         if self.wheel_over_textbox(notches) {
             return SceneCmd::Redraw;

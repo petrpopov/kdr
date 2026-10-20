@@ -6,6 +6,7 @@ pub mod browser;
 pub mod cli;
 pub mod config;
 pub mod config_sync;
+pub mod consts;
 pub mod debug_port;
 pub mod dev_mode;
 pub mod game_dir;

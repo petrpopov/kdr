@@ -90,7 +90,15 @@ impl FilmScene {
         set_playlist_sound_cut(true);
         let first = clips.remove(0);
         Self {
-            current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
+            current: VideoWidget::new_letterboxed(
+                first.video,
+                (
+                    0,
+                    0,
+                    crate::shell::SCREEN_WIDTH,
+                    crate::shell::SCREEN_HEIGHT,
+                ),
+            ),
             audio: start_film_audio(first.audio),
             error: first.error,
             queue: clips.into(),
@@ -106,7 +114,15 @@ impl FilmScene {
         set_playlist_sound_cut(true);
         let first = clips.remove(0);
         Self {
-            current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
+            current: VideoWidget::new_letterboxed(
+                first.video,
+                (
+                    0,
+                    0,
+                    crate::shell::SCREEN_WIDTH,
+                    crate::shell::SCREEN_HEIGHT,
+                ),
+            ),
             audio: start_film_audio(first.audio),
             error: first.error,
             queue: clips.into(),
@@ -126,7 +142,15 @@ impl FilmScene {
         set_playlist_sound_cut(true);
         let first = clips.remove(0);
         Self {
-            current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
+            current: VideoWidget::new_letterboxed(
+                first.video,
+                (
+                    0,
+                    0,
+                    crate::shell::SCREEN_WIDTH,
+                    crate::shell::SCREEN_HEIGHT,
+                ),
+            ),
             audio: start_film_audio(first.audio),
             error: first.error,
             queue: clips.into(),
@@ -164,7 +188,15 @@ impl FilmScene {
         self.audio = None;
         match self.queue.pop_front() {
             Some(clip) => {
-                self.current = VideoWidget::new_letterboxed(clip.video, (0, 0, 800, 600));
+                self.current = VideoWidget::new_letterboxed(
+                    clip.video,
+                    (
+                        0,
+                        0,
+                        crate::shell::SCREEN_WIDTH,
+                        crate::shell::SCREEN_HEIGHT,
+                    ),
+                );
                 self.audio = start_film_audio(clip.audio);
                 self.error = clip.error;
                 SceneCmd::Redraw
@@ -225,7 +257,10 @@ impl Scene for FilmScene {
     }
 
     fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
-        let mut canvas = Canvas::new(800, 600);
+        let mut canvas = Canvas::new(
+            crate::core::consts::CANVAS_WIDTH,
+            crate::core::consts::CANVAS_HEIGHT,
+        );
         // Чёрная подложка ДО первого декодированного кадра: иначе холст был прозрачным, и владелец оверлея (меню/уровень) светил сквозь плёнку своим кадром, пока кодек не выдал первый кадр.
         canvas.fill(0xFF00_0000);
         self.current.composite(&mut canvas);

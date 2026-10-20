@@ -828,7 +828,7 @@ fn read_effects(mut r: Reader<'_>) -> Result<Vec<EffectPlacement>, LevelError> {
             path: format!("root/general/floors/floor1/effect/bsp_{index}"),
             system,
             floor: None,
-            color: Some(rgb.map(|c| c / 255.0)),
+            color: Some(rgb.map(|c| c / crate::core::consts::BYTE_CHANNEL_MAX)),
             world: Matrix3([
                 m[0],
                 m[1],
