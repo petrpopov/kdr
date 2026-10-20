@@ -129,16 +129,17 @@ pub struct ScriptSceneScreen {
 }
 
 impl ScriptSceneScreen {
-    /// ≙ `sub_4748A0` для устройства `width` x `height`.
+    /// ≙ `sub_4748A0` для устройства `width` x `height`. Порядок конструктора {ДИЗ 0x4748A0..0x4749AB}: базовый `Dialog` (`sub_45C8F0`) прячет экран (`sub_4BB5B0(0)`), две шторы (`sub_474E50`), и последним `this->SetVisible(1)` (`0x4749A7 mov ecx, edi; push 1; call sub_4BB5B0`).
     #[must_use]
     pub fn new(width: i32, height: i32) -> ScriptSceneScreen {
         let mut screen = ScriptSceneScreen {
             sheet: Region::rect(0, 0, width, height),
             top: Region::default(),
             bottom: Region::default(),
-            visible: true,
+            visible: false,
         };
         screen.layout(width, height);
+        screen.set_visible(true);
         screen
     }
 
@@ -179,8 +180,7 @@ impl ScriptSceneScreen {
         self.sheet.bounds()
     }
 
-    /// ≙ slot 17 (`sub_4BB5B0`).
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
+    /// ≙ slot 17 (`sub_4BB5B0`); зовёт конструктор [`Self::new`] (`0x4749AB`).
     pub fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
     }
