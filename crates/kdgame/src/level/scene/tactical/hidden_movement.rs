@@ -77,7 +77,20 @@ impl GameScene {
         target: f32,
         dt: f32,
     ) -> (f32, bool) {
-        if self.body_acts_instantly(body) {
+        self.turn_step_as(body, current, target, dt, false)
+    }
+
+    /// [`Self::turn_step`], но `instant` делает поворот мгновенным и у нарисованного тела в кадре — YOLO «не показывать бой ИИ с ИИ» ([`Self::ai_brawl_hidden_walk`]).
+    #[must_use]
+    pub(in crate::level::scene) fn turn_step_as(
+        &mut self,
+        body: usize,
+        current: f32,
+        target: f32,
+        dt: f32,
+        instant: bool,
+    ) -> (f32, bool) {
+        if instant || self.body_acts_instantly(body) {
             // Шаг с запасом: короткая дуга проходится целиком, `дошёл` ставится силой.
             let (next, _) = movement::step_turn(current, target, 1.0e6, 1.0);
             (next, true)
@@ -123,7 +136,7 @@ impl GameScene {
     }
 
     /// Тело стоит в стороне 4 (отряд) по СЛОВУ записи — `sub_516670 == 4` в слотах 7/8.
-    fn in_squad_word(&self, body: usize) -> bool {
+    pub(in crate::level::scene) fn in_squad_word(&self, body: usize) -> bool {
         self.world
             .entities
             .entry(body)

@@ -69,7 +69,9 @@ impl GameScene {
             return false;
         };
         // `CameramanImp` слот 3 (`sub_52AB50`) спрашивается при ПОСТРОЕНИИ активности; ответ решает лишь, есть ли объект фокуса (`ActiveMovement::camera_follows`).
-        let camera_follows = self.shows_move_of(index);
+        // YOLO «не показывать бой ИИ с ИИ»: ходьба ИИ, в которой отряд не участвует, идёт быстрым мувером и без камеры ([`Self::ai_brawl_hidden_walk`]; выключено — `false`).
+        let brawl_hidden = mask == activity::MASK_MOVE && self.ai_brawl_hidden_walk(index);
+        let camera_follows = !brawl_hidden && self.shows_move_of(index);
         self.log_walk_start(index, path, &plan, camera_follows);
         let drivers = self.read_walk_drivers(index, mask);
         if !self.resolve_own_walk_conflict(index, mask) {
@@ -80,6 +82,13 @@ impl GameScene {
         if self.first_phrase_watch_start(index, mask) {
             return false;
         }
+        if brawl_hidden {
+            self.note_ai_brawl_hidden(index, None, "walk");
+        }
+        let drivers = WalkDrivers {
+            brawl_hidden,
+            ..drivers
+        };
         self.commit_walk(index, path, mask, plan, camera_follows, drivers);
         true
     }
@@ -255,6 +264,7 @@ impl GameScene {
             zone_damage,
             run_accuracy,
             known_hostiles,
+            brawl_hidden: false,
         }
     }
 
@@ -334,6 +344,7 @@ impl GameScene {
             zone_damage,
             run_accuracy,
             known_hostiles,
+            brawl_hidden,
         } = drivers;
         self.movement.active.push(ActiveMovement {
             index,
@@ -354,6 +365,7 @@ impl GameScene {
             concurrent: false,
             started_in_combat: self.world.combat.current,
             group_wait: GroupWait::default(),
+            brawl_hidden,
         });
         // YOLO «приказы нескольким бойцам»: пометить параллельные ходьбы (выключено — ничего).
         self.mark_concurrent_walks(index);
@@ -377,8 +389,10 @@ impl GameScene {
             // Здесь, а не рядом с `shows_move_of` выше: там ещё жив заём `sealed_grid`.
             self.build_camera_take(index, index);
         }
-        // Слот 3: обёртка `DamageTake` по биту маски `0x80`, и у невидимой ходьбы тоже ({ДИЗ 0x52ABE6}).
-        self.build_damage_take(index);
+        // Слот 3: обёртка `DamageTake` по биту маски `0x80`, и у невидимой ходьбы тоже ({ДИЗ 0x52ABE6}). YOLO «не показывать бой ИИ с ИИ»: без неё — камера не летит к урону в скрытой стычке.
+        if !brawl_hidden {
+            self.build_damage_take(index);
+        }
     }
 
     /// Финал ходьбы НОСИТЕЛЯ перевозит и его пассажиров. У оригинала клетки у сидящего нет — он снят с сетки при посадке (`sub_55D000`), и ни один писатель поля клетки при езде носителя его не трогает (в `sub_5BB5D0`/`5BB8B0`/`5BBA40` нет ни одного `sub_515EE0`):
@@ -471,6 +485,7 @@ impl GameScene {
     fn walk_runs_in_real_time(&self, slot: usize) -> bool {
         self.movement.active.get(slot).is_some_and(|active| {
             active.input_mode != ActivityInput::Instant
+                && !active.brawl_hidden
                 && !self.fog_hides_body(active.index)
                 && self.world_is_drawn()
         })
@@ -1385,6 +1400,8 @@ pub(in crate::level::scene) struct ActiveMovement {
     pub(in crate::level::scene) started_in_combat: bool,
     /// YOLO «группа отряда»: ожидание товарища на пути ([`GameScene::group_step_gate`]). Вне группового приказа — всегда по умолчанию.
     pub(in crate::level::scene) group_wait: GroupWait,
+    /// YOLO «не показывать бой ИИ с ИИ»: ходьба ИИ, в которой отряд не участвует ([`GameScene::ai_brawl_hidden_walk`]), идёт быстрым мувером, как у ненарисованного тела. Выключено — всегда `false`.
+    pub(in crate::level::scene) brawl_hidden: bool,
 }
 
 /// YOLO «группа отряда», {ВЫВ решение порта}: ходок группы ждёт, пока товарищ освободит его следующий гекс ([`GameScene::group_step_gate`]).
@@ -1450,4 +1467,6 @@ struct WalkDrivers {
     zone_damage: bool,
     run_accuracy: bool,
     known_hostiles: std::collections::HashSet<usize>,
+    /// YOLO «не показывать бой ИИ с ИИ» ([`ActiveMovement::brawl_hidden`]); ставит [`GameScene::start_move_along`].
+    brawl_hidden: bool,
 }

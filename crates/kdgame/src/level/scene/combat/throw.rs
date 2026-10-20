@@ -263,6 +263,13 @@ impl GameScene {
             return false;
         }
         let probability = attack::hit_probability(accuracy_percent);
+        // YOLO «не показывать бой ИИ с ИИ»: бросок ИИ в тело ИИ, чей взрыв не накрывает отряд, — без камеры и со сроками клипов «сейчас» ([`Self::ai_brawl_hidden_strike`]; выключено — `false`). Полёт гранаты длится как у невидимого броска.
+        let blast_radius = match &payload {
+            ThrowPayload::Grenade(grenade) => Some(grenade.range as f32),
+            ThrowPayload::Shield(_) | ThrowPayload::Camera(..) => None,
+        };
+        let brawl_hidden =
+            self.ai_brawl_hidden_strike(thrower_index, target, Some(aim), blast_radius);
 
         // Активность вместо мгновенного взрыва: `sub_5AE600` строит `GrenadeThrowManager`+`ThrowActivity` (состояние 5); бросок, полёт и детонация — в [`Self::advance_active_throw`].
         self.inflight.throws.push(ActiveThrow {
@@ -273,16 +280,21 @@ impl GameScene {
             flight: None,
             detonate_at: None,
             target,
+            brawl_hidden,
         });
         // Бросок — тоже активность (`ActivityStatusSender`): флаги автомата промахов гаснут, как на старте ходьбы.
         self.shoot_voice_other_activity(thrower_index);
         self.note_activity_started(thrower_index);
         // Слот 8 `CameramanImp` (`sub_52AEC0`, гейт маски `0x8`): объект слежения строит фабрика броска `sub_5AE600` — как у выстрела, но со СВОИМ битом; раньше бросок камеры не имел вовсе.
-        if let Some(watched) = self.throw_camera_watched(thrower_index, target) {
-            self.build_camera_take(watched, thrower_index);
+        if brawl_hidden {
+            self.note_ai_brawl_hidden(thrower_index, target, "throw");
+        } else {
+            if let Some(watched) = self.throw_camera_watched(thrower_index, target) {
+                self.build_camera_take(watched, thrower_index);
+            }
+            // Слот 8: обёртка `DamageTake` по биту маски `0x80` ({ДИЗ 0x52AFF1}) — ПОСЛЕ выбора take, как у оригинала.
+            self.build_damage_take(thrower_index);
         }
-        // Слот 8: обёртка `DamageTake` по биту маски `0x80` ({ДИЗ 0x52AFF1}) — ПОСЛЕ выбора take, как у оригинала.
-        self.build_damage_take(thrower_index);
 
         eprintln!(
             "kdrport level {}: THROW {thrower_index} ({thrower_name}) «{item_name}» from slot {slot} -> {aim:?}: \
@@ -336,7 +348,13 @@ impl GameScene {
                     ThrowOrder::Turn { facing } => {
                         if let Some(placement) = self.try_body(throw.thrower) {
                             let current = placement.facing_degrees.to_radians();
-                            let (next, _) = self.turn_step(throw.thrower, current, facing, dt);
+                            let (next, _) = self.turn_step_as(
+                                throw.thrower,
+                                current,
+                                facing,
+                                dt,
+                                throw.brawl_hidden,
+                            );
                             self.set_body_facing(throw.thrower, next);
                         }
                     }
@@ -371,7 +389,10 @@ impl GameScene {
                         });
                         if sets_deadline {
                             // {ДИЗ 0x448B40} `sub_448B40`: невидимое тело и мир под занавесом отвечают сроком `now`.
-                            let seconds = if switches && !self.body_acts_instantly(throw.thrower) {
+                            let seconds = if switches
+                                && !throw.brawl_hidden
+                                && !self.body_acts_instantly(throw.thrower)
+                            {
                                 clip.map_or(self.anim_seconds(throw.thrower, action), |clip| {
                                     self.anim_seconds_for_clip(throw.thrower, action, clip)
                                 })
@@ -839,6 +860,8 @@ pub(in crate::level::scene) struct ActiveThrow {
     pub(in crate::level::scene) detonate_at: Option<f32>,
     /// Тело, в которое бросали (бросок по телу); `None` — бросок в точку. Только для YOLO «случайные жертвы» ([`CombatInFlight::strike_aim`]).
     pub(in crate::level::scene) target: Option<usize>,
+    /// YOLO «не показывать бой ИИ с ИИ»: клипы и доворот бросающего со сроком «сейчас» ([`GameScene::ai_brawl_hidden_strike`]). Выключено — всегда `false`.
+    pub(in crate::level::scene) brawl_hidden: bool,
 }
 
 /// Груз активной броска: гранату взрывает кадр детонации, щит кладёт в пул щитов.

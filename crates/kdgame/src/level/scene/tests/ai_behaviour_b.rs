@@ -1174,6 +1174,7 @@ fn billing_fixture(mp_reserve: i32, billing_enabled: bool) -> ActiveRotation {
         // Порог шипнутого `unit_inv.txt`: `turn_angle_for_1mp = 90`, свёрнуто через `pi/360` — 45 градусов (`UnitInv::turn_threshold_radians`).
         billing_threshold: std::f32::consts::FRAC_PI_4,
         billing_enabled,
+        brawl_hidden: false,
     }
 }
 
