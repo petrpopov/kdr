@@ -9,13 +9,7 @@ fn film_scene_switches_when_queue_drains() {
         vec![FilmClip::playing(Box::new(OneFrame), None)],
         SceneNode::Canvas(Box::new(EmptyScene)),
     );
-    let sound = skin_ui::audio::SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
 
     assert!(matches!(
         film.tick(Duration::from_millis(100), &mut ctx),
@@ -38,13 +32,7 @@ fn deferred_film_target_is_created_once_only_after_the_final_film() {
             SceneNode::Canvas(Box::new(EmptyScene))
         },
     );
-    let sound = skin_ui::audio::SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
 
     assert_eq!(
         calls.get(),
@@ -310,13 +298,7 @@ fn film_audio_is_the_bik_itself_or_the_transcoded_ogg() {
 #[test]
 fn a_missing_film_becomes_an_error_card_that_holds_the_queue() {
     let _audio = crate::test_support::audio_singleton();
-    let sound = skin_ui::audio::SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     // Очередь: карточка + один настоящий клип; шрифт не нужен — мерим механику, не пиксели.
     let mut film = FilmScene::from_clips(
         vec![
@@ -370,20 +352,13 @@ fn a_missing_film_becomes_an_error_card_that_holds_the_queue() {
 fn a_missing_film_error_card_paints_its_message() {
     let _audio = crate::test_support::audio_singleton();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
+        panic!("KDR corpus not mounted");
     };
     let assets = Assets::new(base);
     let font =
         crate::shell::loading_screen::load_font(&assets, crate::shell::loading_screen::TITLE_FONT)
             .expect("mila_s из поставки обязан грузиться");
-    let sound = skin_ui::audio::SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let mut film = FilmScene::from_clips(
         vec![FilmClip::error_card(
             "Вставьте диск Б и перезапустите игру.".to_owned(),

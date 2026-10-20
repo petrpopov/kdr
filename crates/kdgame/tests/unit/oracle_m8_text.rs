@@ -13,17 +13,10 @@
 //! правило, что `gen_gold_m8_text.py` пишет в память эмулятора; дифф свободен от данных игры
 //! (`.mlf` доказан `tests/model_font.rs`), таблицы доказывают АЛГОРИТМ вокруг него.
 
+use crate::common::gold_text as gold;
 use kdgame::logic::interface::Region;
 use kdgame::model::font::{Font, Glyph, GLYPHS};
 use kdgame::model::text::{layout_paragraph, wrap_line, HAlign, Line, VAlign};
-use std::path::PathBuf;
-
-fn gold(name: &str) -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
-}
 
 /// Rows of the table, comment and header dropped.
 fn rows(name: &str) -> Vec<Vec<String>> {

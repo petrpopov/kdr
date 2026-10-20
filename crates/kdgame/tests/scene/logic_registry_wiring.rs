@@ -20,11 +20,9 @@ use kdgame::logic::spawn::Section;
 use kdgame::logic::squad::PLAYER_TEAM;
 use kdgame::logic::vision::PERSON_INNER_RADIUS;
 use kdgame::model::species::Action;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::run_frames;
+use skin_ui::scene::{GpuScene, UiElementState, UiEvent};
 use std::rc::Rc;
-use std::time::Duration;
 use winit::keyboard::KeyCode;
 
 /// Настоящая `h_house` с чистой кампанией — так же, как её строит `logic_pol_c4_wiring.rs`.
@@ -43,20 +41,6 @@ fn map(level: &str) -> Option<GameScene> {
     campaign::reset();
     let assets = Rc::new(Assets::new(base));
     GameScene::load(assets, level).ok()
-}
-
-/// Настоящие кадры уровня: [`GpuScene::tick`], тот же вызов, что делает оконный цикл.
-fn run_frames(scene: &mut GameScene, frames: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        scene.tick(Duration::from_millis(50), &mut ctx);
-    }
 }
 
 /// Кампания ровно из тех объявлений, которые нужны одному тесту, — шипнутые файлы не читаются.
@@ -82,16 +66,10 @@ fn level_with_campaign(level: &str, source: &str) -> Option<GameScene> {
 /// Ответить «да» окну вербовки «Взять %s в команду?» — НАЖАТИЕМ КЛАВИШИ, тем же скан-кодом, что
 /// читает `QuestionBox::on_event` (слот 37, `sub_477370`). Без ответа очередь актов стоит вечно.
 fn run_frames_answering(scene: &mut GameScene, frames: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for _ in 0..frames {
         run_frames(scene, 1);
         if scene.debug_recruit_question().is_some() {
-            let mut ctx = SceneCtx {
-                sound: &sound,
-                text: &text,
-                present: None,
-            };
+            let mut ctx = kdgame::testkit::ctx();
             scene.on_event(
                 UiEvent::Key {
                     code: KeyCode::KeyY,
@@ -990,8 +968,7 @@ fn a_number_freed_mid_burst_does_not_hand_the_shot_to_its_new_tenant() {
         return;
     };
     let Some((shooter, target)) = a_shooter_named(&mut scene, "player") else {
-        eprintln!("skip: `player` на h_house не выстрелил ни в кого");
-        return;
+        panic!("`player` на h_house не выстрелил ни в кого");
     };
     let full = scene.body(target).health;
     scene.body_mut(shooter).current_mp = Some(500);
@@ -1142,8 +1119,7 @@ fn a_number_freed_mid_approach_does_not_hand_the_use_to_its_new_tenant() {
         return;
     };
     let Some(probe_hero) = probe.squad().members.first().and_then(|member| member.body) else {
-        eprintln!("skip: на h_house отряду не выдано тело");
-        return;
+        panic!("на h_house отряду не выдано тело");
     };
     probe.body_mut(probe_hero).current_mp = Some(500);
     assert!(
@@ -1169,8 +1145,7 @@ fn a_number_freed_mid_approach_does_not_hand_the_use_to_its_new_tenant() {
         }
     }
     let Some(victim) = victim else {
-        eprintln!("skip: на h_house боец не может подойти ни к кому");
-        return;
+        panic!("на h_house боец не может подойти ни к кому");
     };
 
     // --- проход 2: та же карта, но кампания снимает именно это имя -------------------------------
@@ -1254,8 +1229,7 @@ fn a_number_freed_mid_script_walk_does_not_hand_the_gait_to_its_new_tenant() {
         .expect("на `h_house` стоит тело `player`");
     scene.body_mut(number).current_mp = Some(500);
     if scene.set_stance(number, Stance::Crouch).is_none() {
-        eprintln!("skip: на h_house нет `unit_inv.txt`, приседать нечем");
-        return;
+        panic!("на h_house нет `unit_inv.txt`, приседать нечем");
     }
     assert!(
         scene.body(number).stance.is_crouching(),
@@ -1692,13 +1666,7 @@ fn the_squad_number_key_follows_the_mask_and_not_the_team_string() {
     scene.set_possess_any(false);
     assert_eq!(scene.selected(), Some(vehicle));
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.on_event(
         UiEvent::Key {
             code: KeyCode::Digit1,
@@ -2117,13 +2085,7 @@ fn the_y_key_enters_the_eyes_of_a_squad_body_and_ignores_anyone_else() {
     // Вступительная катсцена держит очередь актов, а под ней клавиши до формы игрока не доходят (`sub_510260`): кампания — пустая, тело и раскладка — от загрузки.
     runtime::install(runtime::PolRuntime::from_sources(Vec::new()));
     let press_y = |scene: &mut GameScene| {
-        let sound = SilentPlayer;
-        let text = TextRenderer::from_bytes(BUNDLED_FONT);
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         scene.on_event(
             UiEvent::Key {
                 code: KeyCode::KeyY,

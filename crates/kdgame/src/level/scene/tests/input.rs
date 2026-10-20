@@ -51,15 +51,14 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
             Some((index, x, y))
         });
     let Some((target, x, y)) = target else {
-        eprintln!("skip: на первом кадре h_house в кадре нет чужого тела");
-        return;
+        panic!("на первом кадре h_house в кадре нет чужого тела");
     };
 
     scene.input.cursor_screen = Some((x, y));
     scene.cursor.pick_dirty = true;
     let frame = scene.interface_overlay(800, 600);
     let Some(Pick::Body { id, .. }) = scene.cursor.pick else {
-        eprintln!("skip: луч не попал в тело {target} на ({x}, {y})");
+        crate::testkit::skip::no_case(format!("луч не попал в тело {target} на ({x}, {y})"));
         return;
     };
     let name = scene.body(id as usize).display_name.clone();
@@ -190,13 +189,7 @@ fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu
     assert!(scene.debug_select_by_hex(anchor_hex));
     assert!(scene.selected().is_some());
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let first = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert!(
         matches!(first, SceneCmd::Redraw),
@@ -295,13 +288,7 @@ fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
     // `-freelook`: без него мышь захватить нельзя и отпускать нечего (см. `GameScene::free_look_enabled`).
     scene.rig.free_look_enabled = true;
     scene.rig.tactical_cursor = false;
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(
         UiEvent::MouseButton {
             button: UiMouseButton::Left,
@@ -328,13 +315,7 @@ fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
 #[test]
 fn without_freelook_a_click_never_grabs_the_camera() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     assert!(
         scene.rig.tactical_cursor,
         "a fresh scene starts on the tactical cursor"
@@ -368,13 +349,7 @@ fn without_freelook_a_click_never_grabs_the_camera() {
 fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     // `T` переключает только при `free_look_enabled`; стартуем со стороны свободного взгляда, иначе защиту от повтора не проверить.
     scene.rig.free_look_enabled = true;
     scene.rig.tactical_cursor = false;
@@ -403,9 +378,7 @@ fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
 #[test]
 fn losing_the_window_focus_clears_the_held_modifiers_too() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
@@ -442,9 +415,7 @@ fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back
     let Some(mut scene) = h_house_with_a_mouse() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     assert!(
         !scene.overlay.path_preview,
         "off is the default, and the default is what matches the original"
@@ -489,9 +460,7 @@ fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
     let Some(mut scene) = h_house_with_a_mouse() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     // Вне боя маршрут идёт целиком: длина слоя = длине маршрута, бюджет ходов не режет (`MovingBody::affordable_hexes`).
     scene.debug_pin_combat_mode(Some(false));
     let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
@@ -647,9 +616,7 @@ fn an_enemy_icon_with_a_cursor_over_it(scene: &mut GameScene) -> crate::level::e
 fn a_single_click_on_an_enemy_icon_leaves_the_camera_alone() {
     let mut scene = real_h_house();
     let _icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(
         UiEvent::MouseButton {
             button: UiMouseButton::Left,
@@ -677,9 +644,7 @@ fn a_double_click_on_an_enemy_icon_brings_the_camera_to_it() {
     let mut scene = real_h_house();
     let icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
     let police = icon.body;
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for _ in 0..2 {
         scene.on_event(
             UiEvent::MouseButton {
@@ -738,9 +703,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
         .cloned()
         .expect("взломанная машина обязана дать значок");
     scene.input.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     // Первый клик пары — выделение, камеры нет.
     scene.on_event(
         UiEvent::MouseButton {
@@ -798,9 +761,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
 fn two_clicks_far_apart_in_time_are_not_a_double_click() {
     let mut scene = real_h_house();
     let _icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for elapsed in [0.0_f32, 1.0] {
         scene.set_clock_seconds(elapsed);
         scene.on_event(
@@ -857,8 +818,7 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
     let Some(body) = scene.body_numbers().find(|&body| {
         scene.body(body).team == squad::PLAYER_TEAM && !scene.body(body).view_bone.is_empty()
     }) else {
-        eprintln!("skip: h_house offered no player body with a view_bone");
-        return;
+        panic!("h_house offered no player body with a view_bone");
     };
     assert!(scene.debug_select(body));
     scene.debug_toggle_person_camera();
@@ -926,9 +886,7 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
 #[test]
 fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.input.mouse_sensitivity = 1.7;
 
@@ -988,12 +946,10 @@ fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
 #[test]
 #[ignore = "прибор: свип точек для гейта орбиты, гоняется руками"]
 fn sweep_orbit_click_point() {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for y in (60..=560).step_by(40) {
         for x in (60..=740).step_by(40) {
             let mut scene = real_h_house();
-            let mut ctx = silent_ctx(&sound, &text);
+            let mut ctx = crate::testkit::ctx();
             scene.input.frame_size = (800, 600);
             scene.input.mouse_sensitivity = 1.0;
             let Some(anchor) = scene.squad_anchor_hex() else {
@@ -1055,9 +1011,7 @@ fn sweep_orbit_click_point() {
 fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     // Чувствительность `1.0`: счётчик читается пикселем, видно, куда уезжает курсор (множитель проверяет соседний тест).
     scene.input.mouse_sensitivity = 1.0;
@@ -1134,9 +1088,7 @@ fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
 #[test]
 fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_turns() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.input.mouse_sensitivity = 1.0;
 
@@ -1216,9 +1168,7 @@ fn the_move_cursor_shows_the_route_price_over_a_hex() {
     let Some(mut scene) = h_house_with_a_mouse() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.debug_pin_combat_mode(Some(false));
     let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
     move_mouse(&mut scene, &mut ctx, x, y);
@@ -1261,9 +1211,7 @@ fn the_move_cursor_shows_a_red_shortfall_when_the_price_exceeds_the_balance() {
     let Some(mut scene) = h_house_with_a_mouse() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.debug_pin_combat_mode(Some(true));
     let selected = scene.world.selected.expect("вход на карту выделяет бойца");
     let per_hex = scene
@@ -1295,9 +1243,7 @@ fn the_peace_hide_move_cost_option_hides_the_price_only_out_of_combat() {
     let Some(mut scene) = h_house_with_a_mouse() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
     move_mouse(&mut scene, &mut ctx, x, y);
     assert_eq!(scene.cursor_target_hex(), Some(target_hex));
@@ -1328,9 +1274,7 @@ fn a_double_click_during_a_walk_finishes_it_at_once() {
         let Some(mut scene) = h_house_with_a_mouse() else {
             return;
         };
-        let sound = SilentPlayer;
-        let text = TextRenderer::from_bytes(BUNDLED_FONT);
-        let mut ctx = silent_ctx(&sound, &text);
+        let mut ctx = crate::testkit::ctx();
         scene.debug_pin_combat_mode(Some(false));
         let selected = scene.world.selected.expect("вход на карту выделяет бойца");
 
@@ -1370,9 +1314,7 @@ fn the_tab_name_label_follows_a_walking_body() {
     let Some(mut scene) = h_house_with_a_mouse() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.debug_pin_combat_mode(Some(false));
     let selected = scene.world.selected.expect("вход на карту выделяет бойца");
     scene.ensure_font(crate::level::banners::FONT);
@@ -1432,9 +1374,7 @@ fn a_medikit_in_hand_over_an_enemy_refuses_the_attack_cursor_and_says_nothing() 
         let Some(mut scene) = h_house_with_a_mouse() else {
             return;
         };
-        let sound = SilentPlayer;
-        let text = TextRenderer::from_bytes(BUNDLED_FONT);
-        let mut ctx = silent_ctx(&sound, &text);
+        let mut ctx = crate::testkit::ctx();
         scene.debug_pin_combat_mode(Some(false));
         let player = scene.world.selected.expect("вход на карту выделяет бойца");
         let hostile = scene
@@ -1529,9 +1469,7 @@ fn a_medikit_in_hand_over_an_enemy_refuses_the_attack_cursor_and_says_nothing() 
 fn the_hack_cursor_lasts_only_while_h_is_held_and_esc_drops_the_sticky_bit_first() {
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     let hero = scene
         .player_squad_people()

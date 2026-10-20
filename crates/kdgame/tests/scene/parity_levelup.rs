@@ -10,6 +10,7 @@
 //! (S+D = 190); реакция и HP предела не имеют. CPU-only, без корпуса пропускается.
 
 use crate::common::{game_dir, maps_dir};
+use kdgame::testkit::press_key;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -17,9 +18,7 @@ use kdgame::data::Assets;
 use kdgame::level::scene::{hero_max_trait_values, hero_trait_values, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use winit::keyboard::KeyCode;
 
 const WIDTH: i32 = 1280;
@@ -48,35 +47,8 @@ fn load() -> Option<GameScene> {
 }
 
 fn tick(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(50), &mut ctx);
-}
-
-/// Настоящее событие клавиши — тот же путь, каким его получает игра.
-fn press_key(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    for state in [UiElementState::Pressed, UiElementState::Released] {
-        scene.on_event(
-            UiEvent::Key {
-                code,
-                state,
-                repeat: false,
-            },
-            &mut ctx,
-        );
-    }
 }
 
 /// Первое тело отряда игрока — герой листа.

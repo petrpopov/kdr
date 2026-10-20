@@ -13,9 +13,7 @@ use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::script_scene::SCENE_ANISPEED;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuScene, UiElementState, UiEvent};
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
@@ -46,13 +44,7 @@ fn level(source: &str) -> Option<GameScene> {
 
 /// One REAL frame of the level: [`GpuScene::tick`], the same call the window loop makes.
 fn frame(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(50), &mut ctx);
 }
 
@@ -65,13 +57,7 @@ fn dismiss_line(scene: &mut GameScene) {
     if scene.say_line().is_none() {
         return;
     }
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.on_event(
         UiEvent::Key {
             code: KeyCode::Space,
@@ -133,8 +119,7 @@ fn shipped_scene_chain(base: &Path) -> Option<String> {
 fn the_shipped_bartolomiu_scene_turns_the_cutscene_mode_on_and_off() {
     let base = game_dir();
     let Some(chain) = shipped_scene_chain(&base) else {
-        eprintln!("skip: _bartolomiu.act holds no sscene(...) on `bartolomiu_1 / on start`");
-        return;
+        panic!("_bartolomiu.act holds no sscene(...) on `bartolomiu_1 / on start`");
     };
     assert!(
         chain.contains("camfollow(player)") && chain.contains("wait(3)"),
@@ -344,8 +329,7 @@ fn the_hud_goes_down_for_the_scene_and_comes_back_by_name() {
     // Nothing is pinned yet: read what the level's own HUD says about two rows, one of which the
     // shipped sheet leaves invisible.
     let Some(metal) = scene.debug_hud_row_visible("metal") else {
-        eprintln!("skip: this level has no interface");
-        return;
+        panic!("this level has no interface");
     };
     assert!(metal, "`metal` is `GameScreen.txt`'s backdrop and is up");
 

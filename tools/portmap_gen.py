@@ -180,8 +180,10 @@ def test_spans(lines):
 def rust_files(root, skip_test_dirs=False):
     """Every `.rs` under `root`.  With `skip_test_dirs`, a directory named `tests` is
     not entered: a module split into a directory keeps its unit tests in `<mod>/tests/`
-    (declared `#[cfg(test)] mod tests;`), and those files are test code as a whole."""
-    skip = ("target", ".git") + (("tests",) if skip_test_dirs else ())
+    (declared `#[cfg(test)] mod tests;`), and those files are test code as a whole.
+    `src/testkit/` -- the shared test helpers (`kdgame::testkit`) -- is test code too: a call
+    from there is not a caller in the running game."""
+    skip = ("target", ".git") + (("tests", "testkit") if skip_test_dirs else ())
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in skip]
         for fn in sorted(filenames):

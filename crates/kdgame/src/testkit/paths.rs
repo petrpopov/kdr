@@ -1,5 +1,5 @@
-//! Пути к данным игры и помощники, общие для тестов `kdgame`: интеграционных
-//! (`tests/common/mod.rs`) и внутри крейта (`crate::test_support::paths`, через `#[path]`).
+//! Пути к данным игры и помощники, общие для всех тестов `kdgame` (внутри крейта, `tests/*`,
+//! harness): один экземпляр в [`crate::testkit`].
 //! Данные — ТОЛЬКО по переменным окружения, имена определены в одном месте — крейт
 //! `kdr_test_paths` (`crates/test_paths`); умолчаний-путей машины нет (`docs/DEVELOPMENT.md`):
 //!
@@ -16,8 +16,6 @@
 //! `KDR_GAME_DIR`/`KDR_REMASTER_DIR` такой тест ПАДАЕТ с понятным сообщением ([`corpus_available`]), а не проходит
 //! молча. Другие игры (ВЗ, доремастер) — по желанию: нет — тест пропускается с
 //! сообщением.
-
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 
@@ -130,7 +128,7 @@ pub fn films_available() -> bool {
         .iter()
         .all(|relative| base.join(relative).is_file());
     if !ready {
-        eprintln!("skip: в {} нет роликов .bik игры", base.display());
+        super::skip::no_data(format!("в {} нет роликов .bik игры", base.display()));
     }
     ready
 }

@@ -157,17 +157,15 @@ pub fn retain_shipped_levels(table: &mut LevelTable) {
     table.levels.retain(|level| is_shipped_level(&level.name));
 }
 
-/// Все шипнутые гриды корпуса, разобранные, в порядке имён файлов. Пустой вектор, когда том с
-/// данными не подключён.
+/// Все шипнутые гриды корпуса, разобранные, в порядке имён файлов. Нет каталога гридов —
+/// падение: тесты гридов идут только в слоях с данными игры.
 pub fn grids() -> Vec<(String, Grid)> {
     let directory = models_dir();
-    if !directory.is_dir() {
-        eprintln!(
-            "skip: KDR grid corpus unavailable ({})",
-            directory.display()
-        );
-        return Vec::new();
-    }
+    assert!(
+        directory.is_dir(),
+        "нет каталога гридов {} (KDR_MODELS или Data_unpacked/kdr_maps/Models установки)",
+        directory.display()
+    );
     shipped_files(&directory, "grid")
         .into_iter()
         .map(|path| {
@@ -182,4 +180,30 @@ pub fn grids() -> Vec<(String, Grid)> {
             (level, grid)
         })
         .collect()
+}
+
+/// Все файлы данных с расширением `extension` под `root` (рекурсивно, без служебных копий
+/// macOS — [`is_data_file`]); нечитаемый каталог пропускается.
+pub fn find_data_files(root: &Path, extension: &str, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.is_dir() {
+            find_data_files(&path, extension, out);
+        } else if is_data_file(&path, extension) {
+            out.push(path);
+        }
+    }
+}
+
+/// Все `.skin` под `root` ([`find_data_files`]).
+pub fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
+    find_data_files(root, "skin", out);
+}
+
+/// Все `.skel` под `root` ([`find_data_files`]).
+pub fn find_skel_files(root: &Path, out: &mut Vec<PathBuf>) {
+    find_data_files(root, "skel", out);
 }

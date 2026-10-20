@@ -271,13 +271,7 @@ fn a_hero_eventually_chatters_from_the_random_sound_pool() {
     let before = scene.audio.sound.voice_log().len();
 
     // Настоящим кадром ([`GpuScene::tick`]): проверяется и то, что кадр тик зовёт. Часы прыгают по 5 с; за десять периодов тик обязан сработать.
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     // Вступительная сцена держит болтовню (окно реплики/сценка), поэтому проверка идёт в первые кадры, пока она не началась: первый тик назначает дедлайн, второй — через десять периодов — обязан сработать.
     for clock in [5.0, cue.percent as f32 * 10.0] {
         scene.set_clock_seconds(clock);
@@ -300,9 +294,7 @@ fn a_hero_eventually_chatters_from_the_random_sound_pool() {
 #[test]
 fn the_intro_scene_runs_to_its_end_and_the_hacker_chatters_at_most_once() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let frame = Duration::from_millis(16);
     let mut finished = false;
     for _ in 0..4000 {
@@ -335,9 +327,7 @@ fn the_intro_scene_runs_to_its_end_and_the_hacker_chatters_at_most_once() {
 #[test]
 fn nobody_chatters_right_after_entering_the_level() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let before = scene.audio.sound.voice_log().len();
     let start = scene.world.clock_seconds;
     for step in 1..=120 {
@@ -357,9 +347,7 @@ fn nobody_chatters_right_after_entering_the_level() {
 fn on_china_town_only_the_squad_chatters_and_not_at_entry() {
     let mut scene = real_level("china_town");
     install_triggerless_campaign();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let before = scene.audio.sound.voice_log().len();
     let start = scene.world.clock_seconds;
     let mut first_hacker = None;

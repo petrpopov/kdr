@@ -113,9 +113,7 @@ fn route_of(scene: &GameScene, body: usize, steps: u32) -> Vec<usize> {
 
 /// Крутит кадры, пока у `body` есть активность или хвост камеры; ответ — число кадров.
 fn frames_until_idle(scene: &mut GameScene, body: usize) -> usize {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let mut frames = 0;
     while scene.activity_of_body(body) && frames < 5000 {
         scene.tick(FRAME, &mut ctx);
@@ -256,9 +254,7 @@ fn with_the_option_actions_against_the_squad_are_still_shown() {
 
 /// Сдаёт ход и крутит кадры, пока он не вернётся игроку; ответ — число кадров и число скрытых галкой действий.
 fn play_ai_turn(scene: &mut GameScene) -> (usize, usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.debug_end_turn();
     scene.debug_drain_trace();
     let mut left_player = scene.current_turn_side() != Some(turn::Side::Player);

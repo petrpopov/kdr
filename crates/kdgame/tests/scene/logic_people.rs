@@ -8,25 +8,17 @@
 //! and the shipped tree really does mix casing (`.SKIN`/`.skin`, `MechanicBot_lazy_01.SKEL`).
 
 use crate::common::game_dir;
+use crate::common::shipped_corpus::find_skin_files;
 use kdgame::data::tables::load_logic_table;
-use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::items::DamageType;
 use kdgame::logic::people::{PeopleTables, PersonRole, TechKind, TechSize};
 use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::{vehicle_clip_logical_path, vehicle_skin_logical_path, SkinMesh};
 use kdgame::model::skn2::Skin;
+use kdgame::testkit::assets_plain as assets;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-
-fn assets() -> Option<Assets> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(Assets::new(base))
-}
 
 // Filesystem helpers shared by the cross-reference checks below.
 
@@ -48,22 +40,6 @@ fn species_basenames(root: &Path) -> BTreeSet<String> {
         }
     }
     names
-}
-
-/// Recursively collects every `.SKIN`-suffixed file (mirrors `tests/model_skn2.rs`'s
-/// `find_skin_files`).
-fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skin_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skin") {
-            out.push(path);
-        }
-    }
 }
 
 /// Maps a lower-cased `.SKIN` basename to every shipped path sharing it. 78 basenames collide
@@ -110,7 +86,7 @@ fn bone_names_of(path: &Path) -> Option<BTreeSet<String>> {
 
 #[test]
 fn people_and_tech_read_to_their_measured_record_counts() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = PeopleTables::load(&assets).expect("people.txt and tech.txt must type-check");
     // Matches `tests/logic_tables.rs`'s own `SHIPPED_SHAPES` entries for these two tables
     // (`("people", 36, 166)`, `("tech", 46, 59)`) exactly — measured independently here rather
@@ -123,7 +99,7 @@ fn people_and_tech_read_to_their_measured_record_counts() {
 
 #[test]
 fn people_role_and_tech_size_kind_cover_the_whole_corpus_with_the_measured_spellings() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = PeopleTables::load(&assets).expect("load");
 
     let mut roles: BTreeMap<&str, usize> = BTreeMap::new();
@@ -172,7 +148,7 @@ fn people_role_and_tech_size_kind_cover_the_whole_corpus_with_the_measured_spell
 
 #[test]
 fn every_people_animations_reference_resolves_to_a_shipped_species_file() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let root = game_dir().join("Data_unpacked");
     let tables = PeopleTables::load(&assets).expect("load");
     let species = species_basenames(&root);
@@ -211,7 +187,7 @@ fn every_people_animations_reference_resolves_to_a_shipped_species_file() {
 
 #[test]
 fn every_people_skin_reference_resolves_to_a_shipped_skin_file() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let root = game_dir().join("Data_unpacked");
     let tables = PeopleTables::load(&assets).expect("load");
     let index = skin_index(&root);
@@ -246,7 +222,7 @@ fn every_people_skin_reference_resolves_to_a_shipped_skin_file() {
 /// not a `.SKIN` basename (`src/logic/people.rs`'s module doc, from `sub_444980`).
 #[test]
 fn every_tech_row_joins_a_species_row_and_a_shipped_vehicle_skin() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = PeopleTables::load(&assets).expect("load");
     assert_eq!(
         tables.vehicles.len(),
@@ -291,7 +267,7 @@ fn every_tech_row_joins_a_species_row_and_a_shipped_vehicle_skin() {
 /// -> `unk_70C3D0` = `"scripts/species/vehicle.txt"`, initialized by `sub_67A380`).
 #[test]
 fn the_vehicle_join_reads_only_the_file_the_original_opens() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = PeopleTables::load(&assets).expect("load");
     assert!(
         !tables.vehicles.contains_key("small_rat"),
@@ -330,7 +306,7 @@ fn the_vehicle_join_reads_only_the_file_the_original_opens() {
 /// `Animations/Skins/vehicles/` — a different, smaller model than the one their species row names.
 #[test]
 fn tech_skin_is_a_species_key_not_a_skin_basename() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let root = game_dir().join("Data_unpacked");
     let tables = PeopleTables::load(&assets).expect("load");
     let index = skin_index(&root);
@@ -405,7 +381,7 @@ fn tech_skin_is_a_species_key_not_a_skin_basename() {
 /// neither is an idle cell, so neither affects what is drawn.
 #[test]
 fn vehicle_action_clips_resolve_except_the_two_measured_rotten_cells() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = PeopleTables::load(&assets).expect("load");
 
     let mut total = 0usize;
@@ -452,7 +428,7 @@ fn vehicle_action_clips_resolve_except_the_two_measured_rotten_cells() {
 
 #[test]
 fn no_shipped_people_or_tech_row_actually_authors_a_description() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = PeopleTables::load(&assets).expect("load");
     let strings: BTreeSet<String> = load_logic_table(&assets, "str_res")
         .expect("str_res")
@@ -491,7 +467,7 @@ fn no_shipped_people_or_tech_row_actually_authors_a_description() {
 
 #[test]
 fn shot_and_view_bones_are_found_on_the_characters_own_skin_except_the_measured_exceptions() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let root = game_dir().join("Data_unpacked");
     let tables = PeopleTables::load(&assets).expect("load");
     let index = skin_index(&root);
@@ -536,7 +512,7 @@ fn shot_and_view_bones_are_found_on_the_characters_own_skin_except_the_measured_
 
 #[test]
 fn tech_shot_and_view_bones_are_found_on_their_own_skin_except_the_measured_exceptions() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let root = game_dir().join("Data_unpacked");
     let tables = PeopleTables::load(&assets).expect("load");
     let index = skin_index(&root);
@@ -585,7 +561,7 @@ fn tech_shot_and_view_bones_are_found_on_their_own_skin_except_the_measured_exce
 
 #[test]
 fn every_bone_reference_that_fails_its_own_skin_still_exists_somewhere_in_the_skin_corpus() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let root = game_dir().join("Data_unpacked");
     let tables = PeopleTables::load(&assets).expect("load");
     let index = skin_index(&root);
@@ -647,7 +623,7 @@ fn every_bone_reference_that_fails_its_own_skin_still_exists_somewhere_in_the_sk
 
 #[test]
 fn player_reads_a_few_fields_matching_a_manual_read_of_the_file() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = PeopleTables::load(&assets).expect("load");
     let player = tables.people.get("player").expect("player row");
     assert_eq!(player.role, PersonRole::Hero);

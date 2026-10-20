@@ -13,9 +13,7 @@ use kdgame::core::config::SystemConfig;
 use kdgame::data::level::document::SoundPlacement;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -23,12 +21,6 @@ use std::time::Duration;
 /// капли, вода, металл. Это одна из самых «шумных» карт поставки, и обе ветки (зацикленная и
 /// случайная) на ней живые.
 const LEVEL: &str = "sewer";
-
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
 
 fn scene() -> Option<GameScene> {
     if !game_dir()
@@ -55,13 +47,7 @@ fn scene() -> Option<GameScene> {
 }
 
 fn frame(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(16), &mut ctx);
 }
 

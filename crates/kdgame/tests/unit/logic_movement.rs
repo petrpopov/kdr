@@ -246,15 +246,13 @@ fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
 fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(false));
     // Обзор нейтрален: без обхода лифта самый длинный маршрут идёт мимо патруля, а тест про очки, не про обзор.
     neutralize_enemy_review(&mut scene);
     let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
     let placement = scene.body(index);
     let price = placement.movement.as_ref().unwrap().mp_per_hex;
@@ -314,12 +312,10 @@ fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
 fn a_second_order_mid_walk_is_ignored_and_the_body_keeps_its_first_route() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: no corpus");
-        return;
+        panic!("no corpus");
     };
     let Some((index, start_hex, target_hex, _route_hexes)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
 
     // A second, DIFFERENT reachable target for the interrupting click -- taken from the scene's own
@@ -397,12 +393,10 @@ fn a_second_order_mid_walk_is_ignored_and_the_body_keeps_its_first_route() {
 fn an_order_given_during_the_enemy_turn_never_reaches_the_body() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: no corpus");
-        return;
+        panic!("no corpus");
     };
     let Some((index, start_hex, target_hex, _route_hexes)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
 
     scene.set_possess_any(true);
@@ -451,8 +445,7 @@ fn an_order_given_during_the_enemy_turn_never_reaches_the_body() {
 fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     // Pinned ON so the player's own turn actually passes (`sub_557150`: out of combat it does not)
     // and so the walk below really does spend points.
@@ -470,14 +463,12 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
                 && side_of_team(&placement.team) == Some(kdgame::logic::turn::Side::Enemy)
         })
     else {
-        eprintln!("skip: {level} has no eligible enemy body/route");
-        return;
+        panic!("{level} has no eligible enemy body/route");
     };
     let placement = scene.body(index);
     let fresh_turn_mp = placement.movement.as_ref().unwrap().turn_start_mp;
     let Some(side) = side_of_team(&placement.team) else {
-        eprintln!("skip: this body's team joins no registered side");
-        return;
+        panic!("this body's team joins no registered side");
     };
 
     scene.set_possess_any(true);
@@ -593,13 +584,11 @@ fn combat_mode_is_derived_not_assumed() {
 fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
     let price = scene.body(index).movement.as_ref().unwrap().mp_per_hex;
 
@@ -647,13 +636,11 @@ fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
 fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
     let movement = scene.body(index).movement.clone().unwrap();
     let fresh_turn_mp = movement.turn_start_mp;
@@ -735,13 +722,11 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
 fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
     let level = "radar";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
     let price = scene.body(index).movement.as_ref().unwrap().mp_per_hex;
     let start_mp = scene.body(index).current_mp.unwrap();
@@ -810,13 +795,11 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
 fn the_selection_ring_travels_with_the_walking_body() {
     let level = "radar";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some((index, start_hex, target_hex, _hexes)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
@@ -832,8 +815,7 @@ fn the_selection_ring_travels_with_the_walking_body() {
             .map(|sprite| sprite.position)
     };
     let Some(at_rest) = ring_origin(&scene) else {
-        eprintln!("skip: {level} has no `small_selection` effect in 3DEffects.txt");
-        return;
+        panic!("{level} has no `small_selection` effect in 3DEffects.txt");
     };
     let standing = scene.body(index).position;
     assert!(
@@ -893,13 +875,11 @@ fn the_selection_ring_travels_with_the_walking_body() {
 fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
     let level = "radar";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
 
     scene.set_possess_any(true);
@@ -990,13 +970,11 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
 fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_end() {
     let level = "radar";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
 
     scene.set_possess_any(true);
@@ -1087,25 +1065,21 @@ fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_e
 fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some((index, start_hex, _, _)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
     if !scene.body(index).can_run {
-        eprintln!("skip: {level}'s first routable body may not run, so nothing can reprice it");
-        return;
+        panic!("{level}'s first routable body may not run, so nothing can reprice it");
     }
     let walking_price = scene.body(index).movement.as_ref().unwrap().mp_per_hex;
     // A route this body can afford OUTRIGHT, with plenty left over -- the point of this test is the
     // SECOND route, so the first one must not drain the balance the way the farthest reachable hex
     // does (26 of 70 hexes at 4 MP/hex is exactly all 104 of `loris`'s points).
     let Some(target_hex) = hex_at_distance(&scene, start_hex, 6) else {
-        eprintln!("skip: {level} has no hex exactly 6 hops from body #{index}");
-        return;
+        panic!("{level} has no hex exactly 6 hops from body #{index}");
     };
 
     scene.set_possess_any(true);
@@ -1193,8 +1167,7 @@ fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
 fn the_one_overloaded_shipped_body_cannot_be_walked_at_all() {
     let level = "police_dept";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, start_hex)) = first_body(&scene, |placement| {
         placement.sys_name == "bik14"
@@ -1204,7 +1177,9 @@ fn the_one_overloaded_shipped_body_cannot_be_walked_at_all() {
                 .is_some_and(|movement| movement.overloaded)
             && placement.walk_speed.is_some()
     }) else {
-        eprintln!("skip: {level} did not place an overloaded bik14 this run");
+        kdgame::testkit::skip::no_case(format!(
+            "{level} did not place an overloaded bik14 this run"
+        ));
         return;
     };
     let movement = scene.body(index).movement.clone().expect("checked above");
@@ -1224,8 +1199,7 @@ fn the_one_overloaded_shipped_body_cannot_be_walked_at_all() {
     );
 
     let Some(target_hex) = hex_at_distance(&scene, start_hex, 3) else {
-        eprintln!("skip: {level} has no hex 3 hops from bik14");
-        return;
+        panic!("{level} has no hex 3 hops from bik14");
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
@@ -1375,8 +1349,7 @@ fn assert_started_moving(scene: &GameScene, level: &str, start_hex: usize, targe
 fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     let level = "h_house";
     let Some(scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let raw = scene.debug_grid().expect("h_house has a grid").clone();
     let scene_grid = scene.debug_sealed_grid().expect("h_house has a grid");
@@ -1461,8 +1434,7 @@ fn walk_pool_coverage_across_several_real_maps_is_measured_not_assumed() {
     let mut without_walk_pool: BTreeMap<String, usize> = BTreeMap::new();
     for level in maps {
         let Some(scene) = load(level) else {
-            eprintln!("{level}: failed to load, skipping");
-            continue;
+            panic!("{level}: failed to load");
         };
         for (_, placement) in scene.bodies() {
             if placement.section != Section::People {
@@ -1509,8 +1481,7 @@ fn walk_pool_coverage_across_several_real_maps_is_measured_not_assumed() {
 fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let sealed = scene
         .debug_sealed_grid()
@@ -1525,8 +1496,7 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
         })
         .map(|(index, placement)| (index, placement.hex))
     else {
-        eprintln!("skip: {level} has no eligible walking body");
-        return;
+        panic!("{level} has no eligible walking body");
     };
     let field = PassField::compute(&sealed, start_hex, |_| None);
     let Some(target_hex) = (0..sealed.hexes.len())
@@ -1534,12 +1504,10 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
         .max_by_key(|&(distance, index)| (distance, index))
         .map(|(_, index)| index)
     else {
-        eprintln!("skip: {level}'s field reaches no other hex");
-        return;
+        panic!("{level}'s field reaches no other hex");
     };
     if target_hex == start_hex {
-        eprintln!("skip: farthest reachable hex is the body's own hex");
-        return;
+        panic!("farthest reachable hex is the body's own hex");
     }
 
     scene.set_possess_any(true);
@@ -1604,8 +1572,7 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
 fn the_shipped_human_pistol_walk_clip_travels_at_the_originals_speed() {
     let assets = Assets::new(game_dir());
     let Ok(species_bytes) = assets.asset_bytes("scripts/species/human.txt") else {
-        eprintln!("skip: scripts/species/human.txt unavailable");
-        return;
+        panic!("scripts/species/human.txt unavailable");
     };
     let species = Species::parse("scripts/species/human.txt", &species_bytes)
         .expect("human.txt must parse as a species table");
@@ -1646,8 +1613,7 @@ fn the_shipped_human_pistol_walk_clip_travels_at_the_originals_speed() {
 fn a_second_shipped_walk_clip_is_measured_too_and_is_nowhere_near_the_old_reading() {
     let assets = Assets::new(game_dir());
     let Ok(species_bytes) = assets.asset_bytes("scripts/species/human.txt") else {
-        eprintln!("skip: scripts/species/human.txt unavailable");
-        return;
+        panic!("scripts/species/human.txt unavailable");
     };
     let species = Species::parse("scripts/species/human.txt", &species_bytes)
         .expect("human.txt must parse as a species table");
@@ -1716,8 +1682,7 @@ fn an_in_place_turn_at_the_shipped_anispeed_is_one_full_circle_per_second() {
 fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let inv = kdgame::logic::unit_inv::load(&Assets::new(game_dir()))
         .expect("unit_inv.txt must parse")
@@ -1725,8 +1690,7 @@ fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
     let Some((index, _)) = first_body(&scene, |placement| {
         placement.can_run && placement.movement.is_some()
     }) else {
-        eprintln!("skip: {level} has no body that may run");
-        return;
+        panic!("{level} has no body that may run");
     };
 
     let before = scene.body(index).movement.clone().expect("checked above");
@@ -1808,8 +1772,7 @@ fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
     let mut exercised = 0usize;
     for (level, sys_name, why, scripted) in cases {
         let Some(mut scene) = load(level) else {
-            eprintln!("{level}: failed to load, skipping");
-            continue;
+            panic!("{level}: failed to load");
         };
         if scripted {
             use kdgame::logic::pol::world::ScriptWorld;
@@ -1873,12 +1836,10 @@ fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
 fn asking_for_the_gait_a_body_is_already_in_is_not_a_change() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, _)) = first_body(&scene, |placement| placement.can_run) else {
-        eprintln!("skip: {level} has no body that may run");
-        return;
+        panic!("{level} has no body that may run");
     };
     assert!(!scene.set_gait(index, Gait::Walk).unwrap().changed);
     assert!(scene.set_gait(index, Gait::Run).unwrap().changed);
@@ -1895,8 +1856,7 @@ fn asking_for_the_gait_a_body_is_already_in_is_not_a_change() {
 fn the_move_range_widens_the_moment_a_body_starts_running() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let sealed = scene
@@ -1909,8 +1869,7 @@ fn the_move_range_widens_the_moment_a_body_starts_running() {
     let Some((index, start_hex, _, _)) = body_with_the_longest_route(&scene, |placement| {
         placement.can_run && placement.movement.is_some()
     }) else {
-        eprintln!("skip: {level} has no body that may run");
-        return;
+        panic!("{level} has no body that may run");
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
@@ -1964,14 +1923,12 @@ fn a_real_bodys_run_speed_is_its_run_clips_speed_and_beats_its_walk_clips() {
     let assets = Assets::new(game_dir());
     let level = "h_house";
     let Some(scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, _)) = first_body(&scene, |placement| {
         placement.can_run && placement.run_speed.is_some() && placement.walk_speed.is_some()
     }) else {
-        eprintln!("skip: {level} has no runnable body with both speeds measured");
-        return;
+        panic!("{level} has no runnable body with both speeds measured");
     };
     let placement = scene.body(index);
     let walk_speed = placement.walk_speed.expect("checked");
@@ -2030,8 +1987,7 @@ fn a_real_bodys_run_speed_is_its_run_clips_speed_and_beats_its_walk_clips() {
 fn the_shipped_human_pistol_run_clip_is_a_different_clip_and_a_faster_one() {
     let assets = Assets::new(game_dir());
     let Ok(species_bytes) = assets.asset_bytes("scripts/species/human.txt") else {
-        eprintln!("skip: scripts/species/human.txt unavailable");
-        return;
+        panic!("scripts/species/human.txt unavailable");
     };
     let species = Species::parse("scripts/species/human.txt", &species_bytes)
         .expect("human.txt must parse as a species table");
@@ -2088,16 +2044,13 @@ fn the_shipped_human_pistol_run_clip_is_a_different_clip_and_a_faster_one() {
 fn a_running_body_reports_action_run_not_action_walk() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
     if !scene.body(index).can_run {
-        eprintln!("skip: {level}'s first routable body may not run");
-        return;
+        panic!("{level}'s first routable body may not run");
     }
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
@@ -2151,8 +2104,7 @@ fn the_same_route_takes_fewer_ticks_running_than_walking() {
     let mut result: Vec<(Gait, usize, usize)> = Vec::new();
     for gait in [Gait::Walk, Gait::Run] {
         let Some(mut scene) = load(level) else {
-            eprintln!("skip: {level} failed to load");
-            return;
+            panic!("{level} failed to load");
         };
         // Out of combat: `spend_mp` is a no-op, so neither route is cut short by its own price and
         // the two walks cover exactly the same hexes.
@@ -2160,12 +2112,10 @@ fn the_same_route_takes_fewer_ticks_running_than_walking() {
         // Обзор нейтрален: тест про такты бега и шага, патруль на пути обрывал ходьбу.
         neutralize_enemy_review(&mut scene);
         let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
-            eprintln!("skip: {level} has no eligible body/route");
-            return;
+            panic!("{level} has no eligible body/route");
         };
         if !scene.body(index).can_run {
-            eprintln!("skip: {level}'s first routable body may not run");
-            return;
+            panic!("{level}'s first routable body may not run");
         }
         scene.set_possess_any(true);
         assert!(scene.debug_select_by_hex(start_hex));
@@ -2210,16 +2160,14 @@ fn the_same_route_takes_fewer_ticks_running_than_walking() {
 fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_cannot_pay() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     // Обзор нейтрален (см. `neutralize_enemy_review`) — трасса списаний ниже обязана
     // дойти до конца маршрута, а не оборваться на вскрывшемся патруле.
     neutralize_enemy_review(&mut scene);
     let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_player_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
 
     // Бег включается ТЕМ ЖЕ вызовом, что и кнопка/клавиша игрока (`sub_545F70`).
@@ -2325,16 +2273,14 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
 fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     // Обзор нейтрален (см. `neutralize_enemy_review`) — прогон ниже обязан дойти до
     // исчерпания очков, а не оборваться на вскрывшемся патруле.
     neutralize_enemy_review(&mut scene);
     let Some((index, start_hex, target_hex, _)) = pick_a_long_player_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
-        return;
+        panic!("{level} has no eligible body/route");
     };
     scene.set_gait(index, Gait::Run);
     let full = scene.body(index).movement.as_ref().unwrap().turn_start_mp;

@@ -13,21 +13,13 @@ use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::hidden_movement_screen::Form;
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use std::rc::Rc;
 use std::time::Duration;
 
 /// `bar` is the level used for the captures: it has an enemy side (four
 /// `patrol_drone`s) and a civilian one, so both halves of the backdrop set are reachable.
 const LEVEL: &str = "bar";
-
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
 
 fn scene() -> Option<GameScene> {
     if !game_dir()
@@ -58,14 +50,8 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     let Some(mut scene) = scene() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let frame = |scene: &mut GameScene| {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         scene.tick(Duration::from_millis(16), &mut ctx);
     };
 
@@ -156,14 +142,8 @@ fn a_watched_activity_lifts_the_curtain_during_the_computer_turn() {
     let Some(mut scene) = scene() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let frame = |scene: &mut GameScene| {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         scene.tick(Duration::from_millis(16), &mut ctx);
     };
 

@@ -629,8 +629,7 @@ fn acts_dir() -> PathBuf {
 fn shipped_registry() -> Option<Registry> {
     let directory = acts_dir();
     if !directory.is_dir() {
-        eprintln!("skip: KDR act corpus unavailable ({})", directory.display());
-        return None;
+        panic!("KDR act corpus unavailable ({})", directory.display());
     }
     let mut builder = RegistryBuilder::new();
     for path in shipped_files(&directory, "act") {
@@ -961,8 +960,7 @@ fn the_campaign_registry_is_the_registry_of_the_live_files() {
 fn lower_act_is_one_comment_and_parses_to_nothing() {
     let path = acts_dir().join("lower.act");
     let Ok(bytes) = std::fs::read(&path) else {
-        eprintln!("skip: no lower.act");
-        return;
+        panic!("no lower.act");
     };
     let script = parse(&bytes);
     assert!(

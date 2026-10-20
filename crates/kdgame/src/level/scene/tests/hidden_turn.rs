@@ -11,9 +11,7 @@ fn play_the_ai_turn(
     scene: &mut GameScene,
     mut after_frame: impl FnMut(&mut GameScene, &[TraceEvent]),
 ) -> usize {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.debug_end_turn();
     scene.debug_drain_trace();
     let mut left_player = scene.current_turn_side() != Some(turn::Side::Player);
@@ -184,15 +182,12 @@ fn a_drawn_body_that_starts_walking_under_a_raised_curtain_walks_at_once_and_the
     let Some(mut scene) = china_town_for_vehicles() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     // Ход компьютера уже идёт: занавес поднят, мир не рисуется.
     scene.ui.forms.enter_hm(2, &mut scene.ui.screens);
     assert!(!scene.world_is_drawn(), "занавес поднят");
     let Some(body) = start_a_drawn_ai_walk(&mut scene, 3) else {
-        eprintln!("skip: china_town offered no AI walk");
-        return;
+        panic!("china_town offered no AI walk");
     };
     assert!(scene.movement.active.iter().any(|walk| walk.index == body));
 
@@ -227,17 +222,14 @@ fn a_drawn_body_walks_in_real_time_under_a_lowered_curtain_with_the_camera_follo
     let Some(mut scene) = china_town_for_vehicles() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.ui.forms.enter_hm(2, &mut scene.ui.screens);
     // Предыдущая показанная активность: форма просит мир, насос его даёт.
     scene.ui.forms.set_camera_take(true);
     scene.tick(FRAME, &mut ctx);
     assert!(scene.world_is_drawn(), "занавес опущен предыдущим take");
     let Some(body) = start_a_drawn_ai_walk(&mut scene, 4) else {
-        eprintln!("skip: china_town offered no AI walk");
-        return;
+        panic!("china_town offered no AI walk");
     };
     scene.debug_drain_trace();
     let mut frames = 0;
@@ -428,9 +420,7 @@ fn a_shot_from_the_fog_shows_the_target_and_the_tracers_but_not_the_shooter() {
 #[test]
 fn an_unseen_enemys_instant_walk_stops_on_the_first_hex_where_it_sees_the_squad() {
     let mut scene = police_dept_with_squad();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let sealed = scene
         .world
         .sealed_grid
@@ -505,9 +495,7 @@ fn an_unseen_enemys_instant_walk_stops_on_the_first_hex_where_it_sees_the_squad(
 #[test]
 fn an_unseen_walker_that_crosses_the_squads_view_mid_walk_is_noticed_on_the_entry_hex() {
     let mut scene = police_dept_with_squad();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let sealed = scene
         .world
         .sealed_grid
@@ -736,9 +724,7 @@ fn a_death_of_a_drawn_body_before_the_first_update_focuses_once_and_holds_the_ac
         let Some(mut scene) = china_town_for_vehicles() else {
             return (0.0, Vec::new());
         };
-        let sound = SilentPlayer;
-        let text = TextRenderer::from_bytes(BUNDLED_FONT);
-        let mut ctx = silent_ctx(&sound, &text);
+        let mut ctx = crate::testkit::ctx();
         // Занавес поднят: ходьба невидимого тела пройдёт за кадр. Маска `0x80`: только обёртка `DamageTake`, объекта слежения нет.
         scene.ui.forms.enter_hm(2, &mut scene.ui.screens);
         let Some(walker) = start_a_drawn_ai_walk(&mut scene, 4) else {
@@ -810,13 +796,10 @@ fn the_visible_death_of_the_followed_body_holds_the_activity_for_three_seconds()
     let Some(mut scene) = china_town_for_vehicles() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     lower_the_curtain(&mut scene, &mut ctx);
     let Some(walker) = start_a_drawn_ai_walk(&mut scene, 4) else {
-        eprintln!("skip: china_town offered no AI walk");
-        return;
+        panic!("china_town offered no AI walk");
     };
     scene.debug_drain_trace();
     for _ in 0..10 {
@@ -946,9 +929,7 @@ fn a_line_said_during_a_shown_ai_turn_gives_the_screen_back_to_the_curtain() {
     let Some(mut scene) = china_town_for_vehicles() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     lower_the_curtain(&mut scene, &mut ctx);
     let curtain = crate::logic::screens::GameScreenState::HiddenMovement;
     assert_eq!(scene.ui.screens.current(), curtain);

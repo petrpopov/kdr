@@ -75,12 +75,10 @@ fn height_spread(sprites: &[ParticleSprite]) -> f32 {
 fn explosion_decals_are_projected_onto_the_real_level_geometry() {
     let (_device, _queue) = test_device();
     let Some(mut scene) = scene() else {
-        eprintln!("skip: no scene");
-        return;
+        panic!("no scene");
     };
     let Some(grid) = scene.debug_grid() else {
-        eprintln!("skip: no grid");
-        return;
+        panic!("no grid");
     };
     let centers: Vec<[f32; 3]> = grid
         .hexes
@@ -121,19 +119,16 @@ fn explosion_decals_are_projected_onto_the_real_level_geometry() {
 fn a_decal_over_relief_is_not_flat_and_gets_captured() {
     let (device, queue) = test_device();
     let Some(mut scene) = scene() else {
-        eprintln!("skip: no scene");
-        return;
+        panic!("no scene");
     };
     render_pixels(&mut scene, &device, &queue);
     // Камера следует за выбранным телом: ищем рельеф рядом с ним, чтобы след попал в кадр.
     let Some(body) = scene.selected().or_else(|| scene.body_numbers().next()) else {
-        eprintln!("skip: no body");
-        return;
+        panic!("no body");
     };
     let anchor = scene.body(body).position;
     let Some(grid) = scene.debug_grid() else {
-        eprintln!("skip: no grid");
-        return;
+        panic!("no grid");
     };
     let hexes: Vec<(usize, [f32; 3])> = grid
         .hexes
@@ -165,8 +160,7 @@ fn a_decal_over_relief_is_not_flat_and_gets_captured() {
     }
     eprintln!("slowest projection+collect: {:.2} ms", slowest * 1000.0);
     let Some((spread, hex, center, count)) = best else {
-        eprintln!("skip: no decal triangles anywhere");
-        return;
+        panic!("no decal triangles anywhere");
     };
     eprintln!("most relief: hex {hex} at {center:?}, spread {spread:.2} m over {count} triangles");
     assert!(
@@ -224,8 +218,7 @@ fn a_decal_over_relief_is_not_flat_and_gets_captured() {
 fn projecting_a_hundred_decals_is_cheap() {
     let (_device, _queue) = test_device();
     let Some(mut scene) = scene() else {
-        eprintln!("skip: no scene");
-        return;
+        panic!("no scene");
     };
     let Some(grid) = scene.debug_grid() else {
         return;

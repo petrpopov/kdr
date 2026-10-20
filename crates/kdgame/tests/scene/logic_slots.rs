@@ -7,20 +7,14 @@
 //! (`armors.txt::type` = шлем, `armors.txt::suit` = скафандр, восемь ключей отказа в
 //! `str_res.txt`).
 
-use crate::common::require_game_dir;
 use kdgame::data::str_res::StringTable;
 use kdgame::data::tables::load_logic_table;
-use kdgame::data::Assets;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::slots::{
     self, Capacity, CellRect, Expansion, SlotTable, INVENTORY_SLOT_BINDINGS, TRADE_SLOT_BINDINGS,
 };
+use kdgame::testkit::assets_plain as assets;
 use std::collections::BTreeSet;
-
-fn assets() -> Option<Assets> {
-    let base = require_game_dir();
-    Some(Assets::new(base))
-}
 
 /// 16 колонок, в порядке файла. Первая озаглавлена по-русски («название слота») в CP1251,
 /// поэтому её имя здесь и не проверяется по строке — оно читается по номеру.
@@ -44,7 +38,7 @@ const COLUMNS: [&str; 15] = [
 
 #[test]
 fn both_shipped_slot_tables_have_the_same_sixteen_columns() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     for name in ["InventorySlots", "TradeSlots"] {
         let table = kdgame::data::tables::load_table_file(&assets.screen_file(name), name)
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -63,7 +57,7 @@ fn both_shipped_slot_tables_have_the_same_sixteen_columns() {
 /// индексируется номером строки данных, так что перестановка строк сломала бы всё.
 #[test]
 fn every_shipped_row_is_the_row_the_screen_constructor_expects() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     for (name, bindings) in [
         ("InventorySlots", &INVENTORY_SLOT_BINDINGS[..]),
         ("TradeSlots", &TRADE_SLOT_BINDINGS[..]),
@@ -85,7 +79,7 @@ fn every_shipped_row_is_the_row_the_screen_constructor_expects() {
 /// коду: `S_GROUND` доходит до `(680, 560)`, `S_BACKPACK` — до `(710, 409)`.
 #[test]
 fn every_shipped_slot_fits_800x600_and_would_not_fit_640x480() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut reaches_past_640 = false;
     let mut reaches_past_480 = false;
     for name in ["InventorySlots", "TradeSlots"] {
@@ -113,7 +107,7 @@ fn every_shipped_slot_fits_800x600_and_would_not_fit_640x480() {
 /// `left_align` или прочтение `always_busy` как флага.
 #[test]
 fn the_shipped_geometry_is_what_the_recon_measured() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let inventory = SlotTable::load(&assets, "InventorySlots").expect("InventorySlots");
     let expected: [(&str, i32, i32, i32, i32, Capacity, bool); 8] = [
         ("S_GROUND", 410, 430, 27, 13, Capacity::Unlimited, false),
@@ -169,7 +163,7 @@ fn the_shipped_geometry_is_what_the_recon_measured() {
 /// разойдутся, у порта появится два разных инвентаря, а он об этом не узнает.
 #[test]
 fn the_trade_table_is_the_inventory_table_with_a_counter_on_top() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let inventory = SlotTable::load(&assets, "InventorySlots").expect("InventorySlots");
     let trade = SlotTable::load(&assets, "TradeSlots").expect("TradeSlots");
     assert_eq!(trade.len(), inventory.len() + 1);
@@ -181,7 +175,7 @@ fn the_trade_table_is_the_inventory_table_with_a_counter_on_top() {
 /// Г-образная свободная зона рюкзака: `29×10` ячеек минус навсегда занятые `21×6` = 164.
 #[test]
 fn the_shipped_backpack_leaves_exactly_164_free_cells() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let backpack = SlotTable::load(&assets, "InventorySlots")
         .expect("InventorySlots")
         .get("S_BACKPACK")
@@ -206,7 +200,7 @@ fn the_shipped_backpack_leaves_exactly_164_free_cells() {
 /// `sub_53BBD0` данные не допускают.
 #[test]
 fn the_shipped_armours_split_into_helmets_and_bodies_by_their_footprint() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = ItemTables::load(&assets).expect("таблицы предметов");
     let slots_table = SlotTable::load(&assets, "InventorySlots").expect("InventorySlots");
     let head = slots_table.get("S_HEAD").expect("S_HEAD");
@@ -250,7 +244,7 @@ fn the_shipped_armours_split_into_helmets_and_bodies_by_their_footprint() {
 /// которой существует отказ `aui_can_not_use_scuba`.
 #[test]
 fn exactly_one_shipped_armour_is_a_spacesuit() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = ItemTables::load(&assets).expect("таблицы предметов");
     let scuba: Vec<&str> = tables
         .armors
@@ -264,7 +258,7 @@ fn exactly_one_shipped_armour_is_a_spacesuit() {
 /// Ключ, которого там нет, показал бы игроку пустую строку.
 #[test]
 fn every_refusal_key_exists_in_the_shipped_string_table() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let table = load_logic_table(&assets, "str_res").expect("str_res.txt");
     let strings = StringTable::from_table(&table);
     for code in 1..=8 {
@@ -285,7 +279,7 @@ fn every_refusal_key_exists_in_the_shipped_string_table() {
 #[test]
 fn every_shipped_item_resolves_into_facts_and_a_footprint() {
     use kdgame::logic::carried::Carried;
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = ItemTables::load(&assets).expect("таблицы предметов");
     let mut items: Vec<Carried> = Vec::new();
     items.extend(tables.weapons.keys().map(|name| Carried::Weapon {
@@ -351,7 +345,7 @@ fn every_shipped_item_resolves_into_facts_and_a_footprint() {
 #[test]
 fn every_shipped_item_fits_at_least_one_container() {
     use kdgame::logic::carried::Carried;
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = ItemTables::load(&assets).expect("таблицы предметов");
     let inventory = SlotTable::load(&assets, "InventorySlots").expect("InventorySlots");
     let containers: Vec<&str> = vec!["S_BACKPACK", "S_KNEE_LEFT", "S_KNEE_RIGHT", "S_GROUND"];

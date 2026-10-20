@@ -329,8 +329,7 @@ mod tests {
     #[test]
     fn the_shipped_tile_list_is_twenty_four_entries_with_the_first_five_doubled() {
         let Some(base) = shipped_game_dir() else {
-            eprintln!("skip: дерево игры не смонтировано");
-            return;
+            panic!("дерево игры не смонтировано");
         };
         let assets = Assets::new(base);
         let tiles = CreditsTiles::load(&assets).expect("шипнутый CreditsTiles.txt");
@@ -370,8 +369,7 @@ mod tests {
     #[test]
     fn the_tile_step_is_the_text_height_over_one_more_than_the_tile_count() {
         let Some(roll) = shipped_roll() else {
-            eprintln!("skip: дерево игры не смонтировано");
-            return;
+            panic!("дерево игры не смонтировано");
         };
         assert_eq!(roll.tiles().len(), 24);
         assert_eq!(roll.total_height(), 362 * 18, "H = строк × высоту строки");
@@ -391,8 +389,7 @@ mod tests {
     #[test]
     fn the_first_tile_changes_one_pixel_past_the_step_and_not_on_it() {
         let Some(mut on_the_step) = shipped_roll() else {
-            eprintln!("skip: дерево игры не смонтировано");
-            return;
+            panic!("дерево игры не смонтировано");
         };
         // 13.0 с × 20 = 260.0 ровно, и 13.0, и 260.0 точно представимы в f32.
         on_the_step.tick(Duration::from_secs_f32(13.0));
@@ -421,8 +418,7 @@ mod tests {
     #[test]
     fn the_roll_stops_at_the_bottom_of_the_text_and_then_ends() {
         let Some(mut roll) = shipped_roll() else {
-            eprintln!("skip: дерево игры не смонтировано");
-            return;
+            panic!("дерево игры не смонтировано");
         };
         let limit = 6516 - 599;
         assert_eq!(limit, 5917);
@@ -459,8 +455,7 @@ mod tests {
     #[test]
     fn the_shipped_roll_never_reaches_the_last_two_tiles() {
         let Some(mut roll) = shipped_roll() else {
-            eprintln!("skip: дерево игры не смонтировано");
-            return;
+            panic!("дерево игры не смонтировано");
         };
         let mut seen = 0usize;
         for _ in 0..40_000 {

@@ -8,9 +8,9 @@
 //! either direction shows up as a changed number.
 
 use crate::common::game_dir;
+use crate::common::shipped_corpus::find_skin_files;
 use kdgame::level::assets::LevelAssets;
 use kdgame::model::skn2::{Skin, SkinErrorKind};
-use std::path::{Path, PathBuf};
 
 // Byte builder: assembles a well-formed (or deliberately broken) `.SKIN` buffer field by field,
 // mirroring `crates/vis_mesh/recon/SKN2-FORMAT.md` exactly so each test can break exactly one field.
@@ -502,23 +502,6 @@ fn bone_names_deduplicates_across_vertices_and_skips_empty_slots() {
 
 // Real-data corpus gate
 
-/// Recursively collects every `.SKIN`-suffixed file (case-insensitive, as the shipped tree mixes
-/// `.SKIN` and `.skin`) under `root`. No `WalkDir` dependency in this crate, so this is hand-rolled;
-/// small enough not to need one for 614 files.
-fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skin_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skin") {
-            out.push(path);
-        }
-    }
-}
-
 /// The real gate: every `.SKIN` file across the WHOLE shipped tree (not just the 203-file
 /// `datavz/**/Skins/` subset the format document scoped its own validation to), read to exact EOF
 /// or rejected as a distinguishable foreign magic.
@@ -527,8 +510,7 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 fn every_shipped_skin_file_is_read_to_exact_eof_or_rejected_as_a_distinct_format() {
     let root = game_dir().join("Data_unpacked");
     if !root.is_dir() {
-        eprintln!("skip: KDR .SKIN corpus unavailable ({})", root.display());
-        return;
+        panic!("KDR .SKIN corpus unavailable ({})", root.display());
     }
     let mut files = Vec::new();
     find_skin_files(&root, &mut files);
@@ -618,8 +600,7 @@ fn every_shipped_skin_file_is_read_to_exact_eof_or_rejected_as_a_distinct_format
 fn bik14_skin_matches_the_documented_control_values() {
     let path = game_dir().join("Data_unpacked/datavz/Animations/Skins/Characters/bik14.SKIN");
     let Ok(bytes) = std::fs::read(&path) else {
-        eprintln!("skip: bik14.SKIN unavailable ({})", path.display());
-        return;
+        panic!("bik14.SKIN unavailable ({})", path.display());
     };
     assert_eq!(bytes.len(), 85_551);
 
@@ -991,8 +972,7 @@ fn the_shipped_legacy_item_drop_skins_parse_and_build() {
 
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
+        panic!("KDR corpus not mounted");
     }
     let assets = kdgame::data::Assets::new(base);
     let drop_skins = [
@@ -1045,8 +1025,7 @@ fn the_shipped_legacy_item_drop_skins_parse_and_build() {
 fn every_shipped_legacy_skin_transcodes_with_the_measured_bucket_totals() {
     let root = game_dir().join("Data_unpacked/kdr_animations/Animations/Skins");
     if !root.is_dir() {
-        eprintln!("skip: KDR .SKIN corpus unavailable ({})", root.display());
-        return;
+        panic!("KDR .SKIN corpus unavailable ({})", root.display());
     }
     use kdgame::model::skin_mesh::SkinMesh;
     use std::collections::BTreeSet;

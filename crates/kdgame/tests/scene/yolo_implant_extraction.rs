@@ -16,9 +16,8 @@ use kdgame::logic::hex::SealedGrid;
 use kdgame::logic::path::PassField;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::turn::{side_of_team, Side};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::press_key;
+use kdgame::testkit::run_frames;
 use std::rc::Rc;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
@@ -29,39 +28,6 @@ fn load() -> Option<GameScene> {
     campaign::reset();
     kdgame::logic::rng::pin_seed(Some(0x1e7e_1e7e));
     GameScene::load_from_bytes(Rc::new(Assets::new(game_dir())), "h_house", &bytes).ok()
-}
-
-fn run_frames(scene: &mut GameScene, frames: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        scene.tick(Duration::from_millis(50), &mut ctx);
-    }
-}
-
-fn press_key(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    for state in [UiElementState::Pressed, UiElementState::Released] {
-        scene.on_event(
-            UiEvent::Key {
-                code,
-                state,
-                repeat: false,
-            },
-            &mut ctx,
-        );
-    }
 }
 
 /// Сдать ход и дождаться возврата хода игроку.

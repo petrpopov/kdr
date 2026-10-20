@@ -103,8 +103,7 @@ fn h_house_population_at_phase_zero() {
     let base = game_dir();
     let assets = Assets::new(base);
     let Some(population) = population_for(&assets, "h_house", 0) else {
-        eprintln!("skip: h_house data unavailable");
-        return;
+        panic!("h_house data unavailable");
     };
     println!(
         "h_house @ phase 0: {} people, {} vehicles (tech), {} traders",
@@ -122,8 +121,7 @@ fn population_across_every_shipped_level() {
     let assets = Assets::new(base.clone());
     let levels = shipped_levels(&base);
     if levels.is_empty() {
-        eprintln!("skip: no Scripts/Spawn tables found");
-        return;
+        panic!("no Scripts/Spawn tables found");
     }
 
     let (mut people_total, mut vehicles_total, mut traders_total) = (0usize, 0usize, 0usize);
@@ -176,8 +174,7 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
     let assets = Rc::new(Assets::new(base.clone()));
     let levels = shipped_levels(&base);
     if levels.is_empty() {
-        eprintln!("skip: no Scripts/Spawn tables found");
-        return;
+        panic!("no Scripts/Spawn tables found");
     }
 
     let mut mismatches: Vec<String> = Vec::new();
@@ -248,8 +245,7 @@ fn a_scripted_spawn_never_lands_on_a_hex_the_load_pass_already_claimed() {
     let assets = Assets::new(base.clone());
     let levels = shipped_levels(&base);
     if levels.is_empty() {
-        eprintln!("skip: no Scripts/Spawn tables found");
-        return;
+        panic!("no Scripts/Spawn tables found");
     }
 
     let mut collisions: Vec<String> = Vec::new();
@@ -307,8 +303,7 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
     let base = game_dir();
     let assets = Assets::new(base);
     let Ok(species_bytes) = assets.asset_bytes("scripts/species/bardrinker.txt") else {
-        eprintln!("skip: scripts/species/bardrinker.txt unavailable");
-        return;
+        panic!("scripts/species/bardrinker.txt unavailable");
     };
     let species = Species::parse("scripts/species/bardrinker.txt", &species_bytes)
         .expect("bardrinker.txt must parse as a species table");
@@ -378,8 +373,7 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
     let assets = Rc::new(Assets::new(base.clone()));
     let levels = shipped_levels(&base);
     if levels.is_empty() {
-        eprintln!("skip: no Scripts/Spawn tables found");
-        return;
+        panic!("no Scripts/Spawn tables found");
     }
 
     // `-(12 + 6) * 30` and `-(1 + 6) * 30`: the two ends of the shipped `1..=12` hour range.
@@ -513,8 +507,7 @@ fn h_house_places_seven_hostiles_at_phase_zero_and_nobody_a_script_owes() {
     let scene = match GameScene::load(Rc::clone(&assets), "h_house") {
         Ok(scene) => scene,
         Err(error) => {
-            eprintln!("skip: h_house failed to load ({error})");
-            return;
+            panic!("h_house failed to load ({error})");
         }
     };
     let hostiles: Vec<&str> = scene

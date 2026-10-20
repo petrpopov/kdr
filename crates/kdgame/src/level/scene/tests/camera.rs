@@ -181,13 +181,7 @@ fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
     assert!(scene.debug_select_by_hex(anchor));
     assert!(scene.rig.tactical_cursor);
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     // Точка над КАРТОЙ, не над HUD: маршрутизация ответит «не потреблено».
     scene.input.cursor_screen = Some((400.0, 300.0));
@@ -212,8 +206,7 @@ fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
 fn a_used_door_opens_again_without_its_key() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     crate::logic::door_memory::reset_for_tests();
     let assets = Rc::new(Assets::new(base));
@@ -628,9 +621,7 @@ fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
 #[test]
 fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.input.mouse_sensitivity = 1.7;
     // Правая кнопка = орбита. `Shift` НЕ нажат: с ним ветка другая и коридора у неё нет.
@@ -668,9 +659,7 @@ fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
 #[test]
 fn the_pointer_is_free_until_a_camera_button_grabs_it() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     assert_eq!(
@@ -712,8 +701,7 @@ fn the_pointer_is_free_until_a_camera_button_grabs_it() {
 fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
     let mut scene = real_h_house();
     let Some(_) = start_a_long_watched_walk(&mut scene) else {
-        eprintln!("skip: h_house offered no walkable body/route");
-        return;
+        panic!("h_house offered no walkable body/route");
     };
     let armed = scene.rig.takes.first().copied().map(EntityTake::next_at);
 
@@ -729,14 +717,8 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
         .copied()
         .is_some_and(EntityTake::is_suspended));
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for _ in 0..125 {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = crate::testkit::ctx();
         scene.tick(Duration::from_millis(16), &mut ctx);
         if !scene.is_moving() {
             break;
@@ -835,9 +817,7 @@ fn pass_the_turn_round_to_the_player(scene: &mut GameScene) {
 
 /// Снять выбор так, как снимает игрок, — клавишей `Esc`.
 fn deselect_by_escape(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     scene.on_event(key_event(KeyCode::Escape, false), &mut ctx);
     assert_eq!(scene.world.selected, None, "Esc снимает выбор");
@@ -849,9 +829,7 @@ fn deselect_by_escape(scene: &mut GameScene) {
 fn space_without_a_selection_leaves_the_camera_where_it_is() {
     quiet_after_load();
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let body = a_squad_body_of(&scene);
     assert!(scene.debug_select(body));
     scene.rig.camera.cancel_flight();

@@ -373,14 +373,12 @@ fn the_lift_carries_its_riders_up_and_back() {
     assert!(scene.debug_teleport_body(player, platform_hex));
     let z0 = scene.try_body(player).expect("игрок на карте").position[2];
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     assert!(
         scene.debug_use_object("lift1"),
         "юз с платформы обязан пройти"
     );
     // Полкадра: Z уже поехала, но меньше полного хода.
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.tick(Duration::from_millis(16), &mut ctx);
     let z_mid = scene.try_body(player).expect("игрок на карте").position[2];
     // Окно движения доигрываем с запасом (клип 3.33 с + хвост 0.2 с).
@@ -425,9 +423,7 @@ fn the_lift_ride_moves_the_cells_and_opens_the_upper_floor() {
     assert!(scene.debug_select(player));
     assert!(scene.debug_teleport_body(player, 290));
     assert!(scene.debug_use_object("lift1"));
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for _ in 0..260 {
         scene.tick(Duration::from_millis(16), &mut ctx);
     }
@@ -887,8 +883,7 @@ fn script_doors_no_wait_frees_the_queue_but_the_leaf_still_moves() {
 fn depot01a_is_clickable_and_pickable() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     install_triggerless_campaign();
     crate::logic::door_memory::reset_for_tests();
@@ -1302,8 +1297,7 @@ fn a_respawned_carrier_picks_up_the_vanished_crew() {
     set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, Some(true));
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     crate::logic::pol::runtime::reset();
     crate::logic::campaign::reset();
@@ -1610,9 +1604,7 @@ fn freezone_player() -> (GameScene, usize) {
 }
 
 fn tick_for(scene: &mut GameScene, frames: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for _ in 0..frames {
         scene.tick(Duration::from_millis(16), &mut ctx);
     }

@@ -18,9 +18,7 @@ use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::spawn::Section;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuScene, UiElementState, UiEvent};
 use winit::keyboard::KeyCode;
 
 /// Чистый уровень без вступительных актов — тот же приём, что у `parity_cursor_hints`.
@@ -56,13 +54,7 @@ fn key_event(code: KeyCode, pressed: bool) -> UiEvent {
 /// Настоящий ввод: зажать/отпустить клавишу через `on_event` — тот же путь, которым
 /// оригинал читает `byte_70DC88[DIK]`.
 fn hold_key(scene: &mut GameScene, code: KeyCode, pressed: bool) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.on_event(key_event(code, pressed), &mut ctx);
 }
 
@@ -170,8 +162,7 @@ fn min_radius(cone: &kdgame::level::visibility_cone::ConeContour) -> f32 {
 #[test]
 fn the_visibility_button_toggles_the_purewhite_contours() {
     let Some(mut scene) = load("h_house", 0x5EED_0001) else {
-        eprintln!("корпус недоступен — тест пропущен");
-        return;
+        panic!("корпус недоступен —");
     };
     let hero = sighted_hero(&scene);
     scene.debug_select(hero);
@@ -209,8 +200,7 @@ fn the_visibility_button_toggles_the_purewhite_contours() {
 #[test]
 fn the_contour_geometry_carries_both_radii_and_the_full_fov() {
     let Some(mut scene) = load("h_house", 0x5EED_0002) else {
-        eprintln!("корпус недоступен — тест пропущен");
-        return;
+        panic!("корпус недоступен —");
     };
     let hero = sighted_hero(&scene);
     scene.debug_select(hero);
@@ -266,8 +256,7 @@ fn the_contour_geometry_carries_both_radii_and_the_full_fov() {
 #[test]
 fn holding_l_shows_the_cones_orred_with_the_sticky_button() {
     let Some(mut scene) = load("h_house", 0x5EED_0003) else {
-        eprintln!("корпус недоступен — тест пропущен");
-        return;
+        panic!("корпус недоступен —");
     };
     scene.debug_select(sighted_hero(&scene));
 
@@ -300,8 +289,7 @@ fn holding_l_shows_the_cones_orred_with_the_sticky_button() {
 #[test]
 fn every_sighted_body_gets_a_cone_not_only_the_selected_one() {
     let Some(mut scene) = load("h_house", 0x5EED_0004) else {
-        eprintln!("корпус недоступен — тест пропущен");
-        return;
+        panic!("корпус недоступен —");
     };
     let hero = sighted_hero(&scene);
     let other = expected_cone_bodies(&scene)
@@ -334,8 +322,7 @@ fn every_sighted_body_gets_a_cone_not_only_the_selected_one() {
 #[test]
 fn the_sight_implant_bonus_widens_the_cone() {
     let Some(mut scene) = load("h_house", 0x5EED_0005) else {
-        eprintln!("корпус недоступен — тест пропущен");
-        return;
+        panic!("корпус недоступен —");
     };
     let hero = sighted_hero(&scene);
     scene.debug_select(hero);
@@ -389,8 +376,7 @@ fn the_sight_implant_bonus_widens_the_cone() {
 #[test]
 fn the_hex_grid_layers_do_not_care_about_the_cones() {
     let Some(mut scene) = load("h_house", 0x5EED_0006) else {
-        eprintln!("корпус недоступен — тест пропущен");
-        return;
+        panic!("корпус недоступен —");
     };
     scene.debug_select(sighted_hero(&scene));
 

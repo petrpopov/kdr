@@ -3,37 +3,13 @@ use crate::level::assets::DecodedTexture;
 use crate::level::shader::BlendMode;
 use crate::model::skel::{Bone as SkelBone, PositionKey, RotationKey, Skel, Track};
 use crate::model::skn2::{BoneBind, Skin, SkinPiece, SkinVertex as SknVertex, Skinning};
+use crate::testkit::gpu::try_test_device as test_device;
 
 /// Вершинная структура совпадает с `array_stride` и `vertex_attr_array` пайплайна; дополненная или переставленная перекосила бы каждый треугольник.
 #[test]
 fn the_vertex_layout_is_tightly_packed() {
     assert_eq!(std::mem::size_of::<SkinVertex>(), 5 * 4);
     assert_eq!(std::mem::size_of::<MaterialUniform>(), 16);
-}
-
-fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    pollster::block_on(async {
-        let instance = wgpu::Instance::default();
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-            })
-            .await?;
-        adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("skin-pass-test"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: adapter.limits(),
-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
-                },
-                None,
-            )
-            .await
-            .ok()
-    })
 }
 
 /// Один кусок, одна вершина, целиком (вес `1.0`) на кость `"bone"` со смещением `(1, 0, 0)` — хватает, чтобы [`update_moves_the_deformed_vertex_when_the_clock_advances`] различил два момента; индекс — вырожденный треугольник (0,0,0): фикстура проверяет только деформацию.
@@ -374,7 +350,7 @@ fn instance_create_applies_facing_degrees_as_a_real_rotation_about_z() {
     let Some((_device, queue, mut pass)) =
         build_test_pass(vec![Arc::new(static_clip())], [0.0, 0.0, 0.0], 90.0, 1)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -400,7 +376,7 @@ fn instance_create_picks_its_first_clip_from_the_rng_not_always_index_zero() {
     // Зерно 22245, а не 2: целочисленный жребий движка (`sub_50B8E0`) делит состояние на `0x7FFFFFFE / n` ДО остатка, поэтому при `n = 2` единицу даёт только состояние верхней половины домена; 22245 — наименьшее зерно с таким первым шагом.
     let Some((_device, queue, mut pass)) = build_test_pass(clip_pool, [0.0, 0.0, 0.0], 0.0, 22245)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -436,7 +412,7 @@ fn set_anispeed_changes_the_pose_the_sampler_lands_on() {
         Some(x)
     };
     let Some(shipped) = expect_x(None, 1.0) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     assert!(
@@ -463,7 +439,7 @@ fn update_blends_the_previous_clips_frozen_pose_into_the_new_one_after_a_switch(
     let Some((_device, queue, mut pass)) =
         build_test_pass(vec![Arc::new(moving_clip())], [0.0, 0.0, 0.0], 0.0, 1)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 6.8);
@@ -484,7 +460,7 @@ fn update_blends_the_previous_clips_frozen_pose_into_the_new_one_after_a_switch(
 #[test]
 fn update_moves_the_deformed_vertex_when_the_clock_advances() {
     let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -547,7 +523,7 @@ fn update_moves_the_deformed_vertex_when_the_clock_advances() {
 #[test]
 fn update_applies_the_body_s_world_placement_to_the_uploaded_vertex() {
     let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -617,7 +593,7 @@ fn a_fresh_body_defaults_to_the_stay_pool_not_lazy() {
     let Some((_device, queue, mut pass)) =
         build_test_pass_with_lazy(stay_pool, lazy_pool, [0.0, 0.0, 0.0], 0.0, 1)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -639,7 +615,7 @@ fn a_finished_clip_freezes_until_the_throttle_allows_a_dispatch_check() {
     let stay_pool = vec![Arc::new(moving_clip_of_duration(100.0, 0.137))];
     let Some((_device, queue, mut pass)) = build_test_pass(stay_pool, [0.0, 0.0, 0.0], 0.0, 1)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     // За концом клипа (raw_time = 0.28 * 1.5 = 0.42 > 0.137), но дроссель ещё НЕ срабатывал (0.28 < idle::UPDATE_THROTTLE_SECONDS): рендер держит ПОСЛЕДНИЙ кадр (x=100, +1 bind = 101), не перезапускает.
@@ -673,7 +649,7 @@ fn a_drawn_body_in_frame_is_not_throttled_and_restarts_a_finished_clip_at_once()
     let stay_pool = vec![Arc::new(moving_clip_of_duration(100.0, 0.137))];
     let Some((_device, queue, mut pass)) = build_test_pass(stay_pool, [0.0, 0.0, 0.0], 0.0, 1)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.set_unthrottled(&[0]);
@@ -712,7 +688,7 @@ fn a_successful_stay_to_lazy_roll_actually_plays_the_distinct_lazy_pool() {
     let Some((_device, queue, mut pass)) =
         build_test_pass_with_lazy(stay_pool, lazy_pool, [0.0, 0.0, 0.0], 0.0, seed)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     // За дросселем (0.4 >= idle::UPDATE_THROTTLE_SECONDS): `Stay` давно кончился (raw_time = 0.6 > 0.1), проверка идёт, жребий (зерно гарантирует успех) и переключение на Lazy.
@@ -751,7 +727,7 @@ fn a_stay_to_lazy_switch_is_reported_exactly_once() {
     let Some((_device, queue, mut pass)) =
         build_test_pass_with_lazy(stay_pool, lazy_pool, [0.0, 0.0, 0.0], 0.0, seed)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.4);
@@ -769,7 +745,7 @@ fn a_fresh_body_updated_late_does_not_roll_dice_for_the_missed_clips() {
         let Some((_device, queue, mut pass)) =
             build_test_pass_with_lazy(stay_pool, lazy_pool, [0.0, 0.0, 0.0], 0.0, seed)
         else {
-            eprintln!("skip: no wgpu adapter");
+            crate::testkit::skip::no_data("no wgpu adapter");
             return;
         };
         pass.update(&queue, 600.0);
@@ -798,7 +774,7 @@ fn set_character_action_switches_a_standing_body_straight_into_its_walk_pool() {
         0.0,
         1,
     ) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -832,7 +808,7 @@ fn set_character_action_run_plays_the_run_pool_not_the_walk_pool() {
         0.0,
         1,
     ) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -863,7 +839,7 @@ fn requesting_run_with_an_empty_run_pool_falls_back_to_stay() {
         0.0,
         1,
     ) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -897,7 +873,7 @@ fn a_walking_body_rerolls_within_the_walk_pool_instead_of_falling_back_to_stay()
         0.0,
         1,
     ) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.set_character_action(0, Action::Walk, 0.0);
@@ -931,7 +907,7 @@ fn repeating_the_same_action_request_does_not_restart_the_clip() {
         0.0,
         1,
     ) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.set_character_action(0, Action::Walk, 0.0);
@@ -969,7 +945,7 @@ fn requesting_turn_with_an_empty_turn_pool_falls_back_to_stay() {
         0.0,
         1,
     ) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -1000,7 +976,7 @@ fn requesting_the_shoot_rows_plays_the_shoot_pools_and_not_stay() {
         0.0,
         1,
     ) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.set_character_stance_pools(
@@ -1060,7 +1036,7 @@ fn stopping_a_walk_switches_back_to_the_distinct_stay_pool() {
         0.0,
         1,
     ) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.set_character_action(0, Action::Walk, 0.0);
@@ -1264,7 +1240,7 @@ fn a_held_prop_lands_at_objworld_times_bonematrix_times_its_local_offset() {
     let Some((_device, queue, mut pass)) =
         build_held_test_pass(HELD_ITEM_BONE_FIXTURE, true, position, facing_degrees)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -1291,7 +1267,7 @@ fn a_held_props_own_bone_name_does_not_choose_the_attachment_bone() {
     let Some((_device, queue, mut pass)) =
         build_held_test_pass("bone", true, position, facing_degrees)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -1315,7 +1291,7 @@ fn a_body_whose_clip_has_no_hand_bone_draws_no_prop() {
     let Some((_device, queue, mut pass)) =
         build_held_test_pass(HELD_ITEM_BONE_FIXTURE, false, [10.0, 20.0, 30.0], 90.0)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -1334,7 +1310,7 @@ fn held_prop_stats_count_bodies_and_their_prop_vertices() {
     let Some((_device, queue, mut pass)) =
         build_held_test_pass(HELD_ITEM_BONE_FIXTURE, true, [0.0, 0.0, 0.0], 0.0)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -1354,7 +1330,7 @@ fn the_held_prop_can_be_swapped_after_construction() {
     let Some((device, queue, mut pass)) =
         build_held_test_pass(HELD_ITEM_BONE_FIXTURE, true, position, facing_degrees)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -1411,7 +1387,7 @@ fn a_body_can_change_its_look_after_construction() {
     let Some((device, queue, mut pass)) =
         build_held_test_pass(HELD_ITEM_BONE_FIXTURE, true, position, facing_degrees)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -1496,7 +1472,7 @@ fn a_dead_body_plays_the_death_pool_and_not_stay() {
     let Some((_device, queue, mut pass)) =
         build_pass_with_death_pool(vec![Arc::new(constant_position_clip(400.0))], 1)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.set_character_action_clip(0, Action::Death, 0.0, Some(0));
@@ -1526,7 +1502,7 @@ fn a_pinned_death_clip_wins_over_the_instance_roll_in_both_seams() {
         Arc::new(constant_position_clip(600.0)),
     ];
     let Some((_device, queue, mut pass)) = build_pass_with_death_pool(death_pool, 4) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     // Приказ смерти с закреплённым логикой вариантом: ровно клип 2 на ПЕРВОМ (с кросс-фейдом, формы `sub_448B40`) переключении.
@@ -1564,7 +1540,7 @@ fn a_pinned_death_clip_wins_over_the_instance_roll_in_both_seams() {
 #[test]
 fn an_empty_death_cell_degrades_to_stay_and_a_foreign_pin_does_not_panic() {
     let Some((_device, queue, mut pass)) = build_pass_with_death_pool(Vec::new(), 1) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.set_character_action_clip(0, Action::Death, 0.0, Some(0));
@@ -1598,7 +1574,7 @@ fn a_walking_body_keeps_animating_through_clip_ends_without_a_freeze() {
         0.0,
         1,
     ) else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.update(&queue, 0.0);
@@ -1629,7 +1605,7 @@ fn a_corpse_updated_after_a_long_pause_holds_its_last_death_pose() {
     let Some((_device, queue, mut pass)) =
         build_pass_with_death_pool(vec![Arc::new(moving_clip_of_duration(100.0, 1.0))], 1)
     else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     pass.set_character_action_clip(0, Action::Death, 0.0, Some(0));

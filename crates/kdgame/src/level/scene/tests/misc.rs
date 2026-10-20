@@ -421,14 +421,8 @@ fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
 #[test]
 fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let frame = |scene: &mut GameScene| {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = crate::testkit::ctx();
         scene.tick(Duration::from_millis(16), &mut ctx);
     };
 
@@ -726,9 +720,7 @@ fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
     assert_eq!(wounded, before - 1, "без читов урон проходит");
 
     // `Q`: неуязвимость ВКЛ — урон считается честно, зажим стоит на итоге.
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
     assert!(
@@ -770,9 +762,7 @@ fn the_health_key_sets_999_over_the_native_max_and_touches_living_squad_only() {
         })
         .expect("h_sandbox сажает сторону enemy");
     let enemy_before = scene.body(enemy).health.expect("у врага есть ОЗ");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     scene.on_event(key_event(KeyCode::KeyA, true), &mut ctx);
@@ -832,9 +822,7 @@ fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
         .as_ref()
         .map(|movement| movement.turn_start_mp)
         .expect("у бойца есть снимок хода");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     scene.on_event(key_event(KeyCode::KeyO, true), &mut ctx);
@@ -894,9 +882,7 @@ fn the_cheat_keys_are_dead_while_a_screen_is_open() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
     let fighter = squad_body(&scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.debug_set_body_health(fighter, 3);
     let health_before = scene.body(fighter).health;
@@ -933,9 +919,7 @@ fn the_cheat_keys_are_dead_while_the_journal_is_open() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
     let fighter = squad_body(&scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.debug_set_body_health(fighter, 3);
     let health_before = scene.body(fighter).health;

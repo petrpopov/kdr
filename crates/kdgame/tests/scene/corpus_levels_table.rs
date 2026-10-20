@@ -16,8 +16,7 @@ fn the_stock_levels_table_is_what_actually_names_the_sandbox() {
         level_table_names(&base, "Scripts/levels.txt"),
         level_table_names(&base, "Scripts/levels.txt.bak"),
     ) else {
-        eprintln!("skip: Scripts/levels.txt(.bak) unavailable under {base:?}");
-        return;
+        panic!("Scripts/levels.txt(.bak) unavailable under {base:?}");
     };
     // Стоковая копия — подмножество живой: песочница СТРОКИ ДОБАВЛЯЕТ, а не убирает. Если это
     // перестало быть правдой, `.bak` больше не стоковый снимок и как источник негоден.

@@ -1151,21 +1151,18 @@ fn placing_the_camera_cancels_a_flight_in_progress() {
 #[test]
 fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_implies() {
     let Some(maps) = corpus_maps() else {
-        eprintln!("skip: KDR level corpus unavailable");
-        return;
+        panic!("KDR level corpus unavailable");
     };
     let assets = std::rc::Rc::new(kdgame::data::Assets::new(corpus_game_dir()));
     let mut checked = 0_usize;
     for level in ["h_house", "cityhall", "china_town"] {
         let Ok(bytes) = std::fs::read(maps.join(format!("{level}.mllev"))) else {
-            eprintln!("skip: {level} is not in the corpus");
-            continue;
+            panic!("{level} is not in the corpus");
         };
         let Ok(scene) =
             kdgame::level::scene::GameScene::load_from_bytes(assets.clone(), level, &bytes)
         else {
-            eprintln!("skip: {level} failed to load");
-            continue;
+            panic!("{level} failed to load");
         };
         let Some(index) = scene.selected() else {
             // Карта, на которую отряд только ПРИЕЗЖАЕТ (`china_town` на фазе 0), при прямой
@@ -1214,21 +1211,18 @@ fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_imp
 #[test]
 fn focusing_on_a_body_aims_a_metre_above_it_not_at_its_feet() {
     let Some(maps) = corpus_maps() else {
-        eprintln!("skip: KDR level corpus unavailable");
-        return;
+        panic!("KDR level corpus unavailable");
     };
     let assets = std::rc::Rc::new(kdgame::data::Assets::new(corpus_game_dir()));
     let mut checked = 0_usize;
     for level in ["h_house", "china_town"] {
         let Ok(bytes) = std::fs::read(maps.join(format!("{level}.mllev"))) else {
-            eprintln!("skip: {level} is not in the corpus");
-            continue;
+            panic!("{level} is not in the corpus");
         };
         let Ok(mut scene) =
             kdgame::level::scene::GameScene::load_from_bytes(assets.clone(), level, &bytes)
         else {
-            eprintln!("skip: {level} failed to load");
-            continue;
+            panic!("{level} failed to load");
         };
         let Some(index) = scene.selected() else {
             eprintln!("skip: {level} at phase 0 has nobody of the player's own to select");
@@ -1401,8 +1395,7 @@ fn the_skybox_half_extent_is_far_over_sqrt3_times_0_99() {
 fn the_shipped_camera_txt_carries_0_1_1_0_600() {
     let path = corpus_game_dir().join("Data_unpacked/kdr_scripts/Scripts/camera.txt");
     let Ok(bytes) = std::fs::read(&path) else {
-        eprintln!("skip: KDR game corpus unavailable at {}", path.display());
-        return;
+        panic!("KDR game corpus unavailable at {}", path.display());
     };
     let loaded = ClipPlanes::load(&kdgame::data::Assets::new(corpus_game_dir()));
     assert_eq!(loaded.near_person, 0.1);

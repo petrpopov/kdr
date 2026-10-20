@@ -63,9 +63,7 @@ fn run_walk_out(scene: &mut GameScene) {
 }
 
 fn press(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(code, true), &mut ctx);
     scene.on_event(key_event(code, false), &mut ctx);
@@ -73,9 +71,7 @@ fn press(scene: &mut GameScene, code: KeyCode) {
 
 /// Ctrl+Z: «отменить ход».
 fn press_undo(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::ControlLeft, true), &mut ctx);
     scene.on_event(key_event(KeyCode::KeyZ, true), &mut ctx);
@@ -166,9 +162,7 @@ fn cmd_z_undoes_the_move_on_macos() {
     let before = state_of(&scene, rig.body);
     click_walk(&mut scene, rig.near);
     run_walk_out(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::SuperLeft, true), &mut ctx);
     scene.on_event(key_event(KeyCode::KeyZ, true), &mut ctx);

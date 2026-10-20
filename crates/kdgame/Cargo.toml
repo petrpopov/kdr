@@ -41,6 +41,9 @@ open.workspace = true
 # Имя файла лога несёт МЕСТНОЕ время запуска (`core::logging`); сам крейт без unsafe, смещение пояса узнаёт `time`.
 time = { version = "0.3", default-features = false, features = ["std", "local-offset", "formatting", "macros"] }
 
+# Пути к данным игр для общего набора помощников тестов (`testkit`, только с `internals`).
+kdr_test_paths = { path = "../test_paths", optional = true }
+
 # Путь `system.cfg` (kdrport_config/ в каталоге игры) общий с `Options`: одно место определения.
 options = { path = "../options" }
 
@@ -52,7 +55,7 @@ kdr_test_paths = { path = "../test_paths" }
 # internals -- слои (core/data/model/logic/level/shell) публичны: нужны тестам, примерам и harness.
 # Без него (так собирает crates/game) крейт запечатан, и dead_code видит недостижимое.
 default = ["internals"]
-internals = []
+internals = ["dep:kdr_test_paths"]
 # Слои тестов, которым нужны данные игры или GPU (подробности: tests/README.md).
 # По умолчанию выключены: `cargo test -p kdgame` гоняет только то, что не трогает диск игры.
 # scene  -- тесты на настоящем уровне (h_house и т.п.), без перебора всех карт;

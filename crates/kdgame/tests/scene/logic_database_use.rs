@@ -6,23 +6,13 @@
 //!   `+0xb0`, что у storage), а вскрытие раскладывает записи `info(...)` набора в реестр знаний,
 //!   даёт `experience(N)` и держится одноразовым.
 
-use crate::common::game_dir;
 use crate::common::shipped_corpus;
 use kdgame::data::level::document::LevelDocument;
-use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::objects::LevelObjects;
 use kdgame::logic::registry::TEAM_PLAYER_SQUAD;
+use kdgame::testkit::assets;
 use std::rc::Rc;
-
-fn assets() -> Option<Rc<Assets>> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(Rc::new(Assets::new(base)))
-}
 
 /// Хекс, на котором боец СТОИТ для вскрытия: соседняя не-сплошная клетка клетки имени в реестре
 /// ([`kdgame::logic::doors::Doors::object_on_cell`], что в сцене).
@@ -51,7 +41,7 @@ fn adjacent_walkable_hex(scene: &GameScene, object: &str) -> Option<usize> {
 /// его database (а не 0): EmergencyBox_01/02 freezone = 50.
 #[test]
 fn database_terminals_carry_their_authored_thresholds_and_sets() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let maps = assets.base.join("Data_unpacked/kdr_maps/Maps");
     let mut found = 0usize;
     for path in shipped_corpus::shipped_files(&maps, "mllev") {
@@ -88,7 +78,7 @@ fn database_terminals_carry_their_authored_thresholds_and_sets() {
 /// wisdom 51 — записи database_01 в реестре знаний, +50 опыта, повтор не дублирует.
 #[test]
 fn emergencybox_files_database_records_once() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut scene = GameScene::load(Rc::clone(&assets), "freezone").expect("freezone грузится");
     // freezone не имеет строк спавна без фазы — берём живого жителя карты и ставим его
     // на соседнюю с терминалом клетку (debug_spawn_at здесь молчит).
@@ -174,7 +164,7 @@ fn emergencybox_files_database_records_once() {
 /// отпирается ни мудростью (KEY_ONLY_WISDOM=150), ни пустым карманом.
 #[test]
 fn troy_key_opens_ahcargodoor_and_is_spent() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut scene = GameScene::load(Rc::clone(&assets), "cityhall").expect("cityhall грузится");
     let Some(hex) = adjacent_walkable_hex(&scene, "ahcargodoor") else {
         panic!("у AHCargoDoor нет достижимой соседней клетки");
@@ -229,7 +219,7 @@ fn troy_key_opens_ahcargodoor_and_is_spent() {
 /// `bordelbackdoor` (usekey=back_key) и тратится.
 #[test]
 fn back_key_opens_bordelbackdoor_and_is_spent() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut scene = GameScene::load(Rc::clone(&assets), "redhot").expect("redhot грузится");
     let Some(hex) = adjacent_walkable_hex(&scene, "bordelbackdoor") else {
         panic!("у bordelbackdoor нет соседней не-сплошной клетки");
@@ -262,7 +252,7 @@ fn back_key_opens_bordelbackdoor_and_is_spent() {
 /// Т5 (живая science): компьютер `s_comp_01` при первом использовании молча раскладывает записи и даёт опыт, а повторное использование говорит `no_data` («%s: новой информации не обнаружено», `sub_572780`: имя уже в множестве использованных), опыта и записей не добавляет.
 #[test]
 fn a_used_computer_says_there_is_nothing_new() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut scene = GameScene::load(Rc::clone(&assets), "science").expect("science грузится");
     let hex = adjacent_walkable_hex(&scene, "s_comp_01").expect("у s_comp_01 есть соседний гекс");
     let reader = scene

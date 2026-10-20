@@ -11,6 +11,7 @@
 //! как `parity_voice_lines.rs`.
 
 use crate::common::game_dir;
+use kdgame::testkit::body_by_name;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -18,9 +19,7 @@ use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::items::ItemTables;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCmd, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuScene, SceneCmd};
 
 fn corpus_available(base: &std::path::Path, level: &str) -> bool {
     let there = base
@@ -57,26 +56,12 @@ fn load(level: &str, seed: u32) -> Option<GameScene> {
 /// Один настоящий кадр логики ([`GpuScene::tick`]) — в частности, прогон
 /// [`GameScene::observe_squad_sight`], на котором висит `VisSndPlayer`.
 fn run_frames(scene: &mut GameScene, frames: usize) -> SceneCmd {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut last = SceneCmd::Continue;
     for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         last = scene.tick(Duration::from_millis(50), &mut ctx);
     }
     last
-}
-
-fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
-    scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == sys_name)
-        .map(|(number, _)| number)
-        .unwrap_or_else(|| panic!("на уровне стоит {sys_name}"))
 }
 
 /// Есть ли в журнале реплик образец с одним из перечисленных стемов.

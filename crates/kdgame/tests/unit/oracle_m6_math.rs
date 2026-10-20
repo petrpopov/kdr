@@ -24,8 +24,7 @@ use kdgame::logic::unit_inv::{self, UnitInv};
 fn shipped() -> Option<UnitInv> {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     Some(
         unit_inv::load(&Assets::new(base))

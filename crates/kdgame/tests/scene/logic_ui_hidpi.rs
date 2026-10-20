@@ -13,9 +13,7 @@ use std::time::Duration;
 use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent, UiMouseButton};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuScene, UiElementState, UiEvent, UiMouseButton};
 use winit::keyboard::KeyCode;
 
 /// Логический холст ретины: физика `2560×1600` при масштабе `2`.
@@ -45,30 +43,12 @@ fn load_scaled(width: u32, height: u32, ui_scale: u32) -> GameScene {
 }
 
 fn tick(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut scene_ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut scene_ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(16), &mut scene_ctx);
 }
 
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
-
 fn on_event(scene: &mut GameScene, event: UiEvent) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut scene_ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut scene_ctx = kdgame::testkit::ctx();
     scene.on_event(event, &mut scene_ctx);
 }
 

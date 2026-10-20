@@ -7,7 +7,7 @@
 //! multi-bone, so the rigid one-`Shape`-per-`Node` `MASCEV04` model cannot keep a skeleton).
 
 use crate::common::game_dir;
-use std::path::{Path, PathBuf};
+use crate::common::shipped_corpus::find_skin_files;
 
 use kdgame::model::pose::Clip;
 use kdgame::model::skel::{Skel, Track};
@@ -19,20 +19,6 @@ use vis_mesh::mesh::Mesh as VisMesh;
 /// legacy binary `SKIN\0` files whose transcoded skinning section carries the same shape. The
 /// plain-text `"Skin "` skins (2) stay foreign and are skipped.
 const SHIPPED_PARSED_FILES: usize = 612;
-
-fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skin_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skin") {
-            out.push(path);
-        }
-    }
-}
 
 /// A clip with no bones at all — see the module doc for why this is the corpus pose.
 fn empty_clip() -> Clip {
@@ -61,8 +47,7 @@ fn every_shipped_skn2_converts_to_masce_bytes_that_reload_with_the_source_counts
     let mut paths = Vec::new();
     find_skin_files(&base.join("Data_unpacked"), &mut paths);
     if paths.is_empty() {
-        eprintln!("skip: set KDR_GAME_DIR to the game root (no .SKIN files found)");
-        return;
+        panic!("set KDR_GAME_DIR to the game root (no .SKIN files found)");
     }
     paths.sort();
 
@@ -168,8 +153,7 @@ fn a_converted_skin_carries_its_deformed_positions_uvs_and_indices_verbatim() {
         // A multi-piece skin, so a piece/channel mix-up is observable at all.
         (skin.pieces.len() > 1).then_some((skin, label))
     }) else {
-        eprintln!("skip: set KDR_GAME_DIR to the game root");
-        return;
+        panic!("set KDR_GAME_DIR to the game root");
     };
 
     let mesh = SkinMesh::build(&skin).expect("valid");
@@ -224,8 +208,7 @@ fn posing_with_a_real_clip_moves_the_converted_geometry() {
     let clip_path = base.join("Data_unpacked/datavz/Animations/Anims/characters/ac_gs_fall.SKEL");
     let (Ok(skin_bytes), Ok(clip_bytes)) = (std::fs::read(&skin_path), std::fs::read(&clip_path))
     else {
-        eprintln!("skip: set KDR_GAME_DIR to the game root (character skin/clip unavailable)");
-        return;
+        panic!("set KDR_GAME_DIR to the game root (character skin/clip unavailable)");
     };
     let skin = Skin::parse("hacker_base", &skin_bytes).expect("valid skin");
     let clip = Clip::from_skel(Skel::parse("ac_gs_fall", &clip_bytes).expect("valid clip"));

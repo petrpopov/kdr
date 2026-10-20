@@ -4,8 +4,6 @@
 //! `logic_movepoints.rs`'s style (same env override, same silent skip when the data volume is
 //! unavailable, same shared-`Occupancy` two-pass population shape).
 
-use crate::common::game_dir;
-use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::facing;
@@ -16,17 +14,9 @@ use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use kdgame::logic::vision::{self, Spectator};
+use kdgame::testkit::assets_plain as assets;
 use std::rc::Rc;
 use std::time::Instant;
-
-fn assets() -> Option<Assets> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(Assets::new(base))
-}
 
 /// A handful of levels, not the full 31-map corpus: this is a spot-measurement of the LOS
 /// approximation's own cost (task's own "на нескольких картах" instruction), not a pinned-shape
@@ -64,18 +54,16 @@ fn spectator_for(body: &PlacedCharacter, people: &PeopleTables) -> Option<Specta
 /// блокирует.
 #[test]
 fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let people = PeopleTables::load(&assets).expect("people.txt must parse");
 
     let mut any_ran = false;
     for level in SAMPLE_LEVELS {
         let Ok(table) = load_spawn_table(&assets, level) else {
-            eprintln!("skip {level}: no spawn table");
-            continue;
+            panic!("{level}: no spawn table");
         };
         let Ok(grid_bytes) = assets.grid_bytes(level) else {
-            eprintln!("skip {level}: no .grid");
-            continue;
+            panic!("{level}: no .grid");
         };
         let grid =
             Grid::parse(level, &grid_bytes).unwrap_or_else(|error| panic!("{level}.grid: {error}"));
@@ -174,19 +162,17 @@ fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
 /// `populate_into`/`Lehmer`, оба теста трассируют одни тела).
 #[test]
 fn real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let people = PeopleTables::load(&assets).expect("people.txt must parse");
     let assets_rc = Rc::new(assets);
 
     let mut any_ran = false;
     for level in SAMPLE_LEVELS {
         let Ok(table) = load_spawn_table(&assets_rc, level) else {
-            eprintln!("skip {level}: no spawn table");
-            continue;
+            panic!("{level}: no spawn table");
         };
         let Ok(grid_bytes) = assets_rc.grid_bytes(level) else {
-            eprintln!("skip {level}: no .grid");
-            continue;
+            panic!("{level}: no .grid");
         };
         let grid =
             Grid::parse(level, &grid_bytes).unwrap_or_else(|error| panic!("{level}.grid: {error}"));
@@ -197,8 +183,7 @@ fn real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps() {
         // отбрасывается (`populate_into` ниже строит такое же независимо посеянное, как у соседнего
         // теста).
         let Ok(scene) = GameScene::load(Rc::clone(&assets_rc), level) else {
-            eprintln!("skip {level}: GameScene::load failed");
-            continue;
+            panic!("{level}: GameScene::load failed");
         };
         let world_trace = scene.world_trace();
 
@@ -321,11 +306,10 @@ fn real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps() {
 /// relying on real corpus data to happen to produce such a pair.
 #[test]
 fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let people = PeopleTables::load(&assets).expect("people.txt must parse");
     let Some(person) = people.people.get("player") else {
-        eprintln!("skip: people.txt has no 'player' row");
-        return;
+        panic!("people.txt has no 'player' row");
     };
 
     // A 5x1 open corridor -- far enough inside the grid that `grid_line_of_sight`'s own hex-line
@@ -409,15 +393,13 @@ fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
 /// маска `1` игнорирует только грани бита 0, стены остаются.
 #[test]
 fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let assets = Rc::new(assets);
     let Ok(scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
-        eprintln!("skip h_house: GameScene::load failed");
-        return;
+        panic!("h_house: GameScene::load failed");
     };
     let Ok(grid_bytes) = assets.grid_bytes("h_house") else {
-        eprintln!("skip h_house: no .grid");
-        return;
+        panic!("h_house: no .grid");
     };
     let grid = Grid::parse("h_house", &grid_bytes).expect("h_house.grid must parse");
     let sealed = SealedGrid::seal(grid);
@@ -469,15 +451,13 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
 /// never flip the OPEN answer.
 #[test]
 fn kdr107_an_open_street_pair_stays_visible() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let assets = Rc::new(assets);
     let Ok(scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
-        eprintln!("skip h_house: GameScene::load failed");
-        return;
+        panic!("h_house: GameScene::load failed");
     };
     let Ok(grid_bytes) = assets.grid_bytes("h_house") else {
-        eprintln!("skip h_house: no .grid");
-        return;
+        panic!("h_house: no .grid");
     };
     let grid = Grid::parse("h_house", &grid_bytes).expect("h_house.grid must parse");
     let sealed = SealedGrid::seal(grid);
@@ -522,15 +502,13 @@ fn kdr107_an_open_street_pair_stays_visible() {
 /// ЖЕ пара стала видимой (дверные грани раньше стояли в статичном трейсе в позе загрузки).
 #[test]
 fn kdr107_doors_an_opened_door_stops_blocking_sight() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let assets = Rc::new(assets);
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
-        eprintln!("skip h_house: GameScene::load failed");
-        return;
+        panic!("h_house: GameScene::load failed");
     };
     let Ok(grid_bytes) = assets.grid_bytes("h_house") else {
-        eprintln!("skip h_house: no .grid");
-        return;
+        panic!("h_house: no .grid");
     };
     let grid = Grid::parse("h_house", &grid_bytes).expect("h_house.grid must parse");
 

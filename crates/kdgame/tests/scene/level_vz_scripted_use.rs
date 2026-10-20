@@ -14,7 +14,7 @@ fn a_door_listed_in_sscene_obj_is_used_without_the_wisdom_check() {
         return;
     };
     if !base.join("polmis.exe").is_file() && !base.join("Data/Scripts.pak").is_file() {
-        eprintln!("skip: нет стока 1.64 в {base:?}");
+        kdgame::testkit::skip::no_data(format!("нет стока 1.64 в {base:?}"));
         return;
     }
     let mut scene =

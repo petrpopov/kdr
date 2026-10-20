@@ -8,9 +8,7 @@
 //! изобретением порта и снят.
 
 use kdgame::shell::scenes::{FilmClip, FilmScene};
-use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{FrameSource, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::time::Duration;
 use winit::keyboard::KeyCode;
 
@@ -56,13 +54,7 @@ fn key(code: KeyCode) -> UiEvent {
 
 #[test]
 fn escape_skips_the_entire_playlist_not_one_clip() {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     let mut scene = films();
     let cmd = scene.on_event(key(KeyCode::Escape), &mut ctx);
     assert!(
@@ -73,13 +65,7 @@ fn escape_skips_the_entire_playlist_not_one_clip() {
 
 #[test]
 fn an_unrelated_key_does_not_skip_a_film() {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     let mut scene = films();
     let cmd = scene.on_event(key(KeyCode::KeyA), &mut ctx);
     assert!(
@@ -92,13 +78,7 @@ fn an_unrelated_key_does_not_skip_a_film() {
 /// `byte_70DCC1`/`byte_70DC89` (Space/Esc массива «удерживается»); мышиного снимка в нём нет.
 #[test]
 fn a_mouse_click_does_not_skip_a_film() {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     let mut scene = films();
     // Три нажатия подряд — по числу клипов: ни одно не продвинуло очередь.
     for _ in 0..3 {
@@ -118,13 +98,7 @@ fn a_mouse_click_does_not_skip_a_film() {
 
 #[test]
 fn space_press_advances_exactly_one_clip_and_repeat_is_ignored() {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     let mut scene = films();
     // Обычное нажатие Space: следующий клип, но ещё НЕ конец очереди (не Switch).
     let cmd = scene.on_event(key(KeyCode::Space), &mut ctx);

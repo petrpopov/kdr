@@ -257,8 +257,7 @@ fn shipped_levels_render_textured_geometry_offscreen() {
     let base = game_dir();
     let maps = maps_dir();
     if !base.is_dir() || !maps.is_dir() {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
+        panic!("KDR corpus not mounted");
     }
     let (device, queue) = test_device();
     // KDR_CAPTURE_POSE="x,y,z,yaw_deg,pitch_deg" aims the camera at a specific spot, which is how
@@ -408,8 +407,7 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
     let base = game_dir();
     let maps = maps_dir();
     if !base.is_dir() || !maps.is_dir() {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
+        panic!("KDR corpus not mounted");
     }
     let (device, queue) = test_device();
     let capture_dir = std::env::var_os("KDR_CAPTURE_DIR").map(PathBuf::from);
@@ -501,8 +499,7 @@ fn gamma_sweep_on_h_house_moves_mean_luminance_the_recovered_direction() {
     let base = game_dir();
     let maps = maps_dir();
     if !base.is_dir() || !maps.is_dir() {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
+        panic!("KDR corpus not mounted");
     }
     let (device, queue) = test_device();
     let capture_dir = std::env::var_os("KDR_CAPTURE_DIR").map(PathBuf::from);
@@ -576,8 +573,7 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
     let base = game_dir();
     let maps = maps_dir();
     if !base.is_dir() || !maps.is_dir() {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
+        panic!("KDR corpus not mounted");
     }
     let (device, queue) = test_device();
 
@@ -702,8 +698,7 @@ fn halos_add_light_to_the_frame_and_never_subtract_it() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(base));
@@ -783,8 +778,7 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(base));
@@ -872,8 +866,7 @@ fn a_kill_scatters_models_that_reach_the_rendered_frame() {
     let base = game_dir();
     let maps = maps_dir();
     if !base.is_dir() || !maps.is_dir() {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
+        panic!("KDR corpus not mounted");
     }
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(base));

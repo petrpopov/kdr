@@ -7,13 +7,7 @@ use super::*;
 #[test]
 fn the_number_row_only_selects_squad_members_with_or_without_shift() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let bare = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
     assert!(
         matches!(bare, SceneCmd::Redraw),
@@ -346,9 +340,7 @@ fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
 fn a_shift_click_turns_the_selected_body_toward_the_point() {
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     let (body, body_pos) = scene
@@ -569,13 +561,7 @@ fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
 fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself() {
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     // Уровень входится с первым бойцом выделенным, поэтому `N` проверяется из реального состояния; здесь выделение снято намеренно: тест про ветку `N` «ничего не выбрано → первый слот».
     scene.deselect();
     assert_eq!(scene.selected(), None);
@@ -741,9 +727,7 @@ fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
 #[test]
 fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.input.mouse_sensitivity = 1.7;
     scene.input.cursor_delta = (0.0, 0.0);
@@ -1204,8 +1188,7 @@ fn the_hull_strip_holds_a_step_only_before_a_non_hostile_body() {
             .then_some((dir, beyond))
     });
     let Some((dir, beyond)) = found else {
-        eprintln!("skip: no open step with a free cell beyond the jeep's hull strip");
-        return;
+        panic!("no open step with a free cell beyond the jeep's hull strip");
     };
 
     // МИРНОЕ тело за клеткой полосы: этот шаг волна машины не делает.
@@ -1357,9 +1340,7 @@ fn a_hacked_machine_is_skipped_by_the_squad_scroller_and_has_no_inventory() {
     let Some((mut scene, machine)) = r6_h_house_with_a_bus() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     assert!(scene.body(machine).is_vehicle);
     assert!(scene.recruit_into_player_squad(machine));
     let people = scene.squad_panel_order();

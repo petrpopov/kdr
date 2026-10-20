@@ -10,8 +10,7 @@ use crate::logic::placement::PopulationPlacement;
 fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Rc::new(Assets::new(base));
     // Настоящий отряд с одного уровня, прибытие на другой — как делает `go_through_exit`.
@@ -103,8 +102,7 @@ fn exit_1_switches_the_scene_away_from_h_house() {
 fn h_houses_nearest_reachable_crossing_is_slot_1_to_china_town() {
     let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     assert_eq!(
         (hex, mask),
@@ -138,9 +136,7 @@ fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
     );
     assert_eq!(scene.party_exit(), None);
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     let before = scene.turn.counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
@@ -161,8 +157,7 @@ fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
 fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
     let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     assert_ne!(mask, 0, "боец обязан стоять на стыке");
     assert!(
@@ -217,8 +212,7 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
 fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
     let mut scene = real_h_house();
     let Some((_hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     assert_ne!(mask, 0);
     assert!(scene.party_exit().is_some());
@@ -279,8 +273,7 @@ fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
 fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower() {
     let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     assert_ne!(mask, 0);
 
@@ -856,9 +849,7 @@ const MODE2_CANCEL_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
 fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
     let mut scene = real_h_house();
     use crate::shell::options_screen::OptionsMode;
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let frame = Duration::from_millis(16);
     scene.set_clock_seconds(0.0);
 
@@ -897,9 +888,7 @@ fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
 #[test]
 fn the_mode_2_cancel_tears_the_level_down_to_the_main_menu() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
 
     let command = click_interface(
@@ -919,9 +908,7 @@ fn the_mode_2_cancel_tears_the_level_down_to_the_main_menu() {
 #[test]
 fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     // Сейв лежит ДО поражения: окно обязано само прочитать строки слотов при открытии (режим 2 стартует на панели, кнопки `load` в нём нет). Сейв — в обычной строке 2: строки 0/1 быстрые. Кампания без триггеров, чтобы сборка не тащила вступительную сцену.
     install_triggerless_campaign();
     let mut data = crate::logic::saves::SaveData::empty_body();
@@ -974,9 +961,7 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
 #[test]
 fn the_mode_2_escape_tears_the_level_down_while_mode_1_escape_still_closes() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
 
     // Режим 1: `Esc` закрывает меню, уровень живёт (прежнее поведение, не тронуто).
     scene.open_ingame_menu();
@@ -1003,9 +988,7 @@ fn the_mode_2_escape_tears_the_level_down_while_mode_1_escape_still_closes() {
 #[test]
 fn the_win_game_raises_the_flag_and_defers_a_switch_to_the_credits_menu() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     crate::logic::pol::world::ScriptWorld::end_game(&mut scene, true);
     assert_eq!(
         scene.debug_game_ended(),
@@ -1039,12 +1022,9 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
@@ -1085,8 +1065,7 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
 fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let member = |person: &str| crate::logic::squad::SquadMember {
         person: person.to_owned(),
@@ -1125,13 +1104,7 @@ fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
         member_count >= 2,
         "the carried squad must reach cybercenter as selectable bodies ({member_count} found)"
     );
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let mut seen = Vec::new();
     for _ in 0..member_count {
         scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
@@ -1345,9 +1318,7 @@ fn type_into_the_slot_name(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, text: 
 fn the_player_names_the_slot_and_the_name_is_stored_and_listed() {
     let mut scene = real_h_house();
     install_triggerless_campaign();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let dir = std::env::temp_dir().join(format!("kdr-slot-name-{}", std::process::id()));
     let saves = dir.join("saves");
     open_the_save_panel_on_row(&mut scene, &mut ctx, &saves, 3);
@@ -1385,9 +1356,7 @@ fn the_player_names_the_slot_and_the_name_is_stored_and_listed() {
 fn the_slot_name_is_capped_at_the_edit_length_and_an_empty_name_is_refused() {
     let mut scene = real_h_house();
     install_triggerless_campaign();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let dir = std::env::temp_dir().join(format!("kdr-slot-cap-{}", std::process::id()));
     let saves = dir.join("saves");
     open_the_save_panel_on_row(&mut scene, &mut ctx, &saves, 2);
@@ -1434,9 +1403,7 @@ fn the_slot_name_is_capped_at_the_edit_length_and_an_empty_name_is_refused() {
 fn a_save_is_made_with_the_keyboard_alone_and_closes_the_menu() {
     let mut scene = real_h_house();
     install_triggerless_campaign();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let dir = std::env::temp_dir().join(format!("kdr-slot-keys-{}", std::process::id()));
     let saves = dir.join("saves");
     scene.debug_set_saves_dir(saves.clone());
@@ -1493,9 +1460,7 @@ fn ingame_button_centre(scene: &mut GameScene, name: &str) -> (i32, i32) {
 fn a_double_click_on_a_row_loads_it_from_the_ingame_menu() {
     let mut scene = real_h_house();
     install_triggerless_campaign();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let dir = std::env::temp_dir().join(format!("kdr-slot-double-{}", std::process::id()));
     let saves = dir.join("saves");
     let mut data = crate::logic::saves::SaveData::empty_body();

@@ -20,7 +20,7 @@ fn power_of_law_monitors_draw_both_noise_layers_in_one_pass() {
         return;
     };
     if !base.join("polmis.exe").is_file() && !base.join("Data/Scripts.pak").is_file() {
-        eprintln!("skip: нет стока 1.64 в {base:?}");
+        kdgame::testkit::skip::no_data(format!("нет стока 1.64 в {base:?}"));
         return;
     }
     let assets = Rc::new(Assets::new(base));

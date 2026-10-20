@@ -541,8 +541,7 @@ fn widget_sound_columns_come_out_at_their_shipped_counts() {
     // Все 17 имён — блоки interface.seng (данные, не предположение).
     let seng_path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/Sound/interface.seng");
     let Ok(seng) = std::fs::read_to_string(&seng_path) else {
-        eprintln!("skipping: interface.seng is not mounted");
-        return;
+        panic!("interface.seng is not mounted");
     };
     let blocks: BTreeSet<&str> = seng
         .lines()
@@ -566,8 +565,7 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
 
     let directory = game_dir().join("Data_unpacked/kdr_scripts/Scripts/interface");
     let Ok(bytes) = std::fs::read(directory.join("GameScreen.txt")) else {
-        eprintln!("skipping: no game data");
-        return;
+        panic!("no game data");
     };
     let mut screen = Screen::parse("GameScreen.txt", &bytes).expect("GameScreen parses");
     // FORTY widgets, not the 41 the recon report counted.
@@ -710,8 +708,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
         sheet("PersonMonitor"),
         sheet("MessageWindow"),
     ) else {
-        eprintln!("skipping: no game data");
-        return;
+        panic!("no game data");
     };
     let vehicle = sheet("VehicleMonitor");
     let mut hud = Hud::new(screen, &monitor, message, vehicle.as_ref());
@@ -913,8 +910,7 @@ fn the_shipped_hero_screen_masks_only_the_current_movepoints_out_of_combat() {
 
     let directory = game_dir().join("Data_unpacked/kdr_scripts/Scripts/interface");
     let Ok(bytes) = std::fs::read(directory.join("InventoryScreen.txt")) else {
-        eprintln!("skipping: no game data");
-        return;
+        panic!("no game data");
     };
     let mut screen = Screen::parse("InventoryScreen.txt", &bytes).expect("parses");
     let move_text = |screen: &Screen| match &screen.widget("move").expect("move").body {
@@ -956,8 +952,7 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
     // Лист — тот, что видит игра (VFS): в 2.1 его перекрывает пак `kdr_update_hm_images`.
     let index = kdgame::data::Assets::new(game_dir());
     let Some(bytes) = index.read_bytes("Scripts/interface/HiddenMovementScreen.txt") else {
-        eprintln!("skipping: no game data");
-        return;
+        panic!("no game data");
     };
     let table = Table::parse("HiddenMovementScreen.txt", &bytes).expect("splits");
     assert_eq!(table.columns().len(), 27, "the widest header in the corpus");

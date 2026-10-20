@@ -9,7 +9,7 @@ use crate::common::game_dir;
 use crate::common::shipped_corpus;
 use kdgame::data::table::Table;
 use kdgame::data::tables::{load_logic_table, LOGIC_TABLES};
-use kdgame::data::Assets;
+use kdgame::testkit::assets_plain as assets;
 
 /// `(table, columns, rows)` — rows exclude the header and the all-blank separator records
 /// (`people.txt` has 4 of those, `tech.txt` 2).
@@ -35,19 +35,10 @@ const SHIPPED_SHAPES: [(&str, usize, usize); 18] = [
     ("weapons", 34, 49),
 ];
 
-fn assets() -> Option<Assets> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(Assets::new(base))
-}
-
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_shipped_logic_table_parses_with_its_shipped_shape() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut shapes: Vec<(&str, usize, usize)> = Vec::new();
     for name in LOGIC_TABLES {
         let table = load_logic_table(&assets, name)
@@ -64,7 +55,7 @@ fn every_shipped_logic_table_parses_with_its_shipped_shape() {
 #[test]
 fn every_record_of_every_table_is_padded_to_the_column_count() {
     // The reader pads short records; nothing may read as "missing column" further up.
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     for name in LOGIC_TABLES {
         let table = load_logic_table(&assets, name).expect("parse");
         let columns = table.columns().len();
@@ -83,7 +74,7 @@ fn every_record_of_every_table_is_padded_to_the_column_count() {
 fn the_key_column_of_every_keyed_table_is_non_empty_and_unique() {
     // `sys_name` is the identifier the rest of the data references. Tables that do not have one
     // (`levelups` is a bare list of numbers) are simply skipped rather than special-cased away.
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut duplicates: Vec<(&str, String)> = Vec::new();
     for name in LOGIC_TABLES {
         let table = load_logic_table(&assets, name).expect("parse");
@@ -116,7 +107,7 @@ fn the_key_column_of_every_keyed_table_is_non_empty_and_unique() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cp1251_names_decode_as_cyrillic_not_mojibake() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let weapons = load_logic_table(&assets, "weapons").expect("parse");
     let du = weapons
         .rows()
@@ -135,7 +126,7 @@ fn cp1251_names_decode_as_cyrillic_not_mojibake() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn traders_is_read_transposed_with_traders_as_records() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = load_logic_table(&assets, "traders").expect("parse");
     let doshi = traders
         .rows()
@@ -148,7 +139,7 @@ fn traders_is_read_transposed_with_traders_as_records() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn multi_line_helper_text_survives_as_one_field() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let helper = load_logic_table(&assets, "helper").expect("parse");
     let multi_line = helper
         .rows()
@@ -172,7 +163,7 @@ fn a_table_with_a_record_longer_than_its_header_is_rejected() {
 fn the_level_table_and_start_level_read_from_the_shipped_scripts() {
     use kdgame::logic::levels::{load_start_level, LevelTable};
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut table = LevelTable::load(&assets).expect("levels.txt must parse");
     // Песочница разработчика (`h_sandbox`) добавляет в живой `Scripts/levels.txt` 59-ю строку и в
     // `Maps/` 33-й `.mllev`; временами заводятся AppleDouble-двойники macOS. Оба числа (58/32)
@@ -214,7 +205,7 @@ fn every_exit_names_a_level_the_table_knows() {
     // A destination the table cannot resolve would be a transition into nothing.
     use kdgame::logic::levels::LevelTable;
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let table = LevelTable::load(&assets).expect("parse");
     let mut unknown: Vec<(&str, &str)> = Vec::new();
     for (level, destinations) in table.exit_graph() {
@@ -238,7 +229,7 @@ fn every_exit_names_a_level_the_table_knows() {
 fn logic_sounds_cue_numbering_skips_section_rows_and_pins_every_name() {
     use kdgame::logic::logic_sounds::LogicSounds;
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let table = load_logic_table(&assets, "logic_sounds").expect("logic_sounds.txt must parse");
     let sounds = LogicSounds::parse(&table);
 

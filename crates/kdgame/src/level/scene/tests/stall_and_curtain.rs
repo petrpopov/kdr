@@ -51,9 +51,7 @@ fn a_stalled_ai_turn_prints_one_stall_line_with_the_full_snapshot() {
     let Some(mut scene) = china_town_for_vehicles() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.debug_end_turn();
     for _ in 0..600 {
         if scene
@@ -166,9 +164,7 @@ fn a_click_under_the_hidden_movement_curtain_never_reaches_the_tactical_layer() 
     let walks_after_click = |curtain: bool| -> bool {
         let mut scene = real_h_house();
         quiet_after_load();
-        let sound = SilentPlayer;
-        let text = TextRenderer::from_bytes(BUNDLED_FONT);
-        let mut ctx = silent_ctx(&sound, &text);
+        let mut ctx = crate::testkit::ctx();
         scene.input.frame_size = (800, 600);
         scene.rig.tactical_cursor = true;
         let anchor = scene

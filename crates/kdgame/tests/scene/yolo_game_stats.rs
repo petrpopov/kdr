@@ -8,9 +8,7 @@ use kdgame::core::config::YOLO_GAME_STATS_KEY;
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::game_stats;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::press_key as press;
 use std::rc::Rc;
 use winit::keyboard::KeyCode;
 
@@ -33,31 +31,10 @@ fn first_of_team(scene: &GameScene, team: &str) -> usize {
         .unwrap_or_else(|| panic!("на h_sandbox нет тела стороны {team}"))
 }
 
-fn press(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    for state in [UiElementState::Pressed, UiElementState::Released] {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        scene.on_event(
-            UiEvent::Key {
-                code,
-                state,
-                repeat: false,
-            },
-            &mut ctx,
-        );
-    }
-}
-
 #[test]
 fn a_squad_kill_is_counted_saved_and_shown() {
     let Some(mut scene) = h_sandbox() else {
-        eprintln!("skip: в этих данных нет карты h_sandbox");
-        return;
+        panic!("в этих данных нет карты h_sandbox");
     };
     // Новая игра (вход без `Incoming`) обнулила счёт.
     assert_eq!(game_stats::snapshot(), game_stats::GameStats::default());

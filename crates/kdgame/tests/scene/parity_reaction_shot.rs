@@ -14,6 +14,8 @@
 //! `player`).
 
 use crate::common::game_dir;
+use kdgame::testkit::body_by_name;
+use kdgame::testkit::farthest_reachable;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -23,9 +25,8 @@ use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::carried;
 use kdgame::logic::grid::EDGES;
-use kdgame::logic::hex::{neighbour, SealedGrid};
+use kdgame::logic::hex::neighbour;
 use kdgame::logic::items::ItemTables;
-use kdgame::logic::path::PassField;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::shoot_activity::ShootTarget;
 
@@ -49,14 +50,6 @@ fn load() -> Option<GameScene> {
     )
 }
 
-fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
-    scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == sys_name)
-        .map(|(number, _)| number)
-        .unwrap_or_else(|| panic!("china_town places {sys_name}"))
-}
-
 fn tables() -> Rc<ItemTables> {
     Rc::new(ItemTables::load(&Assets::new(game_dir())).expect("таблицы предметов"))
 }
@@ -65,18 +58,6 @@ fn tables() -> Rc<ItemTables> {
 fn rounds_now(scene: &GameScene, body: usize, tables: &ItemTables) -> Option<i32> {
     let placement = scene.body(body);
     carried::armed_slot(&placement.inventory, tables).and_then(|(_, rounds)| rounds)
-}
-
-/// Дальнейший достижимый гекс от `start` — цель максимальной длины (как в
-/// `logic_walk_interrupt`: ни один реактор не стоит у самого маршрута).
-fn farthest_reachable(scene: &GameScene, start: usize) -> usize {
-    let sealed: &SealedGrid = scene.debug_sealed_grid().expect("china_town has a grid");
-    let field = PassField::compute(sealed, start, |_| None);
-    (0..sealed.hexes.len())
-        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
-        .max()
-        .map(|(_, hex)| hex)
-        .expect("a non-empty grid has a reachable hex")
 }
 
 /// Первая свободная клетка-сосед `hex`: на расстоянии 1 гекса (< внутреннего радиуса

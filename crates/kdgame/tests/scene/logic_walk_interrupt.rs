@@ -8,45 +8,16 @@
 //!
 //! CPU-only, как сосед `logic_headless_walk.rs`; молча пропускается без корпуса.
 
-use crate::common::game_dir;
-use std::rc::Rc;
+use kdgame::testkit::body_by_name;
+use kdgame::testkit::load_china_town;
 use std::time::Duration;
 
-use kdgame::core::config::SystemConfig;
-use kdgame::data::Assets;
-use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::hex::SealedGrid;
 use kdgame::logic::path::PassField;
 
 const TICK: Duration = Duration::from_millis(1000 / 30);
-
-fn load_china_town() -> GameScene {
-    // Тот же посев, что у сценария-соседа: расстановка повторяется событие в событие.
-    kdgame::logic::rng::pin_seed(Some(4242));
-    let options = DebugOptions {
-        possess_any: true,
-        ..DebugOptions::default()
-    };
-    // Снимок по умолчанию, а не пользовательский конфиг — как в logic_headless_walk.
-    let mut scene = GameScene::load_debug(
-        Rc::new(Assets::new(game_dir())),
-        "china_town",
-        &options,
-        &SystemConfig::default(),
-    )
-    .expect("china_town loads headless");
-    scene.debug_set_frame_size(1280, 720);
-    scene
-}
-
-fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
-    scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == sys_name)
-        .map(|(number, _)| number)
-        .unwrap_or_else(|| panic!("china_town places {sys_name}"))
-}
 
 /// Дальнейший достижимый гекс от `start` — цель максимальной длины, чтобы ни один враждебный
 /// не стоял у самого маршрута, и сработал именно факт ПОЯВЛЕНИЯ врага по пути.

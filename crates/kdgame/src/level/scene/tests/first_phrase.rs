@@ -36,9 +36,7 @@ fn far_route(scene: &GameScene, body: usize) -> Vec<usize> {
 }
 
 fn tick_frames(scene: &mut GameScene, frames: usize, until: impl Fn(&GameScene) -> bool) -> bool {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for _ in 0..frames {
         if until(scene) {
             return true;

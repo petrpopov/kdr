@@ -129,8 +129,7 @@ fn fly(
 fn every_launcher_shell_draws_its_own_smoke_tail() {
     let (device, queue) = test_device();
     if !game_dir().is_dir() {
-        eprintln!("skip: no game");
-        return;
+        panic!("no game");
     }
     // Control: тот же полёт, но хвост отключён (патрон без `trace_effect` нам не дан, поэтому control берётся с ближайшего кадра перед запуском хвоста — см. painted_pixels): сравнивается кадр с кадром ТОГО ЖЕ патрона без вызова эффектов.
     let mut rows = Vec::new();
@@ -236,8 +235,7 @@ fn blown_out_share(pixels: &[u8]) -> f32 {
 fn a_missile_flight_does_not_flood_the_frame_with_flares() {
     let (device, queue) = test_device();
     if !game_dir().is_dir() {
-        eprintln!("skip: no game");
-        return;
+        panic!("no game");
     }
     for (weapon, ammo) in [
         ("bumblebee", "amplified_small_missile"),

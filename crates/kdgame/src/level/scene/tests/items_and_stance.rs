@@ -80,9 +80,7 @@ fn a_recruited_fighter_arrives_playing_his_own_weapons_column() {
 
 /// Весь путь игрока до смены карты СОБЫТИЯМИ: боец на стыке, `Enter` поднимает вопрос, подтверждение — внутренним вызовом [`Self::arrive_through_exit`], той же функцией, что жмёт «да» (`go_through_exit` — обёртка). Клик по «да» здесь не делается: он строит прибытие прямо в `SceneCmd::Switch`, снаружи непрозрачный; вторая постройка при едущем реестре означала бы второй переход с ЗАСТЫВШИМ составом отряда (позы снимаются с тел, которых у сдавшей сцены уже нет). Возвращается сцена от ЕДИНСТВЕННОЙ постройки.
 fn cross_over_by_answering_yes(scene: &mut GameScene) -> GameScene {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert_eq!(
@@ -102,8 +100,7 @@ fn a_running_squad_member_is_still_running_after_the_level_transition() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
     let player = squad_body(&scene);
     assert!(scene.debug_select(player), "the squad body is selectable");
@@ -164,8 +161,7 @@ fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
     let player = squad_body(&scene);
     assert!(scene.debug_select(player), "the squad body is selectable");
@@ -313,9 +309,7 @@ fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
     let mut scene = real_h_house();
     quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.body_mut(body).fast_access = true;
     scene.body_mut(body).fast_access_slot = None;
 
@@ -363,9 +357,7 @@ fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
     let mut scene = real_h_house();
     quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let any = carried::class::ANY;
 
     assert_eq!(
@@ -409,9 +401,7 @@ fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
     let mut scene = real_h_house();
     quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
 
     // Оружие в руках и ПАТРОНЫ в рюкзаке: заняты, но `sub_52D0E0` их отвергает — круг пуст.
     let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
@@ -454,9 +444,7 @@ fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
 fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
     let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.rig.tactical_cursor = true;
 
@@ -837,9 +825,7 @@ fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
     let Some(mut scene) = h_house_with_a_mouse() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.debug_pin_combat_mode(Some(false));
     let ((x, y), _) = H_HOUSE_HEX_POINTS[0];
 
@@ -879,25 +865,18 @@ fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
 fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
     let mut scene = real_h_house();
     let Some(index) = start_a_long_watched_walk(&mut scene) else {
-        eprintln!("skip: h_house offered no walkable body/route");
-        return;
+        panic!("h_house offered no walkable body/route");
     };
     assert!(
         scene.rig.takes.iter().any(|take| take.target() == index),
         "`sub_52AB50` must have built an EntityTake for the watched walk"
     );
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut aims: Vec<(f32, glam::Vec3, glam::Vec3)> = Vec::new();
     let mut previous_arm = scene.rig.takes.first().copied().map(EntityTake::next_at);
     // Две секунды кадрами по 16 мс. Полсекунды дали бы два повтора, но ходьба открывается поворотом НА МЕСТЕ (`movement::step_turn`), а тело, ещё не сдвинувшееся, ничего не доказывает про слежение — окно должно пережить поворот.
     for _ in 0..125 {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = crate::testkit::ctx();
         scene.tick(Duration::from_millis(16), &mut ctx);
         if !scene.is_moving() {
             break;

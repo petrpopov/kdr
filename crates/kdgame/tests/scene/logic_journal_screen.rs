@@ -7,15 +7,14 @@
 //! индикаторы, 0x591A70 — старт-состояние, 0x52C870/0x591650 — карты).
 
 use crate::common::game_dir;
+use kdgame::testkit::press_key;
 use std::rc::Rc;
 use std::time::Duration;
 
 use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuScene, UiElementState, UiEvent};
 use winit::keyboard::KeyCode;
 
 /// Поверхность харнесса: окно 1280×720, журнал 713×574 встаёт по центру.
@@ -42,41 +41,8 @@ fn load_h_house() -> GameScene {
 }
 
 fn tick(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut scene_ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut scene_ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(16), &mut scene_ctx);
-}
-
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
-
-/// Настоящее событие клавиши — тот же путь, каким его получает игра.
-fn press_key(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut scene_ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    for state in [UiElementState::Pressed, UiElementState::Released] {
-        scene.on_event(
-            UiEvent::Key {
-                code,
-                state,
-                repeat: false,
-            },
-            &mut scene_ctx,
-        );
-    }
 }
 
 /// Устройственная точка центра нарисованного виджета экрана, стоящего сам по себе
@@ -563,13 +529,7 @@ fn the_live_input_click_switches_the_journal_tab() {
     press_key(&mut scene, KeyCode::KeyJ);
     assert_eq!(scene.current_screen(), Some("JournalScreen"));
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut scene_ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut scene_ctx = kdgame::testkit::ctx();
     let mut click = |scene: &mut GameScene, x: f64, y: f64| {
         scene.on_event(UiEvent::CursorPosition { physical: (x, y) }, &mut scene_ctx);
         for state in [UiElementState::Pressed, UiElementState::Released] {
@@ -773,13 +733,7 @@ fn the_news_sheet_draws_the_current_news_picture_in_image_place() {
 /// Печать текстовым событием `UiEvent::Text` — то, что порт получает из winit
 /// (`KeyEvent.text` / `Ime::Commit`), с учётом раскладки: кириллица входит.
 fn type_text(scene: &mut GameScene, text: &str) {
-    let sound = SilentPlayer;
-    let font = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut scene_ctx = SceneCtx {
-        sound: &sound,
-        text: &font,
-        present: None,
-    };
+    let mut scene_ctx = kdgame::testkit::ctx();
     for ch in text.chars() {
         scene.on_event(UiEvent::Text(ch.to_string()), &mut scene_ctx);
     }
@@ -1319,13 +1273,7 @@ fn the_erase_question_answers_a_click_that_follows_a_moved_cursor() {
     click_static(&mut scene, x, y);
     assert!(question_in_frame(&mut scene), "модальный вопрос поднят");
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut scene_ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut scene_ctx = kdgame::testkit::ctx();
     let (no_x, no_y) = question_no_button_center();
     // Движение мыши к «нет» ПОД поднятым вопросом...
     scene.on_event(
@@ -1491,13 +1439,7 @@ fn a_flag_click_opens_the_modal_description_and_esc_closes_it() {
 /// Живое движение мыши: курсор устройства кормит и раскладку, и кадровый расчёт
 /// подсказки ([`GameScene::sync_hot_line`]).
 fn move_cursor(scene: &mut GameScene, x: i32, y: i32) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut scene_ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut scene_ctx = kdgame::testkit::ctx();
     scene.on_event(
         UiEvent::CursorPosition {
             physical: (x as f64, y as f64),
@@ -1557,13 +1499,7 @@ fn the_hot_line_shows_the_hint_of_the_widget_under_the_cursor() {
 
 /// Настоящий клик мышью с дрожью: курсор приходит, кнопка вниз, курсор сдвигается на пиксель, кнопка вверх.
 fn jittery_click(scene: &mut GameScene, x: i32, y: i32) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     let at = |x: i32, y: i32| UiEvent::CursorPosition {
         physical: (f64::from(x), f64::from(y)),
     };

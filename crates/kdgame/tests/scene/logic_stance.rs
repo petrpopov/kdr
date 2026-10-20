@@ -108,12 +108,10 @@ fn placement(scene: &GameScene, index: usize) -> &PopulationPlacement {
 fn crouching_reprices_the_hex_exactly_as_mp_per_hex_says() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, _)) = first_crouchable(&scene) else {
-        eprintln!("skip: {level} has no crouchable body");
-        return;
+        panic!("{level} has no crouchable body");
     };
     let inv = shipped_unit_inv();
     let dexterity = placement(&scene, index)
@@ -176,12 +174,10 @@ fn crouching_reprices_the_hex_exactly_as_mp_per_hex_says() {
 fn a_real_flip_costs_seven_mp_and_a_repeat_request_costs_nothing() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, _)) = first_crouchable(&scene) else {
-        eprintln!("skip: {level} has no crouchable body");
-        return;
+        panic!("{level} has no crouchable body");
     };
     let expected_cost = shipped_unit_inv().mps_for_pose_change;
     // `sub_518DF0` deducts nothing at all out of combat, so MP accounting has to be ON for the
@@ -232,12 +228,10 @@ fn a_real_flip_costs_seven_mp_and_a_repeat_request_costs_nothing() {
 fn a_body_that_cannot_afford_the_pose_change_stays_standing() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, _)) = first_crouchable(&scene) else {
-        eprintln!("skip: {level} has no crouchable body");
-        return;
+        panic!("{level} has no crouchable body");
     };
     let cost = shipped_unit_inv().mps_for_pose_change;
     scene.debug_pin_combat_mode(Some(true));
@@ -335,12 +329,10 @@ fn a_scuba_suited_body_cannot_crouch_on_the_maps_that_ship_one() {
 fn a_crouched_body_walks_on_the_sit_blocks_own_clips_and_speed() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, _)) = first_crouchable(&scene) else {
-        eprintln!("skip: {level} has no crouchable body");
-        return;
+        panic!("{level} has no crouchable body");
     };
     let stand_speed = placement(&scene, index).walk_speed.unwrap();
     let crouch_speed = placement(&scene, index).crouch_walk_speed.unwrap();
@@ -433,12 +425,10 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
     let mut measured: Vec<(Stance, usize, f32)> = Vec::new();
     for stance in [Stance::SimpleStand, Stance::Crouch] {
         let Some(mut scene) = load(level) else {
-            eprintln!("skip: {level} failed to load");
-            return;
+            panic!("{level} failed to load");
         };
         let Some((index, start_hex)) = first_crouchable(&scene) else {
-            eprintln!("skip: {level} has no crouchable body");
-            return;
+            panic!("{level} has no crouchable body");
         };
         // `debug_sealed_grid`, никогда `SealedGrid::seal(debug_grid())`: только первый несёт
         // пост-загрузочный проход дверей, по которому сцена маршрутизирует (док
@@ -454,8 +444,7 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
             .max_by_key(|&(distance, hex)| (distance, hex))
             .map(|(_, hex)| hex)
         else {
-            eprintln!("skip: {level} body #{index} reaches nothing");
-            return;
+            panic!("{level} body #{index} reaches nothing");
         };
         scene.debug_pin_combat_mode(Some(false));
         scene.set_possess_any(true);
@@ -513,8 +502,7 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
 fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
     let level = "redhot";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let (index, start_hex) = first_without_a_crouch_walk_clip(&scene).expect(
         "redhot must still place a body whose Sit/<class>/Walk cell is blank (25 prostitutes and \
@@ -591,16 +579,13 @@ fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
 fn sitting_forces_a_walk_and_running_forces_standing() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, _)) = first_crouchable(&scene) else {
-        eprintln!("skip: {level} has no crouchable body");
-        return;
+        panic!("{level} has no crouchable body");
     };
     if !placement(&scene, index).can_run {
-        eprintln!("skip: {level}'s first crouchable body may not run standing");
-        return;
+        panic!("{level}'s first crouchable body may not run standing");
     }
     // Plenty of MP for several flips, so nothing below is refused for price.
     scene.debug_pin_combat_mode(Some(false));
@@ -642,16 +627,13 @@ fn sitting_forces_a_walk_and_running_forces_standing() {
 fn a_gated_posture_button_writes_neither_field() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, _)) = first_crouchable(&scene) else {
-        eprintln!("skip: {level} has no crouchable body");
-        return;
+        panic!("{level} has no crouchable body");
     };
     if !placement(&scene, index).can_run {
-        eprintln!("skip: {level}'s first crouchable body may not run standing");
-        return;
+        panic!("{level}'s first crouchable body may not run standing");
     }
     let cost = shipped_unit_inv().mps_for_pose_change;
     scene.debug_pin_combat_mode(Some(true));
@@ -768,16 +750,13 @@ fn a_gated_posture_button_writes_neither_field() {
 fn the_two_key_toggles_are_mutually_exclusive_the_way_the_buttons_are() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     let Some((index, start_hex)) = first_crouchable(&scene) else {
-        eprintln!("skip: {level} has no crouchable body");
-        return;
+        panic!("{level} has no crouchable body");
     };
     if !placement(&scene, index).can_run {
-        eprintln!("skip: {level}'s first crouchable body may not run standing");
-        return;
+        panic!("{level}'s first crouchable body may not run standing");
     }
     scene.debug_pin_combat_mode(Some(false));
     scene.set_possess_any(true);
@@ -950,15 +929,13 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
 fn crouching_shrinks_the_highlighted_move_range() {
     let level = "h_house";
     let Some(mut scene) = load(level) else {
-        eprintln!("skip: {level} failed to load");
-        return;
+        panic!("{level} failed to load");
     };
     // Not `first_crouchable`: that one is boxed into a 46-hex room by the level's own shut doors,
     // and a range that already covers the whole room cannot be seen to shrink -- see
     // `crouchable_with_room_to_move`.
     let Some((index, start_hex)) = crouchable_with_room_to_move(&scene) else {
-        eprintln!("skip: {level} has no crouchable body");
-        return;
+        panic!("{level} has no crouchable body");
     };
     // MP accounting ON: out of combat the original's own overlay short-circuits to an UNBOUNDED
     // range (`sub_530530`'s `sub_5C3800() || ...`), so there is no width to shrink at all until a

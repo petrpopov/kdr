@@ -14,11 +14,10 @@ use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent, UiMouseButton};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::key_down as press;
+use kdgame::testkit::run_frames;
+use skin_ui::scene::{GpuScene, UiElementState, UiEvent, UiMouseButton};
 use std::rc::Rc;
-use std::time::Duration;
 use winit::keyboard::KeyCode;
 
 /// Уровень `h_house` с подставленной кампанией. `None`, когда файлов игры нет.
@@ -34,20 +33,6 @@ fn h_house(source: &str) -> Option<GameScene> {
     GameScene::load(assets, "h_house").ok()
 }
 
-/// Прогнать `frames` настоящих кадров уровня по 50 мс.
-fn run_frames(scene: &mut GameScene, frames: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        scene.tick(Duration::from_millis(50), &mut ctx);
-    }
-}
-
 /// Крутить кадры, пока окно не появится; `false`, если так и не появилось.
 fn run_until_window(scene: &mut GameScene, limit: usize) -> bool {
     for _ in 0..limit {
@@ -57,25 +42,6 @@ fn run_until_window(scene: &mut GameScene, limit: usize) -> bool {
         run_frames(scene, 1);
     }
     false
-}
-
-/// Нажать клавишу настоящим событием ввода.
-fn press(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    scene.on_event(
-        UiEvent::Key {
-            code,
-            state: UiElementState::Pressed,
-            repeat: false,
-        },
-        &mut ctx,
-    );
 }
 
 /// Значение счётчика кампании.
@@ -409,13 +375,7 @@ fn a_left_click_on_the_dialog_window_finishes_the_typing_and_keeps_it_open() {
     assert!(!scene.say_fully_typed(), "перед кликом набор ещё идёт");
     let full = scene.say_line().expect("окно открыто").to_owned();
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     // Курсор в центр окна реплики: лист 800x600 стоит по центру 1280x720 (origin 240,60),
     // окно реплики 0,0,500,300 -> центр (490,210) устройства -- область текстбокса `content`.
     scene.on_event(UiEvent::MouseMove { x: 490, y: 210 }, &mut ctx);
@@ -597,13 +557,7 @@ fn a_missing_phrase_key_is_shown_rather_than_swallowed() {
 
 /// Событие ввода настоящим путём `on_event`.
 fn send(scene: &mut GameScene, event: UiEvent) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.on_event(event, &mut ctx);
 }
 

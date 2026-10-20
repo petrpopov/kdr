@@ -14,9 +14,7 @@ use crate::common::game_dir;
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime, ACTS_DIRECTORY};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -53,13 +51,7 @@ fn shipped_campaign_with_probes(assets: &Assets) -> PolRuntime {
 
 /// Один настоящий кадр уровня — [`GpuScene::tick`], как его делает оконный цикл.
 fn frame(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(50), &mut ctx);
     // Реплика ждёт игрока — закрываем тем же швом, что и клавиша.
     scene.debug_dismiss_line();

@@ -2,7 +2,7 @@
 //! discovered at runtime and is never copied into this repository.
 
 use crate::common::shipped_corpus;
-use crate::common::{game_dir, maps_dir};
+use crate::common::{game_dir, maps_dir, stock_dir};
 use kdgame::data::level::document::{LevelDocument, SoundPlacement};
 use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
@@ -36,12 +36,11 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!(
-            "skip: canonical KDR level corpus unavailable (maps={}, game={})",
+        panic!(
+            "canonical KDR level corpus unavailable (maps={}, game={})",
             maps.display(),
             base.display()
         );
-        return;
     }
 
     let files = map_files(&maps);
@@ -569,8 +568,7 @@ fn the_baked_atlas_is_read_bottom_up() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let assets = Rc::new(Assets::new(base));
     // Three maps of contrasting character (a night street, a dense interior, a bright daylight
@@ -610,8 +608,7 @@ fn no_lightmapped_draw_is_built_from_geometry_without_a_second_uv_set() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let assets = Rc::new(Assets::new(base));
     let mut checked_maps = 0usize;
@@ -809,20 +806,19 @@ fn cross_edge_discontinuity(
 }
 
 /// (сток ВЗ): 17 стоковых карт ВЗ:ПИ — 5 формата 1.0 и 12 формата 1.1 — читаются
-/// структурным ридером целиком. Затвор — по файлу `<KDR_GAME_DIR>/maps/academy.mllev`:
-/// у КДР-дерева корневого `maps/` нет, поэтому на своём корпусе тест молчит, а на ВЗ
-/// закрепляет измерения probe'а.
+/// структурным ридером целиком. Карты — распакованные, в `<KDR_STOCK_DIR>/maps/` (в установке
+/// стока они лежат в паках, рядом только `pd_5floor*`): нет `academy.mllev` — пропуск по
+/// отсутствию данных. Прежде тест искал `maps/` в каталоге КДР, где его нет никогда.
 #[test]
 fn the_vz_stock_maps_read_including_format_1_1() {
-    let maps = game_dir().join("maps");
-    let academy = maps.join("academy.mllev");
-    if !academy.is_file() {
-        eprintln!(
-            "skip: стоковый корпус ВЗ недоступен ({})",
-            academy.display()
-        );
+    let Some(maps) = kdgame::testkit::skip::unless(
+        stock_dir()
+            .map(|stock| stock.join("maps"))
+            .filter(|maps| maps.join("academy.mllev").is_file()),
+        "нет распакованных карт ВЗ в KDR_STOCK_DIR/maps (academy.mllev)",
+    ) else {
         return;
-    }
+    };
 
     // Перепись версий: 5 x 1.0 + 12 x 1.1 — если стоковая поставка когда-нибудь изменится,
     // это число скажет об этом раньше, чем падение разбора.
@@ -847,7 +843,7 @@ fn the_vz_stock_maps_read_including_format_1_1() {
     assert_eq!(format_1_1, 12, "карт формата 1.1 в стоке ВЗ");
 
     // Формат 1.1: БЕЗ root/transient (статика запечена в general/basis), полный проход до EOF.
-    let bytes = fs::read(&academy).expect("academy.mllev");
+    let bytes = fs::read(maps.join("academy.mllev")).expect("academy.mllev");
     let document = LevelDocument::parse("academy", &bytes)
         .unwrap_or_else(|error| panic!("academy: structural parse failed: {error}"));
     assert_eq!(
@@ -904,8 +900,7 @@ fn every_shipped_halo_placement_is_read_and_resolved() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let assets = Assets::new(base);
     let table = EffectTable::parse(
@@ -1001,8 +996,7 @@ fn every_shipped_particle_placement_resolves_to_a_modelled_system() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let assets = Assets::new(base);
     let table = EffectTable::parse(
@@ -1078,8 +1072,7 @@ fn h_house_builds_the_particle_systems_it_places() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let assets = Rc::new(Assets::new(base));
     let scene = GameScene::load(assets, "h_house").expect("h_house loads");
@@ -1153,8 +1146,7 @@ fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let bytes = fs::read(maps.join("h_house.mllev")).expect("shipped h_house.mllev");
     let document = LevelDocument::parse("h_house", &bytes).expect("h_house parses");
@@ -1245,887 +1237,322 @@ fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
     }
 }
 
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_tail_tracer_system_gets_its_tail_layer_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const TAIL_SYSTEMS: [&str; 16] = [
-        "trace_large_line_white",
-        "trace_large_line_fiery",
-        "trace_large_explosive",
-        "coldplasmatic_blue",
-        "xenoplasmatic_blue",
-        "trace_small_tail_gray",
-        "trace_small_tail_black",
-        "trace_small_tail_cyan",
-        "trace_large_tail_gray",
-        "trace_large_tail_black",
-        "trace_tail_particles_gray",
-        "trace_tail_particles_cyan",
-        "trace_small_energy_new",
-        "trace_medium_energy_new",
-        "trace_big_energy_new",
-        "trace_termo_energy_new",
-    ];
-    let mut undrawn = 0usize;
-    for system in TAIL_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let tails: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "TailEffect")
-            .collect();
-        if tails.is_empty() {
-            undrawn += 1;
-            eprintln!("{system}: слой TailEffect не проходит implements_class -- недорисовка");
-            continue;
-        }
-        for def in &tails {
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [30.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(built.is_some(), "{system}: строка TailEffect не собирается");
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных хвостовых систем: {undrawn} из 16"
-    );
+/// Один слой `3DEffects.txt` и шипнутые системы, которые обязаны его рисовать.
+struct TracerLayerCase {
+    /// Имя прежнего отдельного теста — им случай и называется в сообщении о падении.
+    name: &'static str,
+    /// Класс слоя (колонка класса `3DEffects.txt`).
+    class: &'static str,
+    systems: &'static [&'static str],
+    /// Начало и конец трассы, с которыми слой собирается (`ParticleSystem::from_def`).
+    from: [f32; 3],
+    to: [f32; 3],
+    /// Сколько ровно слоёв этого класса шипнуто во всех `systems`, если число закреплено.
+    layers: Option<usize>,
 }
 
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_shine_spot_tracer_system_gets_its_spot_layer_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const SHINE_SPOT_SYSTEMS: [&str; 29] = [
-        "coldplasmatic_blue",
-        "trace_big_energy_new",
-        "trace_cannon_orange",
-        "trace_fat_explosive",
-        "trace_fat_fiery",
-        "trace_fat_orange",
-        "trace_fat_red",
-        "trace_fat_shock",
-        "trace_fat_white",
-        "trace_large_explosive",
-        "trace_large_line_blue",
-        "trace_large_line_fiery",
-        "trace_large_line_orange",
-        "trace_large_line_red",
-        "trace_large_line_white",
-        "trace_large_tail_black",
-        "trace_large_tail_gray",
-        "trace_long_explosive",
-        "trace_long_line_orange",
-        "trace_long_line_red",
-        "trace_long_line_white",
-        "trace_medium_energy_new",
-        "trace_small_energy_new",
-        "trace_small_tail_black",
-        "trace_small_tail_cyan",
-        "trace_small_tail_gray",
-        "trace_termo_energy_new",
-        "traceplasmatic_blue",
-        "xenoplasmatic_blue",
-    ];
-    let mut undrawn = 0usize;
-    for system in SHINE_SPOT_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let spots: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "ShineSpotEffect")
-            .collect();
-        if spots.is_empty() {
-            undrawn += 1;
-            eprintln!("{system}: слой ShineSpotEffect не проходит implements_class -- недорисовка");
-            continue;
-        }
-        for def in &spots {
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [30.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка ShineSpotEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем со свет-пятном: {undrawn} из 29"
-    );
-}
+const TRACER_LAYER_CASES: &[TracerLayerCase] = &[
+    TracerLayerCase {
+        name: "tail_tracer_system_gets_its_tail_layer_drawn",
+        class: "TailEffect",
+        systems: &[
+            "trace_large_line_white",
+            "trace_large_line_fiery",
+            "trace_large_explosive",
+            "coldplasmatic_blue",
+            "xenoplasmatic_blue",
+            "trace_small_tail_gray",
+            "trace_small_tail_black",
+            "trace_small_tail_cyan",
+            "trace_large_tail_gray",
+            "trace_large_tail_black",
+            "trace_tail_particles_gray",
+            "trace_tail_particles_cyan",
+            "trace_small_energy_new",
+            "trace_medium_energy_new",
+            "trace_big_energy_new",
+            "trace_termo_energy_new",
+        ],
+        from: [0.0, 0.0, 0.0],
+        to: [30.0, 0.0, 0.0],
+        layers: None,
+    },
+    TracerLayerCase {
+        name: "shine_spot_tracer_system_gets_its_spot_layer_drawn",
+        class: "ShineSpotEffect",
+        systems: &[
+            "coldplasmatic_blue",
+            "trace_big_energy_new",
+            "trace_cannon_orange",
+            "trace_fat_explosive",
+            "trace_fat_fiery",
+            "trace_fat_orange",
+            "trace_fat_red",
+            "trace_fat_shock",
+            "trace_fat_white",
+            "trace_large_explosive",
+            "trace_large_line_blue",
+            "trace_large_line_fiery",
+            "trace_large_line_orange",
+            "trace_large_line_red",
+            "trace_large_line_white",
+            "trace_large_tail_black",
+            "trace_large_tail_gray",
+            "trace_long_explosive",
+            "trace_long_line_orange",
+            "trace_long_line_red",
+            "trace_long_line_white",
+            "trace_medium_energy_new",
+            "trace_small_energy_new",
+            "trace_small_tail_black",
+            "trace_small_tail_cyan",
+            "trace_small_tail_gray",
+            "trace_termo_energy_new",
+            "traceplasmatic_blue",
+            "xenoplasmatic_blue",
+        ],
+        from: [0.0, 0.0, 0.0],
+        to: [30.0, 0.0, 0.0],
+        layers: None,
+    },
+    TracerLayerCase {
+        name: "line_dlight_tracer_system_gets_its_light_layer_drawn",
+        class: "LineDLightEffect",
+        systems: &[
+            "coldplasmatic_blue",
+            "trace_big_energy_new",
+            "trace_bursting",
+            "trace_cannon_blue",
+            "trace_cannon_explosive",
+            "trace_cannon_fiery",
+            "trace_cannon_orange",
+            "trace_cannon_red",
+            "trace_energy_blust",
+            "trace_fat_explosive",
+            "trace_fat_fiery",
+            "trace_fat_shock",
+            "trace_fiery",
+            "trace_large_explosive",
+            "trace_large_line_fiery",
+            "trace_large_plasma_ball",
+            "trace_large_tail_black",
+            "trace_large_tail_gray",
+            "trace_long_explosive",
+            "trace_medium_energy_new",
+            "trace_shock",
+            "trace_small_energy_new",
+            "trace_small_tail_black",
+            "trace_small_tail_cyan",
+            "trace_small_tail_gray",
+            "trace_termo_energy_new",
+            "traceplasmatic_blue",
+            "xenoplasmatic_blue",
+        ],
+        from: [0.0, 0.0, 0.0],
+        to: [30.0, 0.0, 0.0],
+        layers: None,
+    },
+    TracerLayerCase {
+        name: "rotate_spot_tracer_system_gets_its_ring_layer_drawn",
+        class: "RotateSpotEffect",
+        systems: &[
+            "trace_cannon_blue",
+            "trace_cannon_explosive",
+            "trace_cannon_fiery",
+            "trace_cannon_orange",
+            "trace_cannon_red",
+            "trace_energy_blust",
+            "trace_shot_gray",
+            "trace_shot_red",
+            "trace_shot_white",
+        ],
+        from: [0.0, 0.0, 0.0],
+        to: [30.0, 0.0, 0.0],
+        layers: None,
+    },
+    TracerLayerCase {
+        name: "spangle_tracer_system_gets_its_spark_layer_drawn",
+        class: "SpangleEffect",
+        systems: &[
+            "trace_bursting",
+            "trace_cannon_explosive",
+            "trace_cannon_fiery",
+            "trace_fat_explosive",
+            "trace_fat_fiery",
+            "trace_fat_shock",
+            "trace_fiery",
+            "trace_large_explosive",
+            "trace_long_explosive",
+            "trace_shock",
+        ],
+        from: [0.0, 0.0, 0.0],
+        to: [30.0, 0.0, 0.0],
+        layers: None,
+    },
+    TracerLayerCase {
+        name: "lens_flare_tracer_system_gets_its_flare_layers_drawn",
+        class: "LensFlareEffect",
+        systems: &[
+            "trace_large_tail_black",
+            "trace_large_tail_gray",
+            "trace_small_tail_black",
+            "trace_small_tail_cyan",
+            "trace_small_tail_gray",
+        ],
+        from: [0.0, 0.0, 0.0],
+        to: [30.0, 0.0, 0.0],
+        layers: Some(60),
+    },
+    TracerLayerCase {
+        name: "rotate_spot2_system_gets_its_decor_ring_drawn",
+        class: "RotateSpotEffect2",
+        systems: &["hit_medikit", "hit_scanner", "spc_camera2"],
+        from: [0.0, 0.0, 1.7],
+        to: [0.0, 0.0, 1.7],
+        layers: Some(3),
+    },
+    TracerLayerCase {
+        name: "direct_explosion_system_gets_its_smoke_burst_drawn",
+        class: "DirectExplosion",
+        systems: &["hit_small_direct_explosion"],
+        from: [0.0, 0.0, 0.0],
+        to: [10.0, 0.0, 0.0],
+        layers: Some(1),
+    },
+    TracerLayerCase {
+        name: "plasma_beam_system_gets_its_ribbon_drawn",
+        class: "PlasmaBeamEffect",
+        systems: &["trace_plasma_beam"],
+        from: [0.0, 0.0, 0.0],
+        to: [10.0, 0.0, 0.0],
+        layers: Some(1),
+    },
+    TracerLayerCase {
+        name: "lightning_system_gets_its_bolt_drawn",
+        class: "LightningEffect",
+        systems: &["trace_lightning"],
+        from: [0.0, 0.0, 0.0],
+        to: [10.0, 0.0, 0.0],
+        layers: Some(1),
+    },
+    TracerLayerCase {
+        name: "fly_cylinder_system_gets_its_shield_sparks_drawn",
+        class: "FlyCylinderEffect",
+        systems: &["spc_shield", "spc_advanced_shield"],
+        from: [0.0, 0.0, 0.0],
+        to: [0.0, 0.0, 0.0],
+        layers: Some(2),
+    },
+    TracerLayerCase {
+        name: "line_ball_system_gets_its_electric_balls_drawn",
+        class: "LineBallEffect",
+        systems: &["trace_electric", "trace_small_electric"],
+        from: [0.0, 0.0, 0.0],
+        to: [40.0, 0.0, 0.0],
+        layers: Some(2),
+    },
+    TracerLayerCase {
+        name: "shield_system_gets_its_dome_flash_drawn",
+        class: "ShieldEffect",
+        systems: &["hit_shield"],
+        from: [0.0, 0.0, 0.0],
+        to: [3.0, 0.0, 0.0],
+        layers: Some(1),
+    },
+    TracerLayerCase {
+        name: "tail_circle_system_gets_its_disc_layer_drawn",
+        class: "TailCircleEffect",
+        systems: &[
+            "flash_large_snow",
+            "flash_medium_snow",
+            "flash_small_snow",
+            "hit_discharge",
+            "hit_small_discharge",
+            "trace_cannon_blue",
+            "trace_cannon_explosive",
+            "trace_cannon_fiery",
+            "trace_cannon_orange",
+            "trace_cannon_red",
+            "trace_large_plasma_ball",
+            "trace_termo_energy",
+        ],
+        from: [0.0, 0.0, 0.0],
+        to: [30.0, 0.0, 0.0],
+        layers: None,
+    },
+    TracerLayerCase {
+        name: "tail_parabola_system_gets_its_arc_layer_drawn",
+        class: "TailParabolaEffect",
+        systems: &[
+            "trace_parabola_black",
+            "trace_parabola_cyan",
+            "trace_parabola_gray",
+            "trace_parabola_white",
+            "trace_parabola_xeno",
+            "trace_parabola_xeno_1",
+        ],
+        from: [0.0, 0.0, 0.0],
+        to: [30.0, 0.0, 0.0],
+        layers: None,
+    },
+];
 
-/// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Гейт недорисовки слоёв `3DEffects.txt`, по классу слоя на случай ([`TRACER_LAYER_CASES`]).
 /// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
+/// `particle_effects` и система остаётся немой) и собираться `from_def`; где число слоёв закреплено —
+/// их ровно столько.
 #[test]
-fn every_shipped_line_dlight_tracer_system_gets_its_light_layer_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
+fn every_shipped_tracer_layer_is_drawn() {
+    let scripts = game_dir().join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+    let bytes = fs::read(&scripts)
+        .unwrap_or_else(|error| panic!("нет таблицы эффектов {}: {error}", scripts.display()));
     let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const LINE_DLIGHT_SYSTEMS: [&str; 28] = [
-        "coldplasmatic_blue",
-        "trace_big_energy_new",
-        "trace_bursting",
-        "trace_cannon_blue",
-        "trace_cannon_explosive",
-        "trace_cannon_fiery",
-        "trace_cannon_orange",
-        "trace_cannon_red",
-        "trace_energy_blust",
-        "trace_fat_explosive",
-        "trace_fat_fiery",
-        "trace_fat_shock",
-        "trace_fiery",
-        "trace_large_explosive",
-        "trace_large_line_fiery",
-        "trace_large_plasma_ball",
-        "trace_large_tail_black",
-        "trace_large_tail_gray",
-        "trace_long_explosive",
-        "trace_medium_energy_new",
-        "trace_shock",
-        "trace_small_energy_new",
-        "trace_small_tail_black",
-        "trace_small_tail_cyan",
-        "trace_small_tail_gray",
-        "trace_termo_energy_new",
-        "traceplasmatic_blue",
-        "xenoplasmatic_blue",
-    ];
-    let mut undrawn = 0usize;
-    for system in LINE_DLIGHT_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let lights: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "LineDLightEffect")
-            .collect();
-        if lights.is_empty() {
-            undrawn += 1;
-            eprintln!(
-                "{system}: слой LineDLightEffect не проходит implements_class -- недорисовка"
-            );
-            continue;
+    let mut failures = Vec::new();
+    for case in TRACER_LAYER_CASES {
+        let mut undrawn = Vec::new();
+        let mut layers = 0usize;
+        for &system in case.systems {
+            let rows = table.particle_effects(system);
+            let defs: Vec<_> = rows.iter().filter(|def| def.class == case.class).collect();
+            if defs.is_empty() {
+                undrawn.push(system);
+                continue;
+            }
+            for def in defs {
+                layers += 1;
+                let built = kdgame::level::particles::ParticleSystem::from_def(
+                    def, case.from, case.to, 1.0, 1, 0.0,
+                );
+                if built.is_none() {
+                    failures.push(format!(
+                        "{}: {system}: строка {} не собирается",
+                        case.name, case.class
+                    ));
+                }
+            }
         }
-        for def in &lights {
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [30.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка LineDLightEffect не собирается"
-            );
+        if !undrawn.is_empty() {
+            failures.push(format!(
+                "{}: слой {} не проходит implements_class у {} из {} систем -- недорисовка: {undrawn:?}",
+                case.name,
+                case.class,
+                undrawn.len(),
+                case.systems.len()
+            ));
+        }
+        if let Some(expected) = case.layers {
+            if layers != expected {
+                failures.push(format!(
+                    "{}: шипнуто ровно {expected} слоёв {}, собрано {layers}",
+                    case.name, case.class
+                ));
+            }
         }
     }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем с динамическим светом: {undrawn} из 28"
-    );
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_rotate_spot_tracer_system_gets_its_ring_layer_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const ROTATE_SPOT_SYSTEMS: [&str; 9] = [
-        "trace_cannon_blue",
-        "trace_cannon_explosive",
-        "trace_cannon_fiery",
-        "trace_cannon_orange",
-        "trace_cannon_red",
-        "trace_energy_blust",
-        "trace_shot_gray",
-        "trace_shot_red",
-        "trace_shot_white",
-    ];
-    let mut undrawn = 0usize;
-    for system in ROTATE_SPOT_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let rings: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "RotateSpotEffect")
-            .collect();
-        if rings.is_empty() {
-            undrawn += 1;
-            eprintln!(
-                "{system}: слой RotateSpotEffect не проходит implements_class -- недорисовка"
-            );
-            continue;
-        }
-        for def in &rings {
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [30.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка RotateSpotEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем с вращающимся пятном: {undrawn} из 9"
-    );
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_spangle_tracer_system_gets_its_spark_layer_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const SPANGLE_SYSTEMS: [&str; 10] = [
-        "trace_bursting",
-        "trace_cannon_explosive",
-        "trace_cannon_fiery",
-        "trace_fat_explosive",
-        "trace_fat_fiery",
-        "trace_fat_shock",
-        "trace_fiery",
-        "trace_large_explosive",
-        "trace_long_explosive",
-        "trace_shock",
-    ];
-    let mut undrawn = 0usize;
-    for system in SPANGLE_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let sparks: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "SpangleEffect")
-            .collect();
-        if sparks.is_empty() {
-            undrawn += 1;
-            eprintln!("{system}: слой SpangleEffect не проходит implements_class -- недорисовка");
-            continue;
-        }
-        for def in &sparks {
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [30.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка SpangleEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем с искрами: {undrawn} из 10"
-    );
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_lens_flare_tracer_system_gets_its_flare_layers_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const LENS_FLARE_SYSTEMS: [&str; 5] = [
-        "trace_large_tail_black",
-        "trace_large_tail_gray",
-        "trace_small_tail_black",
-        "trace_small_tail_cyan",
-        "trace_small_tail_gray",
-    ];
-    let mut undrawn = 0usize;
-    let mut flares = 0usize;
-    for system in LENS_FLARE_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let layers: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "LensFlareEffect")
-            .collect();
-        if layers.is_empty() {
-            undrawn += 1;
-            eprintln!("{system}: слои LensFlareEffect не проходят implements_class -- недорисовка");
-            continue;
-        }
-        for def in &layers {
-            flares += 1;
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [30.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка LensFlareEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем с бликами: {undrawn} из 5"
-    );
-    assert_eq!(flares, 60, "шипнуто ровно 60 слоёв-бликов: {flares}");
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const ROTATE_SPOT2_SYSTEMS: [&str; 3] = ["hit_medikit", "hit_scanner", "spc_camera2"];
-    let mut undrawn = 0usize;
-    let mut rings = 0usize;
-    for system in ROTATE_SPOT2_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let layers: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "RotateSpotEffect2")
-            .collect();
-        if layers.is_empty() {
-            undrawn += 1;
-            eprintln!(
-                "{system}: слои RotateSpotEffect2 не проходят implements_class -- недорисовка"
-            );
-            continue;
-        }
-        for def in &layers {
-            rings += 1;
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0, 0.0, 1.7],
-                [0.0, 0.0, 1.7],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка RotateSpotEffect2 не собирается"
-            );
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем с кольцом декора: {undrawn} из 3"
-    );
-    assert_eq!(rings, 3, "шипнуто ровно 3 слоя-кольца: {rings}");
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_direct_explosion_system_gets_its_smoke_burst_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const DIRECT_EXPLOSION_SYSTEMS: [&str; 1] = ["hit_small_direct_explosion"];
-    let mut undrawn = 0usize;
-    let mut bursts = 0usize;
-    for system in DIRECT_EXPLOSION_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let layers: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "DirectExplosion")
-            .collect();
-        if layers.is_empty() {
-            undrawn += 1;
-            eprintln!("{system}: слои DirectExplosion не проходят implements_class -- недорисовка");
-            continue;
-        }
-        for def in &layers {
-            bursts += 1;
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [10.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка DirectExplosion не собирается"
-            );
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем со взрывом: {undrawn} из 1"
-    );
-    assert_eq!(bursts, 1, "шипнут ровно 1 слой-взрыв: {bursts}");
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_plasma_beam_system_gets_its_ribbon_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const PLASMA_BEAM_SYSTEMS: [&str; 1] = ["trace_plasma_beam"];
-    let mut undrawn = 0usize;
-    let mut ribbons = 0usize;
-    for system in PLASMA_BEAM_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let layers: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "PlasmaBeamEffect")
-            .collect();
-        if layers.is_empty() {
-            undrawn += 1;
-            eprintln!(
-                "{system}: слои PlasmaBeamEffect не проходят implements_class -- недорисовка"
-            );
-            continue;
-        }
-        for def in &layers {
-            ribbons += 1;
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [10.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка PlasmaBeamEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(undrawn, 0, "недорисованных систем с лучом: {undrawn} из 1");
-    assert_eq!(ribbons, 1, "шипнут ровно 1 слой-луч: {ribbons}");
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_lightning_system_gets_its_bolt_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const LIGHTNING_SYSTEMS: [&str; 1] = ["trace_lightning"];
-    let mut undrawn = 0usize;
-    let mut bolts = 0usize;
-    for system in LIGHTNING_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let layers: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "LightningEffect")
-            .collect();
-        if layers.is_empty() {
-            undrawn += 1;
-            eprintln!("{system}: слои LightningEffect не проходят implements_class -- недорисовка");
-            continue;
-        }
-        for def in &layers {
-            bolts += 1;
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [10.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка LightningEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем с молнией: {undrawn} из 1"
-    );
-    assert_eq!(bolts, 1, "шипнут ровно 1 слой-молния: {bolts}");
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_fly_cylinder_system_gets_its_shield_sparks_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const FLY_CYLINDER_SYSTEMS: [&str; 2] = ["spc_shield", "spc_advanced_shield"];
-    let mut undrawn = 0usize;
-    let mut sparks = 0usize;
-    for system in FLY_CYLINDER_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let layers: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "FlyCylinderEffect")
-            .collect();
-        if layers.is_empty() {
-            undrawn += 1;
-            eprintln!(
-                "{system}: слои FlyCylinderEffect не проходят implements_class -- недорисовка"
-            );
-            continue;
-        }
-        for def in &layers {
-            sparks += 1;
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0, 0.0, 0.0],
-                [0.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка FlyCylinderEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем с искрами щита: {undrawn} из 2"
-    );
-    assert_eq!(sparks, 2, "шипнуто ровно 2 слоя-цилиндра: {sparks}");
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_line_ball_system_gets_its_electric_balls_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const LINE_BALL_SYSTEMS: [&str; 2] = ["trace_electric", "trace_small_electric"];
-    let mut undrawn = 0usize;
-    let mut balls = 0usize;
-    for system in LINE_BALL_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let layers: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "LineBallEffect")
-            .collect();
-        if layers.is_empty() {
-            undrawn += 1;
-            eprintln!("{system}: слои LineBallEffect не проходят implements_class -- недорисовка");
-            continue;
-        }
-        for def in &layers {
-            balls += 1;
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [40.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка LineBallEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(undrawn, 0, "недорисованных систем с шарами: {undrawn} из 2");
-    assert_eq!(balls, 2, "шипнуто ровно 2 слоя-линии: {balls}");
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_shield_system_gets_its_dome_flash_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const SHIELD_SYSTEMS: [&str; 1] = ["hit_shield"];
-    let mut undrawn = 0usize;
-    let mut domes = 0usize;
-    for system in SHIELD_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let layers: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "ShieldEffect")
-            .collect();
-        if layers.is_empty() {
-            undrawn += 1;
-            eprintln!("{system}: слои ShieldEffect не проходят implements_class -- недорисовка");
-            continue;
-        }
-        for def in &layers {
-            domes += 1;
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [3.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка ShieldEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(undrawn, 0, "недорисованных систем со щитом: {undrawn} из 1");
-    assert_eq!(domes, 1, "шипнут ровно 1 слой-щит: {domes}");
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_tail_circle_system_gets_its_disc_layer_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const TAIL_CIRCLE_SYSTEMS: [&str; 12] = [
-        "flash_large_snow",
-        "flash_medium_snow",
-        "flash_small_snow",
-        "hit_discharge",
-        "hit_small_discharge",
-        "trace_cannon_blue",
-        "trace_cannon_explosive",
-        "trace_cannon_fiery",
-        "trace_cannon_orange",
-        "trace_cannon_red",
-        "trace_large_plasma_ball",
-        "trace_termo_energy",
-    ];
-    let mut undrawn = 0usize;
-    for system in TAIL_CIRCLE_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let discs: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "TailCircleEffect")
-            .collect();
-        if discs.is_empty() {
-            undrawn += 1;
-            eprintln!(
-                "{system}: слой TailCircleEffect не проходит implements_class -- недорисовка"
-            );
-            continue;
-        }
-        for def in &discs {
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [30.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка TailCircleEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем с круговым хвостом: {undrawn} из 12"
-    );
-}
-
-/// Гейт недорисовки слоёв `3DEffects.txt`.
-/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
-/// `particle_effects` и система остаётся немой) и собираться `from_def`.
-#[test]
-fn every_shipped_tail_parabola_system_gets_its_arc_layer_drawn() {
-    let base = game_dir();
-    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-    let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
-            scripts.display()
-        );
-        return;
-    };
-    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-    const TAIL_PARABOLA_SYSTEMS: [&str; 6] = [
-        "trace_parabola_black",
-        "trace_parabola_cyan",
-        "trace_parabola_gray",
-        "trace_parabola_white",
-        "trace_parabola_xeno",
-        "trace_parabola_xeno_1",
-    ];
-    let mut undrawn = 0usize;
-    for system in TAIL_PARABOLA_SYSTEMS {
-        let rows = table.particle_effects(system);
-        let arcs: Vec<_> = rows
-            .iter()
-            .filter(|def| def.class == "TailParabolaEffect")
-            .collect();
-        if arcs.is_empty() {
-            undrawn += 1;
-            eprintln!(
-                "{system}: слой TailParabolaEffect не проходит implements_class -- недорисовка"
-            );
-            continue;
-        }
-        for def in &arcs {
-            let built = kdgame::level::particles::ParticleSystem::from_def(
-                def,
-                [0.0; 3],
-                [30.0, 0.0, 0.0],
-                1.0,
-                1,
-                0.0,
-            );
-            assert!(
-                built.is_some(),
-                "{system}: строка TailParabolaEffect не собирается"
-            );
-        }
-    }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем с дуговым хвостом: {undrawn} из 6"
+    assert!(
+        failures.is_empty(),
+        "недорисовка слоёв:\n{}",
+        failures.join("\n")
     );
 }
 
@@ -2137,11 +1564,10 @@ fn every_shipped_model_tracer_system_parses_its_skeleton_and_skin() {
     let base = game_dir();
     let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
     let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
+        panic!(
+            "canonical KDR effect table unavailable ({})",
             scripts.display()
         );
-        return;
     };
     let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
     const LINE_MODEL_SYSTEMS: [&str; 7] = [
@@ -2202,8 +1628,7 @@ fn every_shipped_model_tracer_system_parses_its_skeleton_and_skin() {
 fn every_shipped_map_carries_its_own_sound_sources() {
     let maps = maps_dir();
     if !maps.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
 
     let mut total = 0usize;

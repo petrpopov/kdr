@@ -525,8 +525,7 @@ fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
     // В паках каталоги пишутся `Sounds/...`, вариант — `sounds/...`; `Assets::file_source` как раз
     // сворачивает регистр. Пропуск, а не падение, если корпус вообще не смонтирован.
     if assets.read_bytes("sounds/weapons/Amc4_s.wav").is_none() {
-        eprintln!("SKIPPED phase 2: no shipped corpus in the VFS");
-        return;
+        panic!("PED phase 2: no shipped corpus in the VFS");
     }
     let format = muffle::pcm::AudioFormat {
         rate: 44100,

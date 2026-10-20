@@ -10,6 +10,7 @@
 //!    (возврат ≙ `589060` — не продажа);
 
 use crate::common::game_dir;
+use kdgame::testkit::press_key;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -21,9 +22,6 @@ use kdgame::logic::slot_view::SlotLayout;
 use kdgame::logic::slots::CELL_PIXELS;
 use kdgame::logic::spawn::Section;
 use kdgame::logic::trade::{self, TradeCategory, TraderTable};
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use winit::keyboard::KeyCode;
 
 /// `china_town` — единственный уровень, где торговцев несколько и прилавок с товаром
@@ -45,8 +43,7 @@ fn trade_scene() -> Option<GameScene> {
         .join(format!("{TRADE_LEVEL}.mllev"))
         .exists()
     {
-        eprintln!("skip: KDR level corpus unavailable ({})", dir.display());
-        return None;
+        panic!("KDR level corpus unavailable ({})", dir.display());
     }
     let assets = Rc::new(Assets::new(dir));
     kdgame::logic::rng::pin_seed(Some(TRADE_SEED));
@@ -64,28 +61,6 @@ fn trade_scene() -> Option<GameScene> {
         Vec::new(),
     ));
     Some(scene)
-}
-
-/// Настоящее событие клавиши — тот же путь, каким его получает игра
-/// (прецедент — `press_key` в `tests/logic_journal_screen.rs`).
-fn press_key(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut scene_ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    for state in [UiElementState::Pressed, UiElementState::Released] {
-        scene.on_event(
-            UiEvent::Key {
-                code,
-                state,
-                repeat: false,
-            },
-            &mut scene_ctx,
-        );
-    }
 }
 
 /// Центр прямоугольника в авторских пикселях листа.
@@ -513,9 +488,4 @@ fn a_medikit_is_an_equip_tab_category() {
         }),
         Some(TradeCategory::Medikit)
     );
-}
-
-struct SilentPlayer;
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
 }

@@ -9,8 +9,7 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
     let mut scene = real_h_house();
     quiet_after_load();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     // Вся партия (здесь одно тело) делит площадку — аккумулятор `sub_566740` по И.
     let masks = scene.party_joint_masks();
@@ -28,9 +27,7 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
     );
     let before = scene.turn.counter;
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
 
@@ -207,12 +204,9 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // 1. «нет»
@@ -250,12 +244,9 @@ fn the_level_transition_question_answers_to_y_and_n() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // 1. «нет» с клавиатуры: карта та же, ход передан (`this[6] = 4` уже записано).
@@ -388,13 +379,7 @@ fn enter_asks_and_the_next_frame_passes_the_turn() {
     // Кольцо меряется на пустой очереди: иначе гейт хода держал бы его, пока играет вступительная сцена ([`install_triggerless_campaign`]).
     install_triggerless_campaign();
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
 
@@ -460,13 +445,7 @@ fn an_enemy_turn_shoots_the_player() {
             .progress(&mut ignore_load_progress),
     )
     .expect("china_town must load as an arrival destination");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
 
     let player_body = scene
@@ -606,13 +585,7 @@ fn a_dead_body_is_out_of_the_game() {
 #[test]
 fn a_repeat_enter_event_does_not_advance_the_turn() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let before = scene.current_turn_side();
     scene.on_event(
         UiEvent::Key {
@@ -639,9 +612,7 @@ fn a_change_of_side_writes_its_banner_into_the_message_feed() {
     scene.debug_pin_combat_mode(Some(true));
     let before = scene.messages.lines.len();
     scene.debug_end_turn();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for _ in 0..30000 {
         scene.tick(std::time::Duration::from_millis(16), &mut ctx);
         if scene.messages.lines[before..]
@@ -789,8 +760,7 @@ fn the_player_turn_refills_foreign_cars_with_capacity() {
     // Строки `city_bus_02*` стоят в china_town.txt с ПУСТОЙ фазой — при загрузке их нет, ставит только скрипт (тот же приём, что в `tests/logic_carrier_wiring.rs`).
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     crate::logic::pol::runtime::reset();
     crate::logic::campaign::reset();
@@ -827,9 +797,7 @@ fn the_player_turn_refills_foreign_cars_with_capacity() {
     scene.debug_set_current_mp(bus, 1);
 
     // Круг ходов: Player → (компьютерные стороны) → Player; второй ход Player запускает второй проход.
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     scene.debug_end_turn();
     let mut frames = 0;
@@ -980,9 +948,7 @@ fn a_full_round_of_turns_ticks_the_ground_fire_once() {
     let _body = a_player_body_standing_in_fire(&mut scene);
     let lit = scene.debug_ground_fire_count();
     assert!(lit > 0);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     scene.debug_end_turn();
     let mut frames = 0;

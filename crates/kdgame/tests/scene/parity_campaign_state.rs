@@ -11,9 +11,7 @@ use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCmd, SceneCtx, SceneNode};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuScene, SceneCmd, SceneNode};
 use std::{rc::Rc, time::Duration};
 
 fn load() -> GameScene {
@@ -28,13 +26,7 @@ fn load() -> GameScene {
 
 fn cross(scene: &mut GameScene) -> Box<dyn GpuScene> {
     ScriptWorld::request_level(scene, "china_town");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     for _ in 0..20 {
         if let SceneCmd::Switch(SceneNode::Gpu(next)) =
             scene.tick(Duration::from_millis(16), &mut ctx)
@@ -101,13 +93,7 @@ fn two_transitions_and_back_keep_the_wallet() {
     assert_eq!(next.debug_money(), before, "первый переход сохранил сумму");
     // Обратно: china_town -> h_house.
     ScriptWorld::request_level(&mut *next, "h_house");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     for _ in 0..20 {
         if let SceneCmd::Switch(SceneNode::Gpu(back)) =
             next.tick(Duration::from_millis(16), &mut ctx)

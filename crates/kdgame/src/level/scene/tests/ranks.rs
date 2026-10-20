@@ -50,9 +50,7 @@ fn widget_text(scene: &GameScene, screen: &str, name: &str) -> String {
 
 /// Кадры, пока у тела `index` звание не станет иным, чем `before`; ответ — сколько кадров прошло.
 fn tick_until_rank_changes(scene: &mut GameScene, index: usize, before: i32) -> Option<usize> {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for frame in 0..200 {
         if scene.body(index).rank != before {
             return Some(frame);

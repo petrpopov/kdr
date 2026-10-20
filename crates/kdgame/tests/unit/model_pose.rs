@@ -10,10 +10,11 @@
 //! перестав читать один из двух массивов ключей), не проскочит.
 
 use crate::common::data_unpacked_dir;
+use crate::common::shipped_corpus::find_skel_files;
 use kdgame::model::pose::Clip;
 use kdgame::model::skel::Skel;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Same measured total as `tests/model_skel.rs`: `datavz/Animations/Anims` (1167) +
 /// `kdr_animations/Animations/anims` (1294).
@@ -23,25 +24,10 @@ const SHIPPED_SKEL_FILES: usize = 2461;
 /// this file's module doc.
 const SHIPPED_ZERO_DURATION_CLIPS: usize = 28;
 
-fn find_skel_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skel_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skel") {
-            out.push(path);
-        }
-    }
-}
-
 fn skel_files() -> Vec<PathBuf> {
     let root = data_unpacked_dir();
     if !root.is_dir() {
-        eprintln!("skip: KDR .SKEL corpus unavailable ({})", root.display());
-        return Vec::new();
+        panic!("KDR .SKEL corpus unavailable ({})", root.display());
     }
     let mut files = Vec::new();
     find_skel_files(&root, &mut files);
@@ -160,8 +146,7 @@ fn bone_names_round_trip_through_pose_index_of() {
             .unwrap_or_default();
         Skel::parse(name, &bytes).is_ok_and(|skel| !skel.bones.is_empty())
     }) else {
-        eprintln!("skip: no shipped .SKEL with at least one bone was found");
-        return;
+        panic!("no shipped .SKEL with at least one bone was found");
     };
 
     let name = path

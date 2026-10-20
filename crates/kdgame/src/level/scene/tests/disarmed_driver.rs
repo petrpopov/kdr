@@ -43,13 +43,7 @@ fn tank_out_of_ammo() -> (GameScene, usize) {
 
 /// Отыграть сторону врагов своим деревом до конца хода; возвращается дерево (порядок его детей — кто получил ход).
 fn play_enemy_side(scene: &mut GameScene) -> ai_turn::AiSide {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     let mut side =
         ai_turn::AiSide::new(i32::try_from(turn::Side::Enemy.code()).expect("a side code fits"));

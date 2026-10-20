@@ -13,9 +13,7 @@ use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -24,23 +22,13 @@ use std::time::Duration;
 /// патрульный дрон (`tech.txt`, `danger_points = 240`) в зоне `player` — рядом с отрядом.
 const LEVEL: &str = "h_house";
 
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
-
 fn scene() -> Option<GameScene> {
     if !game_dir()
         .join("Data_unpacked/kdr_maps/Maps")
         .join(format!("{LEVEL}.mllev"))
         .exists()
     {
-        eprintln!(
-            "skip: KDR level corpus unavailable ({})",
-            game_dir().display()
-        );
-        return None;
+        panic!("KDR level corpus unavailable ({})", game_dir().display());
     }
     let assets = Rc::new(Assets::new(game_dir()));
     Some(
@@ -91,11 +79,7 @@ fn seeing_a_dangerous_enemy_lifts_the_theme_and_it_falls_back() {
         .join("Data_unpacked/kdr_maps/Maps/sewer.mllev")
         .exists()
     {
-        eprintln!(
-            "skip: KDR level corpus unavailable ({})",
-            game_dir().display()
-        );
-        return;
+        panic!("KDR level corpus unavailable ({})", game_dir().display());
     }
     let assets = Rc::new(Assets::new(game_dir()));
     let options = DebugOptions {
@@ -160,11 +144,7 @@ fn the_first_player_turn_of_a_level_opens_the_danger_window() {
         .join("Data_unpacked/kdr_maps/Maps/freezone.mllev")
         .exists()
     {
-        eprintln!(
-            "skip: KDR level corpus unavailable ({})",
-            game_dir().display()
-        );
-        return;
+        panic!("KDR level corpus unavailable ({})", game_dir().display());
     }
     let assets = Rc::new(Assets::new(game_dir()));
     let options = DebugOptions {
@@ -194,13 +174,7 @@ fn the_first_player_turn_of_a_level_opens_the_danger_window() {
 /// Кадр с крупным шагом часов: очереди актов и задержки плеера живут в ИГРОВОМ времени,
 /// и 100 мс за кадр проезжают интро и дедлайны без сотен пустых кадров.
 fn frame_ms(scene: &mut GameScene, ms: u64) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(ms), &mut ctx);
 }
 
@@ -218,8 +192,7 @@ fn the_shipped_danger_points_match_the_numbers_given_to_the_owner() {
         .join("Data_unpacked/kdr_scripts/Scripts/Logic/people.txt")
         .exists()
     {
-        eprintln!("skip: KDR data corpus unavailable ({})", base.display());
-        return;
+        panic!("KDR data corpus unavailable ({})", base.display());
     }
     let assets = Rc::new(Assets::new(base.clone()));
     let tables = kdgame::logic::people::PeopleTables::load(&assets)

@@ -7,6 +7,7 @@ use crate::level::skin_pass::{
 use crate::model::pose::Clip;
 use crate::model::skel::{Bone as SkelBone, PositionKey, RotationKey, Skel, Track};
 use crate::model::skn2::{BoneBind, Skin, SkinPiece, SkinVertex as SknVertex, Skinning};
+use crate::testkit::gpu::try_test_device as test_device;
 use std::sync::Arc;
 
 fn close(a: f32, b: f32) -> bool {
@@ -600,31 +601,6 @@ fn a_pass_made_with_a_smaller_edge_keeps_smaller_layers() {
     assert_eq!(shadows.captured_silhouettes.len(), 3 * 16 * 16 * 4);
 }
 
-fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    pollster::block_on(async {
-        let instance = wgpu::Instance::default();
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-            })
-            .await?;
-        adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("shadow-pass-test"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: adapter.limits(),
-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
-                },
-                None,
-            )
-            .await
-            .ok()
-    })
-}
-
 /// Две вершины: одна не привязана в СОБСТВЕННОМ скелете клипа (`"root"` — есть в собственных записях привязки `.SKIN`, поэтому `SkinMesh::build` принимает её, но нет в [`Skel`] у [`moving_clip`], так что [`crate::model::skin_mesh::SkinMesh::bind_to`] даёт `None`, и она деформируется в сырое нулевое смещение — то есть не движется) и одна привязана к `"bone"` (которая ДВИЖЕТСЯ по [`moving_clip`]). Именно две вершины, движущиеся ДРУГ ОТНОСИТЕЛЬНО ДРУГА, дают измеряемому силуэту поменять размер от клипа: жёсткий сдвиг всей сетки из одной вершины (фикстура `skin_pass.rs`) ничего не меняет в `silhouette_half_extents` — он инвариантен к сдвигу по построению.
 fn two_vertex_one_moving_mesh() -> crate::model::skin_mesh::SkinMesh {
     let piece = SkinPiece {
@@ -719,7 +695,7 @@ fn moving_clip() -> Clip {
 #[test]
 fn update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses() {
     let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -816,7 +792,7 @@ fn update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses() {
 #[test]
 fn update_uploads_one_layer_per_rebuilt_character_and_nothing_otherwise() {
     let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -913,7 +889,7 @@ fn update_uploads_one_layer_per_rebuilt_character_and_nothing_otherwise() {
 #[test]
 fn an_unchanged_layer_is_not_sent_to_the_gpu_a_second_time() {
     let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -971,7 +947,7 @@ fn an_unchanged_layer_is_not_sent_to_the_gpu_a_second_time() {
 #[test]
 fn silhouettes_are_not_retained_on_the_cpu_unless_capture_is_asked_for() {
     let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

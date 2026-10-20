@@ -9,6 +9,8 @@
 
 use crate::common::game_dir;
 use crate::common::gpu::test_device;
+use kdgame::testkit::gpu::{self, Target};
+use kdgame::testkit::key_down as press;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,91 +21,23 @@ use kdgame::logic::movement::walking_speed;
 use kdgame::logic::path::PassField;
 use kdgame::logic::spawn::Section;
 use kdgame::model::species::Action;
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use winit::keyboard::KeyCode;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
 
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
-
 /// Один настоящий кадр сцены — тот же `GpuScene::render`, что зовёт оконный драйвер.
 fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queue) {
-    let color = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("rebuild-color"),
-        size: wgpu::Extent3d {
-            width: WIDTH,
-            height: HEIGHT,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let view = color.create_view(&Default::default());
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    let mut frame = GpuFrame {
-        device,
-        queue,
-        encoder: &mut encoder,
-        color: &view,
-        format: FORMAT,
-        width: WIDTH,
-        height: HEIGHT,
-        scale_factor: 1.0,
-    };
-    scene.render(&mut ctx, &mut frame);
-    queue.submit([encoder.finish()]);
-    let _ = device.poll(wgpu::Maintain::Wait);
+    gpu::render_frame(scene, device, queue, Target::new(WIDTH, HEIGHT, FORMAT))
 }
 
 /// Один настоящий ТАКТ сцены — тот же `GpuScene::tick`, что зовёт оконный драйвер. Он и двигает
 /// часы уровня, и крутит стреляющую деятельность.
 fn tick_frame(scene: &mut GameScene, dt: Duration) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(dt, &mut ctx);
-}
-
-/// Нажать клавишу настоящим событием ввода — тот же путь, каким её получает игра.
-fn press(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    scene.on_event(
-        UiEvent::Key {
-            code,
-            state: UiElementState::Pressed,
-            repeat: false,
-        },
-        &mut ctx,
-    );
 }
 
 #[test]
@@ -111,8 +45,7 @@ fn a_rebuilt_level_keeps_every_body_where_the_game_thinks_it_is() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
 
     // Первый кадр собирает уровень.
@@ -124,8 +57,7 @@ fn a_rebuilt_level_keeps_every_body_where_the_game_thinks_it_is() {
         .find(|(_, placement)| placement.movement.is_some() && placement.walk_speed.is_some())
         .map(|(index, placement)| (index, placement.hex))
     else {
-        eprintln!("skip: h_house offered no body with a walk speed");
-        return;
+        panic!("h_house offered no body with a walk speed");
     };
     let start = scene
         .debug_body_world_position(index)
@@ -145,8 +77,7 @@ fn a_rebuilt_level_keeps_every_body_where_the_game_thinks_it_is() {
         .map(|(_, hex)| hex)
         .filter(|&hex| hex != start_hex)
     else {
-        eprintln!("skip: nowhere to walk on h_house");
-        return;
+        panic!("nowhere to walk on h_house");
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex), "тело выделяется");
@@ -198,8 +129,7 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
     // Вступительная катсцена h_house держит очередь актов, а под ней клавиши до формы игрока не
     // доходят (`sub_510260`): кампания — пустая, тела и раскладка — от загрузки.
@@ -225,8 +155,7 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
         })
         .map(|(index, placement)| (index, placement.hex))
     else {
-        eprintln!("skip: h_house offered no drawn body with a measurably different Sit block");
-        return;
+        panic!("h_house offered no drawn body with a measurably different Sit block");
     };
     let crouch_walk_speed = scene.body(index).crouch_walk_speed.expect("отобрано выше");
 
@@ -298,8 +227,7 @@ fn a_rebuilt_level_keeps_the_clip_a_body_is_in_the_middle_of() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
     render_frame(&mut scene, &device, &queue);
 
@@ -326,8 +254,7 @@ fn a_rebuilt_level_keeps_the_clip_a_body_is_in_the_middle_of() {
         }
     }
     let Some((shooter, target)) = pair else {
-        eprintln!("skip: h_house offered no accepted shot");
-        return;
+        panic!("h_house offered no accepted shot");
     };
 
     // Настоящий выстрел, доведённый до середины НАСТОЯЩИМИ кадрами (такт + отрисовка).
@@ -353,8 +280,7 @@ fn a_rebuilt_level_keeps_the_clip_a_body_is_in_the_middle_of() {
     }
     scene.body_mut(target).health = full;
     let Some(playing) = caught else {
-        eprintln!("skip: the shot never asked for a clip of its own on this pair");
-        return;
+        panic!("the shot never asked for a clip of its own on this pair");
     };
     let before = scene
         .debug_drawn_action(shooter)
@@ -395,8 +321,7 @@ fn a_rebuild_does_not_depend_on_how_many_pushes_came_before_it() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
     // Вступительная катсцена h_house держит очередь актов, а под ней клавиши до формы игрока не
     // доходят (`sub_510260`): кампания — пустая, тела и раскладка — от загрузки.
@@ -414,8 +339,7 @@ fn a_rebuild_does_not_depend_on_how_many_pushes_came_before_it() {
         })
         .map(|(index, placement)| (index, placement.hex))
     else {
-        eprintln!("skip: h_house offered no drawn body that can crouch");
-        return;
+        panic!("h_house offered no drawn body that can crouch");
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(hex), "тело выделяется");
@@ -492,8 +416,7 @@ fn a_repeated_request_for_the_same_action_does_not_move_the_clips_start() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
     render_frame(&mut scene, &device, &queue);
 
@@ -506,8 +429,7 @@ fn a_repeated_request_for_the_same_action_does_not_move_the_clips_start() {
         })
         .map(|(index, placement)| (index, placement.hex))
     else {
-        eprintln!("skip: h_house offered no drawn body with a walk speed");
-        return;
+        panic!("h_house offered no drawn body with a walk speed");
     };
     let sealed = scene
         .debug_sealed_grid()
@@ -521,8 +443,7 @@ fn a_repeated_request_for_the_same_action_does_not_move_the_clips_start() {
         .map(|(_, hex)| hex)
         .filter(|&hex| hex != start_hex)
     else {
-        eprintln!("skip: nowhere to walk on h_house");
-        return;
+        panic!("nowhere to walk on h_house");
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex), "тело выделяется");
@@ -581,8 +502,7 @@ fn a_corpse_survives_the_rebuild_where_it_fell() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
     render_frame(&mut scene, &device, &queue);
 
@@ -597,8 +517,7 @@ fn a_corpse_survives_the_rebuild_where_it_fell() {
         })
         .map(|(index, placement)| (index, placement.hex))
     else {
-        eprintln!("skip: h_house offered no drawn body with a walk speed");
-        return;
+        panic!("h_house offered no drawn body with a walk speed");
     };
     let drawn = scene.debug_drawn_body_index(index).expect("отобрано выше");
     let spawned_at = scene
@@ -617,8 +536,7 @@ fn a_corpse_survives_the_rebuild_where_it_fell() {
         .map(|(_, hex)| hex)
         .filter(|&hex| hex != start_hex)
     else {
-        eprintln!("skip: nowhere to walk on h_house");
-        return;
+        panic!("nowhere to walk on h_house");
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex), "тело выделяется");
@@ -673,8 +591,7 @@ fn a_body_killed_mid_walk_stops_playing_the_walk_clip() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
     render_frame(&mut scene, &device, &queue);
 
@@ -687,8 +604,7 @@ fn a_body_killed_mid_walk_stops_playing_the_walk_clip() {
         })
         .map(|(index, placement)| (index, placement.hex))
     else {
-        eprintln!("skip: h_house offered no drawn body with a walk speed");
-        return;
+        panic!("h_house offered no drawn body with a walk speed");
     };
     let drawn = scene.debug_drawn_body_index(index).expect("отобрано выше");
     let sealed = scene
@@ -703,8 +619,7 @@ fn a_body_killed_mid_walk_stops_playing_the_walk_clip() {
         .map(|(_, hex)| hex)
         .filter(|&hex| hex != start_hex)
     else {
-        eprintln!("skip: nowhere to walk on h_house");
-        return;
+        panic!("nowhere to walk on h_house");
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex), "тело выделяется");
@@ -759,8 +674,7 @@ fn a_corpse_plays_a_death_clip_that_survives_every_rebuild() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
     render_frame(&mut scene, &device, &queue);
 
@@ -775,8 +689,7 @@ fn a_corpse_plays_a_death_clip_that_survives_every_rebuild() {
         let pools = scene.debug_drawn_stance_pools(index)?;
         (!pools.death.is_empty()).then_some((index, drawn))
     }) else {
-        eprintln!("skip: h_house offered no drawn body with a non-empty Death cell");
-        return;
+        panic!("h_house offered no drawn body with a non-empty Death cell");
     };
 
     scene.debug_kill_body(index, None);

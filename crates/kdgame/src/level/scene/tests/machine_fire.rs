@@ -298,13 +298,7 @@ fn a_machine_does_not_shoot_beyond_its_tech_range() {
 /// Отыграть ход стороны ИИ кольцом: игрок сдаёт ход, сцена тикает, пока ход не вернётся к игроку.
 fn play_one_enemy_round(scene: &mut GameScene) {
     scene.debug_end_turn();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     let mut frames = 0;
     while scene.current_turn_side() != Some(turn::Side::Player) {

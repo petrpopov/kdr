@@ -10,63 +10,20 @@
 
 use crate::common::game_dir;
 use crate::common::gpu::test_device;
+use kdgame::testkit::gpu::{self, Target};
 use std::rc::Rc;
 
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::world::ScriptWorld;
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
 
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
-
 /// Один настоящий кадр сцены — тот же `GpuScene::render`, что зовёт оконный драйвер.
 fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queue) {
-    let color = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("person-camera-color"),
-        size: wgpu::Extent3d {
-            width: WIDTH,
-            height: HEIGHT,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let view = color.create_view(&Default::default());
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    let mut frame = GpuFrame {
-        device,
-        queue,
-        encoder: &mut encoder,
-        color: &view,
-        format: FORMAT,
-        width: WIDTH,
-        height: HEIGHT,
-        scale_factor: 1.0,
-    };
-    scene.render(&mut ctx, &mut frame);
-    queue.submit([encoder.finish()]);
-    let _ = device.poll(wgpu::Maintain::Wait);
+    gpu::render_frame(scene, device, queue, Target::new(WIDTH, HEIGHT, FORMAT))
 }
 
 /// Камера в режиме «вид из глаз» смотрит туда же, куда СМОТРИТ ТЕЛО, и почти горизонтально.
@@ -79,21 +36,18 @@ fn the_eye_view_looks_where_the_body_looks() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
 
     // Первый кадр собирает уровень и позирует тела: без позы у кости нет мировой матрицы.
     render_frame(&mut scene, &device, &queue);
 
     let Some(index) = scene.selected() else {
-        eprintln!("skip: h_house entered with nobody selected");
-        return;
+        panic!("h_house entered with nobody selected");
     };
     let placement = scene.body(index);
     if placement.view_bone.is_empty() {
-        eprintln!("skip: this body names no view_bone");
-        return;
+        panic!("this body names no view_bone");
     }
     let facing_degrees = placement.facing_degrees;
 
@@ -140,8 +94,7 @@ fn the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_index() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
     render_frame(&mut scene, &device, &queue);
 
@@ -170,8 +123,7 @@ fn the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_index() {
             (drawn != index).then_some((index, drawn))
         })
     else {
-        eprintln!("skip: nothing on this map got its drawn index shifted");
-        return;
+        panic!("nothing on this map got its drawn index shifted");
     };
 
     scene.set_possess_any(true);

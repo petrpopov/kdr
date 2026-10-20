@@ -6,64 +6,22 @@
 
 use crate::common::game_dir;
 use crate::common::gpu::test_device;
+use kdgame::testkit::gpu::{self, Target};
 use std::rc::Rc;
 use std::time::Instant;
 
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::world::ScriptWorld;
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
 
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
-
 /// Один настоящий кадр сцены — тот же `GpuScene::render`, что зовёт оконный драйвер.
 fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queue) {
-    let color = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("rebuild-cost-color"),
-        size: wgpu::Extent3d {
-            width: WIDTH,
-            height: HEIGHT,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let view = color.create_view(&Default::default());
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    let mut frame = GpuFrame {
-        device,
-        queue,
-        encoder: &mut encoder,
-        color: &view,
-        format: FORMAT,
-        width: WIDTH,
-        height: HEIGHT,
-        scale_factor: 1.0,
-    };
-    scene.render(&mut ctx, &mut frame);
-    queue.submit([encoder.finish()]);
-    let _ = device.poll(wgpu::Maintain::Wait);
+    gpu::render_frame(scene, device, queue, Target::new(WIDTH, HEIGHT, FORMAT))
 }
 
 /// `spawnz`/`disappear` трамвая три круга подряд: уровень на видеокарте ни разу не собирается
@@ -147,14 +105,8 @@ fn a_broken_glass_rebuilds_neither_the_level_nor_the_bodies() {
         Some(action),
         "проход тел пережил пересборку: движение и его начало те же"
     );
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for _ in 0..150 {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         scene.tick(std::time::Duration::from_secs_f32(1.0 / 30.0), &mut ctx);
         render_frame(&mut scene, &device, &queue);
     }

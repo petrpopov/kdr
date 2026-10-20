@@ -8,6 +8,7 @@
 //! matching) was run over the real corpus before this reader was written, to know what to expect.
 
 use crate::common::game_dir;
+use crate::common::shipped_corpus::find_skel_files;
 use kdgame::data::table::Table;
 use kdgame::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
 use std::collections::BTreeSet;
@@ -31,23 +32,6 @@ fn species_files(root: &Path) -> Vec<PathBuf> {
     }
     files.sort();
     files
-}
-
-/// Recursively collects every `.SKEL`-suffixed file (case-insensitive: the shipped tree mixes
-/// `.SKEL` and `.skel`, measured 2410 vs 51) under `root`. Mirrors `model_skn2.rs`'s
-/// `find_skin_files` exactly — same reasoning (614/2461 files, no `WalkDir` dependency needed).
-fn find_skel_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skel_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skel") {
-            out.push(path);
-        }
-    }
 }
 
 /// A clip reference's basename: the task's own framing ("В именах клипов встречается слэш ... это
@@ -105,8 +89,7 @@ fn parse_species_file(path: &Path) -> ParsedFile {
 fn all_37_species_files_parse_with_measured_coverage() {
     let root = game_dir().join("Data_unpacked");
     if !root.is_dir() {
-        eprintln!("skip: KDR species corpus unavailable ({})", root.display());
-        return;
+        panic!("KDR species corpus unavailable ({})", root.display());
     }
     let files = species_files(&root);
     assert_eq!(files.len(), 37, "expected 37 shipped species/*.txt files");
@@ -210,8 +193,7 @@ fn all_37_species_files_parse_with_measured_coverage() {
 fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_broken_ones() {
     let root = game_dir().join("Data_unpacked");
     if !root.is_dir() {
-        eprintln!("skip: KDR species corpus unavailable ({})", root.display());
-        return;
+        panic!("KDR species corpus unavailable ({})", root.display());
     }
 
     let mut skel_files = Vec::new();
@@ -305,8 +287,7 @@ fn dwarf_txt_reads_a_few_cells_matching_a_manual_read_of_the_file() {
     let root = game_dir().join("Data_unpacked");
     let path = root.join("kdr_scripts/Scripts/species/dwarf.txt");
     if !path.is_file() {
-        eprintln!("skip: dwarf.txt unavailable ({})", path.display());
-        return;
+        panic!("dwarf.txt unavailable ({})", path.display());
     }
     let bytes = std::fs::read(&path).expect("read dwarf.txt");
     let dwarf = Species::parse("dwarf", &bytes).expect("parse dwarf.txt");

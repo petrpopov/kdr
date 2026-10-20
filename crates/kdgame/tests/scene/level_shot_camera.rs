@@ -12,21 +12,13 @@ use crate::common::game_dir;
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::hidden_movement;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use std::rc::Rc;
 use std::time::Duration;
 
 /// Один кадр сцены: первый `EntityTake::Update` (`sub_52AA30`) наводит камеру — при постройке take её не двигает.
 fn one_frame(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(16), &mut ctx);
 }
 
@@ -130,8 +122,7 @@ fn a_shot_at_another_team_moves_the_camera_onto_the_target_even_without_checkbox
     scene.debug_set_camera_mask(hidden_movement::CameraMask::for_computer_turn(0));
 
     let Some((shooter, target)) = cross_team_pair(&mut scene) else {
-        eprintln!("skip: h_house offered no accepted cross-team shot");
-        return;
+        panic!("h_house offered no accepted cross-team shot");
     };
     let target_at = scene.body(target).position;
     let shooter_at = scene.body(shooter).position;
@@ -169,8 +160,7 @@ fn a_shot_at_the_same_team_without_checkboxes_is_not_shown() {
     scene.debug_set_camera_mask(hidden_movement::CameraMask::for_computer_turn(0));
 
     let Some((shooter, target)) = same_team_pair(&mut scene) else {
-        eprintln!("skip: h_house offered no accepted same-team shot");
-        return;
+        panic!("h_house offered no accepted same-team shot");
     };
     scene.body_mut(shooter).current_mp = Some(500);
     assert!(
@@ -193,8 +183,7 @@ fn during_the_player_turn_no_shot_moves_the_camera() {
     scene.debug_set_camera_mask(hidden_movement::CameraMask::for_player_turn());
 
     let Some((shooter, target)) = cross_team_pair(&mut scene) else {
-        eprintln!("skip: h_house offered no accepted cross-team shot");
-        return;
+        panic!("h_house offered no accepted cross-team shot");
     };
     scene.body_mut(shooter).current_mp = Some(500);
     assert!(scene.debug_fire_between(shooter, target));

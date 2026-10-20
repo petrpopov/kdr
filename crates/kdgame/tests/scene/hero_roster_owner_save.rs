@@ -9,9 +9,7 @@ use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::saves::{self, SaveData};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::key_down as press;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -31,24 +29,6 @@ fn fresh_process() {
     kdgame::logic::destroyed_memory::reset_for_tests();
     kdgame::logic::hero_records::reset();
     kdgame::logic::squad::roster::reset();
-}
-
-fn press(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    scene.on_event(
-        UiEvent::Key {
-            code,
-            state: UiElementState::Pressed,
-            repeat: false,
-        },
-        &mut ctx,
-    );
 }
 
 fn redhot(assets: &Rc<Assets>) -> GameScene {
@@ -138,8 +118,7 @@ fn talk_to_jerom(scene: &mut GameScene) -> Vec<String> {
 fn the_owners_early_save_offers_jerome_on_redhot_and_keeps_offering_after_reentry() {
     let base = game_dir();
     if !base.exists() {
-        eprintln!("skip: нет каталога игры");
-        return;
+        panic!("нет каталога игры");
     }
     let assets = Rc::new(Assets::new(base));
     let save = fixture();
@@ -197,8 +176,7 @@ fn the_owners_early_save_offers_jerome_on_redhot_and_keeps_offering_after_reentr
 fn a_new_game_starts_without_the_hero_records_of_the_previous_one() {
     let base = game_dir();
     if !base.exists() {
-        eprintln!("skip: нет каталога игры");
-        return;
+        panic!("нет каталога игры");
     }
     fresh_process();
     let assets = Rc::new(Assets::new(base));

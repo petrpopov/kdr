@@ -53,8 +53,7 @@ fn assets_and_table() -> Option<(Assets, LevelTable, Vec<String>)> {
     let assets = Assets::new(base);
     let table = LevelTable::load(&assets).expect("levels.txt must parse");
     if shipped.is_empty() {
-        eprintln!("skip: KDR maps corpus unavailable");
-        return None;
+        panic!("KDR maps corpus unavailable");
     }
     Some((assets, table, shipped))
 }

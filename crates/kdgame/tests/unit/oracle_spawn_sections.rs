@@ -1,15 +1,7 @@
 //! Дифф расстановки с ИСПОЛНЕНИЕМ байтов оригинала: порядок трёх секций.
 //! Таблицу снимает `tools/gen_gold_spawn_sections.py`.
 
-use std::path::Path;
-
-fn gold(name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("нет таблицы {}: {error}", path.display()))
-}
+use crate::common::gold_text as gold;
 
 fn recorded_order() -> Vec<String> {
     gold("spawn_section_order.tsv")

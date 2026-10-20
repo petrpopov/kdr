@@ -7,7 +7,8 @@
 //! дать связное человеческое тело с измеренной ограничивающей коробкой и распределением длин рёбер.
 
 use crate::common::require_game_dir;
-use std::path::{Path, PathBuf};
+use crate::common::shipped_corpus::find_skin_files;
+use std::path::PathBuf;
 
 use glam::Vec3;
 use kdgame::model::pose::Clip;
@@ -17,22 +18,6 @@ use kdgame::model::skn2::Skin;
 
 fn game_dir() -> Option<PathBuf> {
     Some(require_game_dir())
-}
-
-/// Recursively collects every `.SKIN`-suffixed file (case-insensitive — the shipped tree mixes
-/// `.SKIN` and `.skin`), matching `tests/model_skn2.rs`'s own corpus walk.
-fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skin_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skin") {
-            out.push(path);
-        }
-    }
 }
 
 // Whole-corpus gate
@@ -48,8 +33,7 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 #[test]
 fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
-        return;
+        panic!("no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
     };
     let root = base.join("Data_unpacked");
     let mut files = Vec::new();
@@ -163,20 +147,18 @@ fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
 #[test]
 fn hacker_base_posed_by_ac_gs_fall_first_key_is_a_connected_human() {
     let Some(game_dir) = game_dir() else {
-        eprintln!("skip: no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
-        return;
+        panic!("no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
     };
     let base = game_dir.join("Data_unpacked");
     let skin_path = base.join("kdr_animations/Animations/Skins/Characters/hacker_base.SKIN");
     let skel_path = base.join("datavz/Animations/Anims/characters/ac_gs_fall.SKEL");
     let (Ok(skin_bytes), Ok(skel_bytes)) = (std::fs::read(&skin_path), std::fs::read(&skel_path))
     else {
-        eprintln!(
-            "skip: hacker_base.SKIN / ac_gs_fall.SKEL unavailable ({}, {})",
+        panic!(
+            "hacker_base.SKIN / ac_gs_fall.SKEL unavailable ({}, {})",
             skin_path.display(),
             skel_path.display()
         );
-        return;
     };
 
     let skin = Skin::parse("hacker_base", &skin_bytes).expect("hacker_base.SKIN parses");

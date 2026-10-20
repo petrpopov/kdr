@@ -79,9 +79,7 @@ fn the_hud_icon_describes_the_active_item_not_the_weapon_in_the_hands() {
     for button_is_right in [true, false] {
         let mut scene = real_h_house();
         let body = body_with_the_kit_selected(&mut scene);
-        let sound = SilentPlayer;
-        let text = TextRenderer::from_bytes(BUNDLED_FONT);
-        let mut ctx = silent_ctx(&sound, &text);
+        let mut ctx = crate::testkit::ctx();
         scene.input.frame_size = (800, 600);
         scene.rig.tactical_cursor = true;
         let (x, y) = point_over_the_weapon_icon(&mut scene);
@@ -148,9 +146,7 @@ fn a_left_click_on_a_quick_access_scanner_pulses_instead_of_describing_it() {
     scene.sighting.drawn_marks.remove(&near);
     scene.sighting.drawn_marks.remove(&far);
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.rig.tactical_cursor = true;
     let (x, y) = point_over_the_weapon_icon(&mut scene);
@@ -268,9 +264,7 @@ fn the_pre_remaster_scanner_sees_people_through_walls_inside_the_cone_only() {
     scene.world.combat.current = true;
     scene.body_mut(body).current_mp = Some(30);
     scene.sighting.drawn_marks.remove(&probe);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.rig.tactical_cursor = true;
     let (x, y) = point_over_the_weapon_icon(&mut scene);
@@ -292,9 +286,7 @@ fn the_pre_remaster_scanner_sees_people_through_walls_inside_the_cone_only() {
 fn a_right_click_in_the_open_inventory_describes_the_item_under_the_cursor() {
     let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.rig.tactical_cursor = true;
     scene.open_screen(GameScreenState::Inventory);
@@ -455,9 +447,7 @@ fn open_doshis_counter(scene: &mut GameScene) -> (i32, i32) {
 #[test]
 fn a_right_click_on_the_traders_commodity_describes_it() {
     let mut scene = real_level("china_town");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let (x, y) = open_doshis_counter(&mut scene);
     let wanted = scene
         .trade_selected_item()
@@ -475,9 +465,7 @@ fn a_right_click_on_the_traders_commodity_describes_it() {
 #[test]
 fn releasing_the_right_button_closes_only_the_description() {
     let mut scene = real_level("china_town");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let (x, y) = open_doshis_counter(&mut scene);
     let trader = scene.trade_partner();
     scene.on_event(at(x, y), &mut ctx);
@@ -499,9 +487,7 @@ fn releasing_the_right_button_closes_only_the_description() {
 fn escape_closes_the_description_and_leaves_the_trade_open() {
     let mut scene = real_level("china_town");
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let (x, y) = open_doshis_counter(&mut scene);
     let trader = scene.trade_partner();
     scene.on_event(at(x, y), &mut ctx);
@@ -519,9 +505,7 @@ fn escape_closes_the_description_and_leaves_the_trade_open() {
 #[test]
 fn a_left_click_closes_the_description_and_returns_to_the_trade() {
     let mut scene = real_level("china_town");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let (x, y) = open_doshis_counter(&mut scene);
     let selected = scene.world.selected;
     scene.on_event(at(x, y), &mut ctx);

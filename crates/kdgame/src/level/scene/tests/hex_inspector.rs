@@ -29,9 +29,7 @@ fn hex_steps_counts_edges_on_the_odd_row_layout() {
 fn the_debug_keys_do_nothing_outside_developer_mode() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     crate::core::dev_mode::set_thread_override(Some(false));
     let god_before = scene.debug.god_teams.contains(squad::PLAYER_TEAM);
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
@@ -57,9 +55,7 @@ fn the_debug_keys_do_nothing_outside_developer_mode() {
 fn ctrl_x_toggles_the_inspector_and_the_report_names_the_hex_and_its_body() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     crate::core::dev_mode::set_thread_override(Some(true));
     assert!(!crate::core::dev_mode::inspector_on());
     scene.on_event(key_event(KeyCode::KeyX, true), &mut ctx);

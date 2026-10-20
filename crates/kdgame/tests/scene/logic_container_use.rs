@@ -16,17 +16,8 @@ use kdgame::level::scene::GameScene;
 use kdgame::logic::hex::world_to_hex_coords;
 use kdgame::logic::objects::LevelObjects;
 use kdgame::logic::registry::TEAM_PLAYER_SQUAD;
+use kdgame::testkit::assets;
 use std::collections::BTreeMap;
-use std::rc::Rc;
-
-fn assets() -> Option<Rc<Assets>> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(Rc::new(Assets::new(base)))
-}
 
 fn documents(assets: &Assets) -> Vec<(String, LevelDocument)> {
     let maps = assets.base.join("Data_unpacked/kdr_maps/Maps");
@@ -78,7 +69,7 @@ fn named_placement<'a>(
 /// угодно».
 #[test]
 fn a_containers_hack_threshold_is_the_wisdom_its_storage_authors() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut thresholds: BTreeMap<i32, usize> = BTreeMap::new();
     let mut containers = 0usize;
     let mut wrong: Vec<String> = Vec::new();
@@ -134,7 +125,7 @@ fn a_containers_hack_threshold_is_the_wisdom_its_storage_authors() {
 /// Данные: конкретные банкомат и сейф china_town.
 #[test]
 fn china_towns_bmachine_and_safe_carry_their_authored_thresholds() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut found = Vec::new();
     for (level, document) in documents(&assets) {
         if level != "china_town" {
@@ -166,7 +157,7 @@ fn china_towns_bmachine_and_safe_carry_their_authored_thresholds() {
 /// ничего не добавляет; мудрость ровно 60 (порог не достигнут) — отказ и пусто.
 #[test]
 fn hacking_china_towns_bmachine_yields_its_contents_once() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let path = game_dir().join("Data_unpacked/kdr_maps/Maps/china_town.mllev");
     let bytes = std::fs::read(&path).expect("china_town.mllev читается");
     let document = LevelDocument::parse("china_town", &bytes).expect("china_town разбирается");

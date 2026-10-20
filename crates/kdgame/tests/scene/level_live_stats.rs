@@ -8,15 +8,15 @@
 //! ходьбы и показом веса листа/прилавка, из текущего инвентаря и каналов.
 
 use crate::common::game_dir;
+use kdgame::testkit::body_by_name;
+use kdgame::testkit::press_key;
 use std::rc::Rc;
 use std::time::Duration;
 
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::items::ItemTables;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use winit::keyboard::KeyCode;
 
 const WIDTH: i32 = 800;
@@ -43,13 +43,7 @@ fn load(seed: u32) -> Option<GameScene> {
 }
 
 fn tick(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(50), &mut ctx);
 }
 
@@ -58,37 +52,6 @@ fn tick(scene: &mut GameScene) {
 /// таблицы.
 fn sync_sheet(scene: &mut GameScene) {
     let _ = scene.debug_interface_picture_keys();
-}
-
-fn press_key(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    for state in [
-        skin_ui::scene::UiElementState::Pressed,
-        skin_ui::scene::UiElementState::Released,
-    ] {
-        scene.on_event(
-            skin_ui::scene::UiEvent::Key {
-                code,
-                state,
-                repeat: false,
-            },
-            &mut ctx,
-        );
-    }
-}
-
-fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
-    scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == sys_name)
-        .map(|(number, _)| number)
-        .unwrap_or_else(|| panic!("на уровне стоит {sys_name}"))
 }
 
 fn set_rounds(scene: &mut GameScene, body: usize, tables: &ItemTables, count: i32) {

@@ -89,9 +89,7 @@ fn sweep_h_house_hex_points() {
     let Some(mut scene) = h_house_with_a_mouse() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.debug_pin_combat_mode(Some(false));
     scene.set_path_preview(true);
     let mut hits: Vec<((i32, i32), usize, usize)> = Vec::new();
@@ -161,9 +159,7 @@ fn dropping_the_selection_leaves_no_grey_route_behind() {
     let Some(mut scene) = h_house_with_a_mouse() else {
         return;
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let ((x, y), hovered) = H_HOUSE_HEX_POINTS[0];
 
     move_mouse(&mut scene, &mut ctx, x, y);

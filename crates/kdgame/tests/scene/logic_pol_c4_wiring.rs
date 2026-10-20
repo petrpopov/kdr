@@ -12,9 +12,7 @@ use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCmd, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuScene, SceneCmd, UiElementState, UiEvent};
 use std::rc::Rc;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
@@ -30,15 +28,9 @@ fn install_campaign(source: &str) {
 /// Run `frames` REAL frames of the level: [`GpuScene::tick`], the same call the window loop makes.
 /// Answers the LAST command the scene returned, so a test can see a level change happen.
 fn run_frames(scene: &mut GameScene, frames: usize) -> SceneCmd {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut last = SceneCmd::Continue;
     for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         last = scene.tick(Duration::from_millis(50), &mut ctx);
     }
     last
@@ -48,13 +40,7 @@ fn run_frames(scene: &mut GameScene, frames: usize) -> SceneCmd {
 /// формулу, а не путь до неё.
 /// `Y` и `N` — те же скан-коды, что читает `QuestionBox::on_event` (слот 37, `sub_477370`).
 fn answer_recruit(scene: &mut GameScene, yes: bool) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.on_event(
         UiEvent::Key {
             code: if yes { KeyCode::KeyY } else { KeyCode::KeyN },
@@ -386,15 +372,9 @@ fn the_verb_level_really_asks_for_another_map() {
         "nothing yet asked"
     );
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut switched = false;
     for _ in 0..20 {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         // The request is parked by `pump_campaign` and served by the tail of the SAME `tick`, so a
         // frame that returns `Switch` is the frame the act ran on.
         if matches!(
@@ -479,8 +459,7 @@ fn disable_level_really_shuts_the_way_out_of_h_house() {
         return;
     };
     let Some(hex) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     let open = scene.debug_party_exit();
     assert!(
@@ -917,13 +896,7 @@ fn the_number_row_and_the_panel_agree_on_who_is_first() {
         .copied()
         .expect("панель обязана иметь хотя бы одну строку");
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.on_event(
         UiEvent::Key {
             code: KeyCode::Digit1,

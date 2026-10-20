@@ -13,9 +13,7 @@ fn layout(edit: impl FnOnce(&mut options::Keymap)) -> SceneKeymap {
 fn a_rebound_hotkey_fires_on_the_new_key_only() {
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.keymap = layout(|keymap| keymap.set("next_squad", &["KeyU"]));
     scene.deselect();
     scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
@@ -29,9 +27,7 @@ fn a_rebound_hotkey_fires_on_the_new_key_only() {
 #[test]
 fn a_rebound_hold_key_holds_on_the_new_key() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.keymap = layout(|keymap| keymap.set("show_labels", &["KeyU"]));
     scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
     assert!(!scene.input.pressed.tab);
@@ -55,9 +51,7 @@ fn a_rebound_squad_slot_key_selects_that_slot() {
 fn a_rebound_cheat_stays_behind_developer_mode() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.keymap = layout(|keymap| keymap.set("god_squad", &["KeyU"]));
     let god_before = scene.debug.god_teams.contains(squad::PLAYER_TEAM);
     crate::core::dev_mode::set_thread_override(Some(false));

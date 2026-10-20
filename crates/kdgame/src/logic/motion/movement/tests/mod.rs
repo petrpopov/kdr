@@ -698,8 +698,7 @@ fn load_dwarf_species() -> Option<Species> {
 #[test]
 fn walking_clip_pool_reads_walk_turn_and_stay_off_the_real_simple_stand_block() {
     let Some(species) = load_dwarf_species() else {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
+        panic!("KDR game dir unavailable");
     };
     let class = WeaponClass::Freehands;
     let stance = Stance::SimpleStand;
@@ -737,8 +736,7 @@ fn walking_clip_pool_reads_walk_turn_and_stay_off_the_real_simple_stand_block() 
 #[test]
 fn walking_clip_pool_crouched_run_equals_crouched_walk_on_real_data() {
     let Some(species) = load_dwarf_species() else {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
+        panic!("KDR game dir unavailable");
     };
     let class = WeaponClass::Freehands;
 

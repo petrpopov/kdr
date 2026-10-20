@@ -25,9 +25,7 @@ fn the_tilde_opens_the_console_and_give_hands_out_sets_and_single_names() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
     let fighter = squad_body(&scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     let before = backpack_things(&scene, fighter).len();
     let purse_before = scene.trade.purse.amount();
@@ -83,9 +81,7 @@ fn an_open_console_keeps_every_key_away_from_the_game_and_escape_only_closes_it(
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
     let fighter = squad_body(&scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.debug_set_body_health(fighter, 3);
     let health_before = scene.body(fighter).health;
@@ -139,9 +135,7 @@ fn the_console_commands_god_life_get_level_and_help_answer() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
     let fighter = squad_body(&scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
 
@@ -180,9 +174,7 @@ fn the_console_commands_god_life_get_level_and_help_answer() {
 fn the_tilde_does_nothing_outside_developer_mode_and_the_console_closes_itself() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // Изоляция: ключ консоли иначе читается из настоящего `system.cfg` машины (у владельца он включён).
@@ -217,9 +209,7 @@ fn cheat_commands_refuse_without_developer_mode_and_safe_ones_work() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
     let fighter = squad_body(&scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     crate::core::dev_mode::set_thread_override(Some(false));
     crate::core::dev_mode::set_console_thread_override(Some(true));
@@ -268,9 +258,7 @@ fn cheat_commands_refuse_without_developer_mode_and_safe_ones_work() {
 fn the_console_key_opens_the_console_without_developer_mode() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // Ни режима разработчика, ни ключа консоли: тильда молчит.
@@ -310,9 +298,7 @@ fn console_links_highlight_under_the_cursor_and_a_click_opens_them() {
     crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
     assert!(scene.console_open());

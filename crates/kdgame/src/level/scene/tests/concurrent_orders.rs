@@ -353,9 +353,7 @@ fn send_b_live(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, pair: &Pair) {
 #[test]
 fn live_events_select_the_second_by_his_panel_and_send_him_while_the_first_walks() {
     let (mut scene, pair) = pair(true);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     send_a(&mut scene, &pair);
     let (x, y) = monitor_point_of(&mut scene, pair.b);
     live_click(&mut scene, &mut ctx, x, y);
@@ -369,9 +367,7 @@ fn live_events_select_the_second_by_his_panel_and_send_him_while_the_first_walks
 #[test]
 fn live_events_select_the_second_by_his_body_and_send_him_while_the_first_walks() {
     let (mut scene, pair) = pair(true);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     send_a(&mut scene, &pair);
     let chest = Vec3::from_array(scene.body(pair.b).position) + Vec3::Z * 1.2;
     let (x, y) = screen_of(&scene, chest);
@@ -401,9 +397,7 @@ fn live_events_select_the_second_by_his_body_and_send_him_while_the_first_walks(
 fn live_events_send_the_second_while_the_first_walks_in_combat_too() {
     let (mut scene, pair) = pair(true);
     scene.debug_pin_combat_mode(Some(true));
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     send_a(&mut scene, &pair);
     let (x, y) = monitor_point_of(&mut scene, pair.b);
     live_click(&mut scene, &mut ctx, x, y);
@@ -429,9 +423,7 @@ fn ticked_click(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
 #[test]
 fn live_events_and_real_frames_send_two_soldiers_one_after_another() {
     let (mut scene, pair) = pair(true);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.tick(FRAME, &mut ctx);
     let avoid_b = [scene.body(pair.b).hex];
     let ((x, y), _) = live_floor_point_for(&mut scene, &mut ctx, pair.a, &avoid_b);

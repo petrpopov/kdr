@@ -44,8 +44,7 @@ fn group_items(scene: &GameScene, number: usize, group: Group) -> Vec<Carried> {
 #[test]
 fn a_hero_respawned_by_name_comes_back_with_his_gear_experience_and_training() {
     let Some(mut scene) = load_prison() else {
-        eprintln!("prison.mllev недоступна — тест пропущен");
-        return;
+        panic!("prison.mllev недоступна —");
     };
     assert!(
         body_named(&scene, "job").is_none(),
@@ -173,8 +172,7 @@ fn a_hero_respawned_by_name_comes_back_with_his_gear_experience_and_training() {
 #[test]
 fn a_non_hero_leaves_no_record() {
     let Some(mut scene) = load_prison() else {
-        eprintln!("prison.mllev недоступна — тест пропущен");
-        return;
+        panic!("prison.mllev недоступна —");
     };
     let Some(enemy) = scene.body_numbers().find(|&number| {
         let body = scene.body(number);
