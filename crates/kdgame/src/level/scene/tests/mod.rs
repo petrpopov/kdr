@@ -43,6 +43,7 @@ mod disarmed_driver;
 mod doors;
 mod first_phrase;
 mod floor_height;
+mod god_mode;
 mod grid_overlay;
 mod hero_return;
 mod hex_inspector;

@@ -90,7 +90,7 @@ pub enum Cmd {
 /// `sandbox`-команды — тонкие обёртки над `#[doc(hidden)]`-швами [`kdgame::level::scene::GameScene`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum SandboxCmd {
-    /// `sandbox god <team|имя> on|off` — тело/команда перестаёт умирать от пуль.
+    /// `sandbox god <team|имя> on|off` — тело/команда перестаёт умирать от любого урона (ОЗ не ниже 1).
     God { who: String, on: bool },
     /// `sandbox teleport <имя> <hex>`.
     Teleport { name: String, hex: u32 },

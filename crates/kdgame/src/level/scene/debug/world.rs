@@ -316,7 +316,7 @@ impl GameScene {
         }
     }
 
-    /// Режим «бога» headless-прогона: тела команды `team` (или одно тело `number`) не умирают от пуль — ОЗ зажимается на `1`. У оригинала режима нет; отладочный шов порта в ряду `-sandbox` и `-possess-any`. Пишется здесь, читается в [`Self::apply_bullet_arrival`].
+    /// Режим «бога»: тела команды `team` (или одно тело `number`) не умирают ни от чего — ОЗ зажимается на `1` на каждом писателе урона ([`Self::god_floor`]); при защите `player` — и техника под управлением отряда. У оригинала режима нет; отладочный шов порта в ряду `-sandbox` и `-possess-any`.
     #[doc(hidden)]
     pub fn debug_god_mode(&mut self, team: Option<&str>, number: Option<usize>, on: bool) {
         match (team, number) {
@@ -338,7 +338,7 @@ impl GameScene {
         }
     }
 
-    /// Чит-клавиша `Q`: тумблер неуязвимости ВСЕЙ команды игрока — тот же [`DebugFlags::god_teams`], что у `sandbox god player on|off`; возвращает НОВОЕ состояние. Множество читает только [`Self::apply_bullet_arrival`] (зажим урона на 1 ОЗ), выключенное состояние обычный путь не меняет.
+    /// Чит-клавиша `Q`: тумблер неуязвимости ВСЕЙ команды игрока — тот же [`DebugFlags::god_teams`], что у `sandbox god player on|off`; возвращает НОВОЕ состояние. Множество читает [`Self::god_protects`] (зажим любого урона на 1 ОЗ), выключенное состояние обычный путь не меняет.
     #[doc(hidden)]
     pub fn debug_god_squad_toggle(&mut self) -> bool {
         let on = !self.debug.god_teams.contains(squad::PLAYER_TEAM);
@@ -416,16 +416,17 @@ impl GameScene {
         touched
     }
 
-    /// Чит-клавиша `O`: живым бойцам отряда С БАЛАНСОМ ОД записать `current_mp = mp_cheat` — та же дверь, что `sandbox mp` ([`Self::debug_set_current_mp`]), плюс сброс кеша оверлея бюджета, как у [`Self::begin_side_turn`]. Возвращает, скольких задело.
+    /// Чит-клавиша `O`: живым бойцам отряда и технике под его управлением ([`Self::under_squad_control`]: машина с экипажем отряда, взломанный робот) С БАЛАНСОМ ОД записать `current_mp = mp_cheat` — та же дверь, что `sandbox mp` ([`Self::debug_set_current_mp`]), плюс сброс кеша оверлея бюджета, как у [`Self::begin_side_turn`]. Возвращает, скольких задело.
     /// Живёт до конца хода: [`Self::begin_side_turn`] переписывает баланс присваиванием из родного снимка (`turn::mp_restore`).
     #[doc(hidden)]
     pub fn debug_cheat_squad_mp(&mut self, mp_cheat: i32) -> usize {
         let targets: Vec<usize> = self
             .body_numbers()
             .filter(|&number| {
-                self.try_body(number).is_some_and(|body| {
-                    body.team == squad::PLAYER_TEAM && !body.is_gone() && body.current_mp.is_some()
-                })
+                self.under_squad_control(number)
+                    && self
+                        .try_body(number)
+                        .is_some_and(|body| !body.is_gone() && body.current_mp.is_some())
             })
             .collect();
         let mut touched = 0;

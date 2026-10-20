@@ -154,3 +154,70 @@ pub(in crate::level::scene) const CHEAT_HP: i32 = 999;
 
 /// Очки действия, которые чит-клавиша `O` записывает живым бойцам отряда «на ход» — до ближайшего начала хода стороны.
 pub(in crate::level::scene) const CHEAT_MP: i32 = 999;
+
+/// Режим «бога» и общий предикат «тело под управлением отряда». Порт-онли: у оригинала ни режима, ни чит-клавиш нет.
+impl GameScene {
+    /// Боец или техника, которой распоряжается отряд игрока: сторона записи реестра — отряд (посадка ничейной машины перекрашивает слово носителя, [`Self::board_carrier`]; взломанный робот получает сторону отряда целиком), строка `team == player`, или в экипаже сидит боец отряда (счётчик `player_aboard` либо обход пассажиров — у машины с экипажем строка `team` остаётся `none`).
+    pub(in crate::level::scene) fn under_squad_control(&self, number: usize) -> bool {
+        self.on_squad_side(number)
+            || self
+                .world
+                .entities
+                .payload(number)
+                .is_some_and(|body| body.player_aboard > 0)
+            || self.crew_matches(number, |passenger| self.on_squad_side(passenger))
+    }
+
+    /// Сторона отряда по слову реестра или по строке `team`.
+    fn on_squad_side(&self, number: usize) -> bool {
+        self.world
+            .entities
+            .entry(number)
+            .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD)
+            || self
+                .try_body(number)
+                .is_some_and(|body| body.team == squad::PLAYER_TEAM)
+    }
+
+    /// Есть ли в экипаже носителя `carrier` пассажир, отвечающий `pred`.
+    fn crew_matches(&self, carrier: usize, pred: impl Fn(usize) -> bool) -> bool {
+        self.world
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                registry::ANY_TEAM,
+                registry::PLACE_IN_CARRIER,
+            )
+            .any(|(passenger, entry)| entry.payload().carrier() == Some(carrier) && pred(passenger))
+    }
+
+    /// Защищено ли тело режимом «бога» ([`DebugFlags::god_teams`]/[`DebugFlags::god_bodies`]): названо поимённо, его строка `team` в списке, или (при защите команды `player`) оно под управлением отряда ([`Self::under_squad_control`] — машина с экипажем отряда, взломанный робот). Носитель защищённого пассажира защищён тоже: иначе гибель машины уносит экипаж ([`Self::retire_crew_of`]).
+    pub(in crate::level::scene) fn god_protects(&self, number: usize) -> bool {
+        if self.debug.god_teams.is_empty() && self.debug.god_bodies.is_empty() {
+            return false;
+        }
+        let named = |n: usize| {
+            self.debug.god_bodies.contains(&n)
+                || self
+                    .try_body(n)
+                    .is_some_and(|body| self.debug.god_teams.contains(&body.team))
+        };
+        named(number)
+            || (self.debug.god_teams.contains(squad::PLAYER_TEAM)
+                && self.under_squad_control(number))
+            || self.crew_matches(number, named)
+    }
+
+    /// Единая проверка «бога» на каждом писателе урона (пуля, взрыв гранаты и снаряда, взрыв погибшей техники, огонь на шаге и в начале хода): защищённое тело не опускается ниже 1 ОЗ. Урон считается честно, зажимается только итог. Отвечает, сработал ли зажим.
+    pub(in crate::level::scene) fn god_floor(
+        &self,
+        number: usize,
+        health: &mut crate::logic::health::Health,
+    ) -> bool {
+        if health.current >= 1 || !self.god_protects(number) {
+            return false;
+        }
+        health.current = 1;
+        true
+    }
+}

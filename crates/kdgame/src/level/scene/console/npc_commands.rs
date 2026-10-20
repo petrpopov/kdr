@@ -328,7 +328,9 @@ fn ap(scene: &mut GameScene, args: &[&str]) -> Reply {
     // Стандартный запас хода — снимок начала хода тела (`turn_start_mp`), тот же, из которого игра присваивает очки каждой стороне ({ДИЗ 0x5573E1}, `turn::mp_restore`).
     let squad: Vec<usize> = scene
         .bodies()
-        .filter(|(_, body)| alive(body) && is_squad(body) && body.current_mp.is_some())
+        .filter(|&(number, body)| {
+            alive(body) && scene.under_squad_control(number) && body.current_mp.is_some()
+        })
         .map(|(number, _)| number)
         .collect();
     let mut touched = 0;

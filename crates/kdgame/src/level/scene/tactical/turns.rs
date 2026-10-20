@@ -525,6 +525,13 @@ impl GameScene {
         ground_fire: Option<(usize, f32)>,
     ) -> Option<BodyTurnNotes> {
         // ВХОДНОЙ СТОРОЖ `{ДИЗ 0x530733..0x530741}`: пула нет или HP уже 0 — тихий возврат из обработчика тела (je 0x530991, обычный эпилог) БЕЗ смерти: убитое до своего хода тело шагов не получает, но и не «умирает повторно».
+        // Режим «бога» ([`Self::god_floor`]) читается ДО займа placement: огонь и периодический урон защищённого не убивают.
+        let god = self.god_protects(index);
+        let floor = |health: &mut crate::logic::health::Health| {
+            if god && health.current < 1 {
+                health.current = 1;
+            }
+        };
         let placement = self.try_body_mut(index)?;
         let mut health = placement.health?;
         if health.is_dead() {
@@ -553,6 +560,7 @@ impl GameScene {
         // Пропорциональная половина rescale (`sub_526BE0`) не переносится: каналы точности `пул+0x28/+0x34` порт не ведёт.
         if placement.periodic_damage != 0 {
             health.apply_delta(-placement.periodic_damage);
+            floor(&mut health);
             placement
                 .stat_penalties
                 .apply(placement.periodic_damage, health.current == health.max);
@@ -596,6 +604,7 @@ impl GameScene {
                 {
                     let before = health.current;
                     health.apply_delta(-points);
+                    floor(&mut health);
                     placement
                         .stat_penalties
                         .after_health_change(health.current - before, health);

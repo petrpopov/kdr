@@ -96,7 +96,8 @@ impl GameScene {
                 halt = true;
                 continue;
             }
-            if !self.hostile_between(walker, victim) {
+            // Режим «бога» ([`Self::god_protects`]): защищённый не давится — машина встаёт, как перед своим.
+            if !self.hostile_between(walker, victim) || self.god_protects(victim) {
                 // Мирный/свой под стопой не давится, машина останавливается.
                 halt = true;
                 continue;
@@ -165,6 +166,7 @@ impl GameScene {
         let before = health.current;
         let mut after = health;
         after.apply_delta(-points);
+        self.god_floor(walker, &mut after);
         let died = after.is_dead();
         let placement = self.body_mut(walker);
         placement

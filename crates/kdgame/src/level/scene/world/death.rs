@@ -442,7 +442,14 @@ impl GameScene {
                 vehicle: placement.is_vehicle,
             })
             .collect();
-        let hits = crate::logic::blast::deliver(&blast, &inv, &targets);
+        let mut hits = crate::logic::blast::deliver(&blast, &inv, &targets);
+        // Режим «бога» ([`Self::god_floor`]): взрыв погибшей машины защищённых не убивает.
+        for hit in &mut hits {
+            if self.god_floor(hit.id as usize, &mut hit.health_after) {
+                hit.died = false;
+                hit.torn_apart = false;
+            }
+        }
         eprintln!(
             "kdr level {}: vehicle death blast at {point:?}: r {radius}, dmg {damage:?}, \
              {} bodies caught",
