@@ -30,6 +30,8 @@ objc2-foundation = { workspace = true }
 [dev-dependencies]
 # Пути к данным игр для тестов (переменные окружения, одно место определения).
 kdr_test_paths = { path = "../test_paths" }
+# Разбор и проверка WGSL окна без видеокарты (та же версия, что у wgpu 22).
+naga = { version = "22", features = ["wgsl-in"] }
 
 [lints]
 workspace = true
