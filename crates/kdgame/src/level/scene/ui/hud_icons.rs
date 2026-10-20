@@ -310,23 +310,7 @@ impl GameScene {
         if name.is_empty() || self.ui.fonts.is_resolved(name) {
             return;
         }
-        let path = self
-            .level
-            .assets
-            .asset(&crate::model::font_mgr::FontMgr::path(name));
-        let font = match std::fs::read(&path) {
-            Ok(bytes) => match crate::model::font::Font::parse(name, &bytes) {
-                Ok(font) => Some(font),
-                Err(error) => {
-                    eprintln!("kdrport: interface font unreadable: {error}");
-                    None
-                }
-            },
-            Err(error) => {
-                eprintln!("kdrport: no interface font ({}): {error}", path.display());
-                None
-            }
-        };
+        let font = crate::model::font_mgr::load_face_logged(&self.level.assets, name);
         if let Some(font) = font.clone() {
             self.ui.resources.insert_font(name, font);
         }

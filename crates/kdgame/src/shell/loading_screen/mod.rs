@@ -122,11 +122,6 @@ pub fn loading_pictures(assets: &Assets) -> (Vec<String>, Vec<String>) {
     (backgrounds, fills)
 }
 
-/// Картинки интерфейса грузятся ТЕМ ЖЕ вызовом, что у [`crate::shell::scenes`], — с ключом прозрачности: голубой (`skin_ui::tga::SOURCE_COLOR_KEY`) — прозрачность, оригинал вешает на каждую 2D-поверхность `DDCKEY_SRCBLT` (`0x4BCA70`). У `OptionsScreenView` был свой загрузчик без ключа, тест упал `left: 1465, right: 0` только после слияния; отдельного загрузчика здесь быть не должно.
-fn load_picture(assets: &Assets, logical: &str) -> Option<Canvas> {
-    skin_ui::tga::decode_picture(&std::fs::read(assets.asset(logical)).ok()?).ok()
-}
-
 /// Заглушка `[PLEASE STAND BY]`: чёрный кадр и `hourglass.tga` по центру `((ширина - 340) / 2, (высота - 430) / 2)` = `(230, 85)` на 800×600.
 ///
 /// ОТСТУПЛЕНИЕ: в оригинале картинку кладёт `sub_492DF0` как побочный эффект ПЕРЕСОЗДАНИЯ УСТРОЙСТВА при переходе из режима меню (жёсткие 800×600) в режим игры (`system.video.width/height`) `{ДИЗ, единственный вызывающий — `sub_48E250`}`; порт живёт в одном окне и устройство не пересоздаёт — рисует ту же картинку на том же шве ПО РЕШЕНИЮ ПОРТА.
@@ -134,7 +129,7 @@ fn load_picture(assets: &Assets, logical: &str) -> Option<Canvas> {
 pub fn stand_by_frame(assets: &Assets) -> Canvas {
     let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
     canvas.fill(CLEAR_COLOR);
-    if let Some(hourglass) = load_picture(assets, HOURGLASS) {
+    if let Some(hourglass) = crate::shell::load_picture(assets, HOURGLASS) {
         let x = (CANVAS_WIDTH as i32 - HOURGLASS_WIDTH) / 2;
         let y = (CANVAS_HEIGHT as i32 - HOURGLASS_HEIGHT) / 2;
         canvas.blit_alpha(&hourglass, x, y);
@@ -188,9 +183,9 @@ impl LoadingScreen {
             .unwrap_or_default();
         let level_name = level_display_name(assets, level);
         Ok(LoadingScreen {
-            background: load_picture(assets, &background_logical),
+            background: crate::shell::load_picture(assets, &background_logical),
             background_logical,
-            fill: load_picture(assets, &fill_logical),
+            fill: crate::shell::load_picture(assets, &fill_logical),
             fill_logical,
             font: load_font(assets, TITLE_FONT),
             rect,
@@ -727,9 +722,7 @@ fn level_display_name(assets: &Assets, level: &str) -> String {
 
 /// `fonts/<name>.mlf` — путь, который строит `FontMgr::Get` (`sub_4B9130`); арифметику держит [`Assets::font`].
 pub(crate) fn load_font(assets: &Assets, name: &str) -> Option<Font> {
-    let path = assets.font(name);
-    let bytes = std::fs::read(&path).ok()?;
-    Font::parse(&path.display().to_string(), &bytes).ok()
+    crate::model::font_mgr::load_face(assets, name)
 }
 
 /// Заливка полосы: картинка в левом верхнем углу прямоугольника, обрезка по `right` ([`fill_width`]) и по низу: шипнутая `progress_00.tga` `601×19`, прямоугольник `600×17`, лишнее в оригинале съедает виджет-обёртка (`image` внутри `progress`).

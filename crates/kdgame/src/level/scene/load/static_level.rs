@@ -303,26 +303,11 @@ fn load_interface_face(
     fonts: &mut crate::model::font_mgr::FontMgr,
     resources: &mut crate::level::ui::UiResources,
 ) {
-    use crate::model::font::Font;
-    use crate::model::font_mgr::FontMgr;
     if fonts.is_resolved(name) {
         return;
     }
     // `FontMgr::Get` сам строит `fonts/<name>.mlf` (`sub_4B9130`); разрешение через индекс оверлея позволяет моду поставлять собственную гарнитуру.
-    let path = assets.asset(&FontMgr::path(name));
-    let font = match std::fs::read(&path) {
-        Ok(bytes) => match Font::parse(name, &bytes) {
-            Ok(font) => Some(font),
-            Err(error) => {
-                eprintln!("kdrport: interface font unreadable: {error}");
-                None
-            }
-        },
-        Err(error) => {
-            eprintln!("kdrport: no interface font ({}): {error}", path.display());
-            None
-        }
-    };
+    let font = crate::model::font_mgr::load_face_logged(assets, name);
     if let Some(font) = font.clone() {
         resources.insert_font(name, font);
     }

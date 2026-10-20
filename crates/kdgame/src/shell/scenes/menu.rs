@@ -194,7 +194,7 @@ impl MenuScene {
         if let Some(background) = screen
             .background
             .as_deref()
-            .and_then(|rel| load_tga(&self.assets.asset(rel)))
+            .and_then(|rel| crate::shell::load_picture(&self.assets, rel))
         {
             self.background.blit_opaque(&background, 0, 0);
         }
@@ -213,7 +213,7 @@ impl MenuScene {
                         self.hotspot_names.push(widget.name.clone());
                         // Реальные `button_sound_*` виджета вместо умолчания — параллельный список звуков ([`WidgetSounds`]).
                         self.hotspot_sounds.push(WidgetSounds::from_columns(sounds));
-                    } else if let Some(image) = load_tga(&self.assets.asset(&images[0])) {
+                    } else if let Some(image) = crate::shell::load_picture(&self.assets, &images[0]) {
                         self.static_images
                             .push((image, widget.region.x0, widget.region.y0));
                     }
@@ -239,7 +239,7 @@ impl MenuScene {
                     }
                 }
                 WidgetKind::Image { image } | WidgetKind::Link { image, .. } => {
-                    if let Some(image) = load_tga(&self.assets.asset(image)) {
+                    if let Some(image) = crate::shell::load_picture(&self.assets, image) {
                         self.static_images
                             .push((image, widget.region.x0, widget.region.y0));
                     }
@@ -781,11 +781,6 @@ pub(super) fn rect_tuple(widget: &Widget) -> (i32, i32, i32, i32) {
     )
 }
 
-/// Картинки меню — 2D-картинки движка, грузятся С КЛЮЧОМ ПРОЗРАЧНОСТИ ([`skin_ui::tga::SOURCE_COLOR_KEY`]): оригинал вешает `DDCKEY_SRCBLT` с голубым из масок формата экрана (`0x4BCA70`); без него «ВИДЕО» — сплошной голубой прямоугольник (1698 из 2650 пикселей ключевые).
-pub(super) fn load_tga(path: &std::path::Path) -> Option<Canvas> {
-    skin_ui::tga::decode_picture(&std::fs::read(path).ok()?).ok()
-}
-
 pub(super) fn make_hotspot(
     assets: &Assets,
     widget: &Widget,
@@ -796,7 +791,7 @@ pub(super) fn make_hotspot(
         if rel.is_empty() {
             None
         } else {
-            load_tga(&assets.asset(rel))
+            crate::shell::load_picture(assets, rel)
         }
     };
     Hotspot::new(
