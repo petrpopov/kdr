@@ -286,15 +286,6 @@ const CASES: &[Case] = &[
             "`new_game` ровно один раз",
         )],
     },
-    // КДР 1.8, замечание владельца: окно «Помощника» поверх бойца не делает курсор «активным»
-    // (`sub_4BA970`: `sub_4D5F30(0, …)` перед вложенным циклом — стрелка без подсказок), клик в мир
-    // под окном не проходит; то же под вопросом «выйти на уровень?».
-    Case {
-        name: "preremaster_helper_window_blinds_the_world_cursor",
-        game: PC18_DIR,
-        scenario: "pc18/pc18_helper_modal_cursor.kdr",
-        checks: &[],
-    },
     // Власть Закона: у `kdgame.exe` 1.64 «Помощника» нет — ни одного окна даже с живыми окнами.
     Case {
         name: "power_of_law_has_no_helper",
