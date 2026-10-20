@@ -829,7 +829,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// ≙ `sub_46AF10` → `sub_46BCE0` — имя ролика без пути и расширения отдаётся плеер-листу; плеер
     /// КРУТИТСЯ ЗДЕСЬ (вложенный цикл оригинала). У порта цикла нет: плеер поднимается оверлеем
     /// `ShellState::movie`, акт ([`crate::logic::pol::world::ScriptWorld::movie_playing`]) и тик ждут
-    /// конца. Плёнка — [`FilmScene`] (`video::ClipSource` по самому `.bik` + его звуковая
+    /// конца. Плёнка — [`FilmScene`] (`crate::data::clip::ClipSource` по самому `.bik` + его звуковая
     /// дорожка); тема уровня срезана (`stop_theme` +
     /// [`MusicDirector::film_cut_theme`](crate::logic::music::MusicDirector::film_cut_theme)), возвращается `Self::resume_level_theme`; пометка
     /// просмотренности — ДО открытия, как верхний цикл `sub_46BCE0`

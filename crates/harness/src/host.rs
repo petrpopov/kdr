@@ -142,7 +142,7 @@ impl Host {
                 .films
                 .iter()
                 .filter_map(|name| {
-                    video::ClipSource::open(&assets.film(name)).map(|source| {
+                    kdgame::data::clip::ClipSource::open(&assets.film(name)).map(|source| {
                         // Харнесс — безголовый инструмент: неоткрывшиеся плёнки тихо
                         // пропускаются (карточка ошибки §A10 — поведение ЖИВОЙ игры, в
                         // прогонах она лишь тратит кадры).

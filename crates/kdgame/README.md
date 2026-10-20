@@ -79,7 +79,7 @@ KDR_CAPTURE_DIR=/tmp/kdr_capture \
 - `src/core/` — platform-free CLI/config/menu/boot models; safe Rust and unit/golden tested.
 - `src/shell/` — instance lock, data-overlay resolution, `FilmScene`, `MenuScene`, and winit/wgpu
   orchestration on `skin_ui`.
-- `crates/video` — incremental Annex-B H.264 decoder implementing `skin_ui::scene::FrameSource`.
+- `kdgame::data::clip` — clip frames as `skin_ui::scene::FrameSource`: the game's `.bik` (crate `bink`), fallback — transcoded Annex-B H.264.
 - `skin_ui::scene` — generic scene driver and `VideoWidget`; contains no kdgame-specific knowledge.
 
 Unpacked game paths retain the original Windows VFS semantics: resources are searched across the
@@ -88,7 +88,7 @@ KDR overlay packs and stock `datavz` with case-insensitive component matching.
 ## Verification
 
 ```bash
-cargo test -p kdgame -p video -p skin_ui
+cargo test -p kdgame -p skin_ui
 KDR_GAME_DIR="$KDR_GAME_DIR" cargo test -p kdgame \
   --test menu_golden --test config_golden --test build_smoke --test visual_gate
 ```

@@ -176,12 +176,10 @@ mod tests {
     use super::*;
     use skin_ui::scene::FrameSource;
     use std::time::Duration;
-    /// Файл в папке игры (`KDR_GAME_DIR`); не задана — путь без папки, файла нет, тест
-    /// пропускается.
+    /// Файл в папке игры ([`crate::testkit::game_dir`]); перекодированного `.h264` бывает не в
+    /// каждой установке — тогда строка пропуска.
     fn in_game(relative: &str) -> std::path::PathBuf {
-        kdr_test_paths::var(kdr_test_paths::GAME_DIR)
-            .unwrap_or_default()
-            .join(relative)
+        crate::testkit::game_dir().join(relative)
     }
     fn clip() -> std::path::PathBuf {
         in_game("Video/intro.h264")
@@ -190,9 +188,11 @@ mod tests {
         in_game("binks-kdr/bink1.h264")
     }
     #[test]
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     fn decodes_frames_with_stable_dimensions() {
         if !clip().exists() {
-            return; // env-gated: skip without the transcoded asset
+            crate::testkit::skip::no_data(clip().display());
+            return;
         }
         let mut s = Openh264Source::open(&clip()).expect("open");
         let mut got = 0;
@@ -215,8 +215,10 @@ mod tests {
         assert!(got > 0, "decoded no frames");
     }
     #[test]
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     fn reads_fps_sidecar() {
         if !clip().exists() {
+            crate::testkit::skip::no_data(clip().display());
             return;
         }
         // intro is 30fps → period ~33ms, not the 15fps default.
@@ -224,8 +226,10 @@ mod tests {
         assert_eq!(s.period, Duration::from_micros(1_000_000 / 30));
     }
     #[test]
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     fn looping_source_never_finishes() {
         if !clip().exists() {
+            crate::testkit::skip::no_data(clip().display());
             return;
         }
         let mut s = Openh264Source::open(&clip()).expect("open").looping(true);
@@ -305,8 +309,10 @@ mod tests {
     /// Сквозной, env-gated: рядом с потоком лежит исходный `.bik` — источник обязан рапортовать
     /// НАТИВНЫЕ размеры (bink1: 95×52, а не 96×52 потока; intro: 800×600 без изменений).
     #[test]
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     fn native_dims_come_from_the_sibling_bik_header() {
         if !bink1().exists() || !clip().exists() {
+            crate::testkit::skip::no_data("bink1.h264 / intro.h264");
             return;
         }
         let mut bink = Openh264Source::open(&bink1()).expect("open bink1");

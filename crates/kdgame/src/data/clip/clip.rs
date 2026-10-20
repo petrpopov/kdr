@@ -6,7 +6,7 @@
 //! размер и звук в том же файле. `.h264` берётся, только если `.bik` нет рядом или он не
 //! разбирается — так старые каталоги, где остались лишь перекодированные файлы, продолжают
 //! работать.
-use crate::{BinkSource, Openh264Source};
+use super::{BinkSource, Openh264Source};
 use skin_ui::scene::FrameSource;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -38,6 +38,7 @@ impl ClipSource {
     }
 
     /// Играет ли ролик прямо из `.bik`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_bink(&self) -> bool {
         matches!(self, Self::Bink(_))
     }
@@ -78,18 +79,19 @@ impl FrameSource for ClipSource {
 mod tests {
     use super::*;
 
-    /// Папка игры (`KDR_GAME_DIR`); не задана — пустой путь, файлов в нём нет, тест пропускается.
+    /// Папка игры ([`crate::testkit::game_dir`]: без установки тест слоя `scene` падает).
     fn game() -> std::path::PathBuf {
-        kdr_test_paths::var(kdr_test_paths::GAME_DIR).unwrap_or_default()
+        crate::testkit::game_dir()
     }
 
     /// Сквозной, по данным: `.bik` берётся первым, даже если рядом лежит `.h264`; родной
     /// размер bink1 — 95×52, темп — 15 к/с из заголовка.
     #[test]
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     fn prefers_the_bik_and_reports_native_size() {
         let path = game().join("binks-kdr/bink1.bik");
         if !path.is_file() {
-            eprintln!("skip: нет {}", path.display());
+            crate::testkit::skip::no_data(path.display());
             return;
         }
         let mut clip = ClipSource::open(&path).expect("открылся");
@@ -102,10 +104,11 @@ mod tests {
 
     /// Петля не кончается: тянем больше кадров, чем в ролике.
     #[test]
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     fn looping_bink_never_finishes() {
         let path = game().join("binks-kdr/sign.bik");
         if !path.is_file() {
-            eprintln!("skip: нет {}", path.display());
+            crate::testkit::skip::no_data(path.display());
             return;
         }
         let mut clip = ClipSource::open(&path).unwrap().looping(true);
@@ -122,10 +125,11 @@ mod tests {
 
     /// Без петли ролик кончается ровно на своём числе кадров.
     #[test]
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     fn plain_bink_ends_after_its_frames() {
         let path = game().join("binks-kdr/sign.bik");
         if !path.is_file() {
-            eprintln!("skip: нет {}", path.display());
+            crate::testkit::skip::no_data(path.display());
             return;
         }
         let mut clip = ClipSource::open(&path).unwrap();

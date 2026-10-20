@@ -11,7 +11,7 @@ fn assets_resolve_screens_films_and_clips() {
         assets.screen_file("MainMenu"),
         base.join("scripts/interface/MainMenu.txt")
     );
-    // Файлов нет — пути к самим `.bik` (их и откроет `video::ClipSource`).
+    // Файлов нет — пути к самим `.bik` (их и откроет `crate::data::clip::ClipSource`).
     assert_eq!(assets.film("pub_logo"), base.join("Video/pub_logo.bik"));
     assert_eq!(
         assets.clip("binks-kdr/rain.bik"),

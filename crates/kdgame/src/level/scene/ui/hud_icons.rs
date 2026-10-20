@@ -216,7 +216,7 @@ impl GameScene {
         self.center_camera_on_body_over(position, CAMERA_SECONDS);
     }
 
-    /// Кадры значка журнала: `binks-kdr/sign.bik` оригинала играет Bink поверх виджета, порт декодирует тот же `.bik` (`video::ClipSource`) ОДИН раз в картинки `binks-kdr/sign.bik/<n>`. Нет ролика — значок молчит (кадров нет), как незагруженный `WidgetImage`.
+    /// Кадры значка журнала: `binks-kdr/sign.bik` оригинала играет Bink поверх виджета, порт декодирует тот же `.bik` (`crate::data::clip::ClipSource`) ОДИН раз в картинки `binks-kdr/sign.bik/<n>`. Нет ролика — значок молчит (кадров нет), как незагруженный `WidgetImage`.
     pub(in crate::level::scene) fn ensure_journal_sign(&mut self) {
         use skin_ui::scene::FrameSource;
         if self.ui.journal_sign.is_some() {
@@ -230,7 +230,7 @@ impl GameScene {
         let path = self.level.assets.clip(&clip);
         let mut keys = Vec::new();
         let mut period = 0.1_f32;
-        if let Some(mut source) = video::ClipSource::open(&path) {
+        if let Some(mut source) = crate::data::clip::ClipSource::open(&path) {
             period = source.frame_period().as_secs_f32();
             // Первый кадр отдаётся сразу, остальные — по одному на период; ролик в десять кадров, потолок защищает от немого зацикливания.
             while keys.len() < 600 {

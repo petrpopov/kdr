@@ -58,6 +58,7 @@ impl BinkSource {
     }
 
     /// Родные размеры кадра.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn dimensions(&self) -> (u32, u32) {
         self.dims
     }

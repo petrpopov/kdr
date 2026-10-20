@@ -120,7 +120,8 @@ impl GameScene {
     pub(in crate::level::scene) fn raise_story_film(&mut self, name: &str) -> Result<(), String> {
         // ≙ верхний цикл `sub_46BCE0`: пометка просмотренности — до открытия файла, из КОПИИ имени с расширением, как в таблице роликов (`episode2.bik`).
         crate::logic::movies::mark_watched([format!("{name}.bik")]);
-        let Some(source) = video::ClipSource::open(&self.level.assets.film(name)) else {
+        let Some(source) = crate::data::clip::ClipSource::open(&self.level.assets.film(name))
+        else {
             return Err(format!("movie({name}): ролик {name}.bik не открылся"));
         };
         // Тема уровня глохнет на время плёнки (`stop_theme`) + знание плеера о перерыве, чтобы после фильма она вернулась.
