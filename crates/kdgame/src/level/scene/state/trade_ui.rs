@@ -34,16 +34,7 @@ impl TradeUi {
     /// Запоминает [`Self::slot_table`] — `TradeSlots.txt`, та же дисциплина «грузить раз», что [`InventoryUi::ensure_slot_table`] у `InventorySlots.txt` (половина `dword_7111F0` конструктора `ShopFormImp`).
     /// Возвращает строку диагностики при отказе загрузки (в ленту её кладёт [`GameScene::tech_note`]).
     pub(in crate::level::scene) fn ensure_slot_table(&mut self, assets: &Assets) -> Option<String> {
-        if self.slot_table.is_some() {
-            return None;
-        }
-        match crate::logic::slots::SlotTable::load(assets, "TradeSlots") {
-            Ok(table) => {
-                self.slot_table = Some(table);
-                None
-            }
-            Err(error) => Some(format!("TradeSlots.txt не загрузился: {error}")),
-        }
+        super::inventory_ui::load_slot_table_once(&mut self.slot_table, assets, "TradeSlots")
     }
 
     /// Запоминает [`Self::trader_table`] — `Scripts/Logic/traders.txt`, читается раз по той же причине, что [`Self::ensure_slot_table`]: `buy`/`sell` ([`GameScene::trade_buy`]/[`GameScene::trade_sell`]) на каждом клике нужны [`crate::logic::trade::TraderInfo::trades`] и его карта факторов, а не сырой текст `traders.txt`.
