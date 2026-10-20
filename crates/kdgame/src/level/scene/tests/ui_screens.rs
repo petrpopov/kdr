@@ -1587,9 +1587,18 @@ fn the_roof_toggle_reads_its_state_from_the_hud_button() {
     let mut scene = real_h_house();
     let _ = scene.interface_overlay(1280, 720);
     let start = scene.world.floor_visibility;
-    assert_eq!(start, FloorVisibility::GroundOnly, "уровень открывается без крыш");
     assert_eq!(
-        scene.ui.hud.as_ref().expect("HUD загружен").toggle(ROOF_BUTTON),
+        start,
+        FloorVisibility::GroundOnly,
+        "уровень открывается без крыш"
+    );
+    assert_eq!(
+        scene
+            .ui
+            .hud
+            .as_ref()
+            .expect("HUD загружен")
+            .toggle(ROOF_BUTTON),
         1,
         "кнопка крыш горит вместе со снятыми крышами"
     );

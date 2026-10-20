@@ -367,7 +367,12 @@ impl GameScene {
             .groups
             .iter()
             .find(|group| group.def.name == "S_GROUND")
-            .and_then(|group| group.items.iter().find(|item| item.icon.contains(icon_part)))
+            .and_then(|group| {
+                group
+                    .items
+                    .iter()
+                    .find(|item| item.icon.contains(icon_part))
+            })
             .map(|item| item.rect)
         else {
             return false;

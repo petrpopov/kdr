@@ -222,6 +222,10 @@ mod tests {
             .journal
             .add_rec("next_quest", "Тема", "Запись")
             .expect("новый ключ");
-        assert_eq!(made.theme_id, save.journal.last_id + 1, "номера идут от сейва");
+        assert_eq!(
+            made.theme_id,
+            save.journal.last_id + 1,
+            "номера идут от сейва"
+        );
     }
 }
