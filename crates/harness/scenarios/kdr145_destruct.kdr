@@ -27,6 +27,10 @@ wait screen game timeout 1800
 wait screen DialogScreen timeout 900
 press Escape
 expect screen game
+# Вступительная сцена карты ещё в очереди актов: пока очередь непуста, форма игрока не
+# тикается ({ДИЗ 0x510260}, `game_form_held_by_script`, 781aa554) — клавиши и клик по
+# карте до игры не доходят. Ждём, пока скрипт отпустит игру.
+wait until script_holds no timeout 900
 sandbox spawn stormtrooper_2 4000
 sandbox team stormtrooper_2 player
 sandbox god stormtrooper_2 on
