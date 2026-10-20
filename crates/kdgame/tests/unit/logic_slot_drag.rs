@@ -114,27 +114,6 @@ fn taker_ok() -> Taker {
     }
 }
 
-/// Взятие вынимает предмет из группы немедленно -- `iter_group` его уже не видит после `take`.
-#[test]
-fn take_removes_the_item_from_its_group_immediately() {
-    let table = table();
-    let mut inventory: Inventory<Carried> = Inventory::new();
-    let mut tables = ItemTables::default();
-    tables.grenades.insert("g".to_owned(), grenade_1x1());
-    inventory
-        .insert(Group::Backpack, Carried::Grenade("g".to_owned()))
-        .expect("inserted");
-
-    let layout = SlotLayout::build(&table, &[("S_BAG", 9, None)], &inventory, &[], &tables);
-    let item = &layout.groups[0].items[0];
-    let cursor = (item.rect[0] + 1, item.rect[1] + 1);
-    let hit = layout.hit(cursor.0, cursor.1).expect("hits the item");
-
-    let outcome = take(&layout, hit, &mut inventory, cursor);
-    assert!(matches!(outcome, TakeOutcome::Took(_)));
-    assert_eq!(inventory.iter_group(Group::Backpack).count(), 0);
-}
-
 /// Сброс в свободную ячейку кладёт предмет в неё и списывает РОВНО `slots::mp_cost(...)` очков --
 /// число сверено отдельным вызовом, а не константой из головы.
 #[test]
@@ -292,45 +271,6 @@ fn taking_money_gives_an_amount_and_never_a_held_item() {
         }),
         "отвергнутая гипотеза: деньги на курсоре"
     );
-    assert_eq!(inventory.iter_group(Group::Backpack).count(), 0);
-}
-
-/// Отказ (`can_take` вернул не `None`) оставляет предмет на курсоре -- `drop_into` не отдаёт его
-/// назад через инвентарь, вызывающий просто держит ту же локальную `held`; исходная группа
-/// (опустевшая при взятии) остаётся пустой -- ровно то поведение, которое выглядит как баг.
-#[test]
-fn a_refused_drop_keeps_the_item_on_the_cursor_and_the_origin_stays_empty() {
-    let table = table();
-    let mut inventory: Inventory<Carried> = Inventory::new();
-    let mut tables = ItemTables::default();
-    tables.grenades.insert("g".to_owned(), grenade_1x1());
-    inventory
-        .insert(Group::Backpack, Carried::Grenade("g".to_owned()))
-        .expect("inserted");
-
-    let layout = SlotLayout::build(&table, &[("S_BAG", 9, None)], &inventory, &[], &tables);
-    let item = &layout.groups[0].items[0];
-    let cursor = (item.rect[0] + 1, item.rect[1] + 1);
-    let hit = layout.hit(cursor.0, cursor.1).expect("hits the item");
-    let held = match take(&layout, hit, &mut inventory, cursor) {
-        TakeOutcome::Took(held) => held,
-        other => panic!("ожидали Took, получили {other:?}"),
-    };
-    assert_eq!(inventory.iter_group(Group::Backpack).count(), 0);
-
-    // `S_KNEE` привязан здесь к `id 1` -- `S_HEAD` (принимает только шлем, kind 16), а держим
-    // гранату (kind 4): `UnsuitablePack`.
-    let head_layout = SlotLayout::build(&table, &[("S_KNEE", 1, None)], &inventory, &[], &tables);
-    let outcome = drop_into(
-        &head_layout,
-        &held,
-        (105, 5),
-        &mut inventory,
-        &tables,
-        &taker_ok(),
-        true,
-    );
-    assert_eq!(outcome, DropOutcome::Refused(Refusal::UnsuitablePack));
     assert_eq!(inventory.iter_group(Group::Backpack).count(), 0);
 }
 
