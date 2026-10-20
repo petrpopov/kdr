@@ -79,6 +79,7 @@ impl<'a> Fields<'a> {
 
     /// Следующее слово без чтения.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn peek_u32(&self) -> Option<u32> {
         self.bytes
             .get(self.at..self.at + 4)

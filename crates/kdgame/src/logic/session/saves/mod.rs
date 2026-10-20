@@ -761,6 +761,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<SaveData, SaveError> {
 ///
 /// # Errors
 /// Как у [`load_from_file`], плюс отказы перевода `.sav` ([`msav::import`]).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn from_bytes_with(bytes: &[u8], assets: &Assets) -> Result<SaveData, SaveError> {
     if msav::looks_like_msav(bytes) {
         return msav::import(bytes, assets).map(|(data, _)| data);
@@ -772,6 +773,7 @@ pub fn from_bytes_with(bytes: &[u8], assets: &Assets) -> Result<SaveData, SaveEr
 ///
 /// # Errors
 /// Как у [`load_from_file`], плюс отказы перевода `.sav`.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn load_from_file_with(path: impl AsRef<Path>, assets: &Assets) -> Result<SaveData, SaveError> {
     let path = path.as_ref();
     let bytes = std::fs::read(path).map_err(SaveError::Io)?;

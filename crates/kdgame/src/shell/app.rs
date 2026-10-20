@@ -2,6 +2,7 @@
 use crate::core::boot::{BootPlan, GameRoute, Route};
 use crate::core::cli::LaunchOptions;
 use crate::core::config::{SystemConfig, WindowMode};
+use crate::data::clip::ClipSource;
 use crate::data::Assets;
 use crate::level::scene::{DebugOptions, GameScene};
 use crate::shell::instance::InstanceGuard;
@@ -11,7 +12,6 @@ use skin_ui::scene::SceneNode;
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use skin_ui::window::WindowPolicy;
 use std::rc::Rc;
-use video::ClipSource;
 
 /// Размер окна порта берётся из настроек порта ([`SystemConfig::window`], ключи `port.window.*` общего файла `port.cfg`, {ОТСТ решение владельца}): оригинал размера окна не знал (`sub_46BCE0` закрепляет цель рендера 800×600, `system.video.width`/`height` не читал никто). Умолчание — «по экрану» (решение владельца 2026-10-13): полный экран рисует кадр в родном разрешении монитора, окно — 4/5 экрана в его пропорциях (`skin_ui::window::screen_fit_size`); монитор не найден — запасной `1600×1200` ([`crate::core::config::WINDOW_FALLBACK_SIZE`]).
 /// Иконка окна и Dock: «синий кристалл» из ресурсов оригинального `kdgame.exe` (`assets/icons/README.md`), 64×64.

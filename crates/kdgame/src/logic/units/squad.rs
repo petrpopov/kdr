@@ -568,6 +568,7 @@ pub mod roster {
 ///   порта: не выдумывать клетку и не сажать двоих на одну (оригинал до этого не доживает).
 ///   Вызывающий называет потерянных (`level::scene::load_population`). На данных недостижимо.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn land(
     squad: &Squad,
     grid: &Grid,

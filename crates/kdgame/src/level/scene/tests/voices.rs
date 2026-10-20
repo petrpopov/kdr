@@ -199,7 +199,7 @@ fn bare_voices() -> Voices {
         shoot_state: std::collections::BTreeMap::new(),
         schemes: sound::SoundSchemes::default(),
         logic_sounds: crate::logic::logic_sounds::LogicSounds::default(),
-        chatter_rng: 1,
+        chatter_rng: crate::logic::rng::CrtRand::new(1),
         chatter_pools: std::collections::BTreeMap::new(),
         pending_sightings: std::collections::VecDeque::new(),
     }

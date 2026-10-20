@@ -120,3 +120,143 @@ impl World {
         }
     }
 }
+
+/// Объекты мира: двери, лифты, анимируемые детали, размещения объектов, выпавшие вещи и трупы.
+pub(in crate::level::scene) struct WorldObjects {
+    /// Двери уровня и гексы каждой ([`crate::logic::doors`]); все стартуют закрытыми, как в `sub_436100`.
+    pub(in crate::level::scene) doors: doors::Doors,
+    /// Клетки лифтов ([`crate::logic::doors::LiftCells`]) — третий реестр загрузчика, параллельный дверному; живые фазы — [`Self::lifts`].
+    pub(in crate::level::scene) lift_cells: doors::LiftCells,
+    /// Живые фазы лифтов: та же арифметика, что у дверей ([`crate::logic::doors::Door`]), но рёбра пишет правило ВЫСОТ ([`crate::logic::doors::write_lift_edges`]).
+    /// Читает [`GameScene::use_lift`], визуальную половину двигает [`GameScene::door_part_pushes`].
+    pub(in crate::level::scene) lifts: BTreeMap<String, doors::Door>,
+    /// Пассажиры едущего лифта: тела, стоявшие на клетках платформы в момент юза.
+    /// Их Z каждый кадр следует за фазой платформы ([`GameScene::carry_lift_riders`]). У оригинала переносит сама высота клетки
+    /// (`sub_437A10` меняет высоты клеток платформы); порт хранит мировую позицию тела, поэтому дельту ведёт отдельная запись на время движения.
+    pub(in crate::level::scene) lift_riders: Vec<LiftRide>,
+    /// Детали уровня с непустой дорожкой ключей — визуальная половина дверей (логическая — [`Self::doors`]).
+    /// [`GameScene::door_part_pushes`] выбирает дорожку на `фаза × длительность` и кладёт матрицу в рендер (`GpuScene::set_draw_model_override`) ≙ `DynObject+2380`, который оригинал пишет `sub_4282E0`.
+    pub(in crate::level::scene) anim_parts: Box<[AnimatedPart]>,
+    /// Свойства поведения размещений `.mllev`; открывающейся двери нужны её слоты `sounds=` ([`crate::logic::objects::LevelObject::sounds`]).
+    pub(in crate::level::scene) level: objects::LevelObjects,
+    /// Индексы дроу каждого размещения объектов (`индекс в document.object_placements` → дроу), для ВСЕХ размещений ([`StaticAssembly::object_draws`]).
+    /// Скрыть разрушенный объект — опустошить геометрию его дроу в [`World::prepared`] ([`Debris`], [`World::gpu`]).
+    pub(in crate::level::scene) object_draws: BTreeMap<usize, Vec<usize>>,
+    /// Всё, что выронили мёртвые на уровне — мировой реестр `sub_53DD60` ([`crate::logic::death::WorldDrops`]), разбросанный по гексам падения.
+    /// Отдельный реестр, а не предметы в инвентаре трупа: номер сущности — id тела везде, из [`GameScene::bodies`] ничего не удаляется, а добыча должна покинуть тело;
+    /// оригинал хранит так же (запись и модель рождаются одним жестом, `{ДИЗ 0x53DD60}`). Модели лежащих предметов строит [`GameScene::scattered_item_frame`].
+    pub(in crate::level::scene) drops: crate::logic::death::WorldDrops<carried::Carried>,
+    /// Дом трупа: всё, что осталось от погибшего тела после того, как его запись снята из общего списка.
+    /// `{ДИЗ 0x518C5B..0x518C63}` смерть НЕ снимает узел показа (у `sub_50B960` и `sub_5C6960` здесь `sub_546430`, у смерти его нет), а `sub_51F590` сразу уничтожает сущность:
+    /// труп у оригинала есть только на стороне отрисовки. Доказательства и выбор «список, а не таблица по номеру» — [`crate::logic::death::Corpse`]; состав показа — [`CorpseDisplay`].
+    /// Заполняет [`GameScene::retire_dead_body`], сдвигает [`GameScene::undraw_bodies`], читают сборщики пересборки ([`GameScene::all_body_transforms`] и соседи).
+    pub(in crate::level::scene) corpses: crate::logic::death::Corpses<CorpseDisplay>,
+}
+
+/// Движение: идущие перемещения, реакция ходьбы, прерывания по виду и точкам, билеты скриптовых перемещений.
+pub(in crate::level::scene) struct MovementState {
+    /// ПЕР-ТЕЛЬНЫЕ активности движения: у каждого тела СВОЯ, как у оригинала {ДИЗ}: мувер живёт НА
+    /// СУЩНОСТИ: `RealEntity::slot8` (`sub_449ED0`): `if (this[+596] == 0) { delete this[+44];
+    /// this[+44] = new mover(sub_44E1C0) }`, тикает `Person::update` (`sub_44AF50`, `sub_4507D0` →
+    /// `sub_4501A0`). Скриптовый акт держит цепочку в `+64` (`sub_633810`: `sub_5AD870(entity,
+    /// path, 0x80020)`), ИИ-узел — в `this+28` (`sub_598B80`), курсорная сторона — в `this+16`
+    /// (`sub_5B8750`). Мультиселект — `PoL::MultiMoveActivity` (`sub_5ADBC0` → `sub_5BD4B0`, тик
+    /// `sub_5BD7A0`); {ДАН} `_helen.act:23` — до шести ходьб разом. Инвариант: одна запись на тело;
+    /// новый заказ при живой ходьбе — [`GameScene::start_move_along`] (`sub_449ED0`/`sub_448EA0`).
+    /// Порядок — порядок стартов, «первый» — самый ранний.
+    pub(in crate::level::scene) active: Vec<ActiveMovement>,
+    /// Ходоки, чью ходьбу остановило замечание врага (`Self::interrupt_walk_at_hex`), с номером замеченного — та же пара, которую `sub_5C0F20` кладёт в код 5 (`sub_5AEB10(5, &enemy)`). Потребляет шов [`AiWorld::take_walk_interrupt`]: сторона ИИ снимает телу «отходивший» и переснимает ход (`{ДИЗ sub_59CEB0`/`sub_5A00D0`: коды 4/5 → фаза 1}. Запись живёт до потребления — второй раз одно замечание ход не переснимает.
+    pub(in crate::level::scene) sighting_interrupts: BTreeMap<usize, usize>,
+    /// Тела, чьё движение доиграло на ПУСТОМ балансе очков: код `7` «кончились мувпоинты», `sub_5AD6D0(this+8, 7)`; узел подписан на него тем же механизмом, что на код `5` выше ([`MovementState::sighting_interrupts`]). Потребляет шов [`AiWorld::take_move_points_interrupt`]: сторона ИИ принимает событие для КАЖДОГО своего тела (движение могло доиграть, пока владелец ждал завершения курсора), а курсорное тело разбирает код в свитче `thinkAttack` (ветка `7`: `phase = 3`, ход сдан на месте; у bots свои шесть обработчиков). Пишется ТОЛЬКО компьютерным телам: у ходока-игрока узла нет, а номер после смерти переиспользуется — устаревшее событие досталось бы чужому телу.
+    pub(in crate::level::scene) point_interruptions: BTreeSet<usize>,
+    /// Открытая очередь реакционного выстрела ([`WalkReaction`]) — вторая половина остановки ходьбы: `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`). Открывается там же, где замечание врага останавливает ходьбу ([`GameScene::interrupt_walk_on_new_enemy`]); доигрывается кадрами насоса ходьбы ([`GameScene::advance_walk_reaction`]).
+    pub(in crate::level::scene) reaction: Option<WalkReaction>,
+    /// Чья прогулка идёт по этому номеру — замена УКАЗАТЕЛЯ `act+68`: `{ДИЗ 0x633A11..0x633A19}`
+    /// `PoL::MovePersonAct::start` кладёт в `act+68` указатель на ходока и подписывает
+    /// `EntityObserver` на код 6; `{ДИЗ 0x6336A0..0x6336DE}` слот 1 наблюдателя обнуляет `act+68`;
+    /// `{ПСК 0x633AB0}` `update` возвращает походку при `*(this+68) != 0` (сравнение указателей —
+    /// переиспользованный номер «да» не даст). ОТСТУПЛЕНИЕ: у порта указателя нет, каждая прогулка
+    /// получает номерок (он же в [`crate::logic::pol::world::ScriptMove`]); не совпал или записи
+    /// нет — походку возвращать некому ([`GameScene::script_restore_gait`]); снимает
+    /// [`GameScene::forget_body_number`].
+    pub(in crate::level::scene) script_tickets: BTreeMap<usize, u64>,
+    /// Источник номерков [`MovementState::script_tickets`]: просто следующий, за запуск уровня не повторяется.
+    pub(in crate::level::scene) next_script_ticket: u64,
+    /// Живой `FirstPhraseDrv` ходьбы игрока (1.8, [`FirstPhraseRun`]): один на сцену — ход отдаёт
+    /// приказ одному бойцу за раз, а держащий драйвер запирает ввод.
+    pub(in crate::level::scene) first_phrase: Option<FirstPhraseRun>,
+    /// YOLO «группа отряда»: тела, ещё идущие по последнему групповому приказу (порядок раздачи, первый — ведущий). Вставший уходит отсюда в конце кадра ходьбы ([`GameScene::close_finished_group_walk`]), получивший одиночный приказ — сразу ([`GameScene::order_player_move`]).
+    pub(in crate::level::scene) group_walkers: Vec<usize>,
+    /// YOLO «группа отряда»: весь состав последнего группового приказа на момент приказа, вместе со стоящими (без очков, без клетки). По нему ходоки не встают на клетки своих ([`GameScene::group_cell_taken`]): выделение группы (`world.group`) посреди ходьбы может сняться (Esc, сценарий, гибель, щелчок по аватарке). Снимается вместе с приказом ([`GameScene::close_finished_group_walk`]).
+    pub(in crate::level::scene) group_members: Vec<usize>,
+    /// YOLO «группа отряда»: группа встала (один заметил врага или начался бой) — остальные ходоки встают на первой вошедшей свободной клетке.
+    pub(in crate::level::scene) group_halt: bool,
+}
+
+impl MovementState {
+    /// Снятие номера с движения: непоставленное «кончились мувпоинты» ([`Self::point_interruptions`]), маршрут ходьбы (смерть гасит её у себя, а `disappear` ничем: маршрут прежнего жильца доехал бы новому) и скриптовый номерок ([`Self::script_tickets`]: сохранённое значение лежит в акте ВНЕ сцены, но возвращает его сцена — здесь у неё отбирают это право). `sighting_interrupts` НЕ чистится.
+    pub(in crate::level::scene) fn forget(&mut self, number: usize) {
+        self.point_interruptions.remove(&number);
+        if self.active.iter().any(|active| active.index == number) {
+            self.active.retain(|active| active.index != number);
+        }
+        self.script_tickets.remove(&number);
+        // Ходок первой фразы ушёл — драйвер гибнет с ним; ушедший NPC выпадает из очереди.
+        if let Some(run) = self.first_phrase.as_mut() {
+            if run.walker == number {
+                self.first_phrase = None;
+            } else {
+                run.sighted.remove(&number);
+                run.turning.retain(|turn| turn.body != number);
+            }
+        }
+    }
+}
+
+/// Исходящее персонажам: заказанные клипы выстрела, броска и попадания, остановки, развороты и пулы стойки (разбирается take_character_pushes).
+pub(in crate::level::scene) struct CharacterOutbox {
+    /// `(номер сущности, пулы стойки)` для следующего `render` → [`GpuLevel::set_character_stance_pools_override`];
+    /// `Vec`, потому что за кадр стойка может смениться у нескольких тел.
+    pub(in crate::level::scene) stance_pools: Vec<(usize, StancePools)>,
+    /// Тела, чей курс изменил [`GameScene::set_body_facing`]; [`GameScene::take_facing_changes`] превращает их в пуши трансформов GPU.
+    pub(in crate::level::scene) facing: BTreeSet<usize>,
+    /// `(номер сущности, действие, клип)`, заказанные активностью стрельбы с прошлого [`GameScene::render`] (сторона порта слота 6 `GraphEntity`).
+    /// Разовый пуш, как у `GameScene::just_stopped_movement`: `request_action` — событие, а сцена не достаёт рендерер из своего тика.
+    /// Тройка: вариант клипа выбран жребием записи ([`GameScene::note_action_played`]) при заказе, им меряется дедлайн активности (`+0x58`);
+    /// повторный жребий при пуше разошёлся бы с таймером (`Shoot`/`ShootRecoil` ретриггерятся, `idle::RETRIGGERABLE_MASK`).
+    pub(in crate::level::scene) shot: Option<ClipOrder>,
+    /// Разовый заказ клипа броска ([`GameScene::take_throw_action`]), тот же шов `GraphEntity` slot 6; тройка — по той же причине, что у выстрела.
+    pub(in crate::level::scene) throw: Option<ClipOrder>,
+    /// Разовый заказ клипа `Hurt`/`Fall` ЖЕРТВЕ, тот же шов `GraphEntity` slot 6, что у выстрела и броска.
+    /// Заказ делает повреждатель `sub_584D60` поверх текущего движения (`[0x584E9E..0x584EB5]`: код 4, или 7 при сумме физ. слотов урона более 40,
+    /// [`damage::hit_reaction`]; переводчик `sub_545CF0`, таблица в `shoot_activity::anim_action`: 4 → `Hurt`, 7 → `Fall`).
+    /// Не очередь активностей: потребляет [`GameScene::take_character_pushes`], поздний заказ побеждает.
+    pub(in crate::level::scene) hit: Option<ClipOrder>,
+    /// Номера тел, остановившихся с прошлого [`GameScene::render`] (дошли или кончился бюджет), — чтобы рендер выдал каждому ровно ОДИН `Action::Stay` (`Self::take_stopped_movement_action`). Нужен, потому что [`GameScene::active_movement_transform`]/[`GameScene::active_movement_action`] отвечают `None`, едва [`GameScene::advance_active_movement`] сбросил `GameScene::active_movement` при прибытии: без списка рендер не узнал бы, КАКОМУ телу сказать «стой», и его `crate::level::skin_pass::Instance` крутил бы `Action::Walk` вечно (ветка `LOOPING_MASK` в `crate::logic::idle::dispatch` сама из `Walk` не выходит). Вектор, потому что параллельные ходьбы могут кончиться одним кадром.
+    pub(in crate::level::scene) stopped: Vec<usize>,
+}
+
+/// Разовый заказ клипа: чьё тело, какое действие и выбранный жребием записи вариант клипа (тройка прежних кортежей).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::level::scene) struct ClipOrder {
+    pub(in crate::level::scene) body: usize,
+    pub(in crate::level::scene) action: Action,
+    pub(in crate::level::scene) clip: Option<usize>,
+}
+
+impl ClipOrder {
+    /// Тройка `(номер, действие, клип)` — вид, в котором заказ уходит в пуши рендера и в публичные швы.
+    pub(in crate::level::scene) fn into_tuple(self) -> (usize, Action, Option<usize>) {
+        (self.body, self.action, self.clip)
+    }
+}
+
+impl CharacterOutbox {
+    /// Снятие номера с пушей: признак «развернуть» и разовый пуш стрелка. Пуш стрелка ([`Self::shot`]) адресован НОМЕРУ, а номер уйдёт; пуш переживает свою очередь на кадр (потребляет [`GameScene::render`]), и завязывать одно на другое значило бы держать в голове их порядок. Бросок, удар и остановки не чистятся (как и раньше).
+    pub(in crate::level::scene) fn forget(&mut self, number: usize) {
+        self.facing.remove(&number);
+        if self.shot.is_some_and(|order| order.body == number) {
+            self.shot = None;
+        }
+    }
+}

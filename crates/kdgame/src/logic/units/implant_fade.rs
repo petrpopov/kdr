@@ -82,6 +82,7 @@ impl PopulationPlacement {
 
     /// Сколько ходов владельца ещё держится штраф (самый долгий из записей), для подсказки; `0` — штрафа нет.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn implant_fade_turns_left(&self) -> u8 {
         self.implant_fades
             .iter()

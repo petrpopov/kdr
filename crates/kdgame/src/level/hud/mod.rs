@@ -223,6 +223,7 @@ impl Hud {
 
     /// Свёрнуты ли столбики сверх первого.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn columns_folded(&self) -> bool {
         self.columns_folded
     }

@@ -64,11 +64,13 @@ pub fn console_allowed() -> bool {
 }
 
 /// Шов тестов: закрепить значение ключа `port.console.enabled` для ТЕКУЩЕГО потока (`None` — снять).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn set_console_thread_override(forced: Option<bool>) {
     CONSOLE_OVERRIDE.with(|cell| cell.set(forced));
 }
 
 /// Шов тестов: закрепить ответ [`enabled`] для ТЕКУЩЕГО потока (`None` — снять).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn set_thread_override(forced: Option<bool>) {
     OVERRIDE.with(|cell| cell.set(forced));
 }

@@ -35,6 +35,7 @@
 pub const MAX_TRIANGLES: usize = 2048;
 
 /// Резерв вершин буфера оригинала (`sub_426130(3072)`): пол ёмкости, не предел.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const ORIGINAL_VERTEX_RESERVE: usize = 3072;
 
 /// Куб отсечения шире радиуса: `R · 1.1` (`sub_423E90`).

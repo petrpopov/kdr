@@ -35,7 +35,6 @@ pub enum GameScreenState {
     Trade = 2,
     Journal = 3,
     Dialog = 4,
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     HeroInfo = 5,
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Helper = 6,

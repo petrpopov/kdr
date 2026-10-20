@@ -389,7 +389,7 @@ pub fn crt_srand(seed: u32) {
 
 impl CrtRand {
     #[must_use]
-    pub fn new(seed: u32) -> Self {
+    pub const fn new(seed: u32) -> Self {
         CrtRand { seed }
     }
 
@@ -405,7 +405,16 @@ impl CrtRand {
     pub fn next_unit(&mut self) -> f32 {
         self.next_rand() as f32 * (1.0 / CRT_RAND_MAX as f32)
     }
+
+    /// `rand() * 0.000030517578` — запись оригинала для `rand()/32768`, доля в `[0, 1)` (частицы,
+    /// джиттер болтовни). Делитель `32768`, в отличие от [`Self::next_unit`] (`sub_4FAB30`, `32767`).
+    pub fn next_unit_open(&mut self) -> f32 {
+        self.next_rand() as f32 * CRT_RAND_TO_UNIT_OPEN
+    }
 }
+
+/// `1/32768` записью оригинала (`rand() * 0.000030517578`): перевод `rand()` в `[0, 1)`.
+pub const CRT_RAND_TO_UNIT_OPEN: f32 = 0.000_030_517_578;
 
 #[cfg(test)]
 mod tests {
@@ -423,6 +432,29 @@ mod tests {
         let mut unit = CrtRand::new(0);
         // `38/32767`, а не `38/32768`.
         assert!((unit.next_unit() - 38.0 / 32767.0).abs() < f32::EPSILON);
+    }
+
+    /// Частицы, болтовня `random sound` и тикер `sub_44A570` раньше несли по своей копии
+    /// `rand()` MSVC; теперь у каждого свой [`CrtRand`]. Последовательность и доли `[0, 1)` обязаны
+    /// совпасть с прежней ручной формулой бит в бит на любом зерне.
+    #[test]
+    fn private_crt_streams_repeat_the_hand_written_copies() {
+        for seed in [0_u32, 1, 7, 4242, 0xDEAD_BEEF, u32::MAX] {
+            let mut rng = CrtRand::new(seed);
+            let mut hand = seed;
+            for _ in 0..1000 {
+                hand = hand.wrapping_mul(214_013).wrapping_add(2_531_011);
+                let expected_u15 = (hand >> 16) & 0x7FFF;
+                let expected_unit = expected_u15 as f32 * 0.000_030_517_578;
+                let mut probe = rng;
+                assert_eq!(probe.next_rand(), expected_u15, "зерно {seed}");
+                assert_eq!(
+                    rng.next_unit_open().to_bits(),
+                    expected_unit.to_bits(),
+                    "зерно {seed}"
+                );
+            }
+        }
     }
 
     /// Общий `rand()` — ОДИН поток на болтовню, звук и экран загрузки: три подряд числа не

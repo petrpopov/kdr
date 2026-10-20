@@ -144,6 +144,7 @@ fn read_vehicle(fields: &mut Fields<'_>) -> Result<VehicleCell, SaveError> {
 ///
 /// # Errors
 /// Раскладка не сошлась.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn decode_cells(bytes: &[u8]) -> Result<Vec<Cell>, SaveError> {
     decode_cells_versioned(bytes, super::fields::CURRENT_VERSION)
 }

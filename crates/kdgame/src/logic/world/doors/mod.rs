@@ -84,6 +84,7 @@ thread_local! {
 }
 
 /// Шов тестов: закрепить ответ [`door_speed_percent`] для ТЕКУЩЕГО потока (`None` — снять).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn set_thread_door_speed(forced: Option<i64>) {
     DOOR_SPEED_OVERRIDE.with(|cell| cell.set(forced));
 }

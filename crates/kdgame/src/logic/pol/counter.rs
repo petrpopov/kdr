@@ -96,13 +96,6 @@ impl Registry {
         self.counters[id.index()].value
     }
 
-    /// Значение, к которому возвращает `Init` ≙ слот 12, `0x4FB390`.
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub fn counter_initial(&self, id: CounterId) -> i32 {
-        self.counters[id.index()].initial
-    }
-
     /// Записать счётчик и, **если значение реально сдвинулось**, протолкнуть изменение в граф ≙
     /// слот 11, `0x62BEF0`.
     /// Единственный писатель: уведомление идёт вверх до триггеров внутри вызова, акт триггера
@@ -146,19 +139,10 @@ impl Registry {
     /// слот 6 оригинала (`Init`, `0x62BEB0`), который пишет `+16` напрямую и никого не уведомляет.
     /// Тело `RESET_ACT` не читали; молчаливое чтение не может быть верным: `trigger clear_nturns_a
     /// = on_leave_level(...) : reset(nturns).` нужен, чтобы `nturns >= 5` перестало выполняться, а
-    /// тихая запись оставила бы сравнения по `nturns` на устаревшем результате. Тихая форма —
-    /// [`Self::counter_init`].
+    /// тихая запись оставила бы сравнения по `nturns` на устаревшем результате. Тихой формы у
+    /// порта нет: вызывающий слота 6 у оригинала не установлен, глагола `init` в языке нет.
     pub fn counter_reset(&mut self, id: CounterId) {
         self.counter_set(id, self.counters[id.index()].initial);
-    }
-
-    /// `value = initial` БЕЗ уведомления ≙ слот 6, `0x62BEB0`.
-    /// Оригинал достигает его только полным сбросом реестра (кто зовёт слот 6, не установлено).
-    /// Отдельно от [`Self::counter_reset`], чтобы два чтения не слились.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub fn counter_init(&mut self, id: CounterId) {
-        let node = &mut self.counters[id.index()];
-        node.value = node.initial;
     }
 
     /// Поднять счётчик на `delta` и тут же вернуть: две волны уведомлений, значение прежнее ≙

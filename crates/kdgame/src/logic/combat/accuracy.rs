@@ -213,6 +213,7 @@ thread_local! {
 }
 
 /// Шов тестов: закрепить ответ [`run_penalty_percent`] для ТЕКУЩЕГО потока (`None` — снять). Реестр процесса общий для потоков, поэтому тесты сцен задают множитель так.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn set_thread_run_penalty(forced: Option<i64>) {
     RUN_PENALTY_OVERRIDE.with(|cell| cell.set(forced));
 }

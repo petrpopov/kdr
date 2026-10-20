@@ -38,6 +38,7 @@
 
 use super::assets::DecodedTexture;
 use crate::logic::interface::{Body, Screen, Widget};
+use crate::logic::text_scroll::cp1251_bytes;
 use crate::model::font::Font;
 use crate::model::text::{layout_paragraph, Paragraph};
 use std::collections::{BTreeMap, BTreeSet};
@@ -973,14 +974,6 @@ impl<'a> UiBuilder<'a> {
 #[must_use]
 pub fn font_key(face: &str) -> String {
     format!("font:{face}")
-}
-
-/// Обратно в байты, на которых работает текстовый конвейер движка: строки порта уже декодированы из CP1251 (`Table::parse`), а [`crate::model::text`] и [`Font`] — байтовые машины (таблица глифов на 256 по байту CP1251, перенос считает байты). Символ вне CP1251 отбрасывается — как `Font::glyph`: перо над ним не двигается.
-#[must_use]
-fn cp1251_bytes(text: &str) -> Vec<u8> {
-    text.chars()
-        .filter_map(mll_core::text::encode_cp1251)
-        .collect()
 }
 
 #[cfg(test)]

@@ -13,7 +13,6 @@ impl GameScene {
     /// ПРОИЗВОДСТВЕННЫЙ запрос «что стоит между двумя точками» — статичная vision-трасса ПЛЮС живые двери. Отвечает вопросу оригинала `sub_521180`: октодерево (`sub_424530`) чисто → объектный проход (`sub_433BC0` → `sub_427D40`); у порта те же два источника, сведённые в один предикат.
     /// Зовётся тремя потребителями видимости (`Self::walk_eye_sees`, `Self::walk_eye_trace_sees`, `Self::visible_targets`) через [`vision::body_visible_occluders`], который зовёт дверное замыкание на КАЖДУЮ пробу цели; метод — его дверная половина и шов тестов/капчур.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
         self.level.vision_world_trace.occluded(from, to) || self.door_vision_occluded(from, to)
     }

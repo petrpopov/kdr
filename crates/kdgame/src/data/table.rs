@@ -478,16 +478,9 @@ pub fn split_records(name: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>, Table
 #[cfg(test)]
 pub(crate) fn encode_cp1251(text: &str) -> Vec<u8> {
     text.chars()
-        .map(|character| match character {
-            '\u{0}'..='\u{7F}' => character as u8,
-            'А'..='я' => (character as u32 - 0x0410 + 0xC0) as u8,
-            'Ё' => 0xA8,
-            'ё' => 0xB8,
-            '«' => 0xAB,
-            '»' => 0xBB,
-            '—' => 0x97,
-            '…' => 0x85,
-            other => panic!("no CP1251 byte for {other:?}"),
+        .map(|character| {
+            mll_core::text::encode_cp1251(character)
+                .unwrap_or_else(|| panic!("no CP1251 byte for {character:?}"))
         })
         .collect()
 }

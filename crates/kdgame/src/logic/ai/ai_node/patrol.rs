@@ -136,6 +136,7 @@ impl PatrolNode {
 
     /// Кого последним взяли в триггер погони: для consume-проводки и тестов.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn last_trigger(&self) -> Option<PursuitTrigger> {
         self.last_trigger
     }

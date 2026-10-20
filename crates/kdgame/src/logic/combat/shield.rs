@@ -147,6 +147,7 @@ impl<V> ShieldPool<V> {
 
     /// Сколько щитов стоит.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.iter().count()
     }
@@ -210,6 +211,7 @@ impl<V> ThrownCamera<V> {
 
     /// Камера не смотрит на тело своей стороны.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn watches(&self, team: &str) -> bool {
         self.team != team
     }
@@ -261,6 +263,7 @@ impl<V> CameraPool<V> {
 
     /// Сколько камер лежит.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.iter().count()
     }

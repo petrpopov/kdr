@@ -5,7 +5,6 @@ use super::*;
 impl SkinPass {
     /// Размер населения и суммарные число вершин и индексов по всем кускам каждого тела ([`crate::level::gpu::GpuLevel::character_stats`]). Сумма индексов ловит индексный буфер, молча усечённый до меньшего числа треугольников, чем у куска исходного `.SKIN`: по одним `vertices` это не видно — длина [`crate::model::skin_mesh::MeshPiece::uvs`] (то, что отдаёт `vertex_count`) при обрезке только СПИСКА индексов не меняется.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn stats(&self) -> (usize, usize, usize) {
         let mut vertices = 0usize;
         let mut indices = 0usize;

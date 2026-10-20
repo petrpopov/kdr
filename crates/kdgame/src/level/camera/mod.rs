@@ -175,14 +175,17 @@ impl Camera {
     /// Здесь остаётся нижней рамкой стартового обзора [`Self::from_bounds`] (`* 4.0`).
     pub const NEAR_PLANE: f32 = 0.1;
     /// Умолчание `camera.freelook_speed_min` ([`crate::core::tuning`]); в игре — `tuning()`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const MIN_SPEED: f32 = crate::core::tuning::Tuning::DEFAULT
         .camera
         .freelook_speed_min;
     /// Умолчание `camera.freelook_speed_max` ([`crate::core::tuning`]).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const MAX_SPEED: f32 = crate::core::tuning::Tuning::DEFAULT
         .camera
         .freelook_speed_max;
     /// Умолчание `camera.freelook_speed_initial` ([`crate::core::tuning`]).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const INITIAL_SPEED: f32 = crate::core::tuning::Tuning::DEFAULT
         .camera
         .freelook_speed_initial;
@@ -281,6 +284,7 @@ impl Camera {
     pub const MAX_ORBIT_PITCH_RADIANS: f32 = -0.610_865_2;
     /// Шаг одной «зарубки» колеса для [`Self::orbit_distance`] по умолчанию: параметр порта
     /// `camera.wheel_zoom_step` ([`crate::core::tuning`], там же источник); в игре — `tuning()`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const ZOOM_PER_WHEEL_NOTCH: f32 =
         crate::core::tuning::Tuning::DEFAULT.camera.wheel_zoom_step;
     /// Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба
@@ -305,8 +309,10 @@ impl Camera {
     pub const CAMERA_SPEED_DEFAULT: f32 = 1.0;
     /// Границы [`Self::set_camera_speed`] по умолчанию: параметры порта `camera.camera_speed_min`/`max`
     /// ([`crate::core::tuning`]; у оригинала зажима нет); в игре — `tuning()`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const MIN_CAMERA_SPEED: f32 = crate::core::tuning::Tuning::DEFAULT.camera.camera_speed_min;
     /// Верхняя граница [`Self::MIN_CAMERA_SPEED`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const MAX_CAMERA_SPEED: f32 = crate::core::tuning::Tuning::DEFAULT.camera.camera_speed_max;
 
     /// Рамка наклона в режиме `2` — ровно ±81.0°, симметричная: `sub_4B8410` сравнивает с

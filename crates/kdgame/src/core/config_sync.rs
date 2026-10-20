@@ -77,6 +77,7 @@ pub struct FileSync {
 impl FileSync {
     /// `baseline` — то, что игра прочитала из файла; признак берётся с `path` сейчас.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn new(baseline: SystemConfig, path: &Path) -> Self {
         Self::new_in(Scope::All, baseline, path)
     }

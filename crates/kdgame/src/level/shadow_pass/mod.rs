@@ -121,9 +121,11 @@ const DEGENERATE_CROSS_THRESHOLD: f32 = 0.01;
 /// Дефолт `system.video.shadowquality`. Конструкторы `ComplexShadow` (`sub_43DE80` @ `0x43DE80`,
 /// `sub_43E140` @ `0x43E140`) читают ключ трижды (`width = 1 << quality`, `height`, `row_shift`), выше `8`
 /// бросают `CasusImprovisus`. Порт читает ключ при создании прохода (`level/gpu/create.rs`, [`silhouette_edge_for_quality`]); эта константа — умолчание `6`, оно же сторона силуэта для тестов.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 const SHADOW_QUALITY: u32 = 6;
 
 /// Ребро текстуры силуэта в текселях: `1 << SHADOW_QUALITY` = 64; квадрат, как у оригинала.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub const SILHOUETTE_EDGE: u32 = 1 << SHADOW_QUALITY;
 
 /// Альфа внутри контура: константа, которой `sub_43F230` XOR-ит цвет участка (`v22 ^= 0xAF000000`,
@@ -550,6 +552,7 @@ pub struct ShadowPass {
 impl ShadowPass {
     /// Строит проход для теней всего населения уровня. Глубина тестируется, но не пишется (см.
     /// `GROUND_LIFT`): тень — смешиваемая декаль, не должна закрывать последующие непрозрачные draw'ы.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn create(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1108,51 +1111,26 @@ fn create_shadow_pipeline(
     depth_format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("shadow pipeline"),
-        layout: Some(pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: "vs_main",
-            buffers: &[wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<ShadowVertex>() as wgpu::BufferAddress,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![
-                    0 => Float32x3,
-                    1 => Float32x2,
-                    2 => Float32x4,
-                    3 => Uint32,
-                ],
-            }],
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
+    crate::level::gpu::overlay_pipeline(
+        device,
+        "shadow pipeline",
+        shader,
+        pipeline_layout,
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<ShadowVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![
+                0 => Float32x3,
+                1 => Float32x2,
+                2 => Float32x4,
+                3 => Uint32,
+            ],
         },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: "fs_main",
-            targets: &[Some(wgpu::ColorTargetState {
-                format: color_format,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            // У плоской наземной декали нет единой «лицевой» стороны с любого угла свободной камеры (например, снизу от плоскости гексов).
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: depth_format,
-            depth_write_enabled: false,
-            depth_compare: wgpu::CompareFunction::LessEqual,
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState::default(),
-        multiview: None,
-        cache: None,
-    })
+        color_format,
+        depth_format,
+        blend,
+        false,
+    )
 }
 
 /// Байт в слое силуэта: `SILHOUETTE_EDGE`² `RGBA8` (16 КиБ при `shadowquality == 6`), плюс ОДИН такой же

@@ -222,3 +222,53 @@ pub(super) fn create_blit_bind_group(
         ],
     })
 }
+
+/// Конвейер наложения поверх кадра уровня — общий у ореолов, теней, тел и частиц: один вершинный буфер `vertex`, `vs_main`/`fs_main`, список треугольников БЕЗ отсечения (у квада к камере, плоской декали и меша тела нет единой лицевой стороны с любого угла свободной камеры), глубина `LessEqual`, запись глубины — `depth_write`.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::level) fn overlay_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    shader: &wgpu::ShaderModule,
+    pipeline_layout: &wgpu::PipelineLayout,
+    vertex: wgpu::VertexBufferLayout<'_>,
+    color_format: wgpu::TextureFormat,
+    depth_format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+    depth_write: bool,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: "vs_main",
+            buffers: &[vertex],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: "fs_main",
+            targets: &[Some(wgpu::ColorTargetState {
+                format: color_format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth_format,
+            depth_write_enabled: depth_write,
+            depth_compare: wgpu::CompareFunction::LessEqual,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
+}

@@ -16,6 +16,7 @@ pub mod kind {
     pub const KILL_TASK: u32 = 3;
     pub const STUB_TASK: u32 = 4;
     pub const TALK_TASK: u32 = 5;
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const TASK_LIST: u32 = 6;
     pub const ALIVE_CONDITION: u32 = 7;
     pub const AND_CONDITION: u32 = 8;
@@ -29,7 +30,9 @@ pub mod kind {
     pub const LEAVE_LEVEL_SIGNAL: u32 = 16;
     pub const ON_USE_SIGNAL: u32 = 17;
     pub const ON_TASK_DB_SIGNAL: u32 = 18;
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const BRING_SIGNAL: u32 = 19;
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const REF_COUNTER: u32 = 20;
     pub const COUNTER: u32 = 21;
     pub const TRIGGER: u32 = 22;
@@ -60,6 +63,7 @@ impl Node<'_> {
 
     /// Условие или сигнал: четыре слова в теле (`sub_62F7C0`): `0`, `internal`, `enabled`, `state`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn is_condition_like(&self) -> bool {
         (kind::ALIVE_CONDITION..=kind::BRING_SIGNAL).contains(&self.kind)
     }
