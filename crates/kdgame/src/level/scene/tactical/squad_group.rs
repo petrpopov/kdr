@@ -6,9 +6,6 @@ use crate::level::scene::input::HotKey;
 use crate::level::scene::*;
 use crate::logic::group_cells;
 
-/// Сколько секунд подряд ходок группы ждёт ИДУЩЕГО товарища на пути, прежде чем пойти насквозь (страховка от взаимного ожидания: встречные в коридоре, кольцо). Перед стоящим не ждут — встают ([`GameScene::group_step_gate`]). {ВЫВ решение порта}.
-pub(in crate::level::scene) const GROUP_WAIT_LIMIT_SECS: f32 = 1.5;
-
 /// Как ходоку группы шагнуть в этом кадре ([`GameScene::group_step_gate`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::level::scene) enum GroupStep {
@@ -575,7 +572,7 @@ impl GameScene {
     /// * держат гекс после него — дойти до центра своего и там встать (ждать или остановиться — решит следующий кадр);
     /// * иначе — обычный шаг. Не ходок группового приказа, доворот на месте — обычный шаг.
     ///
-    /// Страховка от взаимного ожидания (встречные идущие): прождав подряд [`GROUP_WAIT_LIMIT_SECS`], ходок идёт насквозь, пока не войдёт в гекс, которого ждал. Стоящего страховка не касается — перед ним встают. Исключение: собственную клетку ходока держит другой из группы (идёт через конечную клетку товарища), встать на ней нельзя — тогда ждёт и проходит страховкой, как перед идущим (двое на одной клетке хуже).
+    /// Страховка от взаимного ожидания (встречные идущие): прождав подряд `tactical.group_wait_seconds` ([`crate::core::tuning`]), ходок идёт насквозь, пока не войдёт в гекс, которого ждал. Стоящего страховка не касается — перед ним встают. Исключение: собственную клетку ходока держит другой из группы (идёт через конечную клетку товарища), встать на ней нельзя — тогда ждёт и проходит страховкой, как перед идущим (двое на одной клетке хуже).
     pub(in crate::level::scene) fn group_step_gate(&mut self, slot: usize, dt: f32) -> GroupStep {
         let Some(active) = self.movement.active.get(slot) else {
             return GroupStep::Free;
@@ -611,7 +608,7 @@ impl GameScene {
             GroupStep::Stop
         } else if ahead.is_some() {
             wait.secs += dt;
-            if wait.secs >= GROUP_WAIT_LIMIT_SECS {
+            if wait.secs >= crate::core::tuning::tuning().tactical.group_wait_seconds {
                 eprintln!(
                     "kdrport level {}: body #{walker}: waited {:.1} s for a mate at hex {heading:?} \
                      -- walking through (YOLO squad_group)",

@@ -82,7 +82,10 @@ impl TuneValue for u32 {
 
 impl TuneValue for usize {
     const INTEGER: bool = true;
-    #[expect(clippy::cast_precision_loss, reason = "диапазоны параметров далеко ниже 2^52")]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "диапазоны параметров далеко ниже 2^52"
+    )]
     fn to_f64(self) -> f64 {
         self as f64
     }
@@ -361,7 +364,12 @@ pub fn parse(text: &str, game: Option<GameKind>) -> Parsed {
                     } else {
                         // Чужая игра: значения не применяются, но опечатки видны сразу.
                         let mut scratch = Tuning::DEFAULT;
-                        apply_sections(body, &format!("game.{label}."), &mut scratch, &mut warnings);
+                        apply_sections(
+                            body,
+                            &format!("game.{label}."),
+                            &mut scratch,
+                            &mut warnings,
+                        );
                     }
                 }
             }
@@ -395,7 +403,10 @@ fn apply_sections(
                 warnings.push(format!("{prefix}{section}.{key}: неизвестный ключ"));
                 continue;
             };
-            #[expect(clippy::cast_precision_loss, reason = "диапазоны параметров далеко ниже 2^52")]
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "диапазоны параметров далеко ниже 2^52"
+            )]
             let number = match value {
                 toml::Value::Float(number) => *number,
                 toml::Value::Integer(number) => *number as f64,

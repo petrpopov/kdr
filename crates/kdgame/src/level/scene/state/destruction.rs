@@ -226,7 +226,12 @@ impl Destruction {
         ];
         let dir = normalized_dir(centre, hitpoint);
         // 3. Нарезка до MaxSquare: делить на три по двум длинным рёбрам, t ∈ [0.5, 0.75].
-        let pieces = subdivide_into_shards(collected, max_square, SHARD_CAP, &mut world.rng);
+        let pieces = subdivide_into_shards(
+            collected,
+            max_square,
+            crate::core::tuning::tuning().limits.glass_shards_per_object,
+            &mut world.rng,
+        );
         let max_area = pieces
             .iter()
             .map(|(triangle, _)| triangle.area())
@@ -304,7 +309,7 @@ impl Destruction {
     /// ≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый цикл ctor), позиции — случайно ВНУТРИ объёма части ({ДИЗ} `sub_4EF4A0`: центр ± половина экстента по каждой оси),
     /// скорость — `normalize(центр − hitpoint)·ExplVelFactor + разброс` ({ДИЗ} цикл скоростей `0x4EEC90..0x4EED8E`: X и Y — величина `min + random(max−min)` и ОТДЕЛЬНЫЙ бросок знака (`0x4FABA0` = `1 − rand/16384 ∈ (−1,1]`, минус — менять знак; `0x4EECB8`/`0x4EED02`), Z — только положительная, знакового броска после `0x4EED33` НЕТ),
     /// спин — `U[0..MaxAngleVel]` по оси без знака (`0x4EEE00..0x4EEE34`, три `sub_4FAB00(param+24)`), старт-углы — `U[0..2π]` ({ДИЗ} `0x4EEE45/4EEE6C/4EEE7B` передают `0x40C90FDB` = 2π, НЕ π), масштаб и срок жизни — по формуле ctor ([`Debris`]).
-    /// Масштаб — ФОРМУЛА ctor, а не `1.0 + rand01()`: {ДИЗ} `0x4EEF04..0x4EEF5B` читает `ScaleFactor` (+0x20), бросает `random(ScaleFactor)` и считает в DOUBLE `(draw·0.8 + ScaleFactor·0.2)·r` (`0x68B1F0` = 0.8, `0x682110` = 0.2, `r = (dx·dy·dz)^¼`), затем `cvtpd2ps`; промежуточные double сохранены — не только алгебраическая эквивалентность. Кап [`DEBRIS_CAP`] на объект суммарно.
+    /// Масштаб — ФОРМУЛА ctor, а не `1.0 + rand01()`: {ДИЗ} `0x4EEF04..0x4EEF5B` читает `ScaleFactor` (+0x20), бросает `random(ScaleFactor)` и считает в DOUBLE `(draw·0.8 + ScaleFactor·0.2)·r` (`0x68B1F0` = 0.8, `0x682110` = 0.2, `r = (dx·dy·dz)^¼`), затем `cvtpd2ps`; промежуточные double сохранены — не только алгебраическая эквивалентность. Кап на объект суммарно — `limits.debris_per_object` ([`crate::core::tuning`]).
     pub(in crate::level::scene) fn spawn_debris_flight(
         &mut self,
         world: &mut World,
@@ -379,7 +384,9 @@ impl Destruction {
             };
             let count = (density * volume_root) as usize + 3;
             for piece in 0..count {
-                if self.debris.len() >= before + DEBRIS_CAP {
+                if self.debris.len()
+                    >= before + crate::core::tuning::tuning().limits.debris_per_object
+                {
                     break;
                 }
                 let position = [
@@ -427,7 +434,8 @@ impl Destruction {
                     lifetime,
                 });
             }
-            if self.debris.len() >= before + DEBRIS_CAP {
+            if self.debris.len() >= before + crate::core::tuning::tuning().limits.debris_per_object
+            {
                 break;
             }
         }

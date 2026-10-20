@@ -17,12 +17,10 @@ use winit::keyboard::KeyCode;
 
 pub(in crate::level::scene) use self::commands::Registry;
 
-/// Сколько строк вывода помнит консоль.
-const MAX_LINES: usize = 500;
-/// Сколько введённых строк помнит история.
-const MAX_HISTORY: usize = 100;
-/// На сколько строк листают `PageUp`/`PageDown`.
-const PAGE_LINES: usize = 8;
+/// Сколько строк вывода помнит консоль: умолчание параметра порта `console.max_lines`
+/// ([`crate::core::tuning`], там же `max_history` и `page_lines`); в игре — `tuning()`.
+#[cfg(test)]
+const MAX_LINES: usize = crate::core::tuning::Tuning::DEFAULT.console.max_lines;
 /// Символы клавиши-тильды: после нажатия платформа присылает их текстом, в строку они не попадают.
 const TOGGLE_CHARS: &str = "`~ёЁ";
 
@@ -85,8 +83,9 @@ impl Console {
     /// Дописать строку вывода (длинные строки переносит рисование, а не вывод).
     pub(in crate::level::scene) fn print(&mut self, line: impl Into<String>) {
         self.lines.push(line.into());
-        if self.lines.len() > MAX_LINES {
-            self.lines.drain(..self.lines.len() - MAX_LINES);
+        let max_lines = crate::core::tuning::tuning().console.max_lines;
+        if self.lines.len() > max_lines {
+            self.lines.drain(..self.lines.len() - max_lines);
         }
         self.scroll = 0;
     }
@@ -95,8 +94,9 @@ impl Console {
     fn remember(&mut self, line: &str) {
         if self.history.last().map(String::as_str) != Some(line) {
             self.history.push(line.to_owned());
-            if self.history.len() > MAX_HISTORY {
-                self.history.remove(0);
+            let max_history = crate::core::tuning::tuning().console.max_history;
+            if self.history.len() > max_history {
+                self.history.drain(..self.history.len() - max_history);
             }
         }
         self.history_pos = None;
@@ -360,11 +360,11 @@ impl GameScene {
                 SceneCmd::Redraw
             }
             KeyCode::PageUp => {
-                console.scroll_up(PAGE_LINES);
+                console.scroll_up(crate::core::tuning::tuning().console.page_lines);
                 SceneCmd::Redraw
             }
             KeyCode::PageDown => {
-                console.scroll_down(PAGE_LINES);
+                console.scroll_down(crate::core::tuning::tuning().console.page_lines);
                 SceneCmd::Redraw
             }
             KeyCode::Tab if !repeat => {

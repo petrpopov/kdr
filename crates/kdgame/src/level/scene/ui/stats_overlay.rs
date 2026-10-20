@@ -21,8 +21,6 @@ const MARGIN: i32 = 8;
 const TEXT_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 0.7];
 /// Тень под текстом.
 const SHADOW_COLOR: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
-/// Как часто обновлять число кадров: чаще — цифры мельтешат.
-const FPS_PERIOD: Duration = Duration::from_millis(500);
 
 /// Счётчик кадров: число кадров за последние полсекунды.
 #[derive(Debug, Default)]
@@ -41,7 +39,11 @@ impl FpsMeter {
         };
         self.frames += 1;
         let elapsed = now.saturating_duration_since(start);
-        if elapsed >= FPS_PERIOD {
+        // Как часто обновлять число: параметр порта `overlay.fps_period_ms` ([`crate::core::tuning`]); чаще — цифры мельтешат.
+        let period = Duration::from_millis(u64::from(
+            crate::core::tuning::tuning().overlay.fps_period_ms,
+        ));
+        if elapsed >= period {
             self.value = Some(self.frames as f32 / elapsed.as_secs_f32());
             self.window_start = Some(now);
             self.frames = 0;

@@ -5,10 +5,6 @@
 use crate::level::scene::*;
 use std::hash::{Hash, Hasher};
 
-/// Сколько секунд реального времени ход может не двигаться, прежде чем в лог пойдёт `STALL`.
-pub(in crate::level::scene) const STALL_AFTER_SECONDS: f64 = 5.0;
-/// Как часто повторять строку, пока ход не сдвинулся.
-pub(in crate::level::scene) const STALL_REPEAT_SECONDS: f64 = 10.0;
 /// Разрыв между двумя наблюдениями, после которого счёт застоя начинается заново: кадры не шли (меню, фон, пауза), и это не зависание хода.
 const OBSERVATION_GAP_SECONDS: f64 = 1.0;
 
@@ -42,12 +38,13 @@ impl StallWatch {
             return None;
         }
         let stalled = now - self.last_change;
-        if stalled < STALL_AFTER_SECONDS {
+        let limits = &crate::core::tuning::tuning().stall_log;
+        if stalled < limits.after_seconds {
             return None;
         }
         if self
             .last_report
-            .is_some_and(|reported| now - reported < STALL_REPEAT_SECONDS)
+            .is_some_and(|reported| now - reported < limits.repeat_seconds)
         {
             return None;
         }

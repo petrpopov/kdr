@@ -125,6 +125,7 @@ const SAFE_WITHOUT_DEVELOPER_MODE: &[&str] = &[
     "money_set",
     "money_add",
     "free_edit",
+    "tuning",
 ];
 
 /// Строка отказа читерской команды без режима разработчика.
@@ -204,6 +205,12 @@ const BUILTIN: &[Command] = &[
         run: find,
     },
     Command {
+        name: "tuning",
+        usage: "tuning [dump|reload]",
+        help: "параметры порта kdrport_tuning.toml: без аргумента — отличия от умолчаний; dump — записать шаблон со всеми параметрами в папку пользователя; reload — перечитать файл",
+        run: tuning,
+    },
+    Command {
         name: "god",
         usage: "god [on|off]",
         help: "неуязвимость отряда (пули не опускают ниже 1 ОЗ); без аргумента переключает",
@@ -222,6 +229,43 @@ const BUILTIN: &[Command] = &[
         run: inspector,
     },
 ];
+
+/// Параметры порта ([`crate::core::tuning`]): показать отличия, записать шаблон, перечитать файл.
+fn tuning(_scene: &mut GameScene, args: &[&str]) -> Reply {
+    use crate::core::tuning as tune;
+    match args.first().map(|arg| arg.to_lowercase()).as_deref() {
+        None | Some("show") => {
+            let path = tune::file_path().map_or_else(
+                || "папка пользователя не найдена".to_owned(),
+                |path| path.display().to_string(),
+            );
+            let differences = tune::differences(tune::tuning());
+            let mut lines = vec![format!("файл: {path}")];
+            if differences.is_empty() {
+                lines.push("все параметры по умолчанию".to_owned());
+            } else {
+                lines.extend(differences.into_iter().map(|line| format!("  {line}")));
+            }
+            Ok(lines)
+        }
+        Some("dump") => {
+            let dir = options::port_config::dir()
+                .ok_or_else(|| "папка пользователя не найдена".to_owned())?;
+            let path = tune::dump_into(&dir, tune::tuning())
+                .map_err(|error| format!("шаблон не записан: {error}"))?;
+            let mut lines = vec![format!("шаблон записан: {}", path.display())];
+            if path.file_name().and_then(|name| name.to_str()) != Some(tune::FILE_NAME) {
+                lines.push(format!(
+                    "{} уже есть и не тронут; рядом — умолчания",
+                    tune::FILE_NAME
+                ));
+            }
+            Ok(lines)
+        }
+        Some("reload") => Ok(tune::reload()),
+        Some(other) => Err(format!("tuning: «{other}» — нужно dump или reload")),
+    }
+}
 
 fn help(scene: &mut GameScene, args: &[&str]) -> Reply {
     let registry = &scene.debug.console.registry;

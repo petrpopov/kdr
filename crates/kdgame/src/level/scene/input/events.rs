@@ -51,10 +51,6 @@ pub(in crate::level::scene) enum HotKey {
     HexInspector,
 }
 
-/// Чувствительность обзора захваченной мышью: радиан поворота камеры на единицу относительного
-/// сдвига. Число порта, источника в оригинале не найдено.
-const MOUSE_LOOK_RADIANS_PER_COUNT: f32 = 0.003;
-
 impl HotKey {
     /// Отладочная добавка порта (у оригинала клавиши нет): работает только в режиме разработчика ([`crate::core::dev_mode::enabled`]).
     pub(in crate::level::scene) fn is_developer_only(self) -> bool {
@@ -207,7 +203,7 @@ impl GameScene {
 
     /// Относительное движение мыши: позиция собственного курсора и накопитель камеры.
     ///
-    /// При захваченной мыши поворот камеры — [`MOUSE_LOOK_RADIANS_PER_COUNT`] радиан на единицу сдвига.
+    /// При захваченной мыши поворот камеры — `camera.mouse_look_radians_per_count` ([`crate::core::tuning`]) радиан на единицу сдвига.
     pub(in crate::level::scene) fn on_relative_motion(&mut self, delta: (f64, f64)) -> SceneCmd {
         let (x, y) = delta;
         if x.is_finite() && y.is_finite() {
@@ -216,10 +212,10 @@ impl GameScene {
                 if !overlay {
                     // Игрок держит камеру — `Self::suspend_camera_take`.
                     self.suspend_camera_take();
-                    self.rig.camera.look(
-                        (x as f32) * MOUSE_LOOK_RADIANS_PER_COUNT,
-                        -(y as f32) * MOUSE_LOOK_RADIANS_PER_COUNT,
-                    );
+                    let look = crate::core::tuning::tuning()
+                        .camera
+                        .mouse_look_radians_per_count;
+                    self.rig.camera.look((x as f32) * look, -(y as f32) * look);
                 }
             } else {
                 // HiDPI: шаг курсора и накопитель камеры делятся на [`InputState::ui_scale`]: позиция

@@ -93,8 +93,9 @@ impl AiSide {
             self.frames += 1;
             self.frames_playing = 0;
         }
-        let exhausted = self.frames >= MAX_FRAMES_PER_TURN
-            || self.frames_playing >= MAX_FRAMES_WHILE_ACTION_PLAYS;
+        let guard = &crate::core::tuning::tuning().ai;
+        let exhausted = self.frames >= guard.max_frames_per_turn
+            || self.frames_playing >= guard.max_frames_while_action_plays;
         // Ход доигран, когда курсор == хвост (`*done = 1` в `sub_596870`).
         let done = self.cursor >= self.order.len() || exhausted;
         SideTick {

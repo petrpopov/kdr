@@ -11,7 +11,10 @@ fn defaults_equal_the_former_constants() {
         d.camera.mouse_look_radians_per_count.to_bits(),
         0.003_f32.to_bits()
     );
-    assert_eq!(d.camera.freelook_speed_initial.to_bits(), 12.0_f32.to_bits());
+    assert_eq!(
+        d.camera.freelook_speed_initial.to_bits(),
+        12.0_f32.to_bits()
+    );
     assert_eq!(d.camera.freelook_speed_min.to_bits(), 0.25_f32.to_bits());
     assert_eq!(d.camera.freelook_speed_max.to_bits(), 4_096.0_f32.to_bits());
     assert_eq!(d.ui.double_click_ms, 500);
@@ -126,7 +129,10 @@ fn unknown_names_warn_and_change_nothing() {
     assert!(all.contains("[nonsense]: неизвестный раздел"), "{all}");
     assert!(all.contains("[game.doom]: неизвестная игра"), "{all}");
     // Опечатка в разделе чужой игры видна тоже.
-    assert!(all.contains("game.vz.camera.fov: неизвестный ключ"), "{all}");
+    assert!(
+        all.contains("game.vz.camera.fov: неизвестный ключ"),
+        "{all}"
+    );
     assert_eq!(parsed.warnings.len(), 4, "{all}");
 }
 
@@ -145,7 +151,10 @@ fn bad_values_warn_and_keep_the_previous_value() {
     // Плохое перекрытие игры оставляет значение общего раздела.
     assert_eq!(parsed.tuning.console.panel_fraction, 0.25);
     let all = parsed.warnings.join("\n");
-    assert!(all.contains("camera.wheel_zoom_step: 500.0 вне диапазона"), "{all}");
+    assert!(
+        all.contains("camera.wheel_zoom_step: 500.0 вне диапазона"),
+        "{all}"
+    );
     assert!(all.contains("нужно число"), "{all}");
     assert!(all.contains("нужно целое"), "{all}");
     assert!(all.contains("game.vz.console.panel_fraction"), "{all}");
@@ -217,7 +226,9 @@ fn dump_then_read_gives_the_same_values_and_never_overwrites_a_users_file() {
     let (read, lines) = read_file(&written, None);
     assert_eq!(read, current);
     assert!(
-        lines.last().is_some_and(|line| line.contains("ui.double_click_ms = 650")),
+        lines
+            .last()
+            .is_some_and(|line| line.contains("ui.double_click_ms = 650")),
         "{lines:?}"
     );
 

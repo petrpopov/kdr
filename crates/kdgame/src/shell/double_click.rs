@@ -55,8 +55,9 @@
 
 use std::time::{Duration, Instant};
 
-/// Окно двойного клика по умолчанию ≙ заводское значение Windows, которое вернул бы `GetDoubleClickTime()`. См. «ОТСТУПЛЕНИЕ» в доке модуля.
-pub const DEFAULT_INTERVAL: Duration = Duration::from_millis(500);
+/// Окно двойного клика по умолчанию ≙ заводское значение Windows, которое вернул бы `GetDoubleClickTime()`. См. «ОТСТУПЛЕНИЕ» в доке модуля. Умолчание параметра порта `ui.double_click_ms` ([`crate::core::tuning`]); новый экземпляр берёт `tuning()`.
+pub const DEFAULT_INTERVAL: Duration =
+    Duration::from_millis(crate::core::tuning::Tuning::DEFAULT.ui.double_click_ms as u64);
 
 /// Допуск по КАЖДОЙ оси, в пикселях, включительно `{ДИЗ sub_4AD130: fabs(...) <= 2.0 дважды}`.
 pub const SLOP: i32 = 2;
@@ -77,7 +78,9 @@ pub struct DoubleClick {
 impl Default for DoubleClick {
     fn default() -> Self {
         DoubleClick {
-            interval: DEFAULT_INTERVAL,
+            interval: Duration::from_millis(u64::from(
+                crate::core::tuning::tuning().ui.double_click_ms,
+            )),
             last: None,
             armed: false,
         }
