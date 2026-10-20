@@ -47,8 +47,7 @@ fn every_shipped_skn2_converts_to_masce_bytes_that_reload_with_the_source_counts
     let mut paths = Vec::new();
     find_skin_files(&base.join("Data_unpacked"), &mut paths);
     if paths.is_empty() {
-        eprintln!("skip: set KDR_GAME_DIR to the game root (no .SKIN files found)");
-        return;
+        panic!("set KDR_GAME_DIR to the game root (no .SKIN files found)");
     }
     paths.sort();
 
@@ -154,8 +153,7 @@ fn a_converted_skin_carries_its_deformed_positions_uvs_and_indices_verbatim() {
         // A multi-piece skin, so a piece/channel mix-up is observable at all.
         (skin.pieces.len() > 1).then_some((skin, label))
     }) else {
-        eprintln!("skip: set KDR_GAME_DIR to the game root");
-        return;
+        panic!("set KDR_GAME_DIR to the game root");
     };
 
     let mesh = SkinMesh::build(&skin).expect("valid");
@@ -210,8 +208,7 @@ fn posing_with_a_real_clip_moves_the_converted_geometry() {
     let clip_path = base.join("Data_unpacked/datavz/Animations/Anims/characters/ac_gs_fall.SKEL");
     let (Ok(skin_bytes), Ok(clip_bytes)) = (std::fs::read(&skin_path), std::fs::read(&clip_path))
     else {
-        eprintln!("skip: set KDR_GAME_DIR to the game root (character skin/clip unavailable)");
-        return;
+        panic!("set KDR_GAME_DIR to the game root (character skin/clip unavailable)");
     };
     let skin = Skin::parse("hacker_base", &skin_bytes).expect("valid skin");
     let clip = Clip::from_skel(Skel::parse("ac_gs_fall", &clip_bytes).expect("valid clip"));

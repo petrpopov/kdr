@@ -119,8 +119,7 @@ fn shipped_scene_chain(base: &Path) -> Option<String> {
 fn the_shipped_bartolomiu_scene_turns_the_cutscene_mode_on_and_off() {
     let base = game_dir();
     let Some(chain) = shipped_scene_chain(&base) else {
-        eprintln!("skip: _bartolomiu.act holds no sscene(...) on `bartolomiu_1 / on start`");
-        return;
+        panic!("_bartolomiu.act holds no sscene(...) on `bartolomiu_1 / on start`");
     };
     assert!(
         chain.contains("camfollow(player)") && chain.contains("wait(3)"),
@@ -330,8 +329,7 @@ fn the_hud_goes_down_for_the_scene_and_comes_back_by_name() {
     // Nothing is pinned yet: read what the level's own HUD says about two rows, one of which the
     // shipped sheet leaves invisible.
     let Some(metal) = scene.debug_hud_row_visible("metal") else {
-        eprintln!("skip: this level has no interface");
-        return;
+        panic!("this level has no interface");
     };
     assert!(metal, "`metal` is `GameScreen.txt`'s backdrop and is up");
 

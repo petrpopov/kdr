@@ -98,19 +98,16 @@ fn pick_stationary_civilian(scene: &GameScene) -> Option<usize> {
 #[test]
 fn the_turn_start_raises_morale_by_fibre_times_ten_but_never_past_the_ceiling() {
     let Some(mut scene) = load("h_house") else {
-        eprintln!("skip: h_house failed to load");
-        return;
+        panic!("h_house failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some(index) = pick_player(&scene) else {
-        eprintln!("skip: h_house has no player body with movement+experience+health");
-        return;
+        panic!("h_house has no player body with movement+experience+health");
     };
     let fibre = scene.body(index).fibre;
     let ceiling = scene.body(index).experience.as_ref().unwrap().morale_max;
     if fibre <= 0.0 || ceiling == 0 {
-        eprintln!("skip: player body carries fibre {fibre}, ceiling {ceiling} — нечем проверять");
-        return;
+        panic!("player body carries fibre {fibre}, ceiling {ceiling} — нечем проверять");
     }
     scene.body_mut(index).experience.as_mut().unwrap().morale = 0;
 
@@ -148,13 +145,11 @@ fn the_turn_start_raises_morale_by_fibre_times_ten_but_never_past_the_ceiling() 
 #[test]
 fn periodic_damage_bites_health_and_grows_the_wound_slots_at_the_turn_start() {
     let Some(mut scene) = load("h_house") else {
-        eprintln!("skip: h_house failed to load");
-        return;
+        panic!("h_house failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some(index) = pick_player(&scene) else {
-        eprintln!("skip: no player body to burn");
-        return;
+        panic!("no player body to burn");
     };
     scene.body_mut(index).periodic_damage = 5;
 
@@ -205,13 +200,11 @@ fn periodic_damage_bites_health_and_grows_the_wound_slots_at_the_turn_start() {
 #[test]
 fn a_body_without_periodic_damage_keeps_its_health_at_the_turn_start() {
     let Some(mut scene) = load("h_house") else {
-        eprintln!("skip: h_house failed to load");
-        return;
+        panic!("h_house failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some(index) = pick_player(&scene) else {
-        eprintln!("skip: no player body to watch");
-        return;
+        panic!("no player body to watch");
     };
 
     scene.debug_end_turn(); // Enemy begins
@@ -242,13 +235,11 @@ fn a_body_without_periodic_damage_keeps_its_health_at_the_turn_start() {
 #[test]
 fn a_body_burned_past_its_pool_dies_exactly_at_its_own_turn_start() {
     let Some(mut scene) = load("h_house") else {
-        eprintln!("skip: h_house failed to load");
-        return;
+        panic!("h_house failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some(index) = pick_player(&scene) else {
-        eprintln!("skip: no player body to burn down");
-        return;
+        panic!("no player body to burn down");
     };
     let max_hp = scene.body(index).health.unwrap().max;
     scene.body_mut(index).periodic_damage = max_hp * 10;
@@ -276,18 +267,15 @@ fn a_body_burned_past_its_pool_dies_exactly_at_its_own_turn_start() {
 #[test]
 fn the_turn_start_takes_the_mp_correction_back_out_of_the_fresh_grant() {
     let Some(mut scene) = load("h_house") else {
-        eprintln!("skip: h_house failed to load");
-        return;
+        panic!("h_house failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some(index) = pick_player(&scene) else {
-        eprintln!("skip: no player body with a live balance");
-        return;
+        panic!("no player body with a live balance");
     };
     let turn_start = scene.body(index).movement.as_ref().unwrap().turn_start_mp;
     if turn_start <= 10 {
-        eprintln!("skip: turn_start_mp {turn_start} не несёт коррекцию 10");
-        return;
+        panic!("turn_start_mp {turn_start} не несёт коррекцию 10");
     }
     scene.body_mut(index).mp_correction = 10;
 
@@ -303,13 +291,11 @@ fn the_turn_start_takes_the_mp_correction_back_out_of_the_fresh_grant() {
 #[test]
 fn out_of_combat_the_mp_correction_does_not_fire() {
     let Some(mut scene) = load("h_house") else {
-        eprintln!("skip: h_house failed to load");
-        return;
+        panic!("h_house failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some(index) = pick_stationary_civilian(&scene) else {
-        eprintln!("skip: h_house has no stationary civilian with a balance");
-        return;
+        panic!("h_house has no stationary civilian with a balance");
     };
     let turn_start = scene.body(index).movement.as_ref().unwrap().turn_start_mp;
     scene.body_mut(index).mp_correction = 10;
@@ -333,13 +319,11 @@ fn out_of_combat_the_mp_correction_does_not_fire() {
 #[test]
 fn a_body_killed_by_periodic_damage_never_reaches_the_mp_correction() {
     let Some(mut scene) = load("h_house") else {
-        eprintln!("skip: h_house failed to load");
-        return;
+        panic!("h_house failed to load");
     };
     scene.debug_pin_combat_mode(Some(true));
     let Some(index) = pick_player(&scene) else {
-        eprintln!("skip: no player body");
-        return;
+        panic!("no player body");
     };
     let max_hp = scene.body(index).health.unwrap().max;
     scene.body_mut(index).periodic_damage = max_hp * 10;

@@ -83,11 +83,7 @@ fn seeing_a_dangerous_enemy_lifts_the_theme_and_it_falls_back() {
         .join("Data_unpacked/kdr_maps/Maps/sewer.mllev")
         .exists()
     {
-        eprintln!(
-            "skip: KDR level corpus unavailable ({})",
-            game_dir().display()
-        );
-        return;
+        panic!("KDR level corpus unavailable ({})", game_dir().display());
     }
     let assets = Rc::new(Assets::new(game_dir()));
     let options = DebugOptions {
@@ -152,11 +148,7 @@ fn the_first_player_turn_of_a_level_opens_the_danger_window() {
         .join("Data_unpacked/kdr_maps/Maps/freezone.mllev")
         .exists()
     {
-        eprintln!(
-            "skip: KDR level corpus unavailable ({})",
-            game_dir().display()
-        );
-        return;
+        panic!("KDR level corpus unavailable ({})", game_dir().display());
     }
     let assets = Rc::new(Assets::new(game_dir()));
     let options = DebugOptions {
@@ -204,8 +196,7 @@ fn the_shipped_danger_points_match_the_numbers_given_to_the_owner() {
         .join("Data_unpacked/kdr_scripts/Scripts/Logic/people.txt")
         .exists()
     {
-        eprintln!("skip: KDR data corpus unavailable ({})", base.display());
-        return;
+        panic!("KDR data corpus unavailable ({})", base.display());
     }
     let assets = Rc::new(Assets::new(base.clone()));
     let tables = kdgame::logic::people::PeopleTables::load(&assets)

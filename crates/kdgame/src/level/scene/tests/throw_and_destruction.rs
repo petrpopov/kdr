@@ -496,8 +496,7 @@ fn the_ai_throw_safety_reproduces_the_original_defect() {
 fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     // Декали (`MarkEffect`) и их перекраска зависят от `game.marks_on_walls`/`game.dynamic_lights`: тест фиксирует умолчания реестра `sub_4908A0` (1/1), а не файл игрока.
     {
@@ -1026,8 +1025,7 @@ fn a_blast_object_plays_only_the_extra_explosion_effect() {
 fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Rc::new(Assets::new(base));
     let mut scene = GameScene::load(assets, "h_sandbox").expect("h_sandbox must load");

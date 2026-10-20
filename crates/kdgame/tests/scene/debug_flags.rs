@@ -124,11 +124,7 @@ fn entry_flag_on_a_level_shipping_no_grid_leaves_the_camera_untouched_and_report
     let grid_path = assets_dir.join("Data_unpacked/kdr_maps/Models/suburbia_night.grid");
     let map_path = assets_dir.join("Data_unpacked/kdr_maps/Maps/suburbia_night.mllev");
     if !map_path.is_file() {
-        eprintln!(
-            "skip: KDR level corpus unavailable ({})",
-            assets_dir.display()
-        );
-        return;
+        panic!("KDR level corpus unavailable ({})", assets_dir.display());
     }
     assert!(
         !grid_path.is_file(),
@@ -258,11 +254,7 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
     let assets_dir = game_dir();
     let map_path = assets_dir.join("Data_unpacked/kdr_maps/Maps/club_out.mllev");
     if !map_path.is_file() {
-        eprintln!(
-            "skip: KDR level corpus unavailable ({})",
-            assets_dir.display()
-        );
-        return;
+        panic!("KDR level corpus unavailable ({})", assets_dir.display());
     }
 
     let mut counts = Vec::new();
@@ -314,11 +306,7 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
         .join("Data_unpacked/kdr_maps/Maps/h_sandbox.mllev")
         .is_file()
     {
-        eprintln!(
-            "skip: KDR level corpus unavailable ({})",
-            assets_dir.display()
-        );
-        return;
+        panic!("KDR level corpus unavailable ({})", assets_dir.display());
     }
 
     let assets = Rc::new(Assets::new(assets_dir.clone()));

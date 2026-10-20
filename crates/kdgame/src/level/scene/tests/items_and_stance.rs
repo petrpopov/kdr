@@ -100,8 +100,7 @@ fn a_running_squad_member_is_still_running_after_the_level_transition() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
     let player = squad_body(&scene);
     assert!(scene.debug_select(player), "the squad body is selectable");
@@ -162,8 +161,7 @@ fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
     let player = squad_body(&scene);
     assert!(scene.debug_select(player), "the squad body is selectable");
@@ -867,8 +865,7 @@ fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
 fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
     let mut scene = real_h_house();
     let Some(index) = start_a_long_watched_walk(&mut scene) else {
-        eprintln!("skip: h_house offered no walkable body/route");
-        return;
+        panic!("h_house offered no walkable body/route");
     };
     assert!(
         scene.rig.takes.iter().any(|take| take.target() == index),

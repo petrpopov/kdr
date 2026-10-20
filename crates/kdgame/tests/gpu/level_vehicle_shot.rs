@@ -163,7 +163,7 @@ fn run(
 
 fn clip_plays(level: &str, tech: &str) {
     let Some((idle_a, _)) = run(level, tech, false, false, false) else {
-        eprintln!("skip: no {tech} on {level}");
+        kdgame::testkit::skip::no_data(format!("no {tech} on {level}"));
         return;
     };
     let (idle_b, _) = run(level, tech, false, false, false).expect("тот же уровень");
@@ -204,7 +204,7 @@ fn a_cyber_spider_plays_its_shoot_clip_on_screen() {
 /// Трассер машины рисуется: кадр с трассером ярче кадра без него (той же позы клипа).
 fn tracer_draws(level: &str, tech: &str) {
     let Some((without, _)) = run(level, tech, true, false, true) else {
-        eprintln!("skip: no {tech} on {level}");
+        kdgame::testkit::skip::no_data(format!("no {tech} on {level}"));
         return;
     };
     let (with, name) = run(level, tech, true, true, true).expect("тот же уровень");

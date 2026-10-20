@@ -330,8 +330,7 @@ fn the_stand_by_frame_is_black_with_the_hourglass_centred() {
     );
 
     let Some(base) = game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = Assets::new(base);
     let frame = stand_by_frame(&assets);
@@ -374,8 +373,7 @@ fn the_real_loader_emits_the_logic_half_after_the_first_one() {
     use std::rc::Rc;
 
     let Some(base) = game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let mut ticks: Vec<ProgressTick> = Vec::new();
     {
@@ -486,8 +484,7 @@ fn the_real_loader_emits_the_logic_half_after_the_first_one() {
 #[test]
 fn the_loading_seam_presents_the_stand_by_frame_every_phase_and_the_level_start_line() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = Assets::new(base);
     let mut log = FrameLog { prints: Vec::new() };
@@ -563,8 +560,7 @@ fn the_seam_runs_headless_without_a_presenter() {
 #[test]
 fn the_shipped_loading_directory_splits_into_ten_backgrounds_and_four_fills() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = Assets::new(base);
     let (backgrounds, fills) = loading_pictures(&assets);
@@ -593,8 +589,7 @@ fn the_shipped_loading_directory_splits_into_ten_backgrounds_and_four_fills() {
 #[test]
 fn the_shipped_screen_opens_with_the_real_rectangle_pictures_and_level_name() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = Assets::new(base);
     crate::logic::rng::crt_srand(4);
@@ -634,8 +629,7 @@ fn an_unknown_level_falls_back_to_the_hashed_map_name() {
 #[test]
 fn the_shipped_sheet_carries_nothing_but_the_background_widget() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = Assets::new(base);
     let bytes = std::fs::read(assets.screen_file("LoadingScreen")).expect("LoadingScreen.txt");

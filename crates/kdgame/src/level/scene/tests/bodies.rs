@@ -339,8 +339,7 @@ fn a_vehicles_own_hit_effect_survives_into_the_running_scene() {
 fn the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     crate::logic::pol::runtime::reset();
     crate::logic::campaign::reset();

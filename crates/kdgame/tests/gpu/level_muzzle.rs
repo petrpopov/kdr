@@ -23,19 +23,16 @@ fn the_bullet_leaves_the_hand_and_aims_at_the_shot_bones() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
     // Первый кадр собирает уровень и позирует тела: без позы у кости нет мировой матрицы.
     render_frame(&mut scene, &device, &queue);
 
     let Some(shooter) = scene.selected() else {
-        eprintln!("skip: h_house entered with nobody selected");
-        return;
+        panic!("h_house entered with nobody selected");
     };
     let Some(muzzle) = scene.debug_bullet_muzzle(shooter) else {
-        eprintln!("skip: the selected body holds no weapon");
-        return;
+        panic!("the selected body holds no weapon");
     };
     let body = scene.body(shooter);
     let eye = [body.position[0], body.position[1], body.position[2] + 1.8];

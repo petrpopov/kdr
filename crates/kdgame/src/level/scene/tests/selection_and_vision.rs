@@ -1188,8 +1188,7 @@ fn the_hull_strip_holds_a_step_only_before_a_non_hostile_body() {
             .then_some((dir, beyond))
     });
     let Some((dir, beyond)) = found else {
-        eprintln!("skip: no open step with a free cell beyond the jeep's hull strip");
-        return;
+        panic!("no open step with a free cell beyond the jeep's hull strip");
     };
 
     // МИРНОЕ тело за клеткой полосы: этот шаг волна машины не делает.

@@ -34,8 +34,7 @@ fn first_of_team(scene: &GameScene, team: &str) -> usize {
 #[test]
 fn a_squad_kill_is_counted_saved_and_shown() {
     let Some(mut scene) = h_sandbox() else {
-        eprintln!("skip: в этих данных нет карты h_sandbox");
-        return;
+        panic!("в этих данных нет карты h_sandbox");
     };
     // Новая игра (вход без `Incoming`) обнулила счёт.
     assert_eq!(game_stats::snapshot(), game_stats::GameStats::default());

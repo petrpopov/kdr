@@ -1731,8 +1731,7 @@ system.sound.volume \"100\"\r
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../options/tests/data/reference_system.cfg");
         let Ok(text) = std::fs::read_to_string(&path) else {
-            eprintln!("skip: {} not present", path.display());
-            return;
+            panic!("{} not present", path.display());
         };
         let cfg = SystemConfig::parse(&text);
         assert_eq!(cfg.int("system.video.width"), 1024);

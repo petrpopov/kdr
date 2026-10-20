@@ -331,8 +331,7 @@ fn a_used_door_gives_h_house_its_map_back() {
 
     let path = models_dir().join("h_house.grid");
     let Ok(bytes) = std::fs::read(&path) else {
-        eprintln!("skip: {} unavailable", path.display());
-        return;
+        panic!("{} unavailable", path.display());
     };
     let load = || {
         let grid = Grid::parse("h_house", &bytes).expect("h_house.grid parses");
@@ -594,8 +593,7 @@ fn h_house_garbage_sack_is_not_a_wall_and_flagged_cartons_are() {
     use kdgame::logic::hex::{SealedGrid, MOVE_BLOCK_THRESHOLD};
     let base = game_dir();
     let Ok(bytes) = std::fs::read(base.join("Data_unpacked/kdr_maps/Models/h_house.grid")) else {
-        eprintln!("skip: h_house.grid unavailable");
-        return;
+        panic!("h_house.grid unavailable");
     };
     let grid = Grid::parse("h_house", &bytes).expect("h_house.grid parses");
     let mut doors = Doors::from_grid(&grid);
@@ -649,8 +647,7 @@ fn the_depot01a_traced_grille_opens_tomass_way() {
 
     let base = game_dir();
     let Ok(bytes) = std::fs::read(base.join("Data_unpacked/kdr_maps/Models/Freezone.grid")) else {
-        eprintln!("skip: Freezone.grid unavailable");
-        return;
+        panic!("Freezone.grid unavailable");
     };
     let grid = Grid::parse("Freezone", &bytes).expect("Freezone.grid parses");
     let doors = Doors::from_grid(&grid);
@@ -763,8 +760,7 @@ fn door_placements_stay_open_ways_not_walls() {
     // h_house: игрок стоит на гексе 1954 у самого входа (живой прогон), дом за
     // проёмом edoor — гексы 2026/1949/1952 были «unreachable», теперь достижимы.
     let Some((h_house, doors)) = load("h_house") else {
-        eprintln!("skip: h_house.grid unavailable");
-        return;
+        panic!("h_house.grid unavailable");
     };
     let wave = PassField::compute(&h_house, 1954, |_| None);
     for target in [2026usize, 1949, 1952] {
@@ -781,8 +777,7 @@ fn door_placements_stay_open_ways_not_walls() {
     // command: левый коридор за проёмом door01 (клики живого прогона 347/373/448);
     // флагированные двери штаб-квартиры остаются в реестре и запечатаны.
     let Some((command, doors)) = load("command") else {
-        eprintln!("skip: command.grid unavailable");
-        return;
+        panic!("command.grid unavailable");
     };
     let wave = PassField::compute(&command, 139, |_| None);
     for target in [347usize, 373, 448] {

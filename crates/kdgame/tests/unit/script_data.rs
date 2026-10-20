@@ -91,8 +91,7 @@ fn a_fixture_grenade_file_overrides_the_defaults_through_the_overlay() {
 fn the_shipped_grenade_txt_carries_0_25_0_6_2_0_0_125_0_01() {
     let path = corpus_game_dir().join("Data_unpacked/kdr_scripts/Scripts/grenade.txt");
     let Ok(bytes) = std::fs::read(&path) else {
-        eprintln!("skip: KDR game corpus unavailable at {}", path.display());
-        return;
+        panic!("KDR game corpus unavailable at {}", path.display());
     };
     let loaded = grenade::parse_physics(&String::from_utf8_lossy(&bytes));
     assert_eq!(loaded.segment_length.to_bits(), 0x3E80_0000, "0.25");

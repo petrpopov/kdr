@@ -187,8 +187,7 @@ fn a_drawn_body_that_starts_walking_under_a_raised_curtain_walks_at_once_and_the
     scene.ui.forms.enter_hm(2, &mut scene.ui.screens);
     assert!(!scene.world_is_drawn(), "занавес поднят");
     let Some(body) = start_a_drawn_ai_walk(&mut scene, 3) else {
-        eprintln!("skip: china_town offered no AI walk");
-        return;
+        panic!("china_town offered no AI walk");
     };
     assert!(scene.movement.active.iter().any(|walk| walk.index == body));
 
@@ -230,8 +229,7 @@ fn a_drawn_body_walks_in_real_time_under_a_lowered_curtain_with_the_camera_follo
     scene.tick(FRAME, &mut ctx);
     assert!(scene.world_is_drawn(), "занавес опущен предыдущим take");
     let Some(body) = start_a_drawn_ai_walk(&mut scene, 4) else {
-        eprintln!("skip: china_town offered no AI walk");
-        return;
+        panic!("china_town offered no AI walk");
     };
     scene.debug_drain_trace();
     let mut frames = 0;
@@ -801,8 +799,7 @@ fn the_visible_death_of_the_followed_body_holds_the_activity_for_three_seconds()
     let mut ctx = crate::testkit::ctx();
     lower_the_curtain(&mut scene, &mut ctx);
     let Some(walker) = start_a_drawn_ai_walk(&mut scene, 4) else {
-        eprintln!("skip: china_town offered no AI walk");
-        return;
+        panic!("china_town offered no AI walk");
     };
     scene.debug_drain_trace();
     for _ in 0..10 {

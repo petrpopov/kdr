@@ -8,8 +8,7 @@ use super::*;
 fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
     let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     assert_ne!(mask, 0);
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
@@ -215,8 +214,7 @@ fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
 fn give_with_an_unknown_name_changes_nothing_and_does_not_panic() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     // Обе загрузки получают ОДНУ раскладку: живая игра сеет генератор часами (`crate::logic::rng`), без закрепления второй заход расставил бы тела иначе, и сравнение сравнивало бы две разные карты.
     let held_kinds = |assets: Rc<Assets>, give: Option<&str>| -> Vec<Option<usize>> {

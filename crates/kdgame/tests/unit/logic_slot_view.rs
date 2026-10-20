@@ -718,17 +718,14 @@ fn every_shipped_item_icon_resolves_through_assets_except_armors_base() {
 fn the_shipped_sandbox_player_lays_his_whole_loadout_out() {
     let assets = assets();
     let Ok(mut tables) = ItemTables::load(&assets) else {
-        eprintln!("skip: item tables unavailable");
-        return;
+        panic!("item tables unavailable");
     };
     tables.localize(&kdgame::data::locale2::Locale2::load(&assets).unwrap_or_default());
     let Ok(sets) = kdgame::logic::item_sets::ItemSets::load(&assets) else {
-        eprintln!("skip: item_sets.txt unavailable");
-        return;
+        panic!("item_sets.txt unavailable");
     };
     let Ok(table) = SlotTable::load(&assets, "InventorySlots") else {
-        eprintln!("skip: InventorySlots.txt unavailable");
-        return;
+        panic!("InventorySlots.txt unavailable");
     };
 
     let body = kdgame::logic::spawn_runtime::PlacedCharacter {

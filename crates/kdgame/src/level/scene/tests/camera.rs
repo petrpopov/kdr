@@ -206,8 +206,7 @@ fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
 fn a_used_door_opens_again_without_its_key() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     crate::logic::door_memory::reset_for_tests();
     let assets = Rc::new(Assets::new(base));
@@ -702,8 +701,7 @@ fn the_pointer_is_free_until_a_camera_button_grabs_it() {
 fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
     let mut scene = real_h_house();
     let Some(_) = start_a_long_watched_walk(&mut scene) else {
-        eprintln!("skip: h_house offered no walkable body/route");
-        return;
+        panic!("h_house offered no walkable body/route");
     };
     let armed = scene.rig.takes.first().copied().map(EntityTake::next_at);
 

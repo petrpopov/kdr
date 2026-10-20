@@ -33,8 +33,7 @@ fn shipped_levels(assets: &Assets) -> Vec<String> {
 #[test]
 fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
-        return;
+        panic!("no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
     };
     let assets = Assets::new(base);
     let people = PeopleTables::load(&assets).expect("people.txt/tech.txt must load");
@@ -161,8 +160,7 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
 #[test]
 fn populate_is_deterministic_for_a_fixed_seed_on_a_real_level() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
-        return;
+        panic!("no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
     };
     let assets = Assets::new(base);
     let people = PeopleTables::load(&assets).expect("people.txt/tech.txt must load");
@@ -186,8 +184,7 @@ fn populate_is_deterministic_for_a_fixed_seed_on_a_real_level() {
 #[test]
 fn a_later_campaign_phase_places_a_different_and_typically_larger_population() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
-        return;
+        panic!("no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
     };
     let assets = Assets::new(base);
     let people = PeopleTables::load(&assets).expect("people.txt/tech.txt must load");

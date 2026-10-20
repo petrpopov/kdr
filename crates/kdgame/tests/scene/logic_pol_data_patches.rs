@@ -35,7 +35,7 @@ fn assets_pair() -> (Assets, Assets) {
 #[test]
 fn external_layer_gives_the_golden_bytes_of_the_old_embedded_patches() {
     if game_dir().join("kdrport_update").is_dir() {
-        eprintln!("в каталоге игры стоит свой kdrport_update, пропуск");
+        kdgame::testkit::skip::no_data("в каталоге игры стоит свой kdrport_update");
         return;
     }
     let (without, with) = assets_pair();
@@ -66,7 +66,7 @@ fn external_layer_gives_the_golden_bytes_of_the_old_embedded_patches() {
 #[test]
 fn campaign_loads_with_the_external_patches_and_without_them() {
     if game_dir().join("kdrport_update").is_dir() {
-        eprintln!("в каталоге игры стоит свой kdrport_update, пропуск");
+        kdgame::testkit::skip::no_data("в каталоге игры стоит свой kdrport_update");
         return;
     }
     let (without, with) = assets_pair();

@@ -314,8 +314,7 @@ fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
     let assets = assets();
     let people = PeopleTables::load(&assets).expect("people.txt must parse");
     let Some(person) = people.people.get("player") else {
-        eprintln!("skip: people.txt has no 'player' row");
-        return;
+        panic!("people.txt has no 'player' row");
     };
 
     // A 5x1 open corridor -- far enough inside the grid that `grid_line_of_sight`'s own hex-line
@@ -402,12 +401,10 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
     let assets = assets();
     let assets = Rc::new(assets);
     let Ok(scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
-        eprintln!("skip h_house: GameScene::load failed");
-        return;
+        panic!("h_house: GameScene::load failed");
     };
     let Ok(grid_bytes) = assets.grid_bytes("h_house") else {
-        eprintln!("skip h_house: no .grid");
-        return;
+        panic!("h_house: no .grid");
     };
     let grid = Grid::parse("h_house", &grid_bytes).expect("h_house.grid must parse");
     let sealed = SealedGrid::seal(grid);
@@ -462,12 +459,10 @@ fn kdr107_an_open_street_pair_stays_visible() {
     let assets = assets();
     let assets = Rc::new(assets);
     let Ok(scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
-        eprintln!("skip h_house: GameScene::load failed");
-        return;
+        panic!("h_house: GameScene::load failed");
     };
     let Ok(grid_bytes) = assets.grid_bytes("h_house") else {
-        eprintln!("skip h_house: no .grid");
-        return;
+        panic!("h_house: no .grid");
     };
     let grid = Grid::parse("h_house", &grid_bytes).expect("h_house.grid must parse");
     let sealed = SealedGrid::seal(grid);
@@ -515,12 +510,10 @@ fn kdr107_doors_an_opened_door_stops_blocking_sight() {
     let assets = assets();
     let assets = Rc::new(assets);
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
-        eprintln!("skip h_house: GameScene::load failed");
-        return;
+        panic!("h_house: GameScene::load failed");
     };
     let Ok(grid_bytes) = assets.grid_bytes("h_house") else {
-        eprintln!("skip h_house: no .grid");
-        return;
+        panic!("h_house: no .grid");
     };
     let grid = Grid::parse("h_house", &grid_bytes).expect("h_house.grid must parse");
 

@@ -968,8 +968,7 @@ fn a_number_freed_mid_burst_does_not_hand_the_shot_to_its_new_tenant() {
         return;
     };
     let Some((shooter, target)) = a_shooter_named(&mut scene, "player") else {
-        eprintln!("skip: `player` на h_house не выстрелил ни в кого");
-        return;
+        panic!("`player` на h_house не выстрелил ни в кого");
     };
     let full = scene.body(target).health;
     scene.body_mut(shooter).current_mp = Some(500);
@@ -1120,8 +1119,7 @@ fn a_number_freed_mid_approach_does_not_hand_the_use_to_its_new_tenant() {
         return;
     };
     let Some(probe_hero) = probe.squad().members.first().and_then(|member| member.body) else {
-        eprintln!("skip: на h_house отряду не выдано тело");
-        return;
+        panic!("на h_house отряду не выдано тело");
     };
     probe.body_mut(probe_hero).current_mp = Some(500);
     assert!(
@@ -1147,8 +1145,7 @@ fn a_number_freed_mid_approach_does_not_hand_the_use_to_its_new_tenant() {
         }
     }
     let Some(victim) = victim else {
-        eprintln!("skip: на h_house боец не может подойти ни к кому");
-        return;
+        panic!("на h_house боец не может подойти ни к кому");
     };
 
     // --- проход 2: та же карта, но кампания снимает именно это имя -------------------------------
@@ -1232,8 +1229,7 @@ fn a_number_freed_mid_script_walk_does_not_hand_the_gait_to_its_new_tenant() {
         .expect("на `h_house` стоит тело `player`");
     scene.body_mut(number).current_mp = Some(500);
     if scene.set_stance(number, Stance::Crouch).is_none() {
-        eprintln!("skip: на h_house нет `unit_inv.txt`, приседать нечем");
-        return;
+        panic!("на h_house нет `unit_inv.txt`, приседать нечем");
     }
     assert!(
         scene.body(number).stance.is_crouching(),

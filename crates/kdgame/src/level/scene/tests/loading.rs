@@ -724,8 +724,7 @@ fn arriving_single_member(point: u8) -> Incoming {
 fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Assets::new(base);
 
@@ -848,8 +847,7 @@ fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex(
 fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Assets::new(base);
 
@@ -948,8 +946,7 @@ fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
 fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Assets::new(base);
 
@@ -1043,8 +1040,7 @@ fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
 fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Assets::new(base);
     let people = PeopleTables::load(&assets).expect("people.txt + tech.txt");
@@ -1128,8 +1124,7 @@ fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
 fn a_clip_cell_stops_at_nine_loaded_clips() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Assets::new(base);
     let references: Vec<String> = std::iter::repeat_n("f_st_stay_01".to_owned(), 12).collect();
@@ -1165,8 +1160,7 @@ fn a_clip_cell_stops_at_nine_loaded_clips() {
 fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Assets::new(base);
     let grid = Grid {
@@ -1268,8 +1262,7 @@ fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
 fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouched() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let held_kinds = |assets: Rc<Assets>, give: Option<&str>| -> Vec<Option<usize>> {
         let scene = GameScene::load_debug(
@@ -1362,8 +1355,7 @@ fn a_loaded_level_gives_its_bodies_live_inventories_with_weapons() {
 fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     crate::logic::door_memory::reset_for_tests();
     let assets = Rc::new(Assets::new(base));
@@ -1482,8 +1474,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
 fn a_click_opened_plain_door_relocks_on_reentry() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     crate::logic::door_memory::reset_for_tests();
     let assets = Rc::new(Assets::new(base));
@@ -1589,8 +1580,7 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
 fn the_death_cell_resolves_from_the_weapon_column_not_freehands() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Rc::new(Assets::new(base));
     let path = "scripts/species/prostitute.txt";

@@ -99,8 +99,7 @@ fn loader_records_stages_and_only_leaves_ok_after_success() {
     );
 
     let Some(trace) = load_port_trace() else {
-        eprintln!("skip successful loader trace: canonical KDR data unavailable");
-        return;
+        panic!("successful loader trace: canonical KDR data unavailable");
     };
     assert_eq!(trace.level_name(), Some("h_house"));
     assert_eq!(stage_names(&trace), PORT_LOAD_STAGE_ORDER);
@@ -121,8 +120,7 @@ fn loader_records_stages_and_only_leaves_ok_after_success() {
 #[test]
 fn the_lightmap_phase_is_gated_by_the_same_key_the_atlas_is() {
     let Some((assets, _)) = canonical_assets() else {
-        eprintln!("skip lightmap-gate trace: canonical KDR data unavailable");
-        return;
+        panic!("lightmap-gate trace: canonical KDR data unavailable");
     };
     let mut off = SystemConfig::default();
     off.set_int("system.video.lightmaps", 0);
@@ -144,7 +142,9 @@ fn the_lightmap_phase_is_gated_by_the_same_key_the_atlas_is() {
 #[test]
 fn the_captured_original_and_the_port_walk_the_same_eight_stages() {
     let Some(path) = std::env::var_os("KDR_ORIGINAL_LEVEL_TRACE") else {
-        eprintln!("skip: set KDR_ORIGINAL_LEVEL_TRACE to an original JSONL stage capture");
+        kdgame::testkit::skip::no_data(
+            "set KDR_ORIGINAL_LEVEL_TRACE to an original JSONL stage capture",
+        );
         return;
     };
 

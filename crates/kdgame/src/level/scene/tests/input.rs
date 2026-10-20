@@ -51,15 +51,14 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
             Some((index, x, y))
         });
     let Some((target, x, y)) = target else {
-        eprintln!("skip: на первом кадре h_house в кадре нет чужого тела");
-        return;
+        panic!("на первом кадре h_house в кадре нет чужого тела");
     };
 
     scene.input.cursor_screen = Some((x, y));
     scene.cursor.pick_dirty = true;
     let frame = scene.interface_overlay(800, 600);
     let Some(Pick::Body { id, .. }) = scene.cursor.pick else {
-        eprintln!("skip: луч не попал в тело {target} на ({x}, {y})");
+        crate::testkit::skip::no_data(format!("луч не попал в тело {target} на ({x}, {y})"));
         return;
     };
     let name = scene.body(id as usize).display_name.clone();
@@ -819,8 +818,7 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
     let Some(body) = scene.body_numbers().find(|&body| {
         scene.body(body).team == squad::PLAYER_TEAM && !scene.body(body).view_bone.is_empty()
     }) else {
-        eprintln!("skip: h_house offered no player body with a view_bone");
-        return;
+        panic!("h_house offered no player body with a view_bone");
     };
     assert!(scene.debug_select(body));
     scene.debug_toggle_person_camera();

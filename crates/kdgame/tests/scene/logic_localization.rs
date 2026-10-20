@@ -433,8 +433,7 @@ fn the_tip_column_of_the_screen_files_is_either_a_str_res_key_or_literal_text() 
     let strings = StringTable::from_table(&load_logic_table(&assets, "str_res").expect("str_res"));
     let dir = game_dir().join("Data_unpacked/kdr_scripts/Scripts/interface");
     let Ok(entries) = std::fs::read_dir(&dir) else {
-        eprintln!("skip: {} unavailable", dir.display());
-        return;
+        panic!("{} unavailable", dir.display());
     };
     let mut files: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
     files.sort();

@@ -572,8 +572,7 @@ fn h_house_inputs(assets: &Assets) -> (kdgame::logic::spawn::SpawnTable, Grid, P
 #[test]
 fn the_five_spawnz_of_the_first_scene_place_the_bodies_the_recon_counted() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: каталог игры недоступен -- см. game_dir()");
-        return;
+        panic!("каталог игры недоступен -- см. game_dir()");
     };
     let assets = Assets::new(base);
     let (table, grid, people) = h_house_inputs(&assets);
@@ -601,8 +600,7 @@ fn the_five_spawnz_of_the_first_scene_place_the_bodies_the_recon_counted() {
 #[test]
 fn spawnz_of_a_name_whose_row_carries_a_phase_places_nothing_and_says_nothing() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: каталог игры недоступен -- см. game_dir()");
-        return;
+        panic!("каталог игры недоступен -- см. game_dir()");
     };
     let assets = Assets::new(base);
     let (table, grid, people) = h_house_inputs(&assets);
@@ -633,8 +631,7 @@ fn spawnz_of_a_name_whose_row_carries_a_phase_places_nothing_and_says_nothing() 
 #[test]
 fn the_first_scene_takes_h_house_from_seventeen_bodies_to_twenty_two() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: каталог игры недоступен -- см. game_dir()");
-        return;
+        panic!("каталог игры недоступен -- см. game_dir()");
     };
     let assets = Assets::new(base);
     let (table, grid, people) = h_house_inputs(&assets);
@@ -680,8 +677,7 @@ fn the_first_scene_takes_h_house_from_seventeen_bodies_to_twenty_two() {
 #[test]
 fn a_scripted_body_never_sits_down_on_an_occupied_hex() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: каталог игры недоступен -- см. game_dir()");
-        return;
+        panic!("каталог игры недоступен -- см. game_dir()");
     };
     let assets = Assets::new(base);
     let (table, grid, people) = h_house_inputs(&assets);
@@ -712,8 +708,7 @@ fn a_scripted_body_never_sits_down_on_an_occupied_hex() {
 #[test]
 fn the_running_game_still_places_nothing_on_spawnz_until_task_c4() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: каталог игры недоступен -- см. game_dir()");
-        return;
+        panic!("каталог игры недоступен -- см. game_dir()");
     };
     let assets = Rc::new(Assets::new(base));
     let scene = GameScene::load(assets, "h_house").expect("h_house должен загрузиться");

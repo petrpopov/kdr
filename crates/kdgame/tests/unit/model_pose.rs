@@ -147,8 +147,7 @@ fn bone_names_round_trip_through_pose_index_of() {
             .unwrap_or_default();
         Skel::parse(name, &bytes).is_ok_and(|skel| !skel.bones.is_empty())
     }) else {
-        eprintln!("skip: no shipped .SKEL with at least one bone was found");
-        return;
+        panic!("no shipped .SKEL with at least one bone was found");
     };
 
     let name = path

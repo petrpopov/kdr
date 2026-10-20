@@ -633,8 +633,7 @@ fn passed_is_not_completed_on_any_of_the_three_outcomes() {
 fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
     let directory = acts_dir();
     if !directory.is_dir() {
-        eprintln!("skip: KDR act corpus unavailable ({})", directory.display());
-        return;
+        panic!("KDR act corpus unavailable ({})", directory.display());
     }
     let mut builder = RegistryBuilder::new();
     for path in shipped_corpus::shipped_files(&directory, "act") {
@@ -857,8 +856,7 @@ fn killing_the_person_to_talk_to_makes_the_hand_in_play_on_failure() {
 fn the_shipped_moru_talk_plays_the_son_line_before_the_join_offer() {
     let directory = acts_dir();
     if !directory.is_dir() {
-        eprintln!("skip: KDR act corpus unavailable ({})", directory.display());
-        return;
+        panic!("KDR act corpus unavailable ({})", directory.display());
     }
     let mut builder = RegistryBuilder::new();
     for name in ["__sys.act", "_samlee.act"] {

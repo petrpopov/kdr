@@ -352,8 +352,7 @@ fn a_missing_film_becomes_an_error_card_that_holds_the_queue() {
 fn a_missing_film_error_card_paints_its_message() {
     let _audio = crate::test_support::audio_singleton();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
+        panic!("KDR corpus not mounted");
     };
     let assets = Assets::new(base);
     let font =

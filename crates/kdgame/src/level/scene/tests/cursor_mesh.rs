@@ -145,7 +145,7 @@ fn power_of_law_an_oversized_box_size_does_not_capture_the_cursor_over_the_hall(
     let Some(base) = crate::test_support::paths::stock_dir()
         .filter(|dir| dir.join("Data").is_dir() && dir.join("PoLmis").is_dir())
     else {
-        eprintln!("нет данных «Власти Закона» (KDR_STOCK_DIR) — тест пропущен");
+        crate::testkit::skip::no_data("нет данных «Власти Закона» (KDR_STOCK_DIR) —");
         return;
     };
     let mut scene = GameScene::load(Rc::new(Assets::new(base)), "pd_5floor_ua")

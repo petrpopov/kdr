@@ -430,8 +430,7 @@ fn shipped_row(table: &Table, sys_name: &str) -> ArmorInfo {
 #[test]
 fn a_shipped_energy_suit_returns_exactly_zero_against_a_strike_slot() {
     let Some(table) = shipped_armors() else {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
+        panic!("KDR game dir unavailable");
     };
     let sunset = shipped_row(&table, "nohomoto_sunset");
     assert_eq!(sunset.armor_type, "energy", "the row's own type cell");
@@ -451,8 +450,7 @@ fn a_shipped_energy_suit_returns_exactly_zero_against_a_strike_slot() {
 #[test]
 fn a_shipped_energy_suit_leaves_a_strike_slot_at_full_damage() {
     let Some(table) = shipped_armors() else {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
+        panic!("KDR game dir unavailable");
     };
     let sunset = shipped_row(&table, "nohomoto_sunset");
 
@@ -487,8 +485,7 @@ fn a_shipped_energy_suit_leaves_a_strike_slot_at_full_damage() {
 #[test]
 fn no_shipped_row_protects_against_anything_but_strike_or_energy() {
     let Some(table) = shipped_armors() else {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
+        panic!("KDR game dir unavailable");
     };
     assert_eq!(table.len(), 13, "the shipped row count");
 
@@ -604,8 +601,7 @@ fn an_unlisted_armour_spelling_compares_equal_to_none() {
 #[test]
 fn a_shipped_energy_suit_cuts_only_the_energy_slot_of_a_three_slot_shot() {
     let Some(table) = shipped_armors() else {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
+        panic!("KDR game dir unavailable");
     };
     let sunset = shipped_row(&table, "nohomoto_sunset");
     let slots = [

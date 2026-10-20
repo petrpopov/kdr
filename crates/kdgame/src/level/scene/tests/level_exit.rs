@@ -10,8 +10,7 @@ use crate::logic::placement::PopulationPlacement;
 fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Rc::new(Assets::new(base));
     // Настоящий отряд с одного уровня, прибытие на другой — как делает `go_through_exit`.
@@ -103,8 +102,7 @@ fn exit_1_switches_the_scene_away_from_h_house() {
 fn h_houses_nearest_reachable_crossing_is_slot_1_to_china_town() {
     let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     assert_eq!(
         (hex, mask),
@@ -159,8 +157,7 @@ fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
 fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
     let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     assert_ne!(mask, 0, "боец обязан стоять на стыке");
     assert!(
@@ -215,8 +212,7 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
 fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
     let mut scene = real_h_house();
     let Some((_hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     assert_ne!(mask, 0);
     assert!(scene.party_exit().is_some());
@@ -277,8 +273,7 @@ fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
 fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower() {
     let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     assert_ne!(mask, 0);
 
@@ -1027,8 +1022,7 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
     let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
@@ -1071,8 +1065,7 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
 fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let member = |person: &str| crate::logic::squad::SquadMember {
         person: person.to_owned(),

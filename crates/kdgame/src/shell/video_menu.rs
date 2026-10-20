@@ -542,8 +542,7 @@ mod tests {
     #[test]
     fn the_mask_decides_which_rows_carry_a_caption() {
         let Some(empty) = open(0) else {
-            eprintln!("skip: шипнутое дерево не смонтировано");
-            return;
+            panic!("шипнутое дерево не смонтировано");
         };
         assert_eq!(empty.len(), 0);
         assert!(empty.labels().is_empty());
@@ -568,8 +567,7 @@ mod tests {
     #[test]
     fn the_eight_row_boxes_match_the_constructors_arithmetic() {
         let Some(view) = open(0) else {
-            eprintln!("skip: шипнутое дерево не смонтировано");
-            return;
+            panic!("шипнутое дерево не смонтировано");
         };
         let (dx, dy) = ((800 - 471) / 2, (600 - 420) / 2);
         assert_eq!((dx, dy), (164, 90));
@@ -600,8 +598,7 @@ mod tests {
     fn the_arrows_walk_all_eight_rows_and_stop_at_seven() {
         use winit::keyboard::KeyCode;
         let Some(mut view) = open(0b101) else {
-            eprintln!("skip: шипнутое дерево не смонтировано");
-            return;
+            panic!("шипнутое дерево не смонтировано");
         };
         assert_eq!(view.selected(), 0);
         // Верхняя граница: на нулевой строке ↑ ничего не двигает.
@@ -632,8 +629,7 @@ mod tests {
     #[test]
     fn pressing_ok_plays_its_pushed_block_and_hover_stays_silent() {
         let Some(mut view) = open(0b101) else {
-            eprintln!("skip: шипнутое дерево не смонтировано");
-            return;
+            panic!("шипнутое дерево не смонтировано");
         };
         let ok = view
             .buttons
@@ -680,8 +676,7 @@ mod tests {
     #[test]
     fn a_click_selects_the_row_under_the_cursor_even_an_empty_one() {
         let Some(mut view) = open(0b1) else {
-            eprintln!("skip: шипнутое дерево не смонтировано");
-            return;
+            panic!("шипнутое дерево не смонтировано");
         };
         let row = view.rows[3];
         let (x, y) = ((row.l + row.r) / 2, (row.t + row.b) / 2);
@@ -703,8 +698,7 @@ mod tests {
     fn a_double_click_plays_the_row_it_landed_on_not_the_one_selected_before() {
         // Биты 0 и 2 — `pub_logo` и `intro`, строки 0 и 1 списка.
         let Some(mut view) = open(0b101) else {
-            eprintln!("skip: шипнутое дерево не смонтировано");
-            return;
+            panic!("шипнутое дерево не смонтировано");
         };
         assert_eq!(view.selected(), 0);
         let row = view.rows[1];
@@ -721,8 +715,7 @@ mod tests {
     #[test]
     fn a_double_click_outside_the_rows_still_plays_the_selected_film() {
         let Some(mut view) = open(0b1) else {
-            eprintln!("skip: шипнутое дерево не смонтировано");
-            return;
+            panic!("шипнутое дерево не смонтировано");
         };
         let (x, y) = (view.offset.0 + 5, view.offset.1 + 5);
         assert_eq!(view.hit_row(x, y), None, "точка заведомо мимо всех строк");
@@ -738,8 +731,7 @@ mod tests {
     #[test]
     fn a_double_click_on_an_unlabelled_row_plays_nothing() {
         let Some(mut view) = open(0b1) else {
-            eprintln!("skip: шипнутое дерево не смонтировано");
-            return;
+            panic!("шипнутое дерево не смонтировано");
         };
         let empty = view.rows[4];
         let (x, y) = ((empty.l + empty.r) / 2, (empty.t + empty.b) / 2);

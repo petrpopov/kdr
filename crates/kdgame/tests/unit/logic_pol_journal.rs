@@ -431,8 +431,7 @@ fn every_shipped_add_news_names_a_real_profile_with_real_text() {
     let news_path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/Logic/news.txt");
     let locale2_path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/pol/locale2.txt");
     if !news_path.is_file() || !locale2_path.is_file() {
-        eprintln!("skip: news.txt / locale2.txt unavailable");
-        return;
+        panic!("news.txt / locale2.txt unavailable");
     }
     let table = Table::parse("news.txt", &std::fs::read(&news_path).expect("read")).expect("parse");
     let locale2 =

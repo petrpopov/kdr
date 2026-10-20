@@ -79,8 +79,7 @@ fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
     let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
@@ -695,8 +694,7 @@ fn a_body_that_turns_on_the_spot_pushes_its_new_facing_to_the_renderer() {
 fn an_ordered_action_reaches_the_rebuild_with_its_chosen_clip() {
     let mut scene = real_h_house();
     let Some(index) = start_a_long_watched_walk(&mut scene) else {
-        eprintln!("skip: h_house offered no walkable body/route");
-        return;
+        panic!("h_house offered no walkable body/route");
     };
     let drawn = scene.drawn_body(index).expect("ходок рисуется");
     let stance = scene.body(index).stance;
@@ -871,8 +869,7 @@ fn a_death_pins_the_death_clip_in_the_home_from_the_bodys_own_row() {
 fn walking_ten_burning_cells_hurts_twice_and_standing_in_fire_hurts_never() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     let assets = Rc::new(Assets::new(base));
     let mut scene = GameScene::load(assets, "h_sandbox").expect("h_sandbox must load");
@@ -1152,7 +1149,7 @@ fn a_player_side_vehicle_crushes_hostiles_it_drives_over() {
         Some((step1, step2))
     });
     let Some((step1, step2)) = found else {
-        eprintln!("skip: no free two-step corridor around the jeep on this map seed");
+        crate::testkit::skip::no_data("no free two-step corridor around the jeep on this map seed");
         return;
     };
 
@@ -1220,7 +1217,7 @@ fn a_non_hostile_under_the_hull_halts_the_vehicle_alive() {
         Some((step1, step2))
     });
     let Some((step1, step2)) = found else {
-        eprintln!("skip: no free two-step corridor around the jeep on this map seed");
+        crate::testkit::skip::no_data("no free two-step corridor around the jeep on this map seed");
         return;
     };
     // МИРНЫЙ пешеход на второй клетке коридора.

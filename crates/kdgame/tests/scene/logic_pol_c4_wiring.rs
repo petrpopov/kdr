@@ -459,8 +459,7 @@ fn disable_level_really_shuts_the_way_out_of_h_house() {
         return;
     };
     let Some(hex) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     let open = scene.debug_party_exit();
     assert!(

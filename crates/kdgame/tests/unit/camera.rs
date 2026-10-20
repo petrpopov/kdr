@@ -1151,8 +1151,7 @@ fn placing_the_camera_cancels_a_flight_in_progress() {
 #[test]
 fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_implies() {
     let Some(maps) = corpus_maps() else {
-        eprintln!("skip: KDR level corpus unavailable");
-        return;
+        panic!("KDR level corpus unavailable");
     };
     let assets = std::rc::Rc::new(kdgame::data::Assets::new(corpus_game_dir()));
     let mut checked = 0_usize;
@@ -1214,8 +1213,7 @@ fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_imp
 #[test]
 fn focusing_on_a_body_aims_a_metre_above_it_not_at_its_feet() {
     let Some(maps) = corpus_maps() else {
-        eprintln!("skip: KDR level corpus unavailable");
-        return;
+        panic!("KDR level corpus unavailable");
     };
     let assets = std::rc::Rc::new(kdgame::data::Assets::new(corpus_game_dir()));
     let mut checked = 0_usize;
@@ -1401,8 +1399,7 @@ fn the_skybox_half_extent_is_far_over_sqrt3_times_0_99() {
 fn the_shipped_camera_txt_carries_0_1_1_0_600() {
     let path = corpus_game_dir().join("Data_unpacked/kdr_scripts/Scripts/camera.txt");
     let Ok(bytes) = std::fs::read(&path) else {
-        eprintln!("skip: KDR game corpus unavailable at {}", path.display());
-        return;
+        panic!("KDR game corpus unavailable at {}", path.display());
     };
     let loaded = ClipPlanes::load(&kdgame::data::Assets::new(corpus_game_dir()));
     assert_eq!(loaded.near_person, 0.1);

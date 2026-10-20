@@ -36,12 +36,11 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!(
-            "skip: canonical KDR level corpus unavailable (maps={}, game={})",
+        panic!(
+            "canonical KDR level corpus unavailable (maps={}, game={})",
             maps.display(),
             base.display()
         );
-        return;
     }
 
     let files = map_files(&maps);
@@ -569,8 +568,7 @@ fn the_baked_atlas_is_read_bottom_up() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let assets = Rc::new(Assets::new(base));
     // Three maps of contrasting character (a night street, a dense interior, a bright daylight
@@ -610,8 +608,7 @@ fn no_lightmapped_draw_is_built_from_geometry_without_a_second_uv_set() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let assets = Rc::new(Assets::new(base));
     let mut checked_maps = 0usize;
@@ -903,8 +900,7 @@ fn every_shipped_halo_placement_is_read_and_resolved() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let assets = Assets::new(base);
     let table = EffectTable::parse(
@@ -1000,8 +996,7 @@ fn every_shipped_particle_placement_resolves_to_a_modelled_system() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let assets = Assets::new(base);
     let table = EffectTable::parse(
@@ -1077,8 +1072,7 @@ fn h_house_builds_the_particle_systems_it_places() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let assets = Rc::new(Assets::new(base));
     let scene = GameScene::load(assets, "h_house").expect("h_house loads");
@@ -1152,8 +1146,7 @@ fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
     let maps = maps_dir();
     let base = game_dir();
     if !maps.is_dir() || !base.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
     let bytes = fs::read(maps.join("h_house.mllev")).expect("shipped h_house.mllev");
     let document = LevelDocument::parse("h_house", &bytes).expect("h_house parses");
@@ -1571,11 +1564,10 @@ fn every_shipped_model_tracer_system_parses_its_skeleton_and_skin() {
     let base = game_dir();
     let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
     let Ok(bytes) = fs::read(&scripts) else {
-        eprintln!(
-            "skip: canonical KDR effect table unavailable ({})",
+        panic!(
+            "canonical KDR effect table unavailable ({})",
             scripts.display()
         );
-        return;
     };
     let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
     const LINE_MODEL_SYSTEMS: [&str; 7] = [
@@ -1636,8 +1628,7 @@ fn every_shipped_model_tracer_system_parses_its_skeleton_and_skin() {
 fn every_shipped_map_carries_its_own_sound_sources() {
     let maps = maps_dir();
     if !maps.is_dir() {
-        eprintln!("skip: canonical KDR level corpus unavailable");
-        return;
+        panic!("canonical KDR level corpus unavailable");
     }
 
     let mut total = 0usize;

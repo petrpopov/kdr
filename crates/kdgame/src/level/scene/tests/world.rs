@@ -883,8 +883,7 @@ fn script_doors_no_wait_frees_the_queue_but_the_leaf_still_moves() {
 fn depot01a_is_clickable_and_pickable() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     install_triggerless_campaign();
     crate::logic::door_memory::reset_for_tests();
@@ -1298,8 +1297,7 @@ fn a_respawned_carrier_picks_up_the_vanished_crew() {
     set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, Some(true));
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     crate::logic::pol::runtime::reset();
     crate::logic::campaign::reset();

@@ -39,8 +39,7 @@ fn crossing_zones_across_the_corpus_and_what_widening_gives() {
     let table = LevelTable::load(&assets).expect("levels.txt");
     let levels = all_grids(&base);
     if levels.is_empty() {
-        eprintln!("skip: no .grid files found");
-        return;
+        panic!("no .grid files found");
     }
     let (mut zones, mut exactly_six, mut shortfall12, mut shortfall_max) = (0, 0, 0, 0);
     let mut smallest = usize::MAX;

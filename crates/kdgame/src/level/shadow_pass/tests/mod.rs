@@ -695,7 +695,7 @@ fn moving_clip() -> Clip {
 #[test]
 fn update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses() {
     let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -792,7 +792,7 @@ fn update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses() {
 #[test]
 fn update_uploads_one_layer_per_rebuilt_character_and_nothing_otherwise() {
     let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -889,7 +889,7 @@ fn update_uploads_one_layer_per_rebuilt_character_and_nothing_otherwise() {
 #[test]
 fn an_unchanged_layer_is_not_sent_to_the_gpu_a_second_time() {
     let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -947,7 +947,7 @@ fn an_unchanged_layer_is_not_sent_to_the_gpu_a_second_time() {
 #[test]
 fn silhouettes_are_not_retained_on_the_cpu_unless_capture_is_asked_for() {
     let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
+        crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
     let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

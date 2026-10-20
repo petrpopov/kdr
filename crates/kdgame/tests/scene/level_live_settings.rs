@@ -91,11 +91,10 @@ fn a_setting_changed_mid_level_reaches_that_level() {
 
     // -- 3. И то же самое, но на ЖИВОМ уровне ----------------------------------------------------
     if !level_available() {
-        eprintln!(
-            "skip: секция уровня пропущена, корпуса нет ({})",
+        panic!(
+            "секция уровня пропущена, корпуса нет ({})",
             game_dir().display()
         );
-        return;
     }
     let assets = Rc::new(Assets::new(game_dir()));
     let mut scene = GameScene::load_debug(

@@ -9,8 +9,7 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
     let mut scene = real_h_house();
     quiet_after_load();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     };
     // Вся партия (здесь одно тело) делит площадку — аккумулятор `sub_566740` по И.
     let masks = scene.party_joint_masks();
@@ -205,8 +204,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
     let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
@@ -246,8 +244,7 @@ fn the_level_transition_question_answers_to_y_and_n() {
     let mut scene = real_h_house();
     quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
+        panic!("h_house offered no reachable crossing hex");
     }
     let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
@@ -763,8 +760,7 @@ fn the_player_turn_refills_foreign_cars_with_capacity() {
     // Строки `city_bus_02*` стоят в china_town.txt с ПУСТОЙ фазой — при загрузке их нет, ставит только скрипт (тот же приём, что в `tests/logic_carrier_wiring.rs`).
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
+        panic!("KDR game dir unavailable ({})", base.display());
     }
     crate::logic::pol::runtime::reset();
     crate::logic::campaign::reset();

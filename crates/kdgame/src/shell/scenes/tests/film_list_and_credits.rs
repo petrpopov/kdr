@@ -9,8 +9,7 @@ fn only_the_video_menu_carries_the_film_list_dialog() {
     let _audio = crate::test_support::audio_singleton();
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     with_movie_mask(0);
     let assets = std::rc::Rc::new(Assets::new(base));
@@ -38,8 +37,7 @@ fn the_registry_mask_decides_which_films_the_dialog_lists() {
     let _audio = crate::test_support::audio_singleton();
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
 
@@ -73,8 +71,7 @@ fn cancel_closes_the_film_list_and_ok_on_an_empty_one_does_nothing() {
     let _audio = crate::test_support::audio_singleton();
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let held = TestCtx::new();
@@ -143,8 +140,7 @@ fn starting_a_new_game_raises_the_episode1_bit_and_grows_the_film_list_by_that_o
     let _audio = crate::test_support::audio_singleton();
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let held = TestCtx::new();
@@ -198,8 +194,7 @@ fn ok_on_the_film_list_marks_through_the_same_read_modify_write() {
     let _audio = crate::test_support::audio_singleton();
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let held = TestCtx::new();
@@ -249,8 +244,7 @@ fn a_double_click_on_a_row_plays_that_film_without_touching_ok() {
     let _audio = crate::test_support::audio_singleton();
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let held = TestCtx::new();
@@ -314,8 +308,7 @@ fn two_clicks_outside_the_double_click_window_do_not_play_anything() {
     let _audio = crate::test_support::audio_singleton();
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let held = TestCtx::new();
@@ -353,8 +346,7 @@ fn the_film_lists_own_keys_move_the_selection_and_close_it() {
     let _audio = crate::test_support::audio_singleton();
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let held = TestCtx::new();
@@ -388,8 +380,7 @@ fn the_film_lists_own_keys_move_the_selection_and_close_it() {
 fn the_credits_scroll_by_exactly_twenty_pixels_per_second_of_scene_ticks() {
     let _audio = crate::test_support::audio_singleton();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let held = TestCtx::new();
@@ -424,8 +415,7 @@ fn the_credits_scroll_by_exactly_twenty_pixels_per_second_of_scene_ticks() {
 fn successive_scene_ticks_accumulate_into_one_offset() {
     let _audio = crate::test_support::audio_singleton();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let mut menu = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
@@ -447,8 +437,7 @@ fn successive_scene_ticks_accumulate_into_one_offset() {
 fn no_form_but_the_credits_has_a_roll_at_all() {
     let _audio = crate::test_support::audio_singleton();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let held = TestCtx::new();
@@ -483,8 +472,7 @@ fn no_form_but_the_credits_has_a_roll_at_all() {
 fn the_credits_frame_carries_a_tile_and_moving_text() {
     let _audio = crate::test_support::audio_singleton();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let mut menu = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
@@ -542,8 +530,7 @@ fn the_options_menu_is_pure_decoration_and_carries_the_settings_dialog() {
     let _audio = crate::test_support::audio_singleton();
     let base = crate::test_support::paths::game_dir();
     if !base.exists() {
-        eprintln!("skip: the game data tree is not mounted");
-        return;
+        panic!("the game data tree is not mounted");
     }
     let assets = std::rc::Rc::new(Assets::new(base));
 
@@ -577,8 +564,7 @@ fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
     let _registry = lock_registry();
     let base = crate::test_support::paths::game_dir();
     if !base.exists() {
-        eprintln!("skip: the game data tree is not mounted");
-        return;
+        panic!("the game data tree is not mounted");
     }
     // `ok` пишет настоящий `system.cfg`: отправляем во временный каталог, а не в разработчика.
     let _scratch = crate::core::config::testing::ScratchConfigDir::new("menu-into-game");
@@ -650,8 +636,7 @@ fn leaving_the_settings_dialog_and_coming_back_keeps_what_was_staged() {
     let _registry = lock_registry();
     let base = crate::test_support::paths::game_dir();
     if !base.exists() {
-        eprintln!("skip: the game data tree is not mounted");
-        return;
+        panic!("the game data tree is not mounted");
     }
     let _scratch = crate::core::config::testing::ScratchConfigDir::new("menu-dialog-parked");
     let _ = registry();
@@ -810,8 +795,7 @@ fn the_film_list_reaches_the_frame_and_its_highlight_moves() {
     let _audio = crate::test_support::audio_singleton();
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     with_movie_mask(255);
     let mut menu = MenuScene::open(

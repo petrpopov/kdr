@@ -515,8 +515,7 @@ fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
     // Замок нужен для ЗАПИСИ, а не для чтения: `new` проходит через `mark_watched("episode1.bik")` и взводит бит 3 процессного реестра. Без замка бит доезжал до соседей, сверяющих `game.movies` точным значением.
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let mut menu = MenuScene::open(assets, "GameMenu", SystemConfig::default());
@@ -618,8 +617,7 @@ fn clicking_new_on_the_shipped_sheet_plays_all_three_blocks() {
     // Замок нужен для ЗАПИСИ: `MouseUp` по «Новой» проходит через `mark_watched("episode1.bik")` и взводит бит 3 процессного реестра — без замка он доезжает до соседей, сверяющих `game.movies` точным значением.
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
-        eprintln!("skip: дерево игры не смонтировано");
-        return;
+        panic!("дерево игры не смонтировано");
     };
     let assets = std::rc::Rc::new(Assets::new(base));
     let mut menu = MenuScene::open(assets, "GameMenu", SystemConfig::default());
@@ -688,8 +686,7 @@ fn the_shipped_exit_button_quits_after_a_pixel_of_tremor_and_a_yes() {
     let _audio = crate::test_support::audio_singleton();
     let base = crate::test_support::paths::game_dir();
     if !base.exists() {
-        eprintln!("skip: the game data tree is not mounted");
-        return;
+        panic!("the game data tree is not mounted");
     }
     let assets = std::rc::Rc::new(Assets::new(base));
     let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
@@ -736,8 +733,7 @@ fn the_options_dialog_on_the_menu_switches_tabs_after_a_tremor() {
     let _audio = crate::test_support::audio_singleton();
     let base = crate::test_support::paths::game_dir();
     if !base.exists() {
-        eprintln!("skip: the game data tree is not mounted");
-        return;
+        panic!("the game data tree is not mounted");
     }
     let assets = std::rc::Rc::new(Assets::new(base));
     let mut menu = MenuScene::open(assets, "OptionsMenu", SystemConfig::default());
@@ -846,8 +842,7 @@ fn modifiers_leave_the_open_settings_dialog_alone() {
     let _audio = crate::test_support::audio_singleton();
     let base = crate::test_support::paths::game_dir();
     if !base.exists() {
-        eprintln!("skip: the game data tree is not mounted");
-        return;
+        panic!("the game data tree is not mounted");
     }
     let assets = std::rc::Rc::new(Assets::new(base));
     let mut menu = MenuScene::open(assets, "OptionsMenu", SystemConfig::default());

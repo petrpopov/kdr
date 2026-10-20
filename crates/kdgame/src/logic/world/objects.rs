@@ -991,8 +991,7 @@ mod tests {
         let Some(bytes) =
             crate::data::Assets::new(game_dir).read_bytes("scripts/pol/sscene_obj.txt")
         else {
-            eprintln!("scripts/pol/sscene_obj.txt нет в VFS -- корпус-гейт sscene_obj пропущен");
-            return;
+            panic!("scripts/pol/sscene_obj.txt нет в VFS -- корпус-гейт sscene_obj пропущен");
         };
         let objects = ScriptUseObjects::parse("sscene_obj.txt", &bytes).expect("шипнутый файл");
         assert_eq!(objects.len(), 13, "13 пар уровень→объект, как в спеке");

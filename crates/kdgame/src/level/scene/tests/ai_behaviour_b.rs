@@ -483,8 +483,7 @@ fn a_panicking_enemy_writes_the_log_line_too() {
     let Some(body) = scene.body_numbers().find(|&body| {
         scene.body(body).team != squad::PLAYER_TEAM && scene.body(body).morale.is_some()
     }) else {
-        eprintln!("skip: h_house carries no non-player body with morale");
-        return;
+        panic!("h_house carries no non-player body with morale");
     };
     scene.body_mut(body).morale = Some(0);
     let name = scene.body(body).display_name.clone();

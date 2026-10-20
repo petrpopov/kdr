@@ -71,11 +71,10 @@ fn shipped_shader_files(base: &Path) -> ShaderCorpus {
 fn every_effective_shipped_shader_parses_with_explicit_first_definition_policy() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!(
-            "skip: canonical KDR shader corpus unavailable (game={})",
+        panic!(
+            "canonical KDR shader corpus unavailable (game={})",
             base.display()
         );
-        return;
     }
     let corpus = shipped_shader_files(&base);
     assert!(
@@ -207,11 +206,10 @@ fn every_effective_shipped_shader_parses_with_explicit_first_definition_policy()
 fn extracts_material_state_for_every_definition_in_all_45_shipped_shader_files() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!(
-            "skip: canonical KDR shader corpus unavailable (game={})",
+        panic!(
+            "canonical KDR shader corpus unavailable (game={})",
             base.display()
         );
-        return;
     }
     let corpus = shipped_shader_files(&base);
     assert_eq!(
@@ -423,11 +421,10 @@ fn stage_pattern_signature(stages: &[kdgame::level::shader::RenderStage]) -> Str
 fn stage_list_extraction_matches_the_pinned_corpus_stage_sequence_histogram() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!(
-            "skip: canonical KDR shader corpus unavailable (game={})",
+        panic!(
+            "canonical KDR shader corpus unavailable (game={})",
             base.display()
         );
-        return;
     }
     let corpus = shipped_shader_files(&base);
     assert_eq!(corpus.physical.len(), 45);
@@ -538,11 +535,10 @@ fn stage_list_extraction_matches_the_pinned_corpus_stage_sequence_histogram() {
 fn folded_fast_path_covers_the_dominant_pattern_and_excludes_reflection_bearing_materials() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!(
-            "skip: canonical KDR shader corpus unavailable (game={})",
+        panic!(
+            "canonical KDR shader corpus unavailable (game={})",
             base.display()
         );
-        return;
     }
     let corpus = shipped_shader_files(&base);
     assert_eq!(corpus.physical.len(), 45);
@@ -612,11 +608,10 @@ fn alpha_test_bucket(alpha_test: Option<f32>) -> String {
 fn no_nolightmap_material_carries_a_lightmap_stage() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!(
-            "skip: canonical KDR shader corpus unavailable (game={})",
+        panic!(
+            "canonical KDR shader corpus unavailable (game={})",
             base.display()
         );
-        return;
     }
     let corpus = shipped_shader_files(&base);
     assert_eq!(corpus.physical.len(), 45);
@@ -666,11 +661,10 @@ fn no_nolightmap_material_carries_a_lightmap_stage() {
 fn tcmod_chains_and_second_unit_map_layers_census() {
     let base = game_dir();
     if !base.is_dir() {
-        eprintln!(
-            "skip: canonical KDR shader corpus unavailable (game={})",
+        panic!(
+            "canonical KDR shader corpus unavailable (game={})",
             base.display()
         );
-        return;
     }
     let corpus = shipped_shader_files(&base);
     let rules = SecondUnitRules {

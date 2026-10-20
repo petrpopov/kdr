@@ -118,8 +118,7 @@ fn talk_to_jerom(scene: &mut GameScene) -> Vec<String> {
 fn the_owners_early_save_offers_jerome_on_redhot_and_keeps_offering_after_reentry() {
     let base = game_dir();
     if !base.exists() {
-        eprintln!("skip: нет каталога игры");
-        return;
+        panic!("нет каталога игры");
     }
     let assets = Rc::new(Assets::new(base));
     let save = fixture();
@@ -177,8 +176,7 @@ fn the_owners_early_save_offers_jerome_on_redhot_and_keeps_offering_after_reentr
 fn a_new_game_starts_without_the_hero_records_of_the_previous_one() {
     let base = game_dir();
     if !base.exists() {
-        eprintln!("skip: нет каталога игры");
-        return;
+        panic!("нет каталога игры");
     }
     fresh_process();
     let assets = Rc::new(Assets::new(base));

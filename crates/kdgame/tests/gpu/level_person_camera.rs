@@ -36,21 +36,18 @@ fn the_eye_view_looks_where_the_body_looks() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
 
     // Первый кадр собирает уровень и позирует тела: без позы у кости нет мировой матрицы.
     render_frame(&mut scene, &device, &queue);
 
     let Some(index) = scene.selected() else {
-        eprintln!("skip: h_house entered with nobody selected");
-        return;
+        panic!("h_house entered with nobody selected");
     };
     let placement = scene.body(index);
     if placement.view_bone.is_empty() {
-        eprintln!("skip: this body names no view_bone");
-        return;
+        panic!("this body names no view_bone");
     }
     let facing_degrees = placement.facing_degrees;
 
@@ -97,8 +94,7 @@ fn the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_index() {
     let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
-        eprintln!("skip: h_house did not load");
-        return;
+        panic!("h_house did not load");
     };
     render_frame(&mut scene, &device, &queue);
 
@@ -127,8 +123,7 @@ fn the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_index() {
             (drawn != index).then_some((index, drawn))
         })
     else {
-        eprintln!("skip: nothing on this map got its drawn index shifted");
-        return;
+        panic!("nothing on this map got its drawn index shifted");
     };
 
     scene.set_possess_any(true);

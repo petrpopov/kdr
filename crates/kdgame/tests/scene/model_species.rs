@@ -89,8 +89,7 @@ fn parse_species_file(path: &Path) -> ParsedFile {
 fn all_37_species_files_parse_with_measured_coverage() {
     let root = game_dir().join("Data_unpacked");
     if !root.is_dir() {
-        eprintln!("skip: KDR species corpus unavailable ({})", root.display());
-        return;
+        panic!("KDR species corpus unavailable ({})", root.display());
     }
     let files = species_files(&root);
     assert_eq!(files.len(), 37, "expected 37 shipped species/*.txt files");
@@ -194,8 +193,7 @@ fn all_37_species_files_parse_with_measured_coverage() {
 fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_broken_ones() {
     let root = game_dir().join("Data_unpacked");
     if !root.is_dir() {
-        eprintln!("skip: KDR species corpus unavailable ({})", root.display());
-        return;
+        panic!("KDR species corpus unavailable ({})", root.display());
     }
 
     let mut skel_files = Vec::new();
@@ -289,8 +287,7 @@ fn dwarf_txt_reads_a_few_cells_matching_a_manual_read_of_the_file() {
     let root = game_dir().join("Data_unpacked");
     let path = root.join("kdr_scripts/Scripts/species/dwarf.txt");
     if !path.is_file() {
-        eprintln!("skip: dwarf.txt unavailable ({})", path.display());
-        return;
+        panic!("dwarf.txt unavailable ({})", path.display());
     }
     let bytes = std::fs::read(&path).expect("read dwarf.txt");
     let dwarf = Species::parse("dwarf", &bytes).expect("parse dwarf.txt");

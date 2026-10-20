@@ -404,8 +404,7 @@ mod tests {
         let base = crate::test_support::paths::game_dir();
         let Some(bytes) = crate::data::Assets::new(base).read_bytes("scripts/logic/str_res.txt")
         else {
-            eprintln!("skip: шипнутый str_res.txt не читается из пака");
-            return;
+            panic!("шипнутый str_res.txt не читается из пака");
         };
         let table = crate::data::str_res::StringTable::parse("str_res.txt", &bytes)
             .expect("шипнутый str_res.txt должен разбираться");

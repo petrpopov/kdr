@@ -33,8 +33,7 @@ fn game_dir() -> Option<PathBuf> {
 #[test]
 fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
     let Some(base) = game_dir() else {
-        eprintln!("skip: no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
-        return;
+        panic!("no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
     };
     let root = base.join("Data_unpacked");
     let mut files = Vec::new();
@@ -148,20 +147,18 @@ fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
 #[test]
 fn hacker_base_posed_by_ac_gs_fall_first_key_is_a_connected_human() {
     let Some(game_dir) = game_dir() else {
-        eprintln!("skip: no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
-        return;
+        panic!("no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
     };
     let base = game_dir.join("Data_unpacked");
     let skin_path = base.join("kdr_animations/Animations/Skins/Characters/hacker_base.SKIN");
     let skel_path = base.join("datavz/Animations/Anims/characters/ac_gs_fall.SKEL");
     let (Ok(skin_bytes), Ok(skel_bytes)) = (std::fs::read(&skin_path), std::fs::read(&skel_path))
     else {
-        eprintln!(
-            "skip: hacker_base.SKIN / ac_gs_fall.SKEL unavailable ({}, {})",
+        panic!(
+            "hacker_base.SKIN / ac_gs_fall.SKEL unavailable ({}, {})",
             skin_path.display(),
             skel_path.display()
         );
-        return;
     };
 
     let skin = Skin::parse("hacker_base", &skin_bytes).expect("hacker_base.SKIN parses");
