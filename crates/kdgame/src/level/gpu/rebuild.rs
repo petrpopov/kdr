@@ -197,7 +197,6 @@ impl GpuLevel {
         if created_draw || draws.len() != old_draws.len() {
             stats.buffers_generation = stats.buffers_generation.saturating_add(1);
         }
-        drop(lightmap_binding);
         let ground_floor = prepared
             .draws
             .iter()

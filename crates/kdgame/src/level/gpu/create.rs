@@ -581,7 +581,7 @@ pub(super) fn create_character_pass(
                     .zip(kind.materials.iter())
                     .map(|(piece, material)| SkinMaterialSetup {
                         name: &piece.material,
-                        texture: &*prepared.textures[material.texture],
+                        texture: &prepared.textures[material.texture],
                         blend: material.blend,
                         alpha_test: material.alpha_test,
                     })
