@@ -72,7 +72,12 @@ wait until turn player timeout 600
 wait until script_holds no timeout 900
 # Тот же старт хода сыграл `china_train_01_move_1` (`disappear`/`spawnz` трамваев): носитель
 # с пассажиром переехал с зоны выхода на новую остановку. Возвращаем его на стык.
+# Новый корпус трамвая `spawnz` ставит со стороной из таблицы (`team=enemy`, 45d89c82,
+# {ДИЗ 0x6307E7} `sub_630730` -> `sub_54B490` -> setTeam `sub_51FDF0`): во вражеский корпус
+# ожидающий пассажир без галки YOLO `board_trams` не садится и остаётся на карте. Сажаем
+# его заново тем же швом, что в начале.
 sandbox team city_bus player
+sandbox board troll city_bus
 sandbox teleport_exit city_bus 3
 press Enter
 expect exit_question
