@@ -94,10 +94,151 @@ pub const VEHICLE_DEATH_PLAY_ARG: f32 = 1.8;
 /// (константа `0x682D40` = 0.1f; аргумент 1.7 кейс 31 не читает).
 pub const MARK_GROUND_LIFT: f32 = 0.1;
 
+/// z-сдвиг слоя `GrenadeEffect` (id 2) при «посадке на землю»: `{ДИЗ sub_49CE60}` case 2 (switch
+/// `0x49E700`), `+0.2` от СЫРОЙ опорной точки.
+pub const GRENADE_GROUND_LIFT: f32 = 0.2;
+
+/// z-сдвиг слоя `ExplosionSmokeEffect` (id 12) при «посадке на землю»: `{ДИЗ sub_49CE60}` case 12
+/// (switch `0x49E700`), `+0.8` от СЫРОЙ опорной точки.
+pub const EXPLOSION_SMOKE_GROUND_LIFT: f32 = 0.8;
+
+/// Множитель линейного конгруэнтного генератора зёрен эффектов (константа Numerical Recipes). Порт:
+/// источник зёрен систем, кусков мяса и кадров декалей.
+const SEED_LCG_MUL: u32 = 1_664_525;
+
+/// Приращение того же генератора (Numerical Recipes). Порт.
+const SEED_LCG_ADD: u32 = 1_013_904_223;
+
+/// Сдвиг, оставляющий старшие 15 бит зерна для доли `[0, 1)`. Порт.
+const SEED_UNIT_SHIFT: u32 = 17;
+
+/// `1/32768`: 15 бит зерна → доля `[0, 1)`. Порт.
+const SEED_UNIT_SCALE: f32 = 0.000_030_517_578;
+
+/// Сдвиг жребия кадра декали: старшие 16 бит зерна кадра. Порт.
+const FRAME_ROLL_SHIFT: u32 = 16;
+
+/// Начальное зерно систем эффектов (`0x9E3779B9`, «золотое сечение» хэшей). Порт; источник зерна
+/// оригинала не выяснен.
+const INITIAL_SYSTEM_SEED: u32 = 0x9E37_79B9;
+
+/// Начальное зерно жребия кадра декали. Порт: произвольное число.
+const INITIAL_FRAME_SEED: u32 = 0x1234_5678;
+
+/// Порог «нулевой» длины разности при нормировке направления кусков мяса. Порт (у оригинала
+/// деление на ноль).
+const MEAT_DIRECTION_EPSILON: f32 = 1e-6;
+
+/// Порог «нулевой» длины случайного направления куска мяса перед нормировкой. Порт.
+const MEAT_PIECE_EPSILON: f32 = 1e-9;
+
+/// Порог квадрата длины `(to - from)`, ниже которого направление `DirectSparkles` остаётся
+/// нулевым (одноточечный вызов). Порт.
+const SPARKLE_DIRECTION_EPSILON_SQ: f32 = 1e-12;
+
+/// Клинья на единицу радиуса: `budget = (int)(radius·0.8 + 1.0)`, `{ДИЗ sub_529180}`.
+const WEDGE_BUDGET_PER_RADIUS: f32 = 0.8;
+
+/// Попыток на клин пула: `(int)(1.5 × число клиньев)`, `{ДИЗ sub_529180}`.
+const WEDGE_ATTEMPTS_PER_WEDGE: f32 = 1.5;
+
 // Живой список менеджера не ограничен (RB-дерево без лимита; порт-лимит с вытеснением менял
 // насыщенные сцены). Предел — ёмкость спрайт-пула (`level/particle_pass.rs`, `EVENT_SPRITE_RESERVE`
 // на материал): обрезает СПРАЙТЫ нового эффекта, логическое время попадания/огня от графики не
 // зависит.
+
+/// Type id пресетов `3DEffects.txt` — ответы `{ДИЗ sub_4CA8F0}` (`1..44`, неизвестное имя — `0`).
+/// По ним разветвляются switch'и фабрик `play` (`sub_49F010`, `sub_49CE60`, `sub_4A0790`, …).
+pub mod preset {
+    /// `"LineEffect"`.
+    pub const LINE_EFFECT: u32 = 1;
+    /// `"GrenadeEffect"`.
+    pub const GRENADE_EFFECT: u32 = 2;
+    /// `"BombSparkles"`.
+    pub const BOMB_SPARKLES: u32 = 3;
+    /// `"SparkleEffect"`.
+    pub const SPARKLE_EFFECT: u32 = 4;
+    /// `"SpotEffect"`.
+    pub const SPOT_EFFECT: u32 = 5;
+    /// `"WaveSpot"`.
+    pub const WAVE_SPOT: u32 = 6;
+    /// `"ShineSpotEffect"`.
+    pub const SHINE_SPOT_EFFECT: u32 = 7;
+    /// `"SpangleEffect"`.
+    pub const SPANGLE_EFFECT: u32 = 8;
+    /// `"TailEffect"`.
+    pub const TAIL_EFFECT: u32 = 9;
+    /// `"TailParabolaEffect"`.
+    pub const TAIL_PARABOLA_EFFECT: u32 = 10;
+    /// `"RotateSpotEffect"`.
+    pub const ROTATE_SPOT_EFFECT: u32 = 11;
+    /// `"ExplosionSmokeEffect"`.
+    pub const EXPLOSION_SMOKE_EFFECT: u32 = 12;
+    /// `"ExplosionSmokeRing"`.
+    pub const EXPLOSION_SMOKE_RING: u32 = 13;
+    /// `"FireEffect"`.
+    pub const FIRE_EFFECT: u32 = 14;
+    /// `"SmokeEffect"`.
+    pub const SMOKE_EFFECT: u32 = 15;
+    /// `"HeavySmokeEffect"`.
+    pub const HEAVY_SMOKE_EFFECT: u32 = 16;
+    /// `"LensFlareEffect"`.
+    pub const LENS_FLARE_EFFECT: u32 = 17;
+    /// `"OneUpsizingSpot"`.
+    pub const ONE_UPSIZING_SPOT: u32 = 18;
+    /// `"TwoUpsizingSpot"`.
+    pub const TWO_UPSIZING_SPOT: u32 = 19;
+    /// `"DirectSparkles"`.
+    pub const DIRECT_SPARKLES: u32 = 20;
+    /// `"HaloEffect"`.
+    pub const HALO_EFFECT: u32 = 21;
+    /// `"SimpleHaloEffect"`.
+    pub const SIMPLE_HALO_EFFECT: u32 = 22;
+    /// `"BlinkingHaloEffect"`.
+    pub const BLINKING_HALO_EFFECT: u32 = 23;
+    /// `"SelectionEffect"`.
+    pub const SELECTION_EFFECT: u32 = 24;
+    /// `"LineDLightEffect"`.
+    pub const LINE_DLIGHT_EFFECT: u32 = 25;
+    /// `"ShootSmokeEffect"`.
+    pub const SHOOT_SMOKE_EFFECT: u32 = 26;
+    /// `"LineBallEffect"`.
+    pub const LINE_BALL_EFFECT: u32 = 27;
+    /// `"TailCircleEffect"`.
+    pub const TAIL_CIRCLE_EFFECT: u32 = 28;
+    /// `"FlashEffect"`.
+    pub const FLASH_EFFECT: u32 = 29;
+    /// `"GlassDestruct"`.
+    pub const GLASS_DESTRUCT: u32 = 30;
+    /// `"MarkEffect"`.
+    pub const MARK_EFFECT: u32 = 31;
+    /// `"MultiTexFlashEffect"`.
+    pub const MULTI_TEX_FLASH_EFFECT: u32 = 32;
+    /// `"RotateSpotEffect2"`.
+    pub const ROTATE_SPOT_EFFECT2: u32 = 33;
+    /// `"FlyEffect"`.
+    pub const FLY_EFFECT: u32 = 34;
+    /// `"DirectExplosion"`.
+    pub const DIRECT_EXPLOSION: u32 = 35;
+    /// `"PlasmaBeamEffect"`.
+    pub const PLASMA_BEAM_EFFECT: u32 = 36;
+    /// `"LightningEffect"`.
+    pub const LIGHTNING_EFFECT: u32 = 37;
+    /// `"TracerLineModel"`.
+    pub const TRACER_LINE_MODEL: u32 = 38;
+    /// `"TracerParabolaModel"`.
+    pub const TRACER_PARABOLA_MODEL: u32 = 39;
+    /// `"ShieldEffect"`.
+    pub const SHIELD_EFFECT: u32 = 40;
+    /// `"ModelDestructEffect"`.
+    pub const MODEL_DESTRUCT_EFFECT: u32 = 41;
+    /// `"WaveSpot2"`.
+    pub const WAVE_SPOT2: u32 = 42;
+    /// `"MeatEffect"`.
+    pub const MEAT_EFFECT: u32 = 43;
+    /// `"FlyCylinderEffect"`.
+    pub const FLY_CYLINDER_EFFECT: u32 = 44;
+}
 
 /// `sub_4CA8F0` — имя пресета из колонки 3 `3DEffects.txt` в type id `1..44`; неизвестное → `0`.
 ///
@@ -117,50 +258,50 @@ fn fixed_layers(system: &str) -> Option<&'static [&'static str]> {
 
 pub fn preset_id(name: &str) -> u32 {
     match name {
-        "LineEffect" => 1,
-        "GrenadeEffect" => 2,
-        "BombSparkles" => 3,
-        "SparkleEffect" => 4,
-        "SpotEffect" => 5,
-        "WaveSpot" => 6,
-        "ShineSpotEffect" => 7,
-        "SpangleEffect" => 8,
-        "TailEffect" => 9,
-        "TailParabolaEffect" => 10,
-        "RotateSpotEffect" => 11,
-        "ExplosionSmokeEffect" => 12,
-        "ExplosionSmokeRing" => 13,
-        "FireEffect" => 14,
-        "SmokeEffect" => 15,
-        "HeavySmokeEffect" => 16,
-        "LensFlareEffect" => 17,
-        "OneUpsizingSpot" => 18,
-        "TwoUpsizingSpot" => 19,
-        "DirectSparkles" => 20,
-        "HaloEffect" => 21,
-        "SimpleHaloEffect" => 22,
-        "BlinkingHaloEffect" => 23,
-        "SelectionEffect" => 24,
-        "LineDLightEffect" => 25,
-        "ShootSmokeEffect" => 26,
-        "LineBallEffect" => 27,
-        "TailCircleEffect" => 28,
-        "FlashEffect" => 29,
-        "GlassDestruct" => 30,
-        "MarkEffect" => 31,
-        "MultiTexFlashEffect" => 32,
-        "RotateSpotEffect2" => 33,
-        "FlyEffect" => 34,
-        "DirectExplosion" => 35,
-        "PlasmaBeamEffect" => 36,
-        "LightningEffect" => 37,
-        "TracerLineModel" => 38,
-        "TracerParabolaModel" => 39,
-        "ShieldEffect" => 40,
-        "ModelDestructEffect" => 41,
-        "WaveSpot2" => 42,
-        "MeatEffect" => 43,
-        "FlyCylinderEffect" => 44,
+        "LineEffect" => preset::LINE_EFFECT,
+        "GrenadeEffect" => preset::GRENADE_EFFECT,
+        "BombSparkles" => preset::BOMB_SPARKLES,
+        "SparkleEffect" => preset::SPARKLE_EFFECT,
+        "SpotEffect" => preset::SPOT_EFFECT,
+        "WaveSpot" => preset::WAVE_SPOT,
+        "ShineSpotEffect" => preset::SHINE_SPOT_EFFECT,
+        "SpangleEffect" => preset::SPANGLE_EFFECT,
+        "TailEffect" => preset::TAIL_EFFECT,
+        "TailParabolaEffect" => preset::TAIL_PARABOLA_EFFECT,
+        "RotateSpotEffect" => preset::ROTATE_SPOT_EFFECT,
+        "ExplosionSmokeEffect" => preset::EXPLOSION_SMOKE_EFFECT,
+        "ExplosionSmokeRing" => preset::EXPLOSION_SMOKE_RING,
+        "FireEffect" => preset::FIRE_EFFECT,
+        "SmokeEffect" => preset::SMOKE_EFFECT,
+        "HeavySmokeEffect" => preset::HEAVY_SMOKE_EFFECT,
+        "LensFlareEffect" => preset::LENS_FLARE_EFFECT,
+        "OneUpsizingSpot" => preset::ONE_UPSIZING_SPOT,
+        "TwoUpsizingSpot" => preset::TWO_UPSIZING_SPOT,
+        "DirectSparkles" => preset::DIRECT_SPARKLES,
+        "HaloEffect" => preset::HALO_EFFECT,
+        "SimpleHaloEffect" => preset::SIMPLE_HALO_EFFECT,
+        "BlinkingHaloEffect" => preset::BLINKING_HALO_EFFECT,
+        "SelectionEffect" => preset::SELECTION_EFFECT,
+        "LineDLightEffect" => preset::LINE_DLIGHT_EFFECT,
+        "ShootSmokeEffect" => preset::SHOOT_SMOKE_EFFECT,
+        "LineBallEffect" => preset::LINE_BALL_EFFECT,
+        "TailCircleEffect" => preset::TAIL_CIRCLE_EFFECT,
+        "FlashEffect" => preset::FLASH_EFFECT,
+        "GlassDestruct" => preset::GLASS_DESTRUCT,
+        "MarkEffect" => preset::MARK_EFFECT,
+        "MultiTexFlashEffect" => preset::MULTI_TEX_FLASH_EFFECT,
+        "RotateSpotEffect2" => preset::ROTATE_SPOT_EFFECT2,
+        "FlyEffect" => preset::FLY_EFFECT,
+        "DirectExplosion" => preset::DIRECT_EXPLOSION,
+        "PlasmaBeamEffect" => preset::PLASMA_BEAM_EFFECT,
+        "LightningEffect" => preset::LIGHTNING_EFFECT,
+        "TracerLineModel" => preset::TRACER_LINE_MODEL,
+        "TracerParabolaModel" => preset::TRACER_PARABOLA_MODEL,
+        "ShieldEffect" => preset::SHIELD_EFFECT,
+        "ModelDestructEffect" => preset::MODEL_DESTRUCT_EFFECT,
+        "WaveSpot2" => preset::WAVE_SPOT2,
+        "MeatEffect" => preset::MEAT_EFFECT,
+        "FlyCylinderEffect" => preset::FLY_CYLINDER_EFFECT,
         _ => 0,
     }
 }
@@ -198,7 +339,7 @@ fn shot_flight_time(
     let mut answer = 0.0;
     for def in defs {
         let id = preset_id(&def.class);
-        if id == 36 || id == 37 {
+        if id == preset::PLASMA_BEAM_EFFECT || id == preset::LIGHTNING_EFFECT {
             // `PlasmaBeamEffect`/`LightningEffect`: ветка с нулём ПЕРЕЗАПИСЫВАЕТ накопленный ответ.
             answer = 0.0;
             continue;
@@ -209,27 +350,27 @@ fn shot_flight_time(
         }
         let velocity = match id {
             // `LineEffect`: скорость — колонка 3 (`sub_49F010` case 1, `[v131+1]`).
-            1 => def.param(3),
+            preset::LINE_EFFECT => def.param(3),
             // `TailEffect`: колонка 2 (case 9: `sqrt(dist²)/v130 + eps`; eps-глобал `dword_70D960` не переносится, как и у case 1).
-            9 => def.param(2),
+            preset::TAIL_EFFECT => def.param(2),
             // `ShineSpotEffect`: колонка 1 (case 7: `sqrt(dist²)/дескриптор+32`).
-            7 => def.param(1),
+            preset::SHINE_SPOT_EFFECT => def.param(1),
             // `LineDLightEffect`: колонка 4 (case 0x19: `sqrt(dist²)/карта[25][2]`, `VelFactor` за Radius/R/G/B).
-            25 => def.param(4),
+            preset::LINE_DLIGHT_EFFECT => def.param(4),
             // `RotateSpotEffect`: колонка 4 (case 0xB: `sqrt(dist²)/пак[12]`, параметры с +28).
-            11 => def.param(4),
+            preset::ROTATE_SPOT_EFFECT => def.param(4),
             // `SpangleEffect`: колонка 1 (case 8: `sqrt(dist²)/пак[32]`).
-            8 => def.param(1),
+            preset::SPANGLE_EFFECT => def.param(1),
             // `LensFlareEffect`: колонка 2 (case 0x11: `sqrt(dist²)/пак[36]`, за Size/Distance).
-            17 => def.param(2),
+            preset::LENS_FLARE_EFFECT => def.param(2),
             // `TailCircleEffect`: колонка 2 (case 0x1C: общий с case 9 ctor `sub_4E4A10`).
-            28 => def.param(2),
+            preset::TAIL_CIRCLE_EFFECT => def.param(2),
             // `TailParabolaEffect`: колонка 2 (case 0xA: общий с case 9/28 ctor `sub_4E4A10`).
-            10 => def.param(2),
+            preset::TAIL_PARABOLA_EFFECT => def.param(2),
             // `TracerLineModel`/`TracerParabolaModel`: колонка 0 (case 0x26/0x27, первый параметр за парой skel/skin).
-            38 | 39 => def.param(0),
+            preset::TRACER_LINE_MODEL | preset::TRACER_PARABOLA_MODEL => def.param(0),
             // `LineBallEffect`: колонка 3 (case 0x1B: `sqrt(dist²)/VelFactor + eps`, ctor-делитель пак+28).
-            27 => def.param(3),
+            preset::LINE_BALL_EFFECT => def.param(3),
             _ => None,
         };
         answer = match velocity.filter(|velocity| *velocity > 0.0) {
@@ -258,26 +399,90 @@ impl OverloadIds {
     /// `sub_49F010` — `play → float` (длительность полёта): попадание (`sub_5BA3B0` через
     /// `sub_5474F0`/`sub_547520`) и трассер (`sub_5BA690`). В наборе нет вспышек (29/32), искр (20),
     /// огня с дымом (14/15): попадание по неживому их не рисует; трассер жив (id 1, 38, 39).
-    pub const SHOT: [u32; 14] = [1, 7, 8, 9, 10, 11, 17, 25, 27, 28, 36, 37, 38, 39];
+    pub const SHOT: [u32; 14] = [
+        preset::LINE_EFFECT,
+        preset::SHINE_SPOT_EFFECT,
+        preset::SPANGLE_EFFECT,
+        preset::TAIL_EFFECT,
+        preset::TAIL_PARABOLA_EFFECT,
+        preset::ROTATE_SPOT_EFFECT,
+        preset::LENS_FLARE_EFFECT,
+        preset::LINE_DLIGHT_EFFECT,
+        preset::LINE_BALL_EFFECT,
+        preset::TAIL_CIRCLE_EFFECT,
+        preset::PLASMA_BEAM_EFFECT,
+        preset::LIGHTNING_EFFECT,
+        preset::TRACER_LINE_MODEL,
+        preset::TRACER_PARABOLA_MODEL,
+    ];
 
     /// `sub_49CE60` через тханк `sub_546EA0` — «посадка на землю»: взрыв гранаты (`sub_5BE9C0`), смерть
     /// техники (`sub_5824F0`). Порождает вспышки (29/32), искры (3/4/20), огонь с дымом (14/15).
     pub const GROUND: [u32; 19] = [
-        2, 3, 4, 6, 11, 12, 13, 14, 15, 20, 26, 27, 28, 29, 31, 32, 33, 35, 40,
+        preset::GRENADE_EFFECT,
+        preset::BOMB_SPARKLES,
+        preset::SPARKLE_EFFECT,
+        preset::WAVE_SPOT,
+        preset::ROTATE_SPOT_EFFECT,
+        preset::EXPLOSION_SMOKE_EFFECT,
+        preset::EXPLOSION_SMOKE_RING,
+        preset::FIRE_EFFECT,
+        preset::SMOKE_EFFECT,
+        preset::DIRECT_SPARKLES,
+        preset::SHOOT_SMOKE_EFFECT,
+        preset::LINE_BALL_EFFECT,
+        preset::TAIL_CIRCLE_EFFECT,
+        preset::FLASH_EFFECT,
+        preset::MARK_EFFECT,
+        preset::MULTI_TEX_FLASH_EFFECT,
+        preset::ROTATE_SPOT_EFFECT2,
+        preset::DIRECT_EXPLOSION,
+        preset::SHIELD_EFFECT,
     ];
 
     /// `sub_49BF30` — двухточечная `play(name, from, to)`: эффект ПО КОСТИ живой цели (`sub_546DD0` ←
     /// `sub_5BA440`). У порта вызова нет, набор для полноты.
-    pub const TWO_POINT: [u32; 8] = [6, 18, 19, 20, 26, 28, 31, 42];
+    pub const TWO_POINT: [u32; 8] = [
+        preset::WAVE_SPOT,
+        preset::ONE_UPSIZING_SPOT,
+        preset::TWO_UPSIZING_SPOT,
+        preset::DIRECT_SPARKLES,
+        preset::SHOOT_SMOKE_EFFECT,
+        preset::TAIL_CIRCLE_EFFECT,
+        preset::MARK_EFFECT,
+        preset::WAVE_SPOT2,
+    ];
 
     /// `sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с handle: куст `0x52` (огонь/взрывы земли).
-    pub const LONG_LIVED: [u32; 5] = [14, 23, 24, 33, 44];
+    pub const LONG_LIVED: [u32; 5] = [
+        preset::FIRE_EFFECT,
+        preset::BLINKING_HALO_EFFECT,
+        preset::SELECTION_EFFECT,
+        preset::ROTATE_SPOT_EFFECT2,
+        preset::FLY_CYLINDER_EFFECT,
+    ];
 
     /// `sub_4A0790` — фабрика разрушения объекта. Набор: тот же, что у «посадки на землю», минус
     /// 11/26/27/33, плюс 30 (`GlassDestruct`, единственный слой `wood_destruct`) и 41
     /// (`ModelDestructEffect`, три слоя `model_destruct`).
     pub const DESTRUCT: [u32; 17] = [
-        2, 3, 4, 6, 12, 13, 14, 15, 20, 28, 29, 30, 31, 32, 35, 40, 41,
+        preset::GRENADE_EFFECT,
+        preset::BOMB_SPARKLES,
+        preset::SPARKLE_EFFECT,
+        preset::WAVE_SPOT,
+        preset::EXPLOSION_SMOKE_EFFECT,
+        preset::EXPLOSION_SMOKE_RING,
+        preset::FIRE_EFFECT,
+        preset::SMOKE_EFFECT,
+        preset::DIRECT_SPARKLES,
+        preset::TAIL_CIRCLE_EFFECT,
+        preset::FLASH_EFFECT,
+        preset::GLASS_DESTRUCT,
+        preset::MARK_EFFECT,
+        preset::MULTI_TEX_FLASH_EFFECT,
+        preset::DIRECT_EXPLOSION,
+        preset::SHIELD_EFFECT,
+        preset::MODEL_DESTRUCT_EFFECT,
     ];
 }
 
@@ -311,7 +516,7 @@ impl PlayRoute {
             Self::TwoPoint => OverloadIds::TWO_POINT.contains(&id),
             Self::LongLived => OverloadIds::LONG_LIVED.contains(&id),
             // sub_49E780: `if (preset_id(первый слой) != 43) return;` -- один id, без набора.
-            Self::FreshMeat => id == 43,
+            Self::FreshMeat => id == preset::MEAT_EFFECT,
         }
     }
 }
@@ -567,8 +772,8 @@ impl EffectManager {
             live: Vec::new(),
             next_key: 1,
             density,
-            seed: 0x9E37_79B9,
-            frame_seed: 0x1234_5678,
+            seed: INITIAL_SYSTEM_SEED,
+            frame_seed: INITIAL_FRAME_SEED,
             pending_meat_tracks: Vec::new(),
             ground_fires: Vec::new(),
             fire_by_cell: BTreeMap::new(),
@@ -771,7 +976,7 @@ impl EffectManager {
         const REACH: f32 = 6.0;
         let mut delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
         let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
-        if length > 1e-6 {
+        if length > MEAT_DIRECTION_EPSILON {
             for axis in &mut delta {
                 *axis /= length;
             }
@@ -781,9 +986,9 @@ impl EffectManager {
         let mut rand01 = || {
             self.seed = self
                 .seed
-                .wrapping_mul(1_664_525)
-                .wrapping_add(1_013_904_223);
-            (self.seed >> 17) as f32 * 0.000_030_517_578
+                .wrapping_mul(SEED_LCG_MUL)
+                .wrapping_add(SEED_LCG_ADD);
+            (self.seed >> SEED_UNIT_SHIFT) as f32 * SEED_UNIT_SCALE
         };
         (0..PIECES)
             .map(|_| {
@@ -793,7 +998,7 @@ impl EffectManager {
                     delta[2] * rand01(),
                 ];
                 let norm = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
-                if norm > 1e-9 {
+                if norm > MEAT_PIECE_EPSILON {
                     for axis in &mut dir {
                         *axis /= norm;
                     }
@@ -1110,7 +1315,7 @@ impl EffectManager {
             *axis = target - start;
             length += *axis * *axis;
         }
-        if length > 1e-12 {
+        if length > SPARKLE_DIRECTION_EPSILON_SQ {
             let inverse = 1.0 / length.sqrt();
             for axis in &mut direction {
                 *axis *= inverse;
@@ -1133,16 +1338,27 @@ impl EffectManager {
             // `0x682D40`) — ПОСАДОЧНУЮ (`[ebp+0x14]`; у порта `from` уже посажен). Кейсы 11/27/33
             // классами не реализованы; сдвиг записан, чтобы его не забыли.
             let shifted_origin = match (route, id) {
-                (PlayRoute::Ground, 2) => [from[0], from[1], from[2] + 0.2],
-                (PlayRoute::Ground, 12) => [from[0], from[1], from[2] + 0.8],
-                (PlayRoute::Ground, 11 | 27 | 33) => [from[0], from[1], from[2] + GROUND_PLAY_ARG],
-                (PlayRoute::Ground, 31) => [from[0], from[1], from[2] + MARK_GROUND_LIFT],
+                (PlayRoute::Ground, preset::GRENADE_EFFECT) => {
+                    [from[0], from[1], from[2] + GRENADE_GROUND_LIFT]
+                }
+                (PlayRoute::Ground, preset::EXPLOSION_SMOKE_EFFECT) => {
+                    [from[0], from[1], from[2] + EXPLOSION_SMOKE_GROUND_LIFT]
+                }
+                (
+                    PlayRoute::Ground,
+                    preset::ROTATE_SPOT_EFFECT
+                    | preset::LINE_BALL_EFFECT
+                    | preset::ROTATE_SPOT_EFFECT2,
+                ) => [from[0], from[1], from[2] + GROUND_PLAY_ARG],
+                (PlayRoute::Ground, preset::MARK_EFFECT) => {
+                    [from[0], from[1], from[2] + MARK_GROUND_LIFT]
+                }
                 _ => from,
             };
             self.seed = self
                 .seed
-                .wrapping_mul(1_664_525)
-                .wrapping_add(1_013_904_223);
+                .wrapping_mul(SEED_LCG_MUL)
+                .wrapping_add(SEED_LCG_ADD);
             // birth-шов трассера: `now` — момент рождения в `LineSystem`; штрих оригинала стартует первым апдейтом после спавна (`sub_4DEB20`).
             let Some(mut system) =
                 ParticleSystem::from_def(def, shifted_origin, to, self.density, self.seed, now)
@@ -1167,9 +1383,9 @@ impl EffectManager {
                     let roll = (MarkSystem::frames(&def.material).len() > 1).then(|| {
                         self.frame_seed = self
                             .frame_seed
-                            .wrapping_mul(1_664_525)
-                            .wrapping_add(1_013_904_223);
-                        self.frame_seed >> 16
+                            .wrapping_mul(SEED_LCG_MUL)
+                            .wrapping_add(SEED_LCG_ADD);
+                        self.frame_seed >> FRAME_ROLL_SHIFT
                     });
                     MarkSystem::frame_material(&def.material, roll).to_owned()
                 }
@@ -1324,11 +1540,11 @@ fn sample_wedges(wedges: &[[usize; 3]], radius: f32, rng: &mut Lehmer) -> Vec<[u
     if wedges.is_empty() {
         return Vec::new();
     }
-    let budget = (radius * 0.8 + 1.0) as i32;
+    let budget = (radius * WEDGE_BUDGET_PER_RADIUS + 1.0) as i32;
     if budget <= 0 {
         return Vec::new();
     }
-    let mut attempts = (wedges.len() as f32 * 1.5) as i32;
+    let mut attempts = (wedges.len() as f32 * WEDGE_ATTEMPTS_PER_WEDGE) as i32;
     let mut chosen: Vec<[usize; 3]> = Vec::new();
     while (chosen.len() as i32) < budget && attempts > 0 {
         attempts -= 1;
@@ -1377,7 +1593,7 @@ impl ShotEffects {
     pub fn name_for(code: u8, hit_effect: &str) -> &str {
         match code {
             2..=4 => hit_effect,
-            5 => "hit_shield",
+            OUTCOME_HIT_SHIELD => "hit_shield",
             _ => "",
         }
     }
