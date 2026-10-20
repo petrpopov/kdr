@@ -135,6 +135,7 @@ impl GameScene {
             wisdom: placement.wisdom + placement.wisdom_bonus,
             strength: placement.effective_strength(),
             can_use_scuba: false, // см. doc-комментарий метода
+            pick_up_mps_per_kg: self.level.unit_inv_extra().pick_up_mps_per_kg,
         };
         let position = placement.position;
         let outcome = slot_drag::drop_into(
@@ -488,6 +489,7 @@ impl GameScene {
             wisdom: placement.wisdom + placement.wisdom_bonus,
             strength: placement.effective_strength(),
             can_use_scuba: false, // см. doc-комментарий `Self::click_inventory_slot`
+            pick_up_mps_per_kg: self.level.unit_inv_extra().pick_up_mps_per_kg,
         };
         let position = placement.position;
         let outcome = slot_drag::drop_into(
@@ -865,6 +867,7 @@ impl GameScene {
             wisdom: placement.wisdom + placement.wisdom_bonus,
             strength: placement.effective_strength(),
             can_use_scuba: false,
+            pick_up_mps_per_kg: self.level.unit_inv_extra().pick_up_mps_per_kg,
         };
         let group = crate::logic::death::Group::Backpack;
         let refusal = crate::logic::slots::can_take(
@@ -890,6 +893,7 @@ impl GameScene {
             facts.weight,
             facts.equip,
             false,
+            taker.pick_up_mps_per_kg,
         );
         let Some(placement) = self.try_body_mut(index) else {
             return false;

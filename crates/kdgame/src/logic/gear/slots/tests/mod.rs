@@ -174,19 +174,42 @@ fn only_the_four_worn_groups_check_requirements() {
 fn the_pickup_price_is_at_least_one_move_point() {
     let free = EquipCosts::default();
     // Ничего не весящий предмет с земли стоит 1: ноль поднимается до единицы.
-    assert_eq!(mp_cost(Source::Ground, 7, kind::AMMO, 0.0, free, false), 1);
-    // Вес округляется ВВЕРХ.
-    assert_eq!(mp_cost(Source::Ground, 7, kind::AMMO, 0.1, free, false), 1);
-    assert_eq!(mp_cost(Source::Ground, 7, kind::AMMO, 5.0, free, false), 5);
-    assert_eq!(mp_cost(Source::Ground, 7, kind::AMMO, 5.1, free, false), 6);
     assert_eq!(
-        mp_cost(Source::Ground, 7, kind::AMMO, 28.0, free, false),
+        mp_cost(Source::Ground, 7, kind::AMMO, 0.0, free, false, 1.0),
+        1
+    );
+    // Вес округляется ВВЕРХ.
+    assert_eq!(
+        mp_cost(Source::Ground, 7, kind::AMMO, 0.1, free, false, 1.0),
+        1
+    );
+    assert_eq!(
+        mp_cost(Source::Ground, 7, kind::AMMO, 5.0, free, false, 1.0),
+        5
+    );
+    assert_eq!(
+        mp_cost(Source::Ground, 7, kind::AMMO, 5.1, free, false, 1.0),
+        6
+    );
+    // Множитель — `pick_up_mps_per_kg` из `unit_inv.txt`: 5.1 кг по 2 очка = ceil(10.2).
+    assert_eq!(
+        mp_cost(Source::Ground, 7, kind::AMMO, 5.1, free, false, 2.0),
+        11
+    );
+    assert_eq!(
+        mp_cost(Source::Ground, 7, kind::AMMO, 28.0, free, false, 1.0),
         28
     );
     // Не с земли вес не считается вовсе.
-    assert_eq!(mp_cost(Source::Held, 7, kind::AMMO, 28.0, free, false), 0);
+    assert_eq!(
+        mp_cost(Source::Held, 7, kind::AMMO, 28.0, free, false, 1.0),
+        0
+    );
     // `extra` -- ровно +2, и он применяется ПОСЛЕ веса.
-    assert_eq!(mp_cost(Source::Ground, 7, kind::AMMO, 5.0, free, true), 7);
+    assert_eq!(
+        mp_cost(Source::Ground, 7, kind::AMMO, 5.0, free, true, 1.0),
+        7
+    );
 }
 
 #[test]
@@ -197,24 +220,27 @@ fn wearing_something_costs_its_own_price_and_the_weight_on_top() {
         implant: 12,
     };
     assert_eq!(
-        mp_cost(Source::Held, 2, kind::ARMOR, 14.0, costs, false),
+        mp_cost(Source::Held, 2, kind::ARMOR, 14.0, costs, false, 1.0),
         40
     );
     assert_eq!(
-        mp_cost(Source::Ground, 2, kind::ARMOR, 14.0, costs, false),
+        mp_cost(Source::Ground, 2, kind::ARMOR, 14.0, costs, false, 1.0),
         54
     );
     assert_eq!(
-        mp_cost(Source::Held, 6, kind::IMPLANT, 0.0, costs, false),
+        mp_cost(Source::Held, 6, kind::IMPLANT, 0.0, costs, false, 1.0),
         12
     );
-    assert_eq!(mp_cost(Source::Held, 3, 1024, 0.0, costs, false), 3);
+    assert_eq!(mp_cost(Source::Held, 3, 1024, 0.0, costs, false, 1.0), 3);
     // Пара (группа, тип) должна совпасть ЦЕЛИКОМ.
     assert_eq!(
-        mp_cost(Source::Held, 3, kind::FIREARM, 0.0, costs, false),
+        mp_cost(Source::Held, 3, kind::FIREARM, 0.0, costs, false, 1.0),
         0
     );
-    assert_eq!(mp_cost(Source::Held, 7, kind::ARMOR, 0.0, costs, false), 0);
+    assert_eq!(
+        mp_cost(Source::Held, 7, kind::ARMOR, 0.0, costs, false, 1.0),
+        0
+    );
 }
 
 fn taker() -> Taker {
@@ -223,6 +249,7 @@ fn taker() -> Taker {
         wisdom: 50,
         strength: 50,
         can_use_scuba: true,
+        pick_up_mps_per_kg: crate::logic::unit_inv::UnitInvExtra::IMAGE.pick_up_mps_per_kg,
     }
 }
 

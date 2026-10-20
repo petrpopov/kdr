@@ -399,6 +399,7 @@ impl GameScene {
                 wisdom: placement.wisdom + placement.wisdom_bonus,
                 strength: placement.effective_strength(),
                 can_use_scuba: false, // тот же пробел, что у `Self::click_inventory_slot`
+                pick_up_mps_per_kg: self.level.unit_inv_extra().pick_up_mps_per_kg,
             });
         // Что под курсором СЕЙЧАС — та же пара «группа, номер», которой отвечает клик.
         let hovered = self

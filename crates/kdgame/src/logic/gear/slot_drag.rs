@@ -436,6 +436,7 @@ pub fn drop_into(
         item_facts.weight,
         item_facts.equip,
         false,
+        taker.pick_up_mps_per_kg,
     );
 
     if let Some(occupant_index) = occupant {
@@ -724,6 +725,7 @@ S_KNEE\t100\t0\t1\t1\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n";
             wisdom: 100,
             strength: 100,
             can_use_scuba: true,
+            pick_up_mps_per_kg: crate::logic::unit_inv::UnitInvExtra::IMAGE.pick_up_mps_per_kg,
         }
     }
 

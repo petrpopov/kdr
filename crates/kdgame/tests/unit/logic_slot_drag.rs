@@ -110,6 +110,7 @@ fn taker_ok() -> Taker {
         wisdom: 100,
         strength: 100,
         can_use_scuba: true,
+        pick_up_mps_per_kg: kdgame::logic::unit_inv::UnitInvExtra::IMAGE.pick_up_mps_per_kg,
     }
 }
 
@@ -172,6 +173,7 @@ fn dropping_into_a_free_cell_spends_exactly_mp_cost() {
             ..EquipCosts::default()
         },
         false,
+        kdgame::logic::unit_inv::UnitInvExtra::IMAGE.pick_up_mps_per_kg,
     );
     match outcome {
         DropOutcome::Placed { slot, mp_spent, .. } => {
