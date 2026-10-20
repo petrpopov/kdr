@@ -142,11 +142,21 @@ impl GameScene {
         true
     }
 
-    /// Цикл этажей под именем кнопки HUD — `sub_570080`, код, который запускают и виджет `roof`, и клавиша `Home`.
+    /// Цикл этажей под именем кнопки HUD — `sub_570080` {ДИЗ}, код, который запускают и виджет `roof`, и клавиша `Home`. Состояние берётся С КНОПКИ: `скрыть = getToggle(5) != 1` (`sub_4649D0`), затем `sub_466610(5, скрыть)` и `sub_522570(!скрыть)` — флаг этажей уровня. Без HUD (сцена без интерфейса) кнопки нет, состояние читается с флага этажей.
     pub(in crate::level::scene) fn toggle_roofs(&mut self) {
-        self.world.floor_visibility = match self.world.floor_visibility {
-            FloorVisibility::All => FloorVisibility::GroundOnly,
-            FloorVisibility::GroundOnly => FloorVisibility::All,
+        use crate::level::hud::ROOF_BUTTON;
+        let hidden_now = match self.ui.hud.as_ref() {
+            Some(hud) => hud.toggle(ROOF_BUTTON) == 1,
+            None => self.world.floor_visibility == FloorVisibility::GroundOnly,
+        };
+        let hide = !hidden_now;
+        if let Some(hud) = self.ui.hud.as_mut() {
+            hud.set_toggle(ROOF_BUTTON, hide);
+        }
+        self.world.floor_visibility = if hide {
+            FloorVisibility::GroundOnly
+        } else {
+            FloorVisibility::All
         };
     }
 

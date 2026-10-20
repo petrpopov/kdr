@@ -1577,3 +1577,37 @@ fn the_hud_is_hidden_while_the_camera_shows_a_computer_turn() {
     scene.open_screen(crate::logic::screens::GameScreenState::None);
     assert!(scene.interface_overlay(1280, 720).quads.len() > 5);
 }
+
+/// Крыши `Home`/кнопкой `roof` — `sub_570080` {ДИЗ}: состояние читается С КНОПКИ (`sub_4649D0(gs, 5)`), а не с флага этажей. Кнопка горит (`1`) — следующее нажатие крыши ПОКАЗЫВАЕТ, даже если флаг уже «все этажи»; обычный цикл туда-обратно цел.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_roof_toggle_reads_its_state_from_the_hud_button() {
+    use crate::level::gpu::FloorVisibility;
+    use crate::level::hud::ROOF_BUTTON;
+    let mut scene = real_h_house();
+    let _ = scene.interface_overlay(1280, 720);
+    let start = scene.world.floor_visibility;
+    assert_eq!(start, FloorVisibility::GroundOnly, "уровень открывается без крыш");
+    assert_eq!(
+        scene.ui.hud.as_ref().expect("HUD загружен").toggle(ROOF_BUTTON),
+        1,
+        "кнопка крыш горит вместе со снятыми крышами"
+    );
+
+    // Обычный цикл: показать — спрятать.
+    scene.toggle_roofs();
+    assert_eq!(scene.world.floor_visibility, FloorVisibility::All);
+    assert_eq!(scene.ui.hud.as_ref().expect("HUD").toggle(ROOF_BUTTON), 0);
+    scene.toggle_roofs();
+    assert_eq!(scene.world.floor_visibility, FloorVisibility::GroundOnly);
+    assert_eq!(scene.ui.hud.as_ref().expect("HUD").toggle(ROOF_BUTTON), 1);
+
+    // Источник — кнопка: флаг «все этажи», кнопка горит — нажатие показывает (`1 != 1` ложно), а не прячет.
+    scene.world.floor_visibility = FloorVisibility::All;
+    scene.toggle_roofs();
+    assert_eq!(
+        scene.world.floor_visibility,
+        FloorVisibility::All,
+        "состояние крыш берётся с кнопки"
+    );
+}
