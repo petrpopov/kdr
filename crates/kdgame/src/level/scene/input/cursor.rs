@@ -373,12 +373,31 @@ impl GameScene {
     }
 
     /// Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.
-    /// {ДИЗ `sub_567540`/`sub_522080`: подпись курсора у двери только при `IsClosed()` (`sub_436BC0`)}; закрыть открытую дверь рукой оригинал не предлагает {ВЫВ: двери нет в реестре `sub_578040`, не доказано}.
+    /// {ДИЗ `sub_567540`/`sub_522080`: подпись курсора у двери только при `IsClosed()` (`sub_436BC0`)}; закрыть открытую дверь рукой оригинал не предлагает: Use-проверка `sub_5663A0` над ней отказывает ([`Self::open_door_refuses_use`]).
     #[must_use]
     pub(in crate::level::scene) fn door_is_passed_through(&self, name: &str) -> bool {
         self.objects.doors.is_passed_through(name)
             && !self.objects.level.opens_as_furniture(name)
             && !self.objects.lifts.contains_key(&name.to_ascii_lowercase())
+    }
+
+    /// Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed()` ложно у открытой двери, а в бюро (`sub_578040`) двери нет — `return 0`, вида курсора в снимок не пишет}. Итог у оригинала: над открытой створкой стрелка [`crate::logic::cursors::CursorKind::Normal`] (умолчание снимка, `0x55F5C3`), подписи нет, щелчок ничего не делает (менеджер не принят, `sub_569380` не зовётся).
+    /// YOLO «закрывать открытые двери щелчком» ([`crate::core::config::YOLO_CLOSE_OPEN_DOORS_KEY`]) снимает отказ: курсор «использовать», щелчок закрывает дверь с подходом и ценой ОД.
+    /// Гекс проёма открытой двери от галки не зависит — там ходьба ([`Self::usable_object_on_hex`]).
+    #[must_use]
+    pub(in crate::level::scene) fn open_door_refuses_use(&self, name: &str) -> bool {
+        self.door_is_passed_through(name)
+            && !yolo_on(crate::core::config::YOLO_CLOSE_OPEN_DOORS_KEY)
+    }
+
+    /// Створка ОТКРЫТОЙ двери под курсором (луч попал в неё), а Use-проверка оригинала по ней отказывает ([`Self::open_door_refuses_use`]).
+    #[must_use]
+    pub(in crate::level::scene) fn cursor_over_refused_open_door(&self) -> bool {
+        self.cursor
+            .pick
+            .and_then(|pick| pick.named())
+            .and_then(|index| self.object_name_by_index(index as usize))
+            .is_some_and(|name| self.open_door_refuses_use(&name))
     }
 
     /// Имя размещения по индексу кандидата пика ([`CursorState::object_scratch`] несёт индексы записей [`WorldObjects::level`]).

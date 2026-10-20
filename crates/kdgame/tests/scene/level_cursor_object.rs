@@ -9,6 +9,7 @@
 //! `refresh_cursor_manager`, то есть `sub_570DA0`, а не вторая копия решения.
 
 use crate::common::game_dir;
+use kdgame::core::config::YOLO_CLOSE_OPEN_DOORS_KEY;
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::cursor_manager::CursorManager;
@@ -93,13 +94,12 @@ fn the_cursor_over_plain_ground_still_offers_move() {
     assert_eq!(kind, Some(CursorKind::CanMove));
 }
 
-/// У оригинала `sub_436BC0` (`(+32 & 4) && IsClosed()`) гейтит только ПОДПИСЬ курсора (читатель
-/// `sub_522080` → `sub_567540`); тест `UseCursorMgr` (`sub_5663A0`) принимает ЛЮБОЕ имя из реестра
-/// именованных объектов (`sub_578040`) — тем же реестром клик `sub_56FE80` находит объект (`vt+16`
-/// = toggle): ОТКРЫТАЯ дверь остаётся под курсором «использовать» (без подписи), повторный клик её
-/// закрывает. Проходимость открытого проёма — в РЁБРАХ сетки (`sub_4370F0` переписывает при
-/// toggle), не в курсоре (вторая половина теста); курсор над ОТКРЫТЫМ контейнером не должен падать
-/// до «земли» (клик = ходьба сквозь сейф).
+/// Луч в створку ОТКРЫТОЙ двери: цепочка выбирает `UseCursorMgr` (kind 4 → `sub_5239C0` ложно → 1),
+/// но его проверка `sub_5663A0` отказывает: ветка имени принимает только при `sub_567540` = 1, а тот
+/// берёт подпись `sub_522080` → `sub_436BC0` (`(+32 & 4) && IsClosed()`), ложную у открытой двери, и
+/// в бюро (`sub_578040`) двери нет {ДИЗ}. Вида проверка не пишет — над створкой стрелка; щелчок ничего
+/// не делает. Проходимость открытого проёма — в РЁБРАХ сетки (`sub_4370F0` переписывает при toggle),
+/// не в курсоре (вторая половина теста).
 #[test]
 fn an_open_door_leaf_keeps_the_use_cursor_and_its_doorway_is_a_walk() {
     let base = game_dir();
@@ -131,7 +131,7 @@ fn an_open_door_leaf_keeps_the_use_cursor_and_its_doorway_is_a_walk() {
         scene.debug_open_object("door05"),
         "дверь обязана открыться -- это тот же `Doors::toggle`, что и по щелчку"
     );
-    // Оригинал выбирает по мешу: луч сквозь проём (гекс двери) попадает в пол — «идти»; луч в саму створку называет объект — «использовать» (`sub_5663A0` принимает имя из реестра `sub_578040`, `IsClosed` гейтит только подпись).
+    // Оригинал выбирает по мешу: луч сквозь проём (гекс двери) попадает в пол — «идти»; луч в саму створку называет объект — выбран Use, но его проверка отказывает (стрелка).
     scene.debug_set_cursor_hex(Some(door_hex));
     assert_eq!(
         scene.debug_cursor_over_pick(FRAME.0, FRAME.1).0,
@@ -142,7 +142,13 @@ fn an_open_door_leaf_keeps_the_use_cursor_and_its_doorway_is_a_walk() {
     assert_eq!(
         scene.debug_cursor_over_pick(FRAME.0, FRAME.1).0,
         CursorManager::Use,
-        "створка открытой двери остаётся под курсором «использовать»"
+        "над створкой открытой двери выбран Use"
+    );
+    assert!(scene.debug_set_cursor_named("door05"));
+    assert_eq!(
+        scene.debug_drawn_cursor_kind(FRAME.0, FRAME.1),
+        CursorKind::Normal,
+        "его проверка отказывает: над открытой створкой стрелка, как у оригинала"
     );
     // И та же открытость держит ПРОЁМ проходимым: ребро клетки двери в соседа, который существует
     // на сетке, открыто (`Entity::Toggle` уже переписал рёбра).
@@ -161,11 +167,19 @@ fn an_open_door_leaf_keeps_the_use_cursor_and_its_doorway_is_a_walk() {
     );
 }
 
-/// Замыкающая триада: повторный клик по ОТКРЫТОЙ двери её ЗАКРЫВАЕТ. Клик
-/// (`sub_567E20` → `Entity::Toggle sub_4370F0`) не гейтится ни одним конъюнктом
-/// `sub_436BC0` — ровно поэтому дверь можно закрыть обратно.
+/// Повторный щелчок по створке ОТКРЫТОЙ двери: у оригинала ничего не делает (Use-проверка
+/// `sub_5663A0` → `sub_567540` отказывает, `sub_436BC0` требует `IsClosed()`); с галкой YOLO
+/// `port.yolo.close_open_doors` — закрывает (`Entity::Toggle`).
 #[test]
-fn a_repeat_click_on_an_open_door_shuts_it() {
+fn a_repeat_click_on_an_open_door_shuts_it_only_with_the_option() {
+    for option in [false, true] {
+        kdgame::core::yolo::set_thread_flag(YOLO_CLOSE_OPEN_DOORS_KEY, Some(option));
+        repeat_click_on_open_door05(option);
+    }
+    kdgame::core::yolo::set_thread_flag(YOLO_CLOSE_OPEN_DOORS_KEY, None);
+}
+
+fn repeat_click_on_open_door05(option: bool) {
     let base = game_dir();
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
@@ -198,17 +212,29 @@ fn a_repeat_click_on_an_open_door_shuts_it() {
     let (open, _) = scene.debug_door_state("door05").expect("дверь в реестре");
     assert!(open, "первый клик открывает дверь");
 
-    // Створка доехала (UseActivity держала ввод), повторный клик ПО СТВОРКЕ -- по-прежнему «использовать», и он ЗАКРЫВАЕТ.
+    // Створка доехала (UseActivity держала ввод), повторный клик ПО СТВОРКЕ.
     scene.set_clock_seconds(scene.clock_seconds() + 30.0);
     assert!(scene.debug_set_cursor_named("door05"));
     assert_eq!(
-        scene.debug_cursor_over_pick(FRAME.0, FRAME.1).0,
-        CursorManager::Use,
-        "курсор над открытой дверью -- всё ещё «использовать»"
+        scene.debug_drawn_cursor_kind(FRAME.0, FRAME.1),
+        if option {
+            CursorKind::CanUse
+        } else {
+            CursorKind::Normal
+        },
+        "курсор над открытой створкой (галка {option})"
     );
-    assert!(scene.debug_use_at_cursor(), "повторный клик употреблён");
+    assert!(scene.debug_set_cursor_named("door05"));
+    assert_eq!(
+        scene.debug_use_at_cursor(),
+        option,
+        "повторный клик употреблён только с галкой"
+    );
     let (open, _) = scene.debug_door_state("door05").expect("дверь в реестре");
-    assert!(!open, "повторный клик закрывает дверь (Entity::Toggle)");
+    assert_eq!(
+        open, !option,
+        "с галкой повторный клик закрывает дверь (Entity::Toggle), без неё дверь открыта"
+    );
 }
 
 /// Контейнерная половина триады: открытый контейнер остаётся «использовать», и
