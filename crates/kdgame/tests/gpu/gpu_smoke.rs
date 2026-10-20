@@ -1243,7 +1243,7 @@ fn gpu_level_rejects_same_length_prepared_resource_mutations() {
     Arc::make_mut(&mut key.texture_keys)[0] = "mutated/key.tga".into();
     assert_resource_mismatch(&device, &queue, &mut gpu, &key, &camera);
     let mut rgba = prepared.clone();
-    Arc::make_mut(&mut rgba.textures)[0].rgba[0] ^= 0xFF;
+    Arc::make_mut(&mut Arc::make_mut(&mut rgba.textures)[0]).rgba[0] ^= 0xFF;
     assert_resource_mismatch(&device, &queue, &mut gpu, &rgba, &camera);
     let mut bounds = prepared.clone();
     bounds.bounds.center[0] = 42.0;
@@ -2624,5 +2624,123 @@ fn glass_drawn_after_the_hex_overlay_covers_it_and_without_glass_the_hex_shows()
     assert!(
         covered[2] < bare[2],
         "синий гекс стеклом приглушён: {covered:?} против {bare:?}"
+    );
+}
+
+/// `GpuLevel::rebuild` поверх прежнего уровня обязана нарисовать ровно то же, что новая сборка
+/// того же снимка: спрятанный дроу (опустошённые индексы — разрушение, выбитая дверь), сдвинутая
+/// матрица (истёкший осколок стекла обнуляет её) и дописанный дроу (новые осколки). При этом
+/// текстуры и конвейеры не пересоздаются, пока новых нет: меняются только буферы изменившихся дроу.
+#[test]
+fn a_rebuilt_level_draws_what_a_fresh_build_of_the_same_snapshot_draws() {
+    let (device, queue) = test_device();
+    let target = (64, 64, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let piece = |name: &str, y: f32| RenderPiece {
+        name: name.into(),
+        positions: vec![
+            Point3([-0.8, y, -0.4]),
+            Point3([0.8, y, -0.4]),
+            Point3([0.0, y, 0.8]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0, 0.0]); 3],
+        lightmap_uv: Vec::new(),
+        indices: vec![0, 1, 2],
+        material_name: Some(name.into()),
+        world: identity(),
+    };
+    let red = DecodedTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap();
+    let green = DecodedTexture::new(1, 1, vec![0, 255, 0, 255]).unwrap();
+    let blue = DecodedTexture::new(1, 1, vec![0, 0, 255, 255]).unwrap();
+    let level = |pieces: Vec<(&str, f32, DecodedTexture)>| {
+        PreparedLevel::from_pieces(
+            pieces.into_iter().map(|(name, y, texture)| {
+                (
+                    piece(name, y),
+                    format!("{name}.tga"),
+                    texture,
+                    [1.0, 1.0],
+                    opaque_state(),
+                    Floor::Unassigned,
+                )
+            }),
+            Obb3::aabb([0.0, 4.5, 0.0], [1.0, 0.5, 1.0]),
+        )
+        .unwrap()
+    };
+    let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
+    let rebuild = |gpu: GpuLevel, prepared: &PreparedLevel| {
+        let (_, view, mut encoder) = offscreen(&device, target.0, target.1, target.2);
+        let frame = GpuFrame {
+            device: &device,
+            queue: &queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: target.2,
+            width: target.0,
+            height: target.1,
+            scale_factor: 1.0,
+        };
+        gpu.rebuild(&frame, prepared).unwrap()
+    };
+    let fresh_image = |prepared: &PreparedLevel| {
+        let mut gpu = create_gpu(&device, &queue, prepared, target.0, target.1, target.2);
+        render(&device, &queue, prepared, &camera, target, &mut gpu)
+    };
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+
+    let mut prepared = level(vec![("far", 5.0, green), ("near", 4.0, red)]);
+    let mut gpu = create_gpu(&device, &queue, &prepared, target.0, target.1, target.2);
+    let image = render(&device, &queue, &prepared, &camera, target, &mut gpu);
+    assert_eq!(image[32 * 64 + 32], [255, 0, 0, 255], "ближний красный");
+    let initial = gpu.stats();
+
+    // Ближний спрятан: виден дальний зелёный.
+    Arc::make_mut(&mut prepared.draws)[1].indices.clear();
+    gpu = rebuild(gpu, &prepared);
+    assert!(!gpu.was_full_build(), "пересборка, а не новая сборка");
+    let image = render(&device, &queue, &prepared, &camera, target, &mut gpu);
+    assert_eq!(
+        image[32 * 64 + 32],
+        [0, 255, 0, 255],
+        "спрятанный ближний не рисуется"
+    );
+    assert!(
+        image == fresh_image(&prepared),
+        "спрятанный дроу: как новая сборка"
+    );
+    assert_eq!(gpu.stats().textures_generation, initial.textures_generation);
+    assert_eq!(gpu.stats().pipeline_generation, initial.pipeline_generation);
+
+    // Дальний уехал матрицей в сторону: в центре пусто.
+    Arc::make_mut(&mut prepared.draws)[0].model[12] = 10.0;
+    gpu = rebuild(gpu, &prepared);
+    let image = render(&device, &queue, &prepared, &camera, target, &mut gpu);
+    assert_ne!(
+        image[32 * 64 + 32],
+        [0, 255, 0, 255],
+        "сдвинутый дроу ушёл из центра"
+    );
+    assert!(
+        image == fresh_image(&prepared),
+        "сдвинутая матрица: как новая сборка"
+    );
+
+    // Дописан синий дроу ближе всех (как осколки, которые разрушение добавляет к снимку).
+    let appended = prepared.merge(level(vec![("shard", 3.5, blue)])).unwrap();
+    gpu = rebuild(gpu, &appended);
+    let image = render(&device, &queue, &appended, &camera, target, &mut gpu);
+    assert_eq!(
+        image[32 * 64 + 32],
+        [0, 0, 255, 255],
+        "дописанный дроу рисуется"
+    );
+    assert!(
+        image == fresh_image(&appended),
+        "дописанный дроу: как новая сборка"
+    );
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error"
     );
 }

@@ -64,6 +64,7 @@ pub(super) struct PopulationParts {
     pub(super) item_sets: ItemSets,
     pub(super) level_thresholds: crate::logic::experience::LevelThresholds,
     pub(super) prop_kinds: BTreeMap<String, usize>,
+    pub(super) kind_keys: BTreeMap<String, usize>,
     pub(super) person_skin_kinds: BTreeMap<String, [Option<usize>; 6]>,
     pub(super) alignment_graph: alignment::Alignment,
     pub(super) panic_table: panic::PanicTable,
@@ -841,9 +842,13 @@ impl LoadStages<'_> {
         // `PreparedLevel::with_characters` дописывает виды населения к уже имеющимся и смещает `kind`/`held_kind` на их число; `GameScene::prop_kinds` индексирует тот же список, смещение то же — измерено, не принято за ноль.
         let kind_offset = assembly.prepared.character_kinds.len();
         parts.prop_kinds = population.prop_kinds;
+        parts.kind_keys = population.kind_keys;
         parts.person_skin_kinds = population.person_skin_kinds;
         if kind_offset > 0 {
             for kind in parts.prop_kinds.values_mut() {
+                *kind += kind_offset;
+            }
+            for kind in parts.kind_keys.values_mut() {
                 *kind += kind_offset;
             }
             for kind in parts
@@ -1193,6 +1198,7 @@ impl PopulationParts {
             crate::logic::experience::LevelThresholds::parse(b"0").expect("порог 0 читается");
         // Так же: без тел `hold_model` никто не загружал.
         let prop_kinds: BTreeMap<String, usize> = BTreeMap::new();
+        let kind_keys: BTreeMap<String, usize> = BTreeMap::new();
         let person_skin_kinds: BTreeMap<String, [Option<usize>; 6]> = BTreeMap::new();
         // Так же: без сетки нет тела с фракцией или моралью.
         let alignment_graph = alignment::Alignment::default();
@@ -1205,6 +1211,7 @@ impl PopulationParts {
             item_sets,
             level_thresholds,
             prop_kinds,
+            kind_keys,
             person_skin_kinds,
             alignment_graph,
             panic_table,

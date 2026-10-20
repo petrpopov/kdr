@@ -64,6 +64,7 @@ mod pools;
 mod prison_gates;
 mod push_ally;
 mod ranks;
+mod rebuild_cost;
 mod save_content;
 mod save_restore;
 mod scene_dump;

@@ -27,8 +27,16 @@ impl PreparedLevel {
         Ok(())
     }
 
+    /// Только то, что меняет [`Self::append_population`]: согласованность пула текстур и ссылки видов/тел. Геометрию уровня оно не трогает, и она не перепроверяется.
+    pub(super) fn validate_population(&self) -> Result<(), GpuError> {
+        if self.textures.len() != self.texture_keys.len() {
+            return Err(GpuError::ResourceMismatch);
+        }
+        self.validate_characters()
+    }
+
     /// Ссылки частиц на материалы.
-    fn validate_particles(&self) -> Result<(), GpuError> {
+    pub(super) fn validate_particles(&self) -> Result<(), GpuError> {
         // Проверяется здесь, а не только в `with_particles`, потому что `merge` и синтаксис struct-update оба могут дать уровень, чьи системы и список материалов пришли из разных половин, — индекс вне диапазона стал бы тогда индексом за границами в проходе.
         for placed in self.particles.iter() {
             if placed.material >= self.particle_materials.len() {

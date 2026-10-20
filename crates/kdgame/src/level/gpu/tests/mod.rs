@@ -579,7 +579,7 @@ fn validate_rejects_a_character_kind_whose_material_count_disagrees_with_its_mes
             alpha_test: None,
         }],
     }]);
-    prepared.textures = Arc::from(vec![DecodedTexture::checkerboard()]);
+    prepared.textures = Arc::from(vec![Arc::new(DecodedTexture::checkerboard())]);
     prepared.texture_keys = Arc::from(vec!["checker".to_owned()]);
 
     assert!(matches!(

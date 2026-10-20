@@ -77,6 +77,10 @@ pub(in crate::level::scene) struct LevelData {
     /// но не принесённую никем. {ВЫВОД ПОРТА} Нет модели без `hold_model` (броня, патроны, ключи,
     /// деньги) или с неразрешённым `.SKIN`: рука пуста (пустая ветка `sub_548020`).
     pub(in crate::level::scene) prop_kinds: BTreeMap<String, usize>,
+    /// Каждый вид, который уже знает уровень, по ключу `.SKIN` (кеш `resolve_character_kind`), номера — индексы [`crate::level::gpu::PreparedLevel::character_kinds`]. Скриптовый `spawnz` начинает с него: та же модель — тот же вид, а не новый на каждый ход (`_bus_turn.act`).
+    pub(in crate::level::scene) kind_keys: BTreeMap<String, usize>,
+    /// Таблицы заселения скриптового прохода, прочитанные один раз на карту ([`PopulationTablesCache`]).
+    pub(in crate::level::scene) population_tables: PopulationTablesCache,
     /// Облики человека по ключу `sys_name` строки `people.txt`: шесть видов по [`crate::logic::people::SuitCode::index`] (`skin`, `Suit1..4`, `Scuba`), `None` — строка пуста или `.SKIN` не разрешился.
     /// {ПСК sub_449430} оригинал держит шесть моделей в `HumanInfo` и при смене брони подменяет одну; порт обязан загрузить их при ЗАГРУЗКЕ: вид нельзя добавить в [`crate::level::gpu::PreparedLevel`] после сборки. Индексы — как у [`Self::prop_kinds`] (со смещением уровня).
     pub(in crate::level::scene) person_skin_kinds: BTreeMap<String, [Option<usize>; 6]>,

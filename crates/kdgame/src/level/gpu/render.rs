@@ -85,7 +85,7 @@ impl GpuLevel {
             self.blit_bind_group = create_blit_bind_group(
                 frame.device,
                 &self.color.view,
-                &self.color_sampler,
+                &self.samplers.color,
                 &self.blit_uniform,
                 &self.blit_bind_group_layout,
             );

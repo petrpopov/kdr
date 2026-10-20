@@ -487,7 +487,7 @@ impl Destruction {
                 draws[self.shards[*index].draw_index].model = [0.0; 16];
             }
             world.prepared.draws = Arc::from(draws);
-            world.gpu = None;
+            world.invalidate_gpu();
             let survivors = expired.len();
             self.shards
                 .retain(|shard| now - shard.birth <= shard.lifetime);

@@ -133,6 +133,6 @@ impl GameScene {
             live.placement.drawn_prop_kind = drawn_prop_kind;
         }
         // Стойка и предмет в руке теперь файловые: пересборка возьмёт их из реестра.
-        self.world.gpu = None;
+        self.world.invalidate_gpu_population();
     }
 }

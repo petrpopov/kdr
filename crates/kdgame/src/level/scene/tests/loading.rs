@@ -125,7 +125,7 @@ fn empty_shader_assembles_missing_material_as_checkerboard_with_diagnostic() {
     assert_eq!(assembly.prepared.draws.len(), 1);
     assert_eq!(
         assembly.prepared.textures.as_ref(),
-        [DecodedTexture::checkerboard()]
+        [Arc::new(DecodedTexture::checkerboard())]
     );
     assert_eq!(assembly.fallback_count, 1);
     assert_eq!(
@@ -1085,6 +1085,7 @@ fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
         &people,
         &placed,
         &mut kinds,
+        0,
         &mut kind_cache,
         &mut clip_caches,
         &mut rng,
