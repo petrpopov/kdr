@@ -89,15 +89,13 @@ fn real_trace_vs_height_field_pick_divergence_across_a_few_shipped_maps() {
 
     for level in SAMPLE_LEVELS {
         let Ok(grid_bytes) = assets_rc.grid_bytes(level) else {
-            eprintln!("skip {level}: no .grid");
-            continue;
+            panic!("{level}: no .grid");
         };
         let grid =
             Grid::parse(level, &grid_bytes).unwrap_or_else(|error| panic!("{level}.grid: {error}"));
 
         let Ok(scene) = GameScene::load(Rc::clone(&assets_rc), level) else {
-            eprintln!("skip {level}: GameScene::load failed");
-            continue;
+            panic!("{level}: GameScene::load failed");
         };
         // `GameScene::load` builds `Self::world_trace` as one step of a much larger CPU load (the
         // whole level document, textures, population...); re-building it here in isolation off the
@@ -190,14 +188,12 @@ fn a_vertical_ray_over_every_walkable_hex_of_lift_resolves_to_that_hex() {
     let assets_rc = Rc::new(assets);
     for level in ["lift", "china_town"] {
         let Ok(grid_bytes) = assets_rc.grid_bytes(level) else {
-            eprintln!("skip {level}: no .grid");
-            continue;
+            panic!("{level}: no .grid");
         };
         let grid =
             Grid::parse(level, &grid_bytes).unwrap_or_else(|error| panic!("{level}.grid: {error}"));
         let Ok(scene) = GameScene::load(Rc::clone(&assets_rc), level) else {
-            eprintln!("skip {level}: GameScene::load failed");
-            continue;
+            panic!("{level}: GameScene::load failed");
         };
         let world_trace = scene.world_trace();
         let sealed = scene.debug_sealed_grid().expect("запечатанная сетка есть");

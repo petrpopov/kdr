@@ -215,8 +215,7 @@ fn locale_path() -> PathBuf {
 fn journal_calls() -> Vec<(String, ActVerbKind, Vec<String>)> {
     let directory = acts_dir();
     if !directory.is_dir() {
-        eprintln!("skip: KDR act corpus unavailable ({})", directory.display());
-        return Vec::new();
+        panic!("KDR act corpus unavailable ({})", directory.display());
     }
     let mut calls = Vec::new();
     for path in shipped_files(&directory, "act") {
@@ -279,8 +278,7 @@ fn idents(verb: &ActVerb) -> Vec<String> {
 fn locale() -> Option<Locale> {
     let path = locale_path();
     if !path.is_file() {
-        eprintln!("skip: locale.txt unavailable ({})", path.display());
-        return None;
+        panic!("locale.txt unavailable ({})", path.display());
     }
     Some(Locale::parse("locale.txt", &std::fs::read(&path).expect("read locale")).expect("parse"))
 }

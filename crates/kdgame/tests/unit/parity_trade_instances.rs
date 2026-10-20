@@ -43,8 +43,7 @@ fn trade_scene() -> Option<GameScene> {
         .join(format!("{TRADE_LEVEL}.mllev"))
         .exists()
     {
-        eprintln!("skip: KDR level corpus unavailable ({})", dir.display());
-        return None;
+        panic!("KDR level corpus unavailable ({})", dir.display());
     }
     let assets = Rc::new(Assets::new(dir));
     kdgame::logic::rng::pin_seed(Some(TRADE_SEED));

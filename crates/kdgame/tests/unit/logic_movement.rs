@@ -1434,8 +1434,7 @@ fn walk_pool_coverage_across_several_real_maps_is_measured_not_assumed() {
     let mut without_walk_pool: BTreeMap<String, usize> = BTreeMap::new();
     for level in maps {
         let Some(scene) = load(level) else {
-            eprintln!("{level}: failed to load, skipping");
-            continue;
+            panic!("{level}: failed to load");
         };
         for (_, placement) in scene.bodies() {
             if placement.section != Section::People {
@@ -1773,8 +1772,7 @@ fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
     let mut exercised = 0usize;
     for (level, sys_name, why, scripted) in cases {
         let Some(mut scene) = load(level) else {
-            eprintln!("{level}: failed to load, skipping");
-            continue;
+            panic!("{level}: failed to load");
         };
         if scripted {
             use kdgame::logic::pol::world::ScriptWorld;

@@ -27,8 +27,7 @@ const SHIPPED_ZERO_DURATION_CLIPS: usize = 28;
 fn skel_files() -> Vec<PathBuf> {
     let root = data_unpacked_dir();
     if !root.is_dir() {
-        eprintln!("skip: KDR .SKEL corpus unavailable ({})", root.display());
-        return Vec::new();
+        panic!("KDR .SKEL corpus unavailable ({})", root.display());
     }
     let mut files = Vec::new();
     find_skel_files(&root, &mut files);

@@ -28,11 +28,7 @@ fn scene() -> Option<GameScene> {
         .join(format!("{LEVEL}.mllev"))
         .exists()
     {
-        eprintln!(
-            "skip: KDR level corpus unavailable ({})",
-            game_dir().display()
-        );
-        return None;
+        panic!("KDR level corpus unavailable ({})", game_dir().display());
     }
     let assets = Rc::new(Assets::new(game_dir()));
     Some(

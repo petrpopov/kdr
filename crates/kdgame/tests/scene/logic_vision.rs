@@ -60,12 +60,10 @@ fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
     let mut any_ran = false;
     for level in SAMPLE_LEVELS {
         let Ok(table) = load_spawn_table(&assets, level) else {
-            eprintln!("skip {level}: no spawn table");
-            continue;
+            panic!("{level}: no spawn table");
         };
         let Ok(grid_bytes) = assets.grid_bytes(level) else {
-            eprintln!("skip {level}: no .grid");
-            continue;
+            panic!("{level}: no .grid");
         };
         let grid =
             Grid::parse(level, &grid_bytes).unwrap_or_else(|error| panic!("{level}.grid: {error}"));
@@ -171,12 +169,10 @@ fn real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps() {
     let mut any_ran = false;
     for level in SAMPLE_LEVELS {
         let Ok(table) = load_spawn_table(&assets_rc, level) else {
-            eprintln!("skip {level}: no spawn table");
-            continue;
+            panic!("{level}: no spawn table");
         };
         let Ok(grid_bytes) = assets_rc.grid_bytes(level) else {
-            eprintln!("skip {level}: no .grid");
-            continue;
+            panic!("{level}: no .grid");
         };
         let grid =
             Grid::parse(level, &grid_bytes).unwrap_or_else(|error| panic!("{level}.grid: {error}"));
@@ -187,8 +183,7 @@ fn real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps() {
         // отбрасывается (`populate_into` ниже строит такое же независимо посеянное, как у соседнего
         // теста).
         let Ok(scene) = GameScene::load(Rc::clone(&assets_rc), level) else {
-            eprintln!("skip {level}: GameScene::load failed");
-            continue;
+            panic!("{level}: GameScene::load failed");
         };
         let world_trace = scene.world_trace();
 

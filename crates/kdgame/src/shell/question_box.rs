@@ -256,8 +256,7 @@ mod tests {
     fn shipped() -> Option<QuestionBox> {
         let base = crate::test_support::paths::game_dir();
         if !base.is_dir() {
-            eprintln!("skip: {} is not mounted", base.display());
-            return None;
+            panic!("{} is not mounted", base.display());
         }
         let assets = Assets::new(base.clone());
         let strings = std::fs::read(assets.asset("scripts/logic/str_res.txt"))

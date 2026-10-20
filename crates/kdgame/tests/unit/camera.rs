@@ -1157,14 +1157,12 @@ fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_imp
     let mut checked = 0_usize;
     for level in ["h_house", "cityhall", "china_town"] {
         let Ok(bytes) = std::fs::read(maps.join(format!("{level}.mllev"))) else {
-            eprintln!("skip: {level} is not in the corpus");
-            continue;
+            panic!("{level} is not in the corpus");
         };
         let Ok(scene) =
             kdgame::level::scene::GameScene::load_from_bytes(assets.clone(), level, &bytes)
         else {
-            eprintln!("skip: {level} failed to load");
-            continue;
+            panic!("{level} failed to load");
         };
         let Some(index) = scene.selected() else {
             // Карта, на которую отряд только ПРИЕЗЖАЕТ (`china_town` на фазе 0), при прямой
@@ -1219,14 +1217,12 @@ fn focusing_on_a_body_aims_a_metre_above_it_not_at_its_feet() {
     let mut checked = 0_usize;
     for level in ["h_house", "china_town"] {
         let Ok(bytes) = std::fs::read(maps.join(format!("{level}.mllev"))) else {
-            eprintln!("skip: {level} is not in the corpus");
-            continue;
+            panic!("{level} is not in the corpus");
         };
         let Ok(mut scene) =
             kdgame::level::scene::GameScene::load_from_bytes(assets.clone(), level, &bytes)
         else {
-            eprintln!("skip: {level} failed to load");
-            continue;
+            panic!("{level} failed to load");
         };
         let Some(index) = scene.selected() else {
             eprintln!("skip: {level} at phase 0 has nobody of the player's own to select");

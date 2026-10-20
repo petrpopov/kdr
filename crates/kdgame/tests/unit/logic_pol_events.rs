@@ -629,8 +629,7 @@ fn acts_dir() -> PathBuf {
 fn shipped_registry() -> Option<Registry> {
     let directory = acts_dir();
     if !directory.is_dir() {
-        eprintln!("skip: KDR act corpus unavailable ({})", directory.display());
-        return None;
+        panic!("KDR act corpus unavailable ({})", directory.display());
     }
     let mut builder = RegistryBuilder::new();
     for path in shipped_files(&directory, "act") {
