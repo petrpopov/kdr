@@ -21,6 +21,10 @@ wait screen game timeout 1800
 wait screen DialogScreen timeout 300
 press Escape
 expect screen game
+# Вступительная сцена карты ещё в очереди актов: пока очередь непуста, форма игрока не
+# тикается ({ДИЗ 0x510260}, `game_form_held_by_script`, 781aa554) — клавиши и клик по
+# карте до игры не доходят. Ждём, пока скрипт отпустит игру.
+wait until script_holds no timeout 900
 
 # Чистый старт (кдр87): полиция нейтральна, ходок в отряде, ОД с запасом, ИИ спит.
 sandbox relation player police neutral
@@ -37,6 +41,11 @@ expect screen game
 # Тролль телепортируется ВПЛОТНУЮ к ходоку (5030 — сосед 4938, геометрия KDR-87):
 # клик — пустой маршрут, Accept сразу (sub_570460: дистанция волны до цели 1), on_talk.
 sandbox teleport troll 5030
+# Кадр на зрение: телепорт не обновляет память «видели» отряда сразу, а чужое тело,
+# которого отряд не видит, туман прячет от луча курсора (`fog_hides_body`). Раньше клик
+# попадал в ещё идущую вступительную сцену, где туман снят; теперь ввод в сцену не
+# доходит (781aa554), и клик идёт после неё.
+wait 30 ticks
 click body troll
 wait until say line~"Троль" timeout 300
 press Escape
@@ -62,6 +71,10 @@ wait 30 ticks
 expect screen game
 click body samlee
 wait until say line~"Сам Ли" timeout 300
+press Escape
+# Порядок Сам Ли — вопрос → реплика → торговля (f6c4948d, KDR-136/137, по структуре
+# `_samlee.act`): после реплики открывается прилавок. Закрываем, чтобы он не съел клик ноги 3.
+wait screen TradeScreen timeout 300
 press Escape
 expect screen game
 wait 50 ticks

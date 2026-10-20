@@ -18,7 +18,16 @@ wait screen game timeout 1800
 wait screen DialogScreen timeout 300
 press Escape
 expect screen game
+# Вступительная сцена карты ещё в очереди актов: пока очередь непуста, форма игрока не
+# тикается ({ДИЗ 0x510260}, `game_form_held_by_script`, 781aa554) — клавиши и клик по
+# карте до игры не доходят. Ждём, пока скрипт отпустит игру.
+wait until script_holds no timeout 900
 sandbox teleport street_trader 4938
+# Ходок — в отряд: туман скрывает от курсора чужие тела, которых отряд не видит
+# (`fog_hides_body`), а без отряда doshi не видит никто, и луч клика проходит сквозь
+# него в гекс. Раньше клик попадал в ещё идущую вступительную сцену, где туман снят;
+# теперь ввод в сцену не доходит (781aa554), и клик идёт после неё.
+sandbox team street_trader player
 sandbox select street_trader
 press Space
 wait 30 ticks

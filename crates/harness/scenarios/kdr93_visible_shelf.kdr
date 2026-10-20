@@ -24,6 +24,10 @@ sandbox team stormtrooper_2 player
 sandbox select stormtrooper_2
 sandbox wisdom stormtrooper_2 61
 sandbox teleport stormtrooper_2 2652
+# Вступительная сцена карты ещё в очереди актов: пока очередь непуста, форма игрока не
+# тикается ({ДИЗ 0x510260}, `game_form_held_by_script`, 781aa554) — клавиши (здесь I ниже)
+# до игры не доходят. Ждём, пока скрипт отпустит игру.
+wait until script_holds no timeout 900
 click object BMachine
 wait until trace has walk_end within 900 ticks timeout 1000
 expect screen InventoryScreen timeout 300
@@ -41,10 +45,13 @@ expect screen game
 # Вторая половина дефекта владельца -- дроп с убитых. Порт не рисует предметы в мире
 # (долг рендера), поэтому «глаза» игрока -- полка S_GROUND листа персонажа: она показывает
 # предметы СВОЕГО гекса («пол под ногами», UsualGround). Жертва -- заспавненный
-# stormtrooper_2 на соседнем гексе 2652; убийство по НОМЕРУ (62 при этом зерне -- тем же
+# stormtrooper_2 на соседнем гексе 2652; убийство по НОМЕРУ (64 при этом зерне -- тем же
 # путём, каким сценарий kdr85 адресует заспавненных), чтобы не убить актёра-тёзку.
 sandbox spawn stormtrooper_2 2652
-sandbox kill 62
+# Номер жертвы 64, а не 62: с 9363ad9b (обход шины сигналов в обратном порядке подписки,
+# [ДИЗ] sub_5CF650) стартовые акты china_town спавнят автобусы раньше, и 62 теперь —
+# постоянный автобус (как и в kdr117).
+sandbox kill 64
 expect ground standart_rifle_shell count>=1
 # Игрок встаёт НА гекс трупа и открывает лист по I.
 sandbox teleport stormtrooper_2 2652

@@ -29,6 +29,10 @@ wait screen game timeout 1800
 wait screen DialogScreen timeout 300
 press Escape
 expect screen game
+# Вступительная сцена карты ещё в очереди актов: пока очередь непуста, форма игрока не
+# тикается ({ДИЗ 0x510260}, `game_form_held_by_script`, 781aa554) — клавиши и клик по
+# карте до игры не доходят. Ждём, пока скрипт отпустит игру.
+wait until script_holds no timeout 900
 
 # Чистый старт: полиция нейтральна, ходок -- в отряде, цель далеко, ОД с запасом.
 # Враждебность ставится ВСЕЙ подкоманде police сразу ([ДАН alignment.txt]), а радиус
@@ -48,7 +52,12 @@ wait 30 ticks
 expect screen game
 
 # ХОД 1: подход к doshi, враг у коридора и враждебность -- пока ходок идёт.
-click body doshi alt
+# Подход к doshi — швом `use_body` (тот же `start_use_approach`, что у Alt-клика):
+# doshi на 3536 дальше радиуса зрения ходока (20), отряд его не видел, и туман
+# скрывает его от луча курсора (`fog_hides_body`). Раньше клик попадал в ещё
+# идущую вступительную сцену, где туман снят; теперь ввод в сцену не доходит
+# (781aa554), и клик идёт после неё.
+sandbox use_body doshi
 wait 30 ticks
 sandbox teleport controller 4284
 sandbox relation player police enemy
@@ -67,7 +76,7 @@ wait 30 ticks
 expect screen game
 
 # ХОД 2: новый маршрут к той же цели; враг возвращается у коридора ПОСЛЕ старта.
-click body doshi alt
+sandbox use_body doshi
 wait 30 ticks
 sandbox teleport controller 4284
 

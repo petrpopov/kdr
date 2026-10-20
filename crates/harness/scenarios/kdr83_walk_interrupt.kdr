@@ -22,6 +22,10 @@ wait screen game timeout 1800
 wait screen DialogScreen timeout 300
 press Escape
 expect screen game
+# Вступительная сцена карты ещё в очереди актов: пока очередь непуста, форма игрока не
+# тикается ({ДИЗ 0x510260}, `game_form_held_by_script`, 781aa554) — клавиши и клик по
+# карте до игры не доходят. Ждём, пока скрипт отпустит игру.
+wait until script_holds no timeout 900
 
 # Чистый старт: полиция нейтральна, ходок -- в отряде, ОД с запасом.
 sandbox relation player police neutral
