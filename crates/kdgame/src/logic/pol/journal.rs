@@ -296,8 +296,9 @@ impl QuestLog {
 
     /// ≙ `sub_5CBCF0` (`0x5CBCF0`): прогнать [`QuestLog::erase_rec`] по всем ключам.
     /// НЕ `Diary::remove(0)`: оригинал чистит по ключам, и `last_id` растёт, как от серии
-    /// `eraserec`.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
+    /// `eraserec`. Единственный вызывающий — `sub_5C2970` (сброс кампании), его зовёт загрузка сейва
+    /// `sub_5C2A50` ДО чтения ключей `sub_5CBF50` {ДИЗ}: см. [`Self::restore`]. Нумерация записей
+    /// после загрузки от этого не зависит — `last_id` и записи приходят из сейва целиком.
     pub fn clear(&mut self) {
         let keys: Vec<String> = self.keys.keys().cloned().collect();
         for key in keys {
@@ -345,15 +346,16 @@ impl QuestLog {
         self.keys.is_empty()
     }
 
-    /// Перезапись живого состояния из сейва — `last_id`, записи и индекс ключей ЦЕЛИКОМ ≙ парный
-    /// загрузчик `sub_52D560` (слот 3 `DiaryManagerImp`); индекс `dword_711340` читает его же
-    /// парный кусок.
+    /// Чтение из сейва: `last_id` и записи — ЦЕЛИКОМ ≙ парный загрузчик `sub_52D560` (слот 3
+    /// `DiaryManagerImp`); ключи ДОБАВЛЯЮТСЯ в индекс ≙ `sub_5CBF50` (вставка `sub_5CB460` по одной),
+    /// поэтому вызывающий сначала чистит журнал [`Self::clear`] — как `sub_5C2A50` зовёт
+    /// `sub_5C2970` до чтения {ДИЗ}.
     /// Тихо: ни `Diary::Add`, ни `sub_57CBF0` не зовутся — после загрузки «В журнал добавлена
     /// запись» звучать не должно.
     pub fn restore(&mut self, last_id: i32, records: Vec<Record>, keys: Vec<(String, QuestEntry)>) {
         self.diary.last_id = last_id;
         self.diary.records = records;
-        self.keys = keys.into_iter().collect();
+        self.keys.extend(keys);
     }
 }
 

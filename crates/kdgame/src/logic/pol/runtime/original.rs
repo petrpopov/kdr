@@ -322,6 +322,8 @@ impl PolRuntime {
                 )
             })
             .collect();
+        // `sub_5C2A50`: сброс кампании `sub_5C2970` (журнал — `sub_5CBCF0`) до чтения ключей.
+        self.journal.clear();
         self.journal.restore(last_id, records, keys);
     }
 
