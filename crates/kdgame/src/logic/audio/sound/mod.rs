@@ -1313,7 +1313,8 @@ impl SoundBridge {
         let flat = pool.flat;
         let position = pool.position;
         pool.last = Some(index);
-        let jitter = (CHATTER_JITTER_BASE + CHATTER_JITTER_SPAN * pool.rng.next_unit_open()) * pool.interval;
+        let jitter =
+            (CHATTER_JITTER_BASE + CHATTER_JITTER_SPAN * pool.rng.next_unit_open()) * pool.interval;
         pool.next_at += jitter.max(0.0);
 
         // sub_4489D0: прежний голос этого банка гасится, новый занимает место; голос паркуется как

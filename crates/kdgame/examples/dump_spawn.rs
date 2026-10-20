@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use kdgame::data::Assets;
-use kdgame::logic::people::PeopleTables;
 use kdgame::logic::ai_table::AiTable;
+use kdgame::logic::people::PeopleTables;
 use kdgame::logic::spawn::{load_spawn_table, ItemCell, Section};
 use kdgame::model::species::Species;
 

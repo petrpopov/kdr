@@ -368,7 +368,10 @@ impl GameScene {
         use crate::shell::question_box::Answer;
 
         let answer = match self.route_question_input(event, |questions| {
-            questions.recruit.as_mut().map(|pending| &mut pending.question)
+            questions
+                .recruit
+                .as_mut()
+                .map(|pending| &mut pending.question)
         }) {
             Ok(answer) => answer,
             Err(cmd) => return cmd,
@@ -446,7 +449,10 @@ impl GameScene {
         use crate::shell::question_box::Answer;
 
         let answer = match self.route_question_input(event, |questions| {
-            questions.dismiss.as_mut().map(|pending| &mut pending.question)
+            questions
+                .dismiss
+                .as_mut()
+                .map(|pending| &mut pending.question)
         }) {
             Ok(answer) => answer,
             Err(cmd) => return cmd,
@@ -481,7 +487,10 @@ impl GameScene {
         use crate::shell::question_box::Answer;
 
         let answer = match self.route_question_input(event, |questions| {
-            questions.bring.as_mut().map(|pending| &mut pending.question)
+            questions
+                .bring
+                .as_mut()
+                .map(|pending| &mut pending.question)
         }) {
             Ok(answer) => answer,
             Err(cmd) => return cmd,

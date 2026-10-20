@@ -976,7 +976,6 @@ pub fn font_key(face: &str) -> String {
     format!("font:{face}")
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -213,7 +213,8 @@ impl MenuScene {
                         self.hotspot_names.push(widget.name.clone());
                         // Реальные `button_sound_*` виджета вместо умолчания — параллельный список звуков ([`WidgetSounds`]).
                         self.hotspot_sounds.push(WidgetSounds::from_columns(sounds));
-                    } else if let Some(image) = crate::shell::load_picture(&self.assets, &images[0]) {
+                    } else if let Some(image) = crate::shell::load_picture(&self.assets, &images[0])
+                    {
                         self.static_images
                             .push((image, widget.region.x0, widget.region.y0));
                     }

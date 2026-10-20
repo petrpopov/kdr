@@ -186,7 +186,10 @@ impl GameScene {
         use crate::shell::question_box::Answer;
 
         let answer = match self.route_question_input(event, |questions| {
-            questions.implant.as_mut().map(|pending| &mut pending.question)
+            questions
+                .implant
+                .as_mut()
+                .map(|pending| &mut pending.question)
         }) {
             Ok(answer) => answer,
             Err(cmd) => return cmd,

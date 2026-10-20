@@ -62,6 +62,7 @@ pub use self::error::*;
 pub use self::geometry::*;
 pub use self::level::*;
 pub use self::materials::*;
+pub(in crate::level) use self::pipelines::overlay_pipeline;
 use self::pipelines::*;
 #[cfg_attr(
     not(feature = "internals"),
