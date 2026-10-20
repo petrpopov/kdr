@@ -364,10 +364,11 @@ impl GameScene {
         shooter_index: usize,
         target_index: usize,
     ) -> bool {
-        let (inv, watched) = match self.fire_between_preflight(shooter_index, target_index) {
-            ControlFlow::Continue(checked) => checked,
-            ControlFlow::Break(started) => return started,
-        };
+        let (inv, watched, brawl_hidden) =
+            match self.fire_between_preflight(shooter_index, target_index) {
+                ControlFlow::Continue(checked) => checked,
+                ControlFlow::Break(started) => return started,
+            };
         let Some(priced) = self.price_trigger_pull(shooter_index, target_index, &inv, watched)
         else {
             return false;
@@ -379,6 +380,7 @@ impl GameScene {
             fire_mode,
             rounds_spent,
         } = priced;
+        active_shot.brawl_hidden = brawl_hidden;
         // Цена один раз на спуск: `shot::mp_cost` оценивает РЕЖИМ, не пулю. Списание — ТОЛЬКО в бою (гейт `sub_5C3800` в `sub_518DF0` ≙ `mp_accounting_enabled` у [`movepoints::spend_mp`]).
         // У оригинала ОД платит `UpdateMPDrv` на ХВОСТЕ активности и только если пуля реально вылетела; порт платит сразу и ЗАПОМИНАЕТ сколько ([`ActiveShot::mp_paid`]), чтобы вернуть при отказе линии стрельбы {ВЫВ}.
         let combat_billing = self.world.combat.current;
@@ -440,7 +442,7 @@ impl GameScene {
         &mut self,
         shooter_index: usize,
         target_index: usize,
-    ) -> ControlFlow<bool, (UnitInv, Option<usize>)> {
+    ) -> ControlFlow<bool, (UnitInv, Option<usize>, bool)> {
         if target_index == shooter_index {
             eprintln!(
                 "kdrport level {}: a body cannot fire at itself",
@@ -498,11 +500,20 @@ impl GameScene {
             ));
         }
         // Вопрос камеры выстрела — слот 7 `sub_52AD60` ([`Self::shot_camera_watched`]), НЕ ходовый `shows_move_of` (слот 3): фабрика `sub_5AE2E0` зовёт слот 7 с ПАРОЙ (стрелок, цель). До заимствований полей: читает `&self` целиком.
-        let watched = self.shot_camera_watched(shooter_index, Some(target_index));
+        // YOLO «не показывать бой ИИ с ИИ»: выстрел ИИ по ИИ, не задевающий отряд, — без камеры и со сроками клипов «сейчас» ([`Self::ai_brawl_hidden_strike`]; выключено — `false`).
+        let blast_radius = self.shot_blast_radius(shooter_index);
+        let brawl_hidden =
+            self.ai_brawl_hidden_strike(shooter_index, Some(target_index), None, blast_radius);
+        let watched = if brawl_hidden {
+            self.note_ai_brawl_hidden(shooter_index, Some(target_index), "shot");
+            None
+        } else {
+            self.shot_camera_watched(shooter_index, Some(target_index))
+        };
         if let Some(watched) = watched {
             self.build_camera_take(watched, shooter_index);
         }
-        ControlFlow::Continue((inv, watched))
+        ControlFlow::Continue((inv, watched, brawl_hidden))
     }
 
     /// Входы выстрела по телу и цена спуска при нуле пуль: оружие, цель, броня, блокеры, затем
@@ -898,7 +909,8 @@ impl GameScene {
                 ShootOrder::Turn { facing } => {
                     if let Some(placement) = self.try_body(shooter) {
                         let current = placement.facing_degrees.to_radians();
-                        let (next, _) = self.turn_step(shooter, current, facing, dt);
+                        let (next, _) =
+                            self.turn_step_as(shooter, current, facing, dt, shot.brawl_hidden);
                         // ⛔ Через шов ([`Self::set_body_facing`]): через этого писателя поворачивался дрон, стрелявший, будучи нарисован лицом в другую сторону.
                         self.set_body_facing(shooter, next);
                     }
@@ -935,15 +947,17 @@ impl GameScene {
                     });
                     if sets_deadline {
                         // {ДИЗ 0x448B40} `sub_448B40`: невидимое тело и мир под занавесом отвечают сроком `now`.
-                        let seconds = if switches && !self.body_acts_instantly(shooter) {
-                            clip.map_or(
-                                // Пустая ячейка: вариант выбирает сам инстанс (записанное расхождение) — прежняя оценка пула.
-                                self.anim_seconds(shooter, action),
-                                |clip| self.anim_seconds_for_clip(shooter, action, clip),
-                            )
-                        } else {
-                            0.0
-                        };
+                        let seconds =
+                            if switches && !shot.brawl_hidden && !self.body_acts_instantly(shooter)
+                            {
+                                clip.map_or(
+                                    // Пустая ячейка: вариант выбирает сам инстанс (записанное расхождение) — прежняя оценка пула.
+                                    self.anim_seconds(shooter, action),
+                                    |clip| self.anim_seconds_for_clip(shooter, action, clip),
+                                )
+                            } else {
+                                0.0
+                            };
                         // {ВЫВ} Темп очереди — длина записи на пулю, клип отдачи обрезается следующей пулёй (отдача — разрез в `0.01` с, повтор разрешён `0x1C052`). Дизассемблер даёт срок = конец клипа (`sub_4566E0`), но так очередь из 12 пуль идёт втрое дольше своего звука — факт владельца: в оригинале звук, отдача и трассеры совпадают.
                         let seconds = match shot.burst_interval {
                             Some(interval) if code == shoot_activity::ANIM_FIRE => {
@@ -1708,6 +1722,8 @@ pub(in crate::level::scene) struct ActiveShot {
     pub(in crate::level::scene) mp_paid: i32,
     /// Взрыв, который несёт каждая пуля этого спуска (радиус патрона от `0.2`, [`explosion::Blast::from_shell`]); точка — на прилёте. `None` — обычная пуля, прямое попадание.
     pub(in crate::level::scene) shell_blast: Option<explosion::Blast>,
+    /// YOLO «не показывать бой ИИ с ИИ»: клипы и доворот стрелка со сроком «сейчас», как у ненарисованного тела ([`GameScene::ai_brawl_hidden_strike`]). Выключено — всегда `false`.
+    pub(in crate::level::scene) brawl_hidden: bool,
 }
 
 impl ActiveShot {
@@ -1732,6 +1748,7 @@ impl ActiveShot {
             burst_interval,
             watched,
             mp_paid: 0,
+            brawl_hidden: false,
             shell_blast: match loadout.ammo {
                 Some(ammo) => explosion::Blast::from_shell(loadout.weapon, ammo, [0.0; 3]),
                 // Машина без патрона: радиус — её колонка `radius` (`sub_5BABF0`).

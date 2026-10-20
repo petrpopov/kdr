@@ -1,6 +1,7 @@
 //! Тактический слой сцены: выбор, видимость, движение, ходы, режимы боя.
 
 mod activity;
+mod ai_brawl;
 mod boarding;
 mod body_skin;
 mod body_transforms;
