@@ -56,6 +56,7 @@
 use std::time::{Duration, Instant};
 
 /// Окно двойного клика по умолчанию ≙ заводское значение Windows, которое вернул бы `GetDoubleClickTime()`. См. «ОТСТУПЛЕНИЕ» в доке модуля. Умолчание параметра порта `ui.double_click_ms` ([`crate::core::tuning`]); новый экземпляр берёт `tuning()`.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub const DEFAULT_INTERVAL: Duration =
     Duration::from_millis(crate::core::tuning::Tuning::DEFAULT.ui.double_click_ms as u64);
 

@@ -204,6 +204,7 @@ fn read_node(fields: &mut Fields<'_>, class: &str) -> Result<Node, SaveError> {
 ///
 /// # Errors
 /// Раскладка не сошлась.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn decode(bytes: &[u8]) -> Result<Players, SaveError> {
     decode_versioned(bytes, super::fields::CURRENT_VERSION)
 }

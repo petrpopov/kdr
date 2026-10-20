@@ -485,7 +485,6 @@ impl GpuLevel {
 
     /// Что скрыто сейчас ([`Self::set_hidden_character`]) — шов.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn hidden_character(&self) -> Option<usize> {
         self.hidden_character
     }

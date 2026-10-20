@@ -25,13 +25,6 @@ impl StrategyKind {
     pub const fn checks_acceptance(self) -> bool {
         !matches!(self, StrategyKind::Ground | StrategyKind::Market)
     }
-
-    /// Слот 6 (`AutoPlace`, быстрый перенос): у земли и прилавка это `sub_43D2D0`, то есть `return 0`.
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub const fn can_auto_place(self) -> bool {
-        !matches!(self, StrategyKind::Ground | StrategyKind::Market)
-    }
 }
 
 /// Пять декораторов (роадмап знал четыре и забыл `UnloadingDecorator`).

@@ -52,12 +52,14 @@ impl CameraTrack {
     /// Длина пролёта ≙ `CamSplineAct::start` `sub_631F90`: более позднее из последних времён двух
     /// треков.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn duration(&self) -> f32 {
         self.keys.duration()
     }
 
     /// Глаз камеры на `time` (`sub_440100`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn position(&self, time: f32) -> [f32; 3] {
         self.keys.sample_translation(time)
     }
@@ -66,6 +68,7 @@ impl CameraTrack {
     /// `(0, 0, −1)` — `{ПСК sub_4C65B0}` хвост (`v45[0] = −v45[0]; sub_4B07C0(q, out, −(0,0,1))`);
     /// `{ДАН}` только так у всех ключей prison и h_house «верх» камеры над горизонтом.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn forward(&self, time: f32) -> [f32; 3] {
         let [w, x, y, z] = self.keys.sample_rotation(time);
         forward_of([-w, x, y, z])
@@ -97,6 +100,7 @@ impl LevelCameras {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.by_name.is_empty()
     }

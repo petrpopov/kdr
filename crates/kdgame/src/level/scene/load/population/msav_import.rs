@@ -26,6 +26,7 @@ use crate::logic::saves::{
 /// Итог перевода: модель порта и отчёт.
 pub struct Imported {
     pub data: SaveData,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub report: msav::ImportReport,
 }
 

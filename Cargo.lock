@@ -1979,6 +1979,7 @@ name = "kdgame"
 version = "0.1.0"
 dependencies = [
  "bincode",
+ "bink",
  "bytemuck",
  "fs2",
  "glam",
@@ -1988,6 +1989,7 @@ dependencies = [
  "muffle",
  "notify",
  "open",
+ "openh264",
  "options",
  "png 0.17.16",
  "pollster",
@@ -1997,7 +1999,6 @@ dependencies = [
  "storage",
  "time",
  "toml",
- "video",
  "vis",
  "vis_mesh",
  "wgpu 22.1.0",
@@ -2027,7 +2028,6 @@ dependencies = [
  "pollster",
  "skin_ui",
  "thiserror 2.0.19",
- "video",
  "wgpu 22.1.0",
  "winit",
 ]
@@ -2880,6 +2880,7 @@ name = "options"
 version = "0.1.0"
 dependencies = [
  "kdr_test_paths",
+ "mll_core",
  "mll_fs",
 ]
 
@@ -4264,16 +4265,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "video"
-version = "0.1.0"
-dependencies = [
- "bink",
- "kdr_test_paths",
- "openh264",
- "skin_ui",
-]
 
 [[package]]
 name = "vis"

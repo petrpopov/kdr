@@ -2,6 +2,7 @@
 
 use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::config::{registry, registry_snapshot, SystemConfig};
+use crate::data::clip::ClipSource;
 use crate::data::str_res::StringTable;
 pub use crate::data::vfs::Assets;
 use crate::level::scene::{DebugOptions, GameScene};
@@ -21,7 +22,6 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-use video::ClipSource;
 use winit::keyboard::KeyCode;
 
 mod ambient;

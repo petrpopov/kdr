@@ -137,6 +137,7 @@ pub enum StageUvSet {
 
 impl StageUvSet {
     /// Второй набор без пересчёта (`.mllev`).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const SECOND_AS_IS: Self = Self::Second {
         scale: [1.0, 1.0],
         offset: [0.0, 0.0],

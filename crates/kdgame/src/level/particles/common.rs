@@ -2,19 +2,6 @@
 
 use super::*;
 
-/// Множитель линейного конгруэнтного `rand()` MSVC (`seed = seed * 214013 + 2531011`): библиотечный
-/// генератор, которым пользуется оригинал; порт повторяет его формулу (см. [`Rng`]).
-const MSVC_RAND_MULTIPLIER: u32 = 214_013;
-
-/// Приращение того же генератора MSVC `rand()`.
-const MSVC_RAND_INCREMENT: u32 = 2_531_011;
-
-/// `RAND_MAX` MSVC: выход `rand()` — 15 бит.
-const MSVC_RAND_MAX: u32 = 0x7FFF;
-
-/// `1/32768` записью оригинала (`rand() * 0.000030517578`): перевод `rand()` в `[0, 1)`.
-const RAND_TO_UNIT: f32 = 0.000_030_517_578;
-
 /// `2/32768` записью оригинала (`1.0 - rand() * 0.000061035156`): перевод `rand()` в `(-1, 1]`.
 const RAND_TO_SIGNED_UNIT: f32 = 0.000_061_035_156;
 
@@ -43,26 +30,22 @@ pub(super) const ROLL_SPAN: f32 = 0.6;
 ///
 /// Воспроизводить настоящий ПОТОК оригинала бессмысленно (он зависит от того, сколько раз игра звала `rand()` раньше), так что это не претензия на точность: тот же дешёвый генератор с явным зерном на систему, чтобы каждый тест и захват были стабильны.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rng(pub(super) u32);
+pub struct Rng(crate::logic::rng::CrtRand);
 
 impl Rng {
     #[must_use]
     pub const fn new(seed: u32) -> Self {
-        Self(seed)
+        Self(crate::logic::rng::CrtRand::new(seed))
     }
 
     /// `rand()`: целое в `0..=32767`.
     pub(super) fn next_u15(&mut self) -> u32 {
-        self.0 = self
-            .0
-            .wrapping_mul(MSVC_RAND_MULTIPLIER)
-            .wrapping_add(MSVC_RAND_INCREMENT);
-        (self.0 >> 16) & MSVC_RAND_MAX
+        self.0.next_rand()
     }
 
     /// `rand() * 0.000030517578` — собственная запись оригинала для `rand()/32768`, в `[0,1)`.
     pub(super) fn unit(&mut self) -> f32 {
-        self.next_u15() as f32 * RAND_TO_UNIT
+        self.0.next_unit_open()
     }
 
     /// `1.0 - rand() * 0.000061035156` — собственная запись оригинала для знакового единичного, в `(-1,1]`.

@@ -9,7 +9,6 @@ description = "KDR — headless scenario runner for the port: drives the real ga
 [dependencies]
 kdgame = { path = "../kdgame" }
 skin_ui = { path = "../skin_ui" }
-video = { path = "../video" }
 glam.workspace = true
 winit.workspace = true
 wgpu.workspace = true

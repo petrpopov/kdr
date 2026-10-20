@@ -70,16 +70,14 @@
 //!
 //! `label` в таблице уровня — `sys_name` в `ai.txt` с трёхколоночной формой (`label`, `type`,
 //! `subteam`); она НЕ одна из 18 таблиц [`crate::data::tables::LOGIC_TABLES`] (лежит в `Scripts/Spawn/`,
-//! а не `Scripts/Logic/`). 64 метки, без повторов. `type` хранится сырым ([`AiLabel::kind`]): в
+//! а не `Scripts/Logic/`). 64 метки, без повторов. `type` читает [`crate::logic::ai_table::AiTable`]: в
 //! основном виды узлов ИИ (`fixed`/`patrol`/`assault` и `tech`-варианты), но есть и вызовы —
 //! `randomNPC(4)`, `bus(train01)` — осмысленные лишь для построителя узлов ИИ, а не читателя
 //! таблицы.
 
 use crate::data::table::{Row, Table, TableError};
-use crate::data::tables::{load_table_file, LogicError};
 use crate::data::Assets;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 use std::io;
@@ -491,67 +489,6 @@ fn parse_quantity(value: &str, level: &str, record: usize) -> Result<u32, SpawnE
     })
 }
 
-/// Одна строка `Scripts/Spawn/ai.txt` — что значит [`SpawnEntry::label`] для поведения.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-pub struct AiLabel {
-    pub label: String,
-    /// Вид узла ИИ (`fixed`/`patrol`/`assault`, …) или вызов (`randomNPC(4)`, `bus(train01)`).
-    /// Хранится сырым: толкование — дело слоя ИИ, а не читателя.
-    pub kind: String,
-    /// Группа фракции (`police`, `army`, …) или `none`.
-    pub subteam: String,
-}
-
-/// Весь `Scripts/Spawn/ai.txt`.
-#[derive(Debug, Clone, Default)]
-#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-pub struct AiTable {
-    labels: BTreeMap<String, AiLabel>,
-}
-
-impl AiTable {
-    /// Построить из уже разобранной `ai.txt`.
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn from_table(table: &Table) -> Self {
-        let mut labels = BTreeMap::new();
-        for row in table.rows() {
-            let Some(label) = row.get("label") else {
-                continue;
-            };
-            labels.insert(
-                label.to_owned(),
-                AiLabel {
-                    label: label.to_owned(),
-                    kind: row.get("type").unwrap_or_default().to_owned(),
-                    subteam: row.get("subteam").unwrap_or_default().to_owned(),
-                },
-            );
-        }
-        AiTable { labels }
-    }
-
-    /// Прочитать и разобрать поставляемую таблицу.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn load(assets: &Assets) -> Result<Self, LogicError> {
-        let table = load_table_file(&assets.asset("Scripts/Spawn/ai.txt"), "ai")?;
-        Ok(Self::from_table(&table))
-    }
-
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn get(&self, label: &str) -> Option<&AiLabel> {
-        self.labels.get(label)
-    }
-
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn len(&self) -> usize {
-        self.labels.len()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -807,21 +744,5 @@ samlee\t0.1.2.3\tsamlee\t1\tsamlee\t9\t\t\t\t\t\t\t\t\t\r\n",
         let text = table("loris\tabc\tloris1\t1\tss_p\t12\tenemy\t-\t-\t-\t-\t-\t-\t-\r\n");
         let error = SpawnTable::parse("h_house", text.as_bytes()).unwrap_err();
         assert_eq!(error.kind, SpawnErrorKind::BadPhase("abc".to_owned()));
-    }
-
-    #[test]
-    fn ai_table_reads_label_type_and_subteam() {
-        let table = Table::parse(
-            "ai.txt",
-            "label\ttype\tsubteam\r\np_p\tpatrol\tpolice\r\nc4\trandomNPC(4)\tnone\r\n".as_bytes(),
-        )
-        .expect("parse");
-        let ai = AiTable::from_table(&table);
-        assert_eq!(ai.len(), 2);
-        let entry = ai.get("p_p").expect("p_p");
-        assert_eq!(entry.kind, "patrol");
-        assert_eq!(entry.subteam, "police");
-        assert_eq!(ai.get("c4").unwrap().kind, "randomNPC(4)");
-        assert!(ai.get("missing").is_none());
     }
 }

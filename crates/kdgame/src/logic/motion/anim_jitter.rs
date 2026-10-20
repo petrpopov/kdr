@@ -73,6 +73,7 @@ impl AnimJitter {
 
     /// Качество, с которым создана сцена.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn quality(&self) -> f32 {
         self.quality
     }

@@ -23,6 +23,7 @@ pub fn implant_extraction() -> bool {
 }
 
 /// Шов тестов: закрепить галку извлечения для ТЕКУЩЕГО потока (`None` — снять). YOLO mode при этом спрашивается как обычно.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn set_implant_extraction_override(forced: Option<bool>) {
     IMPLANT_OVERRIDE.with(|cell| cell.set(forced));
 }

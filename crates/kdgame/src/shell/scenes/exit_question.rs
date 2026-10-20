@@ -25,13 +25,8 @@ impl MenuScene {
         }
         for face in assets.fonts {
             if self.question_resources.font(&face).is_none() {
-                let path = self
-                    .assets
-                    .asset(&crate::model::font_mgr::FontMgr::path(&face));
-                if let Ok(bytes) = std::fs::read(&path) {
-                    if let Ok(font) = crate::model::font::Font::parse(&face, &bytes) {
-                        self.question_resources.insert_font(&face, font);
-                    }
+                if let Some(font) = crate::model::font_mgr::load_face(&self.assets, &face) {
+                    self.question_resources.insert_font(&face, font);
                 }
             }
         }

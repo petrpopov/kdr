@@ -1,7 +1,7 @@
 # Ролики Bink: декодер порта
 
 Порт играет ролики игр (`*.bik`) сам — без ffmpeg, без перекодировки, без внешних библиотек.
-Код: `crates/bink` (контейнер, видео, звук), `crates/video` (`ClipSource`, `BinkSource`),
+Код: `crates/bink` (контейнер, видео, звук), `crates/kdgame/src/data/clip` (`ClipSource`, `BinkSource`),
 `crates/muffle` (звук ролика как поток). Сверка: `crates/bink/tests/reference.rs`.
 
 ## Что лежит в играх {ДАН}
@@ -100,7 +100,7 @@
 | петли меню, значок журнала | ссылки `binks-kdr/*.bik` в листах интерфейса | `MenuScene` (виджет `Video`), `hud_icons` |
 
 Имя → файл: `Assets::film(имя)` — `video/<имя>.bik` через индекс (каталог `Video/` у ремастера и
-ВЗ, `video/` у 1.8), `Assets::clip(ссылка)` — сам `.bik` ссылки. Открывает `video::ClipSource`.
+ВЗ, `video/` у 1.8), `Assets::clip(ссылка)` — сам `.bik` ссылки. Открывает `data::clip::ClipSource`.
 
 ## Порядок источников и перекодировка
 

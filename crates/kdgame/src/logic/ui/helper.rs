@@ -123,6 +123,7 @@ impl HelperTable {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
@@ -285,6 +286,7 @@ impl Helpers {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn helpers(&self) -> &[Helper] {
         &self.list
     }
@@ -422,6 +424,7 @@ impl Helpers {
 
     /// Последнее показанное окно.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn last_shown(&self) -> Option<Show> {
         self.last
     }
@@ -576,6 +579,7 @@ pub fn enabled() -> bool {
 }
 
 /// Для проверок: включить или выключить гейт в ЭТОМ потоке независимо от реестра.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn force_for_tests(on: bool) {
     FORCED.with(|cell| cell.set(Some(on)));
 }
@@ -597,6 +601,7 @@ pub fn finish_show(show: Show, checks: WindowChecks) {
 
 /// Последнее показанное окно.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn last_shown() -> Option<Show> {
     live(|live| live.helpers.last_shown()).flatten()
 }
@@ -619,6 +624,7 @@ pub fn apply_saved(saved: Option<&SaveHelper>) {
 }
 
 /// Для тестов: забыть всё (помощников и ожидающую новую игру).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn reset_for_tests() {
     FORCED.with(|cell| cell.set(None));
     SHELL.with(|cell| cell.set(false));

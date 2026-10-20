@@ -32,16 +32,7 @@ impl InventoryUi {
     /// Запоминает [`Self::slot_table`]: читается один раз и держится до конца уровня — роль `dword_7111F0` оригинала (`InventoryFormImp3::ctor` и `ShopFormImp::ctor` читают ОДИН глобал, а не перепарсивают файл при каждом открытии экрана).
     /// Возвращает строку диагностики при отказе загрузки (её кладёт в ленту [`GameScene::tech_note`], не этот метод).
     pub(in crate::level::scene) fn ensure_slot_table(&mut self, assets: &Assets) -> Option<String> {
-        if self.slot_table.is_some() {
-            return None;
-        }
-        match crate::logic::slots::SlotTable::load(assets, "InventorySlots") {
-            Ok(table) => {
-                self.slot_table = Some(table);
-                None
-            }
-            Err(error) => Some(format!("InventorySlots.txt не загрузился: {error}")),
-        }
+        load_slot_table_once(&mut self.slot_table, assets, "InventorySlots")
     }
 
     /// Собственная сетка слотов `InventoryScreen` для ВЫБРАННОГО тела: [`crate::logic::slot_view::SlotLayout::build`] над [`Self::slot_table`], [`crate::logic::slots::INVENTORY_SLOT_BINDINGS`], [`crate::logic::death::Inventory`] тела `placement` и полкой `ground` для `S_GROUND` ([`Self::ground_items`]). `None` до первого [`Self::ensure_slot_table`] (её надо звать первой — метод не зовёт нарочно: он берёт `&self`).
@@ -168,5 +159,23 @@ impl InventoryUi {
         let icon = held.icon.clone();
         self.held = Some(held);
         icon
+    }
+}
+
+/// Прочитать `Scripts/interface/<stem>.txt` в `slot`, если там ещё пусто (`InventorySlots`/`TradeSlots`: таблицы слотов грузятся раз за уровень). Ответ — строка диагностики при отказе.
+pub(in crate::level::scene) fn load_slot_table_once(
+    slot: &mut Option<crate::logic::slots::SlotTable>,
+    assets: &Assets,
+    stem: &str,
+) -> Option<String> {
+    if slot.is_some() {
+        return None;
+    }
+    match crate::logic::slots::SlotTable::load(assets, stem) {
+        Ok(table) => {
+            *slot = Some(table);
+            None
+        }
+        Err(error) => Some(format!("{stem}.txt не загрузился: {error}")),
     }
 }

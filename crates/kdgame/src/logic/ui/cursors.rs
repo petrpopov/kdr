@@ -196,6 +196,7 @@ pub struct CursorTable {
 
 impl CursorTable {
     /// `sub_478430`: прочитать поставляемую таблицу. Колонки разрешаются ПО ИМЕНИ (`logic::table`), как `sub_5CC950` для любой другой таблицы, так что переставленный файл читается верно. # Errors: всё, что отвергает [`Table::parse`], или строка без одной из шести обязательных колонок.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn parse(bytes: &[u8]) -> Result<Self, TableError> {
         Self::parse_with(bytes, FontRow::Last)
     }

@@ -12,7 +12,9 @@ doctest = false
 
 [dependencies]
 skin_ui = { path = "../skin_ui" }
-video = { path = "../video" }
+# Ролики (`data::clip`): исходные `.bik` — декодер `bink`; запасной путь — перекодированный `.h264`.
+bink = { path = "../bink" }
+openh264.workspace = true
 mll_fs = { path = "../mll_fs" }
 muffle = { path = "../muffle" }
 mll_core = { path = "../mll_core" }

@@ -501,6 +501,7 @@ fn read_entity(
 ///
 /// # Errors
 /// Раскладка не сошлась.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn decode(bytes: &[u8]) -> Result<Vec<Entity>, SaveError> {
     decode_versioned(bytes, super::fields::CURRENT_VERSION)
 }

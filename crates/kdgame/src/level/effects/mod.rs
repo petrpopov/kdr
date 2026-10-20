@@ -44,6 +44,7 @@ pub const FRESH_MEAT: &str = "fresh_meat";
 
 /// Системы `ShootSmokeEffect` (id 26, фонтан) из `3DEffects.txt`: `hit_small_blood`/`hit_medium_blood`/`hit_large_blood` —
 /// колонка `hit_effect` патрона через [`PlayRoute::TwoPoint`]; драйвер живой цели играет отдельный [`HIT_BLOOD`].
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub const HIT_LARGE_BLOOD: &str = "hit_large_blood";
 
 /// Фонтан драйвера живой цели: имя зашито в `sub_546F10` (два вызова `sub_49CE60`).

@@ -216,6 +216,7 @@ impl PassField {
 
     /// Выбрать способ маршрута вручную (тесты и вызовы, которым настройки не нужны).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn with_algo(mut self, algo: PathAlgo) -> Self {
         self.algo = algo;
         self

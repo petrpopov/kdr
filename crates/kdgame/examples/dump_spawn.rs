@@ -8,8 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use kdgame::data::Assets;
+use kdgame::logic::ai_table::AiTable;
 use kdgame::logic::people::PeopleTables;
-use kdgame::logic::spawn::{load_spawn_table, AiTable, ItemCell, Section};
+use kdgame::logic::spawn::{load_spawn_table, ItemCell, Section};
 use kdgame::model::species::Species;
 
 /// Каждый файл под `root` с расширением `extension` без учёта регистра: поставочное дерево смешивает `.SKEL` с `.skel` и `.SKIN` с `.skin`, а оригинал разрешает оба на регистронезависимой файловой системе.
@@ -64,7 +65,10 @@ fn main() {
 
     let assets = Assets::new(base.clone());
     let people = PeopleTables::load(&assets).expect("people.txt + tech.txt");
-    let ai = AiTable::load(&assets).expect("ai.txt");
+    let ai = AiTable::parse(
+        &std::fs::read(assets.asset("Scripts/Spawn/ai.txt")).expect("ai.txt readable"),
+    )
+    .expect("ai.txt");
     let skins = stems(&unpacked, "skin");
     let clips = stems(&unpacked, "skel");
 

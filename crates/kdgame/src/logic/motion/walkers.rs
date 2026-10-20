@@ -119,6 +119,7 @@ impl WalkerTable {
 
     /// Есть ли хоть одна запись.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.cells.iter().all(Option::is_none)
     }

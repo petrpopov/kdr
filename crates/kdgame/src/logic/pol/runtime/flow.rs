@@ -9,6 +9,7 @@ impl PolRuntime {
     /// называющего только контекст, обратный порядок не работал бы (узел станет истинным и
     /// уведомит, пока `hero`-сторона ещё ложна). Смена уровня всегда фронт — это и значит «вход на
     /// уровень».
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn enter_level(&mut self, level: &str, phase: i32, heroes: &[String]) {
         self.enter_level_in_episode(level, None, phase, heroes);
     }

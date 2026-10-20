@@ -7,7 +7,36 @@
 //! Почему модуль сам файлов не читает: всё, до чего в порте добираются `.mlf`, идёт мимо `data::Assets` — индекс оверлеев, чтобы шрифт мода побеждал так же, как его собственная текстура. Кэш в `model/`, открывающий файлы по пути, это обошёл бы. Поэтому читает вызывающий, а модуль владеет картой; [`FontMgr::path`] — единственный кусок собственной арифметики оригинала, оставшийся здесь.
 
 use super::font::Font;
+use crate::data::vfs::Assets;
 use std::collections::BTreeMap;
+
+/// Прочитать гарнитуру `fonts/<name>.mlf` ([`FontMgr::path`]) через индекс оверлеев [`Assets`]:
+/// шрифт мода побеждает так же, как его текстура. Отказ молчит — `None`.
+#[must_use]
+pub fn load_face(assets: &Assets, name: &str) -> Option<Font> {
+    let bytes = std::fs::read(assets.asset(&FontMgr::path(name))).ok()?;
+    Font::parse(name, &bytes).ok()
+}
+
+/// То же, что [`load_face`], но отказ печатается строкой `kdrport:` в stderr (гарнитуры
+/// интерфейса уровня: пропавший шрифт — одна строка лога, дальше `FontMgr` помнит провал).
+#[must_use]
+pub fn load_face_logged(assets: &Assets, name: &str) -> Option<Font> {
+    let path = assets.asset(&FontMgr::path(name));
+    match std::fs::read(&path) {
+        Ok(bytes) => match Font::parse(name, &bytes) {
+            Ok(font) => Some(font),
+            Err(error) => {
+                eprintln!("kdrport: interface font unreadable: {error}");
+                None
+            }
+        },
+        Err(error) => {
+            eprintln!("kdrport: no interface font ({}): {error}", path.display());
+            None
+        }
+    }
+}
 
 /// ≙ `FontMgr` (ctor `sub_4B89E0`, `0x4B89E0`): гарнитуры по имени, каждая грузится не более одного раза.
 ///

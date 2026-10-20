@@ -435,6 +435,7 @@ impl<T> Registry<T> {
     /// (тело погибло/съехало `disappear`-ом), а свежая расстановка его заполнила. Живым путям тут
     /// делать нечего.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn erase_if_occupied(&mut self, slot: usize) {
         if let Some(cell) = self.slots.get_mut(slot) {
             *cell = None;

@@ -51,7 +51,6 @@ pub struct Memory {
 impl Memory {
     /// Пустая память новой партии.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn new() -> Memory {
         Memory::default()
     }

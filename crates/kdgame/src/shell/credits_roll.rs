@@ -275,11 +275,10 @@ impl CreditsRoll {
     /// Кладёт кадр: сначала плитка фона, затем прокрученный текст. Плитка грузится ТЕМ ЖЕ путём, что остальной интерфейс — [`skin_ui::tga::decode_picture`], то есть С КЛЮЧОМ ПРОЗРАЧНОСТИ; своего загрузчика у экрана быть не должно (этот дефект поймали на соседнем экране).
     pub fn render(&mut self, assets: &Assets, canvas: &mut Canvas) {
         if let Some(path) = self.tiles.get(self.tile).cloned() {
-            let image = self.images.entry(path.clone()).or_insert_with(|| {
-                std::fs::read(assets.asset(&path))
-                    .ok()
-                    .and_then(|bytes| skin_ui::tga::decode_picture(&bytes).ok())
-            });
+            let image = self
+                .images
+                .entry(path.clone())
+                .or_insert_with(|| crate::shell::load_picture(assets, &path));
             if let Some(image) = image.as_ref() {
                 canvas.blit_alpha(image, 0, 0);
             }

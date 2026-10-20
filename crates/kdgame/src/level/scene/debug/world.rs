@@ -709,7 +709,6 @@ impl GameScene {
     /// кадре `width × height` — строкой «body N» / «hex N» / «nothing». Диагностика клика:
     /// сценарий с кликом мимо видит ЧТО именно было под курсором.
     #[doc(hidden)]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_cursor_pick_note(&mut self, width: i32, height: i32) -> String {
         let (manager, kind) = self.debug_cursor_over_pick(width, height);
         let pick = match &self.cursor.pick {

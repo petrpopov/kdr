@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::level::assets::LevelAssets;
+use crate::shell::{load_picture, load_screen};
 
 /// Всё, что `open` берёт из таблицы `SaveLoad`.
 struct SaveLoadParts {
@@ -34,7 +35,7 @@ impl OptionsScreenView {
         let frame = screen
             .background
             .as_deref()
-            .and_then(|rel| load_tga(assets, rel));
+            .and_then(|rel| load_picture(assets, rel));
 
         let buttons = Self::build_buttons(assets, &screen, offset);
         let (panels, controls) = Self::build_panels_and_controls(assets, offset);
@@ -118,9 +119,9 @@ impl OptionsScreenView {
                 hotspot: Hotspot::new(
                     rect,
                     HotspotImages {
-                        normal: load_tga(assets, &images[0]),
-                        selected: load_tga(assets, &images[1]),
-                        pressed: load_tga(assets, &images[2]),
+                        normal: load_picture(assets, &images[0]),
+                        selected: load_picture(assets, &images[1]),
+                        pressed: load_picture(assets, &images[2]),
                         disabled: None,
                     },
                     // Контракт wav-путей `skin_ui` здесь не используется: звуки виджетов меню — ИМЕНА БЛОКОВ `.seng`, играемые через muffle (`WidgetSoundPlayer`), что таблица и называет на самом деле.
@@ -150,7 +151,7 @@ impl OptionsScreenView {
                 background: page
                     .background
                     .as_deref()
-                    .and_then(|rel| load_tga(assets, rel)),
+                    .and_then(|rel| load_picture(assets, rel)),
                 background_logical: page.background.clone().unwrap_or_default(),
                 origin: (page.region.x0 + offset.0, page.region.y0 + offset.1),
             });
@@ -173,7 +174,7 @@ impl OptionsScreenView {
                                         if rel.is_empty() {
                                             None
                                         } else {
-                                            load_tga(assets, rel)
+                                            load_picture(assets, rel)
                                         }
                                     })
                                     .collect(),
@@ -191,7 +192,7 @@ impl OptionsScreenView {
                                 bar: if track.is_empty() {
                                     None
                                 } else {
-                                    load_tga(assets, &track)
+                                    load_picture(assets, &track)
                                 },
                             },
                             vec![track],
@@ -288,11 +289,8 @@ impl OptionsScreenView {
             if face.is_empty() {
                 continue;
             }
-            let path = assets.font(face);
-            if let Ok(bytes) = std::fs::read(&path) {
-                if let Ok(font) = crate::model::font::Font::parse(face, &bytes) {
-                    save_load_resources.insert_font(face, font);
-                }
+            if let Some(font) = crate::model::font_mgr::load_face(assets, face) {
+                save_load_resources.insert_font(face, font);
             }
         }
         // Размер листа (куда доходит мышь) и ширина поля правки (предел набора по ширине).

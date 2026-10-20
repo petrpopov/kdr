@@ -79,6 +79,7 @@ impl Assets {
 
     /// [`Assets::new`] с именем мода от вызывающего (тесты фиксируют его, а не читают конфиг машины).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn with_mod(base: PathBuf, game_mod: &str) -> Self {
         Self::with_update_dirs(base, game_mod, &[])
     }
@@ -274,6 +275,7 @@ impl Assets {
     }
 
     /// `fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `"fonts/"` в `this+40` и `".mlf"` в `this+44`), `sub_4B9130` склеивает их вокруг имени вызывающего. Через VFS-индекс, как любой ассет: мод со своим шрифтом побеждает так же, как для текстуры.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn font(&self, name: &str) -> PathBuf {
         self.asset(&format!("fonts/{name}.mlf"))
     }
@@ -298,7 +300,7 @@ impl Assets {
 
     /// Логическое имя ролика (`intro`, `episode1`, …) → путь к исходному `video/<имя>.bik` игры.
     /// Через индекс: каталог называется `Video/` у ремастера и ВЗ и `video/` у 1.8, а на системах
-    /// с учётом регистра это разные имена. Ролик открывает `video::ClipSource::open`: сам `.bik`
+    /// с учётом регистра это разные имена. Ролик открывает `crate::data::clip::ClipSource::open`: сам `.bik`
     /// (декодер `bink`), а без него — перекодированный `.h264` рядом (старый путь,
     /// `tools/transcode_videos.sh`). Нет ни того ни другого — путь `Video/<имя>.bik`, который не
     /// откроется (вызывающий покажет карточку ошибки).
@@ -325,7 +327,7 @@ impl Assets {
     }
 
     /// Ссылка `.bik` виджета меню (`binks-kdr/rain.bik`) → путь к ролику: сам `.bik`, а если его
-    /// нет на диске — перекодированный `.h264` рядом. Выбор источника — `video::ClipSource`.
+    /// нет на диске — перекодированный `.h264` рядом. Выбор источника — `crate::data::clip::ClipSource`.
     pub fn clip(&self, rel: &str) -> PathBuf {
         if self.indexed_path(rel).is_none() {
             let stem = rel

@@ -69,6 +69,10 @@ mod state;
 mod verbs;
 
 pub use self::global::*;
+#[cfg_attr(
+    not(feature = "internals"),
+    expect(unused_imports, reason = "публичный путь для тестов и harness")
+)]
 pub use self::original::OriginalReport;
 use self::state::*;
 use self::verbs::*;
