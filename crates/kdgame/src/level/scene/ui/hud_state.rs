@@ -135,7 +135,7 @@ impl GameScene {
                 // Цена отвечает ЛЮБОМУ стволу (`sub_537EF0`); None в слоте — КНОПОЧНЫЙ гейт очереди (`sub_53BBB0`, ≙ `shot::burst_available`): у кнопок Aimshot/Snapshot его нет вовсе.
                 armed.and_then(|(weapon, _)| {
                     (mode != accuracy::FireMode::Autoshot || shot::burst_available(weapon))
-                        .then(|| shot::mp_cost(weapon, mode))
+                        .then(|| shot::mp_cost(weapon, mode, &self.level.unit_inv_extra()))
                 })
             });
             // `sub_515D60(person, zone)` — `*(person + 23 + zone)`, коды зон `1 head, 2 body, 3 hands, 4 legs` — ровно слоты 1..4 того же блока из пяти dword, который уже моделирует `StatPenalties` (`pool+23..+27`).

@@ -392,7 +392,12 @@ fn armed_mp_cost(scene: &GameScene, body: usize, tables: &ItemTables) -> i32 {
         .iter_group(kdgame::logic::death::Group::Hands)
     {
         if let Some(weapon) = item.weapon(tables) {
-            return kdgame::logic::shot::mp_cost(weapon, placement.fire_mode);
+            // Поставки `snapshot_mps_factor`/`autoshot_mps_factor` не задают — значения образа.
+            return kdgame::logic::shot::mp_cost(
+                weapon,
+                placement.fire_mode,
+                &kdgame::logic::unit_inv::UnitInvExtra::IMAGE,
+            );
         }
     }
     panic!("у тела #{body} нет оружия в руках");

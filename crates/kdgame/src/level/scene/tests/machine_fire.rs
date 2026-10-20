@@ -358,7 +358,11 @@ fn a_drone_out_of_range_keeps_standing_and_closes_in_every_turn() {
             .tech_weapon
             .as_ref()
             .expect("дрон вооружён");
-        shot::mp_cost(weapon, accuracy::FireMode::Aimed)
+        shot::mp_cost(
+            weapon,
+            accuracy::FireMode::Aimed,
+            &scene.level.unit_inv_extra(),
+        )
     };
     let mp = scene.body(drone).current_mp.expect("у дрона есть ОД");
     let per_hex = scene

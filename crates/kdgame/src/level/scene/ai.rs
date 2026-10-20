@@ -13,7 +13,6 @@ use crate::logic::carried;
 use crate::logic::death::Group;
 use crate::logic::items::ItemTables;
 use crate::logic::placement::PopulationPlacement;
-use crate::logic::slots;
 
 use super::{GameScene, TreatmentVerdict};
 
@@ -90,9 +89,13 @@ impl GameScene {
         field.distance(hex).is_some()
     }
 
-    /// Цена подъёма предмета — `sub_5278D0`: `ceil(вес * dword_703F1C)`, минимум 1. Коэффициент — [`slots::PICK_UP_MPS_PER_KG`] (тот же «1.0 за кг», снятый при переносе полки пола).
+    /// Цена подъёма предмета — `sub_5278D0`: `ceil(вес * dword_703F1C)`, минимум 1. Коэффициент — `pick_up_mps_per_kg` из `unit_inv.txt` (`{ДИЗ 0x5278E8 mulss xmm0, [0x703F1C]}`, образ 1.0; [`crate::logic::unit_inv::UnitInvExtra::pick_up_mps_per_kg`]).
     #[must_use]
-    pub(super) fn ai_pickup_cost(item: &carried::Carried, tables: &ItemTables) -> i32 {
+    pub(super) fn ai_pickup_cost(
+        item: &carried::Carried,
+        tables: &ItemTables,
+        pick_up_mps_per_kg: f32,
+    ) -> i32 {
         let weight = match item {
             carried::Carried::Weapon { weapon, .. } => tables
                 .weapons
@@ -121,7 +124,7 @@ impl GameScene {
             | carried::Carried::Money(_)
             | carried::Carried::Info { .. } => 0.0,
         };
-        let cost = (weight * slots::PICK_UP_MPS_PER_KG).ceil();
+        let cost = (weight * pick_up_mps_per_kg).ceil();
         if cost < 1.0 {
             1
         } else {
@@ -159,7 +162,11 @@ impl GameScene {
             else {
                 continue;
             };
-            let cost = Self::ai_pickup_cost(&cost_item, &self.level.item_tables);
+            let cost = Self::ai_pickup_cost(
+                &cost_item,
+                &self.level.item_tables,
+                self.level.unit_inv_extra().pick_up_mps_per_kg,
+            );
             let mp = self
                 .try_body(body)
                 .and_then(|live| live.current_mp)
@@ -430,8 +437,8 @@ impl GameScene {
     /// Решает активный предмет РУК: пусто → `true`; ствол с пустым магазином → `false`
     /// (`sub_538050 == 0`); граната → `dist <= max(бросок − 1.0, 1.0)`. Заряженный ствол — K2/K3
     /// против порогов `sub_5B23E0(я)`: K2 (при `damage_falloff != 0`) — урон `R − dist·W / 10.0`
-    /// (`sub_527130`) не ниже `ai_min_damage·R`; K3 — шанс `sub_527930` ≥ `AI_MIN_ACCURACY_DEFAULT`
-    /// (70). Дистанция планарная (`sub_530F60`, [`ai_node::plane_distance`]).
+    /// (`sub_527130`) не ниже `ai_min_damage·R`; K3 — шанс `sub_527930` ≥ `ai_min_accuracy`
+    /// (колонки `people.txt` тела, [`PopulationPlacement::ai_min_damage`]; в поставках 0.5 и 70). Дистанция планарная (`sub_530F60`, [`ai_node::plane_distance`]).
     #[must_use]
     pub(super) fn ai_position_suitable(
         &self,
@@ -466,7 +473,7 @@ impl GameScene {
                     )]
                     let base = damage as f32;
                     let expected = base - distance * falloff / fall_off_factor;
-                    if ai_node::AI_MIN_DAMAGE_DEFAULT * base > expected {
+                    if placement.ai_min_damage * base > expected {
                         return false;
                     }
                 }
@@ -491,7 +498,7 @@ impl GameScene {
                     inputs,
                     crate::logic::attack::cone_angle_degrees(weapon),
                 );
-                percent >= ai_node::AI_MIN_ACCURACY_DEFAULT
+                percent >= placement.ai_min_accuracy
             }
             // Не ствол: граната в руках → класс 4; пустые руки/постороннее (`v11 == nullptr` и `sub_4FB390 ∉ {1,4}`) → `true`, мерить нечего.
             None => match Self::ai_assault_armament(
@@ -651,7 +658,8 @@ impl GameScene {
                 crate::logic::unit_inv::DAMAGE_FALL_OFF_FACTOR_DEFAULT,
                 |inv| inv.damage_fall_off_factor,
             ),
-        );
+        )
+        .with_min_damage(mover.ai_min_damage);
         let point = |hex: usize| {
             let centre = sealed.hexes[hex].center;
             [centre[0], centre[1]]

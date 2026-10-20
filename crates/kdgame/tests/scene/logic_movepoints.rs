@@ -53,13 +53,14 @@ fn the_eleven_known_keys_match_the_shipped_file_exactly() {
     assert_eq!(inv.movepoints_for_use, 3);
 }
 
-/// Единственная строка файла вне `UnitInv`: gore-флаг `all_visible_when_moves_unlimited` — по имени,
-/// чтобы смена данных не растворилась тихо.
+/// Читатель знает все 58 ключей `sub_531020`: в поставляемом файле нераспознанных строк нет, а
+/// флаг `all_visible_when_moves_unlimited 1` доезжает до поля.
 #[test]
-fn the_remaining_rows_are_diagnosed_as_unrecognized_not_silently_dropped() {
+fn every_shipped_row_is_recognized() {
     let Some(assets) = assets() else { return };
     let load = unit_inv::load(&assets).expect("unit_inv.txt must parse");
-    assert_eq!(load.unrecognized, ["all_visible_when_moves_unlimited"]);
+    assert!(load.unrecognized.is_empty(), "{:?}", load.unrecognized);
+    assert!(load.inv.extra.all_visible_when_moves_unlimited);
 }
 
 /// Пять потолков прокачки читаются из файла КДР, а не из образа (100/180/200/160/200).

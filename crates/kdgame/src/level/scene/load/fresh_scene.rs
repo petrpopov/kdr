@@ -171,7 +171,7 @@ impl GameScene {
             navigation: Self::fresh_navigation(incoming, level_name),
             database: Self::fresh_database(incoming),
             inventory: Self::fresh_inventory(),
-            trade: Self::fresh_trade(incoming),
+            trade: Self::fresh_trade(incoming, unit_inv),
             approaches: Self::fresh_approaches(),
             say: Self::fresh_say(phrases, random_phrases),
             helper_ui: HelperUi::default(),
@@ -692,13 +692,23 @@ impl GameScene {
     }
 
     /// Начальное состояние группы «торговля».
-    fn fresh_trade(incoming: Option<&Incoming>) -> TradeUi {
+    ///
+    /// Кошелёк первой загрузки — `start_money` и `money` из `unit_inv.txt` (`{ДИЗ 0x5322F5}` →
+    /// `dword_703F60`, `{ДИЗ 0x5322B8}` → `byte_703F5C`; образ 100 и «счёт включён»), их читает
+    /// синглтон `sub_52BAD0`. Файл не прочитан — значения образа.
+    pub(in crate::level::scene) fn fresh_trade(
+        incoming: Option<&Incoming>,
+        unit_inv: Option<crate::logic::unit_inv::UnitInv>,
+    ) -> TradeUi {
+        let extra = unit_inv.map_or(crate::logic::unit_inv::UnitInvExtra::IMAGE, |inv| inv.extra);
         TradeUi {
             cells: crate::logic::slot_view::CellMemory::new(),
             purse: incoming
                 .as_ref()
                 .and_then(|incoming| incoming.purse)
-                .unwrap_or_default(),
+                .unwrap_or_else(|| {
+                    crate::logic::trade::Purse::with_switch(extra.start_money, extra.money)
+                }),
             slot_table: None,
             trader_table: None,
             counter: Vec::new(),

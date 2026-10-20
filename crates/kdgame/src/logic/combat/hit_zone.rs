@@ -3,11 +3,11 @@
 //! ЕДИНСТВЕННАЯ случайность, которую тратит попавший выстрел (в пути урона ГСЧ нет, `0x5BA9C0`):
 //! вариация урона по бронированной цели — от выбора из четырёх колонок брони.
 //!
-//! # Пороги — дефолты движка, не данные
+//! # Пороги — строки `unit_inv.txt`
 //!
-//! `sub_531020` (читатель `Scripts/pol/unit_inv.txt`) может переопределить их ключами
-//! `head_hit_prb`, `hands_hit_prb`, `legs_hit_prb`, `body_hit_prb`, но в поставляемом файле
-//! `*_hit_prb` нет (ноль совпадений по 39 строкам): игра идёт на `.data`, прочитанном побайтно:
+//! `sub_531020` (читатель `Scripts/pol/unit_inv.txt`) пишет их ключами `head_hit_prb`,
+//! `hands_hit_prb`, `legs_hit_prb`, `body_hit_prb` ([`UnitInvExtra`]); в поставках строк нет, и игра
+//! идёт на `.data`, прочитанном побайтно:
 //!
 //! | global | VA | bytes | value | key |
 //! |---|---|---|---|---|
@@ -46,13 +46,7 @@
 
 use crate::logic::damage::HitZone;
 use crate::logic::rng::Lehmer;
-
-/// `head_hit_prb`: дефолт движка, так как ни одна поставляемая строка не переопределяет.
-pub const HEAD_PROBABILITY: f32 = 0.1;
-/// `hands_hit_prb`.
-pub const HANDS_PROBABILITY: f32 = 0.2;
-/// `legs_hit_prb`.
-pub const LEGS_PROBABILITY: f32 = 0.3;
+use crate::logic::unit_inv::UnitInvExtra;
 
 /// Собственный код зоны оригинала: head `1`, body `2`, hands `3`, legs `4`.
 #[must_use]
@@ -80,11 +74,13 @@ pub fn zone_of_code(code: i32) -> Option<HitZone> {
 }
 
 /// Какую зону выбирает данный бросок. Вынесено из [`roll_zone`], чтобы каждую границу можно было проверить на точном значении.
+/// Пороги — глобалы `unit_inv.txt`: `{ДИЗ 0x584AFC movss xmm0, [0x703EFC]}`,
+/// `{ДИЗ 0x584B0C movss xmm1, [0x703F00]}`, `{ДИЗ 0x584B35 movss xmm0, [0x703F04]}`.
 #[must_use]
-pub fn zone_of_roll(roll: f32) -> HitZone {
-    let t1 = HEAD_PROBABILITY;
-    let t2 = HANDS_PROBABILITY;
-    let t3 = LEGS_PROBABILITY;
+pub fn zone_of_roll(roll: f32, extra: &UnitInvExtra) -> HitZone {
+    let t1 = extra.head_hit_prb;
+    let t2 = extra.hands_hit_prb;
+    let t3 = extra.legs_hit_prb;
     if roll <= t1 {
         HitZone::Head
     } else if roll <= t1 + t2 {
@@ -97,38 +93,56 @@ pub fn zone_of_roll(roll: f32) -> HitZone {
 }
 
 /// Один розыгрыш и выбор зоны.
-pub fn roll_zone(rng: &mut Lehmer) -> HitZone {
-    zone_of_roll(rng.next_f32())
+pub fn roll_zone(rng: &mut Lehmer, extra: &UnitInvExtra) -> HitZone {
+    zone_of_roll(rng.next_f32(), extra)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const IMAGE: UnitInvExtra = UnitInvExtra::IMAGE;
+
+    /// ⛔ Краснеет на зашитых 0.1/0.2/0.3: пороги — строки `unit_inv.txt`.
+    #[test]
+    fn the_thresholds_come_from_unit_inv() {
+        let modded = UnitInvExtra {
+            head_hit_prb: 0.5,
+            hands_hit_prb: 0.1,
+            legs_hit_prb: 0.1,
+            ..IMAGE
+        };
+        assert_eq!(zone_of_roll(0.45, &IMAGE), HitZone::Legs);
+        assert_eq!(zone_of_roll(0.45, &modded), HitZone::Head);
+        assert_eq!(zone_of_roll(0.55, &modded), HitZone::Hands);
+        assert_eq!(zone_of_roll(0.65, &modded), HitZone::Legs);
+        assert_eq!(zone_of_roll(0.75, &modded), HitZone::Body);
+    }
+
     #[test]
     fn boundary_values_match_the_table() {
-        assert_eq!(zone_of_roll(0.0), HitZone::Head);
-        assert_eq!(zone_of_roll(0.1), HitZone::Head);
-        assert_eq!(zone_of_roll(0.100_000_1), HitZone::Hands);
-        assert_eq!(zone_of_roll(0.3), HitZone::Hands);
-        assert_eq!(zone_of_roll(0.300_000_1), HitZone::Legs);
-        assert_eq!(zone_of_roll(0.6), HitZone::Legs);
-        assert_eq!(zone_of_roll(0.600_000_1), HitZone::Body);
-        assert_eq!(zone_of_roll(1.0), HitZone::Body);
+        assert_eq!(zone_of_roll(0.0, &IMAGE), HitZone::Head);
+        assert_eq!(zone_of_roll(0.1, &IMAGE), HitZone::Head);
+        assert_eq!(zone_of_roll(0.100_000_1, &IMAGE), HitZone::Hands);
+        assert_eq!(zone_of_roll(0.3, &IMAGE), HitZone::Hands);
+        assert_eq!(zone_of_roll(0.300_000_1, &IMAGE), HitZone::Legs);
+        assert_eq!(zone_of_roll(0.6, &IMAGE), HitZone::Legs);
+        assert_eq!(zone_of_roll(0.600_000_1, &IMAGE), HitZone::Body);
+        assert_eq!(zone_of_roll(1.0, &IMAGE), HitZone::Body);
     }
 
     #[test]
     fn the_threshold_is_non_strict() {
-        assert_ne!(zone_of_roll(0.1), zone_of_roll(0.100_000_1));
+        assert_ne!(zone_of_roll(0.1, &IMAGE), zone_of_roll(0.100_000_1, &IMAGE));
     }
 
     #[test]
     fn zone_codes_match_the_originals_order() {
-        assert_eq!(zone_code(zone_of_roll(0.05)), 1);
-        assert_eq!(zone_code(zone_of_roll(0.2)), 3);
-        assert_eq!(zone_code(zone_of_roll(0.5)), 4);
-        assert_eq!(zone_code(zone_of_roll(0.9)), 2);
-        assert_ne!(zone_code(zone_of_roll(0.2)), 2);
+        assert_eq!(zone_code(zone_of_roll(0.05, &IMAGE)), 1);
+        assert_eq!(zone_code(zone_of_roll(0.2, &IMAGE)), 3);
+        assert_eq!(zone_code(zone_of_roll(0.5, &IMAGE)), 4);
+        assert_eq!(zone_code(zone_of_roll(0.9, &IMAGE)), 2);
+        assert_ne!(zone_code(zone_of_roll(0.2, &IMAGE)), 2);
     }
 
     #[test]
@@ -145,7 +159,7 @@ mod tests {
     fn roll_zone_spends_exactly_one_draw() {
         let mut rolled = Lehmer::new(42);
         let mut reference = Lehmer::new(42);
-        let _zone = roll_zone(&mut rolled);
+        let _zone = roll_zone(&mut rolled, &IMAGE);
         let _consumed = reference.next_f32();
         assert_eq!(
             rolled.next_f32().to_bits(),
@@ -161,7 +175,7 @@ mod tests {
             // Копия показывает, каким БУДЕТ следующий розыгрыш, не тратя его на настоящий генератор.
             let mut lookahead = rng;
             let roll = lookahead.next_f32();
-            assert_eq!(roll_zone(&mut rng), zone_of_roll(roll));
+            assert_eq!(roll_zone(&mut rng, &IMAGE), zone_of_roll(roll, &IMAGE));
         }
     }
 }

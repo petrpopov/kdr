@@ -144,9 +144,21 @@ fn a_body_short_of_mp_for_its_current_mode_still_reads_able_to_fire() {
         let (weapon, _) = GameScene::body_weapon(placement, &scene.level.item_tables)
             .expect("the gun is in hands");
         let costs = [
-            crate::logic::shot::mp_cost(weapon, crate::logic::accuracy::FireMode::Aimed),
-            crate::logic::shot::mp_cost(weapon, crate::logic::accuracy::FireMode::Snapshot),
-            crate::logic::shot::mp_cost(weapon, crate::logic::accuracy::FireMode::Autoshot),
+            crate::logic::shot::mp_cost(
+                weapon,
+                crate::logic::accuracy::FireMode::Aimed,
+                &scene.level.unit_inv_extra(),
+            ),
+            crate::logic::shot::mp_cost(
+                weapon,
+                crate::logic::accuracy::FireMode::Snapshot,
+                &scene.level.unit_inv_extra(),
+            ),
+            crate::logic::shot::mp_cost(
+                weapon,
+                crate::logic::accuracy::FireMode::Autoshot,
+                &scene.level.unit_inv_extra(),
+            ),
         ];
         (costs[0], *costs.iter().min().expect("three modes"))
     };

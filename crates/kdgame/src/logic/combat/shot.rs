@@ -50,23 +50,20 @@ use glam::{Mat4, Vec3};
 use crate::logic::accuracy::FireMode;
 use crate::logic::items::WeaponInfo;
 use crate::logic::pick::{body_ray_distance, BodyCandidate};
+use crate::logic::unit_inv::UnitInvExtra;
 use crate::logic::world_trace::RayCast;
 #[cfg(test)]
 use crate::logic::world_trace::WorldTrace;
 
-/// Во сколько раз СНАП дешевле прицельного: делитель `mp_to_shot` ([`mp_cost`]).
-/// Зашитая константа, а не данные: загрузчик `Scripts/pol/unit_inv.txt` (`sub_531020`) знает ключ
-/// `snapshot_mps_factor`, но в поставляемом файле его нет (`grep -ac mps_factor` по 39 строкам —
-/// `0`), и игра работает на инициализаторе исполняемого файла. Из `.data` по VA `0x703F20`: байты
-/// `00 00 20 40` = `2.5f`.
-pub const SNAPSHOT_MP_FACTOR: f32 = 2.5;
+/// Значение образа делителя снапа (`snapshot_mps_factor`, `dword_703F20` = `2.5f`).
+/// Рабочее значение — [`UnitInvExtra::snapshot_mps_factor`], его читает [`mp_cost`]. Константа
+/// осталась только для карточки предмета `crate::logic::item_card` (тултип `sub_53AFE0`, тот же
+/// глобал), которую эта правка не переводила.
+pub const SNAPSHOT_MP_FACTOR: f32 = UnitInvExtra::IMAGE.snapshot_mps_factor;
 
-/// Во сколько раз АВТОВЫСТРЕЛ дешевле прицельного: делитель `mp_to_shot`.
-/// Происхождение то же: `.data` по VA `0x703F24`, `00 00 C0 3F` = `1.5f`, ключа
-/// `autoshot_mps_factor` в файле тоже нет.
-/// Он МЕНЬШЕ делителя снапа, поэтому очередь стоит БОЛЬШЕ снапа — в согласии с точностью: очередь и
-/// наименее точна из трёх ([`crate::logic::accuracy`]).
-pub const AUTOSHOT_MP_FACTOR: f32 = 1.5;
+/// Значение образа делителя очереди (`autoshot_mps_factor`, `dword_703F24` = `1.5f`); как
+/// [`SNAPSHOT_MP_FACTOR`], рабочее значение — [`UnitInvExtra::autoshot_mps_factor`].
+pub const AUTOSHOT_MP_FACTOR: f32 = UnitInvExtra::IMAGE.autoshot_mps_factor;
 
 /// Маска, с которой `sub_5BDE90` строит трассировщик линии огня — таблица в модульном доке.
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
@@ -164,8 +161,11 @@ pub fn muzzle_world(body_world: Mat4, weapon_bone_local: Mat4, barrel_local: Vec
 /// Колонка на вид неверна: `mp_to_shot` лежит в `10..112`, а ход тела — `1.5*strength - 1.1*weight`
 /// при медианной силе `18` (около 27 очков); 44 из 49 стволов стоили бы дороже ВСЕГО хода.
 /// `mp_to_shot` — цена самого дорогого режима, прицельного; два дешёвых — то же число, ДЕЛЁННОЕ на
-/// [`SNAPSHOT_MP_FACTOR`] и [`AUTOSHOT_MP_FACTOR`]. Винтовка в 90: 90 прицельно, 36 снапом, 60
-/// очередью.
+/// `snapshot_mps_factor` и `autoshot_mps_factor` из `unit_inv.txt` ([`UnitInvExtra`]; в поставках
+/// строк нет, значения образа 2.5 и 1.5). Винтовка в 90: 90 прицельно, 36 снапом, 60 очередью.
+///
+/// `{ДИЗ 0x537F0B divss xmm0, [0x703F20]}`, `{ДИЗ 0x537F27 divss xmm0, [0x703F24]}`: делители —
+/// глобалы, которые пишет читатель `unit_inv.txt` (`sub_531020`).
 ///
 /// # Цена отвечает любому стволу в любом режиме
 ///
@@ -180,12 +180,12 @@ pub fn muzzle_world(body_world: Mat4, weapon_bone_local: Mat4, barrel_local: Vec
 /// колонки, как у шести соседей). Усечение к нулю (`cvttss2si`), как
 /// [`crate::logic::accuracy::percent_as_int`].
 #[must_use]
-pub fn mp_cost(weapon: &WeaponInfo, mode: FireMode) -> i32 {
+pub fn mp_cost(weapon: &WeaponInfo, mode: FireMode, extra: &UnitInvExtra) -> i32 {
     let aimed = weapon.mp_to_shot;
     match mode {
         FireMode::Aimed => aimed,
-        FireMode::Snapshot => (aimed as f32 / SNAPSHOT_MP_FACTOR).trunc() as i32,
-        FireMode::Autoshot => (aimed as f32 / AUTOSHOT_MP_FACTOR).trunc() as i32,
+        FireMode::Snapshot => (aimed as f32 / extra.snapshot_mps_factor).trunc() as i32,
+        FireMode::Autoshot => (aimed as f32 / extra.autoshot_mps_factor).trunc() as i32,
     }
 }
 
@@ -344,6 +344,8 @@ pub fn line_of_fire(
 mod tests {
     use super::*;
 
+    const IMAGE: UnitInvExtra = UnitInvExtra::IMAGE;
+
     /// Две маски, разобранные по полям: `128` — не «маска курсора с поправкой», а её
     /// противоположность по каждому распакованному биту.
     #[test]
@@ -493,9 +495,9 @@ mod tests {
     #[test]
     fn aimed_fire_costs_the_column_and_the_other_modes_divide_it() {
         let rifle = weapon(90, 3);
-        assert_eq!(mp_cost(&rifle, FireMode::Aimed), 90);
-        assert_eq!(mp_cost(&rifle, FireMode::Snapshot), 36);
-        assert_eq!(mp_cost(&rifle, FireMode::Autoshot), 60);
+        assert_eq!(mp_cost(&rifle, FireMode::Aimed, &IMAGE), 90);
+        assert_eq!(mp_cost(&rifle, FireMode::Snapshot, &IMAGE), 36);
+        assert_eq!(mp_cost(&rifle, FireMode::Autoshot, &IMAGE), 60);
     }
 
     /// Очередь ДОРОЖЕ снапа: делители стоят не в том порядке, что подсказывают имена режимов;
@@ -503,13 +505,13 @@ mod tests {
     #[test]
     fn a_burst_costs_more_than_a_snap_shot() {
         let rifle = weapon(90, 3);
-        let snap = mp_cost(&rifle, FireMode::Snapshot);
-        let burst = mp_cost(&rifle, FireMode::Autoshot);
+        let snap = mp_cost(&rifle, FireMode::Snapshot, &IMAGE);
+        let burst = mp_cost(&rifle, FireMode::Autoshot, &IMAGE);
         assert!(
             burst > snap,
             "burst {burst} must cost more than snap {snap}"
         );
-        assert!(mp_cost(&rifle, FireMode::Aimed) > burst);
+        assert!(mp_cost(&rifle, FireMode::Aimed, &IMAGE) > burst);
     }
 
     /// Цена отвечает ЛЮБОМУ стволу и в очереди тоже — `sub_537EF0` не знает проверки `qty_in_auto_shot`.
@@ -518,13 +520,13 @@ mod tests {
     fn mp_cost_prices_autoshot_even_without_a_burst() {
         let pistol = weapon(20, 1);
         assert_eq!(
-            mp_cost(&pistol, FireMode::Autoshot),
+            mp_cost(&pistol, FireMode::Autoshot, &IMAGE),
             13,
             "trunc(20 / 1.5) — та же цена, что у любого другого ствола"
         );
         // Остальные два режима не затронуты.
-        assert_eq!(mp_cost(&pistol, FireMode::Aimed), 20);
-        assert_eq!(mp_cost(&pistol, FireMode::Snapshot), 8);
+        assert_eq!(mp_cost(&pistol, FireMode::Aimed, &IMAGE), 20);
+        assert_eq!(mp_cost(&pistol, FireMode::Snapshot, &IMAGE), 8);
     }
 
     /// Кнопочный гейт `sub_573180` → `sub_53BBB0` — ровно `qty_in_auto_shot > 1`: им отсечены 21 из
@@ -543,17 +545,26 @@ mod tests {
     /// Усечение к нулю, а не округление: `10 / 2.5` точно, `17 / 2.5 = 6.8` → `6`.
     #[test]
     fn the_divided_price_truncates_rather_than_rounding() {
-        assert_eq!(mp_cost(&weapon(10, 1), FireMode::Snapshot), 4);
-        assert_eq!(mp_cost(&weapon(17, 1), FireMode::Snapshot), 6);
-        assert_eq!(mp_cost(&weapon(112, 4), FireMode::Autoshot), 74);
+        assert_eq!(mp_cost(&weapon(10, 1), FireMode::Snapshot, &IMAGE), 4);
+        assert_eq!(mp_cost(&weapon(17, 1), FireMode::Snapshot, &IMAGE), 6);
+        assert_eq!(mp_cost(&weapon(112, 4), FireMode::Autoshot, &IMAGE), 74);
     }
 
-    /// Два делителя — зашитые значения исполняемого файла, НЕ строки `Scripts/pol/unit_inv.txt`;
-    /// тест не даёт «перенести их в конфиг, где им место», не заметив, что файл их не несёт.
+    /// Делители — строки `unit_inv.txt` (`snapshot_mps_factor`/`autoshot_mps_factor`), а не
+    /// константы: оверлей данных с другими делителями меняет цену. ⛔ Краснеет на зашитых 2.5/1.5.
     #[test]
-    fn the_mode_divisors_are_the_compiled_in_values() {
+    fn the_mode_divisors_come_from_unit_inv() {
         assert_eq!(SNAPSHOT_MP_FACTOR, 2.5);
         assert_eq!(AUTOSHOT_MP_FACTOR, 1.5);
+        let modded = UnitInvExtra {
+            snapshot_mps_factor: 4.0,
+            autoshot_mps_factor: 3.0,
+            ..IMAGE
+        };
+        let rifle = weapon(90, 3);
+        assert_eq!(mp_cost(&rifle, FireMode::Aimed, &modded), 90);
+        assert_eq!(mp_cost(&rifle, FireMode::Snapshot, &modded), 22);
+        assert_eq!(mp_cost(&rifle, FireMode::Autoshot, &modded), 30);
     }
 
     #[test]

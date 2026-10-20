@@ -769,7 +769,7 @@ impl GameScene {
             (loadout.weapon, loadout.fire_mode, loadout.rounds_spent);
         let (mp_at_pull, muzzle) = (loadout.mp_at_pull, loadout.muzzle);
         // Шаги 1 и 2 `attack::resolve_pull` вручную: `shot::mp_cost` оценивает РЕЖИМ (для любого ствола и в очереди; отказа «режим недоступен» нет).
-        let needed = shot::mp_cost(weapon, fire_mode);
+        let needed = shot::mp_cost(weapon, fire_mode, &self.level.unit_inv_extra());
         if needed > mp_at_pull {
             eprintln!(
                 "kdrport level {}: body {shooter_index} has {mp_at_pull} MP, needs {needed}",
@@ -1511,7 +1511,9 @@ impl GameScene {
             health: victim_health,
             vehicle: victim_body.is_vehicle,
         };
+        let extra = self.level.unit_inv_extra();
         let resolved = attack::resolve_certain_hit(
+            &extra,
             &shooter,
             &victim_target,
             bullet.accuracy_percent,

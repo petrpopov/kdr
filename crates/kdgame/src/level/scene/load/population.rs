@@ -1757,6 +1757,15 @@ fn build_fresh_placement(
         // `fibre` и `levelup_rise` — только людям: штраф морали (`sub_5274C0`) и очки за уровень (`sub_527530`).
         fibre: person_row.map_or(0.0, |person| person.fibre),
         levelup_rise: person_row.map_or(0, |person| person.levelup_rise),
+        // Пороги ИИ-позиции — колонки `ai_min_damage`/`ai_min_accuracy` строки человека (`sub_5B23E0(я)`); у не-людей строки нет — умолчания `sub_5193A0`.
+        ai_min_damage: person_row.map_or(
+            crate::logic::people::AI_MIN_DAMAGE_PERCENT_DEFAULT * 0.01_f32,
+            |person| person.ai_min_damage,
+        ),
+        ai_min_accuracy: person_row
+            .map_or(crate::logic::people::AI_MIN_ACCURACY_DEFAULT, |person| {
+                person.ai_min_accuracy
+            }),
         // Режим, с которого стартует каждое тело (`PopulationPlacement::fire_mode`: поле тела, не сцены).
         fire_mode: accuracy::FireMode::Aimed,
         // Свежее тело цело, `sub_526B50` и так сбрасывает пять слотов при полном здоровье: штраф нулевой по обоим путям.

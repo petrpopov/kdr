@@ -24,7 +24,7 @@ use crate::logic::items::{AmmoInfo, ArmorInfo, WeaponInfo};
 use crate::logic::pick::BodyCandidate;
 use crate::logic::rng::Lehmer;
 use crate::logic::shot::{self, LineOfFire};
-use crate::logic::unit_inv::UnitInv;
+use crate::logic::unit_inv::{UnitInv, UnitInvExtra};
 use crate::logic::world_trace::RayCast;
 use glam::Vec3;
 
@@ -202,13 +202,21 @@ pub struct BulletResolved {
 /// его броня, его сопротивления, дистанция его цилиндра. `roll = None`: броска не было, в трейсе прилёта это читается как «certain».
 #[must_use]
 pub fn resolve_certain_hit(
+    extra: &UnitInvExtra,
     shooter: &Shooter,
     target: &Target,
     accuracy_percent: i32,
     distance: f32,
     rng: &mut Lehmer,
 ) -> BulletResolved {
-    let (zone, block) = hit_block(shooter, target, distance, damage_falloff(shooter.ammo), rng);
+    let (zone, block) = hit_block(
+        extra,
+        shooter,
+        target,
+        distance,
+        damage_falloff(shooter.ammo),
+        rng,
+    );
     let total = block.total;
     let mut health_after = target.health;
     health_after.apply_delta(-block.health_lost);
@@ -226,6 +234,7 @@ pub fn resolve_certain_hit(
 
 /// Зона и блок урона одного попадания по посетителю цели: человек — `sub_584D60` (бросок зоны `sub_584AF0` — второй бросок пули — и три слота с бронёй, [`damage::apply_block`]); техника — `sub_585100` (слот 1, только затухание, БЕЗ броска зоны, [`damage::apply_tech_block`]).
 fn hit_block(
+    extra: &UnitInvExtra,
     shooter: &Shooter,
     target: &Target,
     distance: f32,
@@ -236,7 +245,7 @@ fn hit_block(
     if target.vehicle {
         return (None, damage::apply_tech_block(slots, distance, falloff));
     }
-    let zone = hit_zone::roll_zone(rng);
+    let zone = hit_zone::roll_zone(rng, extra);
     (
         Some(zone),
         damage::apply_block(
@@ -343,7 +352,7 @@ pub fn resolve_pull(
     rng: &mut Lehmer,
 ) -> Result<PullResolved, ShotRejected> {
     // Шаг 1: цена режима. `sub_537EF0` отвечает ЛЮБОМУ стволу и в режиме очереди тоже (без `qty_in_auto_shot`, она живёт только на кнопке, `shot::burst_available`), поэтому отказа «режим недоступен» здесь быть не может: прежний `ShotRejected::ModeUnavailable` был лазейкой порта, через которую однозарядный ствол в очереди отказывал выстрел целиком.
-    let needed = shot::mp_cost(shooter.weapon, mode);
+    let needed = shot::mp_cost(shooter.weapon, mode, &inv.extra);
 
     // Шаг 2: хватает ли очков хода. Гейт БОЕВОЙ: гейт фабрики `sub_528330` отказывает кодом `3` (`gf_no_mps`) РОВНО когда `ОЗ < цены И идёт бой` ({ПСК sub_528330}: допуск `mp >= sub_537EF0(режим) || sub_5C3800() != 0` → код 0; та же пара сравнений в готовности реакции `sub_528110`,
     // {ДИЗ 0x5281C9..0x5281D8}, и в панельном `sub_568A90` → `aui_no_movepnts`). Вне боя выстрел ОЗ не спрашивает. `combat` — боевая ветка вызывающего (`GameScene::combat_mode`, инверсия `sub_5C3800`); `true` у `resolve_shot` сохраняет поведение его потребителей (AI-ход стреляет только в бою).
@@ -420,7 +429,7 @@ pub fn resolve_pull(
 
         // Шаг 7: попадание. 7a: ГДЕ попало: зона — второй независимый бросок (`sub_584AF0`) и только при установленном попадании; промах не должен его тратить, иначе генератор расходится с оригиналом со следующего выстрела.
         // 7b: блок урона: ТРИ слота из оружия И патрона, каждый масштабируется бронёй и дальностью и применяется по своему типу (асимметрию слота 1 и двух других несёт `damage::apply_block`). Пересобирается на пулю: это половина очереди, которую порт пропускал. Технику бьёт другой посетитель (`sub_585100`): без зоны и её броска ([`hit_block`]).
-        let (zone, block) = hit_block(shooter, target, distance, damage_falloff, rng);
+        let (zone, block) = hit_block(&inv.extra, shooter, target, distance, damage_falloff, rng);
 
         // 7c: применить дошедшее до пула HP; накопительно по очереди: вторая пуля бьёт пул, уже сниженный первой.
         health_after.apply_delta(-block.health_lost);
@@ -507,6 +516,7 @@ mod tests {
             strength_wisdom_max: 220,
             strength_accuracy_max: 190,
             accuracy_drive_max: 250,
+            extra: crate::logic::unit_inv::UnitInvExtra::IMAGE,
         };
         let shooter = Shooter {
             muzzle: Vec3::ZERO,
@@ -698,6 +708,7 @@ mod tests {
             strength_wisdom_max: 220,
             strength_accuracy_max: 190,
             accuracy_drive_max: 250,
+            extra: crate::logic::unit_inv::UnitInvExtra::IMAGE,
         };
         let distance = 10.0;
 

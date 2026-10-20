@@ -73,6 +73,7 @@ fn unit_inv(factor1: f32, factor2: f32, factor3: f32, run: f32, crouch: f32) -> 
         strength_wisdom_max: 220,
         strength_accuracy_max: 190,
         accuracy_drive_max: 250,
+        extra: kdgame::logic::unit_inv::UnitInvExtra::IMAGE,
     }
 }
 
