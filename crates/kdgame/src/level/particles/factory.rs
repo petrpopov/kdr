@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// Порог квадрата длины направления двухточечного эффекта, ниже которого направление не
+/// нормируется (остаётся нулевым). Порт: защита от деления на ноль.
+const DIRECTION_SQUARED_EPSILON: f32 = 1e-12;
+
+/// Число частиц `GrenadeEffect` на единицу `density`: `density*8 + 1` (`sub_4D8240`).
+const GRENADE_PARTS_PER_DENSITY: f32 = 8.0;
+
+/// Число частиц `ExplosionSmokeEffect` на единицу `density`: `density*4 + 1` (`sub_4D7D00`).
+const EXPLOSION_SMOKE_PARTS_PER_DENSITY: f32 = 4.0;
+
+/// Соль зерна жребия квадранта атласа растущего пятна. Порт: своё зерно, чтобы жребий кадра не
+/// совпадал с жребиями самой системы.
+const UPSIZING_FRAME_SEED_SALT: u32 = 0x5EED_0003;
+
 impl ParticleSystem {
     /// Моделирует ли [`Self::from_def`] этот класс эффекта вообще, ничего не строя.
     ///
@@ -107,7 +121,7 @@ impl ParticleSystem {
             *axis = target - start;
             squared += *axis * *axis;
         }
-        if squared > 1e-12 {
+        if squared > DIRECTION_SQUARED_EPSILON {
             let inverse = 1.0 / squared.sqrt();
             for axis in &mut direction {
                 *axis *= inverse;
@@ -176,7 +190,7 @@ impl ParticleSystem {
                 SparkleParams::from_def(
                     def,
                     SparkleCount::PerDensity {
-                        per: 8.0,
+                        per: GRENADE_PARTS_PER_DENSITY,
                         base: 1.0,
                     },
                     SparkleKind::Grenade,
@@ -191,7 +205,7 @@ impl ParticleSystem {
                 SparkleParams::from_def(
                     def,
                     SparkleCount::PerDensity {
-                        per: 4.0,
+                        per: EXPLOSION_SMOKE_PARTS_PER_DENSITY,
                         base: 1.0,
                     },
                     SparkleKind::ExplosionSmoke,
@@ -224,7 +238,7 @@ impl ParticleSystem {
             ))),
             // id 18 и 19: один ctor `sub_4DF850` на оба пресета.
             "OneUpsizingSpot" | "TwoUpsizingSpot" => {
-                let mut frame_rng = Rng::new(ctx.seed ^ 0x5EED_0003);
+                let mut frame_rng = Rng::new(ctx.seed ^ UPSIZING_FRAME_SEED_SALT);
                 let uv = atlas_quadrant(&mut frame_rng);
                 Some(Self::UpsizingSpot(UpsizingSpotSystem::new(
                     def.param(0)?,

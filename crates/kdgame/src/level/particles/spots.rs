@@ -1,6 +1,36 @@
 //! Системы частиц: блёстки, блик объектива, второе вращающееся пятно, щит, линия-шар.
 
 use super::*;
+use crate::core::consts::BYTE_CHANNEL_MAX;
+
+/// Число искр `SpangleEffect` на единицу `density`: `(int)(30·density + 5)` (ctor `sub_4E33D0`).
+const SPANGLE_PARTS_PER_DENSITY: f32 = 30.0;
+
+/// Прибавка к числу искр `SpangleEffect`: `(int)(30·density + 5)` (ctor `sub_4E33D0`).
+const SPANGLE_COUNT_BASE: f32 = 5.0;
+
+/// Доля скорости полёта, которую частица несёт при рождении: `0.8·dir + W` у искр `SpangleEffect`
+/// и `0.8·скорость_полёта + W` у шаров `LineBallEffect` (слот 10 обоих классов).
+const VELOCITY_CARRY: f32 = 0.8;
+
+/// Доля жизни щита-вспышки на подъём яркости: до 20 % (слот 1 `sub_4EE070`).
+const SHIELD_RISE_SHARE: f32 = 0.2;
+
+/// Крутизна подъёма вспышки щита: `5t/L` (слот 1 `sub_4EE070`).
+const SHIELD_RISE_GAIN: f32 = 5.0;
+
+/// Крутизна спада вспышки щита: `1.25·(L−t)/L` (слот 1 `sub_4EE070`; на стыке `0.8L·1.25/L = 1.0`).
+const SHIELD_FALL_GAIN: f32 = 1.25;
+
+/// Насколько темнеет последнее кольцо щита: серый `(255 − 240·k/CirclesNum)/255` (слот 10
+/// `sub_4EE260`).
+const SHIELD_CIRCLE_GRAY_DROP: f32 = 240.0;
+
+/// Число шаров `LineBallEffect` на единицу `density`: `(int)(density·40 + 4)` (ctor `sub_4E3060`).
+const LINE_BALL_PARTS_PER_DENSITY: f32 = 40.0;
+
+/// Прибавка к числу шаров `LineBallEffect`: `(int)(density·40 + 4)` (ctor `sub_4E3060`).
+const LINE_BALL_COUNT_BASE: f32 = 4.0;
 
 /// `SpangleEffect` (id 8) — «искры» взрывных трассеров
 /// (`trace_*_explosive`/`trace_fiery`/`trace_shock`). Разведка (vtable `0x68B674`, объект 0xB0;
@@ -55,7 +85,7 @@ impl SpangleSystem {
         density: f32,
         seed: u32,
     ) -> Self {
-        let count = (30.0 * density + 5.0) as i64 as usize;
+        let count = (SPANGLE_PARTS_PER_DENSITY * density + SPANGLE_COUNT_BASE) as i64 as usize;
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         let distance = (dx * dx + dy * dy + dz * dz).sqrt();
         let flight_time = if vel_factor > 0.0 {
@@ -79,18 +109,18 @@ impl SpangleSystem {
                     rng.signed_unit() * 2.0,
                     rng.signed_unit() * 2.0,
                 );
-                let scale = 0.4 + rng.unit() * 0.6;
+                let scale = ROLL_FLOOR + rng.unit() * ROLL_SPAN;
                 let size_roll = scale * size;
-                let life_roll = (0.4 + rng.unit() * 0.6) * life_time;
+                let life_roll = (ROLL_FLOOR + rng.unit() * ROLL_SPAN) * life_time;
                 Spangle {
                     birth_pos: from,
                     birth: 0.0,
                     life: life_roll,
                     size: size_roll,
                     velocity: [
-                        0.8 * dir[0] + to[2] * r2 - to[1] * r1,
-                        0.8 * dir[1] + to[0] * r1 - to[2] * r3,
-                        0.8 * dir[2] + to[1] * r3 - to[0] * r2,
+                        VELOCITY_CARRY * dir[0] + to[2] * r2 - to[1] * r1,
+                        VELOCITY_CARRY * dir[1] + to[0] * r1 - to[2] * r3,
+                        VELOCITY_CARRY * dir[2] + to[1] * r3 - to[0] * r2,
                     ],
                 }
             })
@@ -539,11 +569,11 @@ impl ShieldSystem {
 
     /// Множитель вспышки (слот 1): подъём `5t/L` до 20 % жизни, затем спад `1.25·(L−t)/L` (на стыке непрерывен: 0.8L·1.25/L = 1.0).
     pub(super) fn flash_factor(&self, elapsed: f32) -> f32 {
-        let fifth = self.life_time * 0.2;
+        let fifth = self.life_time * SHIELD_RISE_SHARE;
         if elapsed <= fifth {
-            elapsed * 5.0 / self.life_time
+            elapsed * SHIELD_RISE_GAIN / self.life_time
         } else {
-            (self.life_time - elapsed) * 1.25 / self.life_time
+            (self.life_time - elapsed) * SHIELD_FALL_GAIN / self.life_time
         }
     }
 
@@ -561,7 +591,9 @@ impl ShieldSystem {
         let mut sprites = Vec::with_capacity(self.points * self.circles);
         for k in 0..self.circles {
             let radius = self.dx * (k + 1) as f32;
-            let gray = (255.0 - 240.0 * k as f32 / self.circles as f32) / 255.0;
+            let gray = (BYTE_CHANNEL_MAX
+                - SHIELD_CIRCLE_GRAY_DROP * k as f32 / self.circles as f32)
+                / BYTE_CHANNEL_MAX;
             let color = [gray * flash; 4];
             for i in 0..self.points {
                 let phi = std::f32::consts::TAU * i as f32 / self.points as f32;
@@ -661,7 +693,7 @@ impl LineBallSystem {
         density: f32,
         seed: u32,
     ) -> Self {
-        let count = (40.0 * density + 4.0) as i64 as usize;
+        let count = (LINE_BALL_PARTS_PER_DENSITY * density + LINE_BALL_COUNT_BASE) as i64 as usize;
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         let distance = (dx * dx + dy * dy + dz * dz).sqrt();
         let flight_time = if vel_factor > 0.0 {
@@ -680,7 +712,7 @@ impl LineBallSystem {
         // Слот 10: жребий жизни, затем три жребия креста (в порядке r1, r2, r3).
         let balls = (0..count)
             .map(|_| {
-                let life = (0.4 + rng.unit() * 0.6) * part_life_time;
+                let life = (ROLL_FLOOR + rng.unit() * ROLL_SPAN) * part_life_time;
                 let (r1, r2, r3) = (
                     rng.signed_unit() * width,
                     rng.signed_unit() * width,
@@ -691,9 +723,9 @@ impl LineBallSystem {
                     birth: 0.0,
                     life,
                     velocity: [
-                        0.8 * velocity[0] + dir[2] * r2 - dir[1] * r3,
-                        0.8 * velocity[1] + dir[0] * r3 - dir[2] * r1,
-                        0.8 * velocity[2] + dir[1] * r1 - dir[0] * r2,
+                        VELOCITY_CARRY * velocity[0] + dir[2] * r2 - dir[1] * r3,
+                        VELOCITY_CARRY * velocity[1] + dir[0] * r3 - dir[2] * r1,
+                        VELOCITY_CARRY * velocity[2] + dir[1] * r1 - dir[0] * r2,
                     ],
                 }
             })
