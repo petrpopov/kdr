@@ -233,6 +233,15 @@ pub struct SoundCue {
     pub percent: i32,
 }
 
+/// Нижняя доля периода болтовни при назначении следующего срока: `(rand01·0.2 + 0.9)·период`,
+/// `{ДИЗ sub_44A570}` `double 0.9` по VA `0x6849F0` (порт считает во `f32`).
+const CHATTER_JITTER_BASE: f32 = 0.9;
+/// Размах случайной доли периода болтовни: `double 0.2` по VA `0x682110` (`{ДИЗ sub_44A570}`).
+const CHATTER_JITTER_SPAN: f32 = 0.2;
+/// Предел перебросов жребия, пока выпадает прошлая запись: число порта (у оригинала цикл без
+/// предела), страховка от бесконечного цикла на испорченном генераторе.
+const CHATTER_REROLL_GUARD: i32 = 64;
+
 impl SoundCue {
     /// `index`-е имя как путь VFS (`sounds/units/<name>.wav`).
     #[must_use]
@@ -1318,7 +1327,7 @@ impl SoundBridge {
         if let Some(last) = pool.last {
             // `while (*(this+4) != -1) { if (v4 == 1) break; if (i != last) break; i = rand()%v4; }`
             let mut guard = 0;
-            while len > 1 && index == last && guard < 64 {
+            while len > 1 && index == last && guard < CHATTER_REROLL_GUARD {
                 index = pool.rng.next_u15() as usize % len;
                 guard += 1;
             }
@@ -1327,7 +1336,7 @@ impl SoundBridge {
         let flat = pool.flat;
         let position = pool.position;
         pool.last = Some(index);
-        let jitter = (0.9 + 0.2 * pool.rng.unit()) * pool.interval;
+        let jitter = (CHATTER_JITTER_BASE + CHATTER_JITTER_SPAN * pool.rng.unit()) * pool.interval;
         pool.next_at += jitter.max(0.0);
 
         // sub_4489D0: прежний голос этого банка гасится, новый занимает место; голос паркуется как
@@ -1408,14 +1417,14 @@ impl SoundBridge {
         if let Some(last) = clock.last {
             // `for (i = rand() % n; last != -1; i = rand() % n) { if (n == 1) break; if (i != last) break; }`
             let mut guard = 0;
-            while len > 1 && index == last && guard < 64 {
+            while len > 1 && index == last && guard < CHATTER_REROLL_GUARD {
                 index = draw(roll);
                 guard += 1;
             }
         }
         clock.last = Some(index);
         self.chatter_started_at = Some(now);
-        clock.next_at += (roll() * 0.2 + 0.9) * period;
+        clock.next_at += (roll() * CHATTER_JITTER_SPAN + CHATTER_JITTER_BASE) * period;
         let variant = unit_variant_path(&names[index]);
         // {ДАН} `sub_447440` пишет в запись `random sound` байты из `0x683EAC`: `+5` (CYCLED) = 0, `+4` (плоская) = 1, поэтому `sub_448890(…, 0)` берёт группу `character2d` — ОДНОКРАТНУЮ. Группа `charactercycled2d` несёт `repeat;` и играла бы одну фразу по кругу.
         let group = character_bank(flat, false);
