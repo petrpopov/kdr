@@ -41,7 +41,10 @@ mod tests {
     #[test]
     fn tau_replacements_keep_the_bits() {
         assert_eq!(std::f32::consts::TAU.to_bits(), 0x40C9_0FDB);
-        assert_eq!((std::f32::consts::TAU as f64).to_bits(), 0x4019_21FB_6000_0000);
+        assert_eq!(
+            (std::f32::consts::TAU as f64).to_bits(),
+            0x4019_21FB_6000_0000
+        );
     }
 
     #[test]

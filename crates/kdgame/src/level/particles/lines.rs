@@ -3,6 +3,11 @@
 use super::*;
 use crate::core::consts::BYTE_CHANNEL_MAX;
 
+/// Насколько темнеет последняя точка вращающегося пятна: серый
+/// `(255 − 200·i·Ring/(Spots·Ring))/255` по номеру точки (`RotateSpotEffect`, ctor `sub_4DF240`;
+/// адрес сабмита не выяснен).
+const ROTATE_SPOT_GRAY_DROP: f32 = 200.0;
+
 /// `LineEffect` (id 1) — трассер-линия между ДВУМЯ точками. Колонки (`sub_4DCBD0`, копировщик `sub_498E10`): `Length` (+28) `WidthFirst` (+32) `WidthSecond` (+36) `VelFactor` (+40); ширины — ПОЛУширины (полная ширина квада = 2W).
 ///
 /// Тело рендера прочитано (`classes/LineEffect.c`: ctor — 4 вершины; слот 1 `sub_4DE5C0` — движение, слот 2 `sub_4DE0F0` — геометрия, слот 10 `sub_4DEB20` — UV/старт): за выстрел летит ОДИН штрих длиной `Length`, не цепочка сегментов. Движение (`sub_4DE5C0`): `elapsed = t − birth`; `life = (dist + Length)/VelFactor` (+136); голова = старт + `VelFactor·elapsed` по `normalize(to−from)` (vel = dir·VelFactor, +164..172), прижатая к цели, когда от хвоста до цели осталось меньше `Length` (при `dist < Length` — с первого кадра); хвост = голова − dir·`Length`, но не раньше старта; `elapsed ≥ life` — штрих умер. UV (`sub_4DEB20`) приклеены к штриху: голова 0, хвост 1. Цвет вершин `0xFFFFFFFF`: весь цвет от материала (add-blend + clampmap).
@@ -66,7 +71,10 @@ impl LineSystem {
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         let distance = self.distance();
-        if distance <= 1e-6 || self.length <= 1e-6 || self.vel_factor <= 0.0 {
+        if distance <= DIRECTION_EPSILON
+            || self.length <= DIRECTION_EPSILON
+            || self.vel_factor <= 0.0
+        {
             return Vec::new();
         }
         let axis = [
@@ -120,7 +128,10 @@ impl LineSystem {
     #[must_use]
     pub fn particle_count(&self) -> usize {
         // ОДИН квад на выстрел (ctor `LineEffect`: 4 вершины).
-        if self.distance() > 1e-6 && self.length > 1e-6 && self.vel_factor > 0.0 {
+        if self.distance() > DIRECTION_EPSILON
+            && self.length > DIRECTION_EPSILON
+            && self.vel_factor > 0.0
+        {
             1
         } else {
             0
@@ -852,9 +863,10 @@ impl RotateSpotSystem {
             // Сабмит: размер и цвет — по номеру ТОЧКИ (обновляются на j, кратном N).
             let size = self.size_first
                 - (self.size_first - self.size_last) * (i as f32 / self.spots.max(1) as f32);
-            let gray = (255.0
-                - 200.0 * (i as f32 * self.ring as f32) / (self.spots.max(1) * self.ring) as f32)
-                / 255.0;
+            let gray = (BYTE_CHANNEL_MAX
+                - ROTATE_SPOT_GRAY_DROP * (i as f32 * self.ring as f32)
+                    / (self.spots.max(1) * self.ring) as f32)
+                / BYTE_CHANNEL_MAX;
             let color = [gray, gray, gray, gray];
             for j in 0..self.ring {
                 // Драу: кольцо j = rotate(офсет, dir, 2πj/N)·множитель[j]; j=0 — центр без множителя.

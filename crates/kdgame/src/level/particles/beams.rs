@@ -2,6 +2,29 @@
 
 use super::*;
 
+/// Прибавка к числу эмиттеров «летающего цилиндра»: `(int)(density·MaxPartNum + 5)`
+/// ({ДИЗ sub_4D2A50}, база `dword_68B200` = 5).
+const FLY_CYLINDER_COUNT_BASE: f32 = 5.0;
+
+/// Разброс вертикальной скорости эмиттера цилиндра: `±(VelH·(1+rand01·0.2))` ({ДИЗ sub_4D5090}).
+const FLY_CYLINDER_VERTICAL_SPREAD: f32 = 0.2;
+
+/// Разброс угловой скорости эмиттера цилиндра: `±(VelAlpha·(1+rand01·0.3))` ({ДИЗ sub_4D5090}).
+const FLY_CYLINDER_ANGULAR_SPREAD: f32 = 0.3;
+
+/// Амплитуда ежетикового дрожания точек молнии: `база + (1−2·rand01)·0.3` по каждой оси
+/// ({ДИЗ sub_4DE3F0}).
+const LIGHTNING_JITTER: f32 = 0.3;
+
+/// Доля жизни молнии до начала затухания: серый фейд идёт последние 35 % ({ДИЗ sub_4DE3F0}).
+const LIGHTNING_FADE_START: f32 = 0.65;
+
+/// Доля жизни молнии, за которую серый спадает до нуля: `(L−t)/(0.35·L)` ({ДИЗ sub_4DE3F0}).
+const LIGHTNING_FADE_SHARE: f32 = 0.35;
+
+/// Подъём декали `blood` над точкой: `z + 0.1` ({ДИЗ sub_49CE60} case 31, ветка `blood`).
+const BLOOD_MARK_LIFT: f32 = 0.1;
+
 /// `FlyCylinderEffect` (id 44) — «летающий цилиндр» щита (`spc_shield`/`spc_advanced_shield`;
 /// LONG_LIVED). Разведка (ctor `sub_4D2A50`, тик `sub_4D4190`, старт `sub_4D5090`; vtable
 /// `0x68B1B0`; фабрика `sub_49EA10` case 0x2C):
@@ -69,16 +92,17 @@ impl FlyCylinderSystem {
         density: f32,
         seed: u32,
     ) -> Self {
-        let count = (max_part_num * density + 5.0) as i64 as usize;
+        let count = (max_part_num * density + FLY_CYLINDER_COUNT_BASE) as i64 as usize;
         let mut rng = Rng::new(seed);
         let emitters = (0..count)
             .map(|_| {
                 let angle = rng.angle();
                 let start_height = rng.unit() * height;
-                let vertical =
-                    vel_h * (1.0 + rng.unit() * 0.2) * if rng.unit() > 0.5 { 1.0 } else { -1.0 };
+                let vertical = vel_h
+                    * (1.0 + rng.unit() * FLY_CYLINDER_VERTICAL_SPREAD)
+                    * if rng.unit() > 0.5 { 1.0 } else { -1.0 };
                 let angular = vel_alpha
-                    * (1.0 + rng.unit() * 0.3)
+                    * (1.0 + rng.unit() * FLY_CYLINDER_ANGULAR_SPREAD)
                     * if rng.unit() > 0.5 { 1.0 } else { -1.0 };
                 FlyEmitter {
                     angle,
@@ -300,9 +324,9 @@ impl LightningSystem {
         }
         // Тик `sub_4DE3F0`: ПЕРЕЗАПИСЬ `точка = база + (1−2·rand01)·0.3` по трём осям (читает `+58`, пишет `+54`): шум не копится, ломаная остаётся вокруг прямой.
         for (point, base) in self.points.iter_mut().zip(&self.base) {
-            point[0] = base[0] + self.rng.signed_unit() * 0.3;
-            point[1] = base[1] + self.rng.signed_unit() * 0.3;
-            point[2] = base[2] + self.rng.signed_unit() * 0.3;
+            point[0] = base[0] + self.rng.signed_unit() * LIGHTNING_JITTER;
+            point[1] = base[1] + self.rng.signed_unit() * LIGHTNING_JITTER;
+            point[2] = base[2] + self.rng.signed_unit() * LIGHTNING_JITTER;
         }
     }
 
@@ -316,8 +340,8 @@ impl LightningSystem {
         if elapsed >= self.life_time || self.points.is_empty() {
             return Vec::new();
         }
-        let gray = if elapsed > self.life_time * 0.65 {
-            ((self.life_time - elapsed) / (self.life_time * 0.35)).clamp(0.0, 1.0)
+        let gray = if elapsed > self.life_time * LIGHTNING_FADE_START {
+            ((self.life_time - elapsed) / (self.life_time * LIGHTNING_FADE_SHARE)).clamp(0.0, 1.0)
         } else {
             1.0
         };
@@ -518,7 +542,7 @@ impl DirectExplosionSystem {
         let mut rng = Rng::new(seed);
         let particles = (0..part_num)
             .map(|_| {
-                let thrust = vel_factor * (0.4 + rng.unit() * 0.6);
+                let thrust = vel_factor * (ROLL_FLOOR + rng.unit() * ROLL_SPAN);
                 ExplosionPuff {
                     birth: 0.0,
                     life: life_time,
@@ -833,7 +857,7 @@ impl MarkSystem {
             life_time,
             origin: match kind {
                 // `blood` кладёт декаль на z+0.1 над точкой ({ДИЗ} case 31 blood-ветка).
-                MarkKind::Blood => [origin[0], origin[1], origin[2] + 0.1],
+                MarkKind::Blood => [origin[0], origin[1], origin[2] + BLOOD_MARK_LIFT],
                 _ => origin,
             },
             fade_time: None,

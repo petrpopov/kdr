@@ -2,6 +2,43 @@
 
 use super::*;
 
+/// Множитель линейного конгруэнтного `rand()` MSVC (`seed = seed * 214013 + 2531011`): библиотечный
+/// генератор, которым пользуется оригинал; порт повторяет его формулу (см. [`Rng`]).
+const MSVC_RAND_MULTIPLIER: u32 = 214_013;
+
+/// Приращение того же генератора MSVC `rand()`.
+const MSVC_RAND_INCREMENT: u32 = 2_531_011;
+
+/// `RAND_MAX` MSVC: выход `rand()` — 15 бит.
+const MSVC_RAND_MAX: u32 = 0x7FFF;
+
+/// `1/32768` записью оригинала (`rand() * 0.000030517578`): перевод `rand()` в `[0, 1)`.
+const RAND_TO_UNIT: f32 = 0.000_030_517_578;
+
+/// `2/32768` записью оригинала (`1.0 - rand() * 0.000061035156`): перевод `rand()` в `(-1, 1]`.
+const RAND_TO_SIGNED_UNIT: f32 = 0.000_061_035_156;
+
+/// Число квадрантов атласа 2×2: `switch ((int)(rand01 * 4.0))` в `start()` систем с атласом
+/// (`FireEffect`, `SmokeEffect`, `HeavySmokeEffect`, `TailEffect`); тем же жребием выбирается кадр
+/// капли `MeatEffect`.
+pub(super) const ATLAS_QUADRANTS: f32 = 4.0;
+
+/// Потолок числа частиц одной системы. Порт: защита от битых данных, чтобы строка таблицы не могла
+/// запросить неограниченную аллокацию (наибольший поставочный `MaxPartNum` — 1500, `small_fountain`).
+pub(super) const MAX_SYSTEM_PARTICLES: usize = 4096;
+
+/// Порог «нулевой» длины направления или отрезка. Порт: защита от деления на ноль при совпавших
+/// точках, у оригинала такой проверки не найдено.
+pub(super) const DIRECTION_EPSILON: f32 = 1e-6;
+
+/// Нижняя граница жребия `0.4 + 0.6·rand01` (диапазон `[0.4, 1.0)`): размер и жизнь искр
+/// `SpangleEffect` и шаров `LineBallEffect` (слот 10 их классов, `spots.rs`), тяга `DirectExplosion`
+/// ({ВЫВ}, `beams.rs`).
+pub(super) const ROLL_FLOOR: f32 = 0.4;
+
+/// Ширина того же жребия: `0.4 + 0.6·rand01`, см. [`ROLL_FLOOR`].
+pub(super) const ROLL_SPAN: f32 = 0.6;
+
 /// Сишный `rand()` оригинала, воспроизведённый, чтобы захват порта был детерминирован, а тест мог назвать точное ожидаемое значение. Генератор MSVC: 32-битный LCG, выход — биты 16..30.
 ///
 /// Воспроизводить настоящий ПОТОК оригинала бессмысленно (он зависит от того, сколько раз игра звала `rand()` раньше), так что это не претензия на точность: тот же дешёвый генератор с явным зерном на систему, чтобы каждый тест и захват были стабильны.
@@ -16,18 +53,21 @@ impl Rng {
 
     /// `rand()`: целое в `0..=32767`.
     pub(super) fn next_u15(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(214_013).wrapping_add(2_531_011);
-        (self.0 >> 16) & 0x7FFF
+        self.0 = self
+            .0
+            .wrapping_mul(MSVC_RAND_MULTIPLIER)
+            .wrapping_add(MSVC_RAND_INCREMENT);
+        (self.0 >> 16) & MSVC_RAND_MAX
     }
 
     /// `rand() * 0.000030517578` — собственная запись оригинала для `rand()/32768`, в `[0,1)`.
     pub(super) fn unit(&mut self) -> f32 {
-        self.next_u15() as f32 * 0.000_030_517_578
+        self.next_u15() as f32 * RAND_TO_UNIT
     }
 
     /// `1.0 - rand() * 0.000061035156` — собственная запись оригинала для знакового единичного, в `(-1,1]`.
     pub(super) fn signed_unit(&mut self) -> f32 {
-        1.0 - self.next_u15() as f32 * 0.000_061_035_156
+        1.0 - self.next_u15() as f32 * RAND_TO_SIGNED_UNIT
     }
 
     /// Полный оборот фазы. Декомпилятор потерял множитель в вызовах `cosf`/`sinf` у помощников спавна, но `start()` у `FireEffect` (`sub_4D75B0`) пишет его явно как `rand01 * 2*pi`, и все четыре спавнера делят эту форму.
@@ -96,7 +136,7 @@ pub(super) const FULL_UV: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
 /// Выбирает один квадрант атласа 2×2: `switch ((int)(rand01 * 4.0))` в `start()` каждой системы.
 pub(super) fn atlas_quadrant(rng: &mut Rng) -> [f32; 4] {
-    let (u, v) = match (rng.unit() * 4.0) as u32 {
+    let (u, v) = match (rng.unit() * ATLAS_QUADRANTS) as u32 {
         0 => (0.0, 0.0),
         1 => (0.5, 0.0),
         2 => (0.0, 0.5),
@@ -110,7 +150,7 @@ pub(super) fn particle_count(max_part_num: f32, density: f32, base: f32) -> usiz
     let count = max_part_num.mul_add(density, base);
     if count.is_finite() && count >= 1.0 {
         // Зажато, чтобы битые поставочные данные не могли запросить неограниченную аллокацию; наибольший поставочный `MaxPartNum` — 1500 (`small_fountain`), так что граница далеко выше настоящих данных.
-        (count as usize).min(4096)
+        (count as usize).min(MAX_SYSTEM_PARTICLES)
     } else {
         0
     }
