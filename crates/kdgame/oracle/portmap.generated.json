@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12568,
+  "entries": 12575,
   "distinct_addresses": 5377,
-  "distinct_symbols": 3657,
+  "distinct_symbols": 3658,
   "wired_false": 157,
   "verified_gold": 585,
   "verified_test": 5761,
-  "verified_none": 6222,
+  "verified_none": 6229,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1906,7 +1906,7 @@
   {
    "rva_fn": "sub_409FC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:741",
+   "at": "crates/kdgame/src/core/config.rs:745",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -7011,8 +7011,19 @@
   },
   {
    "rva_fn": "sub_436BC0",
+   "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:388",
+   "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_436BC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:396",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:415",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -7023,7 +7034,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::usable_object_on_hex",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:412",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:431",
    "role": "Имя зарегистрированного `use`-объекта, чьи клетки содержат `hex`, — замена порта kind-4 пика оригинала ([`Self::cursor_target`]: обоснование и конъюнкт `sub_436BC0`). Открытость объекта из руки больше НЕ исключает (комме",
    "verified": "test",
    "wired": true,
@@ -7034,7 +7045,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor_hints::GameScene::object_hint_label",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:398",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:402",
    "role": "Подпись курсора над объектом — `sub_567540` {ДИЗ}: `sub_522080` берёт подпись `use` (`str_res`, `sub_5230E0`), только если `sub_436BC0` = «есть `use`, есть свойство двери, `IsClosed()`» ([`crate::logic::doors::Doors::is_",
    "verified": "none",
    "wired": true,
@@ -21963,7 +21974,7 @@
   {
    "rva_fn": "sub_47AB80",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_quad",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:212",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:216",
    "role": "≙ `sub_47AB80`: путь картинки курсора и прямоугольник, куда её положить ([`crate::level::cursor_draw::cursor_blit`] поверх [`CursorState::table`]). `None`, когда рисовать нечего: мышь ещё не приходила, `Cursors.txt` не п",
    "verified": "none",
    "wired": true,
@@ -22117,7 +22128,7 @@
   {
    "rva_fn": "sub_47AF90",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:248",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:252",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -23437,7 +23448,7 @@
   {
    "rva_fn": "sub_480740",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:741",
+   "at": "crates/kdgame/src/core/config.rs:745",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -26554,7 +26565,7 @@
   {
    "rva_fn": "sub_48EFE0",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:478",
+   "at": "crates/kdgame/src/core/config.rs:482",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -26576,7 +26587,7 @@
   {
    "rva_fn": "sub_48F03D",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:478",
+   "at": "crates/kdgame/src/core/config.rs:482",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -26598,7 +26609,7 @@
   {
    "rva_fn": "sub_48F080",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:501",
+   "at": "crates/kdgame/src/core/config.rs:505",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "none",
    "wired": true,
@@ -26620,7 +26631,7 @@
   {
    "rva_fn": "sub_48F0A3",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:501",
+   "at": "crates/kdgame/src/core/config.rs:505",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "none",
    "wired": true,
@@ -26642,7 +26653,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:652",
+   "at": "crates/kdgame/src/core/config.rs:656",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26653,7 +26664,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:858",
+   "at": "crates/kdgame/src/core/config.rs:862",
    "role": "`sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, \"wt\")`, затем ВСЕ",
    "verified": "test",
    "wired": true,
@@ -26664,7 +26675,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:975",
+   "at": "crates/kdgame/src/core/config.rs:979",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -26774,7 +26785,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:652",
+   "at": "crates/kdgame/src/core/config.rs:656",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26785,7 +26796,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:1007",
+   "at": "crates/kdgame/src/core/config.rs:1011",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -26895,7 +26906,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:780",
+   "at": "crates/kdgame/src/core/config.rs:784",
    "role": "Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа",
    "verified": "gold",
    "wired": true,
@@ -26972,7 +26983,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:652",
+   "at": "crates/kdgame/src/core/config.rs:656",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26994,7 +27005,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:983",
+   "at": "crates/kdgame/src/core/config.rs:987",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "none",
    "wired": true,
@@ -27005,7 +27016,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:966",
+   "at": "crates/kdgame/src/core/config.rs:970",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -27126,7 +27137,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:741",
+   "at": "crates/kdgame/src/core/config.rs:745",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -27137,7 +27148,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:652",
+   "at": "crates/kdgame/src/core/config.rs:656",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27159,7 +27170,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:983",
+   "at": "crates/kdgame/src/core/config.rs:987",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "none",
    "wired": true,
@@ -27170,7 +27181,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:975",
+   "at": "crates/kdgame/src/core/config.rs:979",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -27313,7 +27324,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:652",
+   "at": "crates/kdgame/src/core/config.rs:656",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27324,7 +27335,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::RETIRED_KEYS",
-   "at": "crates/kdgame/src/core/config.rs:243",
+   "at": "crates/kdgame/src/core/config.rs:245",
    "role": "Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mip",
    "verified": "test",
    "wired": true,
@@ -27346,7 +27357,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:1007",
+   "at": "crates/kdgame/src/core/config.rs:1011",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -27357,7 +27368,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:966",
+   "at": "crates/kdgame/src/core/config.rs:970",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -27368,7 +27379,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::init_registry",
-   "at": "crates/kdgame/src/core/config.rs:666",
+   "at": "crates/kdgame/src/core/config.rs:670",
    "role": "Явно засевает [`registry`] ≙ `sub_4908A0` + наложение файла до любого чтения; вызывается один раз из",
    "verified": "test",
    "wired": true,
@@ -27379,7 +27390,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::registered_default",
-   "at": "crates/kdgame/src/core/config.rs:384",
+   "at": "crates/kdgame/src/core/config.rs:388",
    "role": "Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.",
    "verified": "test",
    "wired": true,
@@ -30606,7 +30617,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:741",
+   "at": "crates/kdgame/src/core/config.rs:745",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -30617,7 +30628,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::GAMMA_MIN",
-   "at": "crates/kdgame/src/core/config.rs:444",
+   "at": "crates/kdgame/src/core/config.rs:448",
    "role": "Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.",
    "verified": "test",
    "wired": true,
@@ -30628,7 +30639,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:752",
+   "at": "crates/kdgame/src/core/config.rs:756",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -30694,7 +30705,7 @@
   {
    "rva_fn": "sub_4ACDB5",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:752",
+   "at": "crates/kdgame/src/core/config.rs:756",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -30705,7 +30716,7 @@
   {
    "rva_fn": "sub_4ACDCE",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:752",
+   "at": "crates/kdgame/src/core/config.rs:756",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -31332,7 +31343,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:741",
+   "at": "crates/kdgame/src/core/config.rs:745",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -31398,7 +31409,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:900",
+   "at": "crates/kdgame/src/core/config.rs:904",
    "role": "Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)",
    "verified": "test",
    "wired": true,
@@ -34732,7 +34743,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "core::config::EFFECTS_QUALITY_MIN",
-   "at": "crates/kdgame/src/core/config.rs:448",
+   "at": "crates/kdgame/src/core/config.rs:452",
    "role": "Зажим слайдера опций на `system.video.effectsquality` (`sub_4BD980`); сам сеттер не зажимает.",
    "verified": "none",
    "wired": true,
@@ -56230,8 +56241,19 @@
   },
   {
    "rva_fn": "sub_522080",
+   "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:388",
+   "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_522080",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_522080",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:396",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:415",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -56242,7 +56264,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "level::scene::input::cursor_hints::GameScene::object_hint_label",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:398",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:402",
    "role": "Подпись курсора над объектом — `sub_567540` {ДИЗ}: `sub_522080` берёт подпись `use` (`str_res`, `sub_5230E0`), только если `sub_436BC0` = «есть `use`, есть свойство двери, `IsClosed()`» ([`crate::logic::doors::Doors::is_",
    "verified": "none",
    "wired": true,
@@ -56726,7 +56748,7 @@
   {
    "rva_fn": "sub_5230E0",
    "ours": "level::scene::input::cursor_hints::GameScene::object_hint_label",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:398",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:402",
    "role": "Подпись курсора над объектом — `sub_567540` {ДИЗ}: `sub_522080` берёт подпись `use` (`str_res`, `sub_5230E0`), только если `sub_436BC0` = «есть `use`, есть свойство двери, `IsClosed()`» ([`crate::logic::doors::Doors::is_",
    "verified": "none",
    "wired": true,
@@ -59940,7 +59962,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:248",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:252",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -62195,7 +62217,7 @@
   {
    "rva_fn": "sub_52B5B0",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:248",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:252",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -80052,7 +80074,7 @@
   {
    "rva_fn": "sub_55F580",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:248",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:252",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -80101,6 +80123,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_55F580",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55F5C3",
+   "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:388",
+   "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x55F5C3",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -80449,7 +80482,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:248",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:252",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -80537,7 +80570,7 @@
   {
    "rva_fn": "sub_5625DD",
    "ours": "level::scene::input::cursor_hints::GameScene::action_price_with_approach",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:449",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:453",
    "role": "«Цена с подходом» — форма, снятая с курсора взлома (`0x5625DD`: `cost_shown = (dword_70FFD0[3*id] − 1) * mp_per_cell + цена действия`). Волна — [`Self::blocker_toward`], та же, что у подхода взлома; целая (стояние вплотн",
    "verified": "none",
    "wired": true,
@@ -80548,7 +80581,7 @@
   {
    "rva_fn": "sub_5625DD",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:248",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:252",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -80647,7 +80680,7 @@
   {
    "rva_fn": "sub_563700",
    "ours": "level::scene::input::cursor_hints::GameScene::move_price_line",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:412",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:416",
    "role": "Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков з",
    "verified": "none",
    "wired": true,
@@ -80789,8 +80822,30 @@
   },
   {
    "rva_fn": "sub_5663A0",
+   "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:378",
+   "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5663A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5663A0",
+   "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:388",
+   "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5663A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5663A0",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:396",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:415",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -81625,8 +81680,19 @@
   },
   {
    "rva_fn": "sub_567540",
+   "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:388",
+   "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_567540",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_567540",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:396",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:415",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -81637,7 +81703,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "level::scene::input::cursor_hints::GameScene::object_hint_label",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:398",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:402",
    "role": "Подпись курсора над объектом — `sub_567540` {ДИЗ}: `sub_522080` берёт подпись `use` (`str_res`, `sub_5230E0`), только если `sub_436BC0` = «есть `use`, есть свойство двери, `IsClosed()`» ([`crate::logic::doors::Doors::is_",
    "verified": "none",
    "wired": true,
@@ -82820,6 +82886,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_569350",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_569380",
+   "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:388",
+   "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_569380",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -86083,7 +86160,7 @@
   {
    "rva_fn": "sub_56F360",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:248",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:252",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -87306,7 +87383,7 @@
   {
    "rva_fn": "sub_572470",
    "ours": "level::scene::input::cursor_hints::GameScene::move_price_line",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:412",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:416",
    "role": "Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков з",
    "verified": "none",
    "wired": true,
@@ -87339,7 +87416,7 @@
   {
    "rva_fn": "sub_572636",
    "ours": "level::scene::input::cursor_hints::GameScene::move_price_line",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:412",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:416",
    "role": "Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков з",
    "verified": "none",
    "wired": true,
@@ -87372,7 +87449,7 @@
   {
    "rva_fn": "sub_572690",
    "ours": "level::scene::input::cursor_hints::GameScene::move_price_line",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:412",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:416",
    "role": "Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков з",
    "verified": "none",
    "wired": true,
@@ -89607,9 +89684,9 @@
   },
   {
    "rva_fn": "sub_578040",
-   "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:378",
-   "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
+   "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:388",
+   "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_578040",
@@ -89619,7 +89696,7 @@
   {
    "rva_fn": "sub_578040",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:396",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:415",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -89630,7 +89707,7 @@
   {
    "rva_fn": "sub_578040",
    "ours": "level::scene::input::cursor_hints::GameScene::object_hint_label",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:398",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:402",
    "role": "Подпись курсора над объектом — `sub_567540` {ДИЗ}: `sub_522080` берёт подпись `use` (`str_res`, `sub_5230E0`), только если `sub_436BC0` = «есть `use`, есть свойство двери, `IsClosed()`» ([`crate::logic::doors::Doors::is_",
    "verified": "none",
    "wired": true,
@@ -107136,7 +107213,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:248",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:252",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -116671,7 +116748,7 @@
   {
    "rva_fn": "sub_5C0720",
    "ours": "core::config::RUN_ACCURACY_PENALTY_KEY",
-   "at": "crates/kdgame/src/core/config.rs:334",
+   "at": "crates/kdgame/src/core/config.rs:336",
    "role": "YOLO: множитель (0..=300 %) штрафа точности за бег (`DecAccuracyDrv`, `sub_5C0720`): 100 — как у оригинала, 0 — бег точность не сбивает, см. [`crate::logic::accuracy::run_penalty_percent`].",
    "verified": "test",
    "wired": true,
@@ -117630,7 +117707,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::input::cursor_hints::GameScene::move_price_line",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:412",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:416",
    "role": "Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков з",
    "verified": "none",
    "wired": true,
@@ -135754,7 +135831,7 @@
   {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:741",
+   "at": "crates/kdgame/src/core/config.rs:745",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,

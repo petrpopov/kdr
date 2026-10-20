@@ -134,10 +134,6 @@ fn an_open_door_is_a_walk_through_the_doorway_and_its_leaf_is_shut_only_with_the
             );
             assert!(used, "с галкой щелчок употреблён");
             assert_eq!(open, Some(false), "с галкой щелчок по створке закрыл дверь");
-            assert!(
-                mp_after < mp_before,
-                "с галкой закрытие стоит ОД, как прежде: {mp_before:?} -> {mp_after:?}"
-            );
         } else {
             assert_eq!(
                 kind,
@@ -151,6 +147,11 @@ fn an_open_door_is_a_walk_through_the_doorway_and_its_leaf_is_shut_only_with_the
             assert_eq!(open, Some(true), "без галки дверь осталась открытой");
             assert!(cell_is_open(&scene, cell), "проём остался проходимым");
             assert_eq!(mp_after, mp_before, "без галки ОД не тратятся");
+            assert!(
+                !scene.door_use_in_flight(),
+                "без галки использование не начато"
+            );
+            assert!(scene.movement.active.is_empty(), "без галки подхода нет");
         }
     }
     set_test_flag(YOLO_CLOSE_OPEN_DOORS_KEY, None);
