@@ -232,6 +232,10 @@ const BUILTIN: &[Command] = &[
 
 /// Параметры порта ([`crate::core::tuning`]): показать отличия, записать шаблон, перечитать файл.
 fn tuning(_scene: &mut GameScene, args: &[&str]) -> Reply {
+    tuning_reply(args)
+}
+
+fn tuning_reply(args: &[&str]) -> Reply {
     use crate::core::tuning as tune;
     match args.first().map(|arg| arg.to_lowercase()).as_deref() {
         None | Some("show") => {
@@ -589,6 +593,19 @@ mod tests {
         assert_eq!(split_words("echo \"a  b\" c"), ["echo", "a  b", "c"]);
         assert_eq!(split_words("echo \"\""), ["echo", ""]);
         assert!(split_words("   ").is_empty());
+    }
+
+    /// `tuning` без аргумента показывает отличия (в тестах их нет), чужое слово — отказ; команда доступна без режима разработчика. `dump`/`reload` не зовём: они трогают папку пользователя.
+    #[test]
+    fn tuning_shows_defaults_and_rejects_unknown_words() {
+        let lines = tuning_reply(&[]).expect("показ параметров");
+        assert_eq!(
+            lines.last().map(String::as_str),
+            Some("все параметры по умолчанию")
+        );
+        assert!(tuning_reply(&["bogus"]).is_err());
+        assert!(!needs_developer_mode("tuning"));
+        assert!(Registry::builtin().find("tuning").is_some());
     }
 
     #[test]
