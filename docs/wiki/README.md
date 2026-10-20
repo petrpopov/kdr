@@ -103,6 +103,7 @@
 - [`port.yolo.enabled`](yolo.md#portyoloenabled) — YOLO mode
 - [`port.yolo.fps_counter`](yolo.md#portyolofps_counter) — Счётчик кадров
 - [`port.yolo.game_stats`](yolo.md#portyologame_stats) — Статистика игры
+- [`port.yolo.hide_ai_brawl`](yolo.md#portyolohide_ai_brawl) — Не показывать бой ИИ с ИИ
 - [`port.yolo.implant_extraction`](yolo.md#portyoloimplant_extraction) — Извлечение имплантов с последствиями
 - [`port.yolo.keep_vehicles`](yolo.md#portyolokeep_vehicles) — Сохранять машину
 - [`port.yolo.music_no_heavy`](yolo.md#portyolomusic_no_heavy) — Не включать тяжёлую тему боя
