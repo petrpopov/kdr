@@ -185,37 +185,11 @@ impl GameScene {
     ) -> Option<SceneCmd> {
         use crate::shell::question_box::Answer;
 
-        self.layout_overlays();
-        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
-        let answer = match event {
-            UiEvent::MouseButton {
-                button: UiMouseButton::Left,
-                state,
-            } => {
-                let (Some((x, y)), Some(pending)) = (point, self.questions.implant.as_mut()) else {
-                    return Some(SceneCmd::Continue);
-                };
-                if *state == UiElementState::Pressed {
-                    pending.question.on_mouse_down(x, y);
-                    return Some(SceneCmd::Redraw);
-                }
-                pending.question.on_mouse_up(x, y)
-            }
-            UiEvent::Key { .. } => {
-                let Some(pending) = self.questions.implant.as_mut() else {
-                    return Some(SceneCmd::Continue);
-                };
-                match pending.question.on_event(event) {
-                    Answer::Pending => return Some(SceneCmd::Continue),
-                    answered => answered,
-                }
-            }
-            UiEvent::Resized { .. }
-            | UiEvent::ScaleFactorChanged { .. }
-            | UiEvent::Focused(_)
-            | UiEvent::Close
-            | UiEvent::CursorPosition { .. } => return None,
-            _ => return Some(SceneCmd::Continue),
+        let answer = match self.route_question_input(event, |questions| {
+            questions.implant.as_mut().map(|pending| &mut pending.question)
+        }) {
+            Ok(answer) => answer,
+            Err(cmd) => return cmd,
         };
         match answer {
             Answer::Yes => {

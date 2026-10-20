@@ -280,6 +280,51 @@ impl GameScene {
         self.questions.exit = Some(ExitQuestion { question, slot });
     }
 
+    /// Общая разводка ввода модального вопроса «да/нет» (выход, найм, увольнение, доставка, имплант) — форма модального блока [`Self::pump_ingame_menu`]: у оригинала каждый такой вопрос крутит свой цикл (`sub_550A90`), мир под ним мыши не видит.
+    /// Оба входа одного ответа: мышь (слот 41, `sub_476CC0`) и `Y`/`N` (слот 37, `sub_477370`, {ДИЗ 0x477387..0x4773A7}) пишут один `QuestionBox+0x60`. Клик поглощается даже до первого `CursorPosition` — не должен провалиться сквозь вопрос в тактический мир; любая ДРУГАЯ клавиша тоже поглощается без ответа, `Esc` включая. События окна принадлежат окну (`Focused` отменяет нажатие, с которым игрок ушёл Alt-Tab, [`crate::shell::question_box::QuestionBox::on_focus_lost`]).
+    /// `Ok(ответ)` — отпускание мыши или клавиша дали ответ (`Answer::Pending` — отпускание мимо кнопок); `Err(cmd)` — событие разобрано без ответа, вызывающий возвращает `cmd`.
+    pub(in crate::level::scene) fn route_question_input(
+        &mut self,
+        event: &UiEvent,
+        question: fn(&mut Questions) -> Option<&mut crate::shell::question_box::QuestionBox>,
+    ) -> Result<crate::shell::question_box::Answer, Option<SceneCmd>> {
+        use crate::shell::question_box::Answer;
+
+        self.layout_overlays();
+        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        match event {
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state,
+            } => {
+                let (Some((x, y)), Some(question)) = (point, question(&mut self.questions)) else {
+                    return Err(Some(SceneCmd::Continue));
+                };
+                if *state == UiElementState::Pressed {
+                    question.on_mouse_down(x, y);
+                    return Err(Some(SceneCmd::Redraw));
+                }
+                Ok(question.on_mouse_up(x, y))
+            }
+            UiEvent::Key { .. } => {
+                let Some(question) = question(&mut self.questions) else {
+                    return Err(Some(SceneCmd::Continue));
+                };
+                match question.on_event(event) {
+                    Answer::Pending => Err(Some(SceneCmd::Continue)),
+                    answered => Ok(answered),
+                }
+            }
+            UiEvent::Resized { .. }
+            | UiEvent::ScaleFactorChanged { .. }
+            | UiEvent::Focused(_)
+            | UiEvent::Close
+            | UiEvent::CursorPosition { .. } => Err(None),
+            // Всё остальное: на вопрос надо ответить.
+            _ => Err(Some(SceneCmd::Continue)),
+        }
+    }
+
     /// Один ввод, пока висит «выйти на уровень?» — форма модального блока вопроса [`Self::pump_ingame_menu`], модально по той же причине: `sub_550A90` оригинала крутит свой цикл, под ним мир не видит мыши.
     /// `Some(cmd)` — событие ПОГЛОЩЕНО. `yes` идёт через [`Self::go_through_exit`] здесь же, с презентером вызывающего: загрузочный экран назначения рисуется тем же путём, что у цифровой клавиши и свежего старта.
     pub(in crate::level::scene) fn pump_exit_question(
@@ -289,46 +334,17 @@ impl GameScene {
     ) -> Option<SceneCmd> {
         use crate::shell::question_box::Answer;
 
-        self.layout_overlays();
-        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
-        // Оба входа одного ответа, как в [`Self::pump_ingame_menu`]: мышь (слот 41, `sub_476CC0`) и `Y`/`N` (слот 37, `sub_477370`) пишут один `QuestionBox+0x60`, делят один исход `match` ниже.
-        let (answer, slot) = match event {
-            UiEvent::MouseButton {
-                button: UiMouseButton::Left,
-                state,
-            } => {
-                // Поглощается даже до первого `CursorPosition`, как у вопроса меню: клик не должен провалиться сквозь модальный вопрос в тактический мир.
-                let (Some((x, y)), Some(pending)) = (point, self.questions.exit.as_mut()) else {
-                    return Some(SceneCmd::Continue);
-                };
-                if *state == UiElementState::Pressed {
-                    pending.question.on_mouse_down(x, y);
-                    return Some(SceneCmd::Redraw);
-                }
-                (pending.question.on_mouse_up(x, y), pending.slot)
-            }
-            // `Y`/`N` — [`crate::shell::question_box::QuestionBox::on_event`]. Любая ДРУГАЯ клавиша тоже поглощается без ответа, `Esc` включая.
-            UiEvent::Key { .. } => {
-                let Some(pending) = self.questions.exit.as_mut() else {
-                    return Some(SceneCmd::Continue);
-                };
-                match pending.question.on_event(event) {
-                    Answer::Pending => return Some(SceneCmd::Continue),
-                    answered => (answered, pending.slot),
-                }
-            }
-            // События окна принадлежат окну (`Focused` отменяет нажатие, с которым игрок ушёл Alt-Tab, [`QuestionBox::on_focus_lost`]).
-            UiEvent::Resized { .. }
-            | UiEvent::ScaleFactorChanged { .. }
-            | UiEvent::Focused(_)
-            | UiEvent::Close
-            | UiEvent::CursorPosition { .. } => return None,
-            // Всё остальное: на вопрос надо ответить.
-            _ => return Some(SceneCmd::Continue),
+        let answer = match self.route_question_input(event, |questions| {
+            questions.exit.as_mut().map(|pending| &mut pending.question)
+        }) {
+            Ok(answer) => answer,
+            Err(cmd) => return cmd,
         };
         match answer {
             Answer::Yes => {
-                self.questions.exit = None;
+                let Some(slot) = self.questions.exit.take().map(|pending| pending.slot) else {
+                    return Some(SceneCmd::Redraw);
+                };
                 self.input.captured = false;
                 self.input.pressed.clear();
                 Some(self.go_through_exit(slot, present))
@@ -351,37 +367,11 @@ impl GameScene {
     ) -> Option<SceneCmd> {
         use crate::shell::question_box::Answer;
 
-        self.layout_overlays();
-        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
-        let answer = match event {
-            UiEvent::MouseButton {
-                button: UiMouseButton::Left,
-                state,
-            } => {
-                let (Some((x, y)), Some(pending)) = (point, self.questions.recruit.as_mut()) else {
-                    return Some(SceneCmd::Continue);
-                };
-                if *state == UiElementState::Pressed {
-                    pending.question.on_mouse_down(x, y);
-                    return Some(SceneCmd::Redraw);
-                }
-                pending.question.on_mouse_up(x, y)
-            }
-            UiEvent::Key { .. } => {
-                let Some(pending) = self.questions.recruit.as_mut() else {
-                    return Some(SceneCmd::Continue);
-                };
-                match pending.question.on_event(event) {
-                    Answer::Pending => return Some(SceneCmd::Continue),
-                    answered => answered,
-                }
-            }
-            UiEvent::Resized { .. }
-            | UiEvent::ScaleFactorChanged { .. }
-            | UiEvent::Focused(_)
-            | UiEvent::Close
-            | UiEvent::CursorPosition { .. } => return None,
-            _ => return Some(SceneCmd::Continue),
+        let answer = match self.route_question_input(event, |questions| {
+            questions.recruit.as_mut().map(|pending| &mut pending.question)
+        }) {
+            Ok(answer) => answer,
+            Err(cmd) => return cmd,
         };
         let said = match answer {
             Answer::Yes => true,
@@ -455,37 +445,11 @@ impl GameScene {
         use crate::logic::screens::GameScreenState;
         use crate::shell::question_box::Answer;
 
-        self.layout_overlays();
-        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
-        let answer = match event {
-            UiEvent::MouseButton {
-                button: UiMouseButton::Left,
-                state,
-            } => {
-                let (Some((x, y)), Some(pending)) = (point, self.questions.dismiss.as_mut()) else {
-                    return Some(SceneCmd::Continue);
-                };
-                if *state == UiElementState::Pressed {
-                    pending.question.on_mouse_down(x, y);
-                    return Some(SceneCmd::Redraw);
-                }
-                pending.question.on_mouse_up(x, y)
-            }
-            UiEvent::Key { .. } => {
-                let Some(pending) = self.questions.dismiss.as_mut() else {
-                    return Some(SceneCmd::Continue);
-                };
-                match pending.question.on_event(event) {
-                    Answer::Pending => return Some(SceneCmd::Continue),
-                    answered => answered,
-                }
-            }
-            UiEvent::Resized { .. }
-            | UiEvent::ScaleFactorChanged { .. }
-            | UiEvent::Focused(_)
-            | UiEvent::Close
-            | UiEvent::CursorPosition { .. } => return None,
-            _ => return Some(SceneCmd::Continue),
+        let answer = match self.route_question_input(event, |questions| {
+            questions.dismiss.as_mut().map(|pending| &mut pending.question)
+        }) {
+            Ok(answer) => answer,
+            Err(cmd) => return cmd,
         };
         match answer {
             Answer::Yes => {
@@ -516,38 +480,11 @@ impl GameScene {
     ) -> Option<SceneCmd> {
         use crate::shell::question_box::Answer;
 
-        self.layout_overlays();
-        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
-        let answer = match event {
-            UiEvent::MouseButton {
-                button: UiMouseButton::Left,
-                state,
-            } => {
-                let (Some((x, y)), Some(pending)) = (point, self.questions.bring.as_mut()) else {
-                    return Some(SceneCmd::Continue);
-                };
-                if *state == UiElementState::Pressed {
-                    pending.question.on_mouse_down(x, y);
-                    return Some(SceneCmd::Redraw);
-                }
-                pending.question.on_mouse_up(x, y)
-            }
-            // `Y`/`N` — {ДИЗ 0x477387..0x4773A7}, как у всех вопросов порта.
-            UiEvent::Key { .. } => {
-                let Some(pending) = self.questions.bring.as_mut() else {
-                    return Some(SceneCmd::Continue);
-                };
-                match pending.question.on_event(event) {
-                    Answer::Pending => return Some(SceneCmd::Continue),
-                    answered => answered,
-                }
-            }
-            UiEvent::Resized { .. }
-            | UiEvent::ScaleFactorChanged { .. }
-            | UiEvent::Focused(_)
-            | UiEvent::Close
-            | UiEvent::CursorPosition { .. } => return None,
-            _ => return Some(SceneCmd::Continue),
+        let answer = match self.route_question_input(event, |questions| {
+            questions.bring.as_mut().map(|pending| &mut pending.question)
+        }) {
+            Ok(answer) => answer,
+            Err(cmd) => return cmd,
         };
         let said = match answer {
             Answer::Yes => true,
