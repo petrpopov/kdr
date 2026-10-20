@@ -36,7 +36,7 @@ impl PreparedLevel {
     }
 
     /// Ссылки частиц на материалы.
-    fn validate_particles(&self) -> Result<(), GpuError> {
+    pub(super) fn validate_particles(&self) -> Result<(), GpuError> {
         // Проверяется здесь, а не только в `with_particles`, потому что `merge` и синтаксис struct-update оба могут дать уровень, чьи системы и список материалов пришли из разных половин, — индекс вне диапазона стал бы тогда индексом за границами в проходе.
         for placed in self.particles.iter() {
             if placed.material >= self.particle_materials.len() {

@@ -70,7 +70,7 @@ impl GameScene {
             let below = drawn.iter().filter(|&&gone| gone < instance).count();
             display.drawn = Some(instance - below);
         }
-        self.world.gpu = None;
+        self.world.invalidate_gpu();
     }
 
     /// ≙ цепочка `sub_51FAD0` → `HumanMarker` (notify 7) → `sub_5836C0` → `sub_5ACF50` → слот 6 маркера `sub_581620` → **`sub_548450(graph, 0)`** `{ДИЗ 0x581630}`: посадка в носитель СКРЫВАЕТ фигуру бойца с карты. У порта фигура — инстанс в плотном списке `PreparedLevel::characters`, скрытие — удаление инстанса с ЗАПОМИНАНИЕМ слота: [`Self::unpark_figure`] вернёт его при высадке так же, как возвращает видимость финал `sub_582180` (`{ДИЗ 0x582391}`) и выброс экипажа при гибели носителя (`sub_5824F0`, `{ДИЗ 0x582666}`).
@@ -106,7 +106,7 @@ impl GameScene {
                 display.drawn = Some(slot - 1);
             }
         }
-        self.world.gpu = None;
+        self.world.invalidate_gpu();
     }
 
     /// Обратная сторона [`Self::park_figure`]: высадка возвращает фигуру в тот же слот плотного списка, сдвигая индексы позже стоящих на один вверх.
@@ -146,6 +146,6 @@ impl GameScene {
         if let Some(body) = self.world.entities.payload_mut(index) {
             body.drawn = Some(slot);
         }
-        self.world.gpu = None;
+        self.world.invalidate_gpu();
     }
 }

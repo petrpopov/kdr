@@ -117,3 +117,50 @@ fn a_scripted_spawn_and_disappear_do_not_rebuild_the_whole_level() {
         "spawnz/disappear собирали уровень на видеокарте целиком заново"
     );
 }
+
+/// Разрушение стекла меняет только геометрию: тела не пересобираются (их поза и движение
+/// переживают пересборку), уровень целиком не собирается ни при разрушении, ни когда осколки
+/// истекают (3.5 с у стекла).
+#[test]
+fn a_broken_glass_rebuilds_neither_the_level_nor_the_bodies() {
+    let (device, queue) = test_device();
+    let assets = Rc::new(Assets::new(game_dir()));
+    let mut scene = GameScene::load(assets, "china_town").expect("china_town грузится");
+    render_frame(&mut scene, &device, &queue);
+    let builds = scene.debug_gpu_full_builds();
+    let body = scene
+        .bodies()
+        .map(|(number, _)| number)
+        .find(|&number| scene.debug_drawn_body_position(number).is_some())
+        .expect("на china_town есть нарисованное тело");
+    let drawn = scene.debug_drawn_body_index(body).expect("тело рисуется");
+    let action = scene.debug_gpu_action(drawn).expect("тело играет движение");
+    assert!(
+        scene.debug_destroy_object("toruneon_14"),
+        "стекло toruneon_14 разрушается"
+    );
+    let started = Instant::now();
+    render_frame(&mut scene, &device, &queue);
+    eprintln!("кадр после разрушения: {:?}", started.elapsed());
+    assert_eq!(
+        scene.debug_gpu_action(drawn),
+        Some(action),
+        "проход тел пережил пересборку: движение и его начало те же"
+    );
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    for _ in 0..150 {
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        scene.tick(std::time::Duration::from_secs_f32(1.0 / 30.0), &mut ctx);
+        render_frame(&mut scene, &device, &queue);
+    }
+    assert_eq!(
+        scene.debug_gpu_full_builds(),
+        builds,
+        "разрушение и истечение осколков собирали уровень целиком"
+    );
+}

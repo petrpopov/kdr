@@ -15,6 +15,31 @@ pub(super) struct KindPiece {
     pub(super) index: wgpu::Buffer,
     pub(super) index_count: u32,
     pub(super) vertex_count: usize,
+    /// Адрес декодированной текстуры, из которой залит кусок, и порог альфа-теста: по ним пересборка прохода ([`super::SkinPass::create_with_idle_pools_reusing`]) узнаёт, что кусок уже на видеокарте. Адрес сравнивается, только пока жив прежний снимок уровня, держащий ту же текстуру, поэтому совпасть с чужой текстурой он не может.
+    pub(super) texture_identity: usize,
+    pub(super) alpha_test: Option<f32>,
+}
+
+impl KindPiece {
+    /// Тот ли это кусок, что построил бы [`Self::create`] из `material`.
+    pub(super) fn matches(&self, material: &SkinMaterialSetup<'_>) -> bool {
+        self.pipeline_key == material.blend
+            && self.alpha_test == material.alpha_test
+            && self.texture_identity == std::ptr::from_ref(material.texture) as usize
+    }
+}
+
+impl Kind {
+    /// Тот ли это вид, что построил бы проход из `kind`: та же сетка (`Arc`) и те же материалы кусков.
+    pub(super) fn matches(&self, kind: &SkinKindSetup<'_>) -> bool {
+        Arc::ptr_eq(&self.mesh, &kind.mesh)
+            && self.pieces.len() == kind.materials.len()
+            && self
+                .pieces
+                .iter()
+                .zip(kind.materials.iter())
+                .all(|(piece, material)| piece.matches(material))
+    }
 }
 
 /// GPU-ресурсы одного [`SkinKindSetup`], общие для всех [`Instance`] вида.
@@ -186,6 +211,8 @@ impl KindPiece {
             index,
             index_count,
             vertex_count,
+            texture_identity: std::ptr::from_ref(material.texture) as usize,
+            alpha_test: material.alpha_test,
         }
     }
 }

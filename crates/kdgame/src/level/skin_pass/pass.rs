@@ -69,11 +69,31 @@ impl SkinPass {
         kinds: Vec<SkinKindSetup<'_>>,
         instances: Vec<IdleInstanceSetup>,
     ) -> Self {
+        Self::create_with_idle_pools_reusing(device, queue, setup, kinds, instances, None)
+    }
+
+    /// [`Self::create_with_idle_pools`], которому отдан прежний проход того же уровня: шейдер, раскладки, сэмплер, конвейеры, виды лежащих предметов и каждый вид тела, который не изменился ([`Kind::matches`]), переходят в новый проход без повторной заливки текстур. Тела строятся заново из `instances`, как при первой сборке.
+    ///
+    /// `previous` обязан быть собран на том же устройстве с тем же `setup.camera_layout` (так его зовёт пересборка уровня, `crate::level::gpu::GpuLevel::rebuild`), а адреса текстур его видов — принадлежать снимку уровня, который ещё жив.
+    pub fn create_with_idle_pools_reusing(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        setup: SkinPassSetup<'_>,
+        kinds: Vec<SkinKindSetup<'_>>,
+        instances: Vec<IdleInstanceSetup>,
+        previous: Option<Self>,
+    ) -> Self {
         let SkinPassSetup {
             camera_layout,
             color_format,
             depth_format,
         } = setup;
+        if let Some(previous) = previous.filter(|previous| {
+            previous.resources.color_format == color_format
+                && previous.resources.depth_format == depth_format
+        }) {
+            return Self::assemble(device, queue, kinds, instances, previous);
+        }
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("skin shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../skin.wgsl").into()),
@@ -126,26 +146,72 @@ impl SkinPass {
             push_constant_ranges: &[],
         });
 
-        let mut pipelines: HashMap<BlendMode, wgpu::RenderPipeline> = HashMap::new();
+        let resources = SkinResources {
+            shader,
+            pipeline_layout,
+            material_layout,
+            sampler,
+            color_format,
+            depth_format,
+        };
+        let empty = Self {
+            pipelines: HashMap::new(),
+            kinds: Vec::new(),
+            instances: Vec::new(),
+            scatter_kinds: HashMap::new(),
+            scatter_items: Vec::new(),
+            scatter_signature: Vec::new(),
+            resources,
+            anispeed: DEFAULT_ANISPEED,
+            unthrottled: std::collections::HashSet::new(),
+        };
+        Self::assemble(device, queue, kinds, instances, empty)
+    }
+
+    /// Виды и тела поверх ресурсов `base`: его конвейеры и виды, совпавшие с `kinds` по номеру ([`Kind::matches`]), берутся как есть, недостающее строится. Тела, лежащие предметы, `anispeed` и дроссель — как у нового прохода.
+    fn assemble(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        kinds: Vec<SkinKindSetup<'_>>,
+        instances: Vec<IdleInstanceSetup>,
+        base: Self,
+    ) -> Self {
+        let Self {
+            mut pipelines,
+            kinds: previous_kinds,
+            scatter_kinds,
+            resources,
+            ..
+        } = base;
+        let mut previous_kinds: Vec<Option<Kind>> = previous_kinds.into_iter().map(Some).collect();
         let mut gpu_kinds = Vec::with_capacity(kinds.len());
-        for kind in kinds {
+        for (kind_index, kind) in kinds.into_iter().enumerate() {
+            if let Some(slot) = previous_kinds.get_mut(kind_index) {
+                if slot
+                    .as_ref()
+                    .is_some_and(|previous| previous.matches(&kind))
+                {
+                    gpu_kinds.push(slot.take().expect("проверено выше"));
+                    continue;
+                }
+            }
             let mut pieces = Vec::with_capacity(kind.materials.len());
             for (piece, material) in kind.mesh.pieces().iter().zip(kind.materials.iter()) {
                 pipelines.entry(material.blend).or_insert_with(|| {
                     build_pipeline(
                         device,
-                        &shader,
-                        &pipeline_layout,
-                        color_format,
-                        depth_format,
+                        &resources.shader,
+                        &resources.pipeline_layout,
+                        resources.color_format,
+                        resources.depth_format,
                         blend_state(pipeline_blend(material.blend)),
                     )
                 });
                 pieces.push(KindPiece::create(
                     device,
                     queue,
-                    &material_layout,
-                    &sampler,
+                    &resources.material_layout,
+                    &resources.sampler,
                     piece.indices.clone(),
                     piece.uvs.len(),
                     material,
@@ -179,20 +245,11 @@ impl SkinPass {
             })
             .collect();
 
-        let resources = SkinResources {
-            shader,
-            pipeline_layout,
-            material_layout,
-            sampler,
-            color_format,
-            depth_format,
-        };
-
         Self {
             pipelines,
             kinds: gpu_kinds,
             instances: gpu_instances,
-            scatter_kinds: HashMap::new(),
+            scatter_kinds,
             scatter_items: Vec::new(),
             scatter_signature: Vec::new(),
             resources,

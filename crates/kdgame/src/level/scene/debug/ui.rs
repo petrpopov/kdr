@@ -58,7 +58,7 @@ impl GameScene {
     /// Шов: заставить следующий кадр СОБРАТЬ УРОВЕНЬ ЗАНОВО — то же, что делают два настоящих писателя `Self::gpu = None`: скриптовый спавн (`Self::spawn_by_sys_id`) и снятие тела (`Self::undraw_bodies`). Пересборка — единственный момент, когда инстансы рендера строятся из слепка загрузки, там и расходились фигура и кольцо; целый скрипт со спавном ради одного присваивания дороже, а путь после строки настоящий.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_rebuild_level_next_frame(&mut self) {
-        self.world.gpu = None;
+        self.world.invalidate_gpu_population();
     }
 
     /// Шов замера: сколько раз уровень собирался на видеокарте целиком ([`World::gpu_full_builds`]).

@@ -449,39 +449,23 @@ impl GameScene {
     /// Создаёт `GpuLevel` при первом кадре (и после пересборки); `false` — создание не удалось, кадр прерван.
     fn ensure_gpu(&mut self, frame: &mut GpuFrame<'_>) -> bool {
         if self.world.gpu.is_none() {
-            self.world.gpu_full_builds += 1;
-            match GpuLevel::create(frame, &self.world.prepared) {
+            // Снятый с показа уровень ([`World::invalidate_gpu`]) пересобирается по частям: общая часть (шейдеры, текстуры, геометрия карты, атлас) переживает спавн и разрушение.
+            let built = match self.world.gpu_spare.take() {
+                Some(spare) => spare.rebuild(frame, &self.world.prepared),
+                None => GpuLevel::create(frame, &self.world.prepared),
+            };
+            match built {
                 Ok(mut gpu) => {
+                    if gpu.was_full_build() {
+                        self.world.gpu_full_builds += 1;
+                    }
                     // Живой `game.world.anispeed` сообщается ДО первого `update`, иначе первые кадры сэмплировали бы клип с дефолтом компиляции, пока логика ходит с конфигом (`GameScene::anispeed`).
                     gpu.set_anispeed(self.world.anispeed);
                     // Тени ложатся на геометрию уровня ({ДИЗ vt[17]}): та же статика без створок, что у проекции декалей.
                     gpu.set_shadow_geometry(self.audio.effects.decal_geometry());
-                    // Свежесобранный уровень ставит тела туда, где они стояли при ЗАГРУЗКЕ (`prepared.characters` — слепок), а пересборка идёт при каждом спавне/снятии скриптом:
-                    // фигурка уходила в точку высадки, оставив кольцо. Рендеру заново сообщается то, что сцена знает про каждое тело ([`Self::all_body_transforms`]).
-                    for (drawn, position, facing) in self.all_body_transforms() {
-                        gpu.set_character_transform_override(drawn, position, facing);
-                    }
-                    // Разовые пуши теряются при пересборке все вместе (инстанс собран из слепка загрузки). Их пять, список держать полным:
-                    // место (выше), строка матрицы клипов ([`Self::all_body_stance_pools`], `sub_449800`), предмет в руке ([`Self::all_body_held_kinds`], `sub_548020`), играемое сейчас движение (ниже).
-                    for (drawn, pools) in self.all_body_stance_pools() {
-                        gpu.set_character_stance_pools_override(drawn, pools);
-                    }
-                    for (drawn, kind) in self.all_body_held_kinds() {
-                        gpu.set_character_held_kind_override(drawn, kind);
-                    }
-                    // Пятое — облик по броне ([`Self::all_body_kinds`], `sub_449430`): слепок несёт скин времён загрузки.
-                    for (drawn, kind) in self.all_body_kinds() {
-                        gpu.set_character_kind_override(drawn, kind);
-                    }
-                    // Четвёртое — играемое сейчас движение: поле записи ([`PlayingAction`], `{ДИЗ 0x448C8F}`), пересборка берёт его из реестра, как остальные.
-                    // ВАРИАНТ клипа там же: у трупа это выбранный при смерти номер (`+0x160` оригинала), поэтому поза смерти переживает любое число пересборок; у живых `None` — вариант за инстансом.
-                    for (drawn, action, since_clock, fixed_clip) in self.all_body_actions() {
-                        gpu.restore_character_action_override(
-                            drawn,
-                            action,
-                            since_clock,
-                            fixed_clip,
-                        );
+                    // Население, пережившее пересборку (тела не менялись — выбитая дверь, осколки), сохранило место, позу, предмет и движение каждого тела; разовые пуши ниже нужны только телам, построенным заново по слепку.
+                    if gpu.population_rebuilt() {
+                        self.repush_body_state(&mut gpu);
                     }
                     self.world.gpu = Some(gpu);
                     // Четвёртое разовое: подсветка клеток лежит в СОБРАННОМ уровне и уходит только
@@ -496,6 +480,32 @@ impl GameScene {
             }
         }
         true
+    }
+
+    /// Разовые пуши тел заново собранному населению ([`GpuLevel::population_rebuilt`]).
+    fn repush_body_state(&self, gpu: &mut GpuLevel) {
+        // Свежесобранный уровень ставит тела туда, где они стояли при ЗАГРУЗКЕ (`prepared.characters` — слепок), а пересборка идёт при каждом спавне/снятии скриптом:
+        // фигурка уходила в точку высадки, оставив кольцо. Рендеру заново сообщается то, что сцена знает про каждое тело ([`Self::all_body_transforms`]).
+        for (drawn, position, facing) in self.all_body_transforms() {
+            gpu.set_character_transform_override(drawn, position, facing);
+        }
+        // Разовые пуши теряются при пересборке все вместе (инстанс собран из слепка загрузки). Их пять, список держать полным:
+        // место (выше), строка матрицы клипов ([`Self::all_body_stance_pools`], `sub_449800`), предмет в руке ([`Self::all_body_held_kinds`], `sub_548020`), играемое сейчас движение (ниже).
+        for (drawn, pools) in self.all_body_stance_pools() {
+            gpu.set_character_stance_pools_override(drawn, pools);
+        }
+        for (drawn, kind) in self.all_body_held_kinds() {
+            gpu.set_character_held_kind_override(drawn, kind);
+        }
+        // Пятое — облик по броне ([`Self::all_body_kinds`], `sub_449430`): слепок несёт скин времён загрузки.
+        for (drawn, kind) in self.all_body_kinds() {
+            gpu.set_character_kind_override(drawn, kind);
+        }
+        // Четвёртое — играемое сейчас движение: поле записи ([`PlayingAction`], `{ДИЗ 0x448C8F}`), пересборка берёт его из реестра, как остальные.
+        // ВАРИАНТ клипа там же: у трупа это выбранный при смерти номер (`+0x160` оригинала), поэтому поза смерти переживает любое число пересборок; у живых `None` — вариант за инстансом.
+        for (drawn, action, since_clock, fixed_clip) in self.all_body_actions() {
+            gpu.restore_character_action_override(drawn, action, since_clock, fixed_clip);
+        }
     }
 
     /// Сборка кадра на стороне сцены: выбор под курсором, оверлей сетки, пуши тел, интерфейс, спрайты.

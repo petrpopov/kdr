@@ -10,7 +10,28 @@ pub struct GpuLevel {
     pub(super) depth: Depth,
     /// Промежуточная цель уровня, всегда [`LEVEL_COLOR_FORMAT`]; ресайзится вместе с `depth`.
     pub(super) color: ColorTarget,
-    pub(super) color_sampler: wgpu::Sampler,
+    /// Сэмплеры уровня: показ, повтор/обрезка базовой текстуры, атлас. Держатся ради пересборки ([`Self::rebuild`]): новые bind group текстур берут те же сэмплеры.
+    pub(super) samplers: LevelSamplers,
+    /// Устройство, на котором собраны ресурсы: пересборка на другом устройстве ничего не переиспользует.
+    pub(super) device_id: wgpu::Id<wgpu::Device>,
+    /// Раскладки bind group уровня — к ним привязаны конвейеры и bind group всех проходов; пересборка обязана строить новое на тех же.
+    pub(super) layouts: Layouts,
+    /// Вид атласа лайтмапов для bind group текстур, `None` у уровня без атласа.
+    pub(super) lightmap_view: Option<wgpu::TextureView>,
+    /// Проверка тождества [`PreparedLevel::lightmap`] для пересборки.
+    pub(super) prepared_lightmap: Option<Arc<DecodedTexture>>,
+    /// Что лежит в каждой ячейке [`Self::textures`] (параллельно): по ним пересборка оставляет на видеокарте неизменившиеся текстуры.
+    pub(super) texture_slots: Vec<TextureSlot>,
+    /// Проверки тождества материалов проходов ореолов и частиц для пересборки.
+    pub(super) prepared_halo_material: Option<Arc<HaloMaterial>>,
+    pub(super) prepared_particle_materials: Arc<[ParticleMaterial]>,
+    pub(super) prepared_event_particle_materials: Arc<[ParticleMaterial]>,
+    /// Собран ли этот уровень целиком ([`Self::create`]), а не пересобран из прежнего ([`Self::rebuild`]).
+    pub(super) full_build: bool,
+    /// Построено ли население заново при этой сборке: тогда тела стоят по слепку [`PreparedLevel::characters`], и сцене нужно заново сообщить им место, позу и предмет. При переиспользованном проходе тела сохранили своё состояние.
+    pub(super) population_fresh: bool,
+    /// Следующая пересборка обязана построить население заново, даже если слепок тел не изменился ([`Self::mark_population_stale`]).
+    pub(super) population_stale: bool,
     /// Пайплайны по состоянию рендера стадии: строятся один раз в `create()` (форматы цели и глубины константны), модули шейдеров и layout не хранятся.
     pub(super) pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
     /// Есть ли у уровня атлас лайтмапов; пересоздание при смене формата должно его сохранить.

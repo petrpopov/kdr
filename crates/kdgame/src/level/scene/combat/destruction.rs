@@ -189,7 +189,7 @@ impl GameScene {
         }
         if hid {
             // Пересборка уровня следующим кадром — тот же механизм, что у разрушения.
-            self.world.gpu = None;
+            self.world.invalidate_gpu();
         }
     }
 
@@ -323,7 +323,7 @@ impl GameScene {
         // (2) Скрыть меш: опустошить геометрию дроу ВСЕХ размещений имени (детали одной сущности), а не только найденной первой — иначе остальные части (башня танка, вторая створка) остаются нарисованными.
         let hidden = self.hide_placements_named(name);
         // Пересборка уровня следующим кадром — механизм скриптового спавна.
-        self.world.gpu = None;
+        self.world.invalidate_gpu();
         // (3) Освободить гексы, если объект их держит, — `sub_4368E0` + `sub_4370A0`.
         if !self.objects.doors.cells().cells(name).is_empty() {
             if let Some(grid) = self.world.sealed_grid.as_mut() {

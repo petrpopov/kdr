@@ -24,14 +24,23 @@ impl GpuLevel {
             view,
             sampler: &samplers.lightmap,
         });
-        let textures = create_pool_textures(
-            frame,
-            prepared,
-            &samplers,
-            &layouts,
-            &limits,
-            lightmap_binding.as_ref(),
-        )?;
+        let texture_slots = pool_texture_slots(prepared);
+        let textures = texture_slots
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| {
+                create_slot_texture(
+                    frame,
+                    prepared,
+                    index,
+                    slot,
+                    &samplers,
+                    &layouts,
+                    &limits,
+                    lightmap_binding.as_ref(),
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let (camera_buffer, camera_bind_group) = create_camera_resources(frame.device, &layouts);
         let draws = prepared
             .draws
@@ -81,7 +90,7 @@ impl GpuLevel {
             .enumerate()
             .map(|(index, material)| (material.name.clone(), index))
             .collect();
-        let character_pass = create_character_pass(frame, prepared, &layouts.camera);
+        let character_pass = create_character_pass(frame, prepared, &layouts.camera, None);
         let shadow_pass = create_shadow_pass(frame, prepared, &layouts.camera);
         let grid_pass = create_grid_pass(frame, prepared, &layouts.camera);
         Ok(Self {
@@ -89,7 +98,18 @@ impl GpuLevel {
             depth_size: (frame.width, frame.height),
             depth,
             color,
-            color_sampler: samplers.color,
+            samplers,
+            device_id: frame.device.global_id(),
+            layouts,
+            lightmap_view,
+            prepared_lightmap: prepared.lightmap.clone(),
+            texture_slots,
+            prepared_halo_material: prepared.halo_material.clone(),
+            prepared_particle_materials: Arc::clone(&prepared.particle_materials),
+            prepared_event_particle_materials: Arc::clone(&prepared.event_particle_materials),
+            full_build: true,
+            population_fresh: true,
+            population_stale: false,
             pipelines,
             lightmapped,
             _lightmap: lightmap_texture,
@@ -158,23 +178,17 @@ fn create_level_pipelines(
     layouts: &Layouts,
     lightmapped: bool,
 ) -> HashMap<PipelineKey, wgpu::RenderPipeline> {
-    let texture_shader = create_shader_module(device, "base_texture.wgsl");
-    let folded_lightmap_shader = lightmapped.then(|| create_shader_module(device, "lightmap.wgsl"));
-    let stage_lightmap_shader =
-        lightmapped.then(|| create_shader_module(device, "stage_lightmap.wgsl"));
-    // Компилируется безусловно: материал `tcGen reflection` не зависит от наличия у уровня атласа лайтмапа.
-    let reflection_shader = create_shader_module(device, "reflection.wgsl");
-    let folded_pair_shader = create_shader_module(device, "folded_pair.wgsl");
-    let pipeline_layout = create_pipeline_layout(device, layouts);
-    let pair_pipeline_layout = create_pair_pipeline_layout(device, layouts);
-    let shaders = Shaders {
-        texture: &texture_shader,
-        folded_lightmap: folded_lightmap_shader.as_ref(),
-        stage_lightmap: stage_lightmap_shader.as_ref(),
-        reflection: &reflection_shader,
-        folded_pair: &folded_pair_shader,
-    };
-    let keys: Vec<PipelineKey> = prepared
+    compile_level_pipelines(
+        device,
+        layouts,
+        lightmapped,
+        level_pipeline_keys(prepared, lightmapped),
+    )
+}
+
+/// Ключи конвейеров всех стадий всех дроу уровня (с повторами — их сводит [`build_pipelines`]).
+pub(super) fn level_pipeline_keys(prepared: &PreparedLevel, lightmapped: bool) -> Vec<PipelineKey> {
+    prepared
         .draws
         .iter()
         .flat_map(|draw| {
@@ -191,7 +205,32 @@ fn create_level_pipelines(
                 )
             })
         })
-        .collect();
+        .collect()
+}
+
+/// Компилирует шейдеры уровня и строит конвейер на каждый ключ `keys`.
+pub(super) fn compile_level_pipelines(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    lightmapped: bool,
+    keys: Vec<PipelineKey>,
+) -> HashMap<PipelineKey, wgpu::RenderPipeline> {
+    let texture_shader = create_shader_module(device, "base_texture.wgsl");
+    let folded_lightmap_shader = lightmapped.then(|| create_shader_module(device, "lightmap.wgsl"));
+    let stage_lightmap_shader =
+        lightmapped.then(|| create_shader_module(device, "stage_lightmap.wgsl"));
+    // Компилируется безусловно: материал `tcGen reflection` не зависит от наличия у уровня атласа лайтмапа.
+    let reflection_shader = create_shader_module(device, "reflection.wgsl");
+    let folded_pair_shader = create_shader_module(device, "folded_pair.wgsl");
+    let pipeline_layout = create_pipeline_layout(device, layouts);
+    let pair_pipeline_layout = create_pair_pipeline_layout(device, layouts);
+    let shaders = Shaders {
+        texture: &texture_shader,
+        folded_lightmap: folded_lightmap_shader.as_ref(),
+        stage_lightmap: stage_lightmap_shader.as_ref(),
+        reflection: &reflection_shader,
+        folded_pair: &folded_pair_shader,
+    };
     build_pipelines(
         device,
         &pipeline_layout,
@@ -223,11 +262,11 @@ fn create_camera_resources(
 }
 
 /// Сэмплеры уровня.
-struct LevelSamplers {
-    color: wgpu::Sampler,
-    repeat: wgpu::Sampler,
-    clamp: wgpu::Sampler,
-    lightmap: wgpu::Sampler,
+pub(super) struct LevelSamplers {
+    pub(super) color: wgpu::Sampler,
+    pub(super) repeat: wgpu::Sampler,
+    pub(super) clamp: wgpu::Sampler,
+    pub(super) lightmap: wgpu::Sampler,
 }
 
 fn create_level_samplers(device: &wgpu::Device) -> LevelSamplers {
@@ -278,48 +317,83 @@ fn create_level_samplers(device: &wgpu::Device) -> LevelSamplers {
     }
 }
 
-/// Пул текстур уровня: слот на каждую текстуру `prepared.textures`.
-fn create_pool_textures(
-    frame: &GpuFrame<'_>,
-    prepared: &PreparedLevel,
-    samplers: &LevelSamplers,
-    layouts: &Layouts,
-    limits: &wgpu::Limits,
-    lightmap_binding: Option<&LightmapBinding<'_>>,
-) -> Result<Vec<GpuTexture>, GpuError> {
+/// Что лежит в одной ячейке пула текстур уровня на видеокарте. Ячейка, которую не сэмплирует ни один дроу, держит крошечную шахматку (`source: None`).
+#[derive(Clone)]
+pub(super) struct TextureSlot {
+    pub(super) source: Option<Arc<DecodedTexture>>,
+    pub(super) no_mipmap: bool,
+}
+
+impl TextureSlot {
+    /// Та же ли это ячейка: та же декодированная текстура (`Arc`) или обе шахматки, тот же выбор `nomipmap`.
+    pub(super) fn same_as(&self, other: &Self) -> bool {
+        self.no_mipmap == other.no_mipmap
+            && match (&self.source, &other.source) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+/// Пул текстур уровня: ячейка на каждую текстуру `prepared.textures`.
+pub(super) fn pool_texture_slots(prepared: &PreparedLevel) -> Vec<TextureSlot> {
     // Разрешение `nomipmap` по текстурам, слитое по каждой стадии каждого draw, который её сэмплирует. «Любой потребитель говорит `nomipmap`» побеждает «какой-то другой потребитель той же текстуры не говорит»: генерировать mip-цепочку, которой оригинал не строил, — большее отклонение, чем отказаться генерировать ту, которую обычный потребитель той же текстуры принял бы и так. На практике у этого слияния почти не бывает больше одного голоса: во всём корпусе из 3603 определений всего 40 вхождений `nomipmap`.
     let no_mipmap_by_texture = texture_no_mipmap_flags(&prepared.draws, prepared.textures.len());
     // Замер на `h_house`: 34 из 121 текстур пула НЕ сэмплирует ни один `PreparedDraw`, только собственная отдельная загрузка `crate::level::skin_pass::SkinPass` по `(вид, кусок)`, так что построение полной GPU-текстуры с mip-цепочкой и двух bind group для них здесь было второй, никогда не сэмплируемой резидентностью тех же байтов — ~62.1 МБ на одной этой карте. Эти индексы всё равно нуждаются в слоте (`self.textures[stage.texture]` в `draw_one` индексирует этот `Vec` параллельно `prepared.textures`), но слот, который не будет искать ни один draw, ничего не стоит заполнить крошечной шахматкой-заглушкой вместо настоящих (возможно, больших, возможно, с mip-цепочкой) декодированных байтов.
     let sampled_by_draws = texture_indices_sampled_by_draws(&prepared.draws);
-    let placeholder = DecodedTexture::checkerboard();
     prepared
         .textures
         .iter()
         .enumerate()
         .map(|(index, texture)| {
-            let (key, texture, no_mipmap) = if sampled_by_draws.contains(&index) {
-                (
-                    &*prepared.texture_keys[index],
-                    &**texture,
-                    no_mipmap_by_texture[index],
-                )
+            if sampled_by_draws.contains(&index) {
+                TextureSlot {
+                    source: Some(Arc::clone(texture)),
+                    no_mipmap: no_mipmap_by_texture[index],
+                }
             } else {
-                ("__kdr_character_only__", &placeholder, true)
-            };
-            create_texture(
-                frame.device,
-                frame.queue,
-                key,
-                texture,
-                no_mipmap,
-                &samplers.repeat,
-                &samplers.clamp,
-                &layouts.texture,
-                limits,
-                lightmap_binding,
-            )
+                TextureSlot {
+                    source: None,
+                    no_mipmap: true,
+                }
+            }
         })
-        .collect::<Result<Vec<_>, _>>()
+        .collect()
+}
+
+/// Текстура видеокарты для ячейки `slot` (номер `index` в пуле).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn create_slot_texture(
+    frame: &GpuFrame<'_>,
+    prepared: &PreparedLevel,
+    index: usize,
+    slot: &TextureSlot,
+    samplers: &LevelSamplers,
+    layouts: &Layouts,
+    limits: &wgpu::Limits,
+    lightmap_binding: Option<&LightmapBinding<'_>>,
+) -> Result<GpuTexture, GpuError> {
+    let placeholder;
+    let (key, texture) = match &slot.source {
+        Some(texture) => (&*prepared.texture_keys[index], &**texture),
+        None => {
+            placeholder = DecodedTexture::checkerboard();
+            ("__kdr_character_only__", &placeholder)
+        }
+    };
+    create_texture(
+        frame.device,
+        frame.queue,
+        key,
+        texture,
+        slot.no_mipmap,
+        &samplers.repeat,
+        &samplers.clamp,
+        &layouts.texture,
+        limits,
+        lightmap_binding,
+    )
 }
 
 /// Всё, что нужно финальному проходу показа цветовой цели.
@@ -388,7 +462,7 @@ fn create_blit_resources(
 
 // Строится, только когда уровень действительно расставил ореолы И его материал разрешился: уровень, у которого нет таблицы эффектов или текстуры спрайта, рисуется как раньше, без него.
 /// Проход ореолов (строится, только когда уровень их расставил).
-fn create_halo_pass(
+pub(super) fn create_halo_pass(
     frame: &GpuFrame<'_>,
     prepared: &PreparedLevel,
     camera_layout: &wgpu::BindGroupLayout,
@@ -413,7 +487,7 @@ fn create_halo_pass(
 
 // То же правило, что у ореолов: строится, только когда уровень расставил системы И их материалы разрешились. Смешивание каждого материала идёт через общий `blend_state`, так что `blendfunc` материала частиц читается ровно так же, как у стадии уровня.
 /// Проход частиц расставленных систем.
-fn create_particle_pass(
+pub(super) fn create_particle_pass(
     frame: &GpuFrame<'_>,
     prepared: &PreparedLevel,
     camera_layout: &wgpu::BindGroupLayout,
@@ -455,7 +529,7 @@ fn create_particle_pass(
 
 // Второй партикль-проход, у которого НЕТ ни одной своей системы — только зарезервированный пул под событийные эффекты. Отдельный проход, а не расширение предыдущего: у того состав материалов диктует карта, а этот обязан уметь нарисовать любой материал таблицы, даже когда карта не разместила ни одного партикля (в шипнутом корпусе это 21 карта из 32).
 /// Проход под событийные эффекты.
-fn create_event_particle_pass(
+pub(super) fn create_event_particle_pass(
     frame: &GpuFrame<'_>,
     prepared: &PreparedLevel,
     camera_layout: &wgpu::BindGroupLayout,
@@ -489,10 +563,11 @@ fn create_event_particle_pass(
 
 // То же правило, что у ореолов/частиц: строится, только когда уровень действительно расставил население. Список материалов каждого вида параллелен кускам его собственной сетки, а `kind`/`clip_pool` каждого персонажа проверены на диапазон/непустоту — всё это проверяет `PreparedLevel::validate` до создания `GpuLevel`. Дедупликацию на уровне вида (один конвейер/bind group/индексный буфер на вид, а не на тело) делает сам `SkinPass::create`.
 /// Проход персонажей.
-fn create_character_pass(
+pub(super) fn create_character_pass(
     frame: &GpuFrame<'_>,
     prepared: &PreparedLevel,
     camera_layout: &wgpu::BindGroupLayout,
+    previous: Option<SkinPass>,
 ) -> Option<SkinPass> {
     (!prepared.characters.is_empty()).then(|| {
         let kinds: Vec<SkinKindSetup<'_>> = prepared
@@ -506,7 +581,7 @@ fn create_character_pass(
                     .zip(kind.materials.iter())
                     .map(|(piece, material)| SkinMaterialSetup {
                         name: &piece.material,
-                        texture: &prepared.textures[material.texture],
+                        texture: &*prepared.textures[material.texture],
                         blend: material.blend,
                         alpha_test: material.alpha_test,
                     })
@@ -540,7 +615,7 @@ fn create_character_pass(
                 held_kind: character.held_kind,
             })
             .collect();
-        SkinPass::create_with_idle_pools(
+        SkinPass::create_with_idle_pools_reusing(
             frame.device,
             frame.queue,
             SkinPassSetup {
@@ -550,13 +625,14 @@ fn create_character_pass(
             },
             kinds,
             instances,
+            previous,
         )
     })
 }
 
 // То же правило, что у ореолов/частиц/самого прохода персонажей: строится, только когда уровень расставил население И разрешился материал тени. `ground_positions` — собственное размещение каждого персонажа (`PlacedCharacterInstance::position`, уже установлено как высота ног владельца в мире — док модуля `skin_pass.rs`), в ТОМ ЖЕ порядке, которым `character_pass` выше индексирует экземпляры, поскольку `ShadowPass::update` читает деформированные вершины обратно из того же [`SkinPass`] по индексу (док `Self::update` в `level/shadow_pass.rs`).
 /// Проход теней персонажей.
-fn create_shadow_pass(
+pub(super) fn create_shadow_pass(
     frame: &GpuFrame<'_>,
     prepared: &PreparedLevel,
     camera_layout: &wgpu::BindGroupLayout,
@@ -603,7 +679,7 @@ fn create_shadow_pass(
 
 // Строится, когда разрешился материал ХОТЯ БЫ ОДНОГО из четырёх слоёв: слой, чей материал остался `None` (нет определения шейдера, недекодируемая текстура), просто ничего не получает от [`GridPass::draw`] — та же терпимая контрактом схема по слоям, что у любого другого необязательного прохода этого рендерера для уровня в целом.
 /// Проход сетки.
-fn create_grid_pass(
+pub(super) fn create_grid_pass(
     frame: &GpuFrame<'_>,
     prepared: &PreparedLevel,
     camera_layout: &wgpu::BindGroupLayout,

@@ -47,6 +47,7 @@ mod level;
 mod materials;
 mod pipelines;
 mod prepared;
+mod rebuild;
 mod render;
 mod resources;
 mod state;
@@ -56,6 +57,7 @@ mod types;
 mod uniforms;
 mod validate;
 
+use self::create::*;
 pub use self::error::*;
 pub use self::geometry::*;
 pub use self::level::*;

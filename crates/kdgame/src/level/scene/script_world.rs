@@ -331,7 +331,7 @@ impl GameScene {
         // Скриптовый проход разбирает виды в СВОЁМ кеше; сцена продлевает им свой, чтобы смена класса на живой карте не перечитывала разобранное.
         self.merge_clip_caches(population.clip_caches);
         // Тела на карте; картинка догоняет в следующем кадре.
-        self.world.gpu = None;
+        self.world.invalidate_gpu();
         self.pick_up_waiting_crew(&vehicles_before);
         self.enlist_spawned_squad_bodies();
         eprintln!("kdrport level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
@@ -573,7 +573,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 hidden += 1;
             }
         }
-        self.world.gpu = None;
+        self.world.invalidate_gpu();
         // (3) Освободить гексы, если объект в реестре проходимости; когда реестр отвечает мимо
         // (клетка зовётся иначе) — ПО СЛЕДУ РАЗМЕЩЕНИЯ: AABB (или центр+кольцо без `box_size`) →
         // гексы → [`doors::write_edges`] open=true. Кейс `destruct(depot01a)` на freezone: клетка
