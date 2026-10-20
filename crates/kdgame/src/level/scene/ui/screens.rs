@@ -87,7 +87,12 @@ impl GameScene {
     /// Карточка предмета для `DescriptionScreen`: `DescDlg` (`sub_54F8F0`) читает название, описание и две колонки «подпись — значение» из ПРЕДМЕТА, который ей передал открыватель ([`Self::open_description_of`]); состав колонок по классам — [`crate::logic::item_card::item_card`].
     fn sync_description_screen(&mut self) {
         let card = self.ui.description_item.as_ref().and_then(|item| {
-            crate::logic::item_card::item_card(item, &self.level.item_tables, &self.level.strings)
+            crate::logic::item_card::item_card(
+                item,
+                &self.level.item_tables,
+                &self.level.strings,
+                &self.level.unit_inv_extra(),
+            )
         });
         if let Some(screen) = self.ui.in_game_screens.get_mut("DescriptionScreen") {
             let (name, description, left, right) = match card {
@@ -113,8 +118,12 @@ impl GameScene {
             return None;
         }
         let item = self.ui.description_item.as_ref()?;
-        let card =
-            crate::logic::item_card::item_card(item, &self.level.item_tables, &self.level.strings)?;
+        let card = crate::logic::item_card::item_card(
+            item,
+            &self.level.item_tables,
+            &self.level.strings,
+            &self.level.unit_inv_extra(),
+        )?;
         let picture = card.picture?;
         let screen = self.ui.in_game_screens.get("DescriptionScreen")?;
         let (left, top, right, bottom) = screen.widget("image_place")?.region.bounds();

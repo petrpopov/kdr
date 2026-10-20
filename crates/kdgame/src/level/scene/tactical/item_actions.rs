@@ -381,6 +381,7 @@ impl GameScene {
             strength: placement.effective_strength(),
             // Группа 7 этого поля не читает (см. док).
             can_use_scuba: false,
+            pick_up_mps_per_kg: self.level.unit_inv_extra().pick_up_mps_per_kg,
         };
         let group = crate::logic::death::Group::Backpack;
         let refusal = crate::logic::slots::can_take(
@@ -406,6 +407,7 @@ impl GameScene {
             facts.weight,
             facts.equip,
             false,
+            taker.pick_up_mps_per_kg,
         );
         let Some(placement) = self.try_body_mut(index) else {
             return PickUp::Nothing;

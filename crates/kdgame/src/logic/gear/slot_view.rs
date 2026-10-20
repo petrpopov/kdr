@@ -967,6 +967,7 @@ mod tests {
             wisdom: 100,
             strength: 100,
             can_use_scuba: false,
+            pick_up_mps_per_kg: crate::logic::unit_inv::UnitInvExtra::IMAGE.pick_up_mps_per_kg,
         }
     }
 

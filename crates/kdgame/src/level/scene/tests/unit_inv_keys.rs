@@ -139,6 +139,44 @@ fn the_ai_pickup_cost_scales_by_unit_inv_pick_up_mps_per_kg() {
     );
 }
 
+/// `pick_up_mps_per_kg` (`dword_703F1C`): подъём с земли ИГРОКОМ — `sub_5275C0` через
+/// [`crate::logic::slots::mp_cost`] — тоже платит `ceil(вес × коэффициент)` из файла.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn the_player_pickup_cost_scales_by_unit_inv_pick_up_mps_per_kg() {
+    let cost_with = |factor: f32| {
+        let mut scene = real_h_house();
+        let (name, weight) = scene
+            .level
+            .item_tables
+            .armors
+            .iter()
+            .map(|(name, armor)| (name.clone(), armor.weight))
+            .find(|&(_, weight)| weight >= 2.0)
+            .expect("в armors.txt есть броня тяжелее 2 кг");
+        let taker = a_live_person(&scene);
+        let item = crate::logic::carried::Carried::Armor(name);
+        let at = scene.body(taker).position;
+        scene.debug_add_world_drop(item.clone(), at);
+        let first = scene
+            .ground_entries_under(scene.body(taker))
+            .into_iter()
+            .next()
+            .map(|(_, item)| item);
+        assert_eq!(first, Some(item), "под ногами первой лежит наша броня");
+        scene.debug_set_current_mp(taker, 10_000);
+        with_extra(&mut scene, |extra| extra.pick_up_mps_per_kg = factor);
+        match scene.debug_pick_up_from_ground(taker) {
+            PickUp::Taken { cost, .. } => (cost, weight),
+            other => panic!("броня обязана подняться, а не дать {other:?}"),
+        }
+    };
+    let (image, weight) = cost_with(1.0);
+    assert_eq!(image, weight.ceil() as i32, "образ: 1 очко за кг");
+    let (modded, _) = cost_with(3.0);
+    assert_eq!(modded, (weight * 3.0).ceil() as i32, "файл: 3 очка за кг");
+}
+
 /// `start_money` и `money` (`dword_703F60`, `byte_703F5C`): кошелёк первой загрузки. Кошелёк,
 /// приехавший с прошлой карты, файл не перебивает.
 #[test]

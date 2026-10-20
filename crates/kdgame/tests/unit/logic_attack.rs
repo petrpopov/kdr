@@ -767,7 +767,7 @@ fn a_burst_is_charged_once_however_many_rounds_it_sends() {
         assert_eq!(pull.bullets.len(), rounds as usize);
         prices.push(pull.mp_spent);
     }
-    assert_eq!(prices[0], 20, "trunc(30 / AUTOSHOT_MP_FACTOR)");
+    assert_eq!(prices[0], 20, "trunc(30 / autoshot_mps_factor)");
     assert_eq!(prices[1], 20, "the same price for five rounds");
     assert_ne!(prices[1], 100, "the price must not scale with the burst");
 }

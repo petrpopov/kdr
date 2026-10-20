@@ -214,7 +214,7 @@ pub enum Source {
 /// if group == 3 && kind == 1024 : cost = costs.take_in_hands   // 0x5275F0
 /// if group == 6 && kind == 8    : cost = costs.implant         // 0x527607
 /// if source == Ground:                                         // 0x527616 cmp [ebp+8], 0
-///     add   = (int)ceilf(weight * PICK_UP_MPS_PER_KG)          // 0x52762D mulss [0x703F1C]
+///     add   = (int)ceilf(weight * pick_up_mps_per_kg)          // 0x52762D mulss [0x703F1C]
 ///     cost += add != 0 ? add : 1                               // 0x527659 mov eax,1 / cmovne
 /// return extra ? cost + 2 : cost                               // 0x527669 lea eax,[esi+2]
 /// ```
@@ -224,6 +224,9 @@ pub enum Source {
 /// `fld` в теле нет. Округление: `ceil` в ДВОЙНОЙ точности (`cvtps2pd` → `call [0x6812B8]` →
 /// `cvtpd2ps`), обратно в целое — `cvttss2si` (трункация одинарного значения). Ноль превращается в
 /// единицу: минимальная цена подъёма 1.
+///
+/// `pick_up_mps_per_kg` — глобал `dword_703F1C`, который пишет читатель `unit_inv.txt`
+/// ([`crate::logic::unit_inv::UnitInvExtra::pick_up_mps_per_kg`], образ 1.0).
 #[must_use]
 pub fn mp_cost(
     source: Source,
@@ -232,6 +235,7 @@ pub fn mp_cost(
     weight: f32,
     costs: EquipCosts,
     extra: bool,
+    pick_up_mps_per_kg: f32,
 ) -> i32 {
     let mut cost = 0;
     if group == 2 && kind_bits == kind::ARMOR {
@@ -242,7 +246,7 @@ pub fn mp_cost(
         cost = costs.implant;
     }
     if source == Source::Ground {
-        let scaled = f64::from(weight * PICK_UP_MPS_PER_KG).ceil() as f32;
+        let scaled = f64::from(weight * pick_up_mps_per_kg).ceil() as f32;
         let add = truncate_to_i32(scaled);
         cost = cost.wrapping_add(if add != 0 { add } else { 1 });
     }
@@ -334,8 +338,8 @@ pub fn refusal_message(refusal: Refusal) -> Option<&'static str> {
     })
 }
 
-/// Тот, кто берёт предмет, — три поля, которые `sub_527F80` спрашивает у персонажа.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Тот, кто берёт предмет: поля, которые `sub_527F80` спрашивает у персонажа, плюс коэффициент цены подъёма.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Taker {
     /// `sub_5B23E0(sub_516680(sub_538050(who)))` — текущие очки хода.
     pub move_points: i32,
@@ -345,6 +349,10 @@ pub struct Taker {
     pub strength: i32,
     /// `sub_514BA0` = `[person+0x6E]` ⇒ `people.txt::can_use_scuba`.
     pub can_use_scuba: bool,
+    /// Очков хода за килограмм поднятого с земли — не свойство персонажа, а глобал `dword_703F1C`
+    /// из `unit_inv.txt` ([`crate::logic::unit_inv::UnitInvExtra::pick_up_mps_per_kg`]); едет
+    /// здесь, потому что его читает цена ([`mp_cost`]) внутри того же предиката.
+    pub pick_up_mps_per_kg: f32,
 }
 
 /// Предмет так, как его видят геттеры `sub_527F80`.
@@ -391,7 +399,15 @@ pub fn can_take(
         return Refusal::UnsuitablePack;
     }
     if source != Source::SkipMovePoints {
-        let cost = mp_cost(source, group, item.kind, item.weight, item.equip, extra);
+        let cost = mp_cost(
+            source,
+            group,
+            item.kind,
+            item.weight,
+            item.equip,
+            extra,
+            taker.pick_up_mps_per_kg,
+        );
         if taker.move_points < cost && in_combat {
             return Refusal::NoMovePoints;
         }

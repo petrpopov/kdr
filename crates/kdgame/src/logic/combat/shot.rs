@@ -55,16 +55,6 @@ use crate::logic::world_trace::RayCast;
 #[cfg(test)]
 use crate::logic::world_trace::WorldTrace;
 
-/// Значение образа делителя снапа (`snapshot_mps_factor`, `dword_703F20` = `2.5f`).
-/// Рабочее значение — [`UnitInvExtra::snapshot_mps_factor`], его читает [`mp_cost`]. Константа
-/// осталась только для карточки предмета `crate::logic::item_card` (тултип `sub_53AFE0`, тот же
-/// глобал), которую эта правка не переводила.
-pub const SNAPSHOT_MP_FACTOR: f32 = UnitInvExtra::IMAGE.snapshot_mps_factor;
-
-/// Значение образа делителя очереди (`autoshot_mps_factor`, `dword_703F24` = `1.5f`); как
-/// [`SNAPSHOT_MP_FACTOR`], рабочее значение — [`UnitInvExtra::autoshot_mps_factor`].
-pub const AUTOSHOT_MP_FACTOR: f32 = UnitInvExtra::IMAGE.autoshot_mps_factor;
-
 /// Маска, с которой `sub_5BDE90` строит трассировщик линии огня — таблица в модульном доке.
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const LINE_OF_FIRE_MASK: u32 = 128;
@@ -554,8 +544,6 @@ mod tests {
     /// константы: оверлей данных с другими делителями меняет цену. ⛔ Краснеет на зашитых 2.5/1.5.
     #[test]
     fn the_mode_divisors_come_from_unit_inv() {
-        assert_eq!(SNAPSHOT_MP_FACTOR, 2.5);
-        assert_eq!(AUTOSHOT_MP_FACTOR, 1.5);
         let modded = UnitInvExtra {
             snapshot_mps_factor: 4.0,
             autoshot_mps_factor: 3.0,

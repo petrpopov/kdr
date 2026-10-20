@@ -4,11 +4,13 @@
 //! Подписи — ключи `tp_*` из `str_res.txt`, значения — числа записи таблицы в том же порядке, что у оригинала (по строке на пару, обе колонки склеены `\n`). Требования (`tp_strength`, `tp_wisdom`) стоят первыми у тех классов, что их несут.
 
 use crate::data::str_res::StringTable;
+use crate::logic::accuracy::FireMode;
 use crate::logic::carried::Carried;
 use crate::logic::combat::damage::short_name_key;
-use crate::logic::combat::shot::{AUTOSHOT_MP_FACTOR, SNAPSHOT_MP_FACTOR};
+use crate::logic::combat::shot;
 use crate::logic::items::{DamageType, EquipmentInfo, ItemTables};
 use crate::logic::slot_view::icon_path;
+use crate::logic::unit_inv::UnitInvExtra;
 
 /// Всё, что окно описания показывает про один предмет.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,13 +53,19 @@ fn effect_type_text(strings: &StringTable, basic_effect_type: &str) -> String {
 }
 
 /// Собрать карточку. `None` — у предмета нет записи в таблицах (деньги, записка энциклопедии).
+///
+/// `extra` — ключи `unit_inv.txt`: делители снапа и очереди (`snapshot_mps_factor`/`autoshot_mps_factor`) те же, что у цены выстрела в бою ([`shot::mp_cost`]), так что карточка и бой не расходятся.
 #[must_use]
-pub fn item_card(item: &Carried, tables: &ItemTables, strings: &StringTable) -> Option<ItemCard> {
+pub fn item_card(
+    item: &Carried,
+    tables: &ItemTables,
+    strings: &StringTable,
+    extra: &UnitInvExtra,
+) -> Option<ItemCard> {
     let row = |key: &str, value: String| (strings.get(key).to_owned(), value);
     let (common, rows) = if let Some(weapon) = item.weapon(tables) {
         let auto = weapon.qty_in_auto_shot;
-        let mp = weapon.mp_to_shot;
-        // `{ДИЗ 0x53B4xx}`: тройка «прицельно/снап/очередь» — `(int)(float)(mp / делитель)`; у оружия без очереди (`qty_in_auto_shot <= 1`) в позиции очереди дефис.
+        // `{ДИЗ 0x53B4xx}`: тройка «прицельно/снап/очередь» — `(int)(float)(mp / делитель)`, та же формула, что у цены выстрела ([`shot::mp_cost`]); у оружия без очереди (`qty_in_auto_shot <= 1`) в позиции очереди дефис.
         let bullets = format!(
             "{}/{}/{}",
             weapon.qty_in_aim_shot,
@@ -69,12 +77,13 @@ pub fn item_card(item: &Carried, tables: &ItemTables, strings: &StringTable) -> 
             }
         );
         let shot_mp = format!(
-            "{mp}/{}/{}",
-            (mp as f32 / SNAPSHOT_MP_FACTOR).trunc() as i32,
+            "{}/{}/{}",
+            shot::mp_cost(weapon, FireMode::Aimed, extra),
+            shot::mp_cost(weapon, FireMode::Snapshot, extra),
             if auto <= 1 {
                 "-".to_owned()
             } else {
-                ((mp as f32 / AUTOSHOT_MP_FACTOR).trunc() as i32).to_string()
+                shot::mp_cost(weapon, FireMode::Autoshot, extra).to_string()
             }
         );
         (
@@ -284,7 +293,13 @@ mod tests {
 
     #[test]
     fn a_weapon_card_leads_with_the_requirements_and_ends_with_the_reload_cost() {
-        let card = item_card(&weapon("rifle"), &weapon_tables(), &strings()).expect("карточка");
+        let card = item_card(
+            &weapon("rifle"),
+            &weapon_tables(),
+            &strings(),
+            &UnitInvExtra::IMAGE,
+        )
+        .expect("карточка");
         let labels: Vec<&str> = card.rows.iter().map(|(l, _)| l.as_str()).collect();
         assert_eq!(
             labels,
@@ -315,9 +330,23 @@ mod tests {
             .get_mut("rifle")
             .expect("есть")
             .qty_in_auto_shot = 1;
-        let card = item_card(&weapon("rifle"), &tables, &strings()).expect("карточка");
+        let card = item_card(&weapon("rifle"), &tables, &strings(), &UnitInvExtra::IMAGE)
+            .expect("карточка");
         assert_eq!(card.rows[9].1, "1/1/-");
         assert_eq!(card.rows[10].1, "90/36/-");
+    }
+
+    /// Делители снапа и очереди — строки `unit_inv.txt`, а не значения образа: с делителями 4 и 3 винтовка в 90 стоит 22 снапом и 30 очередью, как в бою ([`shot::mp_cost`]). ⛔ Краснеет на зашитых 2.5/1.5.
+    #[test]
+    fn the_shot_prices_divide_by_the_unit_inv_factors() {
+        let modded = UnitInvExtra {
+            snapshot_mps_factor: 4.0,
+            autoshot_mps_factor: 3.0,
+            ..UnitInvExtra::IMAGE
+        };
+        let card =
+            item_card(&weapon("rifle"), &weapon_tables(), &strings(), &modded).expect("карточка");
+        assert_eq!(card.rows[10].1, "90/22/30");
     }
 
     #[test]
@@ -343,8 +372,13 @@ mod tests {
                 ..ArmorInfo::default()
             },
         );
-        let card =
-            item_card(&Carried::Armor("suit".to_owned()), &tables, &strings()).expect("карточка");
+        let card = item_card(
+            &Carried::Armor("suit".to_owned()),
+            &tables,
+            &strings(),
+            &UnitInvExtra::IMAGE,
+        )
+        .expect("карточка");
         assert_eq!(card.rows[0], ("Str:".to_owned(), "10".to_owned()));
         assert_eq!(card.rows[1].1, "5", "вес 5.0 печатается как 5");
     }
@@ -365,8 +399,13 @@ mod tests {
                 ..GrenadeInfo::default()
             },
         );
-        let card =
-            item_card(&Carried::Grenade("boom".to_owned()), &tables, &strings()).expect("карточка");
+        let card = item_card(
+            &Carried::Grenade("boom".to_owned()),
+            &tables,
+            &strings(),
+            &UnitInvExtra::IMAGE,
+        )
+        .expect("карточка");
         assert_eq!(card.rows[0].1, "20");
         assert_eq!(card.rows[1].1, "10");
     }
@@ -374,7 +413,12 @@ mod tests {
     #[test]
     fn money_has_no_card() {
         assert_eq!(
-            item_card(&Carried::Money(Some(5)), &ItemTables::default(), &strings()),
+            item_card(
+                &Carried::Money(Some(5)),
+                &ItemTables::default(),
+                &strings(),
+                &UnitInvExtra::IMAGE
+            ),
             None
         );
     }

@@ -21,6 +21,9 @@ use crate::common::{f32_from_hex, gold};
 use kdgame::logic::slots::{self, EquipCosts, Merge, Source, StrengthGetters, WisdomGetters};
 use std::collections::BTreeSet;
 
+/// `pick_up_mps_per_kg` образа (`dword_703F1C`), на котором сняты голдены.
+const IMAGE_PER_KG: f32 = kdgame::logic::unit_inv::UnitInvExtra::IMAGE.pick_up_mps_per_kg;
+
 /// Группа приходит из таблицы знаковой, а оригинал сравнивает её `ja`, то есть БЕЗ знака:
 /// `-1` становится `0xFFFFFFFF` и отваливается вместе со всем, что больше восьми.
 fn group_of(text: &str) -> usize {
@@ -192,7 +195,8 @@ fn the_move_point_cost_matches_the_original_row_for_row() {
             take_in_hands: equip,
             implant: equip,
         };
-        let actual = slots::mp_cost(source, group, kind, weight, costs, extra);
+        // Голден снят с образа: `[0x703F1C]` = 1.0.
+        let actual = slots::mp_cost(source, group, kind, weight, costs, extra, IMAGE_PER_KG);
         assert_eq!(
             actual, expected,
             "source={} group={group} kind={kind} equip={equip} weight={weight} extra={extra}: \
@@ -265,7 +269,15 @@ fn an_impossible_weight_truncates_the_way_the_hardware_does() {
         .expect("строка с весом 1e20");
     assert_eq!(huge, i32::MIN, "насыщающий `as` в Rust дал бы i32::MAX");
     assert_eq!(
-        slots::mp_cost(Source::Ground, 7, 2, 1e20, EquipCosts::default(), false),
+        slots::mp_cost(
+            Source::Ground,
+            7,
+            2,
+            1e20,
+            EquipCosts::default(),
+            false,
+            IMAGE_PER_KG
+        ),
         huge
     );
 }
