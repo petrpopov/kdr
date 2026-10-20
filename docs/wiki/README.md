@@ -97,6 +97,7 @@
 - [`port.yolo.carry_robots`](yolo.md#portyolocarry_robots) — Взломанные роботы едут с отрядом
 - [`port.yolo.carry_transport`](yolo.md#portyolocarry_transport) — Машина едет с отрядом
 - [`port.yolo.concurrent_orders`](yolo.md#portyoloconcurrent_orders) — Приказы нескольким бойцам
+- [`port.yolo.debug_port`](yolo.md#portyolodebug_port) — Отладочный порт
 - [`port.yolo.disarmed_driver`](yolo.md#portyolodisarmed_driver) — Безоружная техника высаживает водителя
 - [`port.yolo.door_speed`](yolo.md#portyolodoor_speed) — Скорость дверей, %
 - [`port.yolo.enabled`](yolo.md#portyoloenabled) — YOLO mode

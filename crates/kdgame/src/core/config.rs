@@ -158,6 +158,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_SCRIPT_DOORS_NO_WAIT_KEY`] — YOLO: скриптовое `open`/`close` вне катсцены не держит очередь актов и ввод на время движения створки (`0`: ждать, как в оригинале);
 /// * [`YOLO_DOOR_SPEED_KEY`] — YOLO: скорость дверей в процентах (`100`: как в оригинале), см. [`crate::logic::world::doors::door_speed_percent`];
 /// * [`YOLO_STRAY_KILLS_NO_GRUDGE_KEY`] — YOLO: смерть не той цели, в которую целились, не ссорит фракцию с игроком (`0`: ссорит любая, как в оригинале);
+/// * [`YOLO_DEBUG_PORT_KEY`] — YOLO: отладочный порт на `127.0.0.1:<номер>` с запуска, как `-debugport` (`0`: нет порта);
 /// * [`YOLO_SQUAD_GROUP_KEY`] — YOLO: выделение отряда группой (Ctrl/Cmd+A, Shift+цифра) и групповой приказ идти (`0`: один выбранный, как в оригинале);
 /// * [`YOLO_PEACE_HIDE_MOVE_COST_KEY`] — YOLO: вне боя ходовой курсор не подписывает цену хода в ОД (`0`: подписывает, как в оригинале);
 /// * [`CONSOLE_ENABLED_KEY`] — консоль на тильде доступна и без режима разработчика (`0`: только в режиме разработчика);
@@ -204,6 +205,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_SCRIPT_DOORS_NO_WAIT_KEY, Setting::Int(0)),
     (YOLO_DOOR_SPEED_KEY, Setting::Int(100)),
     (YOLO_STRAY_KILLS_NO_GRUDGE_KEY, Setting::Int(0)),
+    (YOLO_DEBUG_PORT_KEY, Setting::Int(0)),
     (YOLO_BOARD_TRAMS_KEY, Setting::Int(0)),
     (YOLO_SQUAD_GROUP_KEY, Setting::Int(0)),
     (YOLO_PEACE_HIDE_MOVE_COST_KEY, Setting::Int(0)),
@@ -282,7 +284,7 @@ pub fn blur_brightness(config: &SystemConfig) -> u8 {
         .int(BLUR_BRIGHTNESS_KEY)
         .clamp(i64::from(BLUR_BRIGHTNESS_MIN), 100) as u8
 }
-/// Ключ порта: писать ли лог запуска в `kdrport_logs/kdr_<дата>_<время>.log` (`1`), иначе запуск без файла ([`crate::core::logging`]); читает ещё РОДИТЕЛЬСКИЙ процесс до игры, см. [`PORT_DEFAULTS`].
+/// Ключ порта: писать ли лог запуска в `kdrport_logs/kdrport_<дата>_<время>.log` (`1`), иначе запуск без файла ([`crate::core::logging`]); читает ещё РОДИТЕЛЬСКИЙ процесс до игры, см. [`PORT_DEFAULTS`].
 pub const LOG_ENABLED_KEY: &str = "port.log.enabled";
 /// Ключ порта: экран загрузки в родном размере, см. [`PORT_DEFAULTS`].
 pub const LOADING_NATIVE_KEY: &str = "port.loading.native_size";
@@ -325,6 +327,8 @@ pub const YOLO_SCRIPT_DOORS_NO_WAIT_KEY: &str = "port.yolo.script_doors_no_wait"
 pub const YOLO_DOOR_SPEED_KEY: &str = "port.yolo.door_speed";
 /// Ключ порта: YOLO «случайные жертвы не ссорят с фракцией», см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].
 pub const YOLO_STRAY_KILLS_NO_GRUDGE_KEY: &str = "port.yolo.stray_kills_no_grudge";
+/// YOLO: номер отладочного порта (`0` — нет), читается один раз при запуске, см. [`crate::core::debug_port::port_from_config`].
+pub const YOLO_DEBUG_PORT_KEY: &str = "port.yolo.debug_port";
 /// Ключ порта: YOLO «садиться в трамвай», см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].
 pub const YOLO_BOARD_TRAMS_KEY: &str = "port.yolo.board_trams";
 /// Ключ порта: YOLO «группа отряда», см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].

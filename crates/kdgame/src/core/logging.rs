@@ -1,4 +1,4 @@
-//! Лог запуска в файл: `<каталог игры>/kdrport_logs/kdr_ГГГГ-ММ-ДД_ЧЧ-ММ-СС.log`.
+//! Лог запуска в файл: `<каталог игры>/kdrport_logs/kdrport_ГГГГ-ММ-ДД_ЧЧ-ММ-СС.log`.
 //!
 //! Решение порта {ОТСТ} (владельца): лог нужен бета-тестерам, и просить их перенаправлять вывод в
 //! файл руками нельзя; прежние `run.log`/`bgrun.log` перезаписывались каждым запуском. Теперь КАЖДЫЙ
@@ -20,7 +20,7 @@
 //! логи выключены, каталог `kdrport_logs/` недоступен на запись, ребёнка не удалось запустить — отдаёт
 //! `None`: игра идёт без файла, как раньше, а причина уходит в консоль. Падать из-за лога нельзя.
 //!
-//! Хранится [`KEEP_LOGS`] последних файлов `kdr_*.log`; остальные удаляются при старте.
+//! Хранится [`KEEP_LOGS`] последних файлов `kdrport_*.log`; остальные удаляются при старте.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -38,7 +38,7 @@ pub const ENABLED_KEY: &str = config::LOG_ENABLED_KEY;
 /// Переменная окружения ребёнка: в ней путь файла лога, родитель её выставляет.
 pub const CHILD_ENV: &str = "KDR_LOG_CHILD";
 
-/// Сколько последних файлов `kdr_*.log` оставлять.
+/// Сколько последних файлов `kdrport_*.log` оставлять.
 pub const KEEP_LOGS: usize = 20;
 
 /// Подкаталог каталога игры с логами (там же лежат снимки сцены `F11`).
@@ -57,9 +57,9 @@ pub fn enabled_in(config_text: Option<&str>) -> bool {
 #[must_use]
 pub fn file_name(stamp: &str, attempt: u32) -> String {
     if attempt == 0 {
-        format!("kdr_{stamp}.log")
+        format!("kdrport_{stamp}.log")
     } else {
-        format!("kdr_{stamp}_{}.log", attempt + 1)
+        format!("kdrport_{stamp}_{}.log", attempt + 1)
     }
 }
 
@@ -93,8 +93,8 @@ fn create_log_file(logs_dir: &Path, stamp: &str) -> std::io::Result<(File, PathB
     ))
 }
 
-/// Удаляет самые старые `kdr_*.log`, оставляя [`KEEP_LOGS`] (имя несёт дату, значит порядок имён —
-/// порядок времени). Возвращает число удалённых.
+/// Удаляет самые старые `kdrport_*.log` (и прежние `kdr_*.log`), оставляя [`KEEP_LOGS`] (имя несёт дату,
+/// значит порядок имён — порядок времени; прежние `kdr_` сортируются раньше). Возвращает число удалённых.
 fn rotate(logs_dir: &Path, keep: usize) -> usize {
     let Ok(entries) = std::fs::read_dir(logs_dir) else {
         return 0;
@@ -105,7 +105,10 @@ fn rotate(logs_dir: &Path, keep: usize) -> usize {
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("kdr_") && name.ends_with(".log"))
+                .is_some_and(|name| {
+                    (name.starts_with("kdrport_") || name.starts_with("kdr_"))
+                        && name.ends_with(".log")
+                })
         })
         .collect();
     names.sort();
@@ -309,11 +312,11 @@ mod tests {
     fn file_names_carry_the_stamp_and_a_suffix_on_collision() {
         assert_eq!(
             file_name("2026-10-08_13-05-09", 0),
-            "kdr_2026-10-08_13-05-09.log"
+            "kdrport_2026-10-08_13-05-09.log"
         );
         assert_eq!(
             file_name("2026-10-08_13-05-09", 1),
-            "kdr_2026-10-08_13-05-09_2.log"
+            "kdrport_2026-10-08_13-05-09_2.log"
         );
     }
 
@@ -328,9 +331,11 @@ mod tests {
         for day in 1..=5 {
             create_log_file(&dir, &format!("2026-09-0{day}_00-00-00")).unwrap();
         }
+        std::fs::write(dir.join("kdr_2026-10-30_00-00-00.log"), b"x").unwrap();
         std::fs::write(dir.join("kdr_snapshot_001.png"), b"x").unwrap();
-        // Семь `kdr_*.log`, оставляем три: четыре самых старых удалены, чужие файлы целы.
-        assert_eq!(rotate(&dir, 3), 4);
+        // Восемь логов (один прежний `kdr_*.log` — старше любого `kdrport_` по имени), оставляем три:
+        // пять самых старых удалены, чужие файлы целы.
+        assert_eq!(rotate(&dir, 3), 5);
         let mut left: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -339,10 +344,10 @@ mod tests {
         assert_eq!(
             left,
             [
-                "kdr_2026-09-05_00-00-00.log",
-                "kdr_2026-10-08_13-05-09.log",
-                "kdr_2026-10-08_13-05-09_2.log",
                 "kdr_snapshot_001.png",
+                "kdrport_2026-09-05_00-00-00.log",
+                "kdrport_2026-10-08_13-05-09.log",
+                "kdrport_2026-10-08_13-05-09_2.log",
             ]
         );
         let _ = std::fs::remove_dir_all(&dir);

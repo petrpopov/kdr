@@ -246,6 +246,18 @@ pub fn run() -> i32 {
     // `system.cfg` порта лежит в каталоге игры (`core::config`, решение порта {ОТСТ}): корень известен ДО первого чтения настроек, а `Assets::new` читает `game.mod`.
     let base = crate::core::game_dir::base_dir();
     crate::core::config::set_game_root(&base);
+    // Отладочный порт из настроек (YOLO `port.yolo.debug_port`): только без флага `-debugport`, и в отличие от флага сеанс разработчика не включает.
+    if options.debug_port.is_none() {
+        if let Some(port) = crate::core::debug_port::port_from_config() {
+            match crate::core::debug_port::start(port) {
+                Ok(()) => eprintln!(
+                    "kdrport: port.yolo.debug_port {port} -- отладочный порт слушает 127.0.0.1:{port} \
+                     (python3 tools/kdr_debug.py --port {port})"
+                ),
+                Err(error) => eprintln!("kdrport: port.yolo.debug_port {port}: порт не поднят: {error}"),
+            }
+        }
+    }
     // Настоящий запуск — единственный, кому можно писать `system.cfg` на диск (тесты и стенд — нет).
     crate::core::config::enable_writes();
     let assets = Rc::new(Assets::new(base));

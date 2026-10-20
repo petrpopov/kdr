@@ -351,8 +351,8 @@ mod tests {
         let text = Settings::defaults().serialize();
         assert_eq!(
             text.lines().count(),
-            56 - catalog::RETIRED_KEYS.len() + 44,
-            "реестр игры (56 ключей) без снятых с поддержки и сорок четыре порт-ключа"
+            56 - catalog::RETIRED_KEYS.len() + 45,
+            "реестр игры (56 ключей) без снятых с поддержки и сорок пять порт-ключей"
         );
         assert!(text.contains("game.anispeed \"1.500000\"\r\n"));
         assert!(text.contains("game.mod \"\"\r\n"));
