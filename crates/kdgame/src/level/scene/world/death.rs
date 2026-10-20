@@ -305,7 +305,7 @@ impl GameScene {
                     ));
                 }
                 eprintln!(
-                    "kdr level {level_name}: body {index} ({}) died on hex {}: {} implants \
+                    "kdrport level {level_name}: body {index} ({}) died on hex {}: {} implants \
                      destroyed, {} items dropped, fate {fate:?}",
                     placement.sys_name,
                     placement.hex,
@@ -425,7 +425,7 @@ impl GameScene {
         };
         let Some(inv) = self.level.unit_inv else {
             eprintln!(
-                "kdr level {}: no unit_inv.txt, vehicle death blast is silent",
+                "kdrport level {}: no unit_inv.txt, vehicle death blast is silent",
                 self.level.name
             );
             return;
@@ -451,7 +451,7 @@ impl GameScene {
             }
         }
         eprintln!(
-            "kdr level {}: vehicle death blast at {point:?}: r {radius}, dmg {damage:?}, \
+            "kdrport level {}: vehicle death blast at {point:?}: r {radius}, dmg {damage:?}, \
              {} bodies caught",
             self.level.name,
             hits.len(),
@@ -472,7 +472,7 @@ impl GameScene {
             let delta = hit.health_after.current - before;
             self.wound_channels_after_health_change(index, delta, hit.health_after);
             eprintln!(
-                "kdr level {}:   death blast hit body {index}: {:.2} units out, falloff {:.4}, \
+                "kdrport level {}:   death blast hit body {index}: {:.2} units out, falloff {:.4}, \
                  hp {before} -> {}{}",
                 self.level.name,
                 hit.distance,

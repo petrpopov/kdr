@@ -212,7 +212,7 @@ pub(crate) fn begin(baseline: &SystemConfig) {
         }
         if !sync.watch(&path) {
             eprintln!(
-                "kdr config: no change notifications for {}, checking it once a second",
+                "kdrport config: no change notifications for {}, checking it once a second",
                 path.display()
             );
         }

@@ -62,7 +62,7 @@ impl GameScene {
         let found = speaker.filter(|&index| !self.is_gone(index));
         let Some(body) = found.or_else(|| self.body_by_sys_name(who)) else {
             eprintln!(
-                "kdr level {}: say({who},{phrase_key}) -- нет сущности с таким sys_name; \
+                "kdrport level {}: say({who},{phrase_key}) -- нет сущности с таким sys_name; \
                  реплика молча не показывается",
                 self.level.name
             );
@@ -71,7 +71,7 @@ impl GameScene {
         // Реплика поверх реплики: у оригинала это вложенный `ModalLoop` (жетоны цепляются через `+4`, `sub_4AF750` рекурсивна), но очередь актов стоит на замке `+8`, и второй `SayAct` физически не может начаться — значит, и здесь второго окна быть не может.
         if self.say.window.is_some() {
             eprintln!(
-                "kdr level {}: say({who},{phrase_key}) -- окно реплики уже открыто; это дефект \
+                "kdrport level {}: say({who},{phrase_key}) -- окно реплики уже открыто; это дефект \
                  планировщика, а не данных",
                 self.level.name
             );
@@ -102,7 +102,7 @@ impl GameScene {
             self.audio.sound.speak(SPEECH_GROUP, &record.sound);
         }
         eprintln!(
-            "kdr level {}: say({who},{phrase_key}) -- {}",
+            "kdrport level {}: say({who},{phrase_key}) -- {}",
             self.level.name, record.line
         );
         self.say.window = Some(crate::logic::say::SayWindow::new(record, owner));

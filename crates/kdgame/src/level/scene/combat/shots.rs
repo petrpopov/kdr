@@ -322,7 +322,7 @@ impl GameScene {
         }
         let Some(shooter_index) = self.world.selected else {
             eprintln!(
-                "kdr level {}: no body selected to fire with",
+                "kdrport level {}: no body selected to fire with",
                 self.level.name
             );
             return false;
@@ -340,7 +340,7 @@ impl GameScene {
                 return self.throw_between(shooter_index, aim);
             }
             eprintln!(
-                "kdr level {}: no body under the cursor to fire at",
+                "kdrport level {}: no body under the cursor to fire at",
                 self.level.name
             );
             return false;
@@ -399,7 +399,7 @@ impl GameScene {
             }),
         );
         eprintln!(
-            "kdr level {}: SHOOT {shooter_index} ({shooter_name}) -> {target_index} \
+            "kdrport level {}: SHOOT {shooter_index} ({shooter_name}) -> {target_index} \
              ({target_name}): {rounds_spent} round(s) of {fire_mode:?} at {:.1} units, acc {}% \
              (cone {:.0}\u{b0}, falloff {:.0}), {} MP (camera={})",
             self.level.name,
@@ -443,7 +443,7 @@ impl GameScene {
     ) -> ControlFlow<bool, (UnitInv, Option<usize>)> {
         if target_index == shooter_index {
             eprintln!(
-                "kdr level {}: a body cannot fire at itself",
+                "kdrport level {}: a body cannot fire at itself",
                 self.level.name
             );
             return ControlFlow::Break(false);
@@ -451,7 +451,7 @@ impl GameScene {
         // Ни один конец выстрела не может быть трупом: стрелок (живой прогон: мёртвый продолжал стрелять) и цель (убитое тело не должно впитывать боезапас хода).
         if self.is_gone(shooter_index) {
             eprintln!(
-                "kdr level {}: body {shooter_index} is dead and cannot fire",
+                "kdrport level {}: body {shooter_index} is dead and cannot fire",
                 self.level.name
             );
             return ControlFlow::Break(false);
@@ -459,21 +459,21 @@ impl GameScene {
         // YOLO «извлечение имплантов»: стрелок после извлечения не стреляет до начала своего следующего хода.
         if self.implant_immobilized(shooter_index) {
             eprintln!(
-                "kdr level {}: body {shooter_index} is recovering from an implant extraction and cannot fire",
+                "kdrport level {}: body {shooter_index} is recovering from an implant extraction and cannot fire",
                 self.level.name
             );
             return ControlFlow::Break(false);
         }
         if self.is_gone(target_index) {
             eprintln!(
-                "kdr level {}: body {target_index} is already dead",
+                "kdrport level {}: body {target_index} is already dead",
                 self.level.name
             );
             return ControlFlow::Break(false);
         }
         let Some(inv) = self.level.unit_inv else {
             eprintln!(
-                "kdr level {}: no unit_inv.txt, no shot arithmetic",
+                "kdrport level {}: no unit_inv.txt, no shot arithmetic",
                 self.level.name
             );
             return ControlFlow::Break(false);
@@ -532,7 +532,7 @@ impl GameScene {
                 .and_then(|slot| shooter_body.inventory.slot(slot))
                 .map_or_else(|| "—".to_owned(), |item| self.item_label(item));
             eprintln!(
-                "kdr level {}: body {shooter_index} holds no weapon (active item: {active})",
+                "kdrport level {}: body {shooter_index} holds no weapon (active item: {active})",
                 self.level.name
             );
             return None;
@@ -542,7 +542,7 @@ impl GameScene {
         }
         let Some(health) = target_body.health else {
             eprintln!(
-                "kdr level {}: body {target_index} has no HP pool to shoot at",
+                "kdrport level {}: body {target_index} has no HP pool to shoot at",
                 self.level.name
             );
             return None;
@@ -551,7 +551,7 @@ impl GameScene {
             // Простой отказ, НЕ перезарядка: `sub_528330` отвечает кодом `1` (`aiu_no_ammo`, «Магазин пуст»), и ничто на пути выстрела не доходит до `sub_568A90` (`shot::has_rounds`). Перезарядка — отдельное действие, `Self::reload_body` на `KeyE`
             // (`gs_tip_reload` «Перезарядить (E)»; {ДИЗ} `sub_56A420` byte_70DB9A = byte_70DB88[0x12]). Шов раньше звал перезаряжать на `L`, и подсказка водила владельца не туда после того, как L заняла слой зон видимости (n.log:745).
             eprintln!(
-                "kdr level {}: body {shooter_index}'s weapon is empty (aiu_no_ammo) -- reload it \
+                "kdrport level {}: body {shooter_index}'s weapon is empty (aiu_no_ammo) -- reload it \
                  with `E`; the original does not reload on a dry trigger either",
                 self.level.name
             );
@@ -559,7 +559,7 @@ impl GameScene {
         }
         if Self::machine_out_of_reach(shooter_body, target_body.position) {
             eprintln!(
-                "kdr level {}: shot {shooter_index} -> {target_index} refused: target beyond the \
+                "kdrport level {}: shot {shooter_index} -> {target_index} refused: target beyond the \
                  machine's tech.txt range (aiu_out_of_rng, sub_5283B0 code 4)",
                 self.level.name
             );
@@ -636,7 +636,7 @@ impl GameScene {
         let pull = match priced {
             Err(rejected) => {
                 eprintln!(
-                    "kdr level {}: shot {shooter_index} -> {target_index} rejected: {rejected:?}",
+                    "kdrport level {}: shot {shooter_index} -> {target_index} rejected: {rejected:?}",
                     self.level.name
                 );
                 // Телеметрия headless-прогона: выстрел ОТКАЗАН фабрикой (причина — в данных события).
@@ -718,7 +718,7 @@ impl GameScene {
     ) -> bool {
         if self.is_gone(shooter_index) {
             eprintln!(
-                "kdr level {}: body {shooter_index} is dead and cannot fire",
+                "kdrport level {}: body {shooter_index} is dead and cannot fire",
                 self.level.name
             );
             return false;
@@ -739,7 +739,7 @@ impl GameScene {
             self.loaded_rounds_of(shooter_index),
         ) else {
             eprintln!(
-                "kdr level {}: body {shooter_index} holds no weapon (no weapon or ammo)",
+                "kdrport level {}: body {shooter_index} holds no weapon (no weapon or ammo)",
                 self.level.name
             );
             return false;
@@ -749,7 +749,7 @@ impl GameScene {
         }
         if !loadout.has_rounds() {
             eprintln!(
-                "kdr level {}: body {shooter_index}'s weapon is empty (no weapon or ammo)",
+                "kdrport level {}: body {shooter_index}'s weapon is empty (no weapon or ammo)",
                 self.level.name
             );
             return false;
@@ -761,7 +761,7 @@ impl GameScene {
         let needed = shot::mp_cost(weapon, fire_mode);
         if needed > mp_at_pull {
             eprintln!(
-                "kdr level {}: body {shooter_index} has {mp_at_pull} MP, needs {needed}",
+                "kdrport level {}: body {shooter_index} has {mp_at_pull} MP, needs {needed}",
                 self.level.name
             );
             return false;
@@ -772,7 +772,7 @@ impl GameScene {
             .is_some_and(|body| Self::machine_out_of_reach(body, aim))
         {
             eprintln!(
-                "kdr level {}: body {shooter_index} cannot reach the point (aiu_out_of_rng)",
+                "kdrport level {}: body {shooter_index} cannot reach the point (aiu_out_of_rng)",
                 self.level.name
             );
             return false;
@@ -797,7 +797,7 @@ impl GameScene {
         );
         if !matches!(lof, shot::LineOfFire::Clear { .. }) {
             eprintln!(
-                "kdr level {}: shot {shooter_index} -> point blocked: {lof:?} (not safe shoot)",
+                "kdrport level {}: shot {shooter_index} -> point blocked: {lof:?} (not safe shoot)",
                 self.level.name
             );
             return false;
@@ -813,7 +813,7 @@ impl GameScene {
             body.current_mp = body.current_mp.map(|mp| mp - needed);
         }
         eprintln!(
-            "kdr level {}: SHOOT {shooter_index} -> point [{:.1}, {:.1}, {:.1}]: {rounds_spent} \
+            "kdrport level {}: SHOOT {shooter_index} -> point [{:.1}, {:.1}, {:.1}]: {rounds_spent} \
              round(s) of {fire_mode:?}, {needed} MP (camera={})",
             self.level.name,
             aim[0],
@@ -993,7 +993,7 @@ impl GameScene {
         // Деструктор `ActivityStatusSender` (`sub_5C11D0`): код сущности `43` с грузом `{1}` — активность закончилась. Автомат `sub_583B20` считает ПРОМАХИ (выстрел по записанной цели без попадания); третий подряд — реплика «critical miss».
         self.shoot_snd_player_activity_finished(shooter);
         eprintln!(
-            "kdr level {}: SHOT DONE {shooter} -> {target:?} (camera={}, {} fired)",
+            "kdrport level {}: SHOT DONE {shooter} -> {target:?} (camera={}, {} fired)",
             self.level.name,
             if shot.watched.is_some() {
                 "follows"
@@ -1057,7 +1057,7 @@ impl GameScene {
             let tracer = shot.trace_effect.clone();
             let arrive_at = self.shield_stops_bullet(&tracer, muzzle.into(), &catch);
             eprintln!(
-                "kdr level {}: bullet {shooter_index} -> {target_index} caught by a shield at \
+                "kdrport level {}: bullet {shooter_index} -> {target_index} caught by a shield at \
                  [{:.1}, {:.1}, {:.1}] (исход 5) -- без урона, патрон израсходован",
                 self.level.name, catch.point[0], catch.point[1], catch.point[2],
             );
@@ -1082,7 +1082,7 @@ impl GameScene {
             let tracer = shot.trace_effect.clone();
             let arrive_at = self.play_tracer_effect(&tracer, muzzle.into(), point.to_array());
             eprintln!(
-                "kdr level {}: bullet {shooter_index} -> {target_index} died in the level \
+                "kdrport level {}: bullet {shooter_index} -> {target_index} died in the level \
                  geometry at [{:.1}, {:.1}, {:.1}] -- no damage, round spent",
                 self.level.name, point[0], point[1], point[2],
             );
@@ -1136,7 +1136,7 @@ impl GameScene {
         let arrive_at = self.play_tracer_effect(&tracer, muzzle.into(), tracer_to);
         if let Some((name, point)) = glass {
             eprintln!(
-                "kdr level {}: bullet {shooter_index} -> {target_index} caught by object \
+                "kdrport level {}: bullet {shooter_index} -> {target_index} caught by object \
                  {name:?} (исход 4) at [{:.1}, {:.1}, {:.1}] -- тело без урона, пуля израсходована",
                 self.level.name, point[0], point[1], point[2],
             );
@@ -1255,7 +1255,7 @@ impl GameScene {
             Err(attack::ShotRejected::Blocked(_)) => return Err(Untraced::NoLineOfFire),
             Err(rejected) => {
                 eprintln!(
-                    "kdr level {}: bullet {shooter_index} -> {target_index} not fired: \
+                    "kdrport level {}: bullet {shooter_index} -> {target_index} not fired: \
                      {rejected:?}",
                     self.level.name
                 );
@@ -1321,7 +1321,7 @@ impl GameScene {
             return;
         }
         eprintln!(
-            "kdr level {}: shot {shooter} -> {target} refused: no line of fire (level geometry, \
+            "kdrport level {}: shot {shooter} -> {target} refused: no line of fire (level geometry, \
              or a non-hostile body for an AI shooter, before every shot bone) -- no round, \
              no move points spent",
             self.level.name
@@ -1603,14 +1603,14 @@ impl GameScene {
             return true;
         }
         eprintln!(
-            "kdr level {}: bullet {shooter_index} -> point [{:.1}, {:.1}, {:.1}] (no target \
+            "kdrport level {}: bullet {shooter_index} -> point [{:.1}, {:.1}, {:.1}] (no target \
              entity: sub_5B71F0's descriptor names the shooter)",
             self.level.name, point[0], point[1], point[2],
         );
         // «Исход 4»: тот же перехват мешем, что у выстрела по телу — сегмент дуло → точка прицела, ближайший целый destructible ДО точки; пуля израсходована стеклом: прилёт переносится в ТОЧКУ ПЕРЕСЕЧЕНИЯ.
         if let Some((name, hit_point)) = self.destructible_mesh_hit(muzzle, point) {
             eprintln!(
-                "kdr level {}: bullet {shooter_index} -> point caught by object {name:?} \
+                "kdrport level {}: bullet {shooter_index} -> point caught by object {name:?} \
                  (исход 4) at [{:.1}, {:.1}, {:.1}]",
                 self.level.name, hit_point[0], hit_point[1], hit_point[2],
             );

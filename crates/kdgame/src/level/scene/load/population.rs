@@ -1428,7 +1428,7 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
     let mut placement = build_fresh_placement(&restored, tables, Some(inventory));
     record.restore_stats(&mut placement);
     eprintln!(
-        "kdr hero record: {} -- restored {placed} item(s), level {:?}",
+        "kdrport hero record: {} -- restored {placed} item(s), level {:?}",
         body.person,
         placement.experience.map(|experience| experience.level)
     );

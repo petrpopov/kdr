@@ -47,7 +47,7 @@ impl GameScene {
         if options.free_look {
             self.rig.tactical_cursor = false;
             eprintln!(
-                "kdr level {level_name}: -freelook: mouse grabs the camera, `T` switches back to \
+                "kdrport level {level_name}: -freelook: mouse grabs the camera, `T` switches back to \
                  the tactical cursor"
             );
         }
@@ -55,7 +55,7 @@ impl GameScene {
         if options.path_preview {
             self.set_path_preview(true);
             eprintln!(
-                "kdr level {level_name}: -path-preview: the route to the hex under the cursor is \
+                "kdrport level {level_name}: -path-preview: the route to the hex under the cursor is \
                  drawn in path_grid -- a DEBUG option of the port, the original draws no such thing"
             );
         }
@@ -63,7 +63,7 @@ impl GameScene {
             // Закрепить, а не просто выставить: `refresh_combat_mode` перепрашивает видимость в начале каждого хода и в конце каждой ходьбы, и всё, что слабее закрепления, перевернулось бы при первом появлении врага в поле зрения.
             self.debug_pin_combat_mode(Some(false));
             eprintln!(
-                "kdr level {level_name}: -sandbox: combat mode PINNED off -- move points are not \
+                "kdrport level {level_name}: -sandbox: combat mode PINNED off -- move points are not \
                  spent and the turn stays with the player"
             );
         }
@@ -74,13 +74,13 @@ impl GameScene {
         if options.autoturn {
             self.turn.autoturn = true;
             eprintln!(
-                "kdr level {level_name}: -autoturn: the player's turn is handed straight back to \
+                "kdrport level {level_name}: -autoturn: the player's turn is handed straight back to \
                  the ring, so the AI sides play on their own"
             );
         }
         if let Some(phase) = options.phase {
             eprintln!(
-                "kdr level {level_name}: -phase {phase}: population resolved against this \
+                "kdrport level {level_name}: -phase {phase}: population resolved against this \
                  phase, plus the level-load defaults"
             );
         }
@@ -88,7 +88,7 @@ impl GameScene {
             self.set_camera_pose(pose);
         } else if let Some(entry) = options.entry {
             if let Err(message) = self.aim_camera_at_entry(entry) {
-                eprintln!("kdr level {level_name}: {message}");
+                eprintln!("kdrport level {level_name}: {message}");
             }
         }
     }

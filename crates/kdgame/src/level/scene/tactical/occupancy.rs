@@ -103,7 +103,7 @@ impl GameScene {
                 continue;
             }
             eprintln!(
-                "kdr level {}: body #{walker} runs over hostile #{victim} around hex \
+                "kdrport level {}: body #{walker} runs over hostile #{victim} around hex \
                  {centre_hex} -- crushed, guaranteed (PassDrv sub_5BF570)",
                 self.level.name
             );
@@ -145,7 +145,7 @@ impl GameScene {
         };
         // Счёт шагов виден в логе: урон только на каждом пятом, и без этой строки «прошёл по огню без урона» не отличить от «шагов по огню было меньше пяти».
         eprintln!(
-            "kdr level {}: body #{walker} stepped on burning hex {hex} -- fire step {steps_on_fire} (damage every 5th), fire {amount}",
+            "kdrport level {}: body #{walker} stepped on burning hex {hex} -- fire step {steps_on_fire} (damage every 5th), fire {amount}",
             self.level.name
         );
         if steps_on_fire % 5 != 0 {
@@ -183,7 +183,7 @@ impl GameScene {
             self.announce_damage_pairs(walker, &[(points, crate::logic::items::DamageType::Flame)]);
         }
         eprintln!(
-            "kdr level {}: body #{walker} crossed burning hex {hex} -- fire step {fire_steps}, \
+            "kdrport level {}: body #{walker} crossed burning hex {hex} -- fire step {fire_steps}, \
              {points} flame damage, hp {before} -> {}{}",
             self.level.name,
             after.current,

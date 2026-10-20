@@ -118,7 +118,7 @@ impl Assets {
                     }
                     Err(error) => {
                         eprintln!(
-                            "kdr assets: cannot mount {} ({error}) -- its files are \
+                            "kdrport assets: cannot mount {} ({error}) -- its files are \
                              unreachable through the VFS",
                             pak_path.display()
                         );
@@ -172,7 +172,9 @@ impl Assets {
     fn attach_converted(&mut self, above: &HashSet<String>) {
         let read = |logical: &str| self.read_bytes(logical);
         let Some(converted) = super::convert_pc18::ensure(&self.base, &read) else {
-            eprintln!("kdr convert 1.8: перевода нет — задания, сцены и имена 1.8 не подключены");
+            eprintln!(
+                "kdrport convert 1.8: перевода нет — задания, сцены и имена 1.8 не подключены"
+            );
             return;
         };
         let mut layer = HashMap::new();
@@ -185,7 +187,7 @@ impl Assets {
             self.index.insert(key, source);
         }
         eprintln!(
-            "kdr convert 1.8: слой {} (метка {})",
+            "kdrport convert 1.8: слой {} (метка {})",
             converted.dir.display(),
             converted.stamp
         );

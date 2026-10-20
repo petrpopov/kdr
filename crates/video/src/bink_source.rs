@@ -27,7 +27,7 @@ impl BinkSource {
         let video = match bink::Video::open(path) {
             Ok(v) => v,
             Err(e) => {
-                eprintln!("kdr video: {}: {e}", path.display());
+                eprintln!("kdrport video: {}: {e}", path.display());
                 return None;
             }
         };
@@ -75,7 +75,7 @@ impl BinkSource {
                 Ok(false) => break,
                 Err(e) => {
                     // Битый кадр: ролик заканчивается здесь же, игра идёт дальше.
-                    eprintln!("kdr video: кадр {}: {e}", self.video.position());
+                    eprintln!("kdrport video: кадр {}: {e}", self.video.position());
                     break;
                 }
             }

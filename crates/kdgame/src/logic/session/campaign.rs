@@ -229,7 +229,7 @@ impl Campaign {
     /// разница слотов.
     pub fn change_level(&mut self, to: &str, from: Option<&str>) {
         let entry = from.unwrap_or(&self.current_level).to_owned();
-        eprintln!("kdr campaign: level change to {to} (arriving from {entry})");
+        eprintln!("kdrport campaign: level change to {to} (arriving from {entry})");
         self.pending_entry = Some(entry);
     }
 

@@ -80,7 +80,7 @@ fn set_level_enabled(args: &[Arg], on: bool, ctx: &mut ActCtx<'_>) {
     };
     campaign::with(|campaign| campaign.set_level_enabled(name, on));
     eprintln!(
-        "kdr campaign: {} {name}",
+        "kdrport campaign: {} {name}",
         if on {
             "level allowed"
         } else {
@@ -105,7 +105,7 @@ fn phase(args: &[Arg]) {
     // ≙ событие 2 наблюдателя спавнера (хвост слота 3 `sub_54BFD0` — `sub_50F660(&dword_70FD78,
     // spawner, 2, 0)`): смена фазы перечитывает пул новостей по новому фильтру.
     crate::logic::pol::runtime::refresh_news_if_loaded();
-    eprintln!("kdr campaign: phase = {value}");
+    eprintln!("kdrport campaign: phase = {value}");
 }
 
 /// `level(X)` — `PoL::ChangeLevelAct` `0x634050`, слот 8 спавнера `sub_549ED0`. `{ПСК}` всё тело:

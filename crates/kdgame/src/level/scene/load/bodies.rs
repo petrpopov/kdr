@@ -50,7 +50,7 @@ pub(in crate::level::scene) fn level_enter_sweep(
         crate::logic::vehicle_memory::reset_for_new_game();
         // «Помощник» доремастера: `game.helper = 1` и пересборка подсказок (`sub_4D4000`).
         crate::logic::helper::new_game();
-        eprintln!("kdr level enter: new game sweep -- {erased} body(ies) wiped");
+        eprintln!("kdrport level enter: new game sweep -- {erased} body(ies) wiped");
         return;
     }
     // {РЕШ YOLO «Транспорт едет с отрядом»} Кто поедет, решила уходящая карта ([`GameScene::transport_to_carry`]): там видны участок ухода и след машины. Здесь — только живые из списка.
@@ -97,7 +97,7 @@ pub(in crate::level::scene) fn level_enter_sweep(
         erase_non_people_except(entities, &kept)
     };
     eprintln!(
-        "kdr level enter: arrival sweep -- dismounted {dismounted}, robots {robots}, \
+        "kdrport level enter: arrival sweep -- dismounted {dismounted}, robots {robots}, \
          strangers {strangers}, non-people {non_people}"
     );
     // Выход из боя на заходе здесь НЕ пересчитывается. По коду оригинала деструктор каждой снесённой сущности шлёт событие 8 → сигнал 14 → `sub_5C3A80` (`{ДИЗ 0x512CB0}`, `{ДИЗ 0x5562DD}`, `{ДИЗ 0x5C2134}`), и на последнем снесённом враге флаг упал бы `1 → 0` с лечением `sub_5C3AE0` ДО расстановки новой карты, то есть лечение на любом уходе с боевой карты. `{ВЫВ}` факт владельца (`bugs-handwritten.md` п. 73 и живая проверка 2026-10-09: уход china_town → h_house в бою не лечит): отряд лечится, только если МИРНОЙ оказалась новая карта. Где у оригинала рвётся эта цепочка, не найдено; решение о выходе из боя принимает пересчёт после расстановки ([`GameScene::settle_combat_flag_on_arrival`]).
@@ -191,7 +191,7 @@ pub(in crate::level::scene) fn alias_placement_names(
     }
     if aliased > 0 {
         eprintln!(
-            "kdr: {aliased} placement name(s) aliased onto registry cells \
+            "kdrport: {aliased} placement name(s) aliased onto registry cells \
              (sub_532750/42D340, баг 6b)"
         );
     }

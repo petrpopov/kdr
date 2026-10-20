@@ -24,7 +24,7 @@ impl GameScene {
             Ok(bytes) => crate::logic::music::ThemeTable::parse(&bytes),
             Err(error) => {
                 eprintln!(
-                    "kdr level {}: no Themes.txt ({error}); the level runs silent",
+                    "kdrport level {}: no Themes.txt ({error}); the level runs silent",
                     self.level.name
                 );
                 crate::logic::music::ThemeTable::default()
@@ -62,7 +62,7 @@ impl GameScene {
     pub(in crate::level::scene) fn play_theme_cue(&mut self, cue: &crate::logic::music::ThemeCue) {
         // Одна строка на фактическую смену темы: сеанс меряет решение плеера (ступень, суммарная опасность видимых врагов, боевой режим), а не ухо.
         eprintln!(
-            "kdr music: ступень {} ({}) -- боевой={}, опасность видимых={}",
+            "kdrport music: ступень {} ({}) -- боевой={}, опасность видимых={}",
             cue.index,
             cue.file,
             self.world.combat.current,

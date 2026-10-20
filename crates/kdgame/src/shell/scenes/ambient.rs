@@ -203,7 +203,7 @@ pub(super) fn read_ambient_pool(assets: &Assets, name: &str) -> AmbientPool {
         Ok(bytes) => AmbientPool::parse(&bytes),
         Err(error) => {
             eprintln!(
-                "kdr menu: ambient {name}.txt ({}) не читается: {error}",
+                "kdrport menu: ambient {name}.txt ({}) не читается: {error}",
                 path.display()
             );
             AmbientPool::default()

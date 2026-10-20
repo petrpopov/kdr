@@ -171,7 +171,7 @@ pub(in crate::level::scene) fn load_string_table(
     match crate::data::tables::load_logic_table(assets, "str_res") {
         Ok(table) => crate::data::str_res::StringTable::from_table(&table),
         Err(error) => {
-            eprintln!("kdr: no str_res.txt, every message will be blank: {error}");
+            eprintln!("kdrport: no str_res.txt, every message will be blank: {error}");
             crate::data::str_res::StringTable::default()
         }
     }
@@ -198,7 +198,7 @@ pub(in crate::level::scene) fn load_navigation_flag_rows(
             .collect(),
         Err(crate::data::tables::LogicError::Read { path, .. }) => {
             eprintln!(
-                "kdr interface: no {} ({}), navigation maps will have no flag points",
+                "kdrport interface: no {} ({}), navigation maps will have no flag points",
                 NAVIGATION_FLAG_TABLE,
                 path.display()
             );
@@ -206,7 +206,7 @@ pub(in crate::level::scene) fn load_navigation_flag_rows(
         }
         Err(error) => {
             eprintln!(
-                "kdr interface: {} не парсится ({error}), точки карт пропущены",
+                "kdrport interface: {} не парсится ({error}), точки карт пропущены",
                 NAVIGATION_FLAG_TABLE
             );
             Vec::new()
@@ -250,7 +250,7 @@ pub(in crate::level::scene) fn load_interface(
         )),
         (screen, monitor, message) => {
             eprintln!(
-                "kdr interface: no HUD (GameScreen={} PersonMonitor={} MessageWindow={})",
+                "kdrport interface: no HUD (GameScreen={} PersonMonitor={} MessageWindow={})",
                 screen.is_some(),
                 monitor.is_some(),
                 message.is_some(),
@@ -314,12 +314,12 @@ fn load_interface_face(
         Ok(bytes) => match Font::parse(name, &bytes) {
             Ok(font) => Some(font),
             Err(error) => {
-                eprintln!("kdr: interface font unreadable: {error}");
+                eprintln!("kdrport: interface font unreadable: {error}");
                 None
             }
         },
         Err(error) => {
-            eprintln!("kdr: no interface font ({}): {error}", path.display());
+            eprintln!("kdrport: no interface font ({}): {error}", path.display());
             None
         }
     };
@@ -345,12 +345,12 @@ fn load_interface_sheet(
                 Some(screen)
             }
             Err(error) => {
-                eprintln!("kdr interface: {stem} unreadable: {error}");
+                eprintln!("kdrport interface: {stem} unreadable: {error}");
                 None
             }
         },
         Err(error) => {
-            eprintln!("kdr interface: no {} ({error})", path.display());
+            eprintln!("kdrport interface: no {} ({error})", path.display());
             None
         }
     }
@@ -370,12 +370,12 @@ fn load_cursor_table(assets: &Assets) -> crate::logic::cursors::CursorTable {
         ) {
             Ok(table) => table,
             Err(error) => {
-                eprintln!("kdr interface: Cursors.txt unreadable: {error}");
+                eprintln!("kdrport interface: Cursors.txt unreadable: {error}");
                 crate::logic::cursors::CursorTable::default()
             }
         },
         Err(error) => {
-            eprintln!("kdr interface: no Cursors.txt: {error}");
+            eprintln!("kdrport interface: no Cursors.txt: {error}");
             crate::logic::cursors::CursorTable::default()
         }
     }
@@ -417,7 +417,7 @@ fn preload_interface_pictures(
         }
     }
     eprintln!(
-        "kdr interface: hud={} screens={} curtain={} pictures={}/{} fonts={} cursors={}",
+        "kdrport interface: hud={} screens={} curtain={} pictures={}/{} fonts={} cursors={}",
         hud.is_some(),
         in_game_screens.len(),
         forms.screen().is_some(),
@@ -427,7 +427,7 @@ fn preload_interface_pictures(
         cursor_table.pictures().len(),
     );
     if missing > 0 {
-        eprintln!("kdr interface: {missing} interface picture(s) did not load");
+        eprintln!("kdrport interface: {missing} interface picture(s) did not load");
     }
 }
 
@@ -470,7 +470,7 @@ pub(in crate::level::scene) fn load_portraits<'a>(
         }
     }
     if missing > 0 {
-        eprintln!("kdr interface: {missing} portrait(s) did not load");
+        eprintln!("kdrport interface: {missing} portrait(s) did not load");
     }
 }
 

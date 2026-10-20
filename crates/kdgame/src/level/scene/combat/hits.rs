@@ -446,7 +446,7 @@ impl GameScene {
         }
         if bullet.hit {
             eprintln!(
-                "kdr level {}: HIT {shooter} -> {target_index}: acc {}% {}{}, zone {:?}, \
+                "kdrport level {}: HIT {shooter} -> {target_index}: acc {}% {}{}, zone {:?}, \
                  hp {} -> {}{}",
                 self.level.name,
                 bullet.accuracy_percent,
@@ -467,7 +467,7 @@ impl GameScene {
             );
         } else {
             eprintln!(
-                "kdr level {}: MISS {shooter} -> {target_index}: acc {}% vs {}, zone -",
+                "kdrport level {}: MISS {shooter} -> {target_index}: acc {}% vs {}, zone -",
                 self.level.name, bullet.accuracy_percent, roll_note,
             );
         }

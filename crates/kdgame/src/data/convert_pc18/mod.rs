@@ -394,7 +394,7 @@ pub fn ensure_in(candidates: &[PathBuf], fingerprint: u64, read: &Reader<'_>) ->
         match write_tree(dir, &output, &stamp) {
             Ok(()) => {
                 eprintln!(
-                    "kdr convert 1.8: данные переведены в {} ({} файлов, {} строк журнала {LOG_FILE})",
+                    "kdrport convert 1.8: данные переведены в {} ({} файлов, {} строк журнала {LOG_FILE})",
                     dir.display(),
                     output.files.len(),
                     output.log.lines().len()
@@ -406,7 +406,10 @@ pub fn ensure_in(candidates: &[PathBuf], fingerprint: u64, read: &Reader<'_>) ->
                 });
             }
             Err(error) => {
-                eprintln!("kdr convert 1.8: не записать в {}: {error}", dir.display());
+                eprintln!(
+                    "kdrport convert 1.8: не записать в {}: {error}",
+                    dir.display()
+                );
             }
         }
     }

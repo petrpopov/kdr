@@ -147,7 +147,7 @@ fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
             0.0
         };
         eprintln!(
-            "kdr vision corpus {level}: {} bodies sampled, {directed_pairs} directed pairs, \
+            "kdrport vision corpus {level}: {} bodies sampled, {directed_pairs} directed pairs, \
              {in_cone_pairs} in-cone (naive-visible), {visible_pairs} actually visible \
              (grid LOS applied), {los_blocked_of_in_cone} blocked purely by grid LOS \
              ({cost_percent:.1}% of in-cone pairs)",
@@ -301,7 +301,7 @@ fn real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps() {
             0.0
         };
         eprintln!(
-            "kdr vision real-trace {level}: {} bodies sampled, {} trace triangles, \
+            "kdrport vision real-trace {level}: {} bodies sampled, {} trace triangles, \
              {in_cone_pairs} in-cone pairs, grid_fallback_visible={visible_grid_only} \
              real_trace_visible={visible_real_trace} answer_changed={answer_changed} \
              ({changed_percent:.1}% of in-cone pairs) newly_visible={newly_visible} \

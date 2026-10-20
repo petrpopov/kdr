@@ -897,7 +897,7 @@ impl GameScene {
         let Some(checks) = crate::logic::bring::resolve_set_checks(&self.level.item_sets, item)
         else {
             eprintln!(
-                "kdr level {}: debug_give_set({item}) -- имени нет в item_sets.txt",
+                "kdrport level {}: debug_give_set({item}) -- имени нет в item_sets.txt",
                 self.level.name
             );
             return false;
@@ -913,7 +913,7 @@ impl GameScene {
                         self.database.stamp += 1;
                         given_any = true;
                         eprintln!(
-                            "kdr level {}: debug_give_set({item}) -- handbook + {key} ({side:?})",
+                            "kdrport level {}: debug_give_set({item}) -- handbook + {key} ({side:?})",
                             self.level.name
                         );
                     }
@@ -926,7 +926,7 @@ impl GameScene {
                     let before = self.trade.purse.amount();
                     self.trade.purse.set(before.saturating_add(amount));
                     eprintln!(
-                        "kdr level {}: debug_give_set({item}) -- кошелёк {before} -> {}",
+                        "kdrport level {}: debug_give_set({item}) -- кошелёк {before} -> {}",
                         self.level.name,
                         self.trade.purse.amount()
                     );
@@ -935,7 +935,7 @@ impl GameScene {
                 crate::logic::bring::CarryCheck::Thing(thing) => {
                     let Some(index) = target else {
                         eprintln!(
-                            "kdr level {}: debug_give_set({item}) -- тела игрока нет",
+                            "kdrport level {}: debug_give_set({item}) -- тела игрока нет",
                             self.level.name
                         );
                         continue;
@@ -950,13 +950,13 @@ impl GameScene {
                     {
                         Ok(slot) => {
                             eprintln!(
-                                "kdr level {}: debug_give_set({item}) -> {owner}, рюкзак, слот {slot}",
+                                "kdrport level {}: debug_give_set({item}) -> {owner}, рюкзак, слот {slot}",
                                 self.level.name
                             );
                             given_any = true;
                         }
                         Err(_) => eprintln!(
-                            "kdr level {}: debug_give_set({item}) -> {owner}: рюкзак отказал",
+                            "kdrport level {}: debug_give_set({item}) -> {owner}: рюкзак отказал",
                             self.level.name
                         ),
                     }

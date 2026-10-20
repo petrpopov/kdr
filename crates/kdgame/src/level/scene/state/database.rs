@@ -52,14 +52,14 @@ impl Database {
             }
             Err(crate::data::tables::LogicError::Read { path, .. }) => {
                 eprintln!(
-                    "kdr interface: no {} ({}), журнал остаётся без подсказок",
+                    "kdrport interface: no {} ({}), журнал остаётся без подсказок",
                     HOT_LINE_TABLE,
                     path.display()
                 );
             }
             Err(error) => {
                 eprintln!(
-                    "kdr interface: {} не парсится ({error}), журнал без подсказок",
+                    "kdrport interface: {} не парсится ({error}), журнал без подсказок",
                     HOT_LINE_TABLE
                 );
             }
@@ -129,7 +129,7 @@ impl Database {
         match crate::logic::handbook::HandbookCatalog::load(&level.assets) {
             Ok(catalog) => self.catalog = Some(catalog),
             Err(error) => eprintln!(
-                "kdr level {}: справочники карточек не читаются: {error}",
+                "kdrport level {}: справочники карточек не читаются: {error}",
                 level.name
             ),
         }

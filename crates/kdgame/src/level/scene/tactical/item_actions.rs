@@ -190,7 +190,7 @@ impl GameScene {
                 _ => String::new(),
             };
             eprintln!(
-                "kdr level {}: body #{index} cannot reload: {blocker:?}{hint} -- sub_566AD0",
+                "kdrport level {}: body #{index} cannot reload: {blocker:?}{hint} -- sub_566AD0",
                 self.level.name
             );
             return None;
@@ -202,7 +202,7 @@ impl GameScene {
         let balance = placement.current_mp.unwrap_or(0);
         if !carried::reload_affordable(balance, cost, self.world.combat.current) {
             eprintln!(
-                "kdr level {}: body #{index} cannot afford a reload (needs {cost} MP, has \
+                "kdrport level {}: body #{index} cannot afford a reload (needs {cost} MP, has \
                  {balance}) -- aui_no_movepnts",
                 self.level.name
             );
@@ -219,7 +219,7 @@ impl GameScene {
         placement.current_mp = placement.current_mp.map(|mp| mp - cost);
         let done = carried::reload(&mut placement.inventory, item_tables, weapon_slot)?;
         eprintln!(
-            "kdr level {}: body #{index} reloaded {} {} -> {} (capacity), {cost} MP, drawn from \
+            "kdrport level {}: body #{index} reloaded {} {} -> {} (capacity), {cost} MP, drawn from \
              {:?}, emptied {:?}",
             self.level.name, done.ammo, done.before, done.after, done.drawn_from, done.emptied
         );
@@ -251,7 +251,7 @@ impl GameScene {
         // Шаг 1: курсор свободен.
         if self.inventory.held.is_some() {
             eprintln!(
-                "kdr level {}: unload refused -- the drag cursor is not empty (sub_5B2CF0's \
+                "kdrport level {}: unload refused -- the drag cursor is not empty (sub_5B2CF0's \
                  kind==0 gate)",
                 self.level.name
             );
@@ -282,7 +282,7 @@ impl GameScene {
                 *ammo = None;
             }
             eprintln!(
-                "kdr level {}: body #{index}'s magazine is empty -- nothing to unload",
+                "kdrport level {}: body #{index}'s magazine is empty -- nothing to unload",
                 self.level.name
             );
             return None;
@@ -290,7 +290,7 @@ impl GameScene {
         // Шов честности порта: журнал без счётчика курсору не выдаётся.
         let Some(rounds) = rounds else {
             eprintln!(
-                "kdr level {}: unload refused -- body #{index}'s weapon carries a magazine with \
+                "kdrport level {}: unload refused -- body #{index}'s weapon carries a magazine with \
                  no tracked count (can_reload's port-decision paragraph)",
                 self.level.name
             );
@@ -326,7 +326,7 @@ impl GameScene {
             grab: (0, 0),
         });
         eprintln!(
-            "kdr level {}: body #{index} unloaded {rounds} x {ammo} onto the cursor \
+            "kdrport level {}: body #{index} unloaded {rounds} x {ammo} onto the cursor \
              (sub_5B2CF0: magazine -> cursor, no MP cost)",
             self.level.name
         );
@@ -370,7 +370,7 @@ impl GameScene {
         };
         let Some(facts) = crate::logic::slots::facts_for(&item, &self.level.item_tables) else {
             eprintln!(
-                "kdr level {}: body #{index} cannot weigh {item:?} -- no item-table record",
+                "kdrport level {}: body #{index} cannot weigh {item:?} -- no item-table record",
                 self.level.name
             );
             return PickUp::Nothing;
@@ -394,7 +394,7 @@ impl GameScene {
         if !refusal.allowed() {
             let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
             eprintln!(
-                "kdr level {}: body #{index} refuses {item:?} -- {refusal:?} ({key}) -- sub_527F80",
+                "kdrport level {}: body #{index} refuses {item:?} -- {refusal:?} ({key}) -- sub_527F80",
                 self.level.name
             );
             return PickUp::Refused { refusal, key };
@@ -416,7 +416,7 @@ impl GameScene {
             Ok(slot) => slot,
             Err(full) => {
                 eprintln!(
-                    "kdr level {}: body #{index} has nowhere to put {item:?}: {full}",
+                    "kdrport level {}: body #{index} has nowhere to put {item:?}: {full}",
                     self.level.name
                 );
                 return PickUp::Nothing;
@@ -424,7 +424,7 @@ impl GameScene {
         };
         self.objects.drops.take(entry);
         eprintln!(
-            "kdr level {}: body #{index} picked up {item:?} into slot {slot} for {cost} MP \
+            "kdrport level {}: body #{index} picked up {item:?} into slot {slot} for {cost} MP \
              (weight {:.2} kg) -- sub_5275C0",
             self.level.name, facts.weight
         );

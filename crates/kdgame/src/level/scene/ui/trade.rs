@@ -8,7 +8,7 @@ impl GameScene {
         let Some(next) = crate::logic::trade::scroll_hero(&heroes, self.world.selected, forward)
         else {
             eprintln!(
-                "kdr level {}: RadiusHeroScroller is empty -- nobody within {} of the trader",
+                "kdrport level {}: RadiusHeroScroller is empty -- nobody within {} of the trader",
                 self.level.name,
                 crate::logic::trade::HERO_SCROLLER_RADIUS
             );
@@ -165,7 +165,7 @@ impl GameScene {
             self.ensure_picture(&crate::logic::say::portrait_path(&sys_name));
         }
         eprintln!(
-            "kdr level {}: TradeScreen opens with trader #{trader} {:?} (sub_550E90)",
+            "kdrport level {}: TradeScreen opens with trader #{trader} {:?} (sub_550E90)",
             self.level.name,
             self.try_body(trader)
                 .map_or("?", |body| body.sys_name.as_str())

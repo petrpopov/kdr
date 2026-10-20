@@ -247,7 +247,7 @@ impl GameScene {
                 keys.push(key);
             }
         } else {
-            eprintln!("kdr interface: нет ролика {}", path.display());
+            eprintln!("kdrport interface: нет ролика {}", path.display());
         }
         self.ui.journal_sign = Some((keys, period));
     }
@@ -271,7 +271,7 @@ impl GameScene {
             Ok(image) => self.ui.resources.insert_picture(logical, image),
             Err(error) => {
                 // Ничего не вставляем и говорим об этом один раз: виджет тогда не рисует ничего — как незагруженный `WidgetImage` оригинала (`sub_460320` отвечает 0).
-                eprintln!("kdr interface: no picture {logical}: {error}");
+                eprintln!("kdrport interface: no picture {logical}: {error}");
                 // Прозрачная заглушка 1×1 не даёт промаху повторяться каждый кадр.
                 if let Ok(blank) = crate::level::assets::DecodedTexture::new(1, 1, vec![0; 4]) {
                     self.ui.resources.insert_picture(logical, blank);
@@ -318,12 +318,12 @@ impl GameScene {
             Ok(bytes) => match crate::model::font::Font::parse(name, &bytes) {
                 Ok(font) => Some(font),
                 Err(error) => {
-                    eprintln!("kdr: interface font unreadable: {error}");
+                    eprintln!("kdrport: interface font unreadable: {error}");
                     None
                 }
             },
             Err(error) => {
-                eprintln!("kdr: no interface font ({}): {error}", path.display());
+                eprintln!("kdrport: no interface font ({}): {error}", path.display());
                 None
             }
         };

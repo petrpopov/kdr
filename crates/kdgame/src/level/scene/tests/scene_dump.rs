@@ -15,10 +15,10 @@ fn the_floor_probe_answers_under_a_body_and_a_dump_without_gpu_says_so() {
     );
     let text = scene.scene_dump(1, placement.position, Some(5.0), None);
     assert!(
-        text.contains("kdr DUMP #1 begin") && text.contains("GPU-уровень не собран"),
+        text.contains("kdrport DUMP #1 begin") && text.contains("GPU-уровень не собран"),
         "блок без кадра обязан назвать причину пустого списка:\n{text}"
     );
-    assert!(text.contains("kdr DUMP #1 end"));
+    assert!(text.contains("kdrport DUMP #1 end"));
 }
 
 /// Вершина ниже поверхности пола считается врезанной, на полу и над ним — нет: на этом держится метка `ВРЕЗАНО В ПОЛ` блока.

@@ -589,11 +589,11 @@ fn migrate_port_config() {
     match options::port_config::migrate_in(&dir, root.as_deref()) {
         Ok(done) => {
             if let Some(line) = done.describe(&options::port_config::path_in(&dir)) {
-                eprintln!("kdr: {line}");
+                eprintln!("kdrport: {line}");
             }
         }
         Err(error) => eprintln!(
-            "kdr: общие настройки порта не созданы ({error}); port.* остаются в system.cfg игры"
+            "kdrport: общие настройки порта не созданы ({error}); port.* остаются в system.cfg игры"
         ),
     }
 }
@@ -618,11 +618,11 @@ fn migrate_profile_config() {
     }
     match std::fs::copy(&source, &target) {
         Ok(_) => eprintln!(
-            "kdr: system.cfg перенесён из профиля ({}) в каталог игры ({})",
+            "kdrport: system.cfg перенесён из профиля ({}) в каталог игры ({})",
             source.display(),
             target.display()
         ),
-        Err(error) => eprintln!("kdr: не удалось перенести system.cfg из профиля ({error})"),
+        Err(error) => eprintln!("kdrport: не удалось перенести system.cfg из профиля ({error})"),
     }
 }
 

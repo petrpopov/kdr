@@ -112,7 +112,7 @@ impl GameScene {
             self.combat_exit_recalc()
         };
         eprintln!(
-            "kdr level {}: COMBAT MODE {} -- {} ({} bodies on the level)",
+            "kdrport level {}: COMBAT MODE {} -- {} ({} bodies on the level)",
             self.level.name,
             if self.world.combat.current {
                 "ON"

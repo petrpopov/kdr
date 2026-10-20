@@ -58,7 +58,7 @@ impl GameScene {
         };
         if !assets.has_level(&next) {
             eprintln!(
-                "kdr level {}: заглушка {destination} ведёт на {next}, а её нет; грузим заглушку",
+                "kdrport level {}: заглушка {destination} ведёт на {next}, а её нет; грузим заглушку",
                 self.level.name
             );
             return TransitStep::Plain;
@@ -73,7 +73,7 @@ impl GameScene {
             return TransitStep::Deferred;
         }
         eprintln!(
-            "kdr level {}: заглушка {destination} не грузится -> сразу {next}",
+            "kdrport level {}: заглушка {destination} не грузится -> сразу {next}",
             self.level.name
         );
         TransitStep::Skip { next }
@@ -87,11 +87,14 @@ impl GameScene {
             return false;
         }
         if let Err(error) = self.raise_story_film(film) {
-            eprintln!("kdr level {}: {error}; переход без ролика", self.level.name);
+            eprintln!(
+                "kdrport level {}: {error}; переход без ролика",
+                self.level.name
+            );
             return false;
         }
         eprintln!(
-            "kdr level {}: movie({film}) -- ролик заглушки над уходящей картой, загрузка после него",
+            "kdrport level {}: movie({film}) -- ролик заглушки над уходящей картой, загрузка после него",
             self.level.name
         );
         true

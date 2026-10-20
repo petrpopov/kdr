@@ -184,14 +184,14 @@ impl GameScene {
     ) -> bool {
         if self.is_gone(thrower_index) {
             eprintln!(
-                "kdr level {}: body {thrower_index} is dead and cannot throw",
+                "kdrport level {}: body {thrower_index} is dead and cannot throw",
                 self.level.name
             );
             return false;
         }
         let Some(inv) = self.level.unit_inv else {
             eprintln!(
-                "kdr level {}: no unit_inv.txt, no throw arithmetic",
+                "kdrport level {}: no unit_inv.txt, no throw arithmetic",
                 self.level.name
             );
             return false;
@@ -202,7 +202,7 @@ impl GameScene {
         // ≙ `sub_516A10(inv, 772)` — АКТИВНЫЙ предмет, отфильтрованный маской броска ([`Self::throw_item_slot_of`]), то, что берёт `ThingThrowManager` (`sub_5AE600`); раньше `carried::grenade_slot` — только руки.
         let Some(slot) = Self::throw_item_slot_of(thrower) else {
             eprintln!(
-                "kdr level {}: body {thrower_index} has no throwable active item",
+                "kdrport level {}: body {thrower_index} has no throwable active item",
                 self.level.name
             );
             return false;
@@ -227,14 +227,14 @@ impl GameScene {
         };
         let Some(payload) = payload else {
             eprintln!(
-                "kdr level {}: body {thrower_index} holds a throwable no grenades.txt/equipment.txt row backs",
+                "kdrport level {}: body {thrower_index} holds a throwable no grenades.txt/equipment.txt row backs",
                 self.level.name
             );
             return false;
         };
         let (Some(strength), Some(dexterity)) = (thrower.strength, thrower.dexterity) else {
             eprintln!(
-                "kdr level {}: body {thrower_index} has no strength/dexterity to throw with",
+                "kdrport level {}: body {thrower_index} has no strength/dexterity to throw with",
                 self.level.name
             );
             return false;
@@ -256,7 +256,7 @@ impl GameScene {
             crate::logic::grenade::throw_accuracy_percent(&inv, dexterity, distance);
         if distance > crate::logic::grenade::max_throw_distance(&inv, strength) {
             eprintln!(
-                "kdr level {}: throw {thrower_index} -> {aim:?} rejected: out of range \
+                "kdrport level {}: throw {thrower_index} -> {aim:?} rejected: out of range \
                  ({distance:.1} units, acc {accuracy_percent}%)",
                 self.level.name
             );
@@ -285,7 +285,7 @@ impl GameScene {
         self.build_damage_take(thrower_index);
 
         eprintln!(
-            "kdr level {}: THROW {thrower_index} ({thrower_name}) «{item_name}» from slot {slot} -> {aim:?}: \
+            "kdrport level {}: THROW {thrower_index} ({thrower_name}) «{item_name}» from slot {slot} -> {aim:?}: \
              {distance:.1} units, acc {accuracy_percent}%, activity queued",
             self.level.name,
         );
@@ -516,7 +516,7 @@ impl GameScene {
             Ok(resolved) => resolved,
             Err(rejected) => {
                 eprintln!(
-                    "kdr level {}: grenade {thrower} release rejected: {rejected:?}",
+                    "kdrport level {}: grenade {thrower} release rejected: {rejected:?}",
                     self.level.name
                 );
                 return;
@@ -547,7 +547,7 @@ impl GameScene {
             crate::logic::grenade::MAX_FLIGHT_TIME,
         );
         eprintln!(
-            "kdr level {}: grenade {thrower} released: scatter r {:.2}, landed {:?}, \
+            "kdrport level {}: grenade {thrower} released: scatter r {:.2}, landed {:?}, \
              flight {:.2}s, {} bounces",
             self.level.name,
             resolved.scatter_radius,
@@ -660,7 +660,7 @@ impl GameScene {
             crate::logic::grenade::MAX_FLIGHT_TIME,
         );
         eprintln!(
-            "kdr level {}: shield {thrower} released: aim {aim:?}, flight {:.2}s",
+            "kdrport level {}: shield {thrower} released: aim {aim:?}, flight {:.2}s",
             self.level.name, computed.duration
         );
         *flight = Some((computed, started));
@@ -767,7 +767,7 @@ impl GameScene {
         let objects_report = self.smash_destructibles(&blast);
 
         eprintln!(
-            "kdr level {}: BOOM: {source} of {thrower_index} went off at {landing:?}: \
+            "kdrport level {}: BOOM: {source} of {thrower_index} went off at {landing:?}: \
              blast r {:.1}, dmg {:?}, {} bodies caught, {objects_report}",
             self.level.name,
             blast.radius,
@@ -792,7 +792,7 @@ impl GameScene {
             let delta = hit.health_after.current - before;
             self.wound_channels_after_health_change(index, delta, hit.health_after);
             eprintln!(
-                "kdr level {}:   blast hit body {index}: {:.2} units out, falloff {:.4}, \
+                "kdrport level {}:   blast hit body {index}: {:.2} units out, falloff {:.4}, \
                  hp {before} -> {}, shock {}, electric {}{}{}",
                 self.level.name,
                 hit.distance,

@@ -448,7 +448,7 @@ pub fn with_loading_screen_held<T>(
         Ok(screen) => Some(screen),
         Err(error) => {
             // Диапазоны — единственное, без чего полосе некуда ехать; загрузку это не отменяет: игрок увидит заглушку и получит уровень, а не диагностический экран из-за картинки.
-            eprintln!("kdr loading screen: {error}; уровень грузится без полосы");
+            eprintln!("kdrport loading screen: {error}; уровень грузится без полосы");
             None
         }
     };

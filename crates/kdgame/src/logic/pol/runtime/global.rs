@@ -32,7 +32,7 @@ pub fn init_empty(assets: &Assets) {
         }
         let mut runtime = PolRuntime::from_sources(Vec::new());
         runtime.load_data(assets);
-        eprintln!("kdr pol: -notriggers -- кампания пустая, сюжета не будет");
+        eprintln!("kdrport pol: -notriggers -- кампания пустая, сюжета не будет");
         *slot = Some(runtime);
     });
 }

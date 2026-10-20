@@ -931,7 +931,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
     let (last_at, last_body, last_destination) = *aims.last().unwrap();
     // Печатается замер: отчёт «камера следует» должен уметь назвать число `LookAt`, время и пройденный путь.
     eprintln!(
-        "kdr камера: {} наведений за {:.2} с, тело прошло {:.2} ед., точка наведения уехала \
+        "kdrport камера: {} наведений за {:.2} с, тело прошло {:.2} ед., точка наведения уехала \
              на {:.2} ед.",
         aims.len(),
         last_at - first_at,

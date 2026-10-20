@@ -59,7 +59,7 @@ impl GameScene {
                 .collect();
         if !open.is_empty() {
             eprintln!(
-                "kdr level {}: {} door(s) stay open for the next visit (levels.dat \
+                "kdrport level {}: {} door(s) stay open for the next visit (levels.dat \
                  level_objects_data, sub_501400): {open:?}",
                 self.level.name,
                 open.len()
@@ -92,7 +92,7 @@ impl GameScene {
         // Зона хода заливалась против запертого мира — открытие дверей её ломает.
         self.overlay.anchored = None;
         eprintln!(
-            "kdr level {}: {} door(s) open as left last visit (levels.dat level_objects_data, \
+            "kdrport level {}: {} door(s) open as left last visit (levels.dat level_objects_data, \
              sub_516B80): {opened:?}",
             self.level.name,
             opened.len()

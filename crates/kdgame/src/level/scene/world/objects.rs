@@ -42,7 +42,7 @@ impl GameScene {
             .or_else(|| named.as_ref().and_then(|name| self.object_hex(name)))
         else {
             eprintln!(
-                "kdr level {}: the cursor is over nothing to use",
+                "kdrport level {}: the cursor is over nothing to use",
                 self.level.name
             );
             return false;
@@ -73,11 +73,11 @@ impl GameScene {
         let level_name = level_name.clone();
         // `sub_566F50` читает АКТЁРА (`[this+120]`, тело, с которым вооружён `ObjectUseManager`), не уровень. Нет выбранного — нет актёра: `sub_567E20` выходит тем же тестом (`mov eax,[esi+0x78]; test eax,eax; je`).
         let Some(&actor_number) = selected.as_ref() else {
-            eprintln!("kdr level {level_name}: nobody is selected to use anything");
+            eprintln!("kdrport level {level_name}: nobody is selected to use anything");
             return false;
         };
         let Some(actor_hex) = Self::body_of(entities, actor_number).map(|body| body.hex) else {
-            eprintln!("kdr level {level_name}: nobody is selected to use anything");
+            eprintln!("kdrport level {level_name}: nobody is selected to use anything");
             return false;
         };
         let Some((x, y)) = sealed.coords(hex) else {
@@ -107,7 +107,9 @@ impl GameScene {
                     Some(name) => name,
                     None => {
                         let Some(name) = level_objects.usable_on_hex(x as i32, y as i32) else {
-                            eprintln!("kdr level {level_name}: hex {hex} carries no usable object");
+                            eprintln!(
+                                "kdrport level {level_name}: hex {hex} carries no usable object"
+                            );
                             return false;
                         };
                         name
@@ -122,7 +124,7 @@ impl GameScene {
             && !self.objects.lifts.contains_key(&name.to_ascii_lowercase())
         {
             eprintln!(
-                "kdr level {level_name}: {name:?} is already open or broken -- nothing to use"
+                "kdrport level {level_name}: {name:?} is already open or broken -- nothing to use"
             );
             return false;
         }
@@ -134,7 +136,7 @@ impl GameScene {
         // `Doors::is_usable` требует ещё регистрации в реестре проходимости; у незарегистрированного контейнера (BMachine) используемость даёт сам `use`, который уже проверил [`LevelObjects::usable_on_hex`].
         if registered && !doors.is_usable(&name, use_label.as_deref()) {
             eprintln!(
-                "kdr level {level_name}: object {name:?} has no `use` property -- \
+                "kdrport level {level_name}: object {name:?} has no `use` property -- \
                  it is scenery that blocks its hexes, not something to open"
             );
             return false;
@@ -145,7 +147,7 @@ impl GameScene {
         // Подход перед вскрытием — слот 1 `ObjectUseManager` (`sub_568640`): волна по клеткам объекта, минимум `sub_55C9E0`, путь `sub_55C2E0`, ходьба `sub_5AD870(hero, path, 0x8FBB)` — та же маска, что у приказа идти и подхода к собеседнику. Вскрытие — слот 2 (`sub_567E20`), гейт мудрости `sub_566F50` тоже там, поэтому срабатывает ПО ПРИБЫТИИ, а не в клике (как `Entity::Accept` ждёт конца подхода к телу).
         let Some(goal) = self.object_use_goal(actor_hex, &name) else {
             eprintln!(
-                "kdr level {level_name}: object {name:?} is unreachable from hex {actor_hex} -- \
+                "kdrport level {level_name}: object {name:?} is unreachable from hex {actor_hex} -- \
                  the wave reached none of its cells (sub_55C9E0), gf_out_of_rng"
             );
             self.post_str_res("gf_out_of_rng");
@@ -163,7 +165,7 @@ impl GameScene {
         if !route.is_empty() {
             if self.start_move_along(actor_number, &route, activity::MASK_MOVE_PLAYER) {
                 eprintln!(
-                    "kdr level {level_name}: body #{actor_number} walks {} hexes to {name:?} \
+                    "kdrport level {level_name}: body #{actor_number} walks {} hexes to {name:?} \
                      (goal hex {goal}) -- the opening happens on arrival (sub_568640 -> \
                      sub_567E20)",
                     route.len()
@@ -216,7 +218,7 @@ impl GameScene {
         // ОТСТУПЛЕНИЕ: гейт боя `gf_cant_trade` снят по замечанию владельца («в бою торговля запрещена — половина игры в бою проходит, всё разрешено»): он печатался МГНОВЕННО, без подхода — «труп разговаривает на расстоянии». Клик по трупу в бою строит подход и открывает полку, как вне боя; `gf_cant_trade` остаётся только у визитора ЖИВОГО торговца (гейт 6, `sub_5767A0`).
         let Some(actor) = self.world.selected else {
             eprintln!(
-                "kdr level {}: nobody is selected to use the corpse #{number}",
+                "kdrport level {}: nobody is selected to use the corpse #{number}",
                 self.level.name
             );
             return false;
@@ -226,7 +228,7 @@ impl GameScene {
         };
         let Some(goal) = self.corpse_hex(center) else {
             eprintln!(
-                "kdr level {}: corpse #{number} lies off the grid at {center:?} -- nowhere \
+                "kdrport level {}: corpse #{number} lies off the grid at {center:?} -- nowhere \
                  to approach",
                 self.level.name
             );
@@ -239,7 +241,7 @@ impl GameScene {
         });
         let Some(route) = route else {
             eprintln!(
-                "kdr level {}: corpse #{number} at hex {goal} is unreachable from hex \
+                "kdrport level {}: corpse #{number} at hex {goal} is unreachable from hex \
                  {actor_hex} -- sub_55CB60 refuses, gf_out_of_rng",
                 self.level.name
             );
@@ -253,7 +255,7 @@ impl GameScene {
         }
         if self.start_move_along(actor, &route, activity::MASK_MOVE_PLAYER) {
             eprintln!(
-                "kdr level {}: body #{actor} walks {} hexes to corpse #{number} (hex {goal}) \
+                "kdrport level {}: body #{actor} walks {} hexes to corpse #{number} (hex {goal}) \
                  -- the ground shelf opens on arrival (sub_5683A0 -> sub_572110)",
                 self.level.name,
                 route.len()
@@ -358,7 +360,7 @@ impl GameScene {
         };
         if reached != pending.goal_hex {
             eprintln!(
-                "kdr level {}: body #{} stopped at hex {reached} short of hex {} -- the \
+                "kdrport level {}: body #{} stopped at hex {reached} short of hex {} -- the \
                  container stays shut (slot 2 sub_567E20 never ran)",
                 self.level.name, pending.actor, pending.goal_hex
             );
@@ -426,7 +428,7 @@ impl GameScene {
                 return (false, false);
             };
             eprintln!(
-                "kdr level {}: {name:?} is a scripted-use object (sscene_obj.txt) -- on_use runs, the gate and the leaf are skipped (sub_56CD00)",
+                "kdrport level {}: {name:?} is a scripted-use object (sscene_obj.txt) -- on_use runs, the gate and the leaf are skipped (sub_56CD00)",
                 self.level.name
             );
             crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
@@ -440,7 +442,7 @@ impl GameScene {
             if let Some(door) = self.objects.doors.get(name) {
                 if door.forced || self.objects.doors.moving(name, now) {
                     eprintln!(
-                        "kdr level {}: {name:?} is {} -- the use does nothing (UseActivity)",
+                        "kdrport level {}: {name:?} is {} -- the use does nothing (UseActivity)",
                         self.level.name,
                         if door.forced {
                             "broken"
@@ -677,7 +679,7 @@ impl GameScene {
             }
             say("open_fail");
             eprintln!(
-                "kdr level {level_name}: {name:?} stays shut (usekey={:?} usewisdom={} \
+                "kdrport level {level_name}: {name:?} stays shut (usekey={:?} usewisdom={} \
                  wisdom={actor_wisdom}, sub_566F50)",
                 use_key.as_deref().unwrap_or(""),
                 use_wisdom,
@@ -782,7 +784,7 @@ impl GameScene {
         };
         if let Some(items) = container_shelves::get(&key) {
             eprintln!(
-                "kdr level {level_name}: container {name:?} reopened -- the window shows what is \
+                "kdrport level {level_name}: container {name:?} reopened -- the window shows what is \
                  left of its own shelf {key:?} ({} item(s), sub_5C4A50 finds the key)",
                 items.len()
             );
@@ -805,7 +807,7 @@ impl GameScene {
                 let resolved = inventory::instantiate(&set.script, item_tables);
                 for unresolved in &resolved.unresolved {
                     eprintln!(
-                        "kdr level {level_name}: container {name:?} set {set_name:?} has an \
+                        "kdrport level {level_name}: container {name:?} set {set_name:?} has an \
                          unresolved item: {unresolved:?}"
                     );
                 }
@@ -817,7 +819,7 @@ impl GameScene {
             }
             Some(None) => {
                 eprintln!(
-                    "kdr level {level_name}: container {name:?} names set {set_name:?}, which \
+                    "kdrport level {level_name}: container {name:?} names set {set_name:?}, which \
                      item_sets.txt does not carry -- nothing to show"
                 );
             }
@@ -831,7 +833,7 @@ impl GameScene {
             });
             storebox_opened = true;
             eprintln!(
-                "kdr level {level_name}: container {name:?} ({}) opened by {actor_name:?} \
+                "kdrport level {level_name}: container {name:?} ({}) opened by {actor_name:?} \
                  -- window with {} item(s) of set {set_name:?} (sub_5729A0: StoreBoxGround2)",
                 use_label.unwrap_or(""),
                 shelf.len(),
@@ -878,7 +880,7 @@ impl GameScene {
         // `sub_572780`: имя уже в множестве использованных (`sub_57A7F0`) — только `no_data` с именем актёра, ни записей, ни опыта.
         if already_used {
             eprintln!(
-                "kdr level {level_name}: database {name:?} already read -- no_data (sub_572780)"
+                "kdrport level {level_name}: database {name:?} already read -- no_data (sub_572780)"
             );
             posted.push(str_res::format1(strings.get("no_data"), actor_name));
             return;
@@ -897,21 +899,21 @@ impl GameScene {
                     }
                 }
                 eprintln!(
-                    "kdr level {level_name}: database {name:?} ({}) opened by {actor_name:?} \
+                    "kdrport level {level_name}: database {name:?} ({}) opened by {actor_name:?} \
                          -- set {set_name:?}: {filed} new of {} handbook record(s)",
                     use_label.unwrap_or(""),
                     resolved.items.len(),
                 );
                 for unresolved in &resolved.unresolved {
                     eprintln!(
-                        "kdr level {level_name}: database {name:?} set {set_name:?} has an \
+                        "kdrport level {level_name}: database {name:?} set {set_name:?} has an \
                              unresolved item: {unresolved:?}"
                     );
                 }
             }
             None => {
                 eprintln!(
-                    "kdr level {level_name}: database {name:?} names set {set_name:?}, which \
+                    "kdrport level {level_name}: database {name:?} names set {set_name:?}, which \
                          item_sets.txt does not carry -- no records filed"
                 );
             }
@@ -930,7 +932,7 @@ impl GameScene {
         doors.mark_used(name);
         crate::logic::door_memory::record_used(name);
         eprintln!(
-            "kdr level {level_name}: used {name:?} -- a container/furniture, opens as a window, \
+            "kdrport level {level_name}: used {name:?} -- a container/furniture, opens as a window, \
              its cells are not flipped"
         );
     }
@@ -959,7 +961,7 @@ impl GameScene {
         // У объекта БЕЗ регистрации в реестре проходимости (BMachine в china_town.grid нет) флипать нечего — не отказ: вскрытие уже случилось (в его Completion нет бита флипа: маска `0xC0803` против `0x28083` у двери, {ПСК}). Часы идут в toggle третьим аргументом — дедлайн движения, который держит `UseActivity` ({ДИЗ 0x5BB4CF}).
         let Some(open) = doors.toggle(name, grid, now) else {
             eprintln!(
-                "kdr level {level_name}: {name:?} has no passage cells -- nothing to flip, the \
+                "kdrport level {level_name}: {name:?} has no passage cells -- nothing to flip, the \
                  opening itself already happened"
             );
             return None;
@@ -972,7 +974,7 @@ impl GameScene {
         let centre = grid.hex(x, y).map(|hex| hex.center);
         *grid_overlay_dirty = true;
         eprintln!(
-            "kdr level {level_name}: used {name:?} ({}) -- now {} (sub_4370F0)",
+            "kdrport level {level_name}: used {name:?} ({}) -- now {} (sub_4370F0)",
             use_label.unwrap_or(""),
             if open { "OPEN" } else { "SHUT" }
         );

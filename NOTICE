@@ -1,0 +1,23 @@
+KDRPort — кроссплатформенный порт игры «Код Доступа: Рай» (Paradise Cracked)
+KDRPort — a cross-platform port of the game "Paradise Cracked"
+
+Copyright 2026 Petr Popov (Пётр Попов)
+https://github.com/petrpopov/kdr
+
+Этот продукт содержит код KDRPort, автор — Пётр Попов.
+This product includes software developed by Petr Popov as part of KDRPort.
+
+Лицензия Apache 2.0 (раздел 4) требует сохранять этот файл в любой
+распространяемой производной работе — модификации, сборке, порте — и
+показывать его содержимое там, где производная работа показывает сведения
+об авторах (титры, «О программе», документация).
+
+The Apache License 2.0 (section 4) requires this NOTICE to be kept in any
+distributed derivative work and displayed wherever such third-party
+notices normally appear (credits, "About" screen, or documentation).
+
+Игровые данные «Кода Доступа: Рай» и «Власти Закона» (паки, карты, звук,
+видео, тексты) не входят в KDRPort и этой лицензией не покрываются; они
+принадлежат своим правообладателям.
+Game data of "Paradise Cracked" / "Power of Law" (paks, maps, sound,
+video, texts) is not part of KDRPort and is not covered by this license.

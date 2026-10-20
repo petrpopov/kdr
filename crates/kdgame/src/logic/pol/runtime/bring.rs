@@ -67,7 +67,7 @@ impl PolRuntime {
     ) {
         for claim in claims {
             eprintln!(
-                "kdr pol: bring {} -> {} -- разговор дошёл до задачи «принести»",
+                "kdrport pol: bring {} -> {} -- разговор дошёл до задачи «принести»",
                 claim.item, claim.who
             );
             self.bring_pending.push(BringDelivery {
@@ -117,7 +117,7 @@ impl PolRuntime {
                     // Finder-акта (`{ДИЗ 0x6292fb}`): не несём — ни импульса, ни вопроса.
                     if !world.squad_carries(&head.item) {
                         eprintln!(
-                            "kdr pol: bring {} -> {} -- предмета у отряда нет, импульса и \
+                            "kdrport pol: bring {} -> {} -- предмета у отряда нет, импульса и \
                              вопроса нет",
                             head.item, head.who
                         );
@@ -144,7 +144,7 @@ impl PolRuntime {
                         || !world.squad_carries(&head.item)
                     {
                         eprintln!(
-                            "kdr pol: bring {} -> {} -- задача вне игры, вопроса нет",
+                            "kdrport pol: bring {} -> {} -- задача вне игры, вопроса нет",
                             head.item, head.who
                         );
                         self.registry.bring_resume_walk(false);
@@ -161,10 +161,10 @@ impl PolRuntime {
                         // Оригинал завершает задачу и когда изымать нечего,
                         // поэтому [`ScriptWorld::take_from_squad`] завершение не гейтит.
                         if world.take_from_squad(&item) {
-                            eprintln!("kdr pol: bring {item} -> {who} -- предмет взят");
+                            eprintln!("kdrport pol: bring {item} -> {who} -- предмет взят");
                         } else {
                             eprintln!(
-                                "kdr pol: bring {item} -> {who} -- изымать нечего (как в оригинале)"
+                                "kdrport pol: bring {item} -> {who} -- изымать нечего (как в оригинале)"
                             );
                         }
                         // `629330` меняет поля ТОЛЬКО СВОЕГО this: завершается одна задача — та,
@@ -172,7 +172,7 @@ impl PolRuntime {
                         // второй независимый bring с теми же item/who чужим «да»). Завершение
                         // делает `bring_resume_walk(true)` ниже по своему suspended.task.
                     } else {
-                        eprintln!("kdr pol: bring {item} -> {who} -- отказ игрока");
+                        eprintln!("kdrport pol: bring {item} -> {who} -- отказ игрока");
                     }
                     self.registry.bring_resume_walk(answer);
                     self.bring_pending.remove(0);
@@ -189,7 +189,7 @@ impl PolRuntime {
             // спрашивать нельзя, иначе окно «отдать?» всплывёт по несуществующему квесту.
             if !self.registry.bring_claim_alive(head.task) {
                 eprintln!(
-                    "kdr pol: bring {} -> {} -- задача мертва на момент вопроса, вопроса нет",
+                    "kdrport pol: bring {} -> {} -- задача мертва на момент вопроса, вопроса нет",
                     head.item, head.who
                 );
                 self.registry.bring_resume_walk(false);
@@ -201,7 +201,7 @@ impl PolRuntime {
                 // Спросить не на чем: ≙ ответ «нет», выдача снимается, приостановленный обход идёт
                 // мимо незавершённой задачи.
                 eprintln!(
-                    "kdr pol: bring {} -> {} -- нечем спросить, выдача снята",
+                    "kdrport pol: bring {} -> {} -- нечем спросить, выдача снята",
                     head.item, head.who
                 );
                 self.registry.bring_resume_walk(false);
@@ -261,9 +261,9 @@ impl PolRuntime {
                         } else {
                             self.queue.push_expr(&body, &resolver);
                         }
-                        eprintln!("kdr pol: trigger {name} fired -> act queued");
+                        eprintln!("kdrport pol: trigger {name} fired -> act queued");
                     }
-                    None => eprintln!("kdr pol: trigger {name} fired -> no act"),
+                    None => eprintln!("kdrport pol: trigger {name} fired -> no act"),
                 }
                 self.fired.push(name);
             }
@@ -280,7 +280,7 @@ impl PolRuntime {
         let events: Vec<ActEvent> = self.queue.log().events()[from..].to_vec();
         self.applied += events.len();
         for event in &events {
-            eprintln!("kdr pol: act {}", event.text);
+            eprintln!("kdrport pol: act {}", event.text);
             apply_counter_verb(&mut self.registry, event.verb, &event.args);
             // Сцена спасения Томаса: hero-состояние следует за глаголами отряда; идёт ПЕРЕД
             // хвостовым `pump()` в [`Self::tick`], чтобы пересчитанные листья взвели

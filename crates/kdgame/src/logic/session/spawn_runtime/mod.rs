@@ -670,7 +670,7 @@ impl SpawnRules<'_> {
                 // тем же кортежем, каким писала смерть (`kill counter on_death`).
                 if killed > 0 {
                     eprintln!(
-                        "kdr level {level}: kill counter -- {}.{}/{} killed {killed}: {} -> {}",
+                        "kdrport level {level}: kill counter -- {}.{}/{} killed {killed}: {} -> {}",
                         entry.people,
                         entry.label,
                         entry.zone,

@@ -282,7 +282,7 @@ impl GameScene {
                     .collect(),
                 Err(error) => {
                     eprintln!(
-                        "kdr stats: tech.txt не прочитан ({error}): машины пойдут в «технику»"
+                        "kdrport stats: tech.txt не прочитан ({error}): машины пойдут в «технику»"
                     );
                     HashMap::new()
                 }

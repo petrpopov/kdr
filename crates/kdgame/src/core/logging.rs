@@ -135,7 +135,7 @@ fn header(
         "release"
     };
     let mut text = String::new();
-    text.push_str("=== kdr: лог запуска ===\n");
+    text.push_str("=== kdrport: лог запуска ===\n");
     text.push_str(&format!(
         "версия порта: {} ({profile}), {}/{}\n",
         env!("CARGO_PKG_VERSION"),
@@ -236,7 +236,7 @@ pub fn run_logged_parent() -> Option<i32> {
         Ok(created) => created,
         Err(error) => {
             eprintln!(
-                "kdr: лог в файл не пишется ({}: {error}); игра идёт с выводом только в консоль",
+                "kdrport: лог в файл не пишется ({}: {error}); игра идёт с выводом только в консоль",
                 logs_dir.display()
             );
             return None;
@@ -251,7 +251,7 @@ pub fn run_logged_parent() -> Option<i32> {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(error) => {
-            eprintln!("kdr: лог не пишется: путь исполняемого файла неизвестен ({error})");
+            eprintln!("kdrport: лог не пишется: путь исполняемого файла неизвестен ({error})");
             return None;
         }
     };
@@ -266,7 +266,7 @@ pub fn run_logged_parent() -> Option<i32> {
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => {
-            eprintln!("kdr: лог не пишется: дочерний процесс не запустился ({error})");
+            eprintln!("kdrport: лог не пишется: дочерний процесс не запустился ({error})");
             return None;
         }
     };
@@ -289,10 +289,10 @@ pub fn run_logged_parent() -> Option<i32> {
     if let Ok(mut file) = sink.lock() {
         let _ = writeln!(
             file,
-            "=== kdr: процесс завершён: {summary}, работал {seconds:.1} с ==="
+            "=== kdrport: процесс завершён: {summary}, работал {seconds:.1} с ==="
         );
     }
-    eprintln!("kdr: лог записан: {}", log_path.display());
+    eprintln!("kdrport: лог записан: {}", log_path.display());
     Some(code)
 }
 

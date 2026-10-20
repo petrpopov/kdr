@@ -67,7 +67,7 @@ impl SayState {
             return false;
         }
         window.open = false;
-        eprintln!("kdr level {level_name}: окно реплики закрыто игроком");
+        eprintln!("kdrport level {level_name}: окно реплики закрыто игроком");
         true
     }
 
@@ -103,7 +103,7 @@ impl SayState {
         }
         if size == 0 {
             eprintln!(
-                "kdr level {level_name}: {sys_name} -- нечего сказать: в random_phrases.txt нет строки или \
+                "kdrport level {level_name}: {sys_name} -- нечего сказать: в random_phrases.txt нет строки или \
                  её корзина для фазы {phase} пуста"
             );
             return None;
@@ -112,7 +112,7 @@ impl SayState {
         let bucket = self.random_phrases.bucket_at(name, episode, phase);
         let key = bucket.get(roll as usize % bucket.len()).cloned()?;
         eprintln!(
-            "kdr level {level_name}: болтовня {sys_name} -> {key} (эпизод {episode}, фаза {phase}, строка {name}, sub_5D0D00)"
+            "kdrport level {level_name}: болтовня {sys_name} -> {key} (эпизод {episode}, фаза {phase}, строка {name}, sub_5D0D00)"
         );
         Some(key)
     }

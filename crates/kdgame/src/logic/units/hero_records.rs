@@ -189,7 +189,7 @@ pub fn remember(placement: &PopulationPlacement) {
     }
     let record = HeroRecord::capture(placement);
     eprintln!(
-        "kdr hero record: {} -- {} item(s), {} implant(s) remembered",
+        "kdrport hero record: {} -- {} item(s), {} implant(s) remembered",
         placement.sys_name,
         record.items.len(),
         record.implants.len()

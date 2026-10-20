@@ -69,7 +69,7 @@ impl GameScene {
         if needs_walk {
             if !allow_approach {
                 eprintln!(
-                    "kdr level {}: body #{healer} did not reach #{patient} -- the treatment is \
+                    "kdrport level {}: body #{healer} did not reach #{patient} -- the treatment is \
                      cancelled (sub_570460)",
                     self.level.name
                 );
@@ -111,7 +111,7 @@ impl GameScene {
             return false;
         }
         eprintln!(
-            "kdr level {}: body #{healer} walks {} hexes to treat #{patient} (goal hex {goal_hex})",
+            "kdrport level {}: body #{healer} walks {} hexes to treat #{patient} (goal hex {goal_hex})",
             self.level.name,
             route.len()
         );
@@ -128,7 +128,7 @@ impl GameScene {
         let reached = self.try_body(pending.healer).map(|body| body.hex);
         if reached != Some(pending.goal_hex) {
             eprintln!(
-                "kdr level {}: body #{} stopped short of hex {} -- no treatment",
+                "kdrport level {}: body #{} stopped short of hex {} -- no treatment",
                 self.level.name, pending.healer, pending.goal_hex
             );
             return;

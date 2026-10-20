@@ -65,7 +65,7 @@ impl GameScene {
         if self.is_gone(index) {
             if self.debug.refused_selection_diagnostics.insert(index) {
                 eprintln!(
-                    "kdr level {}: cannot select body #{index} sys_name={sys_name:?}: it is dead",
+                    "kdrport level {}: cannot select body #{index} sys_name={sys_name:?}: it is dead",
                     self.level.name
                 );
             }
@@ -80,7 +80,7 @@ impl GameScene {
         if !squad::can_select_byte(word_team, self.debug.possess_any) {
             if self.debug.refused_selection_diagnostics.insert(index) {
                 eprintln!(
-                    "kdr level {}: cannot select body #{index} sys_name={sys_name:?} (team \
+                    "kdrport level {}: cannot select body #{index} sys_name={sys_name:?} (team \
                      {team:?}); pass -possess-any or press Ctrl+P to enable the debug \
                      possession mode",
                     self.level.name
@@ -149,7 +149,7 @@ impl GameScene {
             },
         );
         eprintln!(
-            "kdr level {}: selected body #{index} sys_name={:?} record={} team={:?} hex={} \
+            "kdrport level {}: selected body #{index} sys_name={:?} record={} team={:?} hex={} \
              pos=({:.3}, {:.3}, {:.3}) nearest_neighbor={neighbor} movement=[{movement}] sees=[{sees}] \
              by={}:{}",
             self.level.name,
@@ -230,7 +230,7 @@ impl GameScene {
         if self.world.selected.take().is_some() {
             let caller = std::panic::Location::caller();
             eprintln!(
-                "kdr level {}: selection cleared by={}:{}",
+                "kdrport level {}: selection cleared by={}:{}",
                 self.level.name,
                 caller.file().rsplit('/').next().unwrap_or_default(),
                 caller.line()
@@ -256,7 +256,10 @@ impl GameScene {
     /// `Shift+1..8`: выбирает слот отряда `slot` (с 1) — что такое «слот», в доке [`Self::squad_member_index`]. Повторное нажатие того же слота подряд центрирует камеру на нём вместо повторного выбора, как у оригинала: «цифры 1..8 — i-й слот отряда, причём повторное нажатие по уже выделенному центрирует камеру».
     pub(in crate::level::scene) fn select_squad_slot(&mut self, slot: usize) {
         let Some(index) = self.squad_member_index(slot) else {
-            eprintln!("kdr level {}: squad slot {slot} is empty", self.level.name);
+            eprintln!(
+                "kdrport level {}: squad slot {slot} is empty",
+                self.level.name
+            );
             return;
         };
         if self.world.selected == Some(index) {

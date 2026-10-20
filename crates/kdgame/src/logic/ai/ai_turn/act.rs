@@ -74,7 +74,7 @@ impl AiSide {
             match world.equip_best_weapon(body, crate::logic::ai_inv::WeaponComparator::Patrol) {
                 Some(false) => {
                     eprintln!(
-                        "kdr ai: body #{body} gives up its turn: no grenade throw at #{target} and no gun to fire (sub_5A00D0, phase 3)"
+                        "kdrport ai: body #{body} gives up its turn: no grenade throw at #{target} and no gun to fire (sub_5A00D0, phase 3)"
                     );
                     self.spent.insert(body);
                     return Some(Act::GaveUp { body });
@@ -100,11 +100,11 @@ impl AiSide {
         if sensed.tech && !world.line_refused(body, target) {
             if sensed.out_of_reach {
                 eprintln!(
-                    "kdr ai: body #{body} gives up its turn: target #{target} is beyond the machine's tech.txt range (aiu_out_of_rng, sub_5283B0 code 4)"
+                    "kdrport ai: body #{body} gives up its turn: target #{target} is beyond the machine's tech.txt range (aiu_out_of_rng, sub_5283B0 code 4)"
                 );
             } else {
                 eprintln!(
-                    "kdr ai: body #{body} gives up its turn: the machine's shot at #{target} was refused by the shot factory (move points / ammunition, sub_5B7360 -> phase 3)"
+                    "kdrport ai: body #{body} gives up its turn: the machine's shot at #{target} was refused by the shot factory (move points / ammunition, sub_5B7360 -> phase 3)"
                 );
             }
             self.spent.insert(body);
@@ -116,7 +116,7 @@ impl AiSide {
             self.spent.insert(body);
             // Диагностика (владелец: «стоит напротив и ничего не делает»): почему тело сдало ход, одной строкой на ход.
             eprintln!(
-                "kdr ai: body #{body} gives up its turn: the shot at #{target} was refused twice in this turn (line of fire / blocked by a body / points) and there is no second action"
+                "kdrport ai: body #{body} gives up its turn: the shot at #{target} was refused twice in this turn (line of fire / blocked by a body / points) and there is no second action"
             );
             return Some(Act::GaveUp { body });
         }
@@ -153,7 +153,7 @@ impl AiSide {
         }
         // Подход недоступен (маршрут пуст или тело уже вплотную), ретаргета нет: прежний `None` держал `phase = Working` до сторожа бюджета кадра и складывал ход за ходом в цикл «топчется туда-сюда». Честный конец: узел переиграет попытку со свежего хода.
         eprintln!(
-            "kdr ai: body #{body} gives up its turn: target #{target} seen, aimed={}, turned={}, approach_route={}, assault={}, patrols={}, next_target={:?} -- no shot, no approach, no retarget",
+            "kdrport ai: body #{body} gives up its turn: target #{target} seen, aimed={}, turned={}, approach_route={}, assault={}, patrols={}, next_target={:?} -- no shot, no approach, no retarget",
             aimed,
             sensed.turned_onto_target,
             sensed.approach_route,
@@ -191,7 +191,7 @@ impl AiSide {
                     return self.attack_chain(world, body, sensed, from_base);
                 }
                 eprintln!(
-                    "kdr ai: body #{body} gives up its turn: the shot at #{target} was refused by the shot factory (move points / ammunition) and the target is within damage reach or two hexes is all it can walk (sub_5A00D0 / sub_5A5B10 phase 3)"
+                    "kdrport ai: body #{body} gives up its turn: the shot at #{target} was refused by the shot factory (move points / ammunition) and the target is within damage reach or two hexes is all it can walk (sub_5A00D0 / sub_5A5B10 phase 3)"
                 );
                 self.spent.insert(body);
                 return Some(Act::GaveUp { body });
@@ -212,7 +212,7 @@ impl AiSide {
             return Some(Act::Approach { body, target });
         }
         eprintln!(
-            "kdr ai: body #{body} gives up its turn: no line of fire at #{target}, no other target in sight, and no route to come closer (approach_route={})",
+            "kdrport ai: body #{body} gives up its turn: no line of fire at #{target}, no other target in sight, and no route to come closer (approach_route={})",
             sensed.approach_route
         );
         self.spent.insert(body);

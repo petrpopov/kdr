@@ -227,7 +227,7 @@ impl GameScene {
 
     /// Строка в вывод консоли и в лог запуска.
     pub(in crate::level::scene) fn console_say(&mut self, text: String) {
-        eprintln!("kdr level {}: консоль: {text}", self.level.name);
+        eprintln!("kdrport level {}: консоль: {text}", self.level.name);
         for line in text.split('\n') {
             self.debug.console.print(line);
         }

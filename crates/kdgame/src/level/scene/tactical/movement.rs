@@ -50,7 +50,7 @@ impl GameScene {
         // Пятое место, где труп нужно останавливать (первый проход его пропустил): живой прогон водил МЁРТВОЕ тело по карте на остатке очков. Все пути в мувер идут здесь — это гейт.
         if self.is_gone(index) {
             eprintln!(
-                "kdr level {}: body {index} is dead and cannot move",
+                "kdrport level {}: body {index} is dead and cannot move",
                 self.level.name
             );
             return false;
@@ -58,7 +58,7 @@ impl GameScene {
         // YOLO «извлечение имплантов»: тело, у которого только что вынули имплант, без хода до начала своего следующего хода ([`PopulationPlacement::implant_shock`]); у оригинала поля нет.
         if self.implant_immobilized(index) {
             eprintln!(
-                "kdr level {}: body {index} is recovering from an implant extraction and cannot move",
+                "kdrport level {}: body {index} is recovering from an implant extraction and cannot move",
                 self.level.name
             );
             return false;
@@ -90,7 +90,7 @@ impl GameScene {
         let placement = self.try_body(index)?;
         let Some(movement_snapshot) = placement.movement.clone() else {
             eprintln!(
-                "kdr level {}: body #{index} sys_name={:?}: no movement snapshot (vehicle/trader, \
+                "kdrport level {}: body #{index} sys_name={:?}: no movement snapshot (vehicle/trader, \
                  or unit_inv.txt unavailable) -- cannot walk it",
                 self.level.name, placement.sys_name
             );
@@ -98,7 +98,7 @@ impl GameScene {
         };
         let Some(speed) = placement.move_speed() else {
             eprintln!(
-                "kdr level {}: body #{index} sys_name={:?}: no measurable {:?}/{:?} root-motion \
+                "kdrport level {}: body #{index} sys_name={:?}: no measurable {:?}/{:?} root-motion \
                  speed -- cannot move it",
                 self.level.name, placement.sys_name, placement.stance, placement.gait
             );
@@ -133,7 +133,7 @@ impl GameScene {
                 self.post_message(line);
             }
             eprintln!(
-                "kdr level {}: body #{index}: {} on a {}-hex route -- not moving (sub_5BB8B0's \
+                "kdrport level {}: body #{index}: {} on a {}-hex route -- not moving (sub_5BB8B0's \
                  first-step gate)",
                 self.level.name,
                 if movement_snapshot.overloaded {
@@ -182,7 +182,7 @@ impl GameScene {
         } = plan;
         let placement = self.body(index);
         eprintln!(
-            "kdr level {}: MOVE body #{index} {:?} [{}] hex {from_hex} ({:.1},{:.1}) -> \
+            "kdrport level {}: MOVE body #{index} {:?} [{}] hex {from_hex} ({:.1},{:.1}) -> \
              hex {to_hex} ({:.1},{:.1}) | {:?}/{:?} {} of {} hexes \
              (mp_per_hex={} mp={current_mp} combat_mode={} speed={speed:.2}u/s camera={})",
             self.level.name,
@@ -284,7 +284,7 @@ impl GameScene {
                     .try_body(index)
                     .map_or("?", |placement| placement.sys_name.as_str());
                 eprintln!(
-                    "kdr level {}: move order for #{index} {who:?} REFUSED: the body is walking \
+                    "kdrport level {}: move order for #{index} {who:?} REFUSED: the body is walking \
                      a FORCED (scripted) route -- RealEntity+596 latch (sub_449ED0)",
                     self.level.name
                 );
@@ -303,7 +303,7 @@ impl GameScene {
                 .try_body(index)
                 .map_or("?", |placement| placement.sys_name.as_str());
             eprintln!(
-                "kdr level {}: move order for #{index} {who:?} REPLACES its own walking route \
+                "kdrport level {}: move order for #{index} {who:?} REPLACES its own walking route \
                  (per-body mover, sub_449ED0/sub_448EA0)",
                 self.level.name
             );
@@ -570,7 +570,7 @@ impl GameScene {
                     let mut armed = active.danger_armed;
                     if self.crush_enemies_under(walker, live_hex) {
                         eprintln!(
-                            "kdr level {}: body #{walker}: a non-crushable body is under the \
+                            "kdrport level {}: body #{walker}: a non-crushable body is under the \
                          hull at hex {live_hex} -- halting, \"доехал и встал\" (PassDrv)",
                             self.level.name
                         );
@@ -647,7 +647,7 @@ impl GameScene {
                 .try_body(index)
                 .map_or("?", |placement| placement.sys_name.as_str());
             eprintln!(
-                "kdr level {}: ARRIVED body #{index} {name:?} at hex {:?} ({:.1},{:.1}), {live_mp} MP \
+                "kdrport level {}: ARRIVED body #{index} {name:?} at hex {:?} ({:.1},{:.1}), {live_mp} MP \
                  left -- {}",
                 self.level.name,
                 final_hex,
@@ -1140,7 +1140,7 @@ impl GameScene {
             self.post_message(line);
         }
         eprintln!(
-            "kdr level {}: walk interrupted at hex {hex}: new enemy spotted \
+            "kdrport level {}: walk interrupted at hex {hex}: new enemy spotted \
              (body #{walker} {:?} -> #{enemy} {enemy_name:?}, route dropped)",
             self.level.name,
             self.try_body(walker).map_or("?", |p| p.sys_name.as_str()),
@@ -1176,7 +1176,7 @@ impl GameScene {
         }
         let Some((final_position, final_facing)) = finish else {
             eprintln!(
-                "kdr level {}: body #{walker}: hex {hex} is held by a group mate -- walking on to \
+                "kdrport level {}: body #{walker}: hex {hex} is held by a group mate -- walking on to \
                  a free cell (YOLO squad_group)",
                 self.level.name
             );
@@ -1307,7 +1307,7 @@ impl GameScene {
             }
             if !landed {
                 eprintln!(
-                    "kdr level {}: the object use at hex {} did not land -- the actor never \
+                    "kdrport level {}: the object use at hex {} did not land -- the actor never \
                      reached the goal, slot 2 (sub_567E20) never ran, nothing opens",
                     self.level.name, pending.goal_hex
                 );
@@ -1320,12 +1320,12 @@ impl GameScene {
             match end {
                 ApproachEnd::Arrived if reached => self.open_corpse_shelf(pending.center),
                 ApproachEnd::Arrived => eprintln!(
-                    "kdr level {}: body #{} stopped short of corpse hex {} -- the approach \
+                    "kdrport level {}: body #{} stopped short of corpse hex {} -- the approach \
                      was interrupted, Accept never runs, nothing opens (sub_570460)",
                     self.level.name, pending.actor, pending.goal_hex
                 ),
                 ApproachEnd::Interrupted if !reached => eprintln!(
-                    "kdr level {}: walk to the corpse shelf at hex {} interrupted -- the shelf \
+                    "kdrport level {}: walk to the corpse shelf at hex {} interrupted -- the shelf \
                      never opens (one click, one attempt)",
                     self.level.name, pending.goal_hex
                 ),

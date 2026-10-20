@@ -312,7 +312,7 @@ impl GameScene {
         self.overlay.invalidate();
         self.cursor.pick_dirty = true;
         eprintln!(
-            "kdr level {}: move of body #{body} UNDONE -> hex {} (mp {:?})",
+            "kdrport level {}: move of body #{body} UNDONE -> hex {} (mp {:?})",
             self.level.name, undo.hex, undo.current_mp
         );
         self.try_body(body)

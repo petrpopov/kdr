@@ -70,7 +70,7 @@ pub fn on_frame() {
     let changed_keys = crate::core::config_sync::poll_registry();
     if !changed_keys.is_empty() {
         eprintln!(
-            "kdr: system.cfg изменён снаружи, подхвачено: {}",
+            "kdrport: system.cfg изменён снаружи, подхвачено: {}",
             changed_keys.join(", ")
         );
     }

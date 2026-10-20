@@ -649,7 +649,7 @@ impl GameScene {
         }
         // `self.inventory.held` намеренно переживает закрытие `InventoryScreen`: курсор `DragDropManager` оригинала — синглтон уровня, а не свойство экрана, который его рисует. Гейтится на `InventoryScreen` только РИСОВАНИЕ удерживаемого предмета; сам предмет остаётся на курсоре, как указатель мыши игрока при любом другом меню.
         if let Some(name) = state.screen_name() {
-            eprintln!("kdr level {}: screen {name} shown", self.level.name);
+            eprintln!("kdrport level {}: screen {name} shown", self.level.name);
         }
     }
 }

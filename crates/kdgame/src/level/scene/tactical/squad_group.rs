@@ -78,7 +78,7 @@ impl GameScene {
                 self.world.group = group;
                 self.post_message(format!("Выделено бойцов: {count}"));
                 eprintln!(
-                    "kdr level {}: squad group = {:?} (YOLO squad_group)",
+                    "kdrport level {}: squad group = {:?} (YOLO squad_group)",
                     self.level.name, self.world.group
                 );
             }
@@ -350,7 +350,7 @@ impl GameScene {
                         (cell, route)
                     } else {
                         eprintln!(
-                            "kdr level {}: group order: body #{body} would stop on a held cell \
+                            "kdrport level {}: group order: body #{body} would stop on a held cell \
                              short of hex {cell} (or a standing mate blocks every way to it) -- \
                              sent to hex {stop} instead",
                             self.level.name
@@ -403,7 +403,7 @@ impl GameScene {
             .unwrap_or(through.len());
         if upto < through.len() {
             eprintln!(
-                "kdr level {}: group order: body #{body}: a standing mate at hex {} blocks every \
+                "kdrport level {}: group order: body #{body}: a standing mate at hex {} blocks every \
                  way to hex {cell} -- walking only up to the cell before him",
                 self.level.name, through[upto]
             );
@@ -416,7 +416,7 @@ impl GameScene {
     pub(in crate::level::scene) fn order_group_to_hex(&mut self, target: usize) -> bool {
         if self.world.group.is_empty() || self.group_order_locked() {
             eprintln!(
-                "kdr level {}: group order to hex {target} REFUSED (group={:?}, locked={})",
+                "kdrport level {}: group order to hex {target} REFUSED (group={:?}, locked={})",
                 self.level.name,
                 self.world.group,
                 self.group_order_locked()
@@ -432,7 +432,7 @@ impl GameScene {
         for (&body, order) in members.iter().zip(orders) {
             let Some((cell, route)) = order else {
                 eprintln!(
-                    "kdr level {}: group order: body #{body} gets no free cell near hex {target}",
+                    "kdrport level {}: group order: body #{body} gets no free cell near hex {target}",
                     self.level.name
                 );
                 continue;
@@ -464,7 +464,7 @@ impl GameScene {
             })
             .collect();
         eprintln!(
-            "kdr level {}: group order to hex {target}: walking {started:?} (YOLO squad_group)",
+            "kdrport level {}: group order to hex {target}: walking {started:?} (YOLO squad_group)",
             self.level.name
         );
         self.movement.group_walkers.clone_from(&started);
@@ -613,7 +613,7 @@ impl GameScene {
             wait.secs += dt;
             if wait.secs >= GROUP_WAIT_LIMIT_SECS {
                 eprintln!(
-                    "kdr level {}: body #{walker}: waited {:.1} s for a mate at hex {heading:?} \
+                    "kdrport level {}: body #{walker}: waited {:.1} s for a mate at hex {heading:?} \
                      -- walking through (YOLO squad_group)",
                     self.level.name, wait.secs
                 );
@@ -699,7 +699,7 @@ impl GameScene {
             self.apply_run_accuracy_fall(walker, active.body.hexes_traveled());
         }
         eprintln!(
-            "kdr level {}: body #{walker}: {why} -- halting at hex {hex} (YOLO squad_group)",
+            "kdrport level {}: body #{walker}: {why} -- halting at hex {hex} (YOLO squad_group)",
             self.level.name
         );
         self.note_trace(trace, Some(walker), None, format!("hex={hex}"));

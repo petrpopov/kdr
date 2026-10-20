@@ -140,7 +140,7 @@ fn start_audio(assets: &Assets, config: &SystemConfig) {
     let backend = match muffle::CpalBackend::default_output() {
         Ok(backend) => backend,
         Err(error) => {
-            eprintln!("kdr: no audio output ({error}); the game runs silent");
+            eprintln!("kdrport: no audio output ({error}); the game runs silent");
             return;
         }
     };
@@ -150,7 +150,7 @@ fn start_audio(assets: &Assets, config: &SystemConfig) {
 /// Собственно подъём аудио — отдельно от [`start_audio`], чтобы тест мог поднять тот же путь на `CaptureBackend` (без устройства вывода) и увидеть применение громкостей.
 fn bring_audio_up(backend: Box<dyn muffle::Backend>, assets: &Assets, config: &SystemConfig) {
     if let Err(error) = muffle::Sound::init(backend, assets.file_source()) {
-        eprintln!("kdr: audio engine refused to start ({error}); the game runs silent");
+        eprintln!("kdrport: audio engine refused to start ({error}); the game runs silent");
         return;
     }
     let mut blocks = 0usize;
@@ -158,14 +158,14 @@ fn bring_audio_up(backend: Box<dyn muffle::Backend>, assets: &Assets, config: &S
     for (logical, text) in &scripts {
         match muffle::Sound::with(|sound| sound.load_script(text)) {
             Some(Ok(count)) => blocks += count,
-            Some(Err(error)) => eprintln!("kdr: sound script {logical}: {error:?}"),
+            Some(Err(error)) => eprintln!("kdrport: sound script {logical}: {error:?}"),
             None => return,
         }
     }
     // ДО меню, сразу за загрузкой скриптов, тем же хвостом, что `sub_402650`.
     crate::logic::sound::apply_registry_volumes(config);
     eprintln!(
-        "kdr: audio up, {} sound script(s), {blocks} block(s)",
+        "kdrport: audio up, {} sound script(s), {blocks} block(s)",
         scripts.len()
     );
 }
@@ -204,14 +204,16 @@ pub fn run() -> i32 {
     match options.rng_seed {
         Some(seed) => {
             crate::logic::rng::pin_seed(Some(seed));
-            eprintln!("kdr: -rngseed {seed} -- расстановка повторится при следующем таком запуске");
+            eprintln!(
+                "kdrport: -rngseed {seed} -- расстановка повторится при следующем таком запуске"
+            );
         }
         None => crate::logic::rng::pin_seed(None),
     }
     let _instance = match InstanceGuard::acquire() {
         Some(guard) => guard,
         None => {
-            eprintln!("kdr: another instance is already running");
+            eprintln!("kdrport: another instance is already running");
             return 1;
         }
     };
@@ -236,10 +238,10 @@ pub fn run() -> i32 {
     if let Some(port) = options.debug_port {
         match crate::core::debug_port::start(port) {
             Ok(()) => eprintln!(
-                "kdr: -debugport {port} -- отладочный порт слушает 127.0.0.1:{port} \
+                "kdrport: -debugport {port} -- отладочный порт слушает 127.0.0.1:{port} \
                  (python3 tools/kdr_debug.py --port {port})"
             ),
-            Err(error) => eprintln!("kdr: -debugport {port}: порт не поднят: {error}"),
+            Err(error) => eprintln!("kdrport: -debugport {port}: порт не поднят: {error}"),
         }
     }
 
@@ -262,7 +264,7 @@ pub fn run() -> i32 {
     crate::core::config::enable_writes();
     let assets = Rc::new(Assets::new(base));
     // Игра определяется по данным один раз (при построении VFS) и становится игрой запуска.
-    eprintln!("kdr: {}", assets.game_detection().describe());
+    eprintln!("kdrport: {}", assets.game_detection().describe());
     crate::core::game_dir::set_game_kind(assets.game());
     // Дисковая половина `saves\levels.dat` включается один раз на запуск, тем же каталогом `saves`, что и слоты. Тесты её НЕ включают: живые карты они грузят из корпуса игры и трогать файлы рядом с ним не вправе.
     crate::logic::levels_dat::enable(assets.base.join("saves"));
@@ -299,7 +301,7 @@ pub fn run() -> i32 {
         // Файл ролика не открылся — ВИДИМАЯ ошибка, не молчаливый пропуск. Оригинал бросает исключение `mainmenu_no_film` (`sub_46BCE0`: отказ `BinkOpen`/`sub_4BD190` → `sub_5230E0` → CasusImprovisus); порт ставит на место клипа КАРТОЧКУ с той же строкой (`str_res.txt`), держит до Space/Esc и идёт по маршруту дальше (решение владельца). Шрифт и строка грузятся лениво — только при отказе.
         let no_film_card = |name: &str| {
             eprintln!(
-                "kdr: бут-ролик {name} не открылся ({})",
+                "kdrport: бут-ролик {name} не открылся ({})",
                 assets.film(name).display()
             );
             let strings = std::fs::read(assets.asset("scripts/logic/str_res.txt"))
@@ -347,7 +349,7 @@ pub fn run() -> i32 {
         );
         // Со слиянием: правки `system.cfg` извне за время сеанса не затираются, пишутся ключи, которые менял сам игрок.
         if let Err(error) = crate::core::config_sync::save_registry(&mut registry) {
-            eprintln!("kdr: could not write system.cfg on exit ({error})");
+            eprintln!("kdrport: could not write system.cfg on exit ({error})");
         }
     };
     let result = match skin_ui::audio::CpalSoundPlayer::new() {
@@ -363,7 +365,7 @@ pub fn run() -> i32 {
     match result {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("kdr: window failed: {error}");
+            eprintln!("kdrport: window failed: {error}");
             1
         }
     }

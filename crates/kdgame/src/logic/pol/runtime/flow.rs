@@ -223,7 +223,7 @@ impl PolRuntime {
     pub fn talk(&mut self, target_sys_name: &str, carried: &mut dyn FnMut(&str) -> bool) -> bool {
         self.talks += 1;
         eprintln!(
-            "kdr pol: on_talk({target_sys_name}) -- разговор #{}",
+            "kdrport pol: on_talk({target_sys_name}) -- разговор #{}",
             self.talks
         );
         // ≙ `sub_5D04B0`: флаг «идёт рассылка» (+144) и счётчик рассылок (+148) живут, пока обход

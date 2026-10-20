@@ -90,7 +90,7 @@ pub(super) fn apply_journal_verb(
                 .add_rec(key, header_text.clone(), entry_text)
                 .is_some()
             {
-                eprintln!("kdr pol: journal + {key} -- {header_text}");
+                eprintln!("kdrport pol: journal + {key} -- {header_text}");
                 true
             } else {
                 false
@@ -103,7 +103,7 @@ pub(super) fn apply_journal_verb(
                 return false;
             };
             if journal.erase_rec(key) {
-                eprintln!("kdr pol: journal - {key}");
+                eprintln!("kdrport pol: journal - {key}");
             }
             false
         }
@@ -117,12 +117,12 @@ pub(super) fn apply_journal_verb(
                 return false;
             }
             let Some(table) = data.news.as_ref() else {
-                eprintln!("kdr pol: add_news({name}) with no news.txt loaded");
+                eprintln!("kdrport pol: add_news({name}) with no news.txt loaded");
                 return false;
             };
             match news.add(table, &data.locale2, name) {
-                Ok(item) => eprintln!("kdr pol: news + {} ({})", item.sys_name, item.channel),
-                Err(error) => eprintln!("kdr pol: {error}"),
+                Ok(item) => eprintln!("kdrport pol: news + {} ({})", item.sys_name, item.channel),
+                Err(error) => eprintln!("kdrport pol: {error}"),
             }
             false
         }

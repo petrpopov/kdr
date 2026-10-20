@@ -82,7 +82,7 @@ pub fn copy_frame(
     };
     let (width, height) = (texture.width(), texture.height());
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("kdr frame shot"),
+        label: Some("kdrport frame shot"),
         size: u64::from(padded_row(width)) * u64::from(height),
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
@@ -145,9 +145,9 @@ impl PendingShot {
                     .map_err(|e| e.to_string())
             });
         match written {
-            Ok(()) => eprintln!("kdr frame shot: {}", self.path.display()),
+            Ok(()) => eprintln!("kdrport frame shot: {}", self.path.display()),
             Err(error) => eprintln!(
-                "kdr frame shot: {} не записан: {error}",
+                "kdrport frame shot: {} не записан: {error}",
                 self.path.display()
             ),
         }

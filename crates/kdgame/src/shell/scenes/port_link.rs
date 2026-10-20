@@ -100,7 +100,7 @@ impl PortLink {
     /// Открыть страницу проекта; отказ системы — строка в журнал.
     pub fn open() {
         if let Err(error) = crate::core::browser::open_url(options::links::GITHUB_URL) {
-            eprintln!("kdr menu: {error}");
+            eprintln!("kdrport menu: {error}");
         }
     }
 }

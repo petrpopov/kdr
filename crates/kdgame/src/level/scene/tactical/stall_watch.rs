@@ -103,7 +103,7 @@ impl GameScene {
         let signature = self.turn_progress_signature();
         let stalled = self.turn.stall.observe(now, signature)?;
         let line = format!(
-            "kdr STALL: {:?} turn #{} has not advanced for {stalled:.0}s (real time) at {:.0}% | {}",
+            "kdrport STALL: {:?} turn #{} has not advanced for {stalled:.0}s (real time) at {:.0}% | {}",
             self.turn.current_side(),
             self.turn.counter,
             self.turn.ring.current_progress().unwrap_or(0.0) * 100.0,

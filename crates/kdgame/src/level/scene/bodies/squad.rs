@@ -319,7 +319,7 @@ impl GameScene {
         if let Some(hud) = self.ui.hud.as_mut() {
             hud.set_columns_folded(folded);
             eprintln!(
-                "kdr level {}: столбики аватарок сверх шести {}",
+                "kdrport level {}: столбики аватарок сверх шести {}",
                 self.level.name,
                 if folded {
                     "свёрнуты"

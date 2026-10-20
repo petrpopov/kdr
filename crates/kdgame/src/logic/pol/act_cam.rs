@@ -97,7 +97,7 @@ pub fn spline_start(args: &[Arg], ctx: &mut ActCtx<'_>) -> Option<f32> {
     let seconds = ctx.world().camera_spline(name, hold);
     if seconds.is_none() {
         eprintln!(
-            "kdr pol: camspline({name}) -- the level has no such camera; the act ends at once"
+            "kdrport pol: camspline({name}) -- the level has no such camera; the act ends at once"
         );
     }
     seconds
@@ -119,7 +119,7 @@ fn subject(args: &[Arg]) -> Option<&str> {
 /// кадре.
 pub fn focus_start(args: &[Arg], ctx: &mut ActCtx<'_>) -> bool {
     let Some(name) = subject(args) else {
-        eprintln!("kdr pol: camfocus() -- no target named; the act ends at once");
+        eprintln!("kdrport pol: camfocus() -- no target named; the act ends at once");
         return false;
     };
     // Порядок оригинала несущий: имя, отвечающее в двух пространствах, разрешается в РАННЕЕ — тело
@@ -137,14 +137,14 @@ pub fn focus_start(args: &[Arg], ctx: &mut ActCtx<'_>) -> bool {
     };
     let Some(point) = point else {
         eprintln!(
-            "kdr pol: camfocus({name}) -- no body, no death place, no object; the act ends at once"
+            "kdrport pol: camfocus({name}) -- no body, no death place, no object; the act ends at once"
         );
         return false;
     };
     ctx.world()
         .camera_move_to(point, super::act::CAMFOCUS_SECONDS);
     eprintln!(
-        "kdr pol: camfocus({name}) -> {source} at {point:?}, flying for {}s",
+        "kdrport pol: camfocus({name}) -> {source} at {point:?}, flying for {}s",
         super::act::CAMFOCUS_SECONDS
     );
     true
@@ -164,11 +164,11 @@ pub fn focus_start(args: &[Arg], ctx: &mut ActCtx<'_>) -> bool {
 /// тело» берётся сейчас, и если `false`, [`follow_update`] не делает ничего никогда.
 pub fn follow_start(args: &[Arg], ctx: &mut ActCtx<'_>) -> bool {
     let Some(name) = subject(args) else {
-        eprintln!("kdr pol: camfollow() -- no target named; nothing will be followed");
+        eprintln!("kdrport pol: camfollow() -- no target named; nothing will be followed");
         return false;
     };
     let found = ctx.world().entity_position(name).is_some();
-    eprintln!("kdr pol: camfollow({name}) -> found={found}");
+    eprintln!("kdrport pol: camfollow({name}) -> found={found}");
     found
 }
 

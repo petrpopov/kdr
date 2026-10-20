@@ -104,7 +104,7 @@ pub fn write_on_leave() {
         Ok(bytes) => bytes,
         // Живые плоские типы не падают в bincode; ветка для честности `Result`.
         Err(error) => {
-            eprintln!("kdr levels.dat: serialize failed: {error}");
+            eprintln!("kdrport levels.dat: serialize failed: {error}");
             return;
         }
     };
@@ -112,7 +112,7 @@ pub fn write_on_leave() {
     if let Some(parent) = path.parent() {
         if let Err(error) = std::fs::create_dir_all(parent) {
             eprintln!(
-                "kdr levels.dat: cannot create {}: {error}",
+                "kdrport levels.dat: cannot create {}: {error}",
                 parent.display()
             );
             return;
@@ -120,10 +120,13 @@ pub fn write_on_leave() {
     }
     match std::fs::write(&path, bytes) {
         Ok(()) => eprintln!(
-            "kdr levels.dat: written on level leave ({})",
+            "kdrport levels.dat: written on level leave ({})",
             path.display()
         ),
-        Err(error) => eprintln!("kdr levels.dat: write failed ({}): {error}", path.display()),
+        Err(error) => eprintln!(
+            "kdrport levels.dat: write failed ({}): {error}",
+            path.display()
+        ),
     }
 }
 
@@ -146,13 +149,13 @@ pub fn restore_if_fresh() {
     let data: LevelsDat = match bincode::deserialize(&bytes) {
         Ok(data) => data,
         Err(error) => {
-            eprintln!("kdr levels.dat: unreadable, ignored: {error}");
+            eprintln!("kdrport levels.dat: unreadable, ignored: {error}");
             return;
         }
     };
     if data.magic != LEVELS_DAT_MAGIC || data.format_version != LEVELS_DAT_FORMAT_VERSION {
         eprintln!(
-            "kdr levels.dat: wrong magic/version, ignored (found version {})",
+            "kdrport levels.dat: wrong magic/version, ignored (found version {})",
             data.format_version
         );
         return;
@@ -172,7 +175,7 @@ pub fn restore_if_fresh() {
     crate::logic::door_memory::with(|live| *live = doors);
     crate::logic::destroyed_memory::with(|live| *live = destroyed);
     eprintln!(
-        "kdr levels.dat: restored on level entry -- {records} kill counter record(s), \
+        "kdrport levels.dat: restored on level entry -- {records} kill counter record(s), \
          {used} used object(s), {smashed} destroyed object(s)"
     );
 }
@@ -183,10 +186,10 @@ pub fn erase() {
         return;
     };
     match std::fs::remove_file(levels_dat_path(&saves_dir)) {
-        Ok(()) => eprintln!("kdr levels.dat: erased (new game / episode change)"),
+        Ok(()) => eprintln!("kdrport levels.dat: erased (new game / episode change)"),
         // Нет файла: не ошибка, а цель.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => eprintln!("kdr levels.dat: erase failed: {error}"),
+        Err(error) => eprintln!("kdrport levels.dat: erase failed: {error}"),
     }
 }
 

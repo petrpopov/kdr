@@ -54,7 +54,7 @@ impl GameScene {
         if let Some(hud) = self.ui.hud.as_mut() {
             hud.set_toggle(crate::level::hud::MENU_BUTTON, true);
         }
-        eprintln!("kdr level {}: in-game menu opened", self.level.name);
+        eprintln!("kdrport level {}: in-game menu opened", self.level.name);
     }
 
     /// ≙ хвост `FormMgr::pump`, снимающий оверлей, плюс `GameForm::on_enter` (`sub_56F9F0`), чьё первое действие — `sub_466610(gs, 8, 0)`.
@@ -79,7 +79,7 @@ impl GameScene {
         else {
             // Экран не собрался (нет `OptionsScreen.txt`): флаг всё равно поднят, уровень замер; окно нечем показать — то же «честное обеднение», что у [`Self::open_ingame_menu`].
             eprintln!(
-                "kdr level {}: game over -- OptionsScreen.txt не собрался, окно режима 2 нечем показать",
+                "kdrport level {}: game over -- OptionsScreen.txt не собрался, окно режима 2 нечем показать",
                 self.level.name
             );
             return;

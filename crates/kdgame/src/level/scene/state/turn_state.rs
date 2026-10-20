@@ -138,7 +138,7 @@ impl TurnState {
         }
         self.last_progress_logged = step;
         eprintln!(
-            "kdr level {}: AI turn {:.0}% played out (side code {:?})",
+            "kdrport level {}: AI turn {:.0}% played out (side code {:?})",
             level_name,
             progress * 100.0,
             self.ring.current_side_code(),

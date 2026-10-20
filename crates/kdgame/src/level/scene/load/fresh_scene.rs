@@ -754,7 +754,7 @@ fn bus_routes_of(
     for route in document.routes.iter().filter(|route| route.kind == 0) {
         let chunks = route.cells_by_chunk(crate::logic::hex::world_to_hex_coords);
         eprintln!(
-            "kdr level {level_name}: LVLSPL {} -- {} chunk(s), cells {:?}",
+            "kdrport level {level_name}: LVLSPL {} -- {} chunk(s), cells {:?}",
             route.name,
             chunks.len(),
             chunks.iter().map(Vec::len).collect::<Vec<_>>()

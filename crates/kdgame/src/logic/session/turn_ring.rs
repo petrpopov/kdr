@@ -192,7 +192,7 @@ impl SidePlayer for ComputerPlayer {
         if self.progress < 0.0 {
             let census = ticked.census;
             eprintln!(
-                "kdr ai: side {} turn: {} bodies asked, {} see a target, {} can fire now, \
+                "kdrport ai: side {} turn: {} bodies asked, {} see a target, {} can fire now, \
                  {} unarmed, {} out of move points",
                 self.side,
                 census.asked,
@@ -208,7 +208,7 @@ impl SidePlayer for ComputerPlayer {
             // чьё это, и стоило живого прогона догадок.
             let holding = self.ai.still_holding();
             eprintln!(
-                "kdr ai: side {} hit the frame budget and gave up the turn -- this is a bug, not a \
+                "kdrport ai: side {} hit the frame budget and gave up the turn -- this is a bug, not a \
                  rule. {} bodies still holding: {:?}",
                 self.side,
                 ticked.holding,
@@ -219,7 +219,7 @@ impl SidePlayer for ComputerPlayer {
             );
             // Полный снимок в момент срабатывания страховки: сторона, потом мир (активности, очередь актов, окна, занавес).
             eprintln!(
-                "kdr STALL (frame budget) {} | {}",
+                "kdrport STALL (frame budget) {} | {}",
                 self.ai.stall_report(),
                 world.diagnostic_snapshot(),
             );

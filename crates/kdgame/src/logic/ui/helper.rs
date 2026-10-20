@@ -504,7 +504,7 @@ pub fn ensure(assets: &Assets) {
         let table = match HelperTable::load(assets) {
             Ok(table) => table,
             Err(error) => {
-                eprintln!("kdr helper: {HELPER_PATH} не прочитан ({error}); помощника нет");
+                eprintln!("kdrport helper: {HELPER_PATH} не прочитан ({error}); помощника нет");
                 HelperTable::default()
             }
         };

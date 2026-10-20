@@ -155,10 +155,10 @@ fn accept_loop(listener: &TcpListener, sender: &Sender<Request>) {
         match stream {
             Ok(stream) => {
                 if let Err(error) = serve_client(stream, sender) {
-                    eprintln!("kdr debugport: клиент отвалился: {error}");
+                    eprintln!("kdrport debugport: клиент отвалился: {error}");
                 }
             }
-            Err(error) => eprintln!("kdr debugport: accept: {error}"),
+            Err(error) => eprintln!("kdrport debugport: accept: {error}"),
         }
     }
 }

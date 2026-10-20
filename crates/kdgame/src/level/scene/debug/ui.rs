@@ -9,7 +9,7 @@ impl GameScene {
     pub fn debug_take_from_corpse_shelf(&mut self, index: usize, what: &str) -> bool {
         if self.player_input_locked() {
             eprintln!(
-                "kdr level {}: input locked -- take_from_corpse_shelf refused",
+                "kdrport level {}: input locked -- take_from_corpse_shelf refused",
                 self.level.name
             );
             return false;
@@ -37,7 +37,7 @@ impl GameScene {
         if state == crate::logic::screens::GameScreenState::Trade && self.trade.with.is_none() {
             if let Some(first) = self.first_trader_with_stock() {
                 eprintln!(
-                    "kdr level {}: debug_open_screen(Trade) with no approached trader -- \
+                    "kdrport level {}: debug_open_screen(Trade) with no approached trader -- \
                      standing in the level's FIRST seated trader #{first} (capture seam only)",
                     self.level.name
                 );

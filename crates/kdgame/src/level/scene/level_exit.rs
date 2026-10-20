@@ -216,7 +216,7 @@ impl GameScene {
         }
         for row in &report {
             eprintln!(
-                "kdr level {}: YOLO выход {}: гексов {} -> {} (отряд {target})",
+                "kdrport level {}: YOLO выход {}: гексов {} -> {} (отряд {target})",
                 self.level.name, row.slot, row.before, row.after
             );
         }
@@ -259,7 +259,7 @@ impl GameScene {
         ) else {
             // Нет `QuestionBox.txt` — игрока не спросить, а того, кого не спросить, нельзя переводить на другую карту за спиной. Ход проходит, как раньше.
             eprintln!(
-                "kdr level {}: exit {slot} -> {destination:?}: no QuestionBox to ask with; ending the turn instead",
+                "kdrport level {}: exit {slot} -> {destination:?}: no QuestionBox to ask with; ending the turn instead",
                 self.level.name
             );
             self.begin_catch_up();
@@ -274,7 +274,7 @@ impl GameScene {
             self.ensure_font(face);
         }
         eprintln!(
-            "kdr level {}: end turn: the party shares crossing point {slot} -> {destination:?}; asking",
+            "kdrport level {}: end turn: the party shares crossing point {slot} -> {destination:?}; asking",
             self.level.name
         );
         self.questions.exit = Some(ExitQuestion { question, slot });
@@ -391,7 +391,7 @@ impl GameScene {
         if let Some(pending) = self.questions.recruit.as_mut() {
             pending.answer = Some(said);
             eprintln!(
-                "kdr level {}: «Взять {} в команду?» -- {}",
+                "kdrport level {}: «Взять {} в команду?» -- {}",
                 self.level.name,
                 pending.sys_id,
                 if said { "да" } else { "нет" }
@@ -557,7 +557,7 @@ impl GameScene {
         if let Some(pending) = self.questions.bring.as_mut() {
             pending.answer = Some(said);
             eprintln!(
-                "kdr level {}: «отдать {} ({})?» -- {}",
+                "kdrport level {}: «отдать {} ({})?» -- {}",
                 self.level.name,
                 pending.item,
                 pending.who,
@@ -600,7 +600,7 @@ impl GameScene {
             Ok(table) => table,
             Err(error) => {
                 eprintln!(
-                    "kdr level {}: exit {slot}: cannot read levels.txt: {error}",
+                    "kdrport level {}: exit {slot}: cannot read levels.txt: {error}",
                     self.level.name
                 );
                 return None;
@@ -613,14 +613,14 @@ impl GameScene {
         match outcome {
             ExitOutcome::NoExit => {
                 eprintln!(
-                    "kdr level {}: exit {slot} leads nowhere; staying",
+                    "kdrport level {}: exit {slot} leads nowhere; staying",
                     self.level.name
                 );
                 None
             }
             ExitOutcome::UnshippedDestination(destination) => {
                 eprintln!(
-                    "kdr level {}: exit {slot} leads to {destination:?}, which ships no map; staying",
+                    "kdrport level {}: exit {slot} leads to {destination:?}, which ships no map; staying",
                     self.level.name
                 );
                 None
@@ -708,7 +708,7 @@ impl GameScene {
                         // Неудачная перезагрузка — сцена остаётся на ЭТОЙ карте, реестр нужен обратно ([`super::entities::unstow`]).
                         self.entities_give_back();
                         eprintln!(
-                            "kdr level {from}: exit {slot} to {destination:?} failed to load: {error}"
+                            "kdrport level {from}: exit {slot} to {destination:?} failed to load: {error}"
                         );
                         return None;
                     }
@@ -716,11 +716,11 @@ impl GameScene {
                 // ⛔ Рамки по точке входа БОЛЬШЕ НЕТ: `aim_camera_at_entry` был приёмом порта, у оригинала такого шага нет — заход на любую карту идёт через состояние `0` игровой формы (выделить бойца и навести на него, `sub_569F30`), а камера приезжает с предыдущей карты. `-entry N` остаётся отладочным.
                 match crossing {
                     Some(point) => eprintln!(
-                        "kdr level {from}: exit {slot} -> {destination:?}, landing on crossing point {} (leads_back={})",
+                        "kdrport level {from}: exit {slot} -> {destination:?}, landing on crossing point {} (leads_back={})",
                         point.point, point.leads_back
                     ),
                     None => eprintln!(
-                        "kdr level {from}: exit {slot} -> {destination:?}, one-way (destination declares no entry back)"
+                        "kdrport level {from}: exit {slot} -> {destination:?}, one-way (destination declares no entry back)"
                     ),
                 }
                 Some(next)
@@ -766,7 +766,9 @@ impl GameScene {
     ) -> Option<GameScene> {
         let from = self.level.name.clone();
         if !self.level.assets.has_level(destination) {
-            eprintln!("kdr level {from}: level({destination}) -- that map is not shipped; staying");
+            eprintln!(
+                "kdrport level {from}: level({destination}) -- that map is not shipped; staying"
+            );
             return None;
         }
         // Заглушка смены эпизода ([`super::transit_map`]): сначала её ролик над этой картой, потом сразу следующая карта с точкой высадки «из заглушки».
@@ -797,18 +799,20 @@ impl GameScene {
             }
             Err(error) => {
                 self.entities_give_back();
-                eprintln!("kdr level {from}: level({destination}) failed to load: {error}");
+                eprintln!("kdrport level {from}: level({destination}) failed to load: {error}");
                 return None;
             }
         };
         // ⛔ Рамки по точке входа тут нет — см. `arrive_through_exit`.
         match crossing {
             Some(point) => eprintln!(
-                "kdr level {from}: level({destination}), landing on crossing point {}",
+                "kdrport level {from}: level({destination}), landing on crossing point {}",
                 point.point
             ),
             None => {
-                eprintln!("kdr level {from}: level({destination}), no entry point back from {from}")
+                eprintln!(
+                    "kdrport level {from}: level({destination}), no entry point back from {from}"
+                )
             }
         }
         Some(next)
@@ -823,7 +827,9 @@ impl GameScene {
     ) -> Option<Incoming> {
         let from = self.level.name.clone();
         if !self.level.assets.has_level(destination) {
-            eprintln!("kdr level {from}: level({destination}) -- that map is not shipped; staying");
+            eprintln!(
+                "kdrport level {from}: level({destination}) -- that map is not shipped; staying"
+            );
             return None;
         }
         // `on_leave_level(<from>, <to>)` ДО построения следующего уровня, как в `arrive_through_exit` (триггер на него должен сработать, пока кампания ещё здесь). И здесь мгновенные акты сигнала ухода доигрываются сразу ([`crate::logic::pol::runtime::PolRuntime::leave_level_flushing_signal`]) — до объявления context назначением;

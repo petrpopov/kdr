@@ -94,7 +94,9 @@ impl Locale2 {
         match Locale2::load(assets) {
             Ok(overlay) => overlay,
             Err(error) => {
-                eprintln!("kdr: no {LOCALE2_PATH}, every localized name will be blank: {error}");
+                eprintln!(
+                    "kdrport: no {LOCALE2_PATH}, every localized name will be blank: {error}"
+                );
                 Locale2::default()
             }
         }

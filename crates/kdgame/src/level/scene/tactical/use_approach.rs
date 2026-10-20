@@ -25,7 +25,7 @@ impl GameScene {
         let goal = self.use_approach_goal(actor_hex, target, target_hex);
         let Some(goal_hex) = goal else {
             eprintln!(
-                "kdr level {}: body #{target} at hex {target_hex} is unreachable from hex \
+                "kdrport level {}: body #{target} at hex {target_hex} is unreachable from hex \
                  {actor_hex} -- sub_52CBC0 refuses, gf_out_of_rng",
                 self.level.name
             );
@@ -57,7 +57,7 @@ impl GameScene {
             return true;
         }
         eprintln!(
-            "kdr level {}: body #{actor} walks {} hexes to body #{target} (hex {target_hex}) -- \
+            "kdrport level {}: body #{actor} walks {} hexes to body #{target} (hex {target_hex}) -- \
              on_talk fires on arrival (sub_56AE20 -> sub_56FD70 -> Accept)",
             self.level.name,
             route.len()
@@ -133,7 +133,7 @@ impl GameScene {
         };
         if !self.use_target_adjacent(pending.actor, pending.target) {
             eprintln!(
-                "kdr level {}: body #{} stopped at hex {reached}, not adjacent to body #{} -- \
+                "kdrport level {}: body #{} stopped at hex {reached}, not adjacent to body #{} -- \
                  no talk, no TradeScreen (sub_570460: the wave distance to the target is not 1)",
                 self.level.name, pending.actor, pending.target
             );
@@ -155,7 +155,7 @@ impl GameScene {
         if self.script_leads_the_game() {
             // У оригинала реплика модальна: `SayAct` крутит вложенный цикл (`sub_550FB0`/`sub_4AF750`), к этому шагу очередь актов УЖЕ пуста, и прилавок открывается ТЕМ ЖЕ кликом (`sub_550E90`). Порт качает очередь кадрами (`pump_campaign`), и ветка просто съедала открытие — «поговорил, а торговать не с кем». Отложенное открытие (`trade_pending`) — тот же механизм, что у bring-вопроса: разговор доиграл — прилавок открылся без второго клика. Гейт 6 (враждебность) при этом не переспрашивается: на шипнутых данных он не отказывает никогда (см. док выше), а у оригинала выполняется тем же Accept сразу после опустевшей очереди.
             eprintln!(
-                "kdr level {}: TradeScreen отложен до конца разговора -- очередь скриптовых \
+                "kdrport level {}: TradeScreen отложен до конца разговора -- очередь скриптовых \
                  актов не пуста (sub_5C2060, шаг 2 sub_572110, п.27)",
                 self.level.name
             );
@@ -178,7 +178,7 @@ impl GameScene {
         });
         if will_ask {
             eprintln!(
-                "kdr level {}: TradeScreen отложен до конца разговора -- bring-заявка этого \
+                "kdrport level {}: TradeScreen отложен до конца разговора -- bring-заявка этого \
                  разговора задаст вопрос (шаг 2 sub_572110)",
                 self.level.name
             );

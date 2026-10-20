@@ -21,7 +21,7 @@ impl GameScene {
         let episode = crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode);
         let level = self.level.name.clone();
         eprintln!(
-            "kdr pol: entering level {level} episode {episode:?} phase {phase} with {} hero(es): {heroes:?}",
+            "kdrport pol: entering level {level} episode {episode:?} phase {phase} with {} hero(es): {heroes:?}",
             heroes.len(),
         );
         crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
@@ -85,7 +85,7 @@ impl GameScene {
         let pending_kills = std::mem::take(&mut self.world.script_kill_queue);
         for (target, perpetrator) in pending_kills {
             let Some(index) = self.body_by_sys_name(&target) else {
-                eprintln!("kdr pol: kill/die({target}): тела с таким именем нет");
+                eprintln!("kdrport pol: kill/die({target}): тела с таким именем нет");
                 continue;
             };
             let killer = perpetrator
@@ -157,7 +157,7 @@ impl GameScene {
                     cells.remove(0);
                 }
                 eprintln!(
-                    "kdr level {}: passenger #{passenger} of a vanished carrier dropped visible \
+                    "kdrport level {}: passenger #{passenger} of a vanished carrier dropped visible \
                      beside hex {} -- no respawned hull picked them up",
                     self.level.name, crew.hex
                 );

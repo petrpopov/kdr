@@ -1189,7 +1189,7 @@ fn a_driven_vehicle_walks_and_bills_its_own_speed_per_hex() {
     let beside = a_free_cell_beside(&scene, jeep, 0);
     let driver = a_player_mechanic(&mut scene, beside);
     let mechanics = scene.body(driver).mechanics.expect("moru — человек");
-    eprintln!("kdr test: водитель jeep — тело #{driver} (mechanics {mechanics})");
+    eprintln!("kdrport test: водитель jeep — тело #{driver} (mechanics {mechanics})");
     scene.debug_board_carrier(jeep, driver);
     assert_eq!(scene.debug_driver_of(jeep), Some(driver), "за рулём не тот");
     scene.debug_set_current_mp(jeep, 54);

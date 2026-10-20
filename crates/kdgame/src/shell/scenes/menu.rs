@@ -70,7 +70,7 @@ pub(super) fn note_screen_unavailable(
     path: &std::path::Path,
     reason: &str,
 ) {
-    let note = format!("kdr: экран {name}.txt ({}) {reason}", path.display());
+    let note = format!("kdrport: экран {name}.txt ({}) {reason}", path.display());
     notes.push(note.clone());
     eprintln!("{note}");
 }
@@ -222,7 +222,7 @@ impl MenuScene {
                     } else {
                         // Отсутствующий/нечитаемый клип виджета — тот же канал, что у `play_film`.
                         let note = format!(
-                            "kdr: нет клипа {} ({}) -- виджет {} экрана {} без видео",
+                            "kdrport: нет клипа {} ({}) -- виджет {} экрана {} без видео",
                             clip,
                             clip_path.display(),
                             widget.name,

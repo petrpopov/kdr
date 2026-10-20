@@ -59,7 +59,7 @@ impl GameScene {
                     let kind = build_item_kind(&self.level.assets, &path, &format!("tracer:{path}"))
                         .map(std::sync::Arc::new);
                     if kind.is_none() {
-                        eprintln!("kdr effects: tracer model skin {path:?} не загрузился -- модель не рисуется");
+                        eprintln!("kdrport effects: tracer model skin {path:?} не загрузился -- модель не рисуется");
                     }
                     kind
                 });
@@ -149,11 +149,11 @@ impl GameScene {
             }
             blown.push(name.clone());
             *grid_overlay_dirty = true;
-            eprintln!("kdr level {level_name}: blast forced door {name:?} open (sub_4368E0)");
+            eprintln!("kdrport level {level_name}: blast forced door {name:?} open (sub_4368E0)");
             if remember_blown {
                 crate::logic::destroyed_memory::record_destroyed(level_name, &name);
                 eprintln!(
-                    "kdr level {level_name}: blown door {name:?} stays destroyed for the next \
+                    "kdrport level {level_name}: blown door {name:?} stays destroyed for the next \
                      visit (levels.dat level_objects_data, sub_518CC0)"
                 );
             }
@@ -267,7 +267,7 @@ impl GameScene {
             crate::logic::door_memory::record_used(&name);
             restored += 1;
             eprintln!(
-                "kdr level {level_name}: restored destroyed object {name:?} from map memory \
+                "kdrport level {level_name}: restored destroyed object {name:?} from map memory \
                  (flag+mesh+edges+used, sub_436BF0-class)"
             );
         }
@@ -330,7 +330,7 @@ impl GameScene {
                 if self.objects.doors.force_open(name, grid.door_edges_mut()) {
                     self.overlay.invalidate();
                     eprintln!(
-                        "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
+                        "kdrport level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
                         self.level.name
                     );
                 }
@@ -380,7 +380,7 @@ impl GameScene {
             self.play_explosion_effect(BLAST_EFFECT_SYSTEM, at);
         }
         eprintln!(
-            "kdr level {}: SMASH {name:?}: материал {crush:?}, центр {at:?}, сломал {cause}, \
+            "kdrport level {}: SMASH {name:?}: материал {crush:?}, центр {at:?}, сломал {cause}, \
              скрыто дроу {hidden}, обломков {debris_spawned}, осколков {shards_spawned}",
             self.level.name,
         );
@@ -454,7 +454,7 @@ impl GameScene {
         }
         if smashed > 0 {
             eprintln!(
-                "kdr level {}: blast smashed {smashed} destructible(s): {:?}",
+                "kdrport level {}: blast smashed {smashed} destructible(s): {:?}",
                 self.level.name, names,
             );
         }

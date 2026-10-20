@@ -98,7 +98,7 @@ impl GameScene {
         record.off_map = true;
         self.park_figure(body);
         eprintln!(
-            "kdr level {}: bus #{body} taken off the map",
+            "kdrport level {}: bus #{body} taken off the map",
             self.level.name
         );
     }
@@ -171,7 +171,7 @@ impl GameScene {
                 let toward = next.and_then(|xy| self.hex_of_route_xy(xy));
                 self.put_bus_on_hex(body, hex, toward);
                 eprintln!(
-                    "kdr level {}: bus #{body} placed on its route at {cell:?} (hex {hex})",
+                    "kdrport level {}: bus #{body} placed on its route at {cell:?} (hex {hex})",
                     self.level.name
                 );
                 placed = true;
@@ -182,7 +182,7 @@ impl GameScene {
                 let hex = self.body(body).hex;
                 self.put_bus_on_hex(body, hex, None);
                 eprintln!(
-                    "kdr level {}: bus #{body}: no free cell on its route -- left at hex {hex}",
+                    "kdrport level {}: bus #{body}: no free cell on its route -- left at hex {hex}",
                     self.level.name
                 );
             }

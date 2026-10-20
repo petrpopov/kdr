@@ -57,7 +57,7 @@ impl GameScene {
         }
         let recorded = self.turn.walkers.add(actor, target);
         eprintln!(
-            "kdr level {}: body #{actor} did not reach hex {target} -- {}",
+            "kdrport level {}: body #{actor} did not reach hex {target} -- {}",
             self.level.name,
             if recorded {
                 "remembered as a walker (sub_56CA00)"
@@ -77,7 +77,7 @@ impl GameScene {
         }
         self.turn.walkers.erase(body);
         eprintln!(
-            "kdr level {}: bringing walker #{body} on to hex {target}",
+            "kdrport level {}: bringing walker #{body} on to hex {target}",
             self.level.name
         );
         // YOLO «отмена хода»: стёртая запись возвращается отменой довода (читает `snapshot_for_undo`).

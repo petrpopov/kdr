@@ -9,14 +9,14 @@ impl GameScene {
     /// ⚠️ Что оригинал делает со вторым аргументом `sub_56E350` (`0` у обычных строк, `1` у `open_fail`) — не установлено (цвет, звук или приоритет); порт различия не несёт, а не выдумывает.
     pub fn post_message(&mut self, line: impl Into<String>) {
         let line = line.into();
-        eprintln!("kdr level {}: {line}", self.level.name);
+        eprintln!("kdrport level {}: {line}", self.level.name);
         // ≙ `sub_56E350` + `sub_464590`: перед добавлением строки утопленная лента поднимается на полушаг (отсюда «уменьшенный размер по умолчанию»), а показ текстбокса тем же вызовом (`+220`, код `3`) ПРИЖИМАЕТСЯ к концу — новое сообщение возвращает читателя к свежим строкам, откуда бы он ни листал.
         self.messages.push_line(line);
     }
 
     /// Техническая диагностика — ТОЛЬКО в stderr, не в окно. Зеркало [`Self::post_message`] для строк, которых в окно `sub_56E350` оригинала никто не шлёт: сбои загрузки ресурсов и таблиц (`InventorySlots.txt`, `traders.txt`), отладочное состояние, заглушки порта. Лог их хранит (его читают тесты и записи прогонов), лента игрока — нет.
     pub(in crate::level::scene) fn tech_note(&self, line: impl Into<String>) {
-        eprintln!("kdr level {}: {}", self.level.name, line.into());
+        eprintln!("kdrport level {}: {}", self.level.name, line.into());
     }
 
     /// Видимое окно ленты: см. [`MessageLog::window`].
@@ -71,7 +71,7 @@ impl GameScene {
         let text = self.level.strings.get(key).to_owned();
         if text.is_empty() {
             eprintln!(
-                "kdr level {}: str_res key {key:?} resolves to nothing -- {}",
+                "kdrport level {}: str_res key {key:?} resolves to nothing -- {}",
                 self.level.name,
                 self.level.strings.resolve(key)
             );

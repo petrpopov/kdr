@@ -31,7 +31,7 @@ impl GameScene {
                 let found = kills.counters.on_death(&people, &label, &zone);
                 if !found {
                     eprintln!(
-                        "kdr level {level}: kill counter MISS -- {}.{}/{} \
+                        "kdrport level {level}: kill counter MISS -- {}.{}/{} \
                          (записи нет: строка не ставилась в этой партии)",
                         people, label, zone
                     );
@@ -52,7 +52,7 @@ impl GameScene {
         });
         if counted {
             eprintln!(
-                "kdr level {level}: kill counter on_death -- {}.{}/{} учтён",
+                "kdrport level {level}: kill counter on_death -- {}.{}/{} учтён",
                 people, label, zone
             );
         }
@@ -506,7 +506,7 @@ impl GameScene {
             && yolo_on(crate::core::config::YOLO_STRAY_KILLS_NO_GRUDGE_KEY)
         {
             eprintln!(
-                "kdr level {}: body {victim} died as a stray victim of the squad -- \
+                "kdrport level {}: body {victim} died as a stray victim of the squad -- \
                  faction relations untouched (YOLO)",
                 self.level.name
             );

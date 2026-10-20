@@ -94,20 +94,20 @@ impl GameScene {
         }
         let Some((row, checks)) = crate::logic::helper::begin_show(show) else {
             eprintln!(
-                "kdr helper: строки {} в helper.txt нет — подсказка не показана",
+                "kdrport helper: строки {} в helper.txt нет — подсказка не показана",
                 show.row
             );
             return;
         };
         let path = self.level.assets.screen_file(SCREEN);
         let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("kdr interface: no {SCREEN}.txt ({})", path.display());
+            eprintln!("kdrport interface: no {SCREEN}.txt ({})", path.display());
             crate::logic::helper::finish_show(show, checks);
             return;
         };
         let Ok(mut screen) = crate::logic::interface::Screen::parse("HelperScreen.txt", &bytes)
         else {
-            eprintln!("kdr interface: {SCREEN}.txt не парсится");
+            eprintln!("kdrport interface: {SCREEN}.txt не парсится");
             crate::logic::helper::finish_show(show, checks);
             return;
         };
@@ -136,7 +136,7 @@ impl GameScene {
             self.ensure_picture(image);
         }
         eprintln!(
-            "kdr level {}: помощник {} (строка {}) показан",
+            "kdrport level {}: помощник {} (строка {}) показан",
             self.level.name,
             crate::logic::helper::NAMES[show.idx],
             show.row
@@ -199,7 +199,7 @@ impl GameScene {
                 ),
             );
             eprintln!(
-                "kdr level {}: помощник {} закрыт (это сообщение: {}, помощник: {})",
+                "kdrport level {}: помощник {} закрыт (это сообщение: {}, помощник: {})",
                 self.level.name,
                 crate::logic::helper::NAMES[window.show.idx],
                 window.checks.this_message,

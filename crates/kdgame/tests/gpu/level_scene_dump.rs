@@ -99,14 +99,14 @@ fn a_scene_dump_writes_a_png_and_a_block_with_the_diagnostic_fields() {
     let center = scene.body(body).position;
     let text = scene.scene_dump(7, center, Some(40.0), Some(&png_path));
     for needle in [
-        "kdr DUMP #7 begin level=h_house",
+        "kdrport DUMP #7 begin level=h_house",
         "png=",
         "inst#",
         "гекс_z=",
         "трасса_z=",
         "ящик=",
         "клип=",
-        "kdr DUMP #7 end",
+        "kdrport DUMP #7 end",
     ] {
         assert!(text.contains(needle), "в блоке нет `{needle}`:\n{text}");
     }

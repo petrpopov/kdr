@@ -66,7 +66,7 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
         // «состав уровня изменился». Имя вне таблицы ничего не ставит и не ошибка.
         ActVerbKind::SpawnZ => {
             let placed = ctx.world().spawn_by_sys_id(name);
-            eprintln!("kdr pol: spawnz({name}) -> {placed} body(ies)");
+            eprintln!("kdrport pol: spawnz({name}) -> {placed} body(ies)");
             // Обиды забываются на скриптовом спавн-акте: акт (`sub_630350`; его `execute` —
             // 0x630730) зовёт эмиттер произвольного кода спавнера `sub_54B1B0`, уведомление
             // `sub_5752B0` стирает контейнеры обид (`sub_575CD0`) — как построение уровня и
@@ -80,13 +80,13 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
         // лёгкого, и среднего). Не нашлось — ничего. ⚠️ Это не смерть.
         ActVerbKind::Disappear => {
             let removed = ctx.world().disappear(name);
-            eprintln!("kdr pol: disappear({name}) -> {removed} body(ies)");
+            eprintln!("kdrport pol: disappear({name}) -> {removed} body(ies)");
         }
         // `PoL::AddRankAct` `0x630C60` {ДИЗ}: `sub_5C6A50(+12)`, слот `+0x14` (человек), `sub_538050`,
         // `sub_514510`; `mov byte [esi+9], 1` — акт мгновенный. Работа — `ScriptWorld::add_rank`.
         ActVerbKind::AddRank => {
             let rank = ctx.world().add_rank(name);
-            eprintln!("kdr pol: add_rank({name}) -> {rank:?}");
+            eprintln!("kdrport pol: add_rank({name}) -> {rank:?}");
         }
         // `PoL::DestructAct` `0x630D10`, см. `DESTRUCT_DAMAGE`. Мир принял глагол
         // (`ScriptWorld::destruct` -> `GameScene::destroy_object`); разрушение безусловное (радиус
@@ -94,7 +94,7 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
         ActVerbKind::Destruct => {
             ctx.world().destruct(name);
             eprintln!(
-                "kdr pol: destruct({name}) -- radius 0: безусловно, {DESTRUCT_DAMAGE} damage декоративен"
+                "kdrport pol: destruct({name}) -- radius 0: безусловно, {DESTRUCT_DAMAGE} damage декоративен"
             );
         }
         // `PoL::HeroAct` `0x5D11E0` — ОДИН класс за тремя глаголами, и запись в реестр допущенных
@@ -119,7 +119,7 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
         ActVerbKind::ForceAddHero => {
             ctx.world().roster_set(name, true);
             let joined = ctx.world().squad_add(name);
-            eprintln!("kdr pol: force_add_hero({name}) -> joined={joined}");
+            eprintln!("kdrport pol: force_add_hero({name}) -> joined={joined}");
         }
         // `add_hero` не мгновенный: он спрашивает игрока и живёт в [`recruit_update`] под
         // `Timing::Recruit`; сюда не доходит.
@@ -130,7 +130,7 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
         ActVerbKind::RemoveHero => {
             ctx.world().roster_set(name, false);
             let left = ctx.world().squad_remove(name);
-            eprintln!("kdr pol: remove_hero({name}) -> left={left}");
+            eprintln!("kdrport pol: remove_hero({name}) -> left={left}");
         }
         _ => {}
     }
@@ -154,7 +154,7 @@ pub fn door_start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> f32 
     };
     let seconds = ctx.world().door(name, open);
     eprintln!(
-        "kdr pol: {}({name}) -> {seconds}s",
+        "kdrport pol: {}({name}) -> {seconds}s",
         if open { "open" } else { "close" }
     );
     seconds
@@ -195,7 +195,7 @@ pub fn recruit_update(args: &[Arg], state: &mut RecruitState, ctx: &mut ActCtx<'
                 return false;
             }
             let joined = ctx.world().squad_add(&name);
-            eprintln!("kdr pol: add_hero({name}) -> joined={joined} (без вопроса)");
+            eprintln!("kdrport pol: add_hero({name}) -> joined={joined} (без вопроса)");
             // Спрашивать не на чем (мир без окон): вступление считается состоявшимся, как у
             // `force_add_hero` — иначе `hero(X)` без мира не поднять никогда. На уровне без
             // вопроса (`+108 == 0` или проверки не пройдены) — только по факту вступления.
@@ -211,14 +211,14 @@ pub fn recruit_update(args: &[Arg], state: &mut RecruitState, ctx: &mut ActCtx<'
             }
             Some(true) => {
                 let joined = ctx.world().squad_add(&name);
-                eprintln!("kdr pol: add_hero({name}) -> игрок согласился, joined={joined}");
+                eprintln!("kdrport pol: add_hero({name}) -> игрок согласился, joined={joined}");
                 if joined {
                     record_joined(&name, ctx);
                 }
                 true
             }
             Some(false) => {
-                eprintln!("kdr pol: add_hero({name}) -> игрок отказался; вступления нет");
+                eprintln!("kdrport pol: add_hero({name}) -> игрок отказался; вступления нет");
                 true
             }
         },

@@ -161,7 +161,7 @@ impl GameScene {
         let diff_trace = probe.trace_z.map(|z| position[2] - z);
         let diff_hex = probe.hex_z.map(|z| position[2] - z);
         eprintln!(
-            "kdr death: body#{index} {name} труп в {} гекс_z={} трасса_z={} (тело-трасса={}, тело-гекс={}){}",
+            "kdrport death: body#{index} {name} труп в {} гекс_z={} трасса_z={} (тело-трасса={}, тело-гекс={}){}",
             fmt3(position),
             fmt_opt(probe.hex_z),
             fmt_opt(probe.trace_z),
@@ -211,7 +211,7 @@ impl GameScene {
             }
         }
         eprintln!(
-            "kdr vehicle: body#{index} {name} уничтожена в {}; слот показа {drawn:?}, инстансов {before}->{after}; \
+            "kdrport vehicle: body#{index} {name} уничтожена в {}; слот показа {drawn:?}, инстансов {before}->{after}; \
              инстансы рядом (<6 м) после снятия: [{}]; статические draw рядом (<3 м): [{}]",
             fmt3(position),
             near.join(", "),
@@ -248,7 +248,7 @@ impl GameScene {
         let camera = self.rig.camera.pivot();
         let _ = writeln!(
             out,
-            "kdr DUMP #{serial} begin level={} clock={clock:.2} центр={} радиус={} камера_pivot={} png={}",
+            "kdrport DUMP #{serial} begin level={} clock={clock:.2} центр={} радиус={} камера_pivot={} png={}",
             self.level.name,
             fmt3(center),
             radius.map_or_else(|| "весь уровень".to_owned(), |r| format!("{r:.1}")),
@@ -319,7 +319,7 @@ impl GameScene {
         // Инстансы тел и трупов.
         let _ = writeln!(
             out,
-            "kdr DUMP #{serial} -- тела и трупы (skin_pass, список characters)"
+            "kdrport DUMP #{serial} -- тела и трупы (skin_pass, список characters)"
         );
         if let Some(gpu) = self.world.gpu.as_ref() {
             for slot in 0..gpu.character_instance_count() {
@@ -372,7 +372,7 @@ impl GameScene {
                 });
                 let _ = writeln!(
                     out,
-                    "kdr DUMP   inst#{slot} {owner} облик={} поз={} логика={} поворот={:.1} клип={:?}#{} t={:.2}/{} гекс_z={} трасса_z={} (инст-гекс={}, инст-трасса={}) {aabb_text}{}{}{}",
+                    "kdrport DUMP   inst#{slot} {owner} облик={} поз={} логика={} поворот={:.1} клип={:?}#{} t={:.2}/{} гекс_z={} трасса_z={} (инст-гекс={}, инст-трасса={}) {aabb_text}{}{}{}",
                     shot.kind,
                     fmt3(drawn_at),
                     logic.map_or_else(|| "-".to_owned(), fmt3),
@@ -400,16 +400,16 @@ impl GameScene {
                 );
             }
         } else {
-            let _ = writeln!(out, "kdr DUMP   (GPU-уровень не собран: инстансов нет)");
+            let _ = writeln!(out, "kdrport DUMP   (GPU-уровень не собран: инстансов нет)");
         }
         for line in &undrawn {
-            let _ = writeln!(out, "kdr DUMP   {line}");
+            let _ = writeln!(out, "kdrport DUMP   {line}");
         }
 
         // Статические размещения.
         let _ = writeln!(
             out,
-            "kdr DUMP #{serial} -- размещения уровня (.mllev), скрытые и разрушенные первыми"
+            "kdrport DUMP #{serial} -- размещения уровня (.mllev), скрытые и разрушенные первыми"
         );
         let mut hidden_lines = Vec::new();
         let mut plain: Vec<(f32, String)> = Vec::new();
@@ -461,16 +461,16 @@ impl GameScene {
             }
         }
         for line in &hidden_lines {
-            let _ = writeln!(out, "kdr DUMP   {line}");
+            let _ = writeln!(out, "kdrport DUMP   {line}");
         }
         plain.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, line) in plain.iter().take(STATIC_LINES) {
-            let _ = writeln!(out, "kdr DUMP   {line}");
+            let _ = writeln!(out, "kdrport DUMP   {line}");
         }
         if plain.len() > STATIC_LINES {
             let _ = writeln!(
                 out,
-                "kdr DUMP   ... ещё {} размещений дальше",
+                "kdrport DUMP   ... ещё {} размещений дальше",
                 plain.len() - STATIC_LINES
             );
         }
@@ -494,24 +494,31 @@ impl GameScene {
         }
         let _ = writeln!(
             out,
-            "kdr DUMP   пустых draw без размещения: {loose} {loose_names:?}"
+            "kdrport DUMP   пустых draw без размещения: {loose} {loose_names:?}"
         );
 
         // Обломки, осколки, дроп.
         let _ = writeln!(
             out,
-            "kdr DUMP #{serial} -- обломки={} осколки={} (список по всему уровню)",
+            "kdrport DUMP #{serial} -- обломки={} осколки={} (список по всему уровню)",
             self.destruction.debris.len(),
             self.destruction.shards.len()
         );
         for (number, ground) in self.objects.drops.iter() {
             if near(ground.position) {
-                let _ = writeln!(out, "kdr DUMP   дроп#{number} в {}", fmt3(ground.position));
+                let _ = writeln!(
+                    out,
+                    "kdrport DUMP   дроп#{number} в {}",
+                    fmt3(ground.position)
+                );
             }
         }
 
         // Эффекты.
-        let _ = writeln!(out, "kdr DUMP #{serial} -- события-спрайты (живые эффекты)");
+        let _ = writeln!(
+            out,
+            "kdrport DUMP #{serial} -- события-спрайты (живые эффекты)"
+        );
         for (material, sprites) in self.audio.effects.sprites_by_material(clock) {
             let inside: Vec<_> = sprites
                 .iter()
@@ -526,11 +533,11 @@ impl GameScene {
                 .fold(f32::INFINITY, f32::min);
             let _ = writeln!(
                 out,
-                "kdr DUMP   эффект материал={material} спрайтов={} ближайший={nearest:.1} м",
+                "kdrport DUMP   эффект материал={material} спрайтов={} ближайший={nearest:.1} м",
                 inside.len()
             );
         }
-        let _ = writeln!(out, "kdr DUMP #{serial} end");
+        let _ = writeln!(out, "kdrport DUMP #{serial} end");
         out
     }
 
@@ -581,7 +588,7 @@ impl GameScene {
         let png_note = match capture.finish(frame.device, frame.queue, encoder, &path) {
             Ok(()) => Some(path.clone()),
             Err(error) => {
-                eprintln!("kdr DUMP #{serial}: PNG не записан: {error}");
+                eprintln!("kdrport DUMP #{serial}: PNG не записан: {error}");
                 None
             }
         };

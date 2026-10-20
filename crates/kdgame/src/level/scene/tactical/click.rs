@@ -10,7 +10,7 @@ impl GameScene {
         if self.selection_input_locked() {
             // Диагностика «молчаливых выходов» (баг lift): клик не дошёл до менеджеров.
             eprintln!(
-                "kdr level {}: tactical click REFUSED: player_input_locked \
+                "kdrport level {}: tactical click REFUSED: player_input_locked \
                  (activity_in_flight={}, player_side_has_the_turn={})",
                 self.level.name,
                 self.activity_in_flight(),
@@ -33,7 +33,7 @@ impl GameScene {
         }
         // Диагностика «молчаливых выходов» (баг lift): что кадровая цепочка выбрала на клик.
         eprintln!(
-            "kdr level {}: tactical click: manager={:?} pick={:?} selected={:?}",
+            "kdrport level {}: tactical click: manager={:?} pick={:?} selected={:?}",
             self.level.name, self.cursor.manager, self.cursor.pick, self.world.selected
         );
         // YOLO «приказы нескольким бойцам»: поверх идущих ходьб доступны только выбор, ходьба и выстрел; прочие менеджеры ждут, как у оригинала. Выключено — проверка уже пройдена выше, ветка не срабатывает.
@@ -44,7 +44,7 @@ impl GameScene {
         };
         if order_locked {
             eprintln!(
-                "kdr level {}: tactical click REFUSED for manager {:?}: an order is still in flight \
+                "kdrport level {}: tactical click REFUSED for manager {:?}: an order is still in flight \
                  (YOLO concurrent_orders)",
                 self.level.name, self.cursor.manager
             );
@@ -76,7 +76,7 @@ impl GameScene {
                 // `test` (`sub_561730` → `sub_571250`) отказал по предмету в руке: `sub_570DA0` обнуляет менеджер, `sub_568EB0` не зовётся — ни приказа (код `0x2A`, реплика), ни выстрела.
                 if let Some(refusal) = self.attack_item_refusal() {
                     eprintln!(
-                        "kdr level {}: attack click REFUSED by the cursor test: {refusal:?}",
+                        "kdrport level {}: attack click REFUSED by the cursor test: {refusal:?}",
                         self.level.name
                     );
                     return;
@@ -133,7 +133,7 @@ impl GameScene {
             CursorManager::Debug => {
                 // Менеджер `sub_561A90`. `sub_56ED30` этот индекс не отдаёт никогда (см. док модуля), так что попадание сюда — дефект цепочки, не клика.
                 eprintln!(
-                    "kdr level {}: DebugCursorMgr resolved -- the selector cannot produce it",
+                    "kdrport level {}: DebugCursorMgr resolved -- the selector cannot produce it",
                     self.level.name
                 );
             }
@@ -190,7 +190,7 @@ impl GameScene {
         if self.move_or_shot_order_locked() {
             // Диагностика «молчаливых выходов» (баг lift: приказ движения умирает без лога): метод зовётся ТОЛЬКО на клик, строка не спамит.
             eprintln!(
-                "kdr level {}: move order REFUSED: player_input_locked (activity_in_flight={}, \
+                "kdrport level {}: move order REFUSED: player_input_locked (activity_in_flight={}, \
                  player_side_has_the_turn={})",
                 self.level.name,
                 self.activity_in_flight(),
@@ -200,14 +200,14 @@ impl GameScene {
         }
         let Some(index) = self.world.selected else {
             eprintln!(
-                "kdr level {}: move order REFUSED: nothing is selected",
+                "kdrport level {}: move order REFUSED: nothing is selected",
                 self.level.name
             );
             return;
         };
         if self.world.sealed_grid.is_none() {
             eprintln!(
-                "kdr level {}: move order REFUSED for body #{index}: no sealed grid",
+                "kdrport level {}: move order REFUSED for body #{index}: no sealed grid",
                 self.level.name
             );
             return;
@@ -227,7 +227,7 @@ impl GameScene {
         }) else {
             // Главный подозреваемый бага lift: пик под курсором не даёт гекс — например, конвейер курсора после перехода уровня отдаёт Pick::Body или ничего.
             eprintln!(
-                "kdr level {}: move order REFUSED for body #{index}: cursor pick is not a hex \
+                "kdrport level {}: move order REFUSED for body #{index}: cursor pick is not a hex \
                  ({:?})",
                 self.level.name, self.cursor.pick
             );
@@ -302,14 +302,14 @@ impl GameScene {
     ) -> bool {
         if self.world.sealed_grid.is_none() {
             eprintln!(
-                "kdr level {}: move order REFUSED for body #{index}: no sealed grid",
+                "kdrport level {}: move order REFUSED for body #{index}: no sealed grid",
                 self.level.name
             );
             return false;
         }
         let Some(placement) = self.try_body(index) else {
             eprintln!(
-                "kdr level {}: move order REFUSED: selected body #{index} is not on the map",
+                "kdrport level {}: move order REFUSED: selected body #{index} is not on the map",
                 self.level.name
             );
             return false;
@@ -317,7 +317,7 @@ impl GameScene {
         let start_hex = placement.hex;
         if start_hex == target_hex {
             eprintln!(
-                "kdr level {}: move order REFUSED for body #{index}: cursor is on its own hex \
+                "kdrport level {}: move order REFUSED for body #{index}: cursor is on its own hex \
                  {start_hex}",
                 self.level.name
             );
@@ -326,7 +326,7 @@ impl GameScene {
         // Снимок движения и скорость клипа проверяются (и диагностируются) в `Self::start_move_along`, который и строит ходока. Занятость — ходоковая ([`Self::walker_occupancy`]): СОБСТВЕННЫЙ габарит ходока себя не блокирует (волна должна выйти из центра footprint), ЧУЖИЕ тела для техники блокируют ЦЕЛЫМ sweep'ом габарита (`sub_55AD30` → `sub_55C3F0`, 1/3/5 клеток): поле проходимости оригинала строит отдельный визитор, которому передаётся сама сущность (`sub_55D4C0` → `sub_55A3D0`); детали не разобраны. Пешеход (`rings == 0`) получает ПОЛНУЮ одинарную занятость — пеший поток блокирует и враждебные клетки (правило «давить врагов» корпусное, [`Self::walker_occupancy`]).
         let Some(path) = self.player_route_ignoring(index, target_hex, ignore) else {
             eprintln!(
-                "kdr level {}: body #{index}: hex {target_hex} is unreachable from hex {start_hex}",
+                "kdrport level {}: body #{index}: hex {target_hex} is unreachable from hex {start_hex}",
                 self.level.name
             );
             return false;
@@ -346,7 +346,7 @@ impl GameScene {
         };
         if path.is_empty() {
             eprintln!(
-                "kdr level {}: move order REFUSED for body #{index}: the wave returned an empty \
+                "kdrport level {}: move order REFUSED for body #{index}: the wave returned an empty \
                  route to hex {target_hex}",
                 self.level.name
             );
@@ -355,7 +355,7 @@ impl GameScene {
         let route_hexes = path.len();
         let budget = self.walk_budget_hexes(index);
         eprintln!(
-            "kdr level {}: move order ACCEPTED for body #{index}: {} hexes, {} -> {target_hex}",
+            "kdrport level {}: move order ACCEPTED for body #{index}: {} hexes, {} -> {target_hex}",
             self.level.name,
             path.len(),
             start_hex

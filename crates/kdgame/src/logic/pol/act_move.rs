@@ -107,13 +107,13 @@ pub fn move_start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> Opti
     let started = ctx.world().script_move(who, target, gait);
     match started {
         Some(handle) => eprintln!(
-            "kdr pol: {}({who}, {target:?}) -> body #{} walking",
+            "kdrport pol: {}({who}, {target:?}) -> body #{} walking",
             super::act::verb_keyword(verb),
             handle.body
         ),
         // Какой из пяти отказов — диагностирует мир (оригинал не печатает ничего).
         None => eprintln!(
-            "kdr pol: {}({who}, {target:?}) -> nobody walks; the act is done",
+            "kdrport pol: {}({who}, {target:?}) -> nobody walks; the act is done",
             super::act::verb_keyword(verb)
         ),
     }

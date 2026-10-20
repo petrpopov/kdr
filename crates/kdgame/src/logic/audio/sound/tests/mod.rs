@@ -1017,7 +1017,7 @@ fn body_voice_log_line_names_the_body_the_distance_and_the_overlap() {
     );
     assert_eq!(
         line,
-        "kdr voice: guard event lazy -> sounds/units/guard/lazy_03.wav [тело #12, до слушателя 34 м, звучат ещё 2]"
+        "kdrport voice: guard event lazy -> sounds/units/guard/lazy_03.wav [тело #12, до слушателя 34 м, звучат ещё 2]"
     );
     let flat = body_voice_log_line("player", 3, "selection", "x.wav", None, 0);
     assert!(flat.ends_with("[тело #3, плоская, звучат ещё 0]"), "{flat}");

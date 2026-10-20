@@ -36,7 +36,7 @@ fn shipped_campaign_with_probes(assets: &Assets) -> PolRuntime {
         let name = logical.rsplit('/').next().unwrap_or(&logical).to_owned();
         match std::fs::read(&path) {
             Ok(bytes) => sources.push((name, bytes)),
-            Err(error) => eprintln!("kdr pol: {logical} could not be read ({error})"),
+            Err(error) => eprintln!("kdrport pol: {logical} could not be read ({error})"),
         }
     }
     sources.push((

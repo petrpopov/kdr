@@ -367,7 +367,7 @@ impl GameScene {
             }
             if let Some(note) = self.audio.music.take_recalc_note() {
                 eprintln!(
-                    "kdr music: пересчёт -- сумма={}, пик={}, hold={}",
+                    "kdrport music: пересчёт -- сумма={}, пик={}, hold={}",
                     note.sum, note.peak, note.hold
                 );
             }

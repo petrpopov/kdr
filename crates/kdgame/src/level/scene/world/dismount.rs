@@ -32,7 +32,7 @@ impl GameScene {
             DismountOutcome::Seated(driver) => {
                 self.inflight.dismounted.insert(body);
                 eprintln!(
-                    "kdr level {}: YOLO disarmed_driver -- machine #{body} is out of ammunition, its driver #{driver} gets out; the machine no longer fires",
+                    "kdrport level {}: YOLO disarmed_driver -- machine #{body} is out of ammunition, its driver #{driver} gets out; the machine no longer fires",
                     self.level.name
                 );
                 true
@@ -40,14 +40,14 @@ impl GameScene {
             DismountOutcome::NoDriver(reason) => {
                 self.inflight.no_driver.insert(body);
                 eprintln!(
-                    "kdr level {}: YOLO disarmed_driver -- machine #{body} is out of ammunition but has no driver: {reason}",
+                    "kdrport level {}: YOLO disarmed_driver -- machine #{body} is out of ammunition but has no driver: {reason}",
                     self.level.name
                 );
                 false
             }
             DismountOutcome::NoRoom => {
                 eprintln!(
-                    "kdr level {}: YOLO disarmed_driver -- machine #{body} is out of ammunition, no free cell around it for the driver; trying again next turn",
+                    "kdrport level {}: YOLO disarmed_driver -- machine #{body} is out of ammunition, no free cell around it for the driver; trying again next turn",
                     self.level.name
                 );
                 false

@@ -124,13 +124,13 @@ impl GameScene {
                             self.audio.music.on_player_turn_start();
                             let (peak, hold) = self.audio.music.danger_state();
                             eprintln!(
-                                "kdr music: старт хода игрока -- пик={peak}, hold={hold}, опасность видимых={}",
+                                "kdrport music: старт хода игрока -- пик={peak}, hold={hold}, опасность видимых={}",
                                 self.effective_seen_danger()
                             );
                         }
                     }
                     None => eprintln!(
-                        "kdr level {}: turn began for unregistered side code {side} -- no bodies \
+                        "kdrport level {}: turn began for unregistered side code {side} -- no bodies \
                          restored",
                         self.level.name
                     ),
@@ -142,7 +142,7 @@ impl GameScene {
                     // Счётчики горящей земли (`sub_52E7A0`, поле `+8`) здесь НЕ снимаются: их слот 4 зовёт `sub_5302E0` только на событие `{4, 0}` — см. `TurnEvent::Started` для игрока.
                     self.audio.effects.turn_tick();
                     eprintln!(
-                        "kdr level {}: turn ended for side code {side} (combat_mode={}, \
+                        "kdrport level {}: turn ended for side code {side} (combat_mode={}, \
                          {} effect(s) live)",
                         self.level.name,
                         self.world.combat.current,
@@ -338,7 +338,7 @@ impl GameScene {
                 (placement.sys_name.as_str(), placement.current_mp)
             });
             eprintln!(
-                "kdr level {}: TURNED body #{index} {name:?} {:.1} -> {:.1} deg (camera={}, \
+                "kdrport level {}: TURNED body #{index} {name:?} {:.1} -> {:.1} deg (camera={}, \
                  {spent} MP on this last tick, {left:?} MP left)",
                 self.level.name,
                 current.to_degrees(),
@@ -698,7 +698,7 @@ impl GameScene {
                 ),
             );
             eprintln!(
-                "kdr level {}: body #{index} stands in ground fire at hex {} -- start of turn, {} flame damage, hp {} -> {}{}",
+                "kdrport level {}: body #{index} stands in ground fire at hex {} -- start of turn, {} flame damage, hp {} -> {}{}",
                 self.level.name,
                 burn.hex,
                 burn.points,

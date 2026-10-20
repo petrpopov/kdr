@@ -711,7 +711,7 @@ impl Registry {
                 return;
             }
             eprintln!(
-                "kdr pol: bring {} -> {} -- заявка снята внутри разговора (гейт вопроса), \
+                "kdrport pol: bring {} -> {} -- заявка снята внутри разговора (гейт вопроса), \
                  обход продолжён",
                 head.item, head.who
             );

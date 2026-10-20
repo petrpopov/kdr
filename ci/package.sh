@@ -25,6 +25,7 @@ fill_folder() { # папка расширение-программ
   cp -R kdrport_update "$1/"
   cp packaging/README-release.md "$1/README.md"
   cp LICENSE "$1/LICENSE"
+  cp NOTICE "$1/NOTICE"
 }
 
 case $os in
@@ -50,6 +51,7 @@ case $os in
     ln -s /Applications "$stage/dmg/Applications"
     cp packaging/README-release.md "$stage/dmg/README.md"
     cp LICENSE "$stage/dmg/LICENSE"
+    cp NOTICE "$stage/dmg/NOTICE"
     rm -f "$out"
     hdiutil create -quiet -volname "KDRPort" -srcfolder "$stage/dmg" -ov -format UDZO "$out"
     ;;

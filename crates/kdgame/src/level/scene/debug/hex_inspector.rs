@@ -37,7 +37,7 @@ impl GameScene {
         }
         let on = crate::core::dev_mode::toggle_inspector();
         eprintln!(
-            "kdr level {}: инспектор гекса = {} (X вкл/выкл; Shift+X или Ctrl+клик -- строка в лог)",
+            "kdrport level {}: инспектор гекса = {} (X вкл/выкл; Shift+X или Ctrl+клик -- строка в лог)",
             self.level.name,
             if on { "ВКЛ" } else { "выкл" }
         );
@@ -138,12 +138,12 @@ impl GameScene {
     pub(in crate::level::scene) fn log_hex_inspector(&self) {
         match self.inspected_hex() {
             Some(hex) => eprintln!(
-                "kdr level {}: ХЕКС {}",
+                "kdrport level {}: ХЕКС {}",
                 self.level.name,
                 self.hex_report(hex).join(" | ")
             ),
             None => eprintln!(
-                "kdr level {}: ХЕКС -- под курсором гекса нет",
+                "kdrport level {}: ХЕКС -- под курсором гекса нет",
                 self.level.name
             ),
         }

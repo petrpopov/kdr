@@ -853,7 +853,7 @@ fn init_wgpu(window: &Arc<Window>) -> Result<GpuContext, WindowError> {
         // Лог игрока (`kdgame::core::logging`) должен называть видеокарту: без неё разбор «не запускается/артефакты» слеп.
         let info = adapter.get_info();
         eprintln!(
-            "kdr: GPU adapter: {} ({:?}, {:?}), driver \"{}\" {}",
+            "kdrport: GPU adapter: {} ({:?}, {:?}), driver \"{}\" {}",
             info.name, info.backend, info.device_type, info.driver, info.driver_info
         );
         let (device, queue) = adapter
@@ -1512,7 +1512,7 @@ impl Offscreen {
     fn new(gfx: &Gfx, size: (u32, u32)) -> Self {
         let format = gfx.config.format;
         let texture = gfx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("kdr frame"),
+            label: Some("kdrport frame"),
             size: wgpu::Extent3d {
                 width: size.0.max(1),
                 height: size.1.max(1),
@@ -1533,7 +1533,7 @@ impl Offscreen {
         let uniform = gfx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("kdr frame blit"),
+                label: Some("kdrport frame blit"),
                 contents: &bytes,
                 usage: wgpu::BufferUsages::UNIFORM,
             });
@@ -1694,7 +1694,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             .or_else(|| el.available_monitors().next())
         else {
             eprintln!(
-                "kdr video: размер по экрану — монитор не найден, {}x{}",
+                "kdrport video: размер по экрану — монитор не найден, {}x{}",
                 self.policy.initial_size.0, self.policy.initial_size.1
             );
             return;
@@ -1707,7 +1707,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             self.policy.logical_canvas,
         );
         eprintln!(
-            "kdr video: размер по экрану — монитор {}x{} (масштаб {}), {} {}x{}",
+            "kdrport video: размер по экрану — монитор {}x{} (масштаб {}), {} {}x{}",
             size.width,
             size.height,
             monitor.scale_factor(),
@@ -1931,7 +1931,7 @@ fn stretch_frame(
 ) {
     let rect = crate::frame_target::fit_rect((gfx.config.width, gfx.config.height), offscreen.size);
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("kdr frame stretch"),
+        label: Some("kdrport frame stretch"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: surface_view,
             resolve_target: None,
@@ -2020,7 +2020,7 @@ fn fullscreen_for(
         (Fullscreen::Exclusive(mode), VideoKind::Exclusive)
     } else {
         eprintln!(
-            "kdr video: у монитора нет режима {}x{}; без смены режима монитора игра выводится на весь экран без рамки",
+            "kdrport video: у монитора нет режима {}x{}; без смены режима монитора игра выводится на весь экран без рамки",
             wanted.0, wanted.1
         );
         (Fullscreen::Borderless(None), VideoKind::Borderless)

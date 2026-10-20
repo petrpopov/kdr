@@ -222,7 +222,7 @@ fn preremaster_bartolomiu_gives_the_converted_quest() {
     };
     assert!(ok, "сценарий провален:\n{log}");
     assert!(
-        log.contains("kdr convert 1.8"),
+        log.contains("kdrport convert 1.8"),
         "слой перевода подключён:\n{log}"
     );
 }

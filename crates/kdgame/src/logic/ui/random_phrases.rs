@@ -249,7 +249,7 @@ impl RandomPhrases {
         match RandomPhrases::load(assets) {
             Ok(table) => table,
             Err(error) => {
-                eprintln!("kdr: no {RANDOM_PHRASES_PATH}, NPC chatter will be silent: {error}");
+                eprintln!("kdrport: no {RANDOM_PHRASES_PATH}, NPC chatter will be silent: {error}");
                 RandomPhrases::default()
             }
         }

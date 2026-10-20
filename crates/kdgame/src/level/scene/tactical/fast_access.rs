@@ -30,7 +30,7 @@ impl GameScene {
         placement.fast_access = !placement.fast_access;
         let on = placement.fast_access;
         eprintln!(
-            "kdr level {}: body #{index} active item source = {} (storage+72, sub_56B780)",
+            "kdrport level {}: body #{index} active item source = {} (storage+72, sub_56B780)",
             self.level.name,
             if on {
                 "быстрый доступ"
@@ -491,17 +491,17 @@ impl GameScene {
             &mut diagnostics,
         ) else {
             for diagnostic in diagnostics {
-                eprintln!("kdr level {}: {diagnostic}", self.level.name);
+                eprintln!("kdrport level {}: {diagnostic}", self.level.name);
             }
             eprintln!(
-                "kdr level {}: body #{index}: class {class:?} resolves no clip pools; the old \
+                "kdrport level {}: body #{index}: class {class:?} resolves no clip pools; the old \
                  column stays",
                 self.level.name
             );
             return;
         };
         for diagnostic in diagnostics {
-            eprintln!("kdr level {}: {diagnostic}", self.level.name);
+            eprintln!("kdrport level {}: {diagnostic}", self.level.name);
         }
         let unit_inv = self.level.unit_inv;
         let anispeed = self.world.anispeed;

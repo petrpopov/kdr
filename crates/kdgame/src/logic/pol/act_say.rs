@@ -64,12 +64,12 @@ pub fn update(args: &[Arg], state: &mut SayState, ctx: &mut ActCtx<'_>) -> bool 
             let key = args.get(1).and_then(Arg::as_ident).unwrap_or_default();
             if key.is_empty() {
                 // Пустой ключ (`+24`): выход, акт всё равно готов.
-                eprintln!("kdr pol: say({who},) -- пустой ключ реплики; ничего не показано");
+                eprintln!("kdrport pol: say({who},) -- пустой ключ реплики; ничего не показано");
                 return true;
             }
             if who.is_empty() {
                 eprintln!(
-                    "kdr pol: say(,{key}) -- имя говорящего пусто; оригинал берёт sub_634A50(), \
+                    "kdrport pol: say(,{key}) -- имя говорящего пусто; оригинал берёт sub_634A50(), \
                      разведка её не разбирала, порт молчит"
                 );
                 return true;

@@ -25,7 +25,7 @@ impl PolRuntime {
                     let name = file_name(&logical);
                     sources.push((name, bytes));
                 }
-                Err(error) => eprintln!("kdr pol: {logical} could not be read ({error})"),
+                Err(error) => eprintln!("kdrport pol: {logical} could not be read ({error})"),
             }
         }
         // Исправления данных КДР лежат во внешних файлах слоя `kdrport_update/kdr/Scripts/acts/` (полная
@@ -69,7 +69,7 @@ impl PolRuntime {
         self.data.locale = match Locale::load(assets) {
             Ok(locale) => locale,
             Err(error) => {
-                eprintln!("kdr pol: no Scripts/pol/locale.txt, journal entries will read as misses: {error}");
+                eprintln!("kdrport pol: no Scripts/pol/locale.txt, journal entries will read as misses: {error}");
                 Locale::default()
             }
         };
@@ -78,7 +78,7 @@ impl PolRuntime {
             Ok(table) => Some(table),
             Err(error) => {
                 eprintln!(
-                    "kdr pol: no Scripts/Logic/news.txt, add_news will find no profile: {error}"
+                    "kdrport pol: no Scripts/Logic/news.txt, add_news will find no profile: {error}"
                 );
                 None
             }
@@ -195,11 +195,11 @@ impl PolRuntime {
             .news
             .refresh(&table, &self.data.locale2, episode, phase)
         {
-            eprintln!("kdr pol: news refresh refused: {error}");
+            eprintln!("kdrport pol: news refresh refused: {error}");
             return;
         }
         eprintln!(
-            "kdr pol: news pool refreshed for episode {episode} phase {phase} — {} item(s)",
+            "kdrport pol: news pool refreshed for episode {episode} phase {phase} — {} item(s)",
             self.news.len()
         );
     }
@@ -306,7 +306,7 @@ impl PolRuntime {
         let body = self.registry.act(id).body.clone();
         let resolver = RegistryActs(&self.registry);
         self.queue.push_expr(&body, &resolver);
-        eprintln!("kdr pol: debug: act {name} queued");
+        eprintln!("kdrport pol: debug: act {name} queued");
         true
     }
 
@@ -319,7 +319,7 @@ impl PolRuntime {
     pub fn log_load(&self) {
         let stats = &self.stats;
         eprintln!(
-            "kdr pol: {} of {} script(s) parsed -- {} trigger(s), {} counter(s), {} quest(s), \
+            "kdrport pol: {} of {} script(s) parsed -- {} trigger(s), {} counter(s), {} quest(s), \
              {} condition node(s); {} unresolved name(s), {} duplicate name(s), \
              {} dropped declaration(s)",
             stats.files_parsed,
@@ -335,7 +335,7 @@ impl PolRuntime {
         // Само имя: одна цифра в сводке не говорит, что потеряно (журнал владельца 1.8).
         for missing in self.registry.unresolved() {
             eprintln!(
-                "kdr pol:   unresolved {:?} \"{}\" in {} ({})",
+                "kdrport pol:   unresolved {:?} \"{}\" in {} ({})",
                 missing.kind, missing.name, missing.owner, missing.file
             );
         }

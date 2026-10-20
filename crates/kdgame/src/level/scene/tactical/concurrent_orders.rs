@@ -254,7 +254,7 @@ impl GameScene {
                 && self.concurrent_orders_on()
             {
                 eprintln!(
-                    "kdr level {}: combat began during a group walk -- the whole group halts \
+                    "kdrport level {}: combat began during a group walk -- the whole group halts \
                      (YOLO concurrent_orders + squad_group)",
                     self.level.name
                 );
@@ -281,7 +281,7 @@ impl GameScene {
             self.apply_run_accuracy_fall(walker, active.body.hexes_traveled());
         }
         eprintln!(
-            "kdr level {}: body #{walker}: combat began during a concurrent walk -- halting at hex \
+            "kdrport level {}: body #{walker}: combat began during a concurrent walk -- halting at hex \
              {hex} (YOLO concurrent_orders)",
             self.level.name
         );
@@ -303,7 +303,7 @@ impl GameScene {
         if parallel && !self.concurrent_gate_locked() && self.activity_in_flight() {
             self.turn.end_turn_deferred = true;
             eprintln!(
-                "kdr level {}: end turn deferred until every walk stops (YOLO concurrent_orders / squad_group)",
+                "kdrport level {}: end turn deferred until every walk stops (YOLO concurrent_orders / squad_group)",
                 self.level.name
             );
             return;

@@ -531,7 +531,7 @@ impl LoadStages<'_> {
                 }
             }
             eprintln!(
-                "kdr level {level_name}: {} lift(s) registered: {} (ElevatorProperty, \
+                "kdrport level {level_name}: {} lift(s) registered: {} (ElevatorProperty, \
                  sub_437550/sub_437A10)",
                 lifts.len(),
                 lift_cells
@@ -569,7 +569,7 @@ impl LoadStages<'_> {
                 level_doors.mark_used(name);
             }
             eprintln!(
-                "kdr level {level_name}: door memo restored -- {} used object(s) \
+                "kdrport level {level_name}: door memo restored -- {} used object(s) \
                  (levels.dat level_objects_data, sub_57A760)",
                 remembered_used.len()
             );
@@ -661,7 +661,7 @@ impl LoadStages<'_> {
             crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0);
         let episode_changed = episode_before != episode_after;
         eprintln!(
-            "kdr level {level_name}: campaign episode {} phase {effective_phase}{}",
+            "kdrport level {level_name}: campaign episode {} phase {effective_phase}{}",
             crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0),
             if phase.is_some() {
                 " (-phase override)"
@@ -722,7 +722,7 @@ impl LoadStages<'_> {
                     registry::ANY_PLACE,
                 );
                 eprintln!(
-                    "kdr level enter: save load -- {erased} body(ies) of the old scene wiped"
+                    "kdrport level enter: save load -- {erased} body(ies) of the old scene wiped"
                 );
             } else {
                 if incoming.is_none() {
@@ -983,21 +983,21 @@ impl LoadStages<'_> {
         // Финальный тик «полоса на правом крае диапазона кэша (0.5)» — выше, на настоящем конце первой половины (U7); через трассу он не идёт: `LevelTrace` про фазу `Cache` уже написал, вторая запись дала бы `DuplicateStage` — поэтому полоса и трасса разведены на два канала (`enter_load_stage`).
         diagnostics.append(&mut assembly.diagnostics);
         for diagnostic in diagnostics {
-            eprintln!("kdr level {level_name}: {diagnostic}");
+            eprintln!("kdrport level {level_name}: {diagnostic}");
         }
         // Не разрушающе: сессия делит один `Assets` на все уровни, очистка на каждой загрузке скрыла бы это от позднего потребителя всего прогона (корпусный тест сливает один раз, общий итог по картам).
         for (logical, resolved) in assets.texture_fallback_diagnostics() {
-            eprintln!("kdr level {level_name}: texture fallback {logical} -> {resolved}");
+            eprintln!("kdrport level {level_name}: texture fallback {logical} -> {resolved}");
         }
         // Размещение, которое порт не читает, — геометрия, которую он не нарисует: сказать, а не оставить сводку похожей на полное покрытие (`LevelDocument::deferred_object_placements`).
         if !document.deferred_object_placements.is_empty() {
             eprintln!(
-                "kdr level {level_name}: {} object placement(s) skipped, trailing records too short for the static prefix",
+                "kdrport level {level_name}: {} object placement(s) skipped, trailing records too short for the static prefix",
                 document.deferred_object_placements.len()
             );
         }
         eprintln!(
-            "kdr level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} halos={halo_summary} particles={particle_summary} character={character_summary} shadow={shadow_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
+            "kdrport level {level_name}: geometry={geometry_source} lightmap={lightmap_summary} halos={halo_summary} particles={particle_summary} character={character_summary} shadow={shadow_summary} static_repos={} placed_objects={} pieces={} triangles={} materials={} textures={} fallback={} folded={} general_multipass={}",
             document.static_meshes.len(),
             document.object_placements.len(),
             assembly.prepared.draws.len(),
@@ -1045,7 +1045,7 @@ impl LoadStages<'_> {
         // Геометрия под проекцию декалей (следы, кровь, пятна света): тот же момент и источник, своя маска ({ДИЗ sub_4259D0}).
         let decal_trace = std::sync::Arc::new(decal_trace_geometry(prepared, anim_skip_draws));
         eprintln!(
-            "kdr level {level_name}: gameplay_trace_triangles={} vision_trace_triangles={} camera_trace_triangles={}",
+            "kdrport level {level_name}: gameplay_trace_triangles={} vision_trace_triangles={} camera_trace_triangles={}",
             world_trace.triangle_count(),
             vision_world_trace.triangle_count(),
             camera_trace.triangle_count()
@@ -1074,7 +1074,9 @@ impl LoadStages<'_> {
         let strings = load_string_table(assets);
         // Тем же порядком и по той же причине. Нечитаемый файл — не отказ загрузки: каждая реплика покажет `No such phrase:`, как у оригинала с пустой таблицей.
         let phrases = crate::data::locale::Locale::load(assets).unwrap_or_else(|error| {
-            eprintln!("kdr level {level_name}: no locale.txt, every line will be blank: {error}");
+            eprintln!(
+                "kdrport level {level_name}: no locale.txt, every line will be blank: {error}"
+            );
             crate::data::locale::Locale::default()
         });
         // Тем же порядком. Нечитаемый файл — молчащая болтовня, не отказ загрузки.

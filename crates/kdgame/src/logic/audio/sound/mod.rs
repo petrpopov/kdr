@@ -847,7 +847,7 @@ pub fn body_voice_log_line(
         None => "плоская".to_owned(),
     };
     format!(
-        "kdr voice: {scheme} event {event} -> {variant} [тело #{body}, {place}, звучат ещё {others_playing}]"
+        "kdrport voice: {scheme} event {event} -> {variant} [тело #{body}, {place}, звучат ещё {others_playing}]"
     )
 }
 
@@ -1201,7 +1201,7 @@ impl SoundBridge {
 
     /// Одна строка журнала на запущенную реплику: кто, по какой строке банка, какой файл.
     fn log_voice(&mut self, scheme: &str, event: &str, variant: &str) {
-        eprintln!("kdr voice: {scheme} event {event} -> {variant}");
+        eprintln!("kdrport voice: {scheme} event {event} -> {variant}");
         self.voice_event.clear();
     }
 

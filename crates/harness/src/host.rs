@@ -109,7 +109,7 @@ impl Host {
         kdgame::core::config::set_game_root(&game_dir);
         let assets = Rc::new(Assets::new(game_dir.clone()));
         // Как `shell::app::run`: игра определяется по данным при построении VFS и становится игрой процесса.
-        eprintln!("kdr harness: {}", assets.game_detection().describe());
+        eprintln!("kdrport harness: {}", assets.game_detection().describe());
         kdgame::core::game_dir::set_game_kind(assets.game());
         // Как `shell::app::run`: `-nofilms` пропускает сюжетные ролики (`movie()` сцен, ролик новой
         // игры). Без этого `movie(e2_1)` 1.8 держал очередь актов сценариев с `-nofilms`.
@@ -122,7 +122,7 @@ impl Host {
             kdgame::logic::pol::runtime::install(
                 kdgame::logic::pol::runtime::PolRuntime::from_sources(Vec::new()),
             );
-            eprintln!("kdr harness: -notriggers -- кампания заменена пустой, триггеров нет");
+            eprintln!("kdrport harness: -notriggers -- кампания заменена пустой, триггеров нет");
         } else {
             kdgame::logic::pol::runtime::init(&assets);
         }

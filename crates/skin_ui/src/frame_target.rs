@@ -119,7 +119,7 @@ pub fn video_log_line(kind: VideoKind, surface: (u32, u32), frame: (u32, u32)) -
         "экран"
     };
     format!(
-        "kdr video: {mode}, {place} {}x{}, кадр {}x{}",
+        "kdrport video: {mode}, {place} {}x{}, кадр {}x{}",
         surface.0, surface.1, frame.0, frame.1
     )
 }
@@ -292,11 +292,11 @@ mod tests {
     fn the_log_line_names_the_mode_the_screen_and_the_frame() {
         assert_eq!(
             video_log_line(VideoKind::Borderless, (3456, 2234), (1600, 1200)),
-            "kdr video: полный экран без рамки, экран 3456x2234, кадр 1600x1200"
+            "kdrport video: полный экран без рамки, экран 3456x2234, кадр 1600x1200"
         );
         assert_eq!(
             video_log_line(VideoKind::Windowed, (1600, 1200), (1600, 1200)),
-            "kdr video: окно, окно 1600x1200, кадр 1600x1200"
+            "kdrport video: окно, окно 1600x1200, кадр 1600x1200"
         );
     }
 }

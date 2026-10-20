@@ -843,7 +843,7 @@ impl GameScene {
             state.items.remove(0);
             let before = self.trade.deposit(amount);
             eprintln!(
-                "kdr level {}: taken from the box: money({amount}) -- purse {before} -> {}",
+                "kdrport level {}: taken from the box: money({amount}) -- purse {before} -> {}",
                 self.level.name,
                 self.trade.purse.amount()
             );
@@ -855,7 +855,7 @@ impl GameScene {
         };
         let Some(facts) = crate::logic::slots::facts_for(&item, &self.level.item_tables) else {
             eprintln!(
-                "kdr level {}: body #{index} cannot weigh {item:?} -- no item-table record",
+                "kdrport level {}: body #{index} cannot weigh {item:?} -- no item-table record",
                 self.level.name
             );
             return false;
@@ -878,7 +878,7 @@ impl GameScene {
         if !refusal.allowed() {
             let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
             eprintln!(
-                "kdr level {}: body #{index} refuses {item:?} -- {refusal:?} ({key}) -- sub_527F80",
+                "kdrport level {}: body #{index} refuses {item:?} -- {refusal:?} ({key}) -- sub_527F80",
                 self.level.name
             );
             return false;
@@ -899,7 +899,7 @@ impl GameScene {
             Ok(slot) => slot,
             Err(full) => {
                 eprintln!(
-                    "kdr level {}: body #{index} has nowhere to put {item:?}: {full}",
+                    "kdrport level {}: body #{index} has nowhere to put {item:?}: {full}",
                     self.level.name
                 );
                 return false;
@@ -909,7 +909,7 @@ impl GameScene {
             state.items.remove(0);
         }
         eprintln!(
-            "kdr level {}: body #{index} took {item:?} from the box into slot {slot} for {cost} MP \
+            "kdrport level {}: body #{index} took {item:?} from the box into slot {slot} for {cost} MP \
              (weight {:.2} kg) -- sub_5275C0",
             self.level.name, facts.weight
         );

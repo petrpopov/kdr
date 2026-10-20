@@ -72,7 +72,7 @@ impl MenuScene {
             .unwrap_or(file);
         let Some(source) = ClipSource::open(&self.assets.film(stem)) else {
             // Оригинал бросает исключение `mainmenu_no_film` (`sub_46BCE0` → `sub_5230E0` → CasusImprovisus); порт показывает карточку с той же локализованной строкой и ждёт Space/Esc — не падение (решение владельца).
-            eprintln!("kdr: ролик {file} не открылся");
+            eprintln!("kdrport: ролик {file} не открылся");
             self.film = Some(FilmScene::overlay(vec![FilmClip::error_card(
                 self.strings.get("mainmenu_no_film").to_owned(),
                 stem,
@@ -145,7 +145,9 @@ impl MenuScene {
             ))),
             None => {
                 // Ролика нет на диске (см. док функции): показывать «Вставьте диск Б» на КАЖДОЙ новой игре хуже молчаливого пропуска — исключение `mainmenu_no_film` оригинала стреляло по-настоящему отсутствующему диску. Карточка ошибки живёт там, где отсутствие ненормально: бут-заставки и видеотека.
-                eprintln!("kdr: ролик {stem}.bik не открылся -- новая игра начинается без него");
+                eprintln!(
+                    "kdrport: ролик {stem}.bik не открылся -- новая игра начинается без него"
+                );
                 target
             }
         }

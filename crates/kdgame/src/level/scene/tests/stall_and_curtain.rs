@@ -85,7 +85,7 @@ fn a_stalled_ai_turn_prints_one_stall_line_with_the_full_snapshot() {
     );
     let line = &lines[0].1;
     for needle in [
-        "kdr STALL",
+        "kdrport STALL",
         "turn #",
         "holding",
         "guard frames",

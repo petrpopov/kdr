@@ -96,7 +96,9 @@ impl Destruction {
             }
             let kind = resolve_scattered_kind(assets, key);
             if kind.is_none() {
-                eprintln!("kdr scattered item: skin {key:?} не загрузился -- предмет без модели");
+                eprintln!(
+                    "kdrport scattered item: skin {key:?} не загрузился -- предмет без модели"
+                );
             }
             self.scattered_kinds.insert(key.clone(), kind);
         }
@@ -136,7 +138,7 @@ impl Destruction {
                 let kind = resolve_scattered_kind(assets, &debris.skin);
                 if kind.is_none() {
                     eprintln!(
-                        "kdr scattered debris: skin {:?} не загрузился -- обломок без модели",
+                        "kdrport scattered debris: skin {:?} не загрузился -- обломок без модели",
                         debris.skin
                     );
                 }
@@ -196,7 +198,7 @@ impl Destruction {
         }) = glass_params(layer)
         else {
             eprintln!(
-                "kdr level {}: у слоя GlassDestruct неполные параметры -- стекло без осколков",
+                "kdrport level {}: у слоя GlassDestruct неполные параметры -- стекло без осколков",
                 level_name
             );
             return 0;
@@ -292,7 +294,7 @@ impl Destruction {
         world.prepared.draws = Arc::from(draws);
         self.shards.extend(shards);
         eprintln!(
-            "kdr level {}: SHARDS {name}: {spawned} осколков, макс area {max_area:.4} \
+            "kdrport level {}: SHARDS {name}: {spawned} осколков, макс area {max_area:.4} \
              (MaxSquare {max_square})",
             level_name,
         );
@@ -431,7 +433,7 @@ impl Destruction {
         }
         let spawned = self.debris.len() - before;
         eprintln!(
-            "kdr level {}: DEBRIS {name}: {} обломков ({} слоёв ModelDestructEffect, объём^¼ \
+            "kdrport level {}: DEBRIS {name}: {} обломков ({} слоёв ModelDestructEffect, объём^¼ \
              {volume_root:.3})",
             level_name,
             spawned,
@@ -490,7 +492,7 @@ impl Destruction {
             self.shards
                 .retain(|shard| now - shard.birth <= shard.lifetime);
             eprintln!(
-                "kdr level {}: осколков истекло {survivors}, живо {}",
+                "kdrport level {}: осколков истекло {survivors}, живо {}",
                 level_name,
                 self.shards.len()
             );

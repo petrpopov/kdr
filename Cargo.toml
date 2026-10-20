@@ -11,7 +11,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "Apache-2.0"
 repository = "https://github.com/petrpopov/kdr"
 
 # Single source of dependency versions for the whole workspace — like a parent pom's

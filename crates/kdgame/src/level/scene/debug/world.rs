@@ -497,7 +497,7 @@ impl GameScene {
         }
         let Some(number) = self.body_numbers().find(|number| !before.contains(number)) else {
             eprintln!(
-                "kdr level {}: spawnz({sys_id}) seated {placed} body(ies) but the registry grew \
+                "kdrport level {}: spawnz({sys_id}) seated {placed} body(ies) but the registry grew \
                  by none -- nothing to teleport",
                 self.level.name
             );
@@ -1066,7 +1066,7 @@ impl GameScene {
     pub fn debug_use_object(&mut self, name: &str) -> bool {
         let Some(hex) = self.object_hex(name) else {
             eprintln!(
-                "kdr level {}: object {name:?} not found on this level",
+                "kdrport level {}: object {name:?} not found on this level",
                 self.level.name
             );
             return false;
@@ -1096,7 +1096,7 @@ impl GameScene {
     pub fn debug_click_object(&mut self, name: &str) -> bool {
         let Some(hex) = self.object_hex(name) else {
             eprintln!(
-                "kdr level {}: object {name:?} not found on this level",
+                "kdrport level {}: object {name:?} not found on this level",
                 self.level.name
             );
             return false;
@@ -1105,7 +1105,7 @@ impl GameScene {
         let (width, height) = self.ui_canvas_i32();
         self.refresh_cursor_manager(width, height);
         eprintln!(
-            "kdr level {}: click object {name:?} at hex {hex} -- cursor manager {:?}",
+            "kdrport level {}: click object {name:?} at hex {hex} -- cursor manager {:?}",
             self.level.name, self.cursor.manager
         );
         self.handle_tactical_click();

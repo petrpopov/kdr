@@ -197,7 +197,7 @@ pub(super) fn create_texture(
     let (mip_level_count, truncation_diagnostic) =
         bounded_mip_level_count(decoded.width, decoded.height, extra_levels.len())?;
     if let Some(message) = truncation_diagnostic {
-        eprintln!("kdr gpu texture {key:?}: {message}");
+        eprintln!("kdrport gpu texture {key:?}: {message}");
     }
     // `mip_level_count` только УМЕНЬШАЕТ `1 + extra_levels.len()` выше (никогда не увеличивает), так что `mip_level_count - 1` не превышает `extra_levels.len()`.
     extra_levels.truncate((mip_level_count - 1) as usize);

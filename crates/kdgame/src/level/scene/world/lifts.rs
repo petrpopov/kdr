@@ -22,7 +22,7 @@ impl GameScene {
             .is_some_and(|lift| now < lift.moving_until)
         {
             eprintln!(
-                "kdr level {}: used lift {key:?} while it is moving -- the ride continues \
+                "kdrport level {}: used lift {key:?} while it is moving -- the ride continues \
                  (UseActivity busy, UNRESOLVED hold)",
                 self.level.name
             );
@@ -95,7 +95,7 @@ impl GameScene {
                 .collect();
             if !riders.is_empty() {
                 eprintln!(
-                    "kdr level {}: lift {key:?} carries {} rider(s) (z follows the platform)",
+                    "kdrport level {}: lift {key:?} carries {} rider(s) (z follows the platform)",
                     self.level.name,
                     riders.len()
                 );
@@ -111,7 +111,7 @@ impl GameScene {
             .map(|body| body.sys_name.clone())
             .unwrap_or_default();
         eprintln!(
-            "kdr level {}: used lift {key:?} -- platform {} (ride {ride:.3}s, {} platform \
+            "kdrport level {}: used lift {key:?} -- platform {} (ride {ride:.3}s, {} platform \
              cell(s), sub_437920/sub_437A10)",
             self.level.name,
             if moving_up { "up" } else { "down" },

@@ -177,12 +177,15 @@ impl GameScene {
         };
         let path = self.level.assets.screen_file("FlagDescScreen");
         let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("kdr interface: no FlagDescScreen.txt ({})", path.display());
+            eprintln!(
+                "kdrport interface: no FlagDescScreen.txt ({})",
+                path.display()
+            );
             return;
         };
         let Ok(mut screen) = crate::logic::interface::Screen::parse("FlagDescScreen.txt", &bytes)
         else {
-            eprintln!("kdr interface: FlagDescScreen.txt не парсится");
+            eprintln!("kdrport interface: FlagDescScreen.txt не парсится");
             return;
         };
         screen.resolve_tips(&self.level.strings);

@@ -437,7 +437,7 @@ impl GameScene {
         if pressed && self.say.window.is_some() {
             if let Some(dik) = Self::say_closing_key(code) {
                 eprintln!(
-                    "kdr level {}: реплика закрыта клавишей DIK {dik:#04x}",
+                    "kdrport level {}: реплика закрыта клавишей DIK {dik:#04x}",
                     self.level.name
                 );
                 self.close_say_window();
@@ -667,7 +667,7 @@ impl GameScene {
             HotKey::PossessAny => {
                 self.debug.possess_any = !self.debug.possess_any;
                 eprintln!(
-                    "kdr level {}: possess_any = {}",
+                    "kdrport level {}: possess_any = {}",
                     self.level.name, self.debug.possess_any
                 );
             }
@@ -680,11 +680,11 @@ impl GameScene {
                 if let Some(index) = self.world.selected {
                     match self.use_medikit(index) {
                         Some(done) => eprintln!(
-                            "kdr level {}: body #{index} treated: +{}",
+                            "kdrport level {}: body #{index} treated: +{}",
                             self.level.name, done.restored
                         ),
                         None => eprintln!(
-                            "kdr level {}: body #{index} has no usable medikit",
+                            "kdrport level {}: body #{index} has no usable medikit",
                             self.level.name
                         ),
                     }
@@ -721,7 +721,7 @@ impl GameScene {
             HotKey::GodSquad => {
                 let on = self.debug_god_squad_toggle();
                 eprintln!(
-                    "kdr level {}: god (отряд) = {}",
+                    "kdrport level {}: god (отряд) = {}",
                     self.level.name,
                     if on {
                         "ВКЛ -- отряд и его техника не погибают ни от какого урона (ОЗ не ниже 1)"
@@ -736,7 +736,7 @@ impl GameScene {
                 if !self.player_input_locked() {
                     let touched = self.debug_cheat_squad_health(CHEAT_HP);
                     eprintln!(
-                        "kdr level {}: здоровье отряда = {CHEAT_HP} у {touched} бойца(ов) \
+                        "kdrport level {}: здоровье отряда = {CHEAT_HP} у {touched} бойца(ов) \
                                  (до первой раненой отметки; мёртвые не тронуты)",
                         self.level.name
                     );
@@ -753,7 +753,7 @@ impl GameScene {
             HotKey::CheatMp => {
                 let touched = self.debug_cheat_squad_mp(CHEAT_MP);
                 eprintln!(
-                    "kdr level {}: очки действия = {CHEAT_MP} у {touched} бойца(ов) \
+                    "kdrport level {}: очки действия = {CHEAT_MP} у {touched} бойца(ов) \
                                  (до конца хода)",
                     self.level.name
                 );

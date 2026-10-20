@@ -103,7 +103,7 @@ impl VersionLine {
         let mod_active = crate::data::vfs::active_mod_dir(&assets.base, &game_mod).is_some();
         let text = text(game, version.as_deref(), mod_active)?;
         let Some(font) = crate::shell::loading_screen::load_font(assets, FONT) else {
-            eprintln!("kdr menu: нет шрифта {FONT} — строка версии «{text}» не рисуется");
+            eprintln!("kdrport menu: нет шрифта {FONT} — строка версии «{text}» не рисуется");
             return None;
         };
         Some(Self {

@@ -40,7 +40,7 @@ impl GameScene {
         }
         if count > 0 {
             eprintln!(
-                "kdr level {}: save restore -- {count} corpse(s) laid from the save",
+                "kdrport level {}: save restore -- {count} corpse(s) laid from the save",
                 self.level.name
             );
         }

@@ -534,14 +534,14 @@ impl GameScene {
             match crate::data::level::cameras::parse(&bytes) {
                 Ok(cameras) => {
                     eprintln!(
-                        "kdr level {}: {path} -- {} camera track(s)",
+                        "kdrport level {}: {path} -- {} camera track(s)",
                         self.level.name,
                         cameras.by_name.len()
                     );
                     cameras
                 }
                 Err(error) => {
-                    eprintln!("kdr level {}: {path} -- {error}", self.level.name);
+                    eprintln!("kdrport level {}: {path} -- {error}", self.level.name);
                     crate::data::level::cameras::LevelCameras::default()
                 }
             }

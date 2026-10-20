@@ -61,7 +61,7 @@ impl GameScene {
                 verdict != Verdict::OptionOff && (candidate.ours || candidate.player_aboard > 0);
             if worth_a_line {
                 eprintln!(
-                    "kdr level {}: техника #{number} {} -- {}",
+                    "kdrport level {}: техника #{number} {} -- {}",
                     self.level.name,
                     placement.sys_name,
                     verdict.reason()
@@ -134,7 +134,7 @@ impl GameScene {
             });
             if !rides {
                 eprintln!(
-                    "kdr level {level}: машина #{number} {} остаётся{}",
+                    "kdrport level {level}: машина #{number} {} остаётся{}",
                     placement.sys_name,
                     if keep {
                         " и будет ждать здесь"
@@ -220,7 +220,7 @@ impl GameScene {
                 .entities
                 .set_word_bits(number, u32::from(registry::TEAM_CREATED));
             eprintln!(
-                "kdr saves: машина #{number} {} стояла пустой на стороне отряда (ошибка прежней сборки) -- снова ничья",
+                "kdrport saves: машина #{number} {} стояла пустой на стороне отряда (ошибка прежней сборки) -- снова ничья",
                 self.body(number).sys_name
             );
         }

@@ -176,7 +176,7 @@ fn real_trace_vs_height_field_pick_divergence_across_a_few_shipped_maps() {
             0.0
         };
         eprintln!(
-            "kdr pick real-trace {level}: trace_triangles={} build_time={:?} rays=4800 \
+            "kdrport pick real-trace {level}: trace_triangles={} build_time={:?} rays=4800 \
              old_hex_hits={hits_old} through_solid_wall_old={through_wall_old} \
              ({through_wall_percent:.1}%, ORIGINAL M5.4 methodology) hex_changed={hex_changed} \
              ({changed_percent:.1}% of old hex hits, BROADER real-trace metric) \

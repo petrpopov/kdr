@@ -936,7 +936,7 @@ pub fn converter_mismatch(data: &SaveData, assets: &Assets) -> Option<String> {
 
 pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     if let Some(warning) = converter_mismatch(data, assets) {
-        eprintln!("kdr saves: {warning}");
+        eprintln!("kdrport saves: {warning}");
     }
     if let Some(campaign) = &data.campaign {
         crate::logic::campaign::with(|live| live.apply_saved(campaign));
@@ -964,7 +964,7 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
         None => {
             crate::logic::hero_records::reset();
             eprintln!(
-                "kdr saves: в сейве нет записей героев (ранняя сборка) -- ушедшие с карты герои вернутся без своих вещей и прокачки"
+                "kdrport saves: в сейве нет записей героев (ранняя сборка) -- ушедшие с карты герои вернутся без своих вещей и прокачки"
             );
         }
     }
@@ -1007,7 +1007,7 @@ fn saved_or_rebuilt_roster(data: &SaveData) -> Vec<(String, i32)> {
     })
     .unwrap_or_default();
     eprintln!(
-        "kdr saves: список допущенных героев восстановлен по скриптам сейва (записан {:?}, стал {rebuilt:?})",
+        "kdrport saves: список допущенных героев восстановлен по скриптам сейва (записан {:?}, стал {rebuilt:?})",
         data.hero_roster
     );
     rebuilt

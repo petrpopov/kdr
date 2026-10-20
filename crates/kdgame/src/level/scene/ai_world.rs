@@ -249,7 +249,7 @@ impl AiWorld for GameScene {
             if let Some(aim) = self.body_aim_point(target) {
                 if !self.throw_is_safe(body, item_range, aim) {
                     eprintln!(
-                        "kdr level {}: body {body} will not throw at {aim:?}: the blast would \
+                        "kdrport level {}: body {body} will not throw at {aim:?}: the blast would \
                          catch the group or a civilian",
                         self.level.name
                     );
@@ -695,7 +695,7 @@ impl AiWorld for GameScene {
         let route = self.bus_route_of(body)?;
         let Some(leg) = self.route_xy_of_hex(from).and_then(|xy| route.next_leg(xy)) else {
             eprintln!(
-                "kdr level {}: SimpleBusRoute: bus #{body} at hex {from} is off its route",
+                "kdrport level {}: SimpleBusRoute: bus #{body} at hex {from} is off its route",
                 self.level.name
             );
             return None;
@@ -768,7 +768,7 @@ impl AiWorld for GameScene {
             let after = placement.panic.evaluate(&table, morale, true, false, rng);
             if before != after {
                 eprintln!(
-                    "kdr level {}: alarmist body {body}: {before:?} -> {after:?} (forced)",
+                    "kdrport level {}: alarmist body {body}: {before:?} -> {after:?} (forced)",
                     self.level.name
                 );
             }

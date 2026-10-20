@@ -45,7 +45,7 @@ impl GameScene {
                 visual,
             });
         eprintln!(
-            "kdr level {}: SHIELD placed at {at:?}: r {:.1}, {} turn(s), effect {:?}",
+            "kdrport level {}: SHIELD placed at {at:?}: r {:.1}, {} turn(s), effect {:?}",
             self.level.name, charge.radius, charge.turns, charge.effect
         );
     }
@@ -69,7 +69,7 @@ impl GameScene {
                 visual,
             });
         eprintln!(
-            "kdr level {}: CAMERA placed at {at:?}: range {:.1}, {} turn(s), effect {:?}, side {team:?}",
+            "kdrport level {}: CAMERA placed at {at:?}: range {:.1}, {} turn(s), effect {:?}, side {team:?}",
             self.level.name, charge.radius, charge.turns, charge.effect
         );
     }

@@ -55,7 +55,7 @@ impl GameScene {
                 self.seat_passenger(passenger, None);
             }
             eprintln!(
-                "kdr level {}: disappear #{number} carries {} passenger(s) -- waiting for the \
+                "kdrport level {}: disappear #{number} carries {} passenger(s) -- waiting for the \
                  respawned hull (sub_5824F0's drop is the fallback, not the first move)",
                 self.level.name,
                 passengers.len()
@@ -186,7 +186,7 @@ impl GameScene {
         match crate::logic::spawn::SpawnTable::parse(&self.level.name, &bytes) {
             Ok(table) => table.entries,
             Err(error) => {
-                eprintln!("kdr level {}: {path} -- {error}", self.level.name);
+                eprintln!("kdrport level {}: {path} -- {error}", self.level.name);
                 Vec::new()
             }
         }
@@ -210,7 +210,7 @@ impl GameScene {
     ) -> usize {
         let Some(grid) = self.world.grid.as_ref() else {
             eprintln!(
-                "kdr level {}: spawnz({sys_id}) -- no grid, nothing can be seated",
+                "kdrport level {}: spawnz({sys_id}) -- no grid, nothing can be seated",
                 self.level.name
             );
             return 0;
@@ -261,12 +261,12 @@ impl GameScene {
         });
         self.world.rng = rng;
         for diagnostic in diagnostics {
-            eprintln!("kdr level {level_name}: spawnz({sys_id}): {diagnostic}");
+            eprintln!("kdrport level {level_name}: spawnz({sys_id}): {diagnostic}");
         }
         let placed = population.placements.len();
         if placed == 0 {
             // Не ошибка, оригинал её не сообщает: `sys_id`, которого нет в таблице карты (или только с ячейкой фазы), ничего не ставит (recon 09 §4.3).
-            eprintln!("kdr level {level_name}: spawnz({sys_id}) -- 0 bodies");
+            eprintln!("kdrport level {level_name}: spawnz({sys_id}) -- 0 bodies");
             return 0;
         }
         // Те же два смещения, что при загрузке уровня (блок `kind_offset`/`character_offset` в `load_from_bytes_with_trace_and_phase_and_incoming`).
@@ -304,7 +304,7 @@ impl GameScene {
             Err(error) => {
                 // Скин, который GPU-слой отверг, — не повод терять тела: они стоят, ходят и стреляют от записей реестра, нет только картинки. Диагностируется.
                 eprintln!(
-                    "kdr level {level_name}: spawnz({sys_id}): the placed bodies cannot be drawn: {error}"
+                    "kdrport level {level_name}: spawnz({sys_id}): the placed bodies cannot be drawn: {error}"
                 );
             }
         }
@@ -338,7 +338,7 @@ impl GameScene {
         self.world.gpu = None;
         self.pick_up_waiting_crew(&vehicles_before);
         self.enlist_spawned_squad_bodies();
-        eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
+        eprintln!("kdrport level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
         // Телеметрия headless-прогона: СПАВН по имени скриптовой расстановки.
         self.note_trace("spawn", None, None, format!("sys={sys_id} placed={placed}"));
         placed
@@ -371,7 +371,7 @@ impl GameScene {
                 body: Some(number),
             };
             eprintln!(
-                "kdr level {}: spawnz seated #{number} {:?} on the player side -- a squad member",
+                "kdrport level {}: spawnz seated #{number} {:?} on the player side -- a squad member",
                 self.level.name, member.person
             );
             self.world.squad.members.push(member);
@@ -423,7 +423,7 @@ impl GameScene {
                         self.world.respawn_crew[0].passengers = missed;
                     }
                     eprintln!(
-                        "kdr level {}: respawned hull #{hull} picked up {boarded} waiting \
+                        "kdrport level {}: respawned hull #{hull} picked up {boarded} waiting \
                          passenger(s) of a vanished carrier ({} still waiting)",
                         self.level.name,
                         self.world
@@ -452,7 +452,7 @@ impl GameScene {
             self.world.alignment.set_relation(a, b, *relation);
         }
         eprintln!(
-            "kdr level {}: {} script-set faction relation(s) replayed over alignment.txt",
+            "kdrport level {}: {} script-set faction relation(s) replayed over alignment.txt",
             self.level.name,
             overrides.len()
         );
@@ -511,7 +511,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .collect();
         self.disappear_numbers(&bodies);
         eprintln!(
-            "kdr level {}: disappear({sys_id}) -- {} body(ies) taken off the level",
+            "kdrport level {}: disappear({sys_id}) -- {} body(ies) taken off the level",
             self.level.name,
             bodies.len()
         );
@@ -531,7 +531,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     fn destruct(&mut self, name: &str) {
         if let Some(centre) = self.destroy_object(name, "script", None) {
             eprintln!(
-                "kdr level {}: destruct({name}) -- разрушен, центр {centre:?}",
+                "kdrport level {}: destruct({name}) -- разрушен, центр {centre:?}",
                 self.level.name
             );
             return;
@@ -539,14 +539,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Обычный путь отказал: различаем «уже разрушена» (одноразовость +400, повтор ничего не делает, как у оригинала) от «не прошла по прочности».
         if self.objects.level.is_destroyed(name) {
             eprintln!(
-                "kdr level {}: destruct({name}) -- уже разрушена, повтор ничего не делает",
+                "kdrport level {}: destruct({name}) -- уже разрушена, повтор ничего не делает",
                 self.level.name
             );
             return;
         }
         let Some(placement) = self.objects.level.smash_unconditionally(name) else {
             eprintln!(
-                "kdr level {}: destruct({name}) -- записи с таким именем на карте нет",
+                "kdrport level {}: destruct({name}) -- записи с таким именем на карте нет",
                 self.level.name
             );
             return;
@@ -596,7 +596,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 if opened {
                     self.overlay.invalidate();
                     eprintln!(
-                        "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
+                        "kdrport level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
                         self.level.name
                     );
                 }
@@ -607,7 +607,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 self.overlay.invalidate();
                 placement_traced = traced_cells.len();
                 eprintln!(
-                    "kdr level {}: destruct({name}) -- реестр по имени молчит; запечатка снята \
+                    "kdrport level {}: destruct({name}) -- реестр по имени молчит; запечатка снята \
                      ПО СЛЕДУ РАЗМЕЩЕНИЯ: {} гекс(ов) {traced_cells:?} (sub_437170, open)",
                     self.level.name,
                     traced_cells.len(),
@@ -615,7 +615,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             }
         }
         eprintln!(
-            "kdr level {}: destruct({name}) -- script-разрушение без прочности: материал \
+            "kdrport level {}: destruct({name}) -- script-разрушение без прочности: материал \
              {crush:?}, центр {at:?}, скрыто дроу {hidden}",
             self.level.name
         );
@@ -654,13 +654,16 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .as_mut()
             .map(crate::logic::hex::SealedGrid::door_edges_mut)
         else {
-            eprintln!("kdr level {}: {name}: no grid, no doors", self.level.name);
+            eprintln!(
+                "kdrport level {}: {name}: no grid, no doors",
+                self.level.name
+            );
             return 0.0;
         };
         let now = self.world.clock_seconds;
         let Some(seconds) = self.objects.doors.set_open(&key, grid, open, now) else {
             eprintln!(
-                "kdr level {}: {}({name}) -- no such door on this map",
+                "kdrport level {}: {}({name}) -- no such door on this map",
                 self.level.name,
                 if open { "open" } else { "close" }
             );
@@ -673,7 +676,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             crate::logic::door_memory::record_scripted_open(&key);
         }
         eprintln!(
-            "kdr level {}: {}({name}) -- {} ({seconds:.3}s, sub_4367F0)",
+            "kdrport level {}: {}({name}) -- {} ({seconds:.3}s, sub_4367F0)",
             self.level.name,
             if open { "open" } else { "close" },
             if seconds > doors::MOVE_TAIL_SECONDS {
@@ -723,7 +726,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.play_levelup_if_raised(index, raised);
         }
         eprintln!(
-            "kdr level {}: exp -- {:?} handed to {} fighter(s)",
+            "kdrport level {}: exp -- {:?} handed to {} fighter(s)",
             self.level.name,
             per_member,
             recipients.len().min(per_member.len())
@@ -768,7 +771,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         };
         let Some(index) = target else {
             eprintln!(
-                "kdr level {}: give({item}{}) -- no such body on this map",
+                "kdrport level {}: give({item}{}) -- no such body on this map",
                 self.level.name,
                 to.map_or_else(String::new, |name| format!(",{name}"))
             );
@@ -785,13 +788,13 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 .any(|d| d.name == item);
             if broken {
                 eprintln!(
-                    "kdr level {}: give({item}) -- parseThingScript: ошибочный набор предметов \
+                    "kdrport level {}: give({item}) -- parseThingScript: ошибочный набор предметов \
                      <{item}> в item_sets.txt; nothing given",
                     self.level.name
                 );
             } else {
                 eprintln!(
-                    "kdr level {}: give({item}) -- parseThingScript: нет набора предметов <{item}> \
+                    "kdrport level {}: give({item}) -- parseThingScript: нет набора предметов <{item}> \
                      в item_sets.txt; nothing given",
                     self.level.name
                 );
@@ -812,7 +815,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                     if self.database.handbook.add_info(side, key, mask) {
                         self.database.stamp += 1;
                         eprintln!(
-                            "kdr level {}: give({item}) -- handbook + {key} ({side:?})",
+                            "kdrport level {}: give({item}) -- handbook + {key} ({side:?})",
                             self.level.name
                         );
                     }
@@ -828,7 +831,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             let before = self.trade.purse.amount();
             self.trade.purse.set(before.saturating_add(money));
             eprintln!(
-                "kdr level {}: give({item}) -- purse {before} -> {}",
+                "kdrport level {}: give({item}) -- purse {before} -> {}",
                 self.level.name,
                 self.trade.purse.amount()
             );
@@ -846,11 +849,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 .insert(crate::logic::death::Group::Backpack, thing)
             {
                 Ok(slot) => eprintln!(
-                    "kdr level {}: give({item}) -> {owner}, backpack slot {slot}",
+                    "kdrport level {}: give({item}) -> {owner}, backpack slot {slot}",
                     level
                 ),
                 Err(_) => eprintln!(
-                    "kdr level {}: give({item}) -> {owner}: the backpack refused it",
+                    "kdrport level {}: give({item}) -> {owner}: the backpack refused it",
                     level
                 ),
             }
@@ -863,7 +866,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let before = self.trade.purse.amount();
         self.trade.purse.set(before.saturating_add(amount));
         eprintln!(
-            "kdr level {}: money({amount}) -- purse {before} -> {}",
+            "kdrport level {}: money({amount}) -- purse {before} -> {}",
             self.level.name,
             self.trade.purse.amount()
         );
@@ -920,7 +923,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.notify_player_relation_changed(a);
         }
         eprintln!(
-            "kdr level {}: alignment({a},{b},{relation:?})",
+            "kdrport level {}: alignment({a},{b},{relation:?})",
             self.level.name
         );
     }
@@ -935,7 +938,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             }
         });
         eprintln!(
-            "kdr level {}: roster {sys_id} {} (changed={changed})",
+            "kdrport level {}: roster {sys_id} {} (changed={changed})",
             self.level.name,
             if allowed { "allowed" } else { "struck out" }
         );
@@ -953,14 +956,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     fn squad_add(&mut self, sys_id: &str) -> bool {
         if !squad::roster::peek(|roster| roster.allows(sys_id)) {
             eprintln!(
-                "kdr level {}: add_hero({sys_id}) -- not in the roster; nothing happens",
+                "kdrport level {}: add_hero({sys_id}) -- not in the roster; nothing happens",
                 self.level.name
             );
             return false;
         }
         let Some(index) = self.body_by_sys_name(sys_id) else {
             eprintln!(
-                "kdr level {}: add_hero({sys_id}) -- no such body on this map",
+                "kdrport level {}: add_hero({sys_id}) -- no such body on this map",
                 self.level.name
             );
             return false;
@@ -978,7 +981,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             let line = str_res::format1(self.level.strings.get(refusal), &shown);
             self.post_message(line);
             eprintln!(
-                "kdr level {}: add_hero({sys_id}) -- refused, {refusal}",
+                "kdrport level {}: add_hero({sys_id}) -- refused, {refusal}",
                 self.level.name
             );
             return false;
@@ -1034,7 +1037,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         crate::logic::helper::event(&crate::logic::helper::HelperEvent::HeroJoined);
         self.widen_exits_for_party();
         eprintln!(
-            "kdr level {}: add_hero({sys_id}) -- joined, squad is now {}",
+            "kdrport level {}: add_hero({sys_id}) -- joined, squad is now {}",
             self.level.name,
             self.world.squad.len()
         );
@@ -1066,7 +1069,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                     .is_some();
             if refused || placement.cannot_dismiss {
                 eprintln!(
-                    "kdr level {}: add_hero({sys_id}) -- без вопроса ({})",
+                    "kdrport level {}: add_hero({sys_id}) -- без вопроса ({})",
                     self.level.name,
                     if refused {
                         "проверки не пройдены"
@@ -1101,7 +1104,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             (width, height),
         ) else {
             eprintln!(
-                "kdr level {}: add_hero({sys_id}) -- нечем спросить, беру без вопроса",
+                "kdrport level {}: add_hero({sys_id}) -- нечем спросить, беру без вопроса",
                 self.level.name
             );
             return RecruitAsk::NoWindow;
@@ -1143,7 +1146,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let Some(checks) = crate::logic::bring::resolve_set_checks(&self.level.item_sets, item)
         else {
             eprintln!(
-                "kdr level {}: bring {item} -- имени нет в item_sets.txt, скан не состоялся",
+                "kdrport level {}: bring {item} -- имени нет в item_sets.txt, скан не состоялся",
                 self.level.name
             );
             return false;
@@ -1207,7 +1210,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.ensure_font(face);
         }
         eprintln!(
-            "kdr level {}: bring {item} -> {who}: «{}»",
+            "kdrport level {}: bring {item} -> {who}: «{}»",
             self.level.name,
             self.level.strings.get(BRING_QUESTION_KEY)
         );
@@ -1289,7 +1292,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.overlay.cache = None;
         self.overlay.invalidate();
         eprintln!(
-            "kdr level {}: exit zones now open: {open:?}",
+            "kdrport level {}: exit zones now open: {open:?}",
             self.level.name
         );
     }
@@ -1298,7 +1301,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// Контракт §6: имя паркуется в `ShellState::pending_level_change`, смена — в конце [`GpuScene::tick`]. ⛔ Здесь нельзя: вызов внутри `GameScene::pump_campaign`, тика очереди актов, а сцена не заменит себя, пока очередь на ней идёт.
     fn request_level(&mut self, destination: &str) {
         eprintln!(
-            "kdr level {}: level({destination}) -- level change requested",
+            "kdrport level {}: level({destination}) -- level change requested",
             self.level.name
         );
         self.shell.pending_level_change = Some(destination.to_owned());
@@ -1318,19 +1321,19 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // `-nofilms`: сюжетный ролик пропущен, очередь актов идёт дальше, как после доигранной плёнки.
         if crate::logic::movies::skip_story_films() {
             eprintln!(
-                "kdr level {}: movie({name}) пропущен (-nofilms)",
+                "kdrport level {}: movie({name}) пропущен (-nofilms)",
                 self.level.name
             );
             return;
         }
         if let Err(error) = self.raise_story_film(name) {
             // Ошибка декодирования/отсутствия файла — ВИДИМАЯ: диагностический экран следующего кадра, а не «плёнка кончилась, играем дальше».
-            eprintln!("kdr level {}: {error}", self.level.name);
+            eprintln!("kdrport level {}: {error}", self.level.name);
             self.world.gpu_error = Some(format!("movie {name}: {name}.bik не открылся"));
             return;
         }
         eprintln!(
-            "kdr level {}: movie({name}) -- the film is up; the act queue holds",
+            "kdrport level {}: movie({name}) -- the film is up; the act queue holds",
             self.level.name
         );
     }
@@ -1355,7 +1358,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Телеметрия headless-прогона: конец игры — событие наравне со смертью и ходами.
         self.note_trace("game_over", None, None, format!("win={win}"));
         eprintln!(
-            "kdr level {}: {} -- the game is over ({})",
+            "kdrport level {}: {} -- the game is over ({})",
             self.level.name,
             if win { "wingame" } else { "loosegame" },
             if win {
@@ -1400,7 +1403,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .filter(|&number| !self.is_gone(number))
         else {
             eprintln!(
-                "kdr level {}: script move: no entity with sys_id {sys_id:?}",
+                "kdrport level {}: script move: no entity with sys_id {sys_id:?}",
                 self.level.name
             );
             return None;
@@ -1416,7 +1419,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 ),
                 None => {
                     eprintln!(
-                        "kdr level {}: script move: no cell on this map is labelled {name:?}",
+                        "kdrport level {}: script move: no cell on this map is labelled {name:?}",
                         self.level.name
                     );
                     return None;
@@ -1428,7 +1431,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                     .or_else(|| self.script_target_cell(name))
                 else {
                     eprintln!(
-                        "kdr level {}: script move: no body or death place named {name:?}",
+                        "kdrport level {}: script move: no body or death place named {name:?}",
                         self.level.name
                     );
                     return None;
@@ -1460,7 +1463,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             }
         }
         eprintln!(
-            "kdr level {}: kdr_face({who}) -> {turned} body(ies) turned",
+            "kdrport level {}: kdr_face({who}) -> {turned} body(ies) turned",
             self.level.name
         );
         turned
@@ -1477,7 +1480,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             }
         });
         eprintln!(
-            "kdr level {}: kdr_vanish({who}) -- в списке убитых {}, расстановка его больше не ставит",
+            "kdrport level {}: kdr_vanish({who}) -- в списке убитых {}, расстановка его больше не ставит",
             self.level.name,
             if trader { "торговцев" } else { "героев" }
         );
@@ -1517,7 +1520,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             }
         }
         eprintln!(
-            "kdr level {}: kdr_place({who},{x},{y}) -> {placed} body(ies) placed",
+            "kdrport level {}: kdr_place({who},{x},{y}) -> {placed} body(ies) placed",
             self.level.name
         );
         placed
@@ -1573,7 +1576,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     fn script_move_finish(&mut self, handle: crate::logic::pol::world::ScriptMove) {
         self.script_restore_gait(handle);
         eprintln!(
-            "kdr level {}: script move of body #{} finished on hex {}",
+            "kdrport level {}: script move of body #{} finished on hex {}",
             self.level.name,
             handle.body,
             self.try_body(handle.body)
@@ -1587,7 +1590,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.body_by_sys_name(shooter),
             self.body_by_sys_name(target),
         ) else {
-            eprintln!("kdr pol: shoot {shooter} -> {target}: нет такой пары тел");
+            eprintln!("kdrport pol: shoot {shooter} -> {target}: нет такой пары тел");
             return false;
         };
         self.fire_between(from, to)
@@ -1672,7 +1675,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.rig.camera.play_spline(&keys);
         self.cursor.pick_dirty = true;
         eprintln!(
-            "kdr level {}: camspline({name}, {hold}) -> {duration}s",
+            "kdrport level {}: camspline({name}, {hold}) -> {duration}s",
             self.level.name
         );
         Some(duration)
@@ -1693,7 +1696,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if self.world.floor_visibility != wanted {
             self.world.floor_visibility = wanted;
             eprintln!(
-                "kdr level {}: floors {wanted:?} (camspline)",
+                "kdrport level {}: floors {wanted:?} (camspline)",
                 self.level.name
             );
         }
@@ -1718,7 +1721,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         };
         if let Some(forced) = self.ui.scene_mode.acquire(stage, anispeed) {
             eprintln!(
-                "kdr level {}: sscene -- cutscene mode on, anispeed {anispeed} -> {forced}",
+                "kdrport level {}: sscene -- cutscene mode on, anispeed {anispeed} -> {forced}",
                 self.level.name
             );
             self.set_anispeed(forced);
@@ -1736,7 +1739,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         };
         if let Some(restored) = self.ui.scene_mode.release(stage) {
             eprintln!(
-                "kdr level {}: sscene -- cutscene mode off, anispeed back to {restored}",
+                "kdrport level {}: sscene -- cutscene mode off, anispeed back to {restored}",
                 self.level.name
             );
             self.set_anispeed(restored);
@@ -1854,7 +1857,7 @@ impl GameScene {
         let line = str_res::format1(self.level.strings.get("aiu_leave"), &shown);
         self.post_message(line);
         eprintln!(
-            "kdr level {}: remove_hero({sys_id}) -- left, squad is now {}",
+            "kdrport level {}: remove_hero({sys_id}) -- left, squad is now {}",
             self.level.name,
             self.world.squad.len()
         );
@@ -1915,14 +1918,14 @@ impl GameScene {
         // Шаг 3. Границы — по `dword_70FC4C+4`/`+8`.
         let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
             eprintln!(
-                "kdr level {}: script move: ({x},{y}) is off the map",
+                "kdrport level {}: script move: ({x},{y}) is off the map",
                 self.level.name
             );
             return None;
         };
         let Some(target_hex) = grid.index(x, y) else {
             eprintln!(
-                "kdr level {}: script move: ({x},{y}) is off a {}x{} map",
+                "kdrport level {}: script move: ({x},{y}) is off a {}x{} map",
                 self.level.name, grid.width, grid.height
             );
             return None;
@@ -1931,7 +1934,7 @@ impl GameScene {
         let start_hex = self.body(body).hex;
         if start_hex == target_hex {
             eprintln!(
-                "kdr level {}: script move: {sys_id} already stands on ({x},{y})",
+                "kdrport level {}: script move: {sys_id} already stands on ({x},{y})",
                 self.level.name
             );
             return None;
@@ -1945,7 +1948,7 @@ impl GameScene {
         let path = field.path_to(sealed, target_hex).unwrap_or_default();
         if path.is_empty() {
             eprintln!(
-                "kdr level {}: script move: hex {target_hex} is unreachable from {start_hex} for \
+                "kdrport level {}: script move: hex {target_hex} is unreachable from {start_hex} for \
                  {sys_id} -- the act finishes, silently, as the original's does",
                 self.level.name
             );

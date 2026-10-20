@@ -113,7 +113,7 @@ impl GameScene {
         let goal = self.use_approach_goal(actor_hex, target, target_hex);
         let Some(goal_hex) = goal else {
             eprintln!(
-                "kdr level {}: vehicle #{target} at hex {target_hex} is unreachable from hex \
+                "kdrport level {}: vehicle #{target} at hex {target_hex} is unreachable from hex \
                  {actor_hex} -- sub_52CBC0 refuses, gf_out_of_rng",
                 self.level.name
             );
@@ -176,7 +176,7 @@ impl GameScene {
             return;
         }
         eprintln!(
-            "kdr level {}: body #{passenger} walks {} hexes to board #{carrier} (goal hex \
+            "kdrport level {}: body #{passenger} walks {} hexes to board #{carrier} (goal hex \
              {goal_hex}) -- ShipmentActivity fires on arrival (sub_56AE20 -> sub_567DF0)",
             self.level.name,
             route.len()
@@ -192,7 +192,7 @@ impl GameScene {
         };
         if !self.use_target_adjacent(pending.passenger, pending.carrier) {
             eprintln!(
-                "kdr level {}: body #{} stopped at hex {reached}, not adjacent to vehicle #{} -- \
+                "kdrport level {}: body #{} stopped at hex {reached}, not adjacent to vehicle #{} -- \
                  no boarding (sub_570460's own wave re-ask, slot 4 of the manager)",
                 self.level.name, pending.passenger, pending.carrier
             );
@@ -211,7 +211,7 @@ impl GameScene {
             self.hand_selection_to_carrier(pending.carrier);
         }
         eprintln!(
-            "kdr level {}: body #{} boarding #{} at hex {reached}: {} (sub_567DF0)",
+            "kdrport level {}: body #{} boarding #{} at hex {reached}: {} (sub_567DF0)",
             self.level.name,
             pending.passenger,
             pending.carrier,
@@ -268,7 +268,7 @@ impl GameScene {
             .collect();
         if !carrier::drop_cells(grid, &occupied, carrier_hex, rings).contains(&cell) {
             eprintln!(
-                "kdr level {}: hex {cell} is not a drop cell of vehicle #{carrier} -- \
+                "kdrport level {}: hex {cell} is not a drop cell of vehicle #{carrier} -- \
                  gf_no_land_zone (sub_562B30)",
                 self.level.name
             );
@@ -288,7 +288,7 @@ impl GameScene {
         // Фигура возвращается на карту — финал Landing-активности `sub_582180` показывает её ({ДИЗ 0x582391}).
         self.unpark_figure(passenger);
         eprintln!(
-            "kdr level {}: body #{passenger} alights from #{carrier} onto hex {cell} \
+            "kdrport level {}: body #{passenger} alights from #{carrier} onto hex {cell} \
              (sub_569020 -> sub_5AD740)",
             self.level.name
         );

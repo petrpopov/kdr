@@ -45,7 +45,7 @@ impl GameScene {
     /// Строка лога: `what` не дошло до игры, потому что `gate`.
     pub(in crate::level::scene) fn note_swallowed_input(&self, what: &str, gate: &str) {
         eprintln!(
-            "kdr level {}: ВВОД НЕ ДОШЁЛ: {what} -- {gate} | {}",
+            "kdrport level {}: ВВОД НЕ ДОШЁЛ: {what} -- {gate} | {}",
             self.level.name,
             self.input_gate_report()
         );

@@ -87,7 +87,7 @@ impl GameScene {
         match line {
             TalkLine::Chatter => self.play_random_phrase(speaker, sys_name),
             TalkLine::Silent => eprintln!(
-                "kdr level {}: {sys_name} молчит -- первая встреча, но первая фраза имени уже \
+                "kdrport level {}: {sys_name} молчит -- первая встреча, но первая фраза имени уже \
                  сказана (sub_57D9A0)",
                 self.level.name
             ),
@@ -110,7 +110,7 @@ impl GameScene {
         let roll = crate::logic::rng::crt_rand_below(u32::try_from(keys.len()).unwrap_or(u32::MAX));
         let key = keys[roll as usize % keys.len()].clone();
         eprintln!(
-            "kdr level {}: первая фраза {sys_name} -> {key} (sub_57D9A0, FirstPhraseManagerImp)",
+            "kdrport level {}: первая фраза {sys_name} -> {key} (sub_57D9A0, FirstPhraseManagerImp)",
             self.level.name
         );
         self.show_say_window(
@@ -231,7 +231,7 @@ impl GameScene {
             .collect::<Vec<_>>()
             .join(", ");
         eprintln!(
-            "kdr level {}: первая фраза: ходок #{walker} видит [{names}] {when} -- ходьба встаёт \
+            "kdrport level {}: первая фраза: ходок #{walker} видит [{names}] {when} -- ходьба встаёт \
              (FirstPhraseDrv, sub_4E84F0)",
             self.level.name
         );
@@ -397,7 +397,7 @@ impl GameScene {
             return;
         };
         eprintln!(
-            "kdr level {}: первая фраза: #{body} {name:?} повернулся к #{walker} -- разговор \
+            "kdrport level {}: первая фраза: #{body} {name:?} повернулся к #{walker} -- разговор \
              (sub_57EEE0)",
             self.level.name
         );
