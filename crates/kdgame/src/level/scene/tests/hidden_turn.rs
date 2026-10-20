@@ -269,7 +269,7 @@ fn a_drawn_body_walks_in_real_time_under_a_lowered_curtain_with_the_camera_follo
 }
 
 /// Стенд боя: отряд из h_house приезжает на police_dept, где враг стоит у площадки (так игра доставляет тело игрока; та же сборка, что у `an_enemy_turn_shoots_the_player`). Вступительная катсцена выключена.
-fn police_dept_with_squad() -> GameScene {
+pub(super) fn police_dept_with_squad() -> GameScene {
     install_triggerless_campaign();
     pin_level_rng("police_dept");
     let from = real_h_house();

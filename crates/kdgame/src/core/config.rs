@@ -161,6 +161,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_DEBUG_PORT_KEY`] — YOLO: отладочный порт на `127.0.0.1:<номер>` с запуска, как `-debugport` (`0`: нет порта);
 /// * [`YOLO_SQUAD_GROUP_KEY`] — YOLO: выделение отряда группой (Ctrl/Cmd+A, Shift+цифра) и групповой приказ идти (`0`: один выбранный, как в оригинале);
 /// * [`YOLO_PEACE_HIDE_MOVE_COST_KEY`] — YOLO: вне боя ходовой курсор не подписывает цену хода в ОД (`0`: подписывает, как в оригинале);
+/// * [`YOLO_HIDE_AI_BRAWL_KEY`] — YOLO: в ходе ИИ действия, где отряд не участвует (ИИ против ИИ), проигрываются мгновенно и без камеры (`0`: показываются, как в оригинале);
 /// * [`CONSOLE_ENABLED_KEY`] — консоль на тильде доступна и без режима разработчика (`0`: только в режиме разработчика);
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
@@ -209,6 +210,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_BOARD_TRAMS_KEY, Setting::Int(0)),
     (YOLO_SQUAD_GROUP_KEY, Setting::Int(0)),
     (YOLO_PEACE_HIDE_MOVE_COST_KEY, Setting::Int(0)),
+    (YOLO_HIDE_AI_BRAWL_KEY, Setting::Int(0)),
     (PATHFINDING_KEY, Setting::Int(0)),
     (BIG_SQUAD_KEY, Setting::Int(0)),
     (CARRY_TRANSPORT_KEY, Setting::Int(0)),
@@ -335,6 +337,8 @@ pub const YOLO_BOARD_TRAMS_KEY: &str = "port.yolo.board_trams";
 pub const YOLO_SQUAD_GROUP_KEY: &str = "port.yolo.squad_group";
 /// Ключ порта: YOLO «вне боя без цены хода под курсором», см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].
 pub const YOLO_PEACE_HIDE_MOVE_COST_KEY: &str = "port.yolo.peace_hide_move_cost";
+/// Ключ порта: YOLO «не показывать бой ИИ с ИИ», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::ai_brawl_hidden_walk`.
+pub const YOLO_HIDE_AI_BRAWL_KEY: &str = "port.yolo.hide_ai_brawl";
 
 /// Ключ порта (YOLO): способ поиска маршрута: `0` — спуск по волне как у оригинала, `1` — A*, `2` — меньше поворотов, см. [`crate::logic::path::PathAlgo`]. Действует только при [`YOLO_ENABLED_KEY`].
 pub const PATHFINDING_KEY: &str = "port.yolo.pathfinding";

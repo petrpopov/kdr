@@ -222,14 +222,20 @@ impl GameScene {
             ),
             None => (0, 0.0),
         };
-        let camera_follows = self.shows_rotate_of(body);
+        // YOLO «не показывать бой ИИ с ИИ»: поворот ИИ, в бою которого отряд не участвует, — сразу и без камеры ([`Self::ai_brawl_hidden_walk`]; выключено — `false`).
+        let brawl_hidden = self.ai_brawl_hidden_walk(body);
+        let camera_follows = !brawl_hidden && self.shows_rotate_of(body);
         // Старт `RotateActivity`: код `43` с грузом `0` стирает ячейку тела в таблице недошедших.
         self.note_activity_started(body);
         if camera_follows {
             self.build_camera_take(body, body);
         }
-        // Слот 4: обёртка `DamageTake` по биту маски `0x80` ({ДИЗ 0x52ACE6}).
-        self.build_damage_take(body);
+        if brawl_hidden {
+            self.note_ai_brawl_hidden(body, None, "turn");
+        } else {
+            // Слот 4: обёртка `DamageTake` по биту маски `0x80` ({ДИЗ 0x52ACE6}).
+            self.build_damage_take(body);
+        }
         self.turn.active_rotation = Some(ActiveRotation {
             index: body,
             target_facing,
@@ -238,6 +244,7 @@ impl GameScene {
             billing_mark,
             billing_threshold,
             billing_enabled: mask & 1 != 0,
+            brawl_hidden,
         });
         true
     }
@@ -306,6 +313,7 @@ impl GameScene {
         let index = rotation.index;
         let target_facing = rotation.target_facing;
         let camera_follows = rotation.camera_follows;
+        let brawl_hidden = rotation.brawl_hidden;
         let Some(placement) = self.try_body(index) else {
             // Тело покинуло уровень посреди поворота: активности нечего вести.
             self.turn.active_rotation = None;
@@ -313,7 +321,7 @@ impl GameScene {
         };
         let current = placement.facing_degrees.to_radians();
         // {ДИЗ 0x4492B9..0x4492DA} `sub_4492B0`: у ненарисованного тела и под занавесом курс ставится сразу, конец = `now`.
-        let (next, reached) = self.turn_step(index, current, target_facing, dt);
+        let (next, reached) = self.turn_step_as(index, current, target_facing, dt, brawl_hidden);
         // ⛔ Через шов, не руками ([`Self::set_body_facing`]): голое присваивание оставило дрона стрелять боком на целую веху.
         self.set_body_facing(index, next);
         // `sub_5BCBC0` читает курс тела обратно из сущности и платит по нему: платится угол, которого тело РЕАЛЬНО достигло на этом тике, не цель.
@@ -863,6 +871,8 @@ pub(in crate::level::scene) struct ActiveRotation {
     /// Бит `0` маски `thinkAttack`/`thinkLookRound` строит звено `UpdateMPDrv`, берущее очко, и гейтит сброс в конце. Обе маски порта ([`crate::logic::activity::MASK_ROTATE_AIM`], [`crate::logic::activity::MASK_ROTATE_SWEEP`]) несут его — платятся и поворот на цель, и каждый отрезок обзора;
     /// поле нужно, потому что бит — аргумент вызова, а не свойство класса.
     pub(in crate::level::scene) billing_enabled: bool,
+    /// YOLO «не показывать бой ИИ с ИИ»: поворот проходит сразу, как у ненарисованного тела ([`GameScene::ai_brawl_hidden_walk`]). Выключено — всегда `false`.
+    pub(in crate::level::scene) brawl_hidden: bool,
 }
 
 impl ActiveRotation {
