@@ -254,6 +254,7 @@ impl LevelObject {
 
     /// Есть ли в нём предметы.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_container(&self) -> bool {
         self.storage
             .as_ref()

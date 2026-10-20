@@ -396,6 +396,7 @@ impl SoundBridge {
 
     /// Сколько зацикленных звуков заведено (шов тестов).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn loop_count(&self) -> usize {
         self.loops.len()
     }
@@ -816,7 +817,6 @@ impl SoundBridge {
 
     /// Тестовый и диагностический шов: последние реплики очереди в порядке запуска.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn voice_log(&self) -> &[String] {
         &self.voice_log
     }

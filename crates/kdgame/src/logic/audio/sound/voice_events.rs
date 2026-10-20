@@ -142,6 +142,7 @@ pub const EVENT_CRITICAL_MISS: &str = "critical miss";
 pub const EVENT_ENEMY_DIED: &str = "enemy died";
 
 /// Подключ плоской записи «enemy died» (ключ `23`); в данных пуста у всех схем.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const ENEMY_DIED_2D: &str = "2d:";
 
 /// Подключ позиционной записи «enemy died» (ключ `23`).

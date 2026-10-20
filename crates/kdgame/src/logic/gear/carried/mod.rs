@@ -391,6 +391,7 @@ pub fn weapon_in_hands<'a>(
 /// Оружие в руках И заряженный в него патрон. Нужны оба: базовый урон выстрела `weapon.basic_damage + ammo.basic_damage`, а ТИП берётся от патрона
 /// ([`crate::logic::damage::shot_slots`]). Патрон `None`, если у оружия нет имени патрона или строки в `ammunition.txt` больше нет (истина в таблице).
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn weapon_in_hands_with_ammo<'a>(
     inventory: &Inventory<Carried>,
     tables: &'a ItemTables,

@@ -276,6 +276,7 @@ impl Clip {
 
     /// Срезает запрошенную длительность смешивания до `0.9 * self.duration()` (`sub_4566E0`, «Смешивание» в модуле); не превышающее предел (и обычное `0.0` «мгновенный разрез») возвращается как есть.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn blend_duration(&self, requested: f32) -> f32 {
         requested.min(BLEND_DURATION_CAP_FRACTION * self.duration())
     }

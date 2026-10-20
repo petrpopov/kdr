@@ -291,7 +291,6 @@ impl GameScene {
     /// Шов: прогнать кадровую цепочку курсора по ТЕКУЩЕМУ пику и ответить, какой менеджер она выбрала и какую картинку он рисует. Цепочка, а не её копия: зовётся `Self::refresh_cursor_manager` с отображением на кадровый цикл курсора оригинала; пересобранное тестом решение ничего не доказало бы про игру.
     /// Парный с [`Self::debug_set_cursor_hex`]: закрепить гекс — спросить, чем станет курсор. ⚠️ Адресов `sub_` у шва нет нарочно: отображение принадлежит `Self::refresh_cursor_manager`, повтор завёл бы второй элемент реестра соответствий для одной функции оригинала, чей единственный вызывающий — тест.
     /// `width`/`height` — размер кадра для гейта «указатель над HUD»; тест без окна передаёт воображаемый.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_cursor_over_pick(
         &mut self,
         width: i32,
@@ -598,6 +597,7 @@ impl GameScene {
     }
 
     /// Шов headless-прогона: остаток патронов машины ([`Self::machine_ammo_of`]) — полигон мерит ОДИН выстрел, а не запас: без пополнения перед каждым выстрелом конечный `shots` (`repair_bot` — 10) кончался бы посреди матрицы. У тела без счёта (человек, безоружная машина) ничего не делает.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_tech_ammo(&mut self, index: usize, ammo: i32) {
         if self.machine_ammo_of(index).is_some() {
             self.inflight.machine_ammo.insert(index, ammo);
@@ -606,6 +606,7 @@ impl GameScene {
 
     /// Шов теста: остаток патронов машины ([`Self::machine_ammo_of`]); `None` — тело без счёта.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_machine_ammo(&self, index: usize) -> Option<i32> {
         self.machine_ammo_of(index)
     }

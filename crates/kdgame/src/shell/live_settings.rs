@@ -48,6 +48,7 @@ impl Watch {
     }
 
     /// Сравнивает с `config`, запоминает новое и говорит, что сменилось.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn update(&mut self, config: &SystemConfig) -> Changed {
         self.advance(Self::of(config))
     }

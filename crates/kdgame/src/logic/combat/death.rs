@@ -128,7 +128,6 @@ pub const VANISH_BIT: u32 = 0x0020_0000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Group {
     /// Группа 0, слот 0. Вставка сюда не делается (`sub_516F50` перенаправляет её в [`Group::Backpack`]), проходы смерти его не читают.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     Reserved,
     Head,
     Body,

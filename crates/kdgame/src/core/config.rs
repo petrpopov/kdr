@@ -523,6 +523,7 @@ fn read_value(buf: &[u8], pos: &mut usize) -> Option<String> {
 }
 
 /// Подкаталог `system.cfg` порта внутри каталога игры (`options::CONFIG_SUBDIR`: одно значение на игру и `Options`).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub const CONFIG_SUBDIR: &str = options::CONFIG_SUBDIR;
 
 /// Каталог игры, сообщённый запуском ([`set_game_root`]); `None` — не сообщён (тесты, примеры).
@@ -574,6 +575,7 @@ pub fn last_saved_text() -> Option<String> {
 
 /// Забывает память «записи» (начало изолированного теста).
 #[doc(hidden)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn forget_last_saved() {
     *LAST_SAVED.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }

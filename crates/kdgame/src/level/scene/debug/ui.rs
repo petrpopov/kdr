@@ -77,7 +77,6 @@ impl GameScene {
 
     /// Шов: какое РИСУЕМОЕ тело рендер не рисует, потому что из его глаз смотрят — то, что положил [`crate::level::gpu::GpuLevel::set_hidden_character`] (там разбор оригинала). `None`, если уровень не собран или режим выключен.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hidden_character(&self) -> Option<usize> {
         self.world.gpu.as_ref()?.hidden_character()
     }
@@ -424,6 +423,7 @@ impl GameScene {
 
     /// Шов сценария: первая фраза 1.8 имени уже сказана ([`crate::logic::first_phrase`]), как в
     /// сейве, где она прозвучала.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_mark_first_phrase_said(&mut self, sys_name: &str) {
         crate::logic::campaign::with(|campaign| campaign.first_phrase_mut().mark_said(sys_name));
     }

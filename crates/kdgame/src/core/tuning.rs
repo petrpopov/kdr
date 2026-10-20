@@ -525,6 +525,7 @@ pub fn tuning() -> &'static Tuning {
 }
 
 /// Шов тестов: закрепить параметры для ТЕКУЩЕГО потока (`None` — снять, снова [`Tuning::DEFAULT`]).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn set_thread_tuning(forced: Option<Tuning>) {
     let forced = forced.map(|tuning| &*Box::leak(Box::new(tuning)));
     THREAD_OVERRIDE.with(|cell| cell.set(forced));

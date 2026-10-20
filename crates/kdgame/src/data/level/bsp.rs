@@ -979,6 +979,7 @@ pub struct Route {
 ///
 /// # Errors
 /// [`LevelError`] на усечённую секцию или лишние байты.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn routes(level: &str, bytes: &[u8]) -> Result<Vec<Route>, LevelError> {
     let map = sections(level, bytes)?;
     match section(level, &map, "LVLSPL") {

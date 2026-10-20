@@ -31,6 +31,7 @@ pub fn scanner_mode(game: GameKind) -> ScannerMode {
 }
 
 /// Шов тестов: закрепить режим для ТЕКУЩЕГО потока (`None` — снять); данные одной игры проверяют оба поведения.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn set_scanner_mode_override(forced: Option<ScannerMode>) {
     OVERRIDE.with(|cell| cell.set(forced));
 }

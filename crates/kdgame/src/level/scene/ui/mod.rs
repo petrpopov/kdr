@@ -20,6 +20,10 @@ mod trade;
 mod widgets;
 
 pub(in crate::level::scene) use self::helper_window::HelperForm;
+#[cfg_attr(
+    not(feature = "internals"),
+    expect(unused_imports, reason = "публичный путь для тестов и harness")
+)]
 pub use self::helper_window::HelperWindowView;
 pub(in crate::level::scene) use self::implant_extraction::*;
 pub(in crate::level::scene) use self::journal::*;

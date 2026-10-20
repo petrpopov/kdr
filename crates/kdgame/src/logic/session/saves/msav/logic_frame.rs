@@ -29,6 +29,7 @@ pub struct HeroEntry {
 ///
 /// # Errors
 /// Раскладка не сошлась.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn decode_heroes(bytes: &[u8]) -> Result<(String, Vec<HeroEntry>), SaveError> {
     decode_heroes_versioned(bytes, super::fields::CURRENT_VERSION)
 }
@@ -117,6 +118,7 @@ pub struct LevelState {
 ///
 /// # Errors
 /// Раскладка не сошлась.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn decode_level(bytes: &[u8]) -> Result<LevelState, SaveError> {
     decode_level_versioned(bytes, super::fields::CURRENT_VERSION)
 }

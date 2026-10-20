@@ -165,6 +165,7 @@ pub enum Candidate {
 pub enum Slot {
     Move,
     Rotate,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Throw,
 }
 

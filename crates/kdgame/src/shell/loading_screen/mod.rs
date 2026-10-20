@@ -414,6 +414,7 @@ fn present_loading(presenter: &mut (dyn Presenter + '_), canvas: &Canvas) {
 /// (фоновый поток) запрещён (в загрузчике нет `std::thread` вне тестов). `present == None` —
 /// законный режим (тесты и примеры без поверхности): экран получает каждую эмиссию, ничего не
 /// показывается.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn with_loading_screen<T>(
     assets: &Assets,
     level: &str,

@@ -249,6 +249,7 @@ pub type StepTrace<'a> =
 /// порт даёт полёт из одного узла нулевой длительности: детонация ближайшим тиком (`this+52 =
 /// clock`).
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn flight(
     from: [f32; 3],
     aim: [f32; 3],

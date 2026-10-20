@@ -73,12 +73,14 @@ impl RankTable {
 
     /// Сколько строк в векторе оригинала (`(end − begin) / 12`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.names.len()
     }
 
     /// Пуста ли таблица.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }

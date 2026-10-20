@@ -192,6 +192,7 @@ impl GameScene {
     }
 
     /// [`Self::open`] в обёртке [`SceneNode`] ([`Self::node_of`]) — для вызывающих без экрана загрузки (тесты, стенды). Игра идёт через `LoadingScene`, который зовёт [`Self::node_of`] сам, чтобы между сборкой и обёрткой поставить удержание экрана загрузки.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn open_node(assets: Rc<Assets>, request: LoadRequest<'_>) -> SceneNode {
         let system_config = request.system_config.clone().into_owned();
         let opened = Self::open(assets.clone(), request);

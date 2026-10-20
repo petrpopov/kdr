@@ -266,7 +266,6 @@ pub enum LineOfFire {
 impl LineOfFire {
     /// Достигает ли выстрел точки прицеливания.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn is_clear(&self) -> bool {
         matches!(self, LineOfFire::Clear { .. })
     }

@@ -121,9 +121,11 @@ const DEGENERATE_CROSS_THRESHOLD: f32 = 0.01;
 /// Дефолт `system.video.shadowquality`. Конструкторы `ComplexShadow` (`sub_43DE80` @ `0x43DE80`,
 /// `sub_43E140` @ `0x43E140`) читают ключ трижды (`width = 1 << quality`, `height`, `row_shift`), выше `8`
 /// бросают `CasusImprovisus`. Порт читает ключ при создании прохода (`level/gpu/create.rs`, [`silhouette_edge_for_quality`]); эта константа — умолчание `6`, оно же сторона силуэта для тестов.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 const SHADOW_QUALITY: u32 = 6;
 
 /// Ребро текстуры силуэта в текселях: `1 << SHADOW_QUALITY` = 64; квадрат, как у оригинала.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub const SILHOUETTE_EDGE: u32 = 1 << SHADOW_QUALITY;
 
 /// Альфа внутри контура: константа, которой `sub_43F230` XOR-ит цвет участка (`v22 ^= 0xAF000000`,
@@ -550,6 +552,7 @@ pub struct ShadowPass {
 impl ShadowPass {
     /// Строит проход для теней всего населения уровня. Глубина тестируется, но не пишется (см.
     /// `GROUND_LIFT`): тень — смешиваемая декаль, не должна закрывать последующие непрозрачные draw'ы.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn create(
         device: &wgpu::Device,
         queue: &wgpu::Queue,

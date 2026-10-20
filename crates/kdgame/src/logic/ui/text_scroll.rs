@@ -32,8 +32,10 @@ pub enum ScrollMode {
     /// `case 1`: строка вниз.
     LineDown = 1,
     /// `case 2`: в самое начало.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Top = 2,
     /// `case 3`: в самый конец.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Bottom = 3,
 }
 

@@ -34,11 +34,13 @@ pub fn flag(key: &str) -> bool {
 }
 
 /// Шов тестов: закрепить ответ [`enabled`] для ТЕКУЩЕГО потока (`None` — снять).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn set_thread_override(forced: Option<bool>) {
     OVERRIDE.with(|cell| cell.set(forced));
 }
 
 /// Шов тестов: закрепить галку функции `key` для ТЕКУЩЕГО потока (`None` — снять). Реестр процесса общий для потоков, поэтому тесты сцен включают функцию так, а не через него.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn set_thread_flag(key: &str, forced: Option<bool>) {
     FLAG_OVERRIDES.with(|list| {
         let mut list = list.borrow_mut();
