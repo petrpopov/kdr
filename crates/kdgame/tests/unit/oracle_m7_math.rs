@@ -21,7 +21,10 @@ fn the_hit_zone_code_matches_the_original_bit_for_bit() {
     for row in &rows {
         let roll = f32_from_hex(&row[0]);
         let expected: i32 = row[1].parse().expect("код зоны");
-        let actual = hit_zone::zone_code(hit_zone::zone_of_roll(roll));
+        let actual = hit_zone::zone_code(hit_zone::zone_of_roll(
+            roll,
+            &kdgame::logic::unit_inv::UnitInvExtra::IMAGE,
+        ));
         assert_eq!(
             actual, expected,
             "бросок {roll} ({}): оригинал даёт зону {expected}, порт {actual}",

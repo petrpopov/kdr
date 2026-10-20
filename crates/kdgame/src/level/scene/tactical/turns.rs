@@ -540,6 +540,8 @@ impl GameScene {
                 health.current = 1;
             }
         };
+        // Потолок восстановления точности за ход (шаг 2) — до займа placement.
+        let accuracy_per_turn = self.level.unit_inv_extra().accuracy_per_turn;
         let placement = self.try_body_mut(index)?;
         let mut health = placement.health?;
         if health.is_dead() {
@@ -579,13 +581,12 @@ impl GameScene {
         if !died {
             // ШАГ 2 §2.2 `{ПСК sub_530710}`: точность получает `H[65] + min(config_recovery, H[68])` через тот же писатель `sub_518C80`, что снимал штраф; долг H[68] уменьшается на восстановленную часть (правило сдвига `sub_51FED0`: «прежний долг минус recovery», остаток переходит).
             // Переносится ДОЛГОВАЯ половина — `H[68]`, одно число ([`PopulationPlacement::run_accuracy_debt`]: «вернуть каналу» = уменьшить долг). `H[65]` — голова очереди электрического урона (`sub_514350`): [`PopulationPlacement::recover_electric`], тот же писатель `sub_518C80` с тем же боевым сторожем.
-            // Лимит — `accuracy::ACCURACY_RECOVERY_LIMIT` (PE `0x703EF4` = 20). Позиция шага оригинальная: после периодического урона и до расхода MP (шаг 4); смерть на шаге 1 шаг 2 не получает.
+            // Лимит — `accuracy_per_turn` из `unit_inv.txt` (`{ДИЗ 0x530836 mov eax, [0x703EF4]}`, образ 20; [`crate::logic::unit_inv::UnitInvExtra::accuracy_per_turn`]). Позиция шага оригинальная: после периодического урона и до расхода MP (шаг 4); смерть на шаге 1 шаг 2 не получает.
             if in_combat {
                 placement.recover_electric();
             }
             if placement.run_accuracy_debt > 0 {
-                let recover = crate::logic::accuracy::ACCURACY_RECOVERY_LIMIT
-                    .min(placement.run_accuracy_debt);
+                let recover = accuracy_per_turn.min(placement.run_accuracy_debt);
                 placement.run_accuracy_debt -= recover;
                 acc_recover = Some(recover);
             }

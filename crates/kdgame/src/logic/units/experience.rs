@@ -17,7 +17,7 @@
 //!   (`sub_527530`).
 //! * **Пороги** (`sub_524FB0`/`sub_52BA60`/`sub_52B570`): `scripts/logic/levelups.txt` (`[ДАН
 //!   0x703800 → 0x690BBC]`), 19 порогов; уровень = (число порогов ≤ опыта) − 1.
-//! * **Штраф при смерти** (`sub_5274C0`): `trunc((1 − fibre) × (−40))` (`{ДАН 0x703F10 = 40}`,
+//! * **Штраф при смерти** (`sub_5274C0`): `trunc((1 − fibre) × (−factor))` (`friendly_death_morale_factor` из `unit_inv.txt`, образ `0x703F10 = 40`,
 //!   `fibre` — `people.txt`, `{ДИЗ 0x519D93..0x519D9D}`), зажим `[0, morale_max]` (`sub_514480`;
 //!   `morale_max` — стартовая `morale`, `sub_511B70`).
 //! * **Спавн** (`sub_511DF0` + `{ДИЗ 0x511EF3..0x511F07}`): не-герой с `base_levelup > 0` стартует
@@ -36,9 +36,6 @@ use crate::logic::people::PersonInfo;
 
 /// Доля убийцы: `mulss xmm0, [0x684B14]` перед `cvttss2si` (`{ДАН 0x684B14 = 0.69999999f32}`).
 const KILLER_SHARE: f32 = 0.7;
-
-/// Множитель штрафа морали: `{ДАН 0x703F10 = 40}` (`sub_5274C0`, правится модами).
-const DEATH_PENALTY: f32 = -40.0;
 
 /// Пороги уровней `Scripts/Logic/levelups.txt` ≙ ленивый синглтон `sub_52BA60`, заполненный `sub_524FB0`. У оригинала каждая строка парсится в `int` (`istringstream >> int`, `{ПСК 0x524FB0}`); здесь то же: построчно, пробелы по краям обрезаются.
 /// Пустая таблица — ошибка: у оригинала она дала бы уровень −1 на всякий опыт, чего ни одна строка данных не допускает (`{ДАН}`: 19 порогов, первый 0).
@@ -157,11 +154,11 @@ impl Experience {
     }
 }
 
-/// ≙ `sub_5274C0`: величина штрафа морали при смерти: `trunc((1.0f − fibre) × (−40))`, обрезание к нулю (`cvttss2si`). `fibre` — колонка `people.txt` (`{ДИЗ 0x519D93..0x519D9D}`), `{ДАН 0x703F10 = 40}`. Зажим к `[0, morale_max]` делает [`Experience::apply_morale_delta`]: у оригинала `sub_514480` отделяет зажим от вычисления величины.
+/// ≙ `sub_5274C0`: величина штрафа морали при смерти: `trunc((1.0f − fibre) × (−factor))`, обрезание к нулю (`cvttss2si`). `fibre` — колонка `people.txt` (`{ДИЗ 0x519D93..0x519D9D}`); `factor` — `friendly_death_morale_factor` из `unit_inv.txt` (`{ДИЗ 0x5274FD mov eax, [0x703F10]; neg eax; cvtdq2ps}`, образ 40, [`crate::logic::unit_inv::UnitInvExtra::friendly_death_morale_factor`]). Зажим к `[0, morale_max]` делает [`Experience::apply_morale_delta`]: у оригинала `sub_514480` отделяет зажим от вычисления величины.
 #[must_use]
-pub fn morale_penalty(fibre: f32) -> i32 {
-    // Порядок операций из `{ДИЗ 0x5274C0}`: `1.0f − f`, потом умножение на `(float)(−40)`; перевод в int — обрезание к нулю.
-    ((1.0 - fibre) * DEATH_PENALTY) as i32
+pub fn morale_penalty(fibre: f32, factor: i32) -> i32 {
+    // Порядок операций из `{ДИЗ 0x5274C0}`: целое `neg`, `cvtdq2ps`, затем `(1.0f − f) × (float)(−factor)`; перевод в int — обрезание к нулю.
+    ((1.0 - fibre) * factor.wrapping_neg() as f32) as i32
 }
 
 /// ≙ `sub_527530`: очки за повышение уровня: `rise × (новый − старый)` и ноль, если новый не больше старого (`{ДИЗ 0x527551..0x527561}`).
@@ -451,14 +448,22 @@ mod tests {
     /// `sub_5274C0`: `trunc((1 − fibre) × (−40))`: числа сняты с f32-арифметики.
     #[test]
     fn morale_penalty_table() {
-        assert_eq!(morale_penalty(1.0), 0, "fibre 1.0 — штрафа нет");
-        assert_eq!(morale_penalty(0.99), 0, "0.4 не дотягивает до единицы");
-        assert_eq!(morale_penalty(0.9), -4, "player");
-        assert_eq!(morale_penalty(0.8), -7);
-        assert_eq!(morale_penalty(0.7), -12);
-        assert_eq!(morale_penalty(0.6), -15);
-        assert_eq!(morale_penalty(0.5), -20);
-        assert_eq!(morale_penalty(0.0), -40);
+        assert_eq!(morale_penalty(1.0, 40), 0, "fibre 1.0 — штрафа нет");
+        assert_eq!(morale_penalty(0.99, 40), 0, "0.4 не дотягивает до единицы");
+        assert_eq!(morale_penalty(0.9, 40), -4, "player");
+        assert_eq!(morale_penalty(0.8, 40), -7);
+        assert_eq!(morale_penalty(0.7, 40), -12);
+        assert_eq!(morale_penalty(0.6, 40), -15);
+        assert_eq!(morale_penalty(0.5, 40), -20);
+        assert_eq!(morale_penalty(0.0, 40), -40);
+    }
+
+    /// ⛔ Краснеет на зашитом 40: множитель — `friendly_death_morale_factor` из `unit_inv.txt`.
+    #[test]
+    fn morale_penalty_takes_the_unit_inv_factor() {
+        assert_eq!(morale_penalty(0.5, 10), -5);
+        assert_eq!(morale_penalty(0.0, 0), 0);
+        assert_eq!(morale_penalty(0.75, 100), -25);
     }
 
     /// Зажим `[0, morale_max]` (`sub_514480`): максимум не даёт подняться.
@@ -662,6 +667,8 @@ mod tests {
             cannot_dismiss: false,
             can_swap: false,
             can_use_scuba: false,
+            ai_min_damage: 0.5,
+            ai_min_accuracy: 70,
         }
     }
 }

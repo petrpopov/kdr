@@ -91,9 +91,10 @@ impl GameScene {
             })
             .map(|(number, _)| number)
             .collect();
+        let factor = self.level.unit_inv_extra().friendly_death_morale_factor;
         for body in same_named {
             let fibre = self.try_body(body).map_or(0.0, |placement| placement.fibre);
-            let penalty = crate::logic::experience::morale_penalty(fibre);
+            let penalty = crate::logic::experience::morale_penalty(fibre, factor);
             let applied = self
                 .try_body_mut(body)
                 .and_then(|placement| placement.experience.as_mut())

@@ -89,3 +89,13 @@ pub(in crate::level::scene) struct LevelData {
     /// `Scripts/Logic/str_res.txt` — текст за каждым ключом движка; пусто при нечитаемой таблице: сообщение для неизвестного ключа пустое, как у `sub_5230E0`.
     pub(in crate::level::scene) strings: crate::data::str_res::StringTable,
 }
+
+impl LevelData {
+    /// Ключи `unit_inv.txt` сверх основных ([`unit_inv::UnitInvExtra`]). Файл не прочитан — значения
+    /// образа: оригинал на таких данных тоже играет на начальных значениях глобалов (`{ДИЗ sub_531020}`
+    /// пишет глобал только по встреченной строке).
+    pub(in crate::level::scene) fn unit_inv_extra(&self) -> unit_inv::UnitInvExtra {
+        self.unit_inv
+            .map_or(unit_inv::UnitInvExtra::IMAGE, |inv| inv.extra)
+    }
+}

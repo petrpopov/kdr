@@ -149,11 +149,11 @@ impl GameScene {
                 accuracy::FireMode::Autoshot,
             ]
             .into_iter()
-            .map(|mode| shot::mp_cost(weapon, mode))
+            .map(|mode| shot::mp_cost(weapon, mode, &self.level.unit_inv_extra()))
             .min()
             .unwrap_or(i32::MAX)
         } else {
-            shot::mp_cost(weapon, shooter.fire_mode)
+            shot::mp_cost(weapon, shooter.fire_mode, &self.level.unit_inv_extra())
         };
         if cost > shooter.current_mp.unwrap_or(0) {
             return false;
@@ -338,7 +338,8 @@ impl GameScene {
                 crate::logic::unit_inv::DAMAGE_FALL_OFF_FACTOR_DEFAULT,
                 |inv| inv.damage_fall_off_factor,
             ),
-        );
+        )
+        .with_min_damage(mover.ai_min_damage);
         let point = |hex: usize| {
             let centre = sealed.hexes[hex].center;
             [centre[0], centre[1]]
@@ -407,9 +408,13 @@ impl GameScene {
         // У классов ТЕХНИКИ пролог короче: `МП − выстрел(режим 0) − полный оборот`, без `mps_for_pose_change` (машина не меняет стойку) и без лестницы режимов. `{ДИЗ 0x5A9229}` (`patroltech`, `sub_5A9000`):
         // `call 0x5b5280` / `push 0; call 0x5b55b0; sub esi, eax` / `push 0x40c90fdb; call 0x527720; sub esi, eax` / `call 0x5b56c0`; побайтно то же в `assaulttech` (`0x5AB3A0`, `0x5ABD1F`). Человеческая ветка `sub_59FD00` вычитала бы лишние 7 ОД — три клетки шага дрона.
         if placement.is_vehicle {
-            let shot_mp = Self::body_weapon(placement, &self.level.item_tables)
-                .map_or(0, |(weapon, _)| {
-                    shot::mp_cost(weapon, accuracy::FireMode::Aimed)
+            let shot_mp =
+                Self::body_weapon(placement, &self.level.item_tables).map_or(0, |(weapon, _)| {
+                    shot::mp_cost(
+                        weapon,
+                        accuracy::FireMode::Aimed,
+                        &self.level.unit_inv_extra(),
+                    )
                 });
             return ai_node::mp_radius_hexes(
                 placement.current_mp.unwrap_or(0) - shot_mp - full_turn_mp,
@@ -421,9 +426,21 @@ impl GameScene {
             Self::body_weapon(placement, &self.level.item_tables).map_or([0; 3], |(weapon, _)| {
                 // Порядок лестницы: режим 0, затем 2, затем 1 (`0x59FD3E`/`0x59FD45`).
                 [
-                    shot::mp_cost(weapon, accuracy::FireMode::Aimed),
-                    shot::mp_cost(weapon, accuracy::FireMode::Autoshot),
-                    shot::mp_cost(weapon, accuracy::FireMode::Snapshot),
+                    shot::mp_cost(
+                        weapon,
+                        accuracy::FireMode::Aimed,
+                        &self.level.unit_inv_extra(),
+                    ),
+                    shot::mp_cost(
+                        weapon,
+                        accuracy::FireMode::Autoshot,
+                        &self.level.unit_inv_extra(),
+                    ),
+                    shot::mp_cost(
+                        weapon,
+                        accuracy::FireMode::Snapshot,
+                        &self.level.unit_inv_extra(),
+                    ),
                 ]
             });
         ai_node::walk_candidate_radius(

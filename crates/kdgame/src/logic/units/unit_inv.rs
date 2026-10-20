@@ -4,14 +4,15 @@
 //! другая форма (три колонки БЕЗ заголовка: `name<TAB>value<TAB>comment`) и свой загрузчик —
 //! поэтому свой читатель, а не [`crate::data::table::Table`].
 //!
-//! # Охват: 38 из 39 строк
+//! # Охват: все 58 ключей читателя
 //!
-//! В файле 39 непустых строк (`tests/logic_movepoints.rs`) четырёх подсистем: движение (первые 11
-//! ключей), точность стрельбы (`accuracy_*`, 15), метание гранат (`grenade_*` и
-//! `explosion_damage_base`, 8) и пределы прокачки (5 ключей `*_max`, читает `sub_5899B0`), плюс флаг
-//! крови `all_visible_when_moves_unlimited`: этот один нераспознан. Второй флаг крови, `blood`,
-//! типизирован ради гейта декали смерти (`hit_blood_spot` у `sub_546CC0`). [`UnitInv`] типизирует
-//! 38 из 39; остальная строка ЧИТАЕТСЯ (кривая строка роняет загрузку громко), но не хранится.
+//! `{ДИЗ 0x531020..0x53239F}`: цепочка читателя знает 58 ключей. В поставляемом файле 39 непустых
+//! строк (`tests/logic_movepoints.rs`) четырёх подсистем: движение (первые 11 ключей), точность
+//! стрельбы (`accuracy_*`, 15), метание гранат (`grenade_*` и `explosion_damage_base`, 8) и пределы
+//! прокачки (5 ключей `*_max`, читает `sub_5899B0`), плюс флаги `blood` (гейт декали смерти
+//! `hit_blood_spot` у `sub_546CC0`) и `all_visible_when_moves_unlimited`. Ещё 17 ключей
+//! (`*_hit_prb`, `*_mps_factor`, `react_prb_factor`, `money`, …) в поставках не встречаются и живут
+//! на значениях образа — [`UnitInvExtra`]. [`UnitInv`] типизирует все 58.
 //!
 //! # `accuracy_*`/`grenade_*`/`explosion_damage_base`: сырые, доказано дизассемблированием
 //!
@@ -31,8 +32,7 @@
 //!
 //! Загрузчик оригинала — цепочка `if (name == "dexterity_max") ... else if (...)`: подошедшая ни к
 //! одной ветке строка нигде не пишется, без лога. Этот читатель не роняет загрузку для строки,
-//! которая [`UnitInv`] (пока) не нужна (`all_visible_when_moves_unlimited`),
-//! но не выбрасывает её молча: нераспознанное имя попадает в [`UnitInvLoad::unrecognized`] по
+//! которой оригинал не знает (опечатка в оверлее данных), но не выбрасывает её молча: нераспознанное имя попадает в [`UnitInvLoad::unrecognized`] по
 //! конвенции крейта «диагностировать, а не терять» ([`crate::logic::inventory::Instantiated::unresolved`],
 //! [`crate::logic::spawn_runtime::SpawnProblem`]). Нужная строка, ОТСУТСТВУЮЩАЯ в файле, — жёсткий отказ:
 //! глобалы, которые пишет загрузчик оригинала, лежат в `.data` с начальными значениями (умолчание
@@ -232,6 +232,103 @@ pub struct UnitInv {
     pub strength_accuracy_max: i32,
     /// Ключ `accuracy+drive_max`; нет в файле — значение образа.
     pub accuracy_drive_max: i32,
+
+    /// Остальные 17 ключей читателя `sub_531020` ([`UnitInvExtra`]): у каждого есть умолчание
+    /// образа, отсутствие строки не ошибка.
+    pub extra: UnitInvExtra,
+}
+
+/// 17 ключей `sub_531020`, которые порт прежде держал константами по месту использования.
+///
+/// `{ДИЗ 0x531020..0x53239F}`: у каждого ключа своя ветка цепочки `if (name == "...")`, парсер
+/// `sub_4060B0` (`>> int`) или `sub_41B580` (`>> float`) и одна запись в глобал. Строки нет — глобал
+/// остаётся с начальным значением `.data` (или нулём `.bss`), оригинал ничего не пишет и не жалуется:
+/// поэтому у всех полей умолчание [`Self::IMAGE`], снятое байтами образа по адресу записи. Флаги
+/// (`all_visible_when_moves_unlimited`, `money`) — `>> int` и `setne` в байт.
+///
+/// В поставках ни одного из этих ключей нет, кроме `all_visible_when_moves_unlimited` (`1` у
+/// ремастера и «Власти Закона»; у доремастера файла `unit_inv.txt` нет вовсе).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UnitInvExtra {
+    /// Потолок восстановления точности за ход. `{ДИЗ 0x531AD3..0x531ADB}` → `dword_703EF4`
+    /// (`.data` 20); читают `sub_530710` (`0x530836`, шаг 2 начала хода) и `sub_51FED0` (`0x51FEE1`).
+    pub accuracy_per_turn: i32,
+    /// `{ДИЗ 0x531B11..0x531B19}` → `dword_703EF8` (`.data` 20). Читателей в `.text` нет.
+    pub dexterity_per_turn: i32,
+    /// Доля попаданий в голову. `{ДИЗ 0x531B5F}` → `dword_703EFC` (`.data` 0.1); читает `sub_584AF0`
+    /// (`0x584AFC`).
+    pub head_hit_prb: f32,
+    /// Доля попаданий в руки. `{ДИЗ 0x531BA8}` → `dword_703F00` (`.data` 0.2); `sub_584AF0`
+    /// (`0x584B0C`).
+    pub hands_hit_prb: f32,
+    /// Доля попаданий в ноги. `{ДИЗ 0x531BF1}` → `dword_703F04` (`.data` 0.3); `sub_584AF0`
+    /// (`0x584B35`).
+    pub legs_hit_prb: f32,
+    /// `{ДИЗ 0x531C3A}` → `dword_703F08` (`.data` 0.5). Читателей нет: тело — остаток после трёх зон.
+    pub body_hit_prb: f32,
+    /// Множитель штрафа морали за гибель своего. `{ДИЗ 0x531CC4}` → `dword_703F10` (`.data` 40);
+    /// `sub_5274C0` (`0x5274FD`: `neg`, `cvtdq2ps`).
+    pub friendly_death_morale_factor: i32,
+    /// `{ДИЗ 0x531D02}` → `dword_703F14` (`.data` 10). Читателей нет.
+    pub morale_increase_factor: i32,
+    /// Делитель шанса ответного выстрела. `{ДИЗ 0x531D48}` → `dword_703F18` (`.data` 25.0);
+    /// `sub_528110` (`0x52830F divss`).
+    pub react_prb_factor: f32,
+    /// Очков хода за килограмм поднятого с земли. `{ДИЗ 0x531D91}` → `dword_703F1C` (`.data` 1.0);
+    /// `sub_5275C0` (`0x52762D`), `sub_5278D0` (`0x5278E8`).
+    pub pick_up_mps_per_kg: f32,
+    /// Делитель цены снапа. `{ДИЗ 0x531DDA}` → `dword_703F20` (`.data` 2.5); `sub_537EF0`
+    /// (`0x537F0B divss`), `sub_53AFE0` (`0x53B933`).
+    pub snapshot_mps_factor: f32,
+    /// Делитель цены очереди. `{ДИЗ 0x531E23}` → `dword_703F24` (`.data` 1.5); `sub_537EF0`
+    /// (`0x537F27`), `sub_53AFE0` (`0x53B972`).
+    pub autoshot_mps_factor: f32,
+    /// Множитель правила разрыва тела. `{ДИЗ 0x5321F5}` → `dword_70FC44` (`.bss`, 0); `sub_584D60`
+    /// (`0x584E7F mulss`).
+    pub explosion_damage_factor: f32,
+    /// Цена обмена местами. `{ДИЗ 0x532236}` → `dword_703F58` (`.data` 8); `sub_52E470`,
+    /// `sub_564D90` (`0x56555C`). Обмена местами в порте нет — поле пока не читается.
+    pub movepoints_for_swap: i32,
+    /// `{ДИЗ 0x532276 setne}` → `byte_70FC48` (`.bss`, 0); читает только `sub_554D50` — слот 6
+    /// `VisMapDetails::UnlimitedMovesSpectator` (vtable `0x693098`). Этого класса в порте нет —
+    /// поле пока не читается.
+    pub all_visible_when_moves_unlimited: bool,
+    /// Счёт денег включён. `{ДИЗ 0x5322B8 setne}` → `byte_703F5C` (`.data` 1); `sub_52BCE0`,
+    /// `sub_52C360`, `sub_52F9E0` ([`crate::logic::trade::Purse`]).
+    pub money: bool,
+    /// Стартовые деньги отряда. `{ДИЗ 0x5322F5}` → `dword_703F60` (`.data` 100); `sub_52BAD0`,
+    /// `sub_52C360`, `sub_52F6B0`.
+    pub start_money: i32,
+}
+
+impl UnitInvExtra {
+    /// Начальные значения глобалов образа `kdgame.exe` по адресам записи (доки полей): то, с чем
+    /// оригинал играет, когда строки в файле нет.
+    pub const IMAGE: UnitInvExtra = UnitInvExtra {
+        accuracy_per_turn: 20,
+        dexterity_per_turn: 20,
+        head_hit_prb: 0.1,
+        hands_hit_prb: 0.2,
+        legs_hit_prb: 0.3,
+        body_hit_prb: 0.5,
+        friendly_death_morale_factor: 40,
+        morale_increase_factor: 10,
+        react_prb_factor: 25.0,
+        pick_up_mps_per_kg: 1.0,
+        snapshot_mps_factor: 2.5,
+        autoshot_mps_factor: 1.5,
+        explosion_damage_factor: 0.0,
+        movepoints_for_swap: 8,
+        all_visible_when_moves_unlimited: false,
+        money: true,
+        start_money: 100,
+    };
+}
+
+impl Default for UnitInvExtra {
+    fn default() -> Self {
+        UnitInvExtra::IMAGE
+    }
 }
 
 impl UnitInv {
@@ -246,16 +343,14 @@ impl UnitInv {
     }
 }
 
-/// Что возвращает [`load`]: 33 типизированных поля плюс каждое имя строки, которое читатель видел,
+/// Что возвращает [`load`]: типизированные поля плюс каждое имя строки, которое читатель видел,
 /// но не типизирует — диагностика, не молчаливая потеря и не ошибка (модульный док).
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnitInvLoad {
     pub inv: UnitInv,
-    /// Имена строк вне полей [`UnitInv`], в порядке файла.
-    /// На поставляемом файле непусто (1 строка:
-    /// `all_visible_when_moves_unlimited`, точный список — корпусная проверка
-    /// `tests/logic_movepoints.rs`); ПУСТОЙ список значил бы, что файл сжался до охвата модуля, а
-    /// не что что-то сломалось.
+    /// Имена строк вне полей [`UnitInv`], в порядке файла. Читатель знает все 58 ключей
+    /// `sub_531020`, поэтому на поставляемых файлах список пуст (корпусная проверка
+    /// `tests/logic_movepoints.rs`); непустой — имя, которого не знает и оригинал.
     pub unrecognized: Vec<String>,
 }
 
@@ -392,6 +487,23 @@ struct RawUnitInv {
     strength_wisdom_max: Option<i32>,
     strength_accuracy_max: Option<i32>,
     accuracy_drive_max: Option<i32>,
+    accuracy_per_turn: Option<i32>,
+    dexterity_per_turn: Option<i32>,
+    head_hit_prb: Option<f32>,
+    hands_hit_prb: Option<f32>,
+    legs_hit_prb: Option<f32>,
+    body_hit_prb: Option<f32>,
+    friendly_death_morale_factor: Option<i32>,
+    morale_increase_factor: Option<i32>,
+    react_prb_factor: Option<f32>,
+    pick_up_mps_per_kg: Option<f32>,
+    snapshot_mps_factor: Option<f32>,
+    autoshot_mps_factor: Option<f32>,
+    explosion_damage_factor: Option<f32>,
+    movepoints_for_swap: Option<i32>,
+    all_visible_when_moves_unlimited: Option<bool>,
+    money: Option<bool>,
+    start_money: Option<i32>,
 }
 
 /// Типизирует вывод [`parse_rows`] в [`UnitInvLoad`]; вынесено из [`load`], чтобы тест проверял
@@ -530,6 +642,48 @@ fn scan_rows(rows: &[(String, String)]) -> Result<(RawUnitInv, Vec<String>), Uni
             "accuracy+drive_max" => {
                 raw.accuracy_drive_max = Some(integer("accuracy+drive_max", value)?)
             }
+            "accuracy_per_turn" => {
+                raw.accuracy_per_turn = Some(integer("accuracy_per_turn", value)?);
+            }
+            "dexterity_per_turn" => {
+                raw.dexterity_per_turn = Some(integer("dexterity_per_turn", value)?);
+            }
+            "head_hit_prb" => raw.head_hit_prb = Some(number("head_hit_prb", value)?),
+            "hands_hit_prb" => raw.hands_hit_prb = Some(number("hands_hit_prb", value)?),
+            "legs_hit_prb" => raw.legs_hit_prb = Some(number("legs_hit_prb", value)?),
+            "body_hit_prb" => raw.body_hit_prb = Some(number("body_hit_prb", value)?),
+            "friendly_death_morale_factor" => {
+                raw.friendly_death_morale_factor =
+                    Some(integer("friendly_death_morale_factor", value)?);
+            }
+            "morale_increase_factor" => {
+                raw.morale_increase_factor = Some(integer("morale_increase_factor", value)?);
+            }
+            "react_prb_factor" => {
+                raw.react_prb_factor = Some(number("react_prb_factor", value)?);
+            }
+            "pick_up_mps_per_kg" => {
+                raw.pick_up_mps_per_kg = Some(number("pick_up_mps_per_kg", value)?);
+            }
+            "snapshot_mps_factor" => {
+                raw.snapshot_mps_factor = Some(number("snapshot_mps_factor", value)?);
+            }
+            "autoshot_mps_factor" => {
+                raw.autoshot_mps_factor = Some(number("autoshot_mps_factor", value)?);
+            }
+            "explosion_damage_factor" => {
+                raw.explosion_damage_factor = Some(number("explosion_damage_factor", value)?);
+            }
+            "movepoints_for_swap" => {
+                raw.movepoints_for_swap = Some(integer("movepoints_for_swap", value)?);
+            }
+            // Флаги: `>> int`, затем `setne` в байт (`{ДИЗ 0x532276}`, `{ДИЗ 0x5322B8}`).
+            "all_visible_when_moves_unlimited" => {
+                raw.all_visible_when_moves_unlimited =
+                    Some(integer("all_visible_when_moves_unlimited", value)? != 0);
+            }
+            "money" => raw.money = Some(integer("money", value)? != 0),
+            "start_money" => raw.start_money = Some(integer("start_money", value)?),
             _ => unrecognized.push(name.clone()),
         }
     }
@@ -628,8 +782,49 @@ impl RawUnitInv {
                 .strength_accuracy_max
                 .unwrap_or(STRENGTH_ACCURACY_MAX_DEFAULT),
             accuracy_drive_max: raw.accuracy_drive_max.unwrap_or(ACCURACY_DRIVE_MAX_DEFAULT),
+            extra: raw.extra(),
         };
         Ok(inv)
+    }
+}
+
+impl RawUnitInv {
+    /// [`UnitInvExtra`]: каждое поле — строка файла или значение образа ([`UnitInvExtra::IMAGE`]).
+    fn extra(&self) -> UnitInvExtra {
+        let image = UnitInvExtra::IMAGE;
+        UnitInvExtra {
+            accuracy_per_turn: self.accuracy_per_turn.unwrap_or(image.accuracy_per_turn),
+            dexterity_per_turn: self.dexterity_per_turn.unwrap_or(image.dexterity_per_turn),
+            head_hit_prb: self.head_hit_prb.unwrap_or(image.head_hit_prb),
+            hands_hit_prb: self.hands_hit_prb.unwrap_or(image.hands_hit_prb),
+            legs_hit_prb: self.legs_hit_prb.unwrap_or(image.legs_hit_prb),
+            body_hit_prb: self.body_hit_prb.unwrap_or(image.body_hit_prb),
+            friendly_death_morale_factor: self
+                .friendly_death_morale_factor
+                .unwrap_or(image.friendly_death_morale_factor),
+            morale_increase_factor: self
+                .morale_increase_factor
+                .unwrap_or(image.morale_increase_factor),
+            react_prb_factor: self.react_prb_factor.unwrap_or(image.react_prb_factor),
+            pick_up_mps_per_kg: self.pick_up_mps_per_kg.unwrap_or(image.pick_up_mps_per_kg),
+            snapshot_mps_factor: self
+                .snapshot_mps_factor
+                .unwrap_or(image.snapshot_mps_factor),
+            autoshot_mps_factor: self
+                .autoshot_mps_factor
+                .unwrap_or(image.autoshot_mps_factor),
+            explosion_damage_factor: self
+                .explosion_damage_factor
+                .unwrap_or(image.explosion_damage_factor),
+            movepoints_for_swap: self
+                .movepoints_for_swap
+                .unwrap_or(image.movepoints_for_swap),
+            all_visible_when_moves_unlimited: self
+                .all_visible_when_moves_unlimited
+                .unwrap_or(image.all_visible_when_moves_unlimited),
+            money: self.money.unwrap_or(image.money),
+            start_money: self.start_money.unwrap_or(image.start_money),
+        }
     }
 }
 
@@ -840,9 +1035,110 @@ all_visible_when_moves_unlimited\t1\r\n\
     }
 
     #[test]
-    fn a_row_outside_the_known_thirty_two_is_diagnosed_not_dropped_silently() {
+    fn a_row_unknown_to_the_original_is_diagnosed_not_dropped_silently() {
         let load = fixture_load();
-        assert_eq!(load.unrecognized, ["all_visible_when_moves_unlimited"]);
+        assert!(load.unrecognized.is_empty(), "{:?}", load.unrecognized);
+        let mut rows = parse_rows(FIXTURE.as_bytes()).expect("parse");
+        rows.push(("bogus_key".to_owned(), "1".to_owned()));
+        assert_eq!(build(&rows).expect("build").unrecognized, ["bogus_key"]);
+    }
+
+    /// Значения образа по адресам записи `sub_531020` (байты `.data`; `.bss` — ноль). Поставляемый
+    /// файл несёт из 17 ключей только `all_visible_when_moves_unlimited 1`.
+    #[test]
+    fn the_seventeen_extra_keys_fall_back_to_the_image_bytes() {
+        let image = UnitInvExtra::IMAGE;
+        // 0x703EF4/F8 = 14 00 00 00; 0x703EFC/F00/F04/F08 = CDCCCC3D/CDCC4C3E/9A99993E/0000003F.
+        assert_eq!(
+            (image.accuracy_per_turn, image.dexterity_per_turn),
+            (20, 20)
+        );
+        assert_eq!(f32::from_bits(0x3DCC_CCCD), image.head_hit_prb);
+        assert_eq!(f32::from_bits(0x3E4C_CCCD), image.hands_hit_prb);
+        assert_eq!(f32::from_bits(0x3E99_999A), image.legs_hit_prb);
+        assert_eq!(f32::from_bits(0x3F00_0000), image.body_hit_prb);
+        // 0x703F10/14 = 28/0A; 0x703F18/1C/20/24 = 0000C841/0000803F/00002040/0000C03F.
+        assert_eq!(image.friendly_death_morale_factor, 40);
+        assert_eq!(image.morale_increase_factor, 10);
+        assert_eq!(f32::from_bits(0x41C8_0000), image.react_prb_factor);
+        assert_eq!(f32::from_bits(0x3F80_0000), image.pick_up_mps_per_kg);
+        assert_eq!(f32::from_bits(0x4020_0000), image.snapshot_mps_factor);
+        assert_eq!(f32::from_bits(0x3FC0_0000), image.autoshot_mps_factor);
+        // 0x70FC44/48 — за сырым концом `.data`: ноль. 0x703F58/5C/60 = 08/01/64.
+        assert_eq!(image.explosion_damage_factor, 0.0);
+        assert!(!image.all_visible_when_moves_unlimited);
+        assert_eq!(image.movepoints_for_swap, 8);
+        assert!(image.money);
+        assert_eq!(image.start_money, 100);
+
+        let extra = fixture_load().inv.extra;
+        assert_eq!(
+            extra,
+            UnitInvExtra {
+                all_visible_when_moves_unlimited: true,
+                ..image
+            }
+        );
+    }
+
+    /// ⛔ Краснеет, если хоть один из 17 ключей снова станет константой: каждое поле обязано взять
+    /// значение строки файла, отличное от образа.
+    #[test]
+    fn every_extra_key_is_read_from_the_file() {
+        let mut rows = parse_rows(FIXTURE.as_bytes()).expect("parse");
+        for (key, value) in [
+            ("accuracy_per_turn", "7"),
+            ("dexterity_per_turn", "9"),
+            ("head_hit_prb", "0.25"),
+            ("hands_hit_prb", "0.15"),
+            ("legs_hit_prb", "0.05"),
+            ("body_hit_prb", "0.55"),
+            ("friendly_death_morale_factor", "12"),
+            ("morale_increase_factor", "3"),
+            ("react_prb_factor", "50.5"),
+            ("pick_up_mps_per_kg", "0.5"),
+            ("snapshot_mps_factor", "4.0"),
+            ("autoshot_mps_factor", "3.0"),
+            ("explosion_damage_factor", "0.75"),
+            ("movepoints_for_swap", "11"),
+            ("all_visible_when_moves_unlimited", "0"),
+            ("money", "0"),
+            ("start_money", "777"),
+        ] {
+            rows.push((key.to_owned(), value.to_owned()));
+        }
+        let load = build(&rows).expect("build");
+        assert!(load.unrecognized.is_empty());
+        assert_eq!(
+            load.inv.extra,
+            UnitInvExtra {
+                accuracy_per_turn: 7,
+                dexterity_per_turn: 9,
+                head_hit_prb: 0.25,
+                hands_hit_prb: 0.15,
+                legs_hit_prb: 0.05,
+                body_hit_prb: 0.55,
+                friendly_death_morale_factor: 12,
+                morale_increase_factor: 3,
+                react_prb_factor: 50.5,
+                pick_up_mps_per_kg: 0.5,
+                snapshot_mps_factor: 4.0,
+                autoshot_mps_factor: 3.0,
+                explosion_damage_factor: 0.75,
+                movepoints_for_swap: 11,
+                all_visible_when_moves_unlimited: false,
+                money: false,
+                start_money: 777,
+            }
+        );
+    }
+
+    /// Флаги — `>> int` и `setne` (`{ДИЗ 0x532276}`, `{ДИЗ 0x5322B8}`): любое ненулевое целое — да.
+    #[test]
+    fn the_flags_are_any_nonzero_integer() {
+        let mut rows = parse_rows(FIXTURE.as_bytes()).expect("parse");
+        rows.push(("money".to_owned(), "5".to_owned()));
+        assert!(build(&rows).expect("build").inv.extra.money);
     }
 
     /// Кровь: ключ `blood` ТИПИЗОВАН (гейт декали смерти `sub_546CC0`), шипнутое `1` доезжает до

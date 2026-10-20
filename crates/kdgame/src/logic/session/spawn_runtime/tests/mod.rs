@@ -39,6 +39,8 @@ fn person(name: &str) -> PersonInfo {
         cannot_dismiss: false,
         can_swap: false,
         can_use_scuba: false,
+        ai_min_damage: 0.5,
+        ai_min_accuracy: 70,
     }
 }
 

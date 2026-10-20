@@ -327,16 +327,11 @@ pub const ASSAULT_STANDOFF: f32 = 5.0;
 /// `ai_min_damage` из `people.txt` / 100. `sub_5193A0` пишет дефолт `0x005195CF mov dword ptr
 /// [ebx+0x1a0], 0x42480000` (`50.0f`), из файла перезаписывает только при наличии колонки
 /// (`0051B8D0_sub_51B8D0.c:821`, `dword_703144`) и масштабирует `0x0051A5C7 mulss xmm0, [0x6822EC]`
-/// (`0a d7 23 3c` = `f32(0.01)`). В поставляемом `people.txt` колонок `ai_*` нет (24 колонки):
-/// каждое тело на дефолте, `50.0 * f32(0.01)` = `0.5f`; поэтому константа, а не колонка
-/// `super::people`. Соседний `ai[+420]` (дефолт `70`, `0x005195D9 mov dword ptr [ebx + 0x1a4],
+/// (`0a d7 23 3c` = `f32(0.01)`). Колонку читает [`crate::logic::people::read_ai_columns`], значение
+/// тела — [`HexComparator::with_min_damage`]; эта константа — умолчание без колонки,
+/// `50.0 * f32(0.01)` = `0.5f` (в поставках колонок `ai_*` нет). Соседний `ai[+420]` (дефолт `70`, `0x005195D9 mov dword ptr [ebx + 0x1a4],
 /// 0x46`, `ai_min_accuracy`) относится к ключу K3 ([`HexComparator::assault_prefers`]).
 pub const AI_MIN_DAMAGE_DEFAULT: f32 = 0.5;
-
-/// `ai[+420]`: минимальная точность в процентах, ниже которой `sub_5B6130` объявляет позицию негодной (ключ K3).
-/// Дефолт пишется `0x005195D9 mov dword ptr [ebx + 0x1a4], 0x46` (= 70), колонка `ai_min_accuracy` (`sub_51B8D0`);
-/// на поставляемом `people.txt` колонок `ai_*` нет. Сравнение в `5B6130` целочисленное: `sub_527930(...) < ai[+420] → false`.
-pub const AI_MIN_ACCURACY_DEFAULT: i32 = 70;
 
 /// Какое из четырёх тел `operator()` использовать. Всё остальное общее (конструктор `sub_5B3110`,
 /// генератор кандидатов, фильтр, редуктор), так что класс ИИ по манере ходьбы — это только этот enum.
@@ -439,6 +434,14 @@ impl HexComparator {
     ) -> Self {
         self.armament = armament;
         self.damage_fall_off_factor = damage_fall_off_factor;
+        self
+    }
+
+    /// Порог урона клетки `ai[+416]` — колонка `ai_min_damage` строки тела
+    /// ([`crate::logic::people::read_ai_columns`]); без вызова — умолчание [`AI_MIN_DAMAGE_DEFAULT`].
+    #[must_use]
+    pub const fn with_min_damage(mut self, damage_frac: f32) -> Self {
+        self.damage_frac = damage_frac;
         self
     }
 

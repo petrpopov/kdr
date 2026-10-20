@@ -184,10 +184,6 @@ pub fn percent_as_int(percent: f32) -> i32 {
 /// Наибольший процент, который сообщает оригинал: `100.0f` по VA `0x682AC4`.
 pub const ACCURACY_MAX: f32 = 100.0;
 
-/// Предел восстановления точности за ход: PE-глобал `0x703EF4` = `20` (int), сосед `accuracy_fall_factor` (`0x703EF0`). Шаг 2 `sub_530710`: точность получает `H[65] + min(config_recovery, H[68])`. В отличие от [`UnitInv::accuracy_fall_factor`],
-/// ключа в `unit_inv.txt` НЕТ: это голая константа образа (читателя ключа в поставке не найдено, авторские значения конфига не затираем).
-pub const ACCURACY_RECOVERY_LIMIT: i32 = 20;
-
 /// Наибольшее значение ползунка YOLO `port.yolo.run_accuracy_penalty`, в процентах.
 pub const RUN_PENALTY_MAX_PERCENT: i64 = 300;
 
@@ -195,7 +191,7 @@ pub const RUN_PENALTY_MAX_PERCENT: i64 = 300;
 /// `d = min(trunc((счётчик - 1) * accuracy_fall_factor), действующая_точность)`, с нулём снизу.
 /// `percent` — множитель YOLO `{ОТСТ решение владельца}`: `100` даёт ровно формулу оригинала
 /// (умножение на `1.0` точно), `0` — штрафа нет, `200` — вдвое больше. Восстановление
-/// ([`ACCURACY_RECOVERY_LIMIT`] за ход) не трогается: больший долг просто снимается дольше.
+/// (`accuracy_per_turn` за ход, [`crate::logic::unit_inv::UnitInvExtra::accuracy_per_turn`]) не трогается: больший долг просто снимается дольше.
 #[must_use]
 pub fn run_accuracy_fall(
     entered_hexes: u32,
@@ -324,6 +320,7 @@ mod tests {
             strength_wisdom_max: 220,
             strength_accuracy_max: 190,
             accuracy_drive_max: 250,
+            extra: crate::logic::unit_inv::UnitInvExtra::IMAGE,
         }
     }
 

@@ -63,8 +63,9 @@
 //! ```
 //!
 //! `explosion_damage_base` — ключ `unit_inv.txt` (глобал `0x703F54`, `70`, как `.data`-дефолт
-//! `70.0f`); `explosion_damage_factor` — глобал `0x70FC44`, в файле строки НЕТ, `.bss` = 0: правило
-//! — плоское `total >= 70` ([`EXPLOSION_DAMAGE_FACTOR`]). По биту `0x200000` ветвится
+//! `70.0f`); `explosion_damage_factor` — глобал `0x70FC44` того же файла, в поставках строки НЕТ,
+//! `.bss` = 0: правило — плоское `total >= 70`
+//! ([`crate::logic::unit_inv::UnitInvExtra::explosion_damage_factor`]). По биту `0x200000` ветвится
 //! [`crate::logic::death::corpse_fate`]: потерявшее 70+ очков за ОДНО событие тело РАЗОРВАНО и снимается
 //! `sub_546430` со сцены, без трупа и добычи ([`tears_the_body_apart`]).
 //!
@@ -527,10 +528,6 @@ pub fn apply_tech_block(
     }
 }
 
-/// `explosion_damage_factor`, второй член правила разрыва (док модуля). Ноль, не догадка: ключ есть в цепочке читателя `sub_531020` и пишет глобал `0x70FC44`, но `Scripts/pol/unit_inv.txt` строки для него нет, глобал в `.bss`
-/// (инициализатора нет), а `sub_584D60` единственный другой, кто его трогает. Константа названа, чтобы правило читалось как двухчленное сравнение оригинала.
-pub const EXPLOSION_DAMAGE_FACTOR: f32 = 0.0;
-
 /// Состояние, которое `info->vtable[6]` получает, когда тело получило урон и выжило. Числа оригинала; что каждое рисует, не прочитано; `CorpseState` в [`crate::logic::death`] — `3` через тот же слот.
 ///
 /// Код едет в [`attack::BulletResolved::reaction`](crate::logic::combat::attack::BulletResolved::reaction) и читается `GameScene::apply_bullet_arrival`: `Light` заказывает жертве строку `Hurt`, `Heavy` — `Fall` (переводчик кодов `sub_545CF0`, `shoot_activity::anim_action`).
@@ -572,13 +569,13 @@ pub fn tears_the_body_apart_with(total_damage: i32, base: f32, factor: f32) -> b
     total >= total * factor + base
 }
 
-/// Рвёт ли событие урона тело на константах данных: `total >= 70`. Читает `explosion_damage_base` из таблицы и в паре с [`EXPLOSION_DAMAGE_FACTOR`], который таблица не переопределяет. Ответ `true` вешает на тело [`crate::logic::death::VANISH_BIT`], и при гибели с ним ни трупа, ни дропа.
+/// Рвёт ли событие урона тело по `unit_inv.txt`: `explosion_damage_base` и `explosion_damage_factor` (`{ДИЗ 0x584E7F mulss xmm0, [0x70FC44]}`; в поставках строки нет, `.bss` 0 — правило `total >= 70`). Ответ `true` вешает на тело [`crate::logic::death::VANISH_BIT`], и при гибели с ним ни трупа, ни дропа.
 #[must_use]
 pub fn tears_the_body_apart(total_damage: i32, inv: &UnitInv) -> bool {
     tears_the_body_apart_with(
         total_damage,
         inv.explosion_damage_base,
-        EXPLOSION_DAMAGE_FACTOR,
+        inv.extra.explosion_damage_factor,
     )
 }
 

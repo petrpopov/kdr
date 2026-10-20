@@ -131,6 +131,7 @@ fn shipped_inv() -> UnitInv {
         strength_wisdom_max: 220,
         strength_accuracy_max: 190,
         accuracy_drive_max: 250,
+        extra: kdgame::logic::unit_inv::UnitInvExtra::IMAGE,
     }
 }
 
