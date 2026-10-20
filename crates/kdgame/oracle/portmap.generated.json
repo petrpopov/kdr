@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12560,
+  "entries": 12558,
   "distinct_addresses": 5371,
-  "distinct_symbols": 3663,
+  "distinct_symbols": 3661,
   "wired_false": 165,
   "verified_gold": 581,
-  "verified_test": 5753,
-  "verified_none": 6226,
+  "verified_test": 5752,
+  "verified_none": 6225,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1333,7 +1333,7 @@
   {
    "rva_fn": "sub_403F60",
    "ours": "logic::shot::TracerMask::level_query_flags",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:133",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:123",
    "role": "ОТДЕЛЬНОЕ слово флагов, которое `sub_5208F0` выводит из сырой маски для запроса геометрии:",
    "verified": "test",
    "wired": false,
@@ -9702,7 +9702,7 @@
   {
    "rva_fn": "sub_444CB0",
    "ours": "logic::shot::muzzle_world",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:153",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:143",
    "role": "Дульный срез в мире: `barrel_local` через ЛОКАЛЬНУЮ матрицу кости оружия, затем МИРОВУЮ матрицу",
    "verified": "test",
    "wired": true,
@@ -14159,7 +14159,7 @@
   {
    "rva_fn": "sub_45C370",
    "ours": "level::scene::ui::screens::GameScene::description_picture",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:109",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:114",
    "role": "Картинка предмета и квадрат `image_place` окна описания (абсолютные пиксели): `sub_45C370` кладёт картинку `pictures/interface/inventory/<item_shader>.tga` по центру этого квадрата. `None` — окно закрыто или у предмета н",
    "verified": "test",
    "wired": true,
@@ -14533,7 +14533,7 @@
   {
    "rva_fn": "sub_45D0F0",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:675",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:684",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -15447,7 +15447,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:675",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:684",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -15458,7 +15458,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:661",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:670",
    "role": "Монитор персоны: `sub_461C70` создаёт шесть (`this+88 .. this+135`).",
    "verified": "none",
    "wired": true,
@@ -15469,7 +15469,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:664",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:673",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -15513,7 +15513,7 @@
   {
    "rva_fn": "sub_461E06",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:664",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:673",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -15535,7 +15535,7 @@
   {
    "rva_fn": "sub_461E4F",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:664",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:673",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -15591,7 +15591,7 @@
   {
    "rva_fn": "sub_463200",
    "ours": "level::scene::ui::screens::MESSAGE_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:667",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:676",
    "role": "≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): настоящая панель сообщений — вложенный `Dialog` с `textbox` и двумя стрелками скролла. Окно оригинала — справа-снизу (`230,215,630,480`, `link=right_bottom`); слев",
    "verified": "none",
    "wired": true,
@@ -15624,7 +15624,7 @@
   {
    "rva_fn": "sub_4637F0",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:664",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:673",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -18346,7 +18346,7 @@
   {
    "rva_fn": "sub_470E40",
    "ours": "level::scene::state::database::Database::tab_states",
-   "at": "crates/kdgame/src/level/scene/state/database.rs:339",
+   "at": "crates/kdgame/src/level/scene/state/database.rs:344",
    "role": "Состояние четырёх кнопок под-вкладок: погашена (2) у пустого архива, зажата (1) у активной, норма (0) у остальных — `sub_470E40` + `sub_471260`.",
    "verified": "none",
    "wired": true,
@@ -18357,7 +18357,7 @@
   {
    "rva_fn": "sub_471260",
    "ours": "level::scene::state::database::Database::tab_states",
-   "at": "crates/kdgame/src/level/scene/state/database.rs:339",
+   "at": "crates/kdgame/src/level/scene/state/database.rs:344",
    "role": "Состояние четырёх кнопок под-вкладок: погашена (2) у пустого архива, зажата (1) у активной, норма (0) у остальных — `sub_470E40` + `sub_471260`.",
    "verified": "none",
    "wired": true,
@@ -18676,7 +18676,7 @@
   {
    "rva_fn": "sub_473E10",
    "ours": "level::scene::ui::screens::HIDDEN_MOVEMENT_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:670",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:679",
    "role": "≙ собственная таблица занавеса, `Scripts/interface/HiddenMovementScreen.txt` — лист, который читает `sub_473E10`. НЕ в [`IN_GAME_SCREENS`]: игрок такой рамки не открывает, а его два виджета переподвешиваются конструкторо",
    "verified": "none",
    "wired": true,
@@ -23716,7 +23716,7 @@
   {
    "rva_fn": "sub_4816D0",
    "ours": "level::scene::ui::screens::GameScene::open_screen",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:542",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:551",
    "role": "≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) как её зовёт игра: поставить внутриигровой экран поверх HUD или снять его через [`GameScreenState::None`](crate::logic::screens::GameScreenState::None). Отказывает состоянию, ",
    "verified": "test",
    "wired": true,
@@ -23727,7 +23727,7 @@
   {
    "rva_fn": "sub_4816D0",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:675",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:684",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -24035,7 +24035,7 @@
   {
    "rva_fn": "sub_484100",
    "ours": "logic::slots::CELL_TAKEN",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:112",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:107",
    "role": "Ячейка, занятая ПРЕДМЕТОМ.",
    "verified": "test",
    "wired": true,
@@ -24398,7 +24398,7 @@
   {
    "rva_fn": "sub_485470",
    "ours": "logic::slots::CELL_TAKEN",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:112",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:107",
    "role": "Ячейка, занятая ПРЕДМЕТОМ.",
    "verified": "test",
    "wired": true,
@@ -24684,7 +24684,7 @@
   {
    "rva_fn": "sub_486080",
    "ours": "logic::slots::CELL_ALWAYS_BUSY",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:116",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:111",
    "role": "Ячейка, занятая НАВСЕГДА, — колонки `region0..region3` строки таблицы слотов, `sub_486080` с",
    "verified": "none",
    "wired": true,
@@ -28683,7 +28683,7 @@
   {
    "rva_fn": "sub_4993C0",
    "ours": "logic::shot::TracerMask",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:80",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:70",
    "role": "Одна маска построения `ShotTracer`: `sub_4993C0` распаковывает младшие биты в булевы `+96..+101`",
    "verified": "test",
    "wired": true,
@@ -32820,7 +32820,7 @@
   {
    "rva_fn": "sub_4B6890",
    "ours": "logic::shot::muzzle_world",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:153",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:143",
    "role": "Дульный срез в мире: `barrel_local` через ЛОКАЛЬНУЮ матрицу кости оружия, затем МИРОВУЮ матрицу",
    "verified": "test",
    "wired": true,
@@ -46548,7 +46548,7 @@
   {
    "rva_fn": "sub_514BA0",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -49753,7 +49753,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "logic::slots::kind::GRENADE",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:125",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:120",
    "role": "Граната. Доказан `sub_516A10(storage, 4)`.",
    "verified": "test",
    "wired": true,
@@ -50138,7 +50138,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "level::scene::ui::inventory_clicks::GameScene::apply_implant_writer",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:369",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:370",
    "role": "≙ `sub_516F50(H, group, item)` — писатель имплантов: предмет kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6 (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` ",
    "verified": "none",
    "wired": true,
@@ -50800,7 +50800,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::ui::inventory_clicks::GameScene::apply_implant_writer",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:369",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:370",
    "role": "≙ `sub_516F50(H, group, item)` — писатель имплантов: предмет kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6 (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` ",
    "verified": "none",
    "wired": true,
@@ -50987,7 +50987,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "logic::slots::kind::IMPLANT",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:127",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:122",
    "role": "Имплант. Доказан `sub_52D0E0` группа 6 и `sub_516F50`.",
    "verified": "test",
    "wired": true,
@@ -55640,7 +55640,7 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "logic::shot::TracerMask::level_query_flags",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:133",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:123",
    "role": "ОТДЕЛЬНОЕ слово флагов, которое `sub_5208F0` выводит из сырой маски для запроса геометрии:",
    "verified": "test",
    "wired": false,
@@ -58569,7 +58569,7 @@
   {
    "rva_fn": "sub_5275C0",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -58591,7 +58591,7 @@
   {
    "rva_fn": "sub_5275DC",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -58602,7 +58602,7 @@
   {
    "rva_fn": "sub_5275F0",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -58613,7 +58613,7 @@
   {
    "rva_fn": "sub_527607",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -58624,7 +58624,7 @@
   {
    "rva_fn": "sub_527616",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -58635,7 +58635,7 @@
   {
    "rva_fn": "sub_527623",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -58646,7 +58646,7 @@
   {
    "rva_fn": "sub_527625",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -58657,7 +58657,7 @@
   {
    "rva_fn": "sub_52762D",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -58668,7 +58668,7 @@
   {
    "rva_fn": "sub_527659",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -58679,7 +58679,7 @@
   {
    "rva_fn": "sub_527669",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -59450,7 +59450,7 @@
   {
    "rva_fn": "sub_527F80",
    "ours": "logic::slots::rules::ItemFacts",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:352",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:360",
    "role": "Предмет так, как его видят геттеры `sub_527F80`.",
    "verified": "test",
    "wired": true,
@@ -59461,7 +59461,7 @@
   {
    "rva_fn": "sub_527F80",
    "ours": "logic::slots::rules::Refusal",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:273",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:277",
    "role": "Код отказа, который `sub_527F80` кладёт в пятый аргумент.",
    "verified": "test",
    "wired": true,
@@ -59483,8 +59483,8 @@
   {
    "rva_fn": "sub_527F80",
    "ours": "logic::slots::rules::Taker",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:339",
-   "role": "Тот, кто берёт предмет, — три поля, которые `sub_527F80` спрашивает у персонажа.",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:343",
+   "role": "Тот, кто берёт предмет: поля, которые `sub_527F80` спрашивает у персонажа, плюс коэффициент цены подъёма.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_527F80",
@@ -59494,7 +59494,7 @@
   {
    "rva_fn": "sub_527F80",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -59505,7 +59505,7 @@
   {
    "rva_fn": "sub_527FA1",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -59527,7 +59527,7 @@
   {
    "rva_fn": "sub_527FF9",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -59538,7 +59538,7 @@
   {
    "rva_fn": "sub_52802E",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -59549,7 +59549,7 @@
   {
    "rva_fn": "sub_528052",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -59571,7 +59571,7 @@
   {
    "rva_fn": "sub_528061",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -59593,7 +59593,7 @@
   {
    "rva_fn": "sub_5280A0",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -59615,7 +59615,7 @@
   {
    "rva_fn": "sub_5280E2",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -59758,7 +59758,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:248",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -60957,7 +60957,7 @@
   {
    "rva_fn": "sub_529D10",
    "ours": "logic::item_card::damage_text",
-   "at": "crates/kdgame/src/logic/gear/item_card.rs:32",
+   "at": "crates/kdgame/src/logic/gear/item_card.rs:34",
    "role": "`число (тип)` — `sub_529D10(тип, 0)`: короткое название типа урона в скобках после числа.",
    "verified": "none",
    "wired": true,
@@ -62552,7 +62552,7 @@
   {
    "rva_fn": "sub_52BD10",
    "ours": "logic::slots::rules::refusal_message",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:323",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:327",
    "role": "`sub_52BD10` (`0x52BD10`) — код отказа в ключ `Scripts/Logic/str_res.txt`. Таблица переходов",
    "verified": "test",
    "wired": true,
@@ -62563,7 +62563,7 @@
   {
    "rva_fn": "sub_52C080",
    "ours": "logic::slots::rules::refusal_message",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:323",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:327",
    "role": "`sub_52BD10` (`0x52BD10`) — код отказа в ключ `Scripts/Logic/str_res.txt`. Таблица переходов",
    "verified": "test",
    "wired": true,
@@ -62607,7 +62607,7 @@
   {
    "rva_fn": "sub_52C360",
    "ours": "level::scene::ui::inventory_clicks::GameScene::take_corpse_shelf_item",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:793",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:795",
    "role": "Хвост взятия с полки трупа — общий для клика по слоту `S_GROUND` ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]). Деньги (kind 64) — в кошелёк отряда (`sub_52C360`, тот же исход, что ",
    "verified": "none",
    "wired": true,
@@ -62618,7 +62618,7 @@
   {
    "rva_fn": "sub_52C360",
    "ours": "level::scene::ui::inventory_clicks::GameScene::take_from_box",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:826",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:828",
    "role": "Забрать из активного окна-хранилища ПРЯМО В РЮКЗАК бойца — общая цепочка [`Self::pick_up_from_ground`] (`facts_for` → `can_take` → `mp_cost` → `insert`, группа «рюкзак»); деньги — в кошелёк отряда (`sub_52C360`). Клик по",
    "verified": "none",
    "wired": true,
@@ -62904,7 +62904,7 @@
   {
    "rva_fn": "sub_52CC20",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -62981,7 +62981,7 @@
   {
    "rva_fn": "sub_52CC90",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -63113,7 +63113,7 @@
   {
    "rva_fn": "sub_52D030",
    "ours": "logic::slots::kind::FIREARM",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:121",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:116",
    "role": "Огнестрельное оружие. Доказан `sub_52D030`: патрон это `2`, ствол — `1`.",
    "verified": "test",
    "wired": true,
@@ -63223,7 +63223,7 @@
   {
    "rva_fn": "sub_52D0E0",
    "ours": "logic::slots::kind::IMPLANT",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:127",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:122",
    "role": "Имплант. Доказан `sub_52D0E0` группа 6 и `sub_516F50`.",
    "verified": "test",
    "wired": true,
@@ -63234,7 +63234,7 @@
   {
    "rva_fn": "sub_52D0E0",
    "ours": "logic::slots::kind::MONEY",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:131",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:126",
    "role": "Деньги. `sub_52D0E0` отвергает их ДО таблицы переходов: их нельзя положить никуда.",
    "verified": "test",
    "wired": true,
@@ -63245,7 +63245,7 @@
   {
    "rva_fn": "sub_52D0E0",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -63278,7 +63278,7 @@
   {
    "rva_fn": "sub_52D12D",
    "ours": "logic::slots::kind::HANDS_SET",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:150",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:145",
    "role": "Множество типов, принимаемое группой `Hands`: `0x52D12D`, шесть сравнений подряд.",
    "verified": "test",
    "wired": true,
@@ -63608,7 +63608,7 @@
   {
    "rva_fn": "sub_52E540",
    "ours": "level::scene::tactical::item_actions::TreatmentVerdict",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:461",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:463",
    "role": "Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`) и пишет вторую строку подсказки курсора ([`GameScene::cursor_hint_lines`], слот подсказк",
    "verified": "test",
    "wired": true,
@@ -63663,7 +63663,7 @@
   {
    "rva_fn": "sub_52E620",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -64037,7 +64037,7 @@
   {
    "rva_fn": "sub_52F380",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:248",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -65225,23 +65225,12 @@
   {
    "rva_fn": "sub_531020",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
    "cited_as": "sub_531020",
    "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_531020",
-   "ours": "logic::slots::PICK_UP_MPS_PER_KG",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:100",
-   "role": "`pick_up_mps_per_kg`, `dword_703F1C`.",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_531020",
-   "kind": "const",
    "noisy_symbol": false
   },
   {
@@ -65654,7 +65643,7 @@
   {
    "rva_fn": "sub_534A40",
    "ours": "logic::slots::kind::CAMERA",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:137",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:132",
    "role": "Камера: `CameraInfo` (`{ДИЗ 0x534A40: push 0x100}`).",
    "verified": "test",
    "wired": true,
@@ -65698,7 +65687,7 @@
   {
    "rva_fn": "sub_534D60",
    "ours": "logic::slots::kind::KEY",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:135",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:130",
    "role": "Ключ: `KeyInfo` (`{ДИЗ 0x534D60: push 0x80}`).",
    "verified": "none",
    "wired": true,
@@ -65731,7 +65720,7 @@
   {
    "rva_fn": "sub_535070",
    "ours": "logic::slots::kind::SCANNER",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:141",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:136",
    "role": "Сканер/прибор с выключателем: `ScannerInfo` (`{ДИЗ 0x535070: push 0x400}`).",
    "verified": "test",
    "wired": true,
@@ -65764,7 +65753,7 @@
   {
    "rva_fn": "sub_535160",
    "ours": "logic::slots::kind::SHIELD",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:139",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:134",
    "role": "Щит: `ShieldInfo` (`{ДИЗ 0x535160: push 0x200}`).",
    "verified": "test",
    "wired": true,
@@ -65896,7 +65885,7 @@
   {
    "rva_fn": "sub_5369AE",
    "ours": "logic::slots::kind::MEDIKIT",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:133",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:128",
    "role": "Аптечка: `MedikitInfo` (`{ДИЗ 0x5369AE: push 0x20}`).",
    "verified": "test",
    "wired": true,
@@ -66634,7 +66623,7 @@
   {
    "rva_fn": "sub_537EF0",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -66645,7 +66634,7 @@
   {
    "rva_fn": "sub_537F0B",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -66656,7 +66645,7 @@
   {
    "rva_fn": "sub_537F27",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -66678,7 +66667,7 @@
   {
    "rva_fn": "sub_537F34",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -67020,7 +67009,7 @@
   {
    "rva_fn": "sub_537FF0",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -67196,7 +67185,7 @@
   {
    "rva_fn": "sub_538050",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:248",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -67382,19 +67371,8 @@
   },
   {
    "rva_fn": "sub_53AFE0",
-   "ours": "logic::shot::SNAPSHOT_MP_FACTOR",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:62",
-   "role": "Значение образа делителя снапа (`snapshot_mps_factor`, `dword_703F20` = `2.5f`).",
-   "verified": "test",
-   "wired": true,
-   "cited_as": "sub_53AFE0",
-   "kind": "const",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_53AFE0",
    "ours": "logic::shot::burst_available",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:198",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:188",
    "role": "КНОПОЧНЫЙ гейт очереди, `sub_573180` → `sub_53BBB0`: можно ли ПОСТАВИТЬ ствол в режим очереди —",
    "verified": "test",
    "wired": true,
@@ -67405,7 +67383,7 @@
   {
    "rva_fn": "sub_53AFE0",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -67416,7 +67394,7 @@
   {
    "rva_fn": "sub_53AFE0",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -67427,7 +67405,7 @@
   {
    "rva_fn": "sub_53B802",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -67438,7 +67416,7 @@
   {
    "rva_fn": "sub_53B83B",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -67449,7 +67427,7 @@
   {
    "rva_fn": "sub_53B841",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -67516,7 +67494,7 @@
   {
    "rva_fn": "sub_53BBB0",
    "ours": "logic::shot::burst_available",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:198",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:188",
    "role": "КНОПОЧНЫЙ гейт очереди, `sub_573180` → `sub_53BBB0`: можно ли ПОСТАВИТЬ ствол в режим очереди —",
    "verified": "test",
    "wired": true,
@@ -67527,7 +67505,7 @@
   {
    "rva_fn": "sub_53BBB0",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -67604,7 +67582,7 @@
   {
    "rva_fn": "sub_53BC40",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -67736,7 +67714,7 @@
   {
    "rva_fn": "sub_53C3B0",
    "ours": "logic::item_card::effect_type_text",
-   "at": "crates/kdgame/src/logic/gear/item_card.rs:37",
+   "at": "crates/kdgame/src/logic/gear/item_card.rs:39",
    "role": "Название типа эффекта импланта — `sub_53C3B0`: ключ `tip_*` по номеру канала, `tip_unknown` для остального.",
    "verified": "none",
    "wired": true,
@@ -68297,7 +68275,7 @@
   {
    "rva_fn": "sub_5401D0",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -75111,7 +75089,7 @@
   {
    "rva_fn": "sub_550B40",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:675",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:684",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -79750,7 +79728,7 @@
   {
    "rva_fn": "sub_55D980",
    "ours": "logic::shot::CURSOR_MASK",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:74",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:64",
    "role": "Маска, с которой `sub_55D980` строит трассировщик КУРСОРА; лежит рядом для сравнения и проверки,",
    "verified": "test",
    "wired": true,
@@ -80620,7 +80598,7 @@
   {
    "rva_fn": "sub_5658F0",
    "ours": "level::scene::tactical::item_actions::TreatmentVerdict",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:461",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:463",
    "role": "Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`) и пишет вторую строку подсказки курсора ([`GameScene::cursor_hint_lines`], слот подсказк",
    "verified": "test",
    "wired": true,
@@ -81236,7 +81214,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:248",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -82426,7 +82404,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:248",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -82679,7 +82657,7 @@
   {
    "rva_fn": "sub_569350",
    "ours": "level::scene::tactical::item_actions::TreatmentVerdict",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:461",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:463",
    "role": "Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`) и пишет вторую строку подсказки курсора ([`GameScene::cursor_hint_lines`], слот подсказк",
    "verified": "test",
    "wired": true,
@@ -87489,7 +87467,7 @@
   {
    "rva_fn": "sub_573180",
    "ours": "logic::shot::burst_available",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:198",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:188",
    "role": "КНОПОЧНЫЙ гейт очереди, `sub_573180` → `sub_53BBB0`: можно ли ПОСТАВИТЬ ствол в режим очереди —",
    "verified": "test",
    "wired": true,
@@ -87500,7 +87478,7 @@
   {
    "rva_fn": "sub_573180",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -98225,7 +98203,7 @@
   {
    "rva_fn": "sub_58D960",
    "ours": "level::scene::ui::screens::GameScene::journal_unread_sections",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:464",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:473",
    "role": "«Есть непрочитанное» по разделам журнала `[database, journal, navigation]` — slot1 листов формы: database `sub_58D9B0` (какой-то юнит имеет непрочитанную запись), journal `sub_58D960` (запись дневника с flag & 1), naviga",
    "verified": "none",
    "wired": true,
@@ -98269,7 +98247,7 @@
   {
    "rva_fn": "sub_58D9B0",
    "ours": "level::scene::ui::screens::GameScene::journal_unread_sections",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:464",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:473",
    "role": "«Есть непрочитанное» по разделам журнала `[database, journal, navigation]` — slot1 листов формы: database `sub_58D9B0` (какой-то юнит имеет непрочитанную запись), journal `sub_58D960` (запись дневника с flag & 1), naviga",
    "verified": "none",
    "wired": true,
@@ -98280,7 +98258,7 @@
   {
    "rva_fn": "sub_58D9E0",
    "ours": "level::scene::ui::screens::GameScene::journal_unread_sections",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:464",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:473",
    "role": "«Есть непрочитанное» по разделам журнала `[database, journal, navigation]` — slot1 листов формы: database `sub_58D9B0` (какой-то юнит имеет непрочитанную запись), journal `sub_58D960` (запись дневника с flag & 1), naviga",
    "verified": "none",
    "wired": true,
@@ -98291,7 +98269,7 @@
   {
    "rva_fn": "sub_58D9F0",
    "ours": "level::scene::ui::screens::GameScene::journal_unread_sections",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:464",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:473",
    "role": "«Есть непрочитанное» по разделам журнала `[database, journal, navigation]` — slot1 листов формы: database `sub_58D9B0` (какой-то юнит имеет непрочитанную запись), journal `sub_58D960` (запись дневника с flag & 1), naviga",
    "verified": "none",
    "wired": true,
@@ -106494,7 +106472,7 @@
   {
    "rva_fn": "sub_5B06C0",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -106516,7 +106494,7 @@
   {
    "rva_fn": "sub_5B06D0",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -106549,7 +106527,7 @@
   {
    "rva_fn": "sub_5B0720",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -106571,7 +106549,7 @@
   {
    "rva_fn": "sub_5B0730",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -107407,7 +107385,7 @@
   {
    "rva_fn": "sub_5B27D0",
    "ours": "level::scene::tactical::item_actions::PickUp",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:437",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:439",
    "role": "Чем кончилась попытка подобрать предмет с земли (`GameScene::pick_up_from_ground`). [`PickUp::Refused`] несёт КОД оригинала и ключ `str_res` — то, что `sub_5B27D0` показал бы игроку строкой; без этого «не подобралось» не",
    "verified": "test",
    "wired": true,
@@ -107539,7 +107517,7 @@
   {
    "rva_fn": "sub_5B2F50",
    "ours": "logic::slots::kind::AMMO",
-   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:123",
+   "at": "crates/kdgame/src/logic/gear/slots/mod.rs:118",
    "role": "Боеприпас. Доказан `sub_5B2F50` (слипаются только стопки типа `2`).",
    "verified": "test",
    "wired": true,
@@ -110565,7 +110543,7 @@
   {
    "rva_fn": "sub_5B6E20",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:248",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -112581,7 +112559,7 @@
   {
    "rva_fn": "sub_5B9E60",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -113528,7 +113506,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:248",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -113539,7 +113517,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -113627,7 +113605,7 @@
   {
    "rva_fn": "sub_5BA857",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -113638,7 +113616,7 @@
   {
    "rva_fn": "sub_5BA8C6",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -113649,7 +113627,7 @@
   {
    "rva_fn": "sub_5BA8D0",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -113704,7 +113682,7 @@
   {
    "rva_fn": "sub_5BA990",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -113803,7 +113781,7 @@
   {
    "rva_fn": "sub_5BA9C0",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -115389,7 +115367,7 @@
   {
    "rva_fn": "sub_5BDE90",
    "ours": "logic::shot::LINE_OF_FIRE_MASK",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:70",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:60",
    "role": "Маска, с которой `sub_5BDE90` строит трассировщик линии огня — таблица в модульном доке.",
    "verified": "test",
    "wired": false,
@@ -117914,7 +117892,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
@@ -130345,7 +130323,7 @@
   {
    "rva_fn": "sub_6812B8",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -130411,7 +130389,7 @@
   {
    "rva_fn": "sub_68195C",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -133417,7 +133395,7 @@
   {
    "rva_fn": "sub_690F90",
    "ours": "logic::slots::rules::refusal_message",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:323",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:327",
    "role": "`sub_52BD10` (`0x52BD10`) — код отказа в ключ `Scripts/Logic/str_res.txt`. Таблица переходов",
    "verified": "test",
    "wired": true,
@@ -133428,7 +133406,7 @@
   {
    "rva_fn": "sub_690FA4",
    "ours": "logic::slots::rules::refusal_message",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:323",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:327",
    "role": "`sub_52BD10` (`0x52BD10`) — код отказа в ключ `Scripts/Logic/str_res.txt`. Таблица переходов",
    "verified": "test",
    "wired": true,
@@ -133439,7 +133417,7 @@
   {
    "rva_fn": "sub_690FB4",
    "ours": "logic::slots::rules::refusal_message",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:323",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:327",
    "role": "`sub_52BD10` (`0x52BD10`) — код отказа в ключ `Scripts/Logic/str_res.txt`. Таблица переходов",
    "verified": "test",
    "wired": true,
@@ -133450,7 +133428,7 @@
   {
    "rva_fn": "sub_690FC4",
    "ours": "logic::slots::rules::refusal_message",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:323",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:327",
    "role": "`sub_52BD10` (`0x52BD10`) — код отказа в ключ `Scripts/Logic/str_res.txt`. Таблица переходов",
    "verified": "test",
    "wired": true,
@@ -133461,7 +133439,7 @@
   {
    "rva_fn": "sub_690FD4",
    "ours": "logic::slots::rules::refusal_message",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:323",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:327",
    "role": "`sub_52BD10` (`0x52BD10`) — код отказа в ключ `Scripts/Logic/str_res.txt`. Таблица переходов",
    "verified": "test",
    "wired": true,
@@ -133472,7 +133450,7 @@
   {
    "rva_fn": "sub_690FEC",
    "ours": "logic::slots::rules::refusal_message",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:323",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:327",
    "role": "`sub_52BD10` (`0x52BD10`) — код отказа в ключ `Scripts/Logic/str_res.txt`. Таблица переходов",
    "verified": "test",
    "wired": true,
@@ -133483,7 +133461,7 @@
   {
    "rva_fn": "sub_691004",
    "ours": "logic::slots::rules::refusal_message",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:323",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:327",
    "role": "`sub_52BD10` (`0x52BD10`) — код отказа в ключ `Scripts/Logic/str_res.txt`. Таблица переходов",
    "verified": "test",
    "wired": true,
@@ -133494,7 +133472,7 @@
   {
    "rva_fn": "sub_69101C",
    "ours": "logic::slots::rules::refusal_message",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:323",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:327",
    "role": "`sub_52BD10` (`0x52BD10`) — код отказа в ключ `Scripts/Logic/str_res.txt`. Таблица переходов",
    "verified": "test",
    "wired": true,
@@ -134772,7 +134750,7 @@
   {
    "rva_fn": "sub_697E28",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:224",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -136191,7 +136169,7 @@
   {
    "rva_fn": "sub_703F1C",
    "ours": "logic::slots::rules::mp_cost",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:228",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:231",
    "role": "`sub_5275C0` (`0x5275C0`) — сколько очков хода стоит операция.",
    "verified": "gold",
    "wired": true,
@@ -136202,7 +136180,7 @@
   {
    "rva_fn": "sub_703F20",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -136213,7 +136191,7 @@
   {
    "rva_fn": "sub_703F24",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:173",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -138381,7 +138359,7 @@
   {
    "rva_fn": "sub_7112EC",
    "ours": "logic::slots::rules::can_take",
-   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:382",
+   "at": "crates/kdgame/src/logic/gear/slots/rules.rs:390",
    "role": "`sub_527F80` (`0x527F80`) — главный предикат приёма предмета в группу хранилища. Порядок",
    "verified": "test",
    "wired": true,
