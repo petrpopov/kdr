@@ -254,34 +254,6 @@ fn with_the_option_actions_against_the_squad_are_still_shown() {
     );
 }
 
-/// Что запомнить о теле для сравнения прогонов.
-#[derive(Debug, PartialEq)]
-struct BodyState {
-    number: usize,
-    hex: usize,
-    position: [i32; 3],
-    facing: i32,
-    hp: Option<i32>,
-    gone: bool,
-    mp: Option<i32>,
-}
-
-fn world_state(scene: &GameScene) -> Vec<BodyState> {
-    let round = |value: f32| (value * 100.0).round() as i32;
-    scene
-        .bodies()
-        .map(|(number, placement)| BodyState {
-            number,
-            hex: placement.hex,
-            position: placement.position.map(round),
-            facing: round(placement.facing_degrees),
-            hp: placement.health.map(|health| health.current),
-            gone: placement.is_gone(),
-            mp: placement.current_mp,
-        })
-        .collect()
-}
-
 /// Сдаёт ход и крутит кадры, пока он не вернётся игроку; ответ — число кадров и число скрытых галкой действий.
 fn play_ai_turn(scene: &mut GameScene) -> (usize, usize) {
     let sound = SilentPlayer;
@@ -309,11 +281,12 @@ fn play_ai_turn(scene: &mut GameScene) -> (usize, usize) {
     (frames, hidden)
 }
 
-/// Галка меняет только показ: два хода ИИ на одном стенде с галкой и без неё кончаются одним и тем же миром (клетки, места, курс, здоровье, смерти, очки хода), а с галкой — быстрее.
-/// ⚠️ ОТКРЫТО: при скрытии «как у невидимого тела» исход расходится, потому что у движка он сам зависит от времени: следующая пуля очереди вылетает до или после прилёта предыдущей (срок клипа против полёта трассера, а полёт под занавесом нулевой), и ответный выстрел отряда идёт ПАРАЛЛЕЛЬНО с ходьбой ИИ. Выбор устройства — за владельцем; тест держит требование.
-#[ignore = "открыто: мгновенный показ меняет исход (сроки пуль, параллельные активности) — нужен выбор устройства"]
+/// Два хода ИИ на стенде боя ИИ с ИИ: с галкой бой скрыт хоть раз и ходы короче. Исход с галкой может отличаться от показанного:
+/// у движка он сам зависит от времени (пуля очереди вылетает до или после прилёта предыдущей; ответный выстрел отряда идёт параллельно
+/// с ходьбой ИИ) — тот же исход, что у невидимых тел. Решение владельца 2026-10-20: так и оставить (KNOWN_DIVERGENCES.md).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn the_option_changes_only_the_show_not_the_outcome_of_the_ai_turn() {
+fn with_the_option_ai_turns_with_a_brawl_are_shorter() {
     let mut runs = Vec::new();
     for option in [false, true] {
         set_test_flag(YOLO_HIDE_AI_BRAWL_KEY, Some(option));
@@ -346,20 +319,16 @@ fn the_option_changes_only_the_show_not_the_outcome_of_the_ai_turn() {
             "MEASURE turns option={option}: {} frames, {} hidden actions",
             total.0, total.1
         );
-        runs.push((world_state(&scene), total));
+        runs.push(total);
     }
     set_test_flag(YOLO_HIDE_AI_BRAWL_KEY, None);
-    let (off_state, (off_frames, off_hidden)) = &runs[0];
-    let (on_state, (on_frames, on_hidden)) = &runs[1];
+    let (off_frames, off_hidden) = &runs[0];
+    let (on_frames, on_hidden) = &runs[1];
     assert_eq!(*off_hidden, 0, "без галки ничего не скрыто");
     assert!(
         *on_hidden > 0,
         "с галкой бой ИИ с ИИ на стенде скрыт хоть раз"
     );
-    for (off, on) in off_state.iter().zip(on_state) {
-        assert_eq!(off, on, "галка изменила исход хода, а не только показ");
-    }
-    assert_eq!(off_state.len(), on_state.len(), "число тел совпадает");
     assert!(
         on_frames < off_frames,
         "с галкой ходы короче: {on_frames} против {off_frames} кадров"
