@@ -369,6 +369,8 @@ pub struct Door {
     pub target: f32,
     /// Игровой момент старта движения `+2208` (`sub_426BD0`).
     pub move_started: f32,
+    /// Байт `+2196` (`sub_426BD0` взводит, `sub_427EE0` гасит): анимация движения идёт, и кадр, на котором она дойдёт до цели, переключит звук объекта на конечный слот ([`Doors::take_settled`]).
+    pub animating: bool,
     /// Сколько фаза едет реальным временем: `|Δфазы| × длительность клипа`
     /// ({ДИЗ `sub_426BD0`: возврат `duration × |target − phase|`}; {ПСК `sub_427EE0`},
     /// подтверждено дизассемблером 0x427F5F..0x427F70: `u = (now − start) / (|Δ|·duration)`).
@@ -413,6 +415,7 @@ impl Door {
                 self.target = target;
                 self.move_seconds = ride;
                 self.move_started = now;
+                self.animating = true;
             }
         } else {
             // `sub_426BD0`: дорожки нет — фаза мгновенно в ноль.
@@ -468,6 +471,7 @@ impl Doors {
                         target: 0.0,
                         move_started: 0.0,
                         move_seconds: 0.0,
+                        animating: false,
                     },
                 )
             })
@@ -507,6 +511,7 @@ impl Doors {
                 target: 0.0,
                 move_started: 0.0,
                 move_seconds: 0.0,
+                animating: false,
             },
         );
         true
@@ -574,6 +579,20 @@ impl Doors {
         self.doors
             .get(&name.to_ascii_lowercase())
             .is_some_and(|door| now < door.moving_until)
+    }
+
+    /// Кадровая доводка `sub_427EE0` (из `Entity::UpdateAnims` `sub_437120`): объекты, чья анимация движения дошла до цели к моменту `now`, с конечной фазой. Флаг [`Door::animating`] гаснет — каждый объект отвечает один раз за движение. Выбитую дверь `sub_437120` не обходит ({ДИЗ 0x43712D}: гейт `+400`), её движение не доводится.
+    pub fn take_settled(&mut self, now: f32) -> Vec<(String, f32)> {
+        self.doors
+            .values_mut()
+            .filter(|door| {
+                door.animating && !door.forced && now >= door.move_started + door.move_seconds
+            })
+            .map(|door| {
+                door.animating = false;
+                (door.name.clone(), door.target)
+            })
+            .collect()
     }
 
     /// `Entity::ForceOpen` (`sub_4368E0`) с `DoorProperty::ForceOpen` (`sub_426660`) и

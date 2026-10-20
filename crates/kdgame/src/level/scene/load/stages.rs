@@ -510,6 +510,7 @@ impl LoadStages<'_> {
                         target: 0.0,
                         move_started: 0.0,
                         move_seconds: 0.0,
+                        animating: false,
                     },
                 )
             })

@@ -861,6 +861,8 @@ impl GameScene {
         );
         // Слот 1 `sounds=` объекта, если был открыт, слот 2, если закрыт: пара «начал двигаться» `sub_426BD0`, one-shot в `lodinamic` (`sub_410060`). Тот же вызов, что в `blow_doors_open`, но с реальным состоянием вместо зашитого «был закрыт».
         let slot = sound::object_motion_slot(if was_open { 1.0 } else { 0.0 });
+        // `sub_410060`: смена слота снимает прежний звук объекта — гул конечного слота ([`Self::settle_moving_objects`]) замолкает, когда объект снова поехал.
+        sound.stop_loop(sound::object_loop_key(name));
         let cue = level_objects
             .by_name(name)
             .map(|object| object.sounds[slot].as_str())
@@ -871,6 +873,36 @@ impl GameScene {
             sound.emit_at(group, &sound::plain_variant_path(cue), centre);
         }
         Some(DoorToggled { open, move_seconds })
+    }
+
+    /// Кадровая доводка движения объектов — `sub_427EE0` из `Entity::UpdateAnims` (`sub_437120`) {ДИЗ}: анимация дошла до цели — объект переключает звук на конечный слот `sub_410060(4 − (фаза ≠ 0))`: 3 осел открытым, 4 закрытым ([`sound::object_settled_slot`]). Оба слота зацикленные (`lodinamiccycled`, [`sound::object_slot_group`]), звучат, пока объект снова не поедет. Пустая строка слота — тишина (охрана `sub_410060`); у дверей данных там `none`, у проводов `prison` — `alarm/alarm_01`.
+    pub(in crate::level::scene) fn settle_moving_objects(&mut self) {
+        let now = self.world.clock_seconds;
+        for (name, target) in self.objects.doors.take_settled(now) {
+            let slot = sound::object_settled_slot(target);
+            let key = sound::object_loop_key(&name);
+            self.audio.sound.stop_loop(key);
+            let Some(group) = sound::object_slot_group(slot) else {
+                continue;
+            };
+            let cue = self
+                .objects
+                .level
+                .by_name(&name)
+                .map(|object| object.sounds[slot].clone())
+                .find(|cue| !cue.is_empty());
+            let centre = self
+                .objects
+                .level
+                .by_name(&name)
+                .next()
+                .map(|object| [object.world.0[12], object.world.0[13], object.world.0[14]]);
+            if let (Some(cue), Some(centre)) = (cue, centre) {
+                self.audio
+                    .sound
+                    .start_loop(key, group, &sound::plain_variant_path(&cue), centre);
+            }
+        }
     }
 
     /// Кусок `logic_depot` сейва: все полки менеджера, с остатком активного окна поверх (его копия новее записи менеджера).

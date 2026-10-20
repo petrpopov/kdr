@@ -342,3 +342,31 @@ fn the_cursor_names_a_closed_door_and_is_silent_over_an_open_one() {
         "над открытой дверью подписи нет"
     );
 }
+
+/// Доводка движения — `sub_427EE0` {ДИЗ}: створка дошла до цели, и кадр мира переключает звук двери на конечный зацикленный слот (`sub_410060(3)` — осела открытой). Пока едет — конечного звука нет; поехала снова — снят.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_door_that_finishes_its_swing_switches_to_its_settled_sound() {
+    let (mut scene, _) = h_house_beside_door05();
+    let key = crate::logic::sound::object_loop_key("door05");
+    assert!(scene.debug_use_at_cursor(), "дверь открыли");
+    assert!(
+        !scene.audio.sound.has_loop(key),
+        "пока створка едет, конечного звука нет"
+    );
+    let door = scene.objects.doors.get("door05").expect("door05").clone();
+    assert!(door.animating, "у door05 есть клип, движение заведено");
+    let mut ctx = crate::testkit::ctx();
+    let frame = std::time::Duration::from_millis(16);
+    for _ in 0..2_000 {
+        if scene.audio.sound.has_loop(key) {
+            break;
+        }
+        scene.tick(frame, &mut ctx);
+    }
+    assert!(
+        scene.audio.sound.has_loop(key),
+        "кадр мира довёл створку и включил конечный слот"
+    );
+    assert!(!scene.objects.doors.get("door05").expect("door05").animating);
+}
