@@ -714,7 +714,7 @@ impl Doors {
     /// property->IsClosed()` (`sub_436BC0`) отсутствует намеренно: она про подпись курсора, не клик
     /// (единственный читатель `sub_436BC0` — `sub_522080`, копирует подпись для `sub_567540`); клик
     /// (ветка по умолчанию `sub_567E20`) от неё не зависит, открытую дверь можно закрыть
-    /// ([`Self::toggle`]). Подпись курсора порт пока не рисует (`cursor_hint_lines`: только тела).
+    /// ([`Self::toggle`]). Подпись курсора — [`Self::is_closed`].
     #[must_use]
     pub fn is_usable(&self, name: &str, use_label: Option<&str>) -> bool {
         !self.cells.cells(name).is_empty()
@@ -726,8 +726,8 @@ impl Doors {
     /// У `sub_436BC0` один читатель, `sub_522080`, и у `sub_522080` один, `sub_567540` (подпись и меню курсора). Открытый
     /// объект курсору больше не предлагается, а клик ([`Self::is_usable`] плюс `use_permission`) работает,
     /// чтобы дверь можно было закрыть. Имя вне реестра не дверь: `false`.
+    /// Читатель — подпись курсора над объектом (`GameScene::object_hint_label`).
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn is_closed(&self, name: &str) -> bool {
         self.doors
             .get(&name.to_ascii_lowercase())

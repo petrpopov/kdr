@@ -232,6 +232,21 @@ impl LevelObject {
         }
     }
 
+    /// Подпись бюро (`gf_console`/`gf_store`) — запасная ветка `sub_567540`, когда `sub_436BC0` (`use && IsClosed`) отказал, а имя числится в бюро (`sub_578040`) {ДИЗ sub_567540}.
+    #[must_use]
+    pub fn bureau_caption(&self) -> Option<String> {
+        bureau_caption(self.database.is_some(), self.storage.is_some())
+    }
+
+    /// Ключ подписи из СВОЕЙ строки `use` (бит `+32 & 4`), без подстановки бюро: [`Self::use_label`] без `use` несёт подпись бюро, и различить их можно только так.
+    #[must_use]
+    pub fn own_use_label(&self) -> Option<&str> {
+        let bureau = self.bureau_caption();
+        self.use_label
+            .as_deref()
+            .filter(|label| Some(*label) != bureau.as_deref())
+    }
+
     /// Может ли игрок вообще взаимодействовать: есть `use` либо объект числится в бюро (`database`/`storage`, [`bureau_caption`]).
     #[must_use]
     pub fn is_usable(&self) -> bool {
