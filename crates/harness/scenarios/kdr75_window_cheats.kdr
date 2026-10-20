@@ -11,8 +11,14 @@
 # Карта h_sandbox [ДАН Spawn/h_sandbox.txt]: player (отряд, сторона 4, родной запас ОД 59)
 # и controller (enemy).
 
-launch -level h_sandbox -rngseed 4242 -nointro
+# `-possess-any` — отладочный флаг запуска: чит-клавиши Q/A/O/D работают только в режиме
+# разработчика порта (ключ `port.debug.enabled` или отладочный флаг, 59a67601,
+# `core::dev_mode`); прогонщик настроек машины не читает, ключа у него нет.
+launch -level h_sandbox -rngseed 4242 -nointro -possess-any
 wait screen game timeout 1800
+# Старт карты ставит акт в очередь: пока очередь непуста, форма игрока не тикается
+# ({ДИЗ 0x510260}, `game_form_held_by_script`, 781aa554) — клавиши до игры не доходят.
+wait until script_holds no timeout 900
 
 # A — здоровье отряда в 999 ПОВЕРХ родного максимума (кламп 0..=max обойдён только в чите).
 press A
