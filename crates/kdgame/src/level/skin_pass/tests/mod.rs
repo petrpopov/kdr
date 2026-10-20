@@ -3,37 +3,13 @@ use crate::level::assets::DecodedTexture;
 use crate::level::shader::BlendMode;
 use crate::model::skel::{Bone as SkelBone, PositionKey, RotationKey, Skel, Track};
 use crate::model::skn2::{BoneBind, Skin, SkinPiece, SkinVertex as SknVertex, Skinning};
+use crate::testkit::gpu::try_test_device as test_device;
 
 /// Вершинная структура совпадает с `array_stride` и `vertex_attr_array` пайплайна; дополненная или переставленная перекосила бы каждый треугольник.
 #[test]
 fn the_vertex_layout_is_tightly_packed() {
     assert_eq!(std::mem::size_of::<SkinVertex>(), 5 * 4);
     assert_eq!(std::mem::size_of::<MaterialUniform>(), 16);
-}
-
-fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    pollster::block_on(async {
-        let instance = wgpu::Instance::default();
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-            })
-            .await?;
-        adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("skin-pass-test"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: adapter.limits(),
-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
-                },
-                None,
-            )
-            .await
-            .ok()
-    })
 }
 
 /// Один кусок, одна вершина, целиком (вес `1.0`) на кость `"bone"` со смещением `(1, 0, 0)` — хватает, чтобы [`update_moves_the_deformed_vertex_when_the_clock_advances`] различил два момента; индекс — вырожденный треугольник (0,0,0): фикстура проверяет только деформацию.

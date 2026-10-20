@@ -9,6 +9,7 @@
 
 use crate::common::game_dir;
 use crate::common::gpu::test_device;
+use kdgame::testkit::gpu::{self, Target};
 use kdgame::testkit::key_down as press;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -20,7 +21,7 @@ use kdgame::logic::movement::walking_speed;
 use kdgame::logic::path::PassField;
 use kdgame::logic::spawn::Section;
 use kdgame::model::species::Action;
-use skin_ui::scene::{GpuFrame, GpuScene};
+use skin_ui::scene::GpuScene;
 use winit::keyboard::KeyCode;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -29,36 +30,7 @@ const HEIGHT: u32 = 240;
 
 /// Один настоящий кадр сцены — тот же `GpuScene::render`, что зовёт оконный драйвер.
 fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queue) {
-    let color = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("rebuild-color"),
-        size: wgpu::Extent3d {
-            width: WIDTH,
-            height: HEIGHT,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let view = color.create_view(&Default::default());
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let mut ctx = kdgame::testkit::ctx();
-    let mut frame = GpuFrame {
-        device,
-        queue,
-        encoder: &mut encoder,
-        color: &view,
-        format: FORMAT,
-        width: WIDTH,
-        height: HEIGHT,
-        scale_factor: 1.0,
-    };
-    scene.render(&mut ctx, &mut frame);
-    queue.submit([encoder.finish()]);
-    let _ = device.poll(wgpu::Maintain::Wait);
+    gpu::render_frame(scene, device, queue, Target::new(WIDTH, HEIGHT, FORMAT))
 }
 
 /// Один настоящий ТАКТ сцены — тот же `GpuScene::tick`, что зовёт оконный драйвер. Он и двигает
