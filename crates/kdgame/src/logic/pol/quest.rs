@@ -109,24 +109,6 @@ pub enum QuestState {
 }
 
 impl QuestState {
-    /// Имя из таблицы образа по `0x7115D0`.
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub const fn label(self) -> &'static str {
-        match self {
-            QuestState::NotStarted => "NotStarted",
-            QuestState::Started => "Started",
-            QuestState::ReadyToPass => "ReadyToPass",
-            QuestState::Passed => "Passed",
-            QuestState::Failed => "Failed",
-            QuestState::TaskDone => "TaskDone",
-            QuestState::Completed => "Completed",
-            QuestState::ReadyToFail => "ReadyToFail",
-            QuestState::ReadyToPassBad => "ReadyToPassBad",
-            QuestState::Destroyed => "Destroyed",
-        }
-    }
-
     /// Есть ли выход из состояния; у `Passed`, `Failed`, `Completed` нет.
     #[must_use]
     pub fn is_terminal(self) -> bool {
