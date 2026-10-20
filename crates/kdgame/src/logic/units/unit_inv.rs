@@ -1049,7 +1049,10 @@ all_visible_when_moves_unlimited\t1\r\n\
     fn the_seventeen_extra_keys_fall_back_to_the_image_bytes() {
         let image = UnitInvExtra::IMAGE;
         // 0x703EF4/F8 = 14 00 00 00; 0x703EFC/F00/F04/F08 = CDCCCC3D/CDCC4C3E/9A99993E/0000003F.
-        assert_eq!((image.accuracy_per_turn, image.dexterity_per_turn), (20, 20));
+        assert_eq!(
+            (image.accuracy_per_turn, image.dexterity_per_turn),
+            (20, 20)
+        );
         assert_eq!(f32::from_bits(0x3DCC_CCCD), image.head_hit_prb);
         assert_eq!(f32::from_bits(0x3E4C_CCCD), image.hands_hit_prb);
         assert_eq!(f32::from_bits(0x3E99_999A), image.legs_hit_prb);

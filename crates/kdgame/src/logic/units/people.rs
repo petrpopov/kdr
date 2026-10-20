@@ -196,6 +196,62 @@ pub struct PersonInfo {
     pub cannot_dismiss: bool,
     pub can_swap: bool,
     pub can_use_scuba: bool,
+    /// Доля полного урона, которую `AssaultHexComparator` требует сохранить в клетке (`person+0x1A0`).
+    /// Необязательная колонка `ai_min_damage` в процентах, `× f32(0.01)` — [`read_ai_columns`].
+    /// Ни в одной поставке колонки нет: у всех `0.5`.
+    pub ai_min_damage: f32,
+    /// Минимальный шанс попадания в процентах для годной позиции (`person+0x1A4`), колонка
+    /// `ai_min_accuracy` — [`read_ai_columns`]. В поставках колонки нет: у всех `70`.
+    pub ai_min_accuracy: i32,
+}
+
+/// Умолчание `person+0x1A0` до масштаба: `{ДИЗ 0x5195CF mov dword ptr [ebx+0x1a0], 0x42480000}` = `50.0f`.
+pub const AI_MIN_DAMAGE_PERCENT_DEFAULT: f32 = 50.0;
+
+/// Умолчание `person+0x1A4`: `{ДИЗ 0x5195D9 mov dword ptr [ebx+0x1a4], 0x46}` = `70`. Сравнение в
+/// `sub_5B6130` целочисленное: `sub_527930(...) < ai[+420] → позиция негодна`.
+pub const AI_MIN_ACCURACY_DEFAULT: i32 = 70;
+
+/// Колонки `ai_min_damage`/`ai_min_accuracy` строки `people.txt` → (`ai_min_damage` как доля,
+/// `ai_min_accuracy`).
+///
+/// `sub_51B8D0` ищет оба столбца по имени (`dword_703144` — `ai_min_damage`, `dword_70314C` —
+/// `ai_min_accuracy`), `sub_5193A0` читает строку:
+///
+/// ```text
+/// 0x519B56  mov ecx, [0x703144]   ; столбец ai_min_damage
+/// 0x519B5E  je  0x519BAB          ; нет столбца — поле остаётся 50.0
+/// ...       >> float (0x681844) в [ebx+0x1A0]
+/// 0x519BA5  mov ecx, [0x703144]   ; снова столбец ai_min_DAMAGE
+/// 0x519BAB  cmp [0x70314C], 0     ; есть ли столбец ai_min_accuracy
+/// 0x519BB4  mov ecx, [ecx]        ; ...но таблица и
+/// 0x519BB6  mov eax, [0x703148]   ; номер столбца — от ai_min_damage
+/// ...       >> int (0x68195C) в [ebx+0x1A4]
+/// 0x51A5BF  movss xmm0, [edi+0x1A0]
+/// 0x51A5C7  mulss xmm0, [0x6822EC]  ; × f32(0.01), безусловно
+/// ```
+///
+/// То есть `ai_min_accuracy` оригинал берёт из ЯЧЕЙКИ `ai_min_damage` (ошибка копирования в движке;
+/// переносится как есть). Неудачное чтение потока оставляет поле прежним. Столбец `ai_min_accuracy`
+/// без `ai_min_damage` у оригинала разыменовал бы ноль (`ecx = 0` на `0x519BB4`) — у порта
+/// остаётся умолчание {ВЫВ отступление: падение не переносим}.
+#[must_use]
+pub fn read_ai_columns(row: &Row<'_>) -> (f32, i32) {
+    let mut damage_percent = AI_MIN_DAMAGE_PERCENT_DEFAULT;
+    let mut accuracy = AI_MIN_ACCURACY_DEFAULT;
+    let has_damage_column = row.get("ai_min_damage").is_some();
+    if has_damage_column {
+        if let Some(value) = row.stream_f32_if_read("ai_min_damage") {
+            damage_percent = value;
+        }
+        if row.get("ai_min_accuracy").is_some() {
+            if let Some(value) = row.stream_i32_if_read("ai_min_damage") {
+                accuracy = value;
+            }
+        }
+    }
+    // `{ДИЗ 0x6822EC}` = `0a d7 23 3c` = `f32(0.01)`.
+    (damage_percent * 0.01_f32, accuracy)
 }
 
 /// Столбец `size` `tech.txt`: ровно эти четыре написания во всех 59 строках.
@@ -571,6 +627,7 @@ fn read<T>(
 }
 
 fn read_person(row: &Row<'_>) -> Result<PersonInfo, TableError> {
+    let (ai_min_damage, ai_min_accuracy) = read_ai_columns(row);
     Ok(PersonInfo {
         sys_name: row.required("sys_name")?.trim().to_owned(),
         name: row.required("name")?.trim().to_owned(),
@@ -612,6 +669,8 @@ fn read_person(row: &Row<'_>) -> Result<PersonInfo, TableError> {
         cannot_dismiss: parse_flag(row.required("cannot_dismiss")?),
         can_swap: parse_flag(row.required("can_swap")?),
         can_use_scuba: parse_flag(row.required("can_use_scuba")?),
+        ai_min_damage,
+        ai_min_accuracy,
     })
 }
 
@@ -1146,5 +1205,45 @@ view_bone",
         assert!(parse_flag(" yes "));
         assert!(!parse_flag(""));
         assert!(!parse_flag("no"));
+    }
+
+    /// Колонки `ai_*` по одной строке `sys_name<TAB>…`: результат [`read_ai_columns`].
+    fn ai_columns(header: &str, row: &str) -> (f32, i32) {
+        let text = format!("{header}\r\n{row}\r\n");
+        let table = Table::parse("people.txt", text.as_bytes()).expect("таблица");
+        let row = table.rows().next().expect("строка");
+        read_ai_columns(&row)
+    }
+
+    /// Без колонок (так во всех поставках) — умолчания `sub_5193A0`: `50 × 0.01` и `70`.
+    #[test]
+    fn without_ai_columns_the_thresholds_are_the_engine_defaults() {
+        assert_eq!(ai_columns("sys_name", "cop"), (0.5, 70));
+    }
+
+    /// ⛔ Краснеет, если колонка снова не читается: `ai_min_damage 30` → доля `0.3`.
+    #[test]
+    fn the_ai_min_damage_column_is_read_as_percent() {
+        let (damage, accuracy) = ai_columns("sys_name\tai_min_damage", "cop\t30");
+        assert_eq!(damage, 30.0 * 0.01_f32);
+        assert_eq!(accuracy, 70);
+        // Нечисловая ячейка — поток не прочитал, поле осталось.
+        assert_eq!(ai_columns("sys_name\tai_min_damage", "cop\t-").0, 0.5);
+    }
+
+    /// `{ДИЗ 0x519BAB..0x519BC1}`: при колонке `ai_min_accuracy` оригинал читает целое из ЯЧЕЙКИ
+    /// `ai_min_damage` — `ai_min_accuracy` получает `40`, а не `90`.
+    #[test]
+    fn ai_min_accuracy_is_read_from_the_ai_min_damage_cell_like_the_engine() {
+        let both = ai_columns("sys_name\tai_min_damage\tai_min_accuracy", "cop\t40\t90");
+        assert_eq!(both, (40.0 * 0.01_f32, 40));
+        // `>> int` по ячейке `12.5` берёт `12`.
+        let fractional = ai_columns("sys_name\tai_min_damage\tai_min_accuracy", "cop\t12.5\t90");
+        assert_eq!(fractional, (12.5 * 0.01_f32, 12));
+        // Только `ai_min_accuracy`: оригинал упал бы, порт оставляет умолчания.
+        assert_eq!(
+            ai_columns("sys_name\tai_min_accuracy", "cop\t90"),
+            (0.5, 70)
+        );
     }
 }

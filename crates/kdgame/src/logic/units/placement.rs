@@ -264,6 +264,16 @@ pub struct PopulationPlacement {
     pub fibre: f32,
     /// Колонка `levelup_rise` строки человека — очки характеристик за уровень (`sub_527530`, множитель `[identity+0x38]`, `{ДИЗ 0x519D15..0x519D4F}`). Снимок. 0 у не-людей.
     pub levelup_rise: i32,
+    /// `ai_min_damage` строки человека (`person+0x1A0`, доля): порог урона клетки у
+    /// `AssaultHexComparator` и годности позиции `sub_5B6130` (`sub_5B23E0(я)` → строка тела).
+    /// Снимок, как [`Self::fibre`]; разбор и ошибка оригинала — [`crate::logic::people::read_ai_columns`].
+    /// В поставках колонки нет — `0.5` у всех; сейвы без поля читаются с тем же значением.
+    #[serde(default = "default_ai_min_damage")]
+    pub ai_min_damage: f32,
+    /// `ai_min_accuracy` строки человека (`person+0x1A4`, проценты): порог шанса `sub_5B6130`.
+    /// В поставках колонки нет — `70`.
+    #[serde(default = "default_ai_min_accuracy")]
+    pub ai_min_accuracy: i32,
     /// Фракция `alignment.txt`, за которую воюет тело: `label` строки спавна выбирает строку
     /// `Scripts/Spawn/ai.txt`, её `subteam` — ключ `alignment.txt` (данные: все 51 различных
     /// `label` разрешаются в `ai.txt`, каждый не-`none` `subteam` объявлен в `alignment.txt`).
@@ -436,4 +446,14 @@ impl PopulationPlacement {
         let class = self.weapon_class.unwrap_or(hold::EMPTY_HANDS_CLASS);
         movepoints::can_run(self.wears_scuba, class, run_clips)
     }
+}
+
+/// Умолчание [`PopulationPlacement::ai_min_damage`] для сейвов без поля: `50.0 × f32(0.01)`.
+fn default_ai_min_damage() -> f32 {
+    crate::logic::people::AI_MIN_DAMAGE_PERCENT_DEFAULT * 0.01_f32
+}
+
+/// Умолчание [`PopulationPlacement::ai_min_accuracy`] для сейвов без поля.
+fn default_ai_min_accuracy() -> i32 {
+    crate::logic::people::AI_MIN_ACCURACY_DEFAULT
 }

@@ -330,6 +330,19 @@ impl<'a> Row<'a> {
             .unwrap_or(0))
     }
 
+    /// Необязательная колонка с семантикой `istream >> float`: `None`, когда колонки нет или чтение
+    /// не удалось (поле оригинала тогда остаётся, каким было).
+    #[must_use]
+    pub fn stream_f32_if_read(&self, column: &str) -> Option<f32> {
+        stream_prefix(self.get(column)?, true).and_then(|number| number.parse().ok())
+    }
+
+    /// Необязательная колонка с семантикой `istream >> int` ([`Row::stream_f32_if_read`]).
+    #[must_use]
+    pub fn stream_i32_if_read(&self, column: &str) -> Option<i32> {
+        stream_prefix(self.get(column)?, false).and_then(|number| number.parse().ok())
+    }
+
     fn error(&self, column: &str, value: Option<&str>) -> TableError {
         TableError {
             table: self.table.name.clone(),

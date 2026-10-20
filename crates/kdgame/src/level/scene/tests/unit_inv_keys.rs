@@ -55,7 +55,9 @@ fn the_reaction_roll_divides_by_unit_inv_react_prb_factor() {
     let mut scene = real_h_house();
     let reactor = scene
         .bodies()
-        .find(|(_, placement)| GameScene::body_weapon(placement, &scene.level.item_tables).is_some())
+        .find(|(_, placement)| {
+            GameScene::body_weapon(placement, &scene.level.item_tables).is_some()
+        })
         .map(|(index, _)| index)
         .expect("на h_house есть вооружённое тело");
     let walker = scene
@@ -87,7 +89,9 @@ fn a_death_penalises_morale_by_unit_inv_friendly_death_morale_factor() {
             })
             .map(|(index, _)| index)
             .expect("человек с моралью");
-        with_extra(&mut scene, |extra| extra.friendly_death_morale_factor = factor);
+        with_extra(&mut scene, |extra| {
+            extra.friendly_death_morale_factor = factor
+        });
         let placement = scene.body_mut(victim);
         placement.fibre = 0.5;
         let experience = placement.experience.as_mut().expect("мораль");
@@ -159,4 +163,41 @@ fn the_first_purse_comes_from_unit_inv_start_money_and_money() {
 
     let trade = GameScene::fresh_trade(None, None);
     assert_eq!(trade.purse.amount(), 100, "файл не прочитан — образ");
+}
+
+/// Колонка `ai_min_accuracy` `people.txt` (`person+0x1A4`) — порог шанса годной позиции
+/// `sub_5B6130` берётся у тела, а не константой 70.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn the_position_gate_reads_the_bodys_ai_min_accuracy() {
+    let mut scene = real_h_house();
+    let shooter = scene
+        .bodies()
+        .find(|(_, placement)| {
+            matches!(
+                GameScene::body_weapon(placement, &scene.level.item_tables),
+                Some((_, Some(_)))
+            )
+        })
+        .map(|(index, _)| index)
+        .expect("на h_house есть тело с заряженным стволом");
+    let victim = scene
+        .bodies()
+        .map(|(index, _)| index)
+        .find(|&index| index != shooter)
+        .expect("второе тело");
+    assert_eq!(
+        scene.body(shooter).ai_min_accuracy,
+        70,
+        "поставка: колонки нет"
+    );
+    // Порог урона выключен, чтобы решал только шанс.
+    scene.body_mut(shooter).ai_min_damage = -1.0e9;
+    let suitable =
+        |scene: &GameScene| scene.ai_position_suitable(scene.body(shooter), scene.body(victim));
+
+    scene.body_mut(shooter).ai_min_accuracy = i32::MIN;
+    assert!(suitable(&scene), "любой шанс не ниже i32::MIN");
+    scene.body_mut(shooter).ai_min_accuracy = i32::MAX;
+    assert!(!suitable(&scene), "никакой шанс не дотягивает до i32::MAX");
 }
