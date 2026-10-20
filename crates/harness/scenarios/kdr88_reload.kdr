@@ -20,7 +20,11 @@
 # патрон/без журнала/переполнение/не хватает ОД»): координаты предметов на листе
 # инвентаря заполняются проходом Fill (sub_5B2190) и для сценария не стабилизированы.
 
-launch -level h_house -rngseed 7 -nointro
+# `-notriggers`: вступление h_house держит очередь актов (реплики спецназа, автобусы), а пока
+# очередь непуста, форма игрока не тикается ({ДИЗ 0x510260}, `game_form_held_by_script`,
+# 781aa554) — клавиши до игры не доходят. Сценарий проверяет не сюжет, а механизм, поэтому
+# кампания пустая, как в kdr113.
+launch -level h_house -rngseed 7 -nointro -notriggers
 wait screen game timeout 1800
 sandbox freeze_ai on
 sandbox select player
