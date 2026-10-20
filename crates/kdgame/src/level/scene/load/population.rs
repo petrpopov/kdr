@@ -40,6 +40,8 @@ pub(in crate::level::scene) struct PopulationAssembly {
     /// Каждый `hold_model`, разрешённый в рисуемый вид, по нижнерегистровому логическому пути `.SKIN` ([`LevelData::prop_kinds`]).
     /// На уровень, а не на тело: одинаковое оружие у двух тел — ОДИН вид (кеш `resolve_character_kind`), а копия на тело не отвечала бы за перенесённый предмет.
     pub(in crate::level::scene) prop_kinds: BTreeMap<String, usize>,
+    /// Каждый разрешённый вид (тело, предмет, облик) по ключу кеша `resolve_character_kind` — нижнерегистровому логическому пути `.SKIN`. Номера — в общей нумерации видов уровня ([`ScriptedSpawn::kind_base`]); сцена держит это [`LevelData::kind_keys`], чтобы скриптовый проход сводил уже известную модель к её виду.
+    pub(in crate::level::scene) kind_keys: BTreeMap<String, usize>,
     /// Облики людей по `sys_name` ([`LevelData::person_skin_kinds`]).
     pub(in crate::level::scene) person_skin_kinds: BTreeMap<String, [Option<usize>; 6]>,
     /// `alignment.txt`: ИИ спрашивает его каждый кадр каждого хода компьютера ([`World::alignment`]).
@@ -210,6 +212,39 @@ pub(in crate::level::scene) struct ScriptedSpawn<'a> {
     pub(in crate::level::scene) extra_rows: &'a [crate::logic::spawn::SpawnEntry],
     /// {РЕШ YOLO} Ставить ТОЛЬКО [`Self::extra_rows`], без строк таблицы карты: водитель безоружной машины ([`crate::logic::dismount`]) берёт строку бойца, чей `sys_id` на карте может стоять и в строках с пустой фазой (`specops` на `h_house` — семь тел). В игре `false`.
     pub(in crate::level::scene) only_extra_rows: bool,
+    /// Виды, уже известные уровню ([`LevelData::kind_keys`]): проход сводит к ним знакомые модели, а не разбирает `.SKIN` и текстуры второй раз.
+    pub(in crate::level::scene) kind_keys: &'a BTreeMap<String, usize>,
+    /// Сколько видов у уровня уже есть ([`crate::level::gpu::PreparedLevel::character_kinds`]): первый новый вид прохода получит этот номер.
+    pub(in crate::level::scene) kind_base: usize,
+    /// Кеш клипов сцены ([`LevelData::clip_caches`]): проход начинает с уже разобранного.
+    pub(in crate::level::scene) clip_caches: &'a ClipCaches,
+    /// Таблицы заселения, прочитанные первым скриптовым проходом карты ([`LevelData::population_tables`]).
+    pub(in crate::level::scene) tables: &'a mut PopulationTablesCache,
+}
+
+/// Таблицы заселения скриптового прохода, прочитанные ОДИН раз на карту. Пак и правка данных за время карты не меняются, а `_bus_turn.act` зовёт `spawnz` каждый ход — без кеша каждый вызов заново распаковывал и разбирал люди/предметы/ИИ/фракции/панику/локализацию/шейдер видов.
+/// Диагностика чтения хранится рядом и отдаётся каждому проходу, как если бы он читал сам.
+#[derive(Default)]
+pub(in crate::level::scene) struct PopulationTablesCache {
+    loaded: Option<(Option<PopulationTables>, BTreeSet<String>)>,
+}
+
+impl PopulationTablesCache {
+    /// Таблицы карты `level_name` без подмены `-give` (скриптовый проход её не знает): из кеша, при первом вызове — чтением.
+    fn get_or_load(
+        &mut self,
+        assets: &Assets,
+        level_name: &str,
+        diagnostics: &mut BTreeSet<String>,
+    ) -> Option<PopulationTables> {
+        let (tables, notes) = self.loaded.get_or_insert_with(|| {
+            let mut notes = BTreeSet::new();
+            let tables = PopulationTables::load(assets, level_name, None, &mut notes);
+            (tables, notes)
+        });
+        diagnostics.extend(notes.iter().cloned());
+        tables.clone()
+    }
 }
 
 /// Один вызов заселения: окружение загрузки и приёмники, которые вызов дополняет. Генератор приходит снаружи: у движка он один на процесс (`crate::logic::rng`), его несёт сцена через все загрузки.
@@ -237,6 +272,7 @@ pub(in crate::level::scene) struct PopulationRequest<'a> {
 }
 
 /// Таблицы, которые заселение читает один раз: люди и техника, спавн, шейдер видов, предметы, ИИ, фракции и паника.
+#[derive(Clone)]
 struct PopulationTables {
     people: PeopleTables,
     level_thresholds: crate::logic::experience::LevelThresholds,
@@ -463,6 +499,7 @@ fn empty_assembly(squad: Squad) -> PopulationAssembly {
         level_thresholds: crate::logic::experience::LevelThresholds::parse(b"0")
             .expect("порог 0 читается"),
         prop_kinds: BTreeMap::new(),
+        kind_keys: BTreeMap::new(),
         person_skin_kinds: BTreeMap::new(),
         alignment: alignment::Alignment::default(),
         panic_table: panic::PanicTable::default(),
@@ -519,20 +556,30 @@ pub(in crate::level::scene) fn load_population(
         // `0x50C649` — «игроки инициализированы», локально 0.1 → глобально 0.55, текста нет.
         progress(ProgressTick::Logic(LogicStage::PlayersReady, 0.1));
     }
-    let Some(mut tables) = PopulationTables::load(assets, level_name, give, diagnostics) else {
+    let mut scripted = scripted;
+    let loaded = match scripted.as_mut() {
+        // Скриптовый проход `give` не знает (вызывающий подаёт `None`), поэтому кеш таблиц карты ему подходит.
+        Some(pass) => pass.tables.get_or_load(assets, level_name, diagnostics),
+        None => PopulationTables::load(assets, level_name, give, diagnostics),
+    };
+    let Some(mut tables) = loaded else {
         return empty_assembly(carried_squad(incoming));
     };
     // Сценарный проход приносит ЖИВУЮ занятость карты, загрузка уровня стартует с пустого набора ([`ScriptedSpawn`]). Генератор в обоих случаях один — переданный вызывающим (у движка один на процесс).
-    let (scripted_sys_id, scripted_occupancy) = match scripted {
+    let (scripted_sys_id, scripted_occupancy, known) = match scripted {
         Some(pass) => {
             if pass.only_extra_rows {
                 tables.table.entries = pass.extra_rows.to_vec();
             } else {
                 tables.table.entries.extend(pass.extra_rows.iter().cloned());
             }
-            (Some(pass.sys_id), Some(pass.occupied))
+            (
+                Some(pass.sys_id),
+                Some(pass.occupied),
+                Some((pass.kind_keys, pass.kind_base, pass.clip_caches)),
+            )
         }
-        None => (None, None),
+        None => (None, None, None),
     };
     // ОДНА `Occupancy` на загрузку: посадка приехавшего отряда берёт из неё первой, единственный проход спавна заполняет остаток из ТОГО ЖЕ набора — никто не сядет на гекс другого.
     let mut occupied = scripted_occupancy.unwrap_or_else(|| Occupancy::new(grid.hexes.len()));
@@ -663,6 +710,12 @@ pub(in crate::level::scene) fn load_population(
     }
     let trader_table = load_trader_table(assets, &placed_bodies, diagnostics);
     let mut drawing = BodyDrawing::new(assets, &tables, anispeed, placements.len());
+    if let Some((kind_keys, kind_base, clip_caches)) = known {
+        // Скриптовый проход продолжает нумерацию видов уровня и начинает с того, что уровень уже разобрал: знакомая модель получает свой прежний вид, а не второй.
+        drawing.kind_base = kind_base;
+        drawing.kind_cache = kind_keys.clone();
+        drawing.clip_caches = clip_caches.clone();
+    }
     // `.enumerate()` по тому же порядку `placed_bodies`, из которого собраны `placements`: так `walk_speed` пишется обратно в `placements[placement_index]` без второго ключа
     // (`hex`/`record` недостаточно уникальны: тела строки с `quantity > 1` делят `record`).
     for (placement_index, placed) in placed_bodies.iter().enumerate() {
@@ -688,6 +741,7 @@ pub(in crate::level::scene) fn load_population(
         drawn,
         stance_pools,
         prop_kinds,
+        kind_cache,
         person_skin_kinds,
         clip_caches,
         ..
@@ -717,6 +771,7 @@ pub(in crate::level::scene) fn load_population(
         item_sets,
         level_thresholds,
         prop_kinds,
+        kind_keys: kind_cache,
         person_skin_kinds,
         alignment: alignment_graph,
         panic_table,
@@ -838,6 +893,7 @@ fn restore_population(
         drawn,
         stance_pools,
         prop_kinds,
+        kind_cache,
         person_skin_kinds,
         clip_caches,
         ..
@@ -868,6 +924,7 @@ fn restore_population(
         item_sets,
         level_thresholds,
         prop_kinds,
+        kind_keys: kind_cache,
         person_skin_kinds,
         alignment: alignment_graph,
         panic_table,
@@ -1994,6 +2051,9 @@ struct BodyDrawing<'a> {
     tables: &'a PopulationTables,
     anispeed: f32,
     kinds: Vec<CharacterKindInput>,
+    /// Номер первого вида, который заведёт этот проход: виды уровня уже лежат в [`crate::level::gpu::PreparedLevel::character_kinds`], новые встают за ними. `0` при загрузке.
+    kind_base: usize,
+    /// Ключ `.SKIN` → номер вида в общей нумерации уровня. Скриптовый проход начинает с видов, уже известных уровню ([`ScriptedSpawn::kind_keys`]), и знакомую модель не разбирает второй раз.
     kind_cache: BTreeMap<String, usize>,
     /// ПРОП-половина `kind_cache`: только модели, которые называет предмет, чтобы [`GameScene::prop_kind_of`] не ответил скином ТЕЛА с тем же путём.
     prop_kinds: BTreeMap<String, usize>,
@@ -2019,6 +2079,7 @@ impl<'a> BodyDrawing<'a> {
             tables,
             anispeed,
             kinds: Vec::new(),
+            kind_base: 0,
             kind_cache: BTreeMap::new(),
             prop_kinds: BTreeMap::new(),
             person_skin_kinds: BTreeMap::new(),
@@ -2072,6 +2133,7 @@ impl<'a> BodyDrawing<'a> {
             units_shader,
             &skin_logical_path(&body_skin),
             &mut self.kinds,
+            self.kind_base,
             &mut self.kind_cache,
             diagnostics,
         ) else {
@@ -2142,6 +2204,7 @@ impl<'a> BodyDrawing<'a> {
             people,
             placed,
             &mut self.kinds,
+            self.kind_base,
             &mut self.kind_cache,
             &mut self.clip_caches,
             rng,
@@ -2219,6 +2282,7 @@ impl<'a> BodyDrawing<'a> {
                             units_shader,
                             &skin_logical_path(row),
                             &mut self.kinds,
+                            self.kind_base,
                             &mut self.kind_cache,
                             diagnostics,
                         );
@@ -2321,6 +2385,7 @@ impl<'a> BodyDrawing<'a> {
                     units_shader,
                     skin_logical,
                     &mut self.kinds,
+                    self.kind_base,
                     &mut self.kind_cache,
                     diagnostics,
                 )
@@ -2353,6 +2418,7 @@ impl<'a> BodyDrawing<'a> {
                 units_shader,
                 skin_logical,
                 &mut self.kinds,
+                self.kind_base,
                 &mut self.kind_cache,
                 diagnostics,
             ) {

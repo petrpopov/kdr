@@ -209,7 +209,7 @@ pub struct PreparedLevel {
     /// Неизменяемые пакеты draw'ов: `Arc::make_mut` создаёт новое тождество и инвалидирует существующий [`GpuLevel`], а не даёт рисовать устаревшие буферы.
     pub draws: Arc<[PreparedDraw]>,
     /// Неизменяемые декодированные текстуры для ленивого создания на GPU.
-    pub textures: Arc<[DecodedTexture]>,
+    pub textures: Arc<[Arc<DecodedTexture>]>,
     pub bounds: Obb3,
     /// Нормализованные ключи текстур параллельно `textures` — детерминированная дедупликация.
     pub texture_keys: Arc<[String]>,

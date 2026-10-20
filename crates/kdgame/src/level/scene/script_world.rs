@@ -247,6 +247,10 @@ impl GameScene {
                 occupied,
                 extra_rows,
                 only_extra_rows,
+                kind_keys: &self.level.kind_keys,
+                kind_base: self.world.prepared.character_kinds.len(),
+                clip_caches: &self.level.clip_caches,
+                tables: &mut self.level.population_tables,
             }),
             rng: &mut rng,
             diagnostics: &mut diagnostics,
@@ -269,38 +273,30 @@ impl GameScene {
             eprintln!("kdrport level {level_name}: spawnz({sys_id}) -- 0 bodies");
             return 0;
         }
-        // Те же два смещения, что при загрузке уровня (блок `kind_offset`/`character_offset` в `load_from_bytes_with_trace_and_phase_and_incoming`).
-        let kind_offset = self.world.prepared.character_kinds.len();
+        // Номера видов прохода уже в общей нумерации уровня (проход начал с [`LevelData::kind_keys`] и продолжил счёт с `character_kinds.len()`): знакомая уровню модель вернулась СВОИМ видом, смещать нечего.
+        // Смещается только номер рисуемого тела — тот же приём, что при загрузке уровня (`character_offset` в `absorb_population`).
         let character_offset = self.world.prepared.characters.len();
-        let mut placements: Vec<Option<PopulationPlacement>> =
+        let placements: Vec<Option<PopulationPlacement>> =
             population.placements.into_iter().map(Some).collect();
-        if kind_offset > 0 {
-            for placement in placements.iter_mut().flatten() {
-                placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
-            }
-        }
-        // Скриптовый проход разрешил свои виды из пустого кеша, поэтому уже известная уровню модель возвращается со вторым, свежим индексом. `or_insert` оставляет тот, что сцена уже выдаёт:
-        // оба рисуют один `.SKIN`, а по старому измерен каждый `drawn_prop_kind` на карте.
+        // `or_insert` оставляет вид, который сцена уже выдаёт; при общей нумерации он и так тот же.
         for (model, kind) in population.prop_kinds {
-            self.level
-                .prop_kinds
-                .entry(model)
-                .or_insert(kind + kind_offset);
+            self.level.prop_kinds.entry(model).or_insert(kind);
         }
         // Облики людей скриптового прохода: уровню уже известный человек остаётся при своих видах (как у `prop_kinds` выше).
         for (person, kinds) in population.person_skin_kinds {
-            self.level
-                .person_skin_kinds
-                .entry(person)
-                .or_insert_with(|| kinds.map(|kind| kind.map(|kind| kind + kind_offset)));
+            self.level.person_skin_kinds.entry(person).or_insert(kinds);
         }
         match self
             .world
             .prepared
             .clone()
-            .with_characters(population.kinds, population.characters)
+            .append_population(population.kinds, population.characters)
         {
-            Ok(prepared) => self.world.prepared = prepared,
+            Ok(prepared) => {
+                self.world.prepared = prepared;
+                // Новые виды прохода — в общий словарь уровня: следующий `spawnz` той же модели сведётся к ним.
+                self.level.kind_keys = population.kind_keys;
+            }
             Err(error) => {
                 // Скин, который GPU-слой отверг, — не повод терять тела: они стоят, ходят и стреляют от записей реестра, нет только картинки. Диагностируется.
                 eprintln!(

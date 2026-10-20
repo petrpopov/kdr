@@ -31,7 +31,7 @@ impl PreparedLevel {
                 let index = textures.len();
                 texture_indices.insert(key.clone(), index);
                 texture_keys.push(key);
-                textures.push(texture);
+                textures.push(Arc::new(texture));
                 index
             };
             draws.push(prepare_draw(piece, texture_index, uv_scale, state, floor)?);
@@ -89,7 +89,7 @@ impl PreparedLevel {
                             let index = textures.len();
                             texture_indices.insert(key.clone(), index);
                             texture_keys.push(key);
-                            textures.push(texture);
+                            textures.push(Arc::new(texture));
                             index
                         };
                         StageSource::Texture(index)
@@ -256,55 +256,88 @@ impl PreparedLevel {
     /// [`GpuError::InvalidTexture`] (буфер текстуры и размеры расходятся) или любая ошибка
     /// [`Self::validate`].
     pub fn with_characters(
+        self,
+        kinds: Vec<CharacterKindInput>,
+        mut characters: Vec<PlacedCharacterInstance>,
+    ) -> Result<Self, GpuError> {
+        let kind_offset = self.character_kinds.len();
+        for character in &mut characters {
+            character.kind += kind_offset;
+            // Проп в руке — обычный вид в том же списке, ему нужно то же смещение; пропуск молча направил бы каждое вооружённое тело на чужой меш.
+            character.held_kind = character.held_kind.map(|held| held + kind_offset);
+        }
+        self.append_population(kinds, characters)
+    }
+
+    /// Дописывает население, чьи номера видов УЖЕ в общей нумерации [`Self::character_kinds`]: `kinds` встают в конец списка (первый получает номер `character_kinds.len()`), тела ссылаются и на прежние виды, и на новые. Так скриптовый `spawnz` переиспользует вид, уже известный уровню, вместо второй копии того же `.SKIN`.
+    ///
+    /// Общая часть уровня не копируется: пул текстур остаётся ТЕМ ЖЕ снимком (`Arc`), если новых текстур не пришло, а при новых копируются только указатели. Проверяются только дописанное и ссылки населения — геометрия уровня проверена при его сборке и здесь не меняется.
+    ///
+    /// # Errors
+    /// [`GpuError::InvalidTexture`] (буфер текстуры и размеры расходятся) или ошибка ссылок населения ([`Self::validate`]).
+    pub fn append_population(
         mut self,
         kinds: Vec<CharacterKindInput>,
         characters: Vec<PlacedCharacterInstance>,
     ) -> Result<Self, GpuError> {
-        let kind_offset = self.character_kinds.len();
-        let mut textures: Vec<DecodedTexture> = self.textures.to_vec();
-        let mut texture_keys: Vec<String> = self.texture_keys.to_vec();
-        let mut texture_indices: BTreeMap<String, usize> = texture_keys
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(index, key)| (key, index))
-            .collect();
-        let mut character_kinds: Vec<CharacterKind> = self.character_kinds.to_vec();
+        let mut new_textures: Vec<Arc<DecodedTexture>> = Vec::new();
+        let mut new_keys: Vec<String> = Vec::new();
+        let mut texture_indices: BTreeMap<String, usize> = BTreeMap::new();
+        let mut appended_kinds: Vec<CharacterKind> = Vec::with_capacity(kinds.len());
         for kind in kinds {
             let mut materials = Vec::with_capacity(kind.materials.len());
             for material in kind.materials {
                 let key = normalize_logical(&material.texture_key);
                 validate_texture(&key, &material.texture)?;
-                let index = *texture_indices.entry(key.clone()).or_insert_with(|| {
-                    let index = textures.len();
-                    texture_keys.push(key);
-                    textures.push(material.texture);
-                    index
-                });
+                let index = match self.texture_index(&key, &texture_indices) {
+                    Some(index) => index,
+                    None => {
+                        let index = self.textures.len() + new_textures.len();
+                        texture_indices.insert(key.clone(), index);
+                        new_keys.push(key);
+                        new_textures.push(Arc::new(material.texture));
+                        index
+                    }
+                };
                 materials.push(SkinPieceMaterial {
                     texture: index,
                     blend: material.blend,
                     alpha_test: material.alpha_test,
                 });
             }
-            character_kinds.push(CharacterKind {
+            appended_kinds.push(CharacterKind {
                 mesh: kind.mesh,
                 materials,
             });
         }
-        let mut all_characters: Vec<PlacedCharacterInstance> = self.characters.to_vec();
-        for mut character in characters {
-            character.kind += kind_offset;
-            // Проп в руке — обычный вид в том же списке, ему нужно то же смещение; пропуск молча направил бы каждое вооружённое тело на чужой меш.
-            character.held_kind = character.held_kind.map(|held| held + kind_offset);
-            all_characters.push(character);
+        if !new_textures.is_empty() {
+            let mut textures: Vec<Arc<DecodedTexture>> = self.textures.to_vec();
+            textures.extend(new_textures);
+            let mut texture_keys: Vec<String> = self.texture_keys.to_vec();
+            texture_keys.extend(new_keys);
+            self.textures = Arc::from(textures);
+            self.texture_keys = Arc::from(texture_keys);
         }
-        self.textures = Arc::from(textures);
-        self.texture_keys = Arc::from(texture_keys);
-        self.character_kinds = Arc::from(character_kinds);
-        self.characters = Arc::from(all_characters);
-        self.validate()?;
+        if !appended_kinds.is_empty() {
+            let mut character_kinds: Vec<CharacterKind> = self.character_kinds.to_vec();
+            character_kinds.extend(appended_kinds);
+            self.character_kinds = Arc::from(character_kinds);
+        }
+        if !characters.is_empty() {
+            let mut all_characters: Vec<PlacedCharacterInstance> = self.characters.to_vec();
+            all_characters.extend(characters);
+            self.characters = Arc::from(all_characters);
+        }
+        self.validate_population()?;
         Ok(self)
+    }
+
+    /// Номер текстуры с ключом `key`: сначала в уже лежащем пуле, потом среди дописанных этим же вызовом (`appended`).
+    fn texture_index(&self, key: &str, appended: &BTreeMap<String, usize>) -> Option<usize> {
+        self.texture_keys
+            .iter()
+            .position(|existing| existing == key)
+            .or_else(|| appended.get(key).copied())
     }
 
     /// Прикрепляет материал `person_complex_shadow`, которым рисуются тени всех расставленных персонажей (`level/shadow_pass.rs`). В отличие от [`Self::with_characters`] своих данных на персонажа нет — все персонажи [`Self::characters`] делят ОДИН материал, индексировать и дедуплицировать нечего.
@@ -339,7 +372,7 @@ impl PreparedLevel {
     pub fn merge(mut self, other: Self) -> Result<Self, GpuError> {
         self.validate()?;
         other.validate()?;
-        let mut textures: Vec<DecodedTexture> = self.textures.to_vec();
+        let mut textures: Vec<Arc<DecodedTexture>> = self.textures.to_vec();
         let mut texture_keys: Vec<String> = self.texture_keys.to_vec();
         let mut index_of: BTreeMap<String, usize> = texture_keys
             .iter()

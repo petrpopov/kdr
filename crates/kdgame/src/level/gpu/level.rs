@@ -31,7 +31,7 @@ pub struct GpuLevel {
     pub(super) blit_bind_group: wgpu::BindGroup,
     pub(super) stats: GpuStats,
     pub(super) prepared_draws: Arc<[PreparedDraw]>,
-    pub(super) prepared_textures: Arc<[DecodedTexture]>,
+    pub(super) prepared_textures: Arc<[Arc<DecodedTexture>]>,
     pub(super) prepared_texture_keys: Arc<[String]>,
     pub(super) prepared_bounds: Obb3,
     /// Читается из окружения один раз в `create()` (диагностика).

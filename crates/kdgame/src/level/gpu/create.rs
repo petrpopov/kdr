@@ -300,7 +300,7 @@ fn create_pool_textures(
             let (key, texture, no_mipmap) = if sampled_by_draws.contains(&index) {
                 (
                     &*prepared.texture_keys[index],
-                    texture,
+                    &**texture,
                     no_mipmap_by_texture[index],
                 )
             } else {

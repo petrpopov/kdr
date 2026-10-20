@@ -1243,7 +1243,7 @@ fn gpu_level_rejects_same_length_prepared_resource_mutations() {
     Arc::make_mut(&mut key.texture_keys)[0] = "mutated/key.tga".into();
     assert_resource_mismatch(&device, &queue, &mut gpu, &key, &camera);
     let mut rgba = prepared.clone();
-    Arc::make_mut(&mut rgba.textures)[0].rgba[0] ^= 0xFF;
+    Arc::make_mut(&mut Arc::make_mut(&mut rgba.textures)[0]).rgba[0] ^= 0xFF;
     assert_resource_mismatch(&device, &queue, &mut gpu, &rgba, &camera);
     let mut bounds = prepared.clone();
     bounds.bounds.center[0] = 42.0;

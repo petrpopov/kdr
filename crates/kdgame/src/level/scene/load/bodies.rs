@@ -469,6 +469,7 @@ pub(in crate::level::scene) fn resolve_vehicle_body(
     people: &PeopleTables,
     placed: &PlacedCharacter,
     kinds: &mut Vec<CharacterKindInput>,
+    kind_base: usize,
     kind_cache: &mut BTreeMap<String, usize>,
     clip_caches: &mut ClipCaches,
     rng: &mut Lehmer,
@@ -499,6 +500,7 @@ pub(in crate::level::scene) fn resolve_vehicle_body(
         units_shader,
         &vehicle_skin_logical_path(&vehicle.skin),
         kinds,
+        kind_base,
         kind_cache,
         diagnostics,
     ) else {
@@ -569,6 +571,8 @@ pub(in crate::level::scene) fn resolve_character_kind(
     units_shader: &ShaderFile,
     skin_logical: &str,
     kinds: &mut Vec<CharacterKindInput>,
+    // Номер, который получит первый вид `kinds` в общей нумерации уровня (`0` при загрузке).
+    kind_base: usize,
     cache: &mut BTreeMap<String, usize>,
     diagnostics: &mut BTreeSet<String>,
 ) -> Option<usize> {
@@ -637,7 +641,7 @@ pub(in crate::level::scene) fn resolve_character_kind(
         });
     }
 
-    let index = kinds.len();
+    let index = kind_base + kinds.len();
     kinds.push(CharacterKindInput {
         mesh: Arc::new(mesh),
         materials,
@@ -648,7 +652,7 @@ pub(in crate::level::scene) fn resolve_character_kind(
 
 /// Кеши, которые [`resolve_idle_pools`] и [`resolve_action_pool`] протягивают через весь цикл населения: разрешённые ПУЛЫ клипов по ключу `"<путь вида>\0<класс>\0<действие>"` и отдельные `Clip` по нормализованному пути клипа (клип, названный несколькими видами или двумя ячейками одного файла, грузится раз).
 /// Одной структурой, а не двумя параметрами — ради читаемости арности вызовов. В конце прохода сборка отдаёт сцене свои кеши ([`LevelData::clip_caches`]), и живая смена класса оружия переразрешает пулы из уже разобранного, не перечитывая `.SKEL`.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::level::scene) struct ClipCaches {
     pub(in crate::level::scene) pools: BTreeMap<String, Arc<[Arc<Clip>]>>,
     pub(in crate::level::scene) clips: BTreeMap<String, Arc<Clip>>,
