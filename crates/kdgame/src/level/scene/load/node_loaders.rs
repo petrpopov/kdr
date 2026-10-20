@@ -142,6 +142,8 @@ impl GameScene {
                     carrier: body.carrier,
                     player_aboard: body.player_aboard,
                     crew_count: body.crew_count(),
+                    // Слот 2 стратегии `sub_582AF0`: номер водителя или `0` (`{ДИЗ 0x582B1A..0x582B4D}`).
+                    crew_driver: Some(body.driver().unwrap_or(0)),
                     stock: body.stock.clone(),
                     death_strategy: body.death_strategy,
                 }

@@ -1811,3 +1811,150 @@ fn with_the_yolo_flag_the_tram_takes_the_squad_aboard() {
     );
     set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, None);
 }
+
+/// Сейв с бойцом за рулём на `china_town`: `jeep` с `moru` внутри. Возвращает сцену до сейва, сам сейв, машину и водителя.
+fn china_town_jeep_save_with_its_driver(
+) -> Option<(GameScene, crate::logic::saves::SaveData, usize, usize)> {
+    let mut scene = china_town_for_vehicles()?;
+    let jeep = the_jeep(&scene);
+    let beside = a_free_cell_beside(&scene, jeep, 0);
+    let moru = a_player_mechanic(&mut scene, beside);
+    assert!(scene.debug_board_carrier(jeep, moru), "посадка");
+    assert_eq!(scene.debug_driver_of(jeep), Some(moru), "moru за рулём");
+    crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+        vec![("probe.act".to_owned(), b"counter nturns;".to_vec())],
+    ));
+    let save = scene.snapshot().expect("сейв снимается");
+    Some((scene, save, jeep, moru))
+}
+
+fn reopen_china_town(save: &crate::logic::saves::SaveData) -> GameScene {
+    crate::logic::pol::runtime::reset();
+    crate::logic::campaign::reset();
+    crate::logic::squad::roster::reset();
+    // Тот же набор скриптов, что при снятии: сейв сверяет число условий.
+    crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+        vec![("probe.act".to_owned(), b"counter nturns;".to_vec())],
+    ));
+    GameScene::open(
+        Rc::new(Assets::new(game_dir())),
+        LoadRequest::new(LevelSource::Save(save))
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
+    )
+    .expect("сейв открывается")
+}
+
+/// Приказ идти выделенной машиной по клетке `target` настоящим кликом менеджера `Move`; `true` — машина поехала и `gf_no_driver` не прозвучало.
+fn the_vehicle_drives(scene: &mut GameScene, vehicle: usize, target: usize) -> bool {
+    scene.debug_pin_combat_mode(Some(false));
+    scene.debug_set_frame_size(1280, 720);
+    assert!(scene.debug_select(vehicle), "своя машина выделяется");
+    scene.debug_set_cursor_hex(Some(target));
+    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+    assert_eq!(manager, CursorManager::Move, "над землёй у машины — Move");
+    let before = scene.debug_messages().len();
+    scene.debug_tactical_click();
+    let name = scene.body(vehicle).display_name.clone();
+    let refusal =
+        crate::data::str_res::format1(scene.level.strings.get(carrier::NO_DRIVER_KEY), &name);
+    let refused = scene
+        .debug_messages()
+        .iter()
+        .skip(before)
+        .any(|line| *line == refusal);
+    !refused && !scene.movement.active.is_empty()
+}
+
+/// Ошибка владельца (suburb, `mortar_tank` с Артуром): после загрузки сейва машина с бойцом за рулём писала «нет водителя!» и не ехала. Слот 2 стратегии экипажа
+/// `sub_582AF0` пишет в сейв и счётчик, и номер водителя (`{ДИЗ 0x582B09..0x582B4D}`), чтение возвращает водителя на место (`{ДИЗ 0x582B56..0x582B89}`); порт водителя не писал.
+/// Краснеет на прежнем `CrewStrategy::restore` с пустым местом водителя.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_driver_survives_a_save_and_the_vehicle_drives_after_loading() {
+    let Some((scene, save, jeep, moru)) = china_town_jeep_save_with_its_driver() else {
+        return;
+    };
+    let saved = save
+        .entities
+        .as_ref()
+        .and_then(|bodies| bodies.iter().find(|body| body.number == jeep))
+        .expect("машина в сейве");
+    assert_eq!(saved.crew_driver, Some(moru), "водитель записан номером");
+    let target = a_free_cell_beside(&scene, jeep, 4);
+    drop(scene);
+
+    let mut loaded = reopen_china_town(&save);
+    assert_eq!(loaded.debug_body_carrier(moru), Some(jeep), "moru внутри");
+    assert_eq!(
+        loaded.debug_driver_of(jeep),
+        Some(moru),
+        "водитель вернулся"
+    );
+    assert!(
+        the_vehicle_drives(&mut loaded, jeep, target),
+        "после загрузки машина с водителем не поехала: {:?}",
+        loaded.debug_messages()
+    );
+}
+
+/// Сейв прежней сборки (поля водителя нет): загрузка ищет водителя среди сидящих — сейвы владельца, записанные до исправления, тоже едут. `0` в поле — место пусто, как у оригинала.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_old_save_without_the_driver_field_seats_a_driver_from_the_crew() {
+    let Some((scene, mut save, jeep, moru)) = china_town_jeep_save_with_its_driver() else {
+        return;
+    };
+    drop(scene);
+    let field = |save: &mut crate::logic::saves::SaveData, value: Option<usize>| {
+        let body = save
+            .entities
+            .as_mut()
+            .and_then(|bodies| bodies.iter_mut().find(|body| body.number == jeep))
+            .expect("машина в сейве");
+        body.crew_driver = value;
+    };
+    field(&mut save, None);
+    let loaded = reopen_china_town(&save);
+    assert_eq!(loaded.debug_driver_of(jeep), Some(moru), "водитель найден");
+    drop(loaded);
+
+    field(&mut save, Some(0));
+    let loaded = reopen_china_town(&save);
+    assert_eq!(loaded.debug_driver_of(jeep), None, "`0` — место пусто");
+    assert_eq!(loaded.debug_crew_count(jeep), 1, "экипаж на месте");
+}
+
+/// Ошибка владельца (suburb, `mortar_tank`): машина, истратившая очки до скриптового «бой выкл → бой вкл», входила в новый бой с нулём и не могла выстрелить (`gf_no_mps`).
+/// Выход из боя `sub_5C3AE0` у ТЕХНИКИ идёт своей веткой `{ДИЗ 0x5C3D08..0x5C3D3D}` и присваивает ей полный запас из колонки `movepoints` (`sub_51FD00`); вход `sub_5C39D0` технику пропускает.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn leaving_combat_refills_a_vehicles_own_move_points() {
+    let Some(mut scene) = china_town_for_vehicles() else {
+        return;
+    };
+    let jeep = the_jeep(&scene);
+    let full = scene
+        .body(jeep)
+        .movement
+        .as_ref()
+        .map(|movement| movement.turn_start_mp)
+        .expect("у машины есть запас хода");
+    assert!(full > 3);
+    scene.debug_pin_combat_mode(Some(true));
+    scene.body_mut(jeep).current_mp = Some(0);
+    scene.debug_pin_combat_mode(Some(false));
+    assert_eq!(
+        scene.body(jeep).current_mp,
+        Some(full),
+        "выход из боя не вернул машине её очки"
+    );
+    // Вход в бой машину не трогает (`{ДИЗ 0x5C3A27}`: не человек — шаг итератора).
+    scene.body_mut(jeep).current_mp = Some(3);
+    scene.debug_pin_combat_mode(Some(true));
+    assert_eq!(
+        scene.body(jeep).current_mp,
+        Some(3),
+        "вход в бой залил машину"
+    );
+}

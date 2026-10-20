@@ -225,7 +225,26 @@ impl GameScene {
             let Some(placement) = Self::body_of(entities, number) else {
                 continue;
             };
-            // Слот +20 отвечает NULL → ветка техники `{ДИЗ 0x5C3D08}`: у машины свой пул очков (`sub_51FD00`, портом не моделируется), проверки HP на этой ветке НЕТ. Торговец «не человек» в обеих ветках.
+            // Слот +20 отвечает NULL → ветка техники `{ДИЗ 0x5C3D08..0x5C3D3D}`, проверки HP на ней НЕТ:
+            // ```text
+            // 0x5C3D0F  call [eax+0x1c]   ; слот 7 -- у машины она сама (sub_514BB0), у прочих NULL
+            // 0x5C3D16  je 0x5C3D35       ; NULL -- шаг итератора
+            // 0x5C3D1A  call 0x5B23E0     ; прототип машины
+            // 0x5C3D21  call 0x516640     ; [прототип+0x54] -- колонка movepoints
+            // 0x5C3D30  call 0x51FD00     ; ОЧКИ ХОДА САМОЙ МАШИНЫ := полный запас (SET)
+            // ```
+            // Ни стороны, ни вместимости, ни экипажа ветка не спрашивает: выход из боя пополняет очки ВСЕЙ технике. Без этого машина, истратившая очки до
+            // скриптового «бой выкл → бой вкл» (suburb, `mortar_tank`), входила в новый бой с нулём и не могла выстрелить (`gf_no_mps`). Пул машины — тот же,
+            // что пополняет начало хода игрока ([`Self::begin_side_turn`], `sub_51FD00` у `{ДИЗ 0x5574B0}`). ОТСТУПЛЕНИЕ: бит-гард `0x100000` у `sub_51FD00`
+            // («не трогать очки хода») не заведён — писателя нет. Торговец «не человек» в обеих ветках, слот 7 у него не машина.
+            if placement.is_vehicle {
+                if let Some(snapshot) = placement.movement.as_ref().map(|m| m.turn_start_mp) {
+                    let placement =
+                        Self::body_of_mut(entities, number).expect("номер из того же обхода");
+                    placement.current_mp = Some(snapshot.max(0));
+                }
+                continue;
+            }
             if Self::is_not_a_person_of_the_flip(placement) {
                 continue;
             }

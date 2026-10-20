@@ -293,31 +293,7 @@ pub(in crate::level::scene) fn unboard_state(
         .and_then(|body| body.crew.as_ref())
         .is_some_and(crate::logic::carrier::CrewStrategy::needs_a_new_driver);
     if needs_driver {
-        let threshold = entities
-            .payload(carrier)
-            .map_or(0, |body| body.placement.driver_skill_required);
-        let replacement = entities
-            .walk(
-                registry::KIND_PEOPLE,
-                registry::ANY_TEAM,
-                registry::ANY_PLACE,
-            )
-            .find(|(_, entry)| {
-                entry.payload().carrier() == Some(carrier)
-                    && crate::logic::carrier::takes_the_wheel(
-                        threshold,
-                        GameScene::driver_skill_of(Some(entry.payload().placement())),
-                    )
-            })
-            .map(|(number, _)| number);
-        if let Some(number) = replacement {
-            if let Some(crew) = entities
-                .payload_mut(carrier)
-                .and_then(|body| body.crew.as_mut())
-            {
-                crew.seat_driver(number);
-            }
-        }
+        seat_a_new_driver(entities, carrier);
     }
     // `{ДИЗ 0x5815DC..0x58160D}` — счётчик бойцов игрока на узле носителя, зеркально посадке.
     if passenger_team == registry::TEAM_PLAYER_SQUAD {
@@ -326,6 +302,42 @@ pub(in crate::level::scene) fn unboard_state(
         }
     }
     word_changed
+}
+
+/// Хвост слота 5 `sub_5814D0`: обход `{ДИЗ 0x581545}` `(0x100, 0xFF, 0x3B0000)` ищет среди сидящих в `carrier` первого, чей навык проходит порог
+/// машины (`прототип+0x60`), и сажает его за руль (`[ДИЗ 0x5815D9: mov dword ptr [eax + 4], edi]`). `false` — подходящего нет, место осталось пустым.
+pub(in crate::level::scene) fn seat_a_new_driver(
+    entities: &mut registry::Registry<Body>,
+    carrier: usize,
+) -> bool {
+    let threshold = entities
+        .payload(carrier)
+        .map_or(0, |body| body.placement.driver_skill_required);
+    let replacement = entities
+        .walk(
+            registry::KIND_PEOPLE,
+            registry::ANY_TEAM,
+            registry::ANY_PLACE,
+        )
+        .find(|(_, entry)| {
+            entry.payload().carrier() == Some(carrier)
+                && crate::logic::carrier::takes_the_wheel(
+                    threshold,
+                    GameScene::driver_skill_of(Some(entry.payload().placement())),
+                )
+        })
+        .map(|(number, _)| number);
+    let Some(number) = replacement else {
+        return false;
+    };
+    let Some(crew) = entities
+        .payload_mut(carrier)
+        .and_then(|body| body.crew.as_mut())
+    else {
+        return false;
+    };
+    crew.seat_driver(number);
+    true
 }
 
 /// Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ
