@@ -272,11 +272,6 @@ fn parse_sandbox_actions(kind: &str, args: &[String]) -> Parsed<SandboxCmd> {
         "take_from_box" => {
             SandboxCmd::TakeFromBox(arg(args, 0, "take_from_box жду <имя тела: кто забирает>")?)
         }
-        // `sandbox take_shelf <имя> <подстрока>` — взять со полки трупа.
-        "take_shelf" => SandboxCmd::TakeShelf {
-            name: arg(args, 0, "take_shelf жду <имя тела>")?,
-            what: arg(args, 1, "take_shelf жду <подстрока описания предмета>")?,
-        },
         // `sandbox put_backpack <имя> money<N>` — деньги в рюкзак тела.
         "put_backpack" => {
             let name = arg(args, 0, "put_backpack жду <имя тела>")?;

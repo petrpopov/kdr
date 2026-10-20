@@ -154,11 +154,6 @@ pub enum SandboxCmd {
     /// Подъём первого предмета полки окна-хранилища в рюкзак названного тела
     /// ([`kdgame::level::scene::GameScene::debug_take_from_box`]); деньги — в кошелёк.
     TakeFromBox(String),
-    /// `sandbox take_shelf <имя> <подстрока>` — «забрать» с полки трупа
-    /// предмет, чьё описание содержит подстроку
-    /// ([`kdgame::level::scene::GameScene::debug_take_from_corpse_shelf`]); деньги —
-    /// в кошелёк отряда, вещь — на курсор.
-    TakeShelf { name: String, what: String },
     /// `sandbox put_backpack <имя> money<N>` — положить ДЕНЬГИ в рюкзак названного тела
     /// (`debug_put_in_backpack`, порт-онли выдача): жертва уносит деньги с собой, смерть рассыпает
     /// их на землю. Только `money<N>`: вещевые наборы даёт `give_set`, и деньги там идут в кошелёк
@@ -389,14 +384,6 @@ pub enum Cond {
     /// (`StoreBoxGround2`) столько предметов с такой подстрокой; описания
     /// [`kdgame::level::scene::GameScene::debug_storebox_items`].
     Box {
-        substring: String,
-        cmp: Cmp,
-        value: i32,
-    },
-    /// `shelf <подстрока> count<CMP><n>` — на полке АКТИВНОГО ОКНА ТРУПА (`UsualGround` вокруг
-    /// трупа) столько предметов с такой подстрокой; описания
-    /// [`kdgame::level::scene::GameScene::debug_corpse_shelf_items`].
-    CorpseShelf {
         substring: String,
         cmp: Cmp,
         value: i32,
@@ -1052,27 +1039,12 @@ mod tests {
                 to: None,
             })
         );
-        // Деньги в рюкзак, полка трупа и взятие с неё -- отдельный ввод.
+        // Деньги в рюкзак -- отдельный ввод.
         assert_eq!(
             parse_one("sandbox put_backpack 62 money500"),
             Cmd::Sandbox(SandboxCmd::PutBackpack {
                 name: "62".to_owned(),
                 money: 500,
-            })
-        );
-        assert_eq!(
-            parse_one("sandbox take_shelf stormtrooper_2 money(500)"),
-            Cmd::Sandbox(SandboxCmd::TakeShelf {
-                name: "stormtrooper_2".to_owned(),
-                what: "money(500)".to_owned(),
-            })
-        );
-        assert_eq!(
-            parse_one("expect shelf money(500) count>=1"),
-            Cmd::Expect(Cond::CorpseShelf {
-                substring: "money(500)".to_owned(),
-                cmp: Cmp::Ge,
-                value: 1,
             })
         );
         assert_eq!(

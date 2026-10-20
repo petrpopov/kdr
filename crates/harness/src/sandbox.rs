@@ -43,7 +43,6 @@ pub(crate) fn run_sandbox(host: &mut Host, cmd: &SandboxCmd) -> StepResult {
         SandboxCmd::Act(name) => run_act(host, name),
         SandboxCmd::UseObject(name) => use_object(host, name),
         SandboxCmd::TakeFromBox(name) => take_from_box(host, name),
-        SandboxCmd::TakeShelf { name, what } => take_shelf(host, name, what),
         SandboxCmd::Hack { target } => hack(host, target),
         SandboxCmd::Hp { name, hp } => set_hp(host, name, *hp),
         SandboxCmd::Rounds { name, value } => rounds(host, name, *value),
@@ -498,25 +497,6 @@ fn take_from_box(host: &mut Host, name: &str) -> StepResult {
         Err(StepFailure(
             "подъём не состоялся: полка пуста, окна нет, телу некуда класть или \
              ввод заперт -- см. stderr"
-                .to_owned(),
-        ))
-    }
-}
-
-/// «забрать» с полки трупа предмет по подстроке описания. Актёр —
-/// названное тело: его чтение полки и есть вход шва, деньги же пополняют
-/// общий кошелёк отряда.
-fn take_shelf(host: &mut Host, name: &str, what: &str) -> StepResult {
-    let game = game_mut_or(host, "sandbox живёт в игре")?;
-    let number = body_number(game, name)?;
-    let taken = game.debug_take_from_corpse_shelf(number, what);
-    host.tick_frame();
-    if taken {
-        Ok(format!("`{name}` забрал с полки трупа предмет «{what}»"))
-    } else {
-        Err(StepFailure(
-            "взятие не состоялось: полки трупа нет, предмета с таким описанием \
-             на ней нет или ввод заперт -- см. stderr"
                 .to_owned(),
         ))
     }

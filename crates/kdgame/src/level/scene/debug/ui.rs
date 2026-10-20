@@ -3,34 +3,6 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Шов теста/капчуры: «забрать» с полки трупа предмет, чьё описание содержит `what` — тот же хвост [`Self::take_corpse_shelf_item`], каким идёт настоящий клик по слоту; двойник [`Self::debug_take_from_box`] для харнесса (`sandbox take_shelf <имя> <подстрока>`). Полка трупа читается у тела `index` (признак «открыта» — [`InventoryUi::corpse_shelf`]). Без ОТКРЫТОЙ полки или при запертом вводе шов отказывает: иначе он брал бы с пола напрямую, воспроизводя убранный клик-подбор.
-    #[doc(hidden)]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn debug_take_from_corpse_shelf(&mut self, index: usize, what: &str) -> bool {
-        if self.player_input_locked() {
-            eprintln!(
-                "kdrport level {}: input locked -- take_from_corpse_shelf refused",
-                self.level.name
-            );
-            return false;
-        }
-        if self.inventory.corpse_shelf.is_none() {
-            return false;
-        }
-        let Some(placement) = self.try_body(index) else {
-            return false;
-        };
-        let Some((entry, item)) = self
-            .ground_entries_under(placement)
-            .into_iter()
-            .find(|(_, item)| carried_description(item).contains(what))
-        else {
-            return false;
-        };
-        self.take_corpse_shelf_item(entry, item);
-        true
-    }
-
     /// Шов: `Self::open_screen` без клика и клавиши — тот же путь `Screens::show` (`sub_4816D0`), так что капчура доказывает настоящий. У `TradeScreen` есть аргумент — торговец (`Self::trade_partner`), и снимок без него показал бы пустые полки; поэтому здесь и ТОЛЬКО здесь партнёром становится торговец с НАИМЕНЬШИМ номером, если игрок ни к кому не подошёл — отладочный шов, не игровая логика (настоящий путь — клик по торговцу, `Self::start_use_approach_at_cursor`). Товар лежит внутри записи, обход идёт по возрастанию НОМЕРА, а не по месту в списке расстановки: «первый посаженный» — снятая правда.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_open_screen(&mut self, state: crate::logic::screens::GameScreenState) {

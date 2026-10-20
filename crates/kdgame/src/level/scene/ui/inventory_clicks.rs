@@ -697,12 +697,7 @@ impl GameScene {
             }
             return;
         }
-        // Активна полка ТРУПА (`UsualGround` окна `sub_572110`): запись реестра освобождается, деньги идут в кошелёк отряда (`sub_52C360`), вещь встаёт на курсор. У оригинала `GroundBin` окна — DragDrop-стратегия, и деньги (kind 64) на курсоре не ходят нигде.
-        if self.inventory.corpse_shelf.is_some() {
-            self.take_corpse_shelf_item(entry, ground_item);
-            return;
-        }
-        // Деньги с ПОЛА тоже не ходят на курсор («kind 64 не ходит на курсоре нигде»): полки ящика и трупа платят в кошелёк (`sub_52C360`), ветка пола замыкает тройку (деньги на нижней полке листа персонажа кликом не брались).
+        // Деньги с ПОЛА тоже не ходят на курсор («kind 64 не ходит на курсоре нигде»): полка ящика платит в кошелёк (`sub_52C360`), ветка пола замыкает тройку (деньги на нижней полке листа персонажа кликом не брались).
         if let carried::Carried::Money(Some(amount)) = ground_item {
             self.objects.drops.take(entry);
             self.trade.deposit(amount);
@@ -713,38 +708,6 @@ impl GameScene {
         let icon = self
             .inventory
             .lift(ground_item, group, ground_index, slot_item, cursor);
-        self.tech_note(format!(
-            "поднято с земли: {}",
-            if shown.is_empty() { &icon } else { &shown }
-        ));
-    }
-
-    /// Хвост взятия с полки трупа — общий для клика по слоту `S_GROUND` ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]). Деньги (kind 64) — в кошелёк отряда (`sub_52C360`, тот же исход, что у денег со слотов и полки ящика); вещь — на курсор (у мирового взятия нет раскладки-источника, `from_group`/`from_slot` = 0 — прецедент `WeaponLoad` в `Self::handle_drop`).
-    pub(in crate::level::scene) fn take_corpse_shelf_item(
-        &mut self,
-        entry: usize,
-        ground_item: carried::Carried,
-    ) {
-        if let carried::Carried::Money(Some(amount)) = ground_item {
-            self.objects.drops.take(entry);
-            self.trade.deposit(amount);
-            self.tech_note(format!("подобрано {amount} монет"));
-            return;
-        }
-        let item_tables = self.level.item_tables.clone();
-        let shown = ground_item.shown_name(&item_tables).to_owned();
-        let held = crate::logic::slot_drag::Held {
-            footprint: crate::logic::slots::footprint(&ground_item, &item_tables).unwrap_or((1, 1)),
-            icon: crate::logic::slot_view::icon_path(&ground_item, &item_tables)
-                .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned()),
-            item: ground_item,
-            from_group: 0,
-            from_slot: 0,
-            grab: (0, 0),
-        };
-        self.objects.drops.take(entry);
-        let icon = held.icon.clone();
-        self.inventory.held = Some(held);
         self.tech_note(format!(
             "поднято с земли: {}",
             if shown.is_empty() { &icon } else { &shown }

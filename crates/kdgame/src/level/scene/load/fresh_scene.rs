@@ -685,7 +685,6 @@ impl GameScene {
             // Свежий leveluper без прибавок: `sub_58AA00` обнуляет `this+12..+40`.
             leveluper_temps: [0; crate::logic::levelup::TRAIT_COUNT],
             icon_interest: crate::logic::slot_view::IconInterest::new(),
-            corpse_shelf: None,
             storebox: None,
             storebox_open: false,
         }
@@ -727,8 +726,6 @@ impl GameScene {
             treatment: None,
             shipment: None,
             object: None,
-            // Полки трупа и подхода к нему до первого клика нет — то же состояние «открывать не о чем», что у `trade_with`.
-            corpse: None,
         }
     }
 

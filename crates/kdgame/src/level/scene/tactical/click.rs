@@ -67,9 +67,9 @@ impl GameScene {
             CursorManager::Use => {
                 // `sub_569380` наполняет ОДИН `EntityUseManager` (`sub_56AE20`) и для двери, и для торговца; разводит их уже `Accept` конкретной сущности. Поэтому сначала пробуется ТЕЛО ([`Self::start_use_approach`], `Entity::Accept` → `sub_5723F0` для NPC либо `sub_572110` для торговца), и только если его под курсором нет — объектная ветка (`sub_567E20` → `UseActivity` → `Entity::Toggle`).
                 // Порядок именно такой: клетка торговца может нести и `use`-объект, а `sub_5AFC70` (слот 2 `TraderEntity`) отвечает за ТЕЛО, до которого объектный менеджер не доходит.
-                // Третья попытка — ТРУП: записи в реестре у него нет (`sub_51F590`), первые две его не видят, а у оригинала клик по нему идёт в тот же `EntityUseManager` (`sub_56BE00` + `sub_56AE20`), визитор `sub_572110` открывает полку земли.
-                if !self.start_use_approach_at_cursor() && !self.use_object_at_cursor() {
-                    self.use_corpse_at_cursor();
+                // Трупа здесь нет: запись сущности стёрта смертью (`sub_51F590`), луч курсора `sub_55D980` его не ловит, а `device->entity()` (`0x569740`) отдал бы нуль — клик Use-менеджера (`sub_569380`) по трупу ничего не открывает {ДИЗ}. Добыча берётся из полки земли `S_GROUND` вокруг стоящего бойца.
+                if !self.start_use_approach_at_cursor() {
+                    self.use_object_at_cursor();
                 }
             }
             CursorManager::Attack => {

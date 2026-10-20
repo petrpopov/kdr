@@ -66,7 +66,7 @@ pub(crate) fn parse_cond(tokens: &[String]) -> ParsedCond {
             Ok((Cond::Say { line }, consumed))
         }
         // `<вид> <подстрока> count<CMP><n>`.
-        "ground" | "box" | "shelf" | "picture" | "scatter" => parse_listing_cond(tokens, head),
+        "ground" | "box" | "picture" | "scatter" => parse_listing_cond(tokens, head),
         // `cursor kind <Вид>` — какой вид курсора рисует кадр (`Normal`, `CanUse`, `CanMove`…).
         "cursor" if tokens.get(1).map(String::as_str) == Some("kind") => {
             let kind = word(tokens, 2, "жду `cursor kind <вид>`")?;
@@ -340,7 +340,7 @@ fn parse_camera(tokens: &[String]) -> ParsedCond {
     Ok((Cond::CameraAt(parse_number(Some(&tokens[2]))?), 3))
 }
 
-/// Условия-счётчики `ground`/`box`/`shelf`/`picture`/`scatter`: у каждого свой текст
+/// Условия-счётчики `ground`/`box`/`picture`/`scatter`: у каждого свой текст
 /// подсказки и своё условие в результате.
 fn parse_listing_cond(tokens: &[String], head: &str) -> ParsedCond {
     match head {
@@ -359,17 +359,6 @@ fn parse_listing_cond(tokens: &[String], head: &str) -> ParsedCond {
             "box",
             "box жду подстроку описания предмета полки",
             |substring, cmp, value| Cond::Box {
-                substring,
-                cmp,
-                value,
-            },
-        ),
-        // `shelf <подстрока> count<CMP><n>` — полка АКТИВНОГО окна трупа.
-        "shelf" => parse_count_cond(
-            tokens,
-            "shelf",
-            "shelf жду подстроку описания предмета полки трупа",
-            |substring, cmp, value| Cond::CorpseShelf {
                 substring,
                 cmp,
                 value,
