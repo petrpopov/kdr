@@ -1177,7 +1177,7 @@ fn the_one_overloaded_shipped_body_cannot_be_walked_at_all() {
                 .is_some_and(|movement| movement.overloaded)
             && placement.walk_speed.is_some()
     }) else {
-        kdgame::testkit::skip::no_data(format!(
+        kdgame::testkit::skip::no_case(format!(
             "{level} did not place an overloaded bik14 this run"
         ));
         return;

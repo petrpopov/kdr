@@ -58,7 +58,7 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
     scene.cursor.pick_dirty = true;
     let frame = scene.interface_overlay(800, 600);
     let Some(Pick::Body { id, .. }) = scene.cursor.pick else {
-        crate::testkit::skip::no_data(format!("луч не попал в тело {target} на ({x}, {y})"));
+        crate::testkit::skip::no_case(format!("луч не попал в тело {target} на ({x}, {y})"));
         return;
     };
     let name = scene.body(id as usize).display_name.clone();

@@ -1149,7 +1149,7 @@ fn a_player_side_vehicle_crushes_hostiles_it_drives_over() {
         Some((step1, step2))
     });
     let Some((step1, step2)) = found else {
-        crate::testkit::skip::no_data("no free two-step corridor around the jeep on this map seed");
+        crate::testkit::skip::no_case("no free two-step corridor around the jeep on this map seed");
         return;
     };
 
@@ -1217,7 +1217,7 @@ fn a_non_hostile_under_the_hull_halts_the_vehicle_alive() {
         Some((step1, step2))
     });
     let Some((step1, step2)) = found else {
-        crate::testkit::skip::no_data("no free two-step corridor around the jeep on this map seed");
+        crate::testkit::skip::no_case("no free two-step corridor around the jeep on this map seed");
         return;
     };
     // МИРНЫЙ пешеход на второй клетке коридора.
