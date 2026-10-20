@@ -2,6 +2,22 @@
 
 use super::*;
 
+/// Карточка ошибки ролика — экран порта, у оригинала его нет; числа в пикселях холста 800×600,
+/// подобраны на глаз: прямоугольник `80,100 – 720,500` по центру холста.
+const ERROR_CARD_LEFT: i32 = 80;
+/// Верх карточки.
+const ERROR_CARD_TOP: i32 = 100;
+/// Ширина карточки.
+const ERROR_CARD_WIDTH: u32 = 640;
+/// Высота карточки.
+const ERROR_CARD_HEIGHT: u32 = 400;
+/// Шаг табуляции при раскладке текста карточки.
+const ERROR_CARD_TAB_SIZE: u32 = 4;
+/// Цвет текста карточки `0x00RRGGBB`: красный.
+const ERROR_CARD_COLOR: u32 = 0x00FF_6060;
+/// Непрозрачный чёрный `0xAARRGGBB`: подложка до первого кадра ролика.
+const OPAQUE_BLACK: u32 = 0xFF00_0000;
+
 /// Один клип проигрывателя: картинка + (опционально) дорожка.
 ///
 /// У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, мимо `ISound`; порт отдаёт `muffle` сам `.bik` (`Video/<stem>.bik`, Bink Audio разбирает крейт `bink`), а без него — `.ogg` перекодировки (`Assets::film_audio`). `audio` — ЛОГИЧЕСКИЙ путь для `muffle::Sound::play_stream_once`; `None` — немой клип (у `binks-kdr/*.bik` дорожек 0, петли меню через проигрыватель и не идут).
@@ -262,7 +278,7 @@ impl Scene for FilmScene {
             crate::core::consts::CANVAS_HEIGHT,
         );
         // Чёрная подложка ДО первого декодированного кадра: иначе холст был прозрачным, и владелец оверлея (меню/уровень) светил сквозь плёнку своим кадром, пока кодек не выдал первый кадр.
-        canvas.fill(0xFF00_0000);
+        canvas.fill(OPAQUE_BLACK);
         self.current.composite(&mut canvas);
         // Карточка ошибки — ПОВЕРХ подложки (кадров у клипа нет). Текст — той же парой «`.mlf`-шрифт + layout_paragraph», что у экрана загрузки; CP1251, как все шрифты движка. Шрифта нет (не загрузился) — карточка молчит: eprintln уже сказал вызывавший, молчание лучше паники.
         if let Some(error) = &self.error {
@@ -277,19 +293,19 @@ impl Scene for FilmScene {
                     &bytes,
                     crate::model::text::HAlign::HCenter,
                     crate::model::text::VAlign::VCenter,
-                    640,
-                    400,
-                    4,
+                    ERROR_CARD_WIDTH,
+                    ERROR_CARD_HEIGHT,
+                    ERROR_CARD_TAB_SIZE,
                 );
                 crate::shell::loading_screen::draw_paragraph(
                     &mut canvas,
                     font,
                     &paragraph,
-                    80,
-                    100,
-                    400,
+                    ERROR_CARD_LEFT,
+                    ERROR_CARD_TOP,
+                    ERROR_CARD_HEIGHT as i32,
                     0,
-                    0x00FF_6060,
+                    ERROR_CARD_COLOR,
                 );
             }
         }

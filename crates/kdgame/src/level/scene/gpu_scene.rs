@@ -698,6 +698,31 @@ impl GameScene {
     }
 }
 
+/// Разметка экрана ошибки загрузки уровня ([`DiagnosticScene`]) — экран порта, у оригинала его нет;
+/// числа подобраны на глаз в пикселях холста 800×600.
+mod diagnostic_layout {
+    /// Левый отступ всех строк.
+    pub(super) const LEFT: i32 = 32;
+    /// Базовая линия заголовка.
+    pub(super) const TITLE_Y: i32 = 48;
+    /// Кегль заголовка.
+    pub(super) const TITLE_SIZE: f32 = 28.0;
+    /// Цвет заголовка, `0xAARRGGBB`: красный.
+    pub(super) const TITLE_COLOR: u32 = 0xFFFF_6060;
+    /// Базовая линия первой строки сообщения.
+    pub(super) const MESSAGE_Y: i32 = 96;
+    /// Шаг строк сообщения.
+    pub(super) const MESSAGE_LINE_STEP: i32 = 24;
+    /// Кегль сообщения.
+    pub(super) const MESSAGE_SIZE: f32 = 16.0;
+    /// Базовая линия подсказки «назад».
+    pub(super) const HINT_Y: i32 = 560;
+    /// Кегль подсказки.
+    pub(super) const HINT_SIZE: f32 = 18.0;
+    /// Цвет сообщения и подсказки: белый.
+    pub(super) const TEXT_COLOR: u32 = 0xFFFF_FFFF;
+}
+
 pub(in crate::level::scene) struct DiagnosticScene {
     pub(in crate::level::scene) assets: Rc<Assets>,
     pub(in crate::level::scene) message: String,
@@ -727,26 +752,36 @@ impl Scene for DiagnosticScene {
     }
 
     fn render(&mut self, ctx: &mut SceneCtx) -> Canvas {
-        let mut canvas = Canvas::new(800, 600);
-        ctx.text
-            .draw_str(&mut canvas, 32, 48, "Level load error", 28.0, 0xFFFF_6060);
+        use diagnostic_layout as L;
+        let mut canvas = Canvas::new(
+            crate::core::consts::CANVAS_WIDTH,
+            crate::core::consts::CANVAS_HEIGHT,
+        );
+        ctx.text.draw_str(
+            &mut canvas,
+            L::LEFT,
+            L::TITLE_Y,
+            "Level load error",
+            L::TITLE_SIZE,
+            L::TITLE_COLOR,
+        );
         for (line, text) in self.message.lines().enumerate() {
             ctx.text.draw_str(
                 &mut canvas,
-                32,
-                96 + line as i32 * 24,
+                L::LEFT,
+                L::MESSAGE_Y + line as i32 * L::MESSAGE_LINE_STEP,
                 text,
-                16.0,
-                0xFFFF_FFFF,
+                L::MESSAGE_SIZE,
+                L::TEXT_COLOR,
             );
         }
         ctx.text.draw_str(
             &mut canvas,
-            32,
-            560,
+            L::LEFT,
+            L::HINT_Y,
             "Back (any key or mouse button)",
-            18.0,
-            0xFFFF_FFFF,
+            L::HINT_SIZE,
+            L::TEXT_COLOR,
         );
         canvas
     }
