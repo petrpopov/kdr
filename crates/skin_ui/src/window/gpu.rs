@@ -121,9 +121,9 @@ pub(super) const SHADER: &str = r#"
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> blit: vec4<f32>;
-pub(super) struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 @vertex
-pub(super) fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
+fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
     var p = array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
     let xy = p[vi];
     var o: VsOut;
@@ -131,20 +131,20 @@ pub(super) fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
     o.uv = vec2<f32>((xy.x + 1.0) * 0.5, (1.0 - xy.y) * 0.5); // texture origin top-left
     return o;
 }
-pub(super) fn gamma_to_linear(c: vec3<f32>) -> vec3<f32> {
+fn gamma_to_linear(c: vec3<f32>) -> vec3<f32> {
     let cutoff = c < vec3<f32>(0.04045);
     let low = c / 12.92;
     let high = pow((max(c, vec3<f32>(0.0)) + 0.055) / 1.055, vec3<f32>(2.4));
     return select(high, low, cutoff);
 }
-pub(super) fn linear_to_gamma(c: vec3<f32>) -> vec3<f32> {
+fn linear_to_gamma(c: vec3<f32>) -> vec3<f32> {
     let cutoff = c < vec3<f32>(0.0031308);
     let low = c * 12.92;
     let high = 1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
     return select(high, low, cutoff);
 }
 @fragment
-pub(super) fn fs(in: VsOut) -> @location(0) vec4<f32> {
+fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let c = textureSample(tex, samp, in.uv);
     var rgb = c.rgb;
     // ⛔ `gamma == 1.0` returns EXACTLY the sampled value -- not "almost". A host that never sets a
@@ -848,5 +848,21 @@ mod alpha_mode_tests {
         );
         assert_eq!(choose_alpha_mode(true, &[Opaque]), (Opaque, false));
         assert_eq!(choose_alpha_mode(false, &[]), (Auto, false));
+    }
+}
+
+#[cfg(test)]
+mod shader_tests {
+    /// Шейдер окна создаётся только при запуске игры, ни один другой тест его не компилирует:
+    /// правка текста (однажды разрезка файла вписала `pub(super)` внутрь WGSL) роняла игру на старте.
+    #[test]
+    fn the_window_shader_parses_and_validates() {
+        let module = naga::front::wgsl::parse_str(super::SHADER).expect("WGSL окна разбирается");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("WGSL окна проходит проверку");
     }
 }
