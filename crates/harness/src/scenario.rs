@@ -29,6 +29,10 @@ pub enum Cmd {
     /// луча (как `sandbox use_object`), но с настоящим входом: выбор `Use`/`Hack`-менеджера над
     /// контейнером.
     ClickObject(String),
+    /// `click shelf <подстрока иконки>` — щелчок по предмету нижней полки листа персонажа (пол
+    /// или окно-хранилище) ([`kdgame::level::scene::GameScene::debug_click_ground_item`]):
+    /// деньги — в кошелёк, вещь — на курсор.
+    ClickShelf(String),
     /// `click icon <n>` — клик по `n`-му значку врага над интерфейсом.
     ClickIcon(u32),
     /// `click screen <x> <y>` — сырой клик в физические пиксели кадра.
@@ -151,9 +155,6 @@ pub enum SandboxCmd {
     /// [`kdgame::level::scene::GameScene::debug_use_object`]: щелчок-«использовать» по
     /// ОБЪЕКТУ карты (дверь, банкомат, сейф) без камеры и луча; актёр — кто выделен.
     UseObject(String),
-    /// Подъём первого предмета полки окна-хранилища в рюкзак названного тела
-    /// ([`kdgame::level::scene::GameScene::debug_take_from_box`]); деньги — в кошелёк.
-    TakeFromBox(String),
     /// `sandbox put_backpack <имя> money<N>` — положить ДЕНЬГИ в рюкзак названного тела
     /// (`debug_put_in_backpack`, порт-онли выдача): жертва уносит деньги с собой, смерть рассыпает
     /// их на землю. Только `money<N>`: вещевые наборы даёт `give_set`, и деньги там идут в кошелёк

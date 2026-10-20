@@ -21,7 +21,7 @@ pub enum SyntaxError {
     #[error("неизвестная команда `{0}`")]
     UnknownCommand(String),
     /// Неизвестный вид клика.
-    #[error("неизвестный вид клика `{0}` (ui|world|body|object|icon|screen)")]
+    #[error("неизвестный вид клика `{0}` (ui|world|body|object|shelf|icon|screen)")]
     UnknownClick(String),
     /// Неизвестный вид ожидания.
     #[error("неизвестный вид ожидания `{0}` (ticks|screen|until)")]
@@ -30,7 +30,7 @@ pub enum SyntaxError {
     #[error(
         "неизвестная sandbox-команда `{0}` \
          (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|kill|wisdom|\
-         use_object|take_from_box|put_backpack|freeze_ai|select|board|\
+         use_object|put_backpack|freeze_ai|select|board|\
          team|hack|use_body|open_trade|open_trade_with|seam_click|rounds|watch|first_phrase_said)"
     )]
     UnknownSandbox(String),

@@ -213,7 +213,10 @@ fn an_adjacent_container_opens_the_storebox_window_instead_of_dropping() {
     );
 
     // Забор: деньги уходят в кошелёк отряда (тот же `sub_52C360`, что у денег со слотов: «на курсор не уходят»), полка опустевает.
-    assert!(scene.debug_take_from_box(hacker), "предмет поднялся");
+    assert!(
+        scene.debug_click_ground_item("equipment/money"),
+        "щелчок по деньгам на полке окна"
+    );
     assert!(
         !scene
             .debug_storebox_items()

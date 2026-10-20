@@ -67,7 +67,7 @@ fn each_container_keeps_its_own_shelf_across_other_openings() {
     let first_a = scene.debug_storebox_items();
     assert!(!first_a.is_empty(), "case_21 хранит набор grenade_4");
     // Из А взяли первое: остаток обязан пережить вскрытие Б.
-    assert!(scene.debug_take_from_box(actor));
+    assert!(scene.debug_click_ground_item(""), "щелчок по первому предмету полки");
     let rest_a = scene.debug_storebox_items();
     assert_eq!(rest_a.len(), first_a.len() - 1, "полка отдала один предмет");
     close_the_window(&mut scene);

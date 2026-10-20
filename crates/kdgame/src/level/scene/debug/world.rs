@@ -1007,12 +1007,6 @@ impl GameScene {
             .map(|pending| (pending.actor, pending.name.clone(), pending.goal_hex))
     }
 
-    /// Тестовый шов: подъём ПЕРВОГО предмета полки в рюкзак бойца — `Self::take_from_box`, вход харнесс-сценария «забирает».
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn debug_take_from_box(&mut self, index: usize) -> bool {
-        self.take_from_box(index)
-    }
-
     /// Тестовый шов: использовать ОБЪЕКТ карты по имени — тот же `Self::use_object_at_cursor`, курсор на гекс размещения (замена пикинга меша, как у `U`). Актёр — выделенный. `false` — нет объекта или гейт отказал.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_use_object(&mut self, name: &str) -> bool {

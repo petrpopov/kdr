@@ -356,6 +356,26 @@ impl GameScene {
         Some([icon.x, icon.y, icon.x + size.width, icon.y + size.height])
     }
 
+    /// Шов: щелчок по предмету нижней полки `S_GROUND` (пол или окно-хранилище), чья иконка содержит `icon_part` (`""` — первый предмет), — тот же [`Self::click_inventory_slot`], которым идёт щелчок мыши по листу персонажа; подделан только перевод координат окна. Деньги уходят в кошелёк, вещь — на курсор. `false` — раскладки или такого предмета нет.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_click_ground_item(&mut self, icon_part: &str) -> bool {
+        self.ensure_inventory_slot_table();
+        let Some(layout) = self.inventory_layout() else {
+            return false;
+        };
+        let Some([left, top, right, bottom]) = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_GROUND")
+            .and_then(|group| group.items.iter().find(|item| item.icon.contains(icon_part)))
+            .map(|item| item.rect)
+        else {
+            return false;
+        };
+        self.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
+        true
+    }
+
     /// Шов: курсор в центр предмета раскладки инвентаря, будто он висит там дольше [`crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS`]. Подсветка — ВРЕМЕННОЕ состояние: снимок делается одним кадром, а созревание наведения занимает две секунды игрового времени. Курсор настоящий (`Self::cursor_screen`), `Self::icon_variants` находит его обычным хит-тестом — подделан только момент начала наведения. `Some((группа, номер))` — что теперь под курсором; `None` — раскладки или предмета нет.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hover_slot_item(&mut self, group: usize, item: usize) -> Option<(usize, usize)> {

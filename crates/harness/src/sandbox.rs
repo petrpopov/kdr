@@ -42,7 +42,6 @@ pub(crate) fn run_sandbox(host: &mut Host, cmd: &SandboxCmd) -> StepResult {
         SandboxCmd::Config { key, value } => set_config(host, key, *value),
         SandboxCmd::Act(name) => run_act(host, name),
         SandboxCmd::UseObject(name) => use_object(host, name),
-        SandboxCmd::TakeFromBox(name) => take_from_box(host, name),
         SandboxCmd::Hack { target } => hack(host, target),
         SandboxCmd::Hp { name, hp } => set_hp(host, name, *hp),
         SandboxCmd::Rounds { name, value } => rounds(host, name, *value),
@@ -478,27 +477,6 @@ fn use_object(host: &mut Host, name: &str) -> StepResult {
             "использование `{name}` не состоялось (нет объекта на гексе / гейт -- \
              см. stderr)"
         )))
-    }
-}
-
-/// Подъём первого предмета полки окна-хранилища. Актёр — названное
-/// тело (не обязательно выделенное): рюкзак, куда падает вещь, и есть смысл
-/// параметра.
-fn take_from_box(host: &mut Host, name: &str) -> StepResult {
-    let game = game_mut_or(host, "sandbox живёт в игре")?;
-    let number = body_number(game, name)?;
-    let taken = game.debug_take_from_box(number);
-    host.tick_frame();
-    if taken {
-        Ok(format!(
-            "`{name}` забрал первый предмет полки окна-хранилища"
-        ))
-    } else {
-        Err(StepFailure(
-            "подъём не состоялся: полка пуста, окна нет, телу некуда класть или \
-             ввод заперт -- см. stderr"
-                .to_owned(),
-        ))
     }
 }
 

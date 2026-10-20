@@ -65,6 +65,7 @@ fn run_command(host: &mut Host, cmd: &Cmd, out_dir: &Path, sample_every: &mut u3
         Cmd::ClickWorld(hex) => click_world(host, *hex),
         Cmd::ClickBody { name, alt } => click_body(host, name, *alt),
         Cmd::ClickObject(name) => click_object(host, name),
+        Cmd::ClickShelf(what) => click_shelf(host, what),
         Cmd::ClickIcon(index) => click_icon(host, *index),
         Cmd::ClickScreen(x, y) => {
             host.click_left((f64::from(*x), f64::from(*y)));
@@ -221,6 +222,17 @@ fn click_object(host: &mut Host, name: &str) -> StepResult {
     Ok(format!(
         "клик по объекту {name:?} (курсор на гексе размещения, менеджер по кадровой цепочке)"
     ))
+}
+
+fn click_shelf(host: &mut Host, what: &str) -> StepResult {
+    let game = game_mut_or(host, "полка живёт в игре")?;
+    if !game.debug_click_ground_item(what) {
+        return Err(StepFailure(format!(
+            "на нижней полке листа персонажа нет предмета {what:?} (лист не открыт?)"
+        )));
+    }
+    host.tick_frame();
+    Ok(format!("щелчок по предмету полки {what:?}"))
 }
 
 fn click_icon(host: &mut Host, index: u32) -> StepResult {
