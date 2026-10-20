@@ -405,7 +405,6 @@ impl Hud {
 
     /// ≙ `GameScreen::getToggle` (`sub_4649D0`, `0x4649D0`): текущий индекс картинки `base[k]` прямо из `+76` `Static`.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn toggle(&self, button: usize) -> usize {
         let Some(&(base, _)) = BUTTONS.get(button) else {
             return 0;
@@ -632,7 +631,8 @@ impl Hud {
             // YOLO «группа отряда» ({ВЫВ решение порта}): при группе кнопки «бег» (0) и «сидя» (1) живут ниже, сброс их не трогает.
             let kept: &[usize] = if state.group.is_some() { &[0, 1] } else { &[] };
             // ≙ `sub_56BEC0`: все переключатели выключены, четыре кнопки действий отключены, тело очищено.
-            for button in [0, 1, 3, 8, 5, 7] {
+            // Кнопка крыш (5) здесь не гасится: у оригинала `sub_56BEC0` — однократный путь конструктора формы, и сразу за `sub_466610(5, 0)` он зовёт `sub_570080`, который переворачивает её в `1` и прячет крыши ({ДИЗ 0x56BEC0}); итог — «крыши сняты, кнопка горит», то есть ровно строка `set_toggle(5, roofs_hidden)` выше. Порт проходит этот путь каждый кадр без выделенного, и гашение пятой стёрло бы состояние, из которого `Home` читает крыши ([`ROOF_BUTTON`]).
+            for button in [0, 1, 3, 8, 7] {
                 if !kept.contains(&button) {
                     self.set_toggle(button, false);
                 }

@@ -87,6 +87,7 @@ release / ≈ 0.9 мс в debug, т.е. `wait 1000 ticks` ≈ 0.13 с / 0.87 с 
 | `click world <hex>` | `click world 4483` | клик по гексу карты (проекция гекса на экран; провал, если камера смотрит в другое место) |
 | `click body <имя> [alt]` | `click body toru alt` | клик по телу (проекция позиции на экран); `alt` держит Alt — курсор «использовать» |
 | `click object <имя>` | `click object BMachine` | ⭐ KDR-79: полный клик-тракт над объектом карты — курсор на гекс размещения, кадровая цепочка выбора менеджера, тактический клик; без камеры и луча |
+| `click shelf <подстрока>` | `click shelf equipment/money` | щелчок по предмету нижней полки листа персонажа (пол или ящик) |
 | `click icon <n>` | `click icon 0` | клик по `n`-му значку врага |
 | `click screen <x> <y>` | `click screen 547 273` | сырой клик в физические пиксели кадра |
 | `press <клавиша>` | `press Escape`, `press Y`, `press 3` | нажать и отпустить (Enter/Tab/Escape/Space/Alt/Ctrl/Shift/Home/F1/F5/F9/стрелки, буквы и цифры) |

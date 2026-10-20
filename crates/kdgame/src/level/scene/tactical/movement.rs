@@ -730,7 +730,7 @@ impl GameScene {
         self.first_phrase_walk_ended(index);
         // Гейт 4: подход завершён. У оригинала это слот 6 `EntityUseManager` (`sub_56FD70`), висящий на завершении `MoveActivity`. Отложенная торговля снимается, чем бы ни кончился подход (одна цель — один клик),
         // но только если дошёл ИМЕННО тот боец: пер-тельный слот (`Self::active_movements`), чужие ходьбы хвост не трогает.
-        self.finish_approaches(index, ApproachEnd::Arrived);
+        self.finish_approaches(index);
     }
 
     /// Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН
@@ -1294,11 +1294,11 @@ impl GameScene {
         self.overlay.invalidate();
         self.refresh_combat_mode();
         self.first_phrase_walk_ended(walker);
-        self.finish_approaches(walker, ApproachEnd::Interrupted);
+        self.finish_approaches(walker);
     }
 
-    /// Конец подхода `actor`: ходьба доехала ([`ApproachEnd::Arrived`], [`Self::complete_walk`]) или оборвана ([`ApproachEnd::Interrupted`], принудительная остановка). Подходы снимаются ВСЕГДА, дошёл боец или нет (один клик — одна попытка), строго в порядке: использование, взлом, посадка, объект, труп; каждый снимается отдельно ([`PendingApproaches::take_use_for`] и далее), потому что финиш предыдущего мог бы поставить следующий. Различие концов — только полка трупа: на прибытии она открывается у дошедшего до клетки (иначе «остановился не доходя»), при обрыве открыться не может, а недоход — тихая отмена с другим текстом.
-    fn finish_approaches(&mut self, actor: usize, end: ApproachEnd) {
+    /// Конец подхода `actor`: ходьба доехала ([`Self::complete_walk`]) или оборвана (принудительная остановка). Подходы снимаются ВСЕГДА, дошёл боец или нет (один клик — одна попытка), строго в порядке: использование, взлом, посадка, объект; каждый снимается отдельно ([`PendingApproaches::take_use_for`] и далее), потому что финиш предыдущего мог бы поставить следующий.
+    fn finish_approaches(&mut self, actor: usize) {
         // Слот 4 менеджера хода в `sub_570460`: заказ, не доведённый до цели запасом, записывает тело в таблицу недошедших.
         self.finish_walker_order(actor);
         if let Some(pending) = self.approaches.take_use_for(actor) {
@@ -1330,35 +1330,7 @@ impl GameScene {
                 );
             }
         }
-        // Полка трупа: `sub_56AE20` состояние `2` → слот 6 (`sub_56FD70`) → `Accept` → визитор `sub_572110`.
-        if let Some(pending) = self.approaches.take_corpse_for(actor) {
-            let reached =
-                self.try_body(pending.actor).map(|body| body.hex) == Some(pending.goal_hex);
-            match end {
-                ApproachEnd::Arrived if reached => self.open_corpse_shelf(pending.center),
-                ApproachEnd::Arrived => eprintln!(
-                    "kdrport level {}: body #{} stopped short of corpse hex {} -- the approach \
-                     was interrupted, Accept never runs, nothing opens (sub_570460)",
-                    self.level.name, pending.actor, pending.goal_hex
-                ),
-                ApproachEnd::Interrupted if !reached => eprintln!(
-                    "kdrport level {}: walk to the corpse shelf at hex {} interrupted -- the shelf \
-                     never opens (one click, one attempt)",
-                    self.level.name, pending.goal_hex
-                ),
-                ApproachEnd::Interrupted => {}
-            }
-        }
     }
-}
-
-/// Чем кончилась ходьба к цели подхода ([`GameScene::finish_approaches`]).
-#[derive(Clone, Copy)]
-enum ApproachEnd {
-    /// Ходьба доехала до конца маршрута.
-    Arrived,
-    /// Принудительная остановка.
-    Interrupted,
 }
 
 /// Нагрузка [`MovementState::active`]: какое размещение идёт и его живое [`crate::logic::movement::MovingBody`].

@@ -181,6 +181,8 @@ impl PolRuntime {
         self.registry.episode = save.context_episode;
         self.registry.heroes = save.heroes.clone();
         self.registry.corpses = save.corpses.clone();
+        // `sub_5C2A50`: сброс кампании `sub_5C2970` (журнал — `sub_5CBCF0`) до чтения ключей.
+        self.journal.clear();
         self.journal.restore(
             save.journal.last_id,
             save.journal.records.clone(),
@@ -195,5 +197,35 @@ impl PolRuntime {
         } else {
             Some(save.context_level.clone())
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `sub_5C2A50` {ДИЗ}: загрузка сначала сбрасывает кампанию (`sub_5C2970` → `sub_5CBCF0`), потом читает ключи. Ключ, которого в сейве нет, после загрузки не живёт, а запись журнала берёт номер из сейва.
+    #[test]
+    fn loading_a_save_forgets_quest_keys_the_save_does_not_carry() {
+        let mut runtime = PolRuntime::from_sources(Vec::new());
+        let save = runtime.snapshot();
+        runtime
+            .journal
+            .add_rec("stale_quest", "Тема", "Запись")
+            .expect("новый ключ");
+        runtime.apply_save(&save).expect("сейв той же кампании");
+        assert!(
+            runtime.journal.find("stale_quest").is_none(),
+            "журнал очищен до чтения ключей сейва"
+        );
+        let made = runtime
+            .journal
+            .add_rec("next_quest", "Тема", "Запись")
+            .expect("новый ключ");
+        assert_eq!(
+            made.theme_id,
+            save.journal.last_id + 1,
+            "номера идут от сейва"
+        );
     }
 }

@@ -302,3 +302,74 @@ fn a_key_opens_a_door_and_is_spent() {
         .get("depot01")
         .is_some_and(|door| door.open));
 }
+
+/// Подпись курсора над дверью — `sub_567540` {ДИЗ}: у ЗАКРЫТОЙ двери — её `use` из `str_res` (`sub_522080` → `sub_5230E0`), у ОТКРЫТОЙ строки нет: `sub_436BC0` требует `IsClosed()` ([`crate::logic::doors::Doors::is_closed`]), а двери нет в бюро (`sub_578040`).
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn the_cursor_names_a_closed_door_and_is_silent_over_an_open_one() {
+    let (mut scene, cell) = h_house_beside_door05();
+    scene.debug_set_frame_size(1280, 720);
+    // Размер кадра помечает пик устаревшим — курсор на гекс двери ставится заново.
+    let hex = hex_of(&scene, cell);
+    scene.debug_set_cursor_hex(Some(hex));
+    let label = scene
+        .objects
+        .level
+        .by_name("door05")
+        .find_map(|object| object.own_use_label().map(str::to_owned))
+        .expect("у door05 своя строка use");
+    let caption = scene.level.strings.get(&label).to_owned();
+    assert!(!caption.is_empty(), "подпись {label} есть в str_res");
+    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+    assert_eq!(manager, CursorManager::Use, "над закрытой дверью Use");
+    assert_eq!(
+        scene.debug_cursor_hint_lines()[0],
+        Some((caption, crate::logic::cursors::HINT_TEXT)),
+        "закрытая дверь подписана"
+    );
+
+    assert!(scene.debug_use_at_cursor(), "дверь открыли");
+    let until = scene
+        .objects
+        .doors
+        .get("door05")
+        .map(|door| door.moving_until)
+        .expect("door05");
+    scene.set_clock_seconds(until + 0.01);
+    assert!(scene.debug_set_cursor_named("door05"));
+    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+    assert_eq!(manager, CursorManager::Use, "луч в створку — всё ещё Use");
+    assert_eq!(
+        scene.debug_cursor_hint_lines()[0],
+        None,
+        "над открытой дверью подписи нет"
+    );
+}
+
+/// Доводка движения — `sub_427EE0` {ДИЗ}: створка дошла до цели, и кадр мира переключает звук двери на конечный зацикленный слот (`sub_410060(3)` — осела открытой). Пока едет — конечного звука нет; поехала снова — снят.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_door_that_finishes_its_swing_switches_to_its_settled_sound() {
+    let (mut scene, _) = h_house_beside_door05();
+    let key = crate::logic::sound::object_loop_key("door05");
+    assert!(scene.debug_use_at_cursor(), "дверь открыли");
+    assert!(
+        !scene.audio.sound.has_loop(key),
+        "пока створка едет, конечного звука нет"
+    );
+    let door = scene.objects.doors.get("door05").expect("door05").clone();
+    assert!(door.animating, "у door05 есть клип, движение заведено");
+    let mut ctx = crate::testkit::ctx();
+    let frame = std::time::Duration::from_millis(16);
+    for _ in 0..2_000 {
+        if scene.audio.sound.has_loop(key) {
+            break;
+        }
+        scene.tick(frame, &mut ctx);
+    }
+    assert!(
+        scene.audio.sound.has_loop(key),
+        "кадр мира довёл створку и включил конечный слот"
+    );
+    assert!(!scene.objects.doors.get("door05").expect("door05").animating);
+}

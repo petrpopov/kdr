@@ -1,6 +1,6 @@
 use crate::level::scene::*;
 
-/// Ожидающие подходы: использование, взлом, доставка, объект, труп (не взаимоисключающие).
+/// Ожидающие подходы: использование, взлом, лечение, посадка, объект (не взаимоисключающие).
 pub(in crate::level::scene) struct PendingApproaches {
     /// Цель, к которой боец ИДЁТ — «подход» между кликом и разговором (для торговца — и открытием экрана).
     /// У оригинала цель держит `EntityUseManager` (`sub_56AE20`) и по завершении `MoveActivity` зовёт `TraderEntity::Accept` слотом 6 (`sub_56FD70`);
@@ -14,12 +14,10 @@ pub(in crate::level::scene) struct PendingApproaches {
     pub(in crate::level::scene) shipment: Option<PendingShipment>,
     /// То же для ОБЪЕКТА карты: `ObjectUseManager` слот 1 (`sub_568640`) строит подход, слот 2 (`sub_567E20`) ждёт прибытия ([`GameScene::finish_object_use`]).
     pub(in crate::level::scene) object: Option<PendingObjectUse>,
-    /// То же для ТРУПА: «использовать» по трупу строит подход к его клетке, полка земли (`UsualGround`) открывается по прибытии ([`GameScene::use_corpse_at_cursor`]).
-    pub(in crate::level::scene) corpse: Option<PendingCorpseUse>,
 }
 
 impl PendingApproaches {
-    /// Ждёт ли хоть один подход своего прибытия (любой из шести видов).
+    /// Ждёт ли хоть один подход своего прибытия (любой из пяти видов).
     #[must_use]
     pub(in crate::level::scene) fn any_pending(&self) -> bool {
         self.use_.is_some()
@@ -27,10 +25,9 @@ impl PendingApproaches {
             || self.treatment.is_some()
             || self.shipment.is_some()
             || self.object.is_some()
-            || self.corpse.is_some()
     }
 
-    /// Снятие номера с подходов: использование, взлом и посадка держат ДВА номера, и наследование любого открыло бы прилавок/взлом/посадку чужого тела. Подходы к объекту и трупу НЕ чистятся.
+    /// Снятие номера с подходов: использование, взлом и посадка держат ДВА номера, и наследование любого открыло бы прилавок/взлом/посадку чужого тела. Подход к объекту НЕ чистится.
     pub(in crate::level::scene) fn forget(&mut self, number: usize) {
         if self
             .use_
@@ -58,7 +55,7 @@ impl PendingApproaches {
         }
     }
 
-    /// Снимает подход использования, если его исполнитель — `actor`. Пять `take_*_for` зовутся ПО ОДНОМУ в фиксированном порядке ([`GameScene::finish_approaches`]): финиш предыдущего может что-то поставить, и снимок всех пяти заранее поменял бы поведение.
+    /// Снимает подход использования, если его исполнитель — `actor`. `take_*_for` зовутся ПО ОДНОМУ в фиксированном порядке ([`GameScene::finish_approaches`]): финиш предыдущего может что-то поставить, и снимок всех заранее поменял бы поведение.
     pub(in crate::level::scene) fn take_use_for(&mut self, actor: usize) -> Option<PendingUse> {
         if self.use_.is_some_and(|pending| pending.actor == actor) {
             self.use_.take()
@@ -117,22 +114,6 @@ impl PendingApproaches {
             .is_some_and(|pending| pending.actor == actor)
         {
             self.object.take()
-        } else {
-            None
-        }
-    }
-
-    /// То же для полки трупа.
-    pub(in crate::level::scene) fn take_corpse_for(
-        &mut self,
-        actor: usize,
-    ) -> Option<PendingCorpseUse> {
-        if self
-            .corpse
-            .as_ref()
-            .is_some_and(|pending| pending.actor == actor)
-        {
-            self.corpse.take()
         } else {
             None
         }

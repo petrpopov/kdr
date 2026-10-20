@@ -331,6 +331,8 @@ impl GameScene {
         self.advance_implant_fades_in_peace(dt.as_secs_f32());
         // Лифты везут пассажиров сразу за часами, на той же оси, что фаза платформы (`doors::Door::phase_at`).
         self.carry_lift_riders();
+        // Доводка движения объектов (`sub_437120` → `sub_427EE0`): дошедший до цели переключает звук на конечный слот.
+        self.settle_moving_objects();
         // ≙ `EffectManager::tick` (`0x4A2490`) из кадрового `sub_403810` (рядом
         // `sub_4A8440("level.tick")`): слот 1 каждому эффекту, затем удаление закончивших (слот 4);
         // часы те же, что у анимации, halo и партиклей. ≙ `sub_4210E0` (`0x4210E0`), `PoLGameLevel`

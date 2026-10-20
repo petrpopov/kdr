@@ -299,7 +299,7 @@ impl GameScene {
             Some(Pick::Body { id, .. }) => {
                 let index = id as usize;
                 let is_selected = self.world.selected == Some(index);
-                // `try_body` == None — ТРУП (запись стёрта смертью, `sub_51F590`, а луч по-прежнему в него попадает, [`Self::update_cursor_pick`]). Ответ цепи — `TargetSide::Other`, то есть `side_manager(Other)` = `Use`: наведение на чужую (не свою, не враждебную) сущность даёт ровно `UseCursorMgr` (`0x573570`: `4*(side==4)+1`), труп — та же развилка, отдельной «трупной» ветки не нужно.
+                // `try_body` == None — номер без записи. Трупы луч курсора не ловит ([`Self::update_cursor_pick`], `sub_55D980` обходит реестр), так что сюда доходит лишь устаревший пик; ответ — `TargetSide::Other`.
                 // Сторона цели — из СЛОВА записи (`sub_516670` = `byte [entity+8]`), не из строки расстановки: носитель при посадке принимает сторону пассажира СЛОВОМ (`sub_515A30`/`sub_518F80`), строка остаётся «none»/«enemy», и seated-ветка селектора (`cmp eax,4` → Select) не видела свою машину — любой клик уходил в Landing («даже по самой машине кликнуть — её не получается выделить, просто высаживается»).
                 // Тот же второй хозяин стороны, что чинился в [`Self::try_select`] и [`Self::hidden_movement_candidate`]. Труп без записи идёт прежней строкой — слова у него нет.
                 let side = match self.world.entities.entry(index) {

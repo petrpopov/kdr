@@ -697,12 +697,7 @@ impl GameScene {
             }
             return;
         }
-        // Активна полка ТРУПА (`UsualGround` окна `sub_572110`): запись реестра освобождается, деньги идут в кошелёк отряда (`sub_52C360`), вещь встаёт на курсор. У оригинала `GroundBin` окна — DragDrop-стратегия, и деньги (kind 64) на курсоре не ходят нигде.
-        if self.inventory.corpse_shelf.is_some() {
-            self.take_corpse_shelf_item(entry, ground_item);
-            return;
-        }
-        // Деньги с ПОЛА тоже не ходят на курсор («kind 64 не ходит на курсоре нигде»): полки ящика и трупа платят в кошелёк (`sub_52C360`), ветка пола замыкает тройку (деньги на нижней полке листа персонажа кликом не брались).
+        // Деньги с ПОЛА тоже не ходят на курсор («kind 64 не ходит на курсоре нигде»): полка ящика платит в кошелёк (`sub_52C360`), ветка пола замыкает тройку (деньги на нижней полке листа персонажа кликом не брались).
         if let carried::Carried::Money(Some(amount)) = ground_item {
             self.objects.drops.take(entry);
             self.trade.deposit(amount);
@@ -717,135 +712,6 @@ impl GameScene {
             "поднято с земли: {}",
             if shown.is_empty() { &icon } else { &shown }
         ));
-    }
-
-    /// Хвост взятия с полки трупа — общий для клика по слоту `S_GROUND` ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]). Деньги (kind 64) — в кошелёк отряда (`sub_52C360`, тот же исход, что у денег со слотов и полки ящика); вещь — на курсор (у мирового взятия нет раскладки-источника, `from_group`/`from_slot` = 0 — прецедент `WeaponLoad` в `Self::handle_drop`).
-    pub(in crate::level::scene) fn take_corpse_shelf_item(
-        &mut self,
-        entry: usize,
-        ground_item: carried::Carried,
-    ) {
-        if let carried::Carried::Money(Some(amount)) = ground_item {
-            self.objects.drops.take(entry);
-            self.trade.deposit(amount);
-            self.tech_note(format!("подобрано {amount} монет"));
-            return;
-        }
-        let item_tables = self.level.item_tables.clone();
-        let shown = ground_item.shown_name(&item_tables).to_owned();
-        let held = crate::logic::slot_drag::Held {
-            footprint: crate::logic::slots::footprint(&ground_item, &item_tables).unwrap_or((1, 1)),
-            icon: crate::logic::slot_view::icon_path(&ground_item, &item_tables)
-                .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned()),
-            item: ground_item,
-            from_group: 0,
-            from_slot: 0,
-            grab: (0, 0),
-        };
-        self.objects.drops.take(entry);
-        let icon = held.icon.clone();
-        self.inventory.held = Some(held);
-        self.tech_note(format!(
-            "поднято с земли: {}",
-            if shown.is_empty() { &icon } else { &shown }
-        ));
-    }
-
-    /// Забрать из активного окна-хранилища ПРЯМО В РЮКЗАК бойца — общая цепочка [`Self::pick_up_from_ground`] (`facts_for` → `can_take` → `mp_cost` → `insert`, группа «рюкзак»); деньги — в кошелёк отряда (`sub_52C360`). Клик по полке в окне ведёт предмет на курсор (тот же тракт, что у пола — [`Self::take_from_ground`]); этот вход — однобаночный подъём, смысл как у `KeyZ` для пола.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub(in crate::level::scene) fn take_from_box(&mut self, index: usize) -> bool {
-        if self.player_input_locked() {
-            return false;
-        }
-        let Some(item) = self
-            .inventory
-            .storebox
-            .as_ref()
-            .and_then(|state| state.items.first())
-            .cloned()
-        else {
-            return false;
-        };
-        if let carried::Carried::Money(Some(amount)) = item {
-            let Some(state) = &mut self.inventory.storebox else {
-                return false;
-            };
-            state.items.remove(0);
-            let before = self.trade.deposit(amount);
-            eprintln!(
-                "kdrport level {}: taken from the box: money({amount}) -- purse {before} -> {}",
-                self.level.name,
-                self.trade.purse.amount()
-            );
-            self.tech_note(format!("подобрано {amount} монет"));
-            return true;
-        }
-        let Some(placement) = self.try_body(index) else {
-            return false;
-        };
-        let Some(facts) = crate::logic::slots::facts_for(&item, &self.level.item_tables) else {
-            eprintln!(
-                "kdrport level {}: body #{index} cannot weigh {item:?} -- no item-table record",
-                self.level.name
-            );
-            return false;
-        };
-        let taker = crate::logic::slots::Taker {
-            move_points: placement.current_mp.unwrap_or(0),
-            wisdom: placement.wisdom + placement.wisdom_bonus,
-            strength: placement.effective_strength(),
-            can_use_scuba: false,
-            pick_up_mps_per_kg: self.level.unit_inv_extra().pick_up_mps_per_kg,
-        };
-        let group = crate::logic::death::Group::Backpack;
-        let refusal = crate::logic::slots::can_take(
-            crate::logic::slots::Source::Ground,
-            &taker,
-            &facts,
-            group.code(),
-            false,
-            self.world.combat.current,
-        );
-        if !refusal.allowed() {
-            let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
-            eprintln!(
-                "kdrport level {}: body #{index} refuses {item:?} -- {refusal:?} ({key}) -- sub_527F80",
-                self.level.name
-            );
-            return false;
-        }
-        let cost = crate::logic::slots::mp_cost(
-            crate::logic::slots::Source::Ground,
-            group.code(),
-            facts.kind,
-            facts.weight,
-            facts.equip,
-            false,
-            taker.pick_up_mps_per_kg,
-        );
-        let Some(placement) = self.try_body_mut(index) else {
-            return false;
-        };
-        placement.current_mp = placement.current_mp.map(|mp| mp - cost);
-        let slot = match placement.inventory.insert(group, item.clone()) {
-            Ok(slot) => slot,
-            Err(full) => {
-                eprintln!(
-                    "kdrport level {}: body #{index} has nowhere to put {item:?}: {full}",
-                    self.level.name
-                );
-                return false;
-            }
-        };
-        if let Some(state) = &mut self.inventory.storebox {
-            state.items.remove(0);
-        }
-        eprintln!(
-            "kdrport level {}: body #{index} took {item:?} from the box into slot {slot} for {cost} MP \
-             (weight {:.2} kg) -- sub_5275C0",
-            self.level.name, facts.weight
-        );
-        true
     }
 }
 

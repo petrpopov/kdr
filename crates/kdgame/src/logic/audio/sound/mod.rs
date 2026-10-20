@@ -198,11 +198,21 @@ pub fn object_motion_slot(state_before: f32) -> usize {
     }
 }
 
+/// Ключ зацикленного звука размещённого объекта в [`SoundBridge::start_loop`]: у оригинала текущий звук объекта один (`+92` в `sub_410060`), смена слота снимает прежний. Старший бит отделяет ключи объектов от ключей эффектов (монотонный счётчик `EffectHandle`); остальное — FNV-1a имени в нижнем регистре.
+#[must_use]
+pub fn object_loop_key(name: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in name.to_ascii_lowercase().bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash | (1 << 63)
+}
+
 /// Слот, на который объект переключается, когда движение КОНЧАЕТСЯ, `sub_427EE0` (`0x427EE0`): `v11
 /// = 4; if (finalState != 0.0) v11 = 3;` — 3 осел открытым, 4 закрытым. Оба зацикленные
 /// ([`object_slot_group`]): конечное состояние — ровный гул, не одиночный звук.
 #[must_use]
-#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn object_settled_slot(state_after: f32) -> usize {
     if state_after != 0.0 {
         3
@@ -392,6 +402,13 @@ impl SoundBridge {
         if let Some(Some(mut emitter)) = self.loops.remove(&key) {
             emitter.stop();
         }
+    }
+
+    /// Заведён ли зацикленный звук под ключом `key` (шов тестов).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn has_loop(&self, key: u64) -> bool {
+        self.loops.contains_key(&key)
     }
 
     /// Сколько зацикленных звуков заведено (шов тестов).

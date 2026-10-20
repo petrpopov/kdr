@@ -1541,207 +1541,6 @@ fn a_click_on_a_dropped_item_leaves_it_on_the_ground() {
     );
 }
 
-/// Клик по трупу открывает полку земли ВОКРУГ ТРУПА, деньги из полки идут в кошелёк. Боец стоит на клетке трупа (ходьба нулевой длины, слот 6 срабатывает сразу). Радиус полки мерится контрольным дропом далеко от трупа: на полке ему места нет.
-#[test]
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
-    let mut scene = real_level("china_town");
-    scene.debug_set_frame_size(1280, 720);
-    scene.debug_pin_combat_mode(Some(false));
-    let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
-    assert!(scene.debug_teleport_body(hacker, 2652));
-    scene.debug_select(hacker);
-    let (victim, victim_hex) = a_dead_victim_with_money_beside(&mut scene, 2652);
-
-    // Контрольный дроп далеко от трупа: полка радиусом 2.0 вокруг ТРУПА его не видит, каков бы ни был радиус Z-полки бойца. Волна — от ОТКРЫТОЙ клетки 2652: из «киосковых» соседей она не выходит.
-    let far_hex = a_far_reachable_hex(&scene, 2652);
-    let far_center = scene
-        .world
-        .sealed_grid
-        .as_ref()
-        .expect("china_town несёт сетку")
-        .hexes[far_hex]
-        .center;
-    scene.debug_add_world_drop(
-        crate::logic::carried::Carried::Money(Some(1000)),
-        far_center,
-    );
-
-    // Боец на клетке трупа: подход нулевой длины, полка открывается самим кликом (слот 1 вернул пустой маршрут, слот 6 срабатывает сразу).
-    assert!(scene.debug_teleport_body(hacker, victim_hex));
-    for _ in 0..400 {
-        if scene.player_side_has_the_turn() {
-            break;
-        }
-        scene.debug_pump_campaign(std::time::Duration::from_millis(50));
-    }
-    assert!(
-        scene.player_side_has_the_turn(),
-        "кампания дошла до хода игрока"
-    );
-
-    let before = scene.debug_money();
-    scene.debug_set_cursor_corpse(victim);
-    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
-    assert_eq!(
-        manager,
-        crate::logic::cursor_manager::CursorManager::Use,
-        "клик идёт тем менеджером, который выбрал кадр"
-    );
-    scene.debug_tactical_click();
-
-    let shelf = scene.debug_corpse_shelf_items();
-    assert!(
-        shelf.iter().any(|item| item == "money(500)"),
-        "деньги жертвы (лут смерти ±0.45) на полке трупа: {shelf:?}"
-    );
-    assert!(
-        !shelf.iter().any(|item| item == "money(1000)"),
-        "далёкий контрольный дроп на полку трупа не попадает"
-    );
-
-    // КЛИК по деньгам полки — в кошелёк отряда (`sub_52C360`), не на курсор.
-    let layout = scene
-        .inventory_layout()
-        .expect("полка открыта -- раскладка строится");
-    let ground = layout
-        .groups
-        .iter()
-        .find(|group| group.def.name == "S_GROUND")
-        .expect("S_GROUND в раскладке инвентаря");
-    let money = ground
-        .items
-        .iter()
-        .find(|item| item.icon.contains("equipment/money"))
-        .expect("деньги стоят на полке трупа");
-    let [left, top, right, bottom] = money.rect;
-    scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
-
-    assert_eq!(
-        scene.debug_money(),
-        before + 500,
-        "деньги с полки трупа -- в кошелёк отряда (sub_52C360)"
-    );
-    assert!(
-        !scene
-            .debug_corpse_shelf_items()
-            .iter()
-            .any(|item| item == "money(500)"),
-        "взятые деньги с полки ушли"
-    );
-    assert!(scene.inventory.held.is_none(), "деньги на курсоре не ходят");
-}
-
-/// ВЕЩЬ с полки трупа встаёт на курсор: вещь лута смерти (броня штурмовика) через тот же клик по слоту `S_GROUND` открытой полки — паритет с веткой ящика ([`Self::open_storebox_window`]).
-#[test]
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-fn a_click_on_a_corpse_shelf_item_puts_it_on_the_cursor() {
-    let mut scene = real_level("china_town");
-    scene.debug_set_frame_size(1280, 720);
-    scene.debug_pin_combat_mode(Some(false));
-    let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
-    assert!(scene.debug_teleport_body(hacker, 2652));
-    scene.debug_select(hacker);
-    let (victim, victim_hex) = a_dead_victim_with_money_beside(&mut scene, 2652);
-    assert!(scene.debug_teleport_body(hacker, victim_hex));
-    for _ in 0..400 {
-        if scene.player_side_has_the_turn() {
-            break;
-        }
-        scene.debug_pump_campaign(std::time::Duration::from_millis(50));
-    }
-    assert!(
-        scene.player_side_has_the_turn(),
-        "кампания дошла до хода игрока"
-    );
-    let before = scene.debug_money();
-    scene.debug_set_cursor_corpse(victim);
-    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
-    assert_eq!(
-        manager,
-        crate::logic::cursor_manager::CursorManager::Use,
-        "клик идёт тем менеджером, который выбрал кадр"
-    );
-    scene.debug_tactical_click();
-
-    let layout = scene
-        .inventory_layout()
-        .expect("полка открыта -- раскладка строится");
-    let ground = layout
-        .groups
-        .iter()
-        .find(|group| group.def.name == "S_GROUND")
-        .expect("S_GROUND в раскладке инвентаря");
-    let shelf_before = scene.debug_corpse_shelf_items().len();
-    let armor = ground
-        .items
-        .iter()
-        .find(|item| item.icon.contains("armors/storm"))
-        .expect("броня жертвы стоит на полке трупа");
-    let [left, top, right, bottom] = armor.rect;
-    scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
-
-    let held = scene
-        .inventory
-        .held
-        .as_ref()
-        .expect("вещь с полки трупа встала на курсор");
-    assert!(
-        held.icon.contains("armors/storm"),
-        "на курсоре броня жертвы: {}",
-        held.icon
-    );
-    assert_eq!(scene.debug_money(), before, "кошелёк не тронут");
-    assert_eq!(
-        scene.debug_corpse_shelf_items().len(),
-        shelf_before - 1,
-        "взятая вещь с полки ушла"
-    );
-}
-
-/// В бою клик по трупу строит подход: отказа `gf_cant_trade` нет, полка откроется по прибытии, как вне боя (владелец: «в бою всё разрешено»).
-#[test]
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-fn using_a_corpse_in_combat_builds_the_approach() {
-    let mut scene = real_level("china_town");
-    scene.debug_set_frame_size(1280, 720);
-    scene.debug_pin_combat_mode(Some(true));
-    let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
-    assert!(scene.debug_teleport_body(hacker, 2652));
-    scene.debug_select(hacker);
-    let (victim, _) = a_dead_victim_with_money_beside(&mut scene, 2652);
-    for _ in 0..400 {
-        if scene.player_side_has_the_turn() {
-            break;
-        }
-        scene.debug_pump_campaign(std::time::Duration::from_millis(50));
-    }
-    assert!(
-        scene.player_side_has_the_turn(),
-        "кампания дошла до хода игрока"
-    );
-
-    scene.debug_set_cursor_corpse(victim);
-    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
-    assert_eq!(
-        manager,
-        crate::logic::cursor_manager::CursorManager::Use,
-        "курсор тот же Use и в бою"
-    );
-    scene.debug_tactical_click();
-
-    let refusal = scene.level.strings.get("gf_cant_trade");
-    assert!(
-        !scene.debug_messages().iter().any(|line| line == refusal),
-        "труп не «отказывает торговать» -- строки быть не должно: {:?}",
-        scene.debug_messages()
-    );
-    assert!(
-        scene.debug_pending_corpse_use().is_some() || !scene.debug_corpse_shelf_items().is_empty(),
-        "в бою клик по трупу строит подход (или открывает полку, если боец уже на месте)"
-    );
-}
-
 /// Ход компьютера, камера показывает действие (занавес скрытого движения опущен, мир виден): HUD, иконки и лента скрыты полностью, как у оригинала (`GameScreen` рисует ровно одного активного ребёнка — `HiddenMovementScreen`, а он при опущенном занавесе невидим). На ходе игрока HUD виден.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -1777,4 +1576,47 @@ fn the_hud_is_hidden_while_the_camera_shows_a_computer_turn() {
 
     scene.open_screen(crate::logic::screens::GameScreenState::None);
     assert!(scene.interface_overlay(1280, 720).quads.len() > 5);
+}
+
+/// Крыши `Home`/кнопкой `roof` — `sub_570080` {ДИЗ}: состояние читается С КНОПКИ (`sub_4649D0(gs, 5)`), а не с флага этажей. Кнопка горит (`1`) — следующее нажатие крыши ПОКАЗЫВАЕТ, даже если флаг уже «все этажи»; обычный цикл туда-обратно цел.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_roof_toggle_reads_its_state_from_the_hud_button() {
+    use crate::level::gpu::FloorVisibility;
+    use crate::level::hud::ROOF_BUTTON;
+    let mut scene = real_h_house();
+    let _ = scene.interface_overlay(1280, 720);
+    let start = scene.world.floor_visibility;
+    assert_eq!(
+        start,
+        FloorVisibility::GroundOnly,
+        "уровень открывается без крыш"
+    );
+    assert_eq!(
+        scene
+            .ui
+            .hud
+            .as_ref()
+            .expect("HUD загружен")
+            .toggle(ROOF_BUTTON),
+        1,
+        "кнопка крыш горит вместе со снятыми крышами"
+    );
+
+    // Обычный цикл: показать — спрятать.
+    scene.toggle_roofs();
+    assert_eq!(scene.world.floor_visibility, FloorVisibility::All);
+    assert_eq!(scene.ui.hud.as_ref().expect("HUD").toggle(ROOF_BUTTON), 0);
+    scene.toggle_roofs();
+    assert_eq!(scene.world.floor_visibility, FloorVisibility::GroundOnly);
+    assert_eq!(scene.ui.hud.as_ref().expect("HUD").toggle(ROOF_BUTTON), 1);
+
+    // Источник — кнопка: флаг «все этажи», кнопка горит — нажатие показывает (`1 != 1` ложно), а не прячет.
+    scene.world.floor_visibility = FloorVisibility::All;
+    scene.toggle_roofs();
+    assert_eq!(
+        scene.world.floor_visibility,
+        FloorVisibility::All,
+        "состояние крыш берётся с кнопки"
+    );
 }

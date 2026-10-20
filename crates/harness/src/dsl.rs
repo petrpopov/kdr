@@ -179,11 +179,6 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             cmp,
             value,
         } => with_game(host, |game| storebox(game, substring, *cmp, *value)),
-        Cond::CorpseShelf {
-            substring,
-            cmp,
-            value,
-        } => with_game(host, |game| corpse_shelf(game, substring, *cmp, *value)),
         Cond::Picture {
             substring,
             cmp,
@@ -243,19 +238,6 @@ fn storebox(game: &GameScene, substring: &str, cmp: Cmp, value: i32) -> Verdict 
         cmp,
         value,
         "на полке",
-        "вся полка",
-    )
-}
-
-/// Полка АКТИВНОГО ОКНА ТРУПА (`UsualGround` вокруг трупа).
-fn corpse_shelf(game: &GameScene, substring: &str, cmp: Cmp, value: i32) -> Verdict {
-    let descriptions = game.debug_corpse_shelf_items();
-    count_descriptions(
-        &descriptions,
-        substring,
-        cmp,
-        value,
-        "на полке трупа",
         "вся полка",
     )
 }

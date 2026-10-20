@@ -954,26 +954,6 @@ impl GameScene {
             .collect()
     }
 
-    /// Тестовый шов: закрепить курсор над ТРУПОМ под прежним номером `number` — зеркало [`Self::debug_set_cursor_body`] для `Pick::Body`: `(id = was_number, точка = позиция показа)` из дома трупов. Пиннинг заменяет луч камеры (настоящий луч по трупу гоняет харнесс, `click world <гекс смерти>`). `None` — трупов под номером нет.
-    #[doc(hidden)]
-    #[cfg(test)]
-    pub fn debug_set_cursor_corpse(&mut self, number: usize) -> Option<[f32; 3]> {
-        let point = self
-            .objects
-            .corpses
-            .of_number(number)
-            .last()?
-            .display()
-            .position;
-        self.cursor.pick_dirty = false;
-        self.cursor.pick = Some(Pick::Body {
-            id: number as u32,
-            point,
-            distance: 0.0,
-        });
-        Some(point)
-    }
-
     /// Тестовый шов: поднести предмет В РЮКЗАК живого тела — порт-онли выдача для проверок лута, тот же [`crate::logic::death::Inventory::insert`], каким `{ПСК sub_516F50}` кладёт вещи скрипты ([`Self::debug_give_set_to`]); деньги жертвы иначе в склад не положить (наборы `item_sets.txt` ведут деньги в кошелёк отряда). `false` — тела нет или рюкзак полон.
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
@@ -985,33 +965,6 @@ impl GameScene {
             .inventory
             .insert(crate::logic::death::Group::Backpack, item)
             .is_ok()
-    }
-
-    /// Тестовый шов: описания предметов на ПОЛКЕ ТРУПА — те же имена, что у [`Self::debug_ground_descriptions`]. Пусто без открытого окна: полку показывает только `InventoryUi::corpse_shelf`, как у оригинала — `UsualGround` живёт, пока открыта форма (`sub_550E90`).
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub fn debug_corpse_shelf_items(&self) -> Vec<String> {
-        let Some(shelf) = &self.inventory.corpse_shelf else {
-            return Vec::new();
-        };
-        self.objects
-            .drops
-            .iter()
-            .filter(|(_, ground)| {
-                InventoryUi::within_ground_shelf_radius(shelf.center, ground.position)
-            })
-            .map(|(_, ground)| carried_description(&ground.item))
-            .collect()
-    }
-
-    /// Тестовый шов: отложенный подход к трупу — `(боец, клетка трупа)`, как [`Self::debug_pending_object_use`]; `None`, пока не идёт.
-    #[must_use]
-    #[cfg(test)]
-    pub fn debug_pending_corpse_use(&self) -> Option<(usize, usize)> {
-        self.approaches
-            .corpse
-            .as_ref()
-            .map(|pending| (pending.actor, pending.goal_hex))
     }
 
     /// Тестовый шов: описания предметов НА ПОЛКЕ активного окна-хранилища (`StoreBoxGround2`) — те же имена, что у [`Self::debug_ground_descriptions`], для условия `box <подстрока> count<N>`. Пусто без активного окна: полку показывает только `InventoryUi::storebox_open` (остаток без окна виден повторным вскрытием; синглтон `StoreBoxGround2` читает открыватель).
@@ -1052,12 +1005,6 @@ impl GameScene {
             .object
             .as_ref()
             .map(|pending| (pending.actor, pending.name.clone(), pending.goal_hex))
-    }
-
-    /// Тестовый шов: подъём ПЕРВОГО предмета полки в рюкзак бойца — `Self::take_from_box`, вход харнесс-сценария «забирает».
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn debug_take_from_box(&mut self, index: usize) -> bool {
-        self.take_from_box(index)
     }
 
     /// Тестовый шов: использовать ОБЪЕКТ карты по имени — тот же `Self::use_object_at_cursor`, курсор на гекс размещения (замена пикинга меша, как у `U`). Актёр — выделенный. `false` — нет объекта или гейт отказал.

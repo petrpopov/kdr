@@ -281,6 +281,15 @@ impl GameScene {
         {
             return lines;
         }
+        // Объект карты под Use-курсором: подпись пишет `sub_567540` (ветка `sub_5663A0` для не-сущности) {ДИЗ}.
+        if self.cursor.manager == CursorManager::Use {
+            if let Some(name) = self.cursor_object_name() {
+                if let Some(label) = self.object_hint_label(&name) {
+                    lines[0] = Some((label, HINT_TEXT));
+                }
+                return lines;
+            }
+        }
         let Some(Pick::Body { id, .. }) = self.cursor.pick else {
             return lines;
         };
@@ -370,6 +379,32 @@ impl GameScene {
             _ => {}
         }
         lines
+    }
+
+    /// Имя объекта карты под курсором — тот же разбор пика, что у [`Self::cursor_target`] (луч kind 4 либо гекс с объектом реестра).
+    #[must_use]
+    pub(in crate::level::scene) fn cursor_object_name(&self) -> Option<String> {
+        match self.cursor.pick {
+            Some(Pick::Named { id, .. }) => self
+                .object_name_by_index(id as usize)
+                .and_then(|name| self.usable_named_object(&name)),
+            Some(Pick::Hex { hex, .. }) => self.usable_object_on_hex(hex),
+            _ => None,
+        }
+    }
+
+    /// Подпись курсора над объектом — `sub_567540` {ДИЗ}: `sub_522080` берёт подпись `use` (`str_res`, `sub_5230E0`), только если `sub_436BC0` = «есть `use`, есть свойство двери, `IsClosed()`» ([`crate::logic::doors::Doors::is_closed`]). Иначе — запись бюро (`sub_578040`): консоль `gf_console`, ящик `gf_store`. Ни того ни другого — строки нет. Поэтому над ОТКРЫТОЙ дверью подписи нет, а над открытым сейфом вместо «Сейф» — «ящик» бюро.
+    #[must_use]
+    pub(in crate::level::scene) fn object_hint_label(&self, name: &str) -> Option<String> {
+        let object = self.objects.level.by_name(name).next()?;
+        let closed_with_use = object.own_use_label().filter(|label| {
+            self.objects.doors.is_usable(name, Some(label)) && self.objects.doors.is_closed(name)
+        });
+        let key = match closed_with_use {
+            Some(label) => label.to_owned(),
+            None => object.bureau_caption()?,
+        };
+        Some(self.level.strings.get(&key).to_owned())
     }
 
     /// Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков за гекс (целое `imul`); повороты и смена стойки в неё не входят. В бою и при цене больше остатка очков число ЗАМЕНЯЕТСЯ на `остаток − цена` (отрицательное, красное: это нехватка, а не цена); вне боя гейт `sub_5C3800` оставляет цену целиком. Цвет: `> 0` зелёный, иначе красный (`0x563700`, `v34`). Перегруз (вес больше лимита) — красная `gf_weight_overload` вместо числа. Гекс не достигнут волной (`dist == -1`), собственный гекс (цена 0) и нет выделенного — строки нет (`test` возвращает 0, курсор «нельзя»). ОТСТУПЛЕНИЕ: «нет выделенного» оригинал подписывает красной `gf_no_ent`, `gf_out_of_lvl` — вне уровня; порт не рисует ни ту, ни другую (первая недостижима: без выделенного менеджер не `Move`).

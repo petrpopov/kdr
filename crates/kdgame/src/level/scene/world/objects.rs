@@ -187,125 +187,6 @@ impl GameScene {
         landed
     }
 
-    /// Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`MakeMoveActivity 0x8FBB` — боец идёт САМ), по прибытии слот 6 (`sub_56FD70`) зовёт `Accept`, визитор `sub_572110` открывает окно `sub_550E90` — полку земли `UsualGround` вокруг ЦЕЛИ (`sub_587FB0` кладёт её в `ShopFormImp+16`) с `GroundBin`. Записи сущности у трупа нет (`sub_51F590`), первые две попытки его не находят — труп разрешается здесь, по дому показа.
-    /// Гейты по порядку оригинала:
-    /// * бой → отказ `gf_cant_trade` (у визитора тот же ключ стоит на враждебности `sub_5767A0`);
-    /// * клетка трупа недостижима волной → `gf_out_of_rng`, как у объектного подхода (`sub_55CB60`/`sub_5663A0`). Клетка трупа ПРОХОДИМА (запись стёрта), поэтому подход ведёт прямо НА неё: цель = гекс трупа, а не соседняя клетка ([`Self::object_use_goal`]).
-    ///   Клик съеден всегда, когда под курсором труп: дальше решает прибытие ([`PendingApproaches::corpse`]) или открытие на месте (пустой маршрут).
-    pub(in crate::level::scene) fn use_corpse_at_cursor(&mut self) -> bool {
-        // Тот же гейт, что у остальных веток клика.
-        if self.player_input_locked() {
-            return false;
-        }
-        self.refresh_cursor_pick_if_dirty();
-        let Some(id) = self.cursor.pick.and_then(|pick| pick.body()) else {
-            return false;
-        };
-        let Ok(number) = usize::try_from(id) else {
-            return false;
-        };
-        // Живое тело с этим номером разобрано первой попыткой; труп — номер БЕЗ записи, но С домом показа. Неосиротевшие трупы (техника) живы в реестре и сюда не доходят.
-        if self.try_body(number).is_some() {
-            return false;
-        }
-        let Some(corpse) = self.objects.corpses.of_number(number).last() else {
-            return false;
-        };
-        if !corpse.display().orphaned {
-            return false;
-        }
-        let center = corpse.display().position;
-        // ОТСТУПЛЕНИЕ: гейт боя `gf_cant_trade` снят по замечанию владельца («в бою торговля запрещена — половина игры в бою проходит, всё разрешено»): он печатался МГНОВЕННО, без подхода — «труп разговаривает на расстоянии». Клик по трупу в бою строит подход и открывает полку, как вне боя; `gf_cant_trade` остаётся только у визитора ЖИВОГО торговца (гейт 6, `sub_5767A0`).
-        let Some(actor) = self.world.selected else {
-            eprintln!(
-                "kdrport level {}: nobody is selected to use the corpse #{number}",
-                self.level.name
-            );
-            return false;
-        };
-        let Some(actor_hex) = self.try_body(actor).map(|body| body.hex) else {
-            return false;
-        };
-        let Some(goal) = self.corpse_hex(center) else {
-            eprintln!(
-                "kdrport level {}: corpse #{number} lies off the grid at {center:?} -- nowhere \
-                 to approach",
-                self.level.name
-            );
-            return true;
-        };
-        let route = self.world.sealed_grid.as_ref().and_then(|sealed| {
-            let occupancy = self.occupancy_by_hex();
-            let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
-            field.path_to(sealed, goal)
-        });
-        let Some(route) = route else {
-            eprintln!(
-                "kdrport level {}: corpse #{number} at hex {goal} is unreachable from hex \
-                 {actor_hex} -- sub_55CB60 refuses, gf_out_of_rng",
-                self.level.name
-            );
-            self.post_str_res("gf_out_of_rng");
-            return true;
-        };
-        if route.is_empty() {
-            // Боец уже на клетке трупа: слот 6 срабатывает сразу, полка открывается самим кликом.
-            self.open_corpse_shelf(center);
-            return true;
-        }
-        if self.start_move_along(actor, &route, activity::MASK_MOVE_PLAYER) {
-            eprintln!(
-                "kdrport level {}: body #{actor} walks {} hexes to corpse #{number} (hex {goal}) \
-                 -- the ground shelf opens on arrival (sub_5683A0 -> sub_572110)",
-                self.level.name,
-                route.len()
-            );
-            self.approaches.corpse = Some(PendingCorpseUse {
-                actor,
-                goal_hex: goal,
-                center,
-            });
-        }
-        // Клик съеден всегда: под курсором труп, дальше решает прибытие.
-        true
-    }
-
-    /// Клетка трупа — перевод позиции узла показа в гекс, каким оригинал считает гекс выпадения лута (`sub_546900` -> `sub_40E9F0`); порт-эквивалент — [`crate::logic::hex::world_to_hex_coords`] + [`Grid::index`].
-    #[must_use]
-    pub(in crate::level::scene) fn corpse_hex(&self, center: [f32; 3]) -> Option<usize> {
-        let (gx, gy) = crate::logic::hex::world_to_hex_coords(center[0], center[1]);
-        let grid = self.world.grid.as_ref()?;
-        grid.index(usize::try_from(gx).ok()?, usize::try_from(gy).ok()?)
-    }
-
-    /// Открыть полку трупа — образ `sub_572110` → `sub_550E90`: тот же открыватель листа персонажа, что у [`Self::open_storebox_window`], но нижняя полка — [`InventoryUi::corpse_shelf`] (центр = труп), а не [`InventoryUi::storebox`]. Как у прецедента, при незагруженном экране инвентаря `open_screen` выйдет раньше, а полка всё равно ставится.
-    pub(in crate::level::scene) fn open_corpse_shelf(&mut self, center: [f32; 3]) {
-        self.open_screen(crate::logic::screens::GameScreenState::Inventory);
-        // Обе полки кормят ОДНУ нижнюю строку `S_GROUND`: у оригинала активна та, чья форма открыта последней (`StoreBoxGround2`/`UsualGround` передаются открывателю аргументом), одновременно они не показываются.
-        self.inventory.storebox_open = false;
-        self.inventory.corpse_shelf = Some(CorpseShelf { center });
-        let items = self
-            .inventory
-            .corpse_shelf
-            .as_ref()
-            .map(|shelf| {
-                self.objects
-                    .drops
-                    .iter()
-                    .filter(|(_, ground)| {
-                        InventoryUi::within_ground_shelf_radius(shelf.center, ground.position)
-                    })
-                    .count()
-            })
-            .unwrap_or(0);
-        self.note_trace(
-            "corpse_shelf_open",
-            None,
-            None,
-            format!("center={center:?} items={items}"),
-        );
-    }
-
     /// Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора); ни одной достигнутой клетки — идти некуда (`sub_55CB60`), `gf_out_of_rng`.
     /// Кандидаты — СОСЕДНИЕ клетки ({ДИЗ 0x430560}, ветка `sub_429C70(+44)` для зарегистрированных: 6 направлений `dword_703FB0/703FB4` каждой клетки реестра). Для НЕЗАРЕГИСТРИРОВАННОГО объекта (`BMachine`) — соседи клетки его размещения: ⚠️ точный источник клеток вещи в этой ветке оригинала не прочитан (вторая карта `+68` / список клеток `DynObjectOldData`); замер по шипнутой карте решает: гекс банкомата (2744) заперт со всех шести рёбер («киоск»), волна из него не выходит, подход «на собственную клетку» невозможен и у оригинала. Подход к ближайшей достижимой соседней клетке — единое правило.
     #[must_use]
@@ -316,7 +197,7 @@ impl GameScene {
     ) -> Option<usize> {
         let sealed = self.world.sealed_grid.as_ref()?;
         let mut candidates: Vec<usize> = Vec::new();
-        // Клетки платформы лифта ПРОХОДИМЫ, поэтому подход юза ведёт НА них — как на клетку трупа ([`Self::use_corpse_at_cursor`]), а не на соседнюю, как у запечатанной двери. Иначе боец стоял бы РЯДОМ, платформа уезжала без него. Боец на платформе получает пустой маршрут и юзает на месте.
+        // Клетки платформы лифта ПРОХОДИМЫ, поэтому подход юза ведёт НА них, а не на соседнюю, как у запечатанной двери. Иначе боец стоял бы РЯДОМ, платформа уезжала без него. Боец на платформе получает пустой маршрут и юзает на месте.
         if let Some(group) = self.objects.lift_cells.group(&name.to_ascii_lowercase()) {
             for &(x, y) in &group.platform {
                 if let Some(candidate) = sealed.index(x, y) {
@@ -980,6 +861,8 @@ impl GameScene {
         );
         // Слот 1 `sounds=` объекта, если был открыт, слот 2, если закрыт: пара «начал двигаться» `sub_426BD0`, one-shot в `lodinamic` (`sub_410060`). Тот же вызов, что в `blow_doors_open`, но с реальным состоянием вместо зашитого «был закрыт».
         let slot = sound::object_motion_slot(if was_open { 1.0 } else { 0.0 });
+        // `sub_410060`: смена слота снимает прежний звук объекта — гул конечного слота ([`Self::settle_moving_objects`]) замолкает, когда объект снова поехал.
+        sound.stop_loop(sound::object_loop_key(name));
         let cue = level_objects
             .by_name(name)
             .map(|object| object.sounds[slot].as_str())
@@ -990,6 +873,36 @@ impl GameScene {
             sound.emit_at(group, &sound::plain_variant_path(cue), centre);
         }
         Some(DoorToggled { open, move_seconds })
+    }
+
+    /// Кадровая доводка движения объектов — `sub_427EE0` из `Entity::UpdateAnims` (`sub_437120`) {ДИЗ}: анимация дошла до цели — объект переключает звук на конечный слот `sub_410060(4 − (фаза ≠ 0))`: 3 осел открытым, 4 закрытым ([`sound::object_settled_slot`]). Оба слота зацикленные (`lodinamiccycled`, [`sound::object_slot_group`]), звучат, пока объект снова не поедет. Пустая строка слота — тишина (охрана `sub_410060`); у дверей данных там `none`, у проводов `prison` — `alarm/alarm_01`.
+    pub(in crate::level::scene) fn settle_moving_objects(&mut self) {
+        let now = self.world.clock_seconds;
+        for (name, target) in self.objects.doors.take_settled(now) {
+            let slot = sound::object_settled_slot(target);
+            let key = sound::object_loop_key(&name);
+            self.audio.sound.stop_loop(key);
+            let Some(group) = sound::object_slot_group(slot) else {
+                continue;
+            };
+            let cue = self
+                .objects
+                .level
+                .by_name(&name)
+                .map(|object| object.sounds[slot].clone())
+                .find(|cue| !cue.is_empty());
+            let centre = self
+                .objects
+                .level
+                .by_name(&name)
+                .next()
+                .map(|object| [object.world.0[12], object.world.0[13], object.world.0[14]]);
+            if let (Some(cue), Some(centre)) = (cue, centre) {
+                self.audio
+                    .sound
+                    .start_loop(key, group, &sound::plain_variant_path(&cue), centre);
+            }
+        }
     }
 
     /// Кусок `logic_depot` сейва: все полки менеджера, с остатком активного окна поверх (его копия новее записи менеджера).
@@ -1018,8 +931,6 @@ impl GameScene {
     pub(in crate::level::scene) fn open_storebox_window(&mut self, name: &str) {
         self.open_screen(crate::logic::screens::GameScreenState::Inventory);
         self.inventory.storebox_open = true;
-        // Обе полки кормят одну нижнюю строку `S_GROUND`, активна одна (см. [`Self::open_corpse_shelf`]).
-        self.inventory.corpse_shelf = None;
         let items = self
             .inventory
             .storebox
@@ -1052,23 +963,6 @@ pub(in crate::level::scene) struct PendingObjectUse {
     pub(in crate::level::scene) name: String,
     /// Клетка, до которой надо дойти ([`GameScene::object_use_goal`]): соседняя с клетками зарегистрированного объекта или клетка размещения (незарегистрированный). Подход состоялся, только если боец дошёл именно до неё.
     pub(in crate::level::scene) goal_hex: usize,
-}
-
-/// Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕНТ КЛИКА: окно должно открыться вокруг ТОГО места, по которому кликнули, а повторный перевод позиции трупа в гекс на прибытии отвечал бы на два клика по-разному.
-#[derive(Debug, Clone)]
-pub(in crate::level::scene) struct PendingCorpseUse {
-    /// Индекс идущего бойца в [`GameScene::bodies`] (как [`ActiveMovement::index`]).
-    pub(in crate::level::scene) actor: usize,
-    /// Клетка трупа — подход ведёт НА неё: запись сущности стёрта (`sub_51F590`), клетка проходима, волна доходит до самого трупа.
-    pub(in crate::level::scene) goal_hex: usize,
-    /// Позиция трупа (узла показа, `sub_546990`) — центр будущей полки.
-    pub(in crate::level::scene) center: [f32; 3],
-}
-
-/// Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.0 (`0x40000000` — та же константа, что у Z-полки; 5.0 из `sub_572110` — радиус `RadiusHeroScroller`, не полки).
-pub(in crate::level::scene) struct CorpseShelf {
-    /// Позиция трупа (узла показа) — центр круга полки.
-    pub(in crate::level::scene) center: [f32; 3],
 }
 
 /// Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): рабочая копия полки одного контейнера. Заводится хвостом вскрытия (`sub_5729A0`); остаток возвращается в [`crate::logic::container_shelves`] при следующем вскрытии, закрытии экрана и сохранении; пока жив, нижняя полка листа персонажа показывает его, а не пол.

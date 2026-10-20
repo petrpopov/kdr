@@ -159,6 +159,7 @@ impl GameScene {
             }
             // Слот 2 `sounds=` объекта: «начал двигаться, и был закрыт» (`sub_426BD0`), играется одноразово в `lodinamic` (`sub_410060`).
             let slot = sound::object_motion_slot(0.0);
+            sound.stop_loop(sound::object_loop_key(&name));
             let Some(group) = sound::object_slot_group(slot) else {
                 continue;
             };

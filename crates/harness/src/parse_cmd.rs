@@ -53,6 +53,7 @@ fn parse_click(rest: &[String]) -> Parsed<Cmd> {
             name: arg(args, 0, "click body жду имя тела")?,
             alt: args.get(1).map(String::as_str) == Some("alt"),
         }),
+        "shelf" => Ok(Cmd::ClickShelf(args.join(" "))),
         "object" => Ok(Cmd::ClickObject(arg(
             args,
             0,
@@ -269,14 +270,6 @@ fn parse_sandbox(rest: &[String]) -> Parsed<SandboxCmd> {
 /// Остальные `sandbox`-команды: полки, рюкзак, гибель, смотритель.
 fn parse_sandbox_actions(kind: &str, args: &[String]) -> Parsed<SandboxCmd> {
     Ok(match kind {
-        "take_from_box" => {
-            SandboxCmd::TakeFromBox(arg(args, 0, "take_from_box жду <имя тела: кто забирает>")?)
-        }
-        // `sandbox take_shelf <имя> <подстрока>` — взять со полки трупа.
-        "take_shelf" => SandboxCmd::TakeShelf {
-            name: arg(args, 0, "take_shelf жду <имя тела>")?,
-            what: arg(args, 1, "take_shelf жду <подстрока описания предмета>")?,
-        },
         // `sandbox put_backpack <имя> money<N>` — деньги в рюкзак тела.
         "put_backpack" => {
             let name = arg(args, 0, "put_backpack жду <имя тела>")?;

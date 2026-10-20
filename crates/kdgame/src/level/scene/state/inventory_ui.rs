@@ -24,8 +24,6 @@ pub(in crate::level::scene) struct InventoryUi {
     /// Показано ли СЕЙЧАС окно-хранилище (полка ящика в листе персонажа). Открыватель `sub_550850` получает `StoreBoxGround2` АРГУМЕНТОМ:
     /// обычный инвентарь по `I` полку не показывает, даже пока [`Self::storebox`] жив; закрытие экрана гасит флаг, но не остаток.
     pub(in crate::level::scene) storebox_open: bool,
-    /// Активное окно полки трупа (аналог `UsualGround`): пока открыто, `S_GROUND` показывает землю вокруг ТРУПА, а не выделенного бойца ([`GameScene::open_corpse_shelf`]).
-    pub(in crate::level::scene) corpse_shelf: Option<CorpseShelf>,
 }
 
 impl InventoryUi {
@@ -92,15 +90,6 @@ impl InventoryUi {
                     .map(|(index, item)| (index, item.clone()))
                     .collect();
             }
-        }
-        // Пока открыто окно полки ТРУПА (`sub_572110` → `sub_550E90`, `UsualGround` окна центрирован на subject формы — труп, `sub_587FB0` `this+16`), нижняя полка — ЗЕМЛЯ ВОКРУГ ТРУПА. Радиус тот же предикат [`Self::within_ground_shelf_radius`] (2.0, `sub_569660` `0x40000000`), что у Z-полки: отличается только ЦЕНТР. Индексы — настоящие записи реестра.
-        if let Some(shelf) = &self.corpse_shelf {
-            let center = shelf.center;
-            return drops
-                .iter()
-                .filter(|(_, ground)| Self::within_ground_shelf_radius(center, ground.position))
-                .map(|(entry, ground)| (entry, ground.item.clone()))
-                .collect();
         }
         let center = standing_center();
         drops

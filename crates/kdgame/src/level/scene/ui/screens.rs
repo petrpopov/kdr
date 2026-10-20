@@ -631,8 +631,6 @@ impl GameScene {
                 crate::logic::container_shelves::put(&active.key, active.items.clone());
             }
             self.inventory.storebox_open = false;
-            // Полка трупа гасится вместе с её экраном — как полка ящика (`UsualGround` окна живёт, пока открыта его форма, `sub_550E90`).
-            self.inventory.corpse_shelf = None;
         }
         // Вместе с раскладкой умирает и «интерес»: он адресует предмет ПАРОЙ `(группа, номер)` внутри неё, и та пара после перестройки означала бы другой предмет.
         self.inventory.icon_interest.clear();

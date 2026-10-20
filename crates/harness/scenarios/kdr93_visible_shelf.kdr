@@ -35,8 +35,8 @@ expect screen InventoryScreen timeout 300
 expect box money(1000) count>=1
 # ⭐ ВИДИМЫЙ слой: иконка денег обязана стоять в нарисованном окне. КРАСНАЯ до правки.
 expect picture equipment/money count>=1
-# Забрали швом -- и иконка ушла из кадра, и кошелёк вырос (100 + 1000).
-sandbox take_from_box stormtrooper_2
+# Забрали щелчком по полке -- и иконка ушла из кадра, и кошелёк вырос (100 + 1000).
+click shelf equipment/money
 expect picture equipment/money count==0
 expect money == 1100
 press Escape
