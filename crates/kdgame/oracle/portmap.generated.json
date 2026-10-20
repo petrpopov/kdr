@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12558,
+  "entries": 12557,
   "distinct_addresses": 5371,
-  "distinct_symbols": 3661,
+  "distinct_symbols": 3660,
   "wired_false": 165,
   "verified_gold": 581,
-  "verified_test": 5752,
+  "verified_test": 5751,
   "verified_none": 6225,
   "unwired_logic_modules": [
    "ai_car"
@@ -508,7 +508,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -518,19 +518,8 @@
   },
   {
    "rva_fn": "sub_402CF0",
-   "ours": "level::camera::Camera::ZOOM_PER_WHEEL_NOTCH",
-   "at": "crates/kdgame/src/level/camera/mod.rs:279",
-   "role": "Шаг одной «зарубки» колеса для [`Self::orbit_distance`].",
-   "verified": "test",
-   "wired": true,
-   "cited_as": "sub_402CF0",
-   "kind": "const",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_402CF0",
    "ours": "level::camera::Camera::adjust_speed_from_wheel",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1064",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1072",
    "role": "Меняет скорость степенями двойки на единицу колеса. Только порт: колесо оригинала — зум",
    "verified": "test",
    "wired": true,
@@ -541,7 +530,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "level::camera::Camera::zoom_from_wheel",
-   "at": "crates/kdgame/src/level/camera/mod.rs:552",
+   "at": "crates/kdgame/src/level/camera/mod.rs:559",
    "role": "Одна зарубка колеса для [`Self::zoom`] (`dword_70DA50` в `sub_402CF0`) с фиксированным шагом порта",
    "verified": "test",
    "wired": true,
@@ -717,7 +706,7 @@
   {
    "rva_fn": "sub_402CF6",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -728,7 +717,7 @@
   {
    "rva_fn": "sub_402CFD",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -739,7 +728,7 @@
   {
    "rva_fn": "sub_402CFF",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -750,7 +739,7 @@
   {
    "rva_fn": "sub_402D04",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -761,7 +750,7 @@
   {
    "rva_fn": "sub_402D09",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -772,7 +761,7 @@
   {
    "rva_fn": "sub_402D1A",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -783,7 +772,7 @@
   {
    "rva_fn": "sub_402D22",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -794,7 +783,7 @@
   {
    "rva_fn": "sub_402D29",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -871,7 +860,7 @@
   {
    "rva_fn": "sub_4032DA",
    "ours": "level::camera::Camera::add_person_pitch",
-   "at": "crates/kdgame/src/level/camera/mod.rs:604",
+   "at": "crates/kdgame/src/level/camera/mod.rs:611",
    "role": "≙ `sub_4B8410` (`0x4B8410`), поле `+0x10C`: добавить наклон в режиме `2`.",
    "verified": "test",
    "wired": true,
@@ -1190,7 +1179,7 @@
   {
    "rva_fn": "sub_403810",
    "ours": "logic::ai_turn::MAX_FRAMES_PER_TURN",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/mod.rs:79",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/mod.rs:81",
    "role": "СОБСТВЕННАЯ граница порта на число кадров, что одна сторона компьютера может держать ход БЕЗ ПРОГРЕССА.",
    "verified": "test",
    "wired": true,
@@ -2864,7 +2853,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -2875,7 +2864,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::scene::combat::debris::ScatteredLook",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:23",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:24",
    "role": "Случайный облик одной лежащей вещи — поворот и масштаб из её `ScatteredItem` (`+0x14`/`+0x18`, `{ДИЗ 0x40F350..0x40F632}`). Бросаются один раз на запись реестра и живут, пока запись жива.",
    "verified": "none",
    "wired": true,
@@ -2886,7 +2875,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::scene::combat::debris::scattered_skin_path",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:294",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:295",
    "role": "Скин ЛЕЖАЩЕГО предмета: `item_model` (`ThingInfo+0x58`, геттер `sub_537C50`) подставляется в",
    "verified": "test",
    "wired": true,
@@ -2930,7 +2919,7 @@
   {
    "rva_fn": "sub_40F4CE",
    "ours": "level::scene::combat::debris::WHAT_IS_SKIN_KEY",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:30",
    "role": "Fallback-скин лежащего предмета — `What_is.skin`: второй вызов `sub_43BF40` в `ScatteredItem::ctor` при промахе первого (`{ДИЗ 0x40F4CE..0x40F4F9}`, префикс `unk_70BE38 = \"Animations/skins/items/\"` — `{ДИЗ 0x6793F0}`); ф",
    "verified": "none",
    "wired": true,
@@ -2941,7 +2930,7 @@
   {
    "rva_fn": "sub_40F4CE",
    "ours": "level::scene::combat::debris::resolve_scattered_kind",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:379",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:380",
    "role": "GPU-вход одного вида лежащего предмета: конвейер как у скинов тел (`resolve_character_kind`), но",
    "verified": "none",
    "wired": true,
@@ -2952,7 +2941,7 @@
   {
    "rva_fn": "sub_40F4F9",
    "ours": "level::scene::combat::debris::WHAT_IS_SKIN_KEY",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:30",
    "role": "Fallback-скин лежащего предмета — `What_is.skin`: второй вызов `sub_43BF40` в `ScatteredItem::ctor` при промахе первого (`{ДИЗ 0x40F4CE..0x40F4F9}`, префикс `unk_70BE38 = \"Animations/skins/items/\"` — `{ДИЗ 0x6793F0}`); ф",
    "verified": "none",
    "wired": true,
@@ -2963,7 +2952,7 @@
   {
    "rva_fn": "sub_40F4F9",
    "ours": "level::scene::combat::debris::resolve_scattered_kind",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:379",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:380",
    "role": "GPU-вход одного вида лежащего предмета: конвейер как у скинов тел (`resolve_character_kind`), но",
    "verified": "none",
    "wired": true,
@@ -2974,7 +2963,7 @@
   {
    "rva_fn": "sub_40F4F9",
    "ours": "level::scene::combat::debris::scattered_skin_path",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:294",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:295",
    "role": "Скин ЛЕЖАЩЕГО предмета: `item_model` (`ThingInfo+0x58`, геттер `sub_537C50`) подставляется в",
    "verified": "test",
    "wired": true,
@@ -3018,7 +3007,7 @@
   {
    "rva_fn": "sub_40F632",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -3029,7 +3018,7 @@
   {
    "rva_fn": "sub_40F632",
    "ours": "level::scene::combat::debris::ScatteredLook",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:23",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:24",
    "role": "Случайный облик одной лежащей вещи — поворот и масштаб из её `ScatteredItem` (`+0x14`/`+0x18`, `{ДИЗ 0x40F350..0x40F632}`). Бросаются один раз на запись реестра и живут, пока запись жива.",
    "verified": "none",
    "wired": true,
@@ -3196,7 +3185,7 @@
   {
    "rva_fn": "sub_413E40",
    "ours": "level::camera::Camera::far_plane",
-   "at": "crates/kdgame/src/level/camera/mod.rs:409",
+   "at": "crates/kdgame/src/level/camera/mod.rs:415",
    "role": "Far-плоскость из `Scripts/camera.txt` (`sub_4B1770`, лениво по флагу `0x70E790`): в КДР 600,",
    "verified": "test",
    "wired": true,
@@ -8060,7 +8049,7 @@
   {
    "rva_fn": "sub_43BF40",
    "ours": "level::scene::combat::debris::WHAT_IS_SKIN_KEY",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:30",
    "role": "Fallback-скин лежащего предмета — `What_is.skin`: второй вызов `sub_43BF40` в `ScatteredItem::ctor` при промахе первого (`{ДИЗ 0x40F4CE..0x40F4F9}`, префикс `unk_70BE38 = \"Animations/skins/items/\"` — `{ДИЗ 0x6793F0}`); ф",
    "verified": "none",
    "wired": true,
@@ -8589,7 +8578,7 @@
   {
    "rva_fn": "sub_440010",
    "ours": "level::camera::Camera::advance_spline",
-   "at": "crates/kdgame/src/level/camera/mod.rs:781",
+   "at": "crates/kdgame/src/level/camera/mod.rs:788",
    "role": "Кадр пролёта по ключам: часы `+= dt`, поза = выборка треков (`sub_440100`/`sub_440010`),",
    "verified": "test",
    "wired": true,
@@ -8666,7 +8655,7 @@
   {
    "rva_fn": "sub_440100",
    "ours": "level::camera::Camera::advance_spline",
-   "at": "crates/kdgame/src/level/camera/mod.rs:781",
+   "at": "crates/kdgame/src/level/camera/mod.rs:788",
    "role": "Кадр пролёта по ключам: часы `+= dt`, поза = выборка треков (`sub_440100`/`sub_440010`),",
    "verified": "test",
    "wired": true,
@@ -8864,7 +8853,7 @@
   {
    "rva_fn": "sub_441260",
    "ours": "level::camera::Camera::play_spline",
-   "at": "crates/kdgame/src/level/camera/mod.rs:730",
+   "at": "crates/kdgame/src/level/camera/mod.rs:737",
    "role": "≙ `sub_4C65B0` (`Cameraman`, трек по ключам; вызывающий — `PoL::CamSplineAct::start`",
    "verified": "test",
    "wired": true,
@@ -8875,7 +8864,7 @@
   {
    "rva_fn": "sub_441260",
    "ours": "level::camera::Camera::set_person_pose",
-   "at": "crates/kdgame/src/level/camera/mod.rs:656",
+   "at": "crates/kdgame/src/level/camera/mod.rs:663",
    "role": "≙ `sub_4B84E0` (кадровый слот `PersonBoneCameraStrategy`): глаз на кость, взгляд вдоль неё;",
    "verified": "test",
    "wired": true,
@@ -11577,7 +11566,7 @@
   {
    "rva_fn": "sub_449850",
    "ours": "level::scene::combat::debris::scattered_skin_path",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:294",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:295",
    "role": "Скин ЛЕЖАЩЕГО предмета: `item_model` (`ThingInfo+0x58`, геттер `sub_537C50`) подставляется в",
    "verified": "test",
    "wired": true,
@@ -12317,7 +12306,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "level::camera::Camera::box_outside_view",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1155",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1164",
    "role": "Не лежит ли ящик `low..high` ЦЕЛИКОМ вне пирамиды видимости кадра с `aspect_ratio`: `sub_4AF970` (флаг тела `+0x248`, пишет `sub_44AF50`) — шесть плоскостей, ящик отброшен, если его самая дальняя по нормали вершина лежит",
    "verified": "test",
    "wired": true,
@@ -26513,7 +26502,7 @@
   {
    "rva_fn": "sub_48F3F0",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -27184,7 +27173,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -27636,7 +27625,7 @@
   {
    "rva_fn": "sub_493670",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -27647,7 +27636,7 @@
   {
    "rva_fn": "sub_493670",
    "ours": "level::camera::Camera::near_plane",
-   "at": "crates/kdgame/src/level/camera/mod.rs:397",
+   "at": "crates/kdgame/src/level/camera/mod.rs:403",
    "role": "Near-плоскость — ветка стратегии оригинала: свободная камера идёт на `near-clip-plane-free`",
    "verified": "test",
    "wired": true,
@@ -27680,7 +27669,7 @@
   {
    "rva_fn": "sub_4936CD",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -27691,7 +27680,7 @@
   {
    "rva_fn": "sub_493980",
    "ours": "level::camera::Camera::attach_to_person",
-   "at": "crates/kdgame/src/level/camera/mod.rs:592",
+   "at": "crates/kdgame/src/level/camera/mod.rs:599",
    "role": "≙ `sub_493980(cam, entityId)` → `sub_4B7FE0`: вход в режим `2`, вид из `view_bone` тела `body`.",
    "verified": "test",
    "wired": true,
@@ -27713,7 +27702,7 @@
   {
    "rva_fn": "sub_4939E0",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -27724,7 +27713,7 @@
   {
    "rva_fn": "sub_4939E0",
    "ours": "level::camera::Camera::FOCUS_PITCH_RADIANS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:236",
+   "at": "crates/kdgame/src/level/camera/mod.rs:245",
    "role": "Наклон, с которым приходит любой фокус, в знаках порта (минус = вниз): всегда 45° вниз.",
    "verified": "test",
    "wired": false,
@@ -27736,7 +27725,7 @@
   {
    "rva_fn": "sub_4939E0",
    "ours": "level::camera::Camera::focus_on",
-   "at": "crates/kdgame/src/level/camera/mod.rs:566",
+   "at": "crates/kdgame/src/level/camera/mod.rs:573",
    "role": "`sub_494300` (`Cameraman::MoveTo`): `target` в центре кадра на [`Self::FOCUS_DISTANCE`],",
    "verified": "test",
    "wired": true,
@@ -28055,7 +28044,7 @@
   {
    "rva_fn": "sub_4942B0",
    "ours": "level::camera::Camera::PERSON_CAMERA_EXIT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:266",
+   "at": "crates/kdgame/src/level/camera/mod.rs:275",
    "role": "Выход из вида «из глаз бойца» (`sub_4942B0`) — `0x3F800000`, путь 1.1 с. Пока не используется:",
    "verified": "test",
    "wired": true,
@@ -28066,7 +28055,7 @@
   {
    "rva_fn": "sub_4942B0",
    "ours": "level::camera::Camera::detach_from_person",
-   "at": "crates/kdgame/src/level/camera/mod.rs:631",
+   "at": "crates/kdgame/src/level/camera/mod.rs:638",
    "role": "≙ `sub_4942B0(cam)`: выйти из режима `2` и вернуть свободную камеру за",
    "verified": "test",
    "wired": true,
@@ -28088,7 +28077,7 @@
   {
    "rva_fn": "sub_494300",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -28099,7 +28088,7 @@
   {
    "rva_fn": "sub_494300",
    "ours": "level::camera::Camera::FOCUS_DISTANCE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:230",
+   "at": "crates/kdgame/src/level/camera/mod.rs:239",
    "role": "Куда [`Self::focus_on`] ставит глаз относительно цели: `sub_494300` (`Cameraman::MoveTo`) строит",
    "verified": "test",
    "wired": true,
@@ -28110,7 +28099,7 @@
   {
    "rva_fn": "sub_494300",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -28121,7 +28110,7 @@
   {
    "rva_fn": "sub_494300",
    "ours": "level::camera::Camera::focus_on",
-   "at": "crates/kdgame/src/level/camera/mod.rs:566",
+   "at": "crates/kdgame/src/level/camera/mod.rs:573",
    "role": "`sub_494300` (`Cameraman::MoveTo`): `target` в центре кадра на [`Self::FOCUS_DISTANCE`],",
    "verified": "test",
    "wired": true,
@@ -28243,7 +28232,7 @@
   {
    "rva_fn": "sub_494740",
    "ours": "level::camera::Camera::play_spline",
-   "at": "crates/kdgame/src/level/camera/mod.rs:730",
+   "at": "crates/kdgame/src/level/camera/mod.rs:737",
    "role": "≙ `sub_4C65B0` (`Cameraman`, трек по ключам; вызывающий — `PoL::CamSplineAct::start`",
    "verified": "test",
    "wired": true,
@@ -28298,7 +28287,7 @@
   {
    "rva_fn": "sub_494840",
    "ours": "level::camera::Camera::cursor_ray",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1174",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1183",
    "role": "Нормализованное направление луча под курсором в физических пикселях `(screen_x, screen_y)` на",
    "verified": "test",
    "wired": true,
@@ -28309,7 +28298,7 @@
   {
    "rva_fn": "sub_494840",
    "ours": "level::camera::Camera::up",
-   "at": "crates/kdgame/src/level/camera/mod.rs:459",
+   "at": "crates/kdgame/src/level/camera/mod.rs:466",
    "role": "Собственный «верх» камеры (не [`Self::WORLD_UP`]), ортогональный [`Self::forward`] и",
    "verified": "test",
    "wired": true,
@@ -28320,7 +28309,7 @@
   {
    "rva_fn": "sub_494840",
    "ours": "level::camera::unproject_direction",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1217",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1226",
    "role": "Чистая математика unproject за [`Camera::cursor_ray`], отдельно, чтобы тест менял",
    "verified": "test",
    "wired": true,
@@ -28353,7 +28342,7 @@
   {
    "rva_fn": "sub_494A50",
    "ours": "level::camera::Camera::yaw_in_place",
-   "at": "crates/kdgame/src/level/camera/mod.rs:962",
+   "at": "crates/kdgame/src/level/camera/mod.rs:969",
    "role": "≙ `sub_4C62D0`: поворот НА МЕСТЕ вокруг мировой `Z` через глаз (вариант с `Shift`; базисный код",
    "verified": "test",
    "wired": true,
@@ -28397,7 +28386,7 @@
   {
    "rva_fn": "sub_495870",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -28485,7 +28474,7 @@
   {
    "rva_fn": "sub_497000",
    "ours": "level::camera::Camera::near_plane",
-   "at": "crates/kdgame/src/level/camera/mod.rs:397",
+   "at": "crates/kdgame/src/level/camera/mod.rs:403",
    "role": "Near-плоскость — ветка стратегии оригинала: свободная камера идёт на `near-clip-plane-free`",
    "verified": "test",
    "wired": true,
@@ -29057,7 +29046,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::scene::combat::debris::BLAST_EFFECT_SYSTEM",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:19",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:20",
    "role": "Система доп. эффекта РАЗРУШЕНИЯ blast-объекта — хвост `sub_4A03B0` (`obj+96 == 1` → `sub_49CE60`, игра «взрыв» в центре AABB). {ДАН} система есть в шипнутой `3DEffects.txt` (9 слоёв).",
    "verified": "none",
    "wired": true,
@@ -29750,7 +29739,7 @@
   {
    "rva_fn": "sub_4A03B0",
    "ours": "level::scene::combat::debris::BLAST_EFFECT_SYSTEM",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:19",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:20",
    "role": "Система доп. эффекта РАЗРУШЕНИЯ blast-объекта — хвост `sub_4A03B0` (`obj+96 == 1` → `sub_49CE60`, игра «взрыв» в центре AABB). {ДАН} система есть в шипнутой `3DEffects.txt` (9 слоёв).",
    "verified": "none",
    "wired": true,
@@ -30642,7 +30631,7 @@
   {
    "rva_fn": "sub_4AD130",
    "ours": "shell::double_click::SLOP",
-   "at": "crates/kdgame/src/shell/double_click.rs:62",
+   "at": "crates/kdgame/src/shell/double_click.rs:63",
    "role": "Допуск по КАЖДОЙ оси, в пикселях, включительно `{ДИЗ sub_4AD130: fabs(...) <= 2.0 дважды}`.",
    "verified": "none",
    "wired": true,
@@ -31093,7 +31082,7 @@
   {
    "rva_fn": "sub_4ADEF0",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31126,7 +31115,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31247,7 +31236,7 @@
   {
    "rva_fn": "sub_4AED40",
    "ours": "logic::ai_turn::MAX_FRAMES_PER_TURN",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/mod.rs:79",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/mod.rs:81",
    "role": "СОБСТВЕННАЯ граница порта на число кадров, что одна сторона компьютера может держать ход БЕЗ ПРОГРЕССА.",
    "verified": "test",
    "wired": true,
@@ -31258,7 +31247,7 @@
   {
    "rva_fn": "sub_4AF600",
    "ours": "logic::ai_turn::MAX_FRAMES_PER_TURN",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/mod.rs:79",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/mod.rs:81",
    "role": "СОБСТВЕННАЯ граница порта на число кадров, что одна сторона компьютера может держать ход БЕЗ ПРОГРЕССА.",
    "verified": "test",
    "wired": true,
@@ -31313,7 +31302,7 @@
   {
    "rva_fn": "sub_4AF970",
    "ours": "level::camera::Camera::box_outside_view",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1155",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1164",
    "role": "Не лежит ли ящик `low..high` ЦЕЛИКОМ вне пирамиды видимости кадра с `aspect_ratio`: `sub_4AF970` (флаг тела `+0x248`, пишет `sub_44AF50`) — шесть плоскостей, ящик отброшен, если его самая дальняя по нормали вершина лежит",
    "verified": "test",
    "wired": true,
@@ -31599,7 +31588,7 @@
   {
    "rva_fn": "sub_4B09C0",
    "ours": "level::camera::Camera::set_person_pose",
-   "at": "crates/kdgame/src/level/camera/mod.rs:656",
+   "at": "crates/kdgame/src/level/camera/mod.rs:663",
    "role": "≙ `sub_4B84E0` (кадровый слот `PersonBoneCameraStrategy`): глаз на кость, взгляд вдоль неё;",
    "verified": "test",
    "wired": true,
@@ -31610,7 +31599,7 @@
   {
    "rva_fn": "sub_4B09C0",
    "ours": "level::camera::spline_rotation_of",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1277",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1286",
    "role": "Кватернион трека `(w, x, y, z)` для взгляда `forward` без крена — обратное",
    "verified": "test",
    "wired": true,
@@ -31720,7 +31709,7 @@
   {
    "rva_fn": "sub_4B0FD0",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31731,7 +31720,7 @@
   {
    "rva_fn": "sub_4B0FD0",
    "ours": "level::camera::Camera::near_plane",
-   "at": "crates/kdgame/src/level/camera/mod.rs:397",
+   "at": "crates/kdgame/src/level/camera/mod.rs:403",
    "role": "Near-плоскость — ветка стратегии оригинала: свободная камера идёт на `near-clip-plane-free`",
    "verified": "test",
    "wired": true,
@@ -31742,7 +31731,7 @@
   {
    "rva_fn": "sub_4B0FD0",
    "ours": "level::camera::Camera::projection_matrix",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1114",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1123",
    "role": "Перспективная проекция для wgpu (правосторонняя, глубина 0..1).",
    "verified": "test",
    "wired": true,
@@ -31775,7 +31764,7 @@
   {
    "rva_fn": "sub_4B0FFE",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31786,7 +31775,7 @@
   {
    "rva_fn": "sub_4B1004",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31797,7 +31786,7 @@
   {
    "rva_fn": "sub_4B100B",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31808,7 +31797,7 @@
   {
    "rva_fn": "sub_4B107D",
    "ours": "level::camera::Camera::ORIGINAL_ASPECT_RATIO",
-   "at": "crates/kdgame/src/level/camera/mod.rs:219",
+   "at": "crates/kdgame/src/level/camera/mod.rs:228",
    "role": "Аспект, к которому жёстко привязана проекция оригинала: `1 / 0.75` = 4:3 (`0x4B107D mov dword ptr",
    "verified": "test",
    "wired": true,
@@ -31819,7 +31808,7 @@
   {
    "rva_fn": "sub_4B107D",
    "ours": "level::camera::Camera::projection_matrix",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1114",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1123",
    "role": "Перспективная проекция для wgpu (правосторонняя, глубина 0..1).",
    "verified": "test",
    "wired": true,
@@ -31830,7 +31819,7 @@
   {
    "rva_fn": "sub_4B10A1",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31841,7 +31830,7 @@
   {
    "rva_fn": "sub_4B10A9",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31852,7 +31841,7 @@
   {
    "rva_fn": "sub_4B10BC",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31863,7 +31852,7 @@
   {
    "rva_fn": "sub_4B10CD",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31874,7 +31863,7 @@
   {
    "rva_fn": "sub_4B10DD",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31885,7 +31874,7 @@
   {
    "rva_fn": "sub_4B10E5",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -31896,7 +31885,7 @@
   {
    "rva_fn": "sub_4B12D0",
    "ours": "level::camera::Camera::far_plane",
-   "at": "crates/kdgame/src/level/camera/mod.rs:409",
+   "at": "crates/kdgame/src/level/camera/mod.rs:415",
    "role": "Far-плоскость из `Scripts/camera.txt` (`sub_4B1770`, лениво по флагу `0x70E790`): в КДР 600,",
    "verified": "test",
    "wired": true,
@@ -32006,7 +31995,7 @@
   {
    "rva_fn": "sub_4B1630",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -32017,7 +32006,7 @@
   {
    "rva_fn": "sub_4B1630",
    "ours": "level::camera::Camera::near_plane",
-   "at": "crates/kdgame/src/level/camera/mod.rs:397",
+   "at": "crates/kdgame/src/level/camera/mod.rs:403",
    "role": "Near-плоскость — ветка стратегии оригинала: свободная камера идёт на `near-clip-plane-free`",
    "verified": "test",
    "wired": true,
@@ -32039,7 +32028,7 @@
   {
    "rva_fn": "sub_4B1690",
    "ours": "level::camera::Camera::near_plane",
-   "at": "crates/kdgame/src/level/camera/mod.rs:397",
+   "at": "crates/kdgame/src/level/camera/mod.rs:403",
    "role": "Near-плоскость — ветка стратегии оригинала: свободная камера идёт на `near-clip-plane-free`",
    "verified": "test",
    "wired": true,
@@ -32050,7 +32039,7 @@
   {
    "rva_fn": "sub_4B1690",
    "ours": "level::camera::Camera::projection_matrix",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1114",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1123",
    "role": "Перспективная проекция для wgpu (правосторонняя, глубина 0..1).",
    "verified": "test",
    "wired": true,
@@ -32072,7 +32061,7 @@
   {
    "rva_fn": "sub_4B171C",
    "ours": "level::camera::Camera::projection_matrix",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1114",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1123",
    "role": "Перспективная проекция для wgpu (правосторонняя, глубина 0..1).",
    "verified": "test",
    "wired": true,
@@ -32083,7 +32072,7 @@
   {
    "rva_fn": "sub_4B1770",
    "ours": "level::camera::Camera::far_plane",
-   "at": "crates/kdgame/src/level/camera/mod.rs:409",
+   "at": "crates/kdgame/src/level/camera/mod.rs:415",
    "role": "Far-плоскость из `Scripts/camera.txt` (`sub_4B1770`, лениво по флагу `0x70E790`): в КДР 600,",
    "verified": "test",
    "wired": true,
@@ -33051,7 +33040,7 @@
   {
    "rva_fn": "sub_4B7FE0",
    "ours": "level::camera::Camera::attach_to_person",
-   "at": "crates/kdgame/src/level/camera/mod.rs:592",
+   "at": "crates/kdgame/src/level/camera/mod.rs:599",
    "role": "≙ `sub_493980(cam, entityId)` → `sub_4B7FE0`: вход в режим `2`, вид из `view_bone` тела `body`.",
    "verified": "test",
    "wired": true,
@@ -33073,7 +33062,7 @@
   {
    "rva_fn": "sub_4B8410",
    "ours": "level::camera::Camera::PERSON_PITCH_LIMIT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:311",
+   "at": "crates/kdgame/src/level/camera/mod.rs:317",
    "role": "Рамка наклона в режиме `2` — ровно ±81.0°, симметричная: `sub_4B8410` сравнивает с",
    "verified": "test",
    "wired": true,
@@ -33084,7 +33073,7 @@
   {
    "rva_fn": "sub_4B8410",
    "ours": "level::camera::Camera::add_person_pitch",
-   "at": "crates/kdgame/src/level/camera/mod.rs:604",
+   "at": "crates/kdgame/src/level/camera/mod.rs:611",
    "role": "≙ `sub_4B8410` (`0x4B8410`), поле `+0x10C`: добавить наклон в режиме `2`.",
    "verified": "test",
    "wired": true,
@@ -33117,7 +33106,7 @@
   {
    "rva_fn": "sub_4B8460",
    "ours": "level::camera::Camera::PERSON_TWO_PI",
-   "at": "crates/kdgame/src/level/camera/mod.rs:316",
+   "at": "crates/kdgame/src/level/camera/mod.rs:322",
    "role": "Делитель поворота в режиме `2` — `2π` в виде оригинала: `float` `6.2831853f`, расширенный до",
    "verified": "test",
    "wired": true,
@@ -33128,7 +33117,7 @@
   {
    "rva_fn": "sub_4B8460",
    "ours": "level::camera::Camera::add_person_yaw",
-   "at": "crates/kdgame/src/level/camera/mod.rs:612",
+   "at": "crates/kdgame/src/level/camera/mod.rs:619",
    "role": "≙ `sub_4B8460` (`0x4B8460`), поле `+0x110`: добавить поворот в режиме `2`. Пределов нет, только",
    "verified": "test",
    "wired": true,
@@ -33172,7 +33161,7 @@
   {
    "rva_fn": "sub_4B84E0",
    "ours": "level::camera::Camera::set_person_pose",
-   "at": "crates/kdgame/src/level/camera/mod.rs:656",
+   "at": "crates/kdgame/src/level/camera/mod.rs:663",
    "role": "≙ `sub_4B84E0` (кадровый слот `PersonBoneCameraStrategy`): глаз на кость, взгляд вдоль неё;",
    "verified": "test",
    "wired": true,
@@ -35208,7 +35197,7 @@
   {
    "rva_fn": "sub_4C54A0",
    "ours": "level::camera::Camera::near_plane",
-   "at": "crates/kdgame/src/level/camera/mod.rs:397",
+   "at": "crates/kdgame/src/level/camera/mod.rs:403",
    "role": "Near-плоскость — ветка стратегии оригинала: свободная камера идёт на `near-clip-plane-free`",
    "verified": "test",
    "wired": true,
@@ -35230,7 +35219,7 @@
   {
    "rva_fn": "sub_4C56C0",
    "ours": "level::camera::Camera::aim_orbit_at",
-   "at": "crates/kdgame/src/level/camera/mod.rs:998",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1005",
    "role": "Направляет орбиту на pivot в `distance` впереди по взгляду: `sub_4C56C0` пересчитывает",
    "verified": "test",
    "wired": true,
@@ -35241,7 +35230,7 @@
   {
    "rva_fn": "sub_4C56C0",
    "ours": "level::camera::Camera::pan",
-   "at": "crates/kdgame/src/level/camera/mod.rs:904",
+   "at": "crates/kdgame/src/level/camera/mod.rs:911",
    "role": "`sub_4C5A90` — ПАНОРАМА оригинала: скользит глазом по земле на `right * right_units +",
    "verified": "test",
    "wired": true,
@@ -35252,7 +35241,7 @@
   {
    "rva_fn": "sub_4C56C0",
    "ours": "level::camera::Camera::pivot",
-   "at": "crates/kdgame/src/level/camera/mod.rs:523",
+   "at": "crates/kdgame/src/level/camera/mod.rs:530",
    "role": "Точка, вокруг которой идут орбита и зум (`cam+260`). Оригинал хранит её и пересчитывает в",
    "verified": "test",
    "wired": true,
@@ -35274,7 +35263,7 @@
   {
    "rva_fn": "sub_4C5A90",
    "ours": "level::camera::Camera::clamp_to_level",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1015",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1022",
    "role": "≙ `sub_4C5C40`: держит точку [`Self::LEVEL_CLAMP_PROBE_DISTANCE`] впереди глаза внутри",
    "verified": "test",
    "wired": true,
@@ -35285,7 +35274,7 @@
   {
    "rva_fn": "sub_4C5A90",
    "ours": "level::camera::Camera::pan",
-   "at": "crates/kdgame/src/level/camera/mod.rs:904",
+   "at": "crates/kdgame/src/level/camera/mod.rs:911",
    "role": "`sub_4C5A90` — ПАНОРАМА оригинала: скользит глазом по земле на `right * right_units +",
    "verified": "test",
    "wired": true,
@@ -35296,7 +35285,7 @@
   {
    "rva_fn": "sub_4C5A90",
    "ours": "level::camera::flatten_to_ground",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1196",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1205",
    "role": "Вектор, сплющенный на землю и нормализованный: первый шаг `sub_4C5A90` (обнуляет `Z` у right и",
    "verified": "none",
    "wired": true,
@@ -35307,7 +35296,7 @@
   {
    "rva_fn": "sub_4C5C40",
    "ours": "level::camera::Camera::LEVEL_CLAMP_PROBE_DISTANCE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1007",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1014",
    "role": "Насколько впереди глаза лежит точка, которую оригинал держит внутри уровня: `sub_4C5C40` зажимает",
    "verified": "test",
    "wired": true,
@@ -35318,7 +35307,7 @@
   {
    "rva_fn": "sub_4C5C40",
    "ours": "level::camera::Camera::clamp_to_level",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1015",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1022",
    "role": "≙ `sub_4C5C40`: держит точку [`Self::LEVEL_CLAMP_PROBE_DISTANCE`] впереди глаза внутри",
    "verified": "test",
    "wired": true,
@@ -35340,7 +35329,7 @@
   {
    "rva_fn": "sub_4C5E40",
    "ours": "level::camera::Camera::MAX_ORBIT_PITCH_RADIANS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:272",
+   "at": "crates/kdgame/src/level/camera/mod.rs:281",
    "role": "Самый пологий наклон орбиты: другая граница `sub_4C5E40`, `dword_6F3B34` = `aa 61 1c 3f` =",
    "verified": "test",
    "wired": true,
@@ -35351,7 +35340,7 @@
   {
    "rva_fn": "sub_4C5E40",
    "ours": "level::camera::Camera::MIN_ORBIT_PITCH_RADIANS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:269",
+   "at": "crates/kdgame/src/level/camera/mod.rs:278",
    "role": "Самый крутой наклон орбиты в знаках порта (минус = вниз): `sub_4C5E40` сравнивает с",
    "verified": "test",
    "wired": true,
@@ -35362,7 +35351,7 @@
   {
    "rva_fn": "sub_4C5E40",
    "ours": "level::camera::Camera::clamp_pitch_to_orbit_corridor",
-   "at": "crates/kdgame/src/level/camera/mod.rs:884",
+   "at": "crates/kdgame/src/level/camera/mod.rs:891",
    "role": "Зажимает [`CameraPose::pitch_radians`] в орбитальный коридор `sub_4C5E40` (35°..89.9° вниз). Оригинал",
    "verified": "test",
    "wired": false,
@@ -35374,7 +35363,7 @@
   {
    "rva_fn": "sub_4C5E40",
    "ours": "level::camera::Camera::orbit_pitch",
-   "at": "crates/kdgame/src/level/camera/mod.rs:949",
+   "at": "crates/kdgame/src/level/camera/mod.rs:956",
    "role": "≙ `sub_4C5E40`: орбитальный наклон вокруг правой оси через [`Self::pivot`], коридор",
    "verified": "test",
    "wired": true,
@@ -35385,7 +35374,7 @@
   {
    "rva_fn": "sub_4C6000",
    "ours": "level::camera::Camera::pitch_in_place",
-   "at": "crates/kdgame/src/level/camera/mod.rs:973",
+   "at": "crates/kdgame/src/level/camera/mod.rs:980",
    "role": "≙ `sub_4C6000`: наклон НА МЕСТЕ (вторая половина `Shift`). В отличие от [`Self::orbit_pitch`] не",
    "verified": "test",
    "wired": true,
@@ -35396,7 +35385,7 @@
   {
    "rva_fn": "sub_4C6180",
    "ours": "level::camera::Camera::orbit_yaw",
-   "at": "crates/kdgame/src/level/camera/mod.rs:927",
+   "at": "crates/kdgame/src/level/camera/mod.rs:934",
    "role": "≙ `sub_4C6180`: орбитальный поворот вокруг мировой `Z` через [`Self::pivot`] — точка взгляда",
    "verified": "test",
    "wired": true,
@@ -35407,7 +35396,7 @@
   {
    "rva_fn": "sub_4C62D0",
    "ours": "level::camera::Camera::yaw_in_place",
-   "at": "crates/kdgame/src/level/camera/mod.rs:962",
+   "at": "crates/kdgame/src/level/camera/mod.rs:969",
    "role": "≙ `sub_4C62D0`: поворот НА МЕСТЕ вокруг мировой `Z` через глаз (вариант с `Shift`; базисный код",
    "verified": "test",
    "wired": true,
@@ -35429,7 +35418,7 @@
   {
    "rva_fn": "sub_4C63D0",
    "ours": "level::camera::Camera::MIN_ORBIT_DISTANCE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:224",
+   "at": "crates/kdgame/src/level/camera/mod.rs:233",
    "role": "Ближний предел орбиты — нижний зажим `sub_4C63D0`: `0x4C6464 movss xmm0, dword ptr [0x684a08]`,",
    "verified": "test",
    "wired": true,
@@ -35440,7 +35429,7 @@
   {
    "rva_fn": "sub_4C63D0",
    "ours": "level::camera::Camera::pan",
-   "at": "crates/kdgame/src/level/camera/mod.rs:904",
+   "at": "crates/kdgame/src/level/camera/mod.rs:911",
    "role": "`sub_4C5A90` — ПАНОРАМА оригинала: скользит глазом по земле на `right * right_units +",
    "verified": "test",
    "wired": true,
@@ -35451,7 +35440,7 @@
   {
    "rva_fn": "sub_4C63D0",
    "ours": "level::camera::Camera::zoom",
-   "at": "crates/kdgame/src/level/camera/mod.rs:536",
+   "at": "crates/kdgame/src/level/camera/mod.rs:543",
    "role": "Зум оригинала (`sub_4C63D0`) — единственное, что делает колесо.",
    "verified": "test",
    "wired": true,
@@ -35474,7 +35463,7 @@
   {
    "rva_fn": "sub_4C6453",
    "ours": "level::camera::Camera::MAX_ORBIT_DISTANCE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:227",
+   "at": "crates/kdgame/src/level/camera/mod.rs:236",
    "role": "Дальний предел орбиты — верхний зажим той же функции: `0x4C6453 comiss xmm1, dword ptr",
    "verified": "test",
    "wired": true,
@@ -35485,7 +35474,7 @@
   {
    "rva_fn": "sub_4C6464",
    "ours": "level::camera::Camera::MIN_ORBIT_DISTANCE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:224",
+   "at": "crates/kdgame/src/level/camera/mod.rs:233",
    "role": "Ближний предел орбиты — нижний зажим `sub_4C63D0`: `0x4C6464 movss xmm0, dword ptr [0x684a08]`,",
    "verified": "test",
    "wired": true,
@@ -35518,7 +35507,7 @@
   {
    "rva_fn": "sub_4C65B0",
    "ours": "level::camera::Camera::advance_flight",
-   "at": "crates/kdgame/src/level/camera/mod.rs:817",
+   "at": "crates/kdgame/src/level/camera/mod.rs:824",
    "role": "Продвигает перелёт [`Self::fly_to`] на `dt_seconds`, пишет позу; `true`, пока идёт",
    "verified": "test",
    "wired": true,
@@ -35529,7 +35518,7 @@
   {
    "rva_fn": "sub_4C65B0",
    "ours": "level::camera::Camera::play_spline",
-   "at": "crates/kdgame/src/level/camera/mod.rs:730",
+   "at": "crates/kdgame/src/level/camera/mod.rs:737",
    "role": "≙ `sub_4C65B0` (`Cameraman`, трек по ключам; вызывающий — `PoL::CamSplineAct::start`",
    "verified": "test",
    "wired": true,
@@ -35562,7 +35551,7 @@
   {
    "rva_fn": "sub_4C65B0",
    "ours": "level::camera::spline_rotation_of",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1277",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1286",
    "role": "Кватернион трека `(w, x, y, z)` для взгляда `forward` без крена — обратное",
    "verified": "test",
    "wired": true,
@@ -35584,7 +35573,7 @@
   {
    "rva_fn": "sub_4C66C2",
    "ours": "level::camera::Camera::FLIGHT_START_KEY_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:248",
+   "at": "crates/kdgame/src/level/camera/mod.rs:257",
    "role": "Насколько в ПРОШЛОМ стоит стартовый ключ перелёта (каждый перелёт длиннее номинала).",
    "verified": "test",
    "wired": true,
@@ -35595,7 +35584,7 @@
   {
    "rva_fn": "sub_4C6A29",
    "ours": "level::camera::Camera::FLIGHT_START_KEY_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:248",
+   "at": "crates/kdgame/src/level/camera/mod.rs:257",
    "role": "Насколько в ПРОШЛОМ стоит стартовый ключ перелёта (каждый перелёт длиннее номинала).",
    "verified": "test",
    "wired": true,
@@ -35606,7 +35595,7 @@
   {
    "rva_fn": "sub_4C6CFC",
    "ours": "level::camera::Camera::FLIGHT_START_KEY_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:248",
+   "at": "crates/kdgame/src/level/camera/mod.rs:257",
    "role": "Насколько в ПРОШЛОМ стоит стартовый ключ перелёта (каждый перелёт длиннее номинала).",
    "verified": "test",
    "wired": true,
@@ -35617,7 +35606,7 @@
   {
    "rva_fn": "sub_4C6D1A",
    "ours": "level::camera::Camera::FLIGHT_START_KEY_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:248",
+   "at": "crates/kdgame/src/level/camera/mod.rs:257",
    "role": "Насколько в ПРОШЛОМ стоит стартовый ключ перелёта (каждый перелёт длиннее номинала).",
    "verified": "test",
    "wired": true,
@@ -35793,7 +35782,7 @@
   {
    "rva_fn": "sub_4D0430",
    "ours": "level::scene::combat::debris::Shard",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:75",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:76",
    "role": "ОСКОЛОК стекла — треугольник меша разрушенного объекта, нарезанный до `MaxSquare` ({ДИЗ} ctor",
    "verified": "none",
    "wired": true,
@@ -35804,7 +35793,7 @@
   {
    "rva_fn": "sub_4D0430",
    "ours": "level::scene::combat::debris::ShardTriangle",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:92",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:93",
    "role": "Треугольник меша с атрибутами для нарезки: мировые позиции, UV, lightmap-UV и нормали вершин — все интерполируются при дроблении теми же `t`, что позиции ({ДАН} контракт `sub_4D0430`: осколок несёт текстуру исходного меш",
    "verified": "test",
    "wired": true,
@@ -35815,7 +35804,7 @@
   {
    "rva_fn": "sub_4D0430",
    "ours": "level::scene::combat::debris::normalized3",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:243",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:244",
    "role": "Единичная копия произвольного вектора; нулевой остаётся нулевым (`sub_4D0430` нормализует `dir + ξ·VelDisp` — вырождение возможно только на вырожденных данных).",
    "verified": "none",
    "wired": true,
@@ -35826,7 +35815,7 @@
   {
    "rva_fn": "sub_4D0430",
    "ours": "level::scene::combat::debris::normalized_dir",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:224",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:225",
    "role": "`normalize(центр − hitpoint)` — направление разлёта оригинала (`sub_4D0430`: `центр AABB − a3`; `sub_4EE760`: `центр − a6`). `hitpoint: None` (скриптовый destruct без точки удара) даёт вертикальный разлёт `0,0,1`.",
    "verified": "test",
    "wired": true,
@@ -35837,7 +35826,7 @@
   {
    "rva_fn": "sub_4D0430",
    "ours": "level::scene::combat::debris::subdivide_into_shards",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:197",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:198",
    "role": "Нарезка собранных треугольников до `max_square` (контракт `sub_4D0430`, п.2: пока `area > MaxSquare` — делить на три; мелкие НЕ склеиваются). `T` — груз, едущий с треугольником сквозь деления (у порта — индекс дроу-источ",
    "verified": "test",
    "wired": true,
@@ -35870,7 +35859,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::combat::debris::Shard",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:75",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:76",
    "role": "ОСКОЛОК стекла — треугольник меша разрушенного объекта, нарезанный до `MaxSquare` ({ДИЗ} ctor",
    "verified": "none",
    "wired": true,
@@ -35904,7 +35893,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::state::destruction::Destruction::advance_destruction",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:449",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:457",
    "role": "Тик ПОЛЁТА осколков и обломков — подшаг кадра, как у оригинала:",
    "verified": "none",
    "wired": true,
@@ -35915,7 +35904,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::state::destruction::Destruction::shard_pushes",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:504",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:512",
    "role": "Матрицы осколков этого кадра — `(индекс дроу, модель)` для [`crate::level::gpu::GpuLevel::set_draw_model_override`], механизм дверей: `T(pos)·Rz(γ)·Ry(β)·Rx(α)`, углы = `спин·T`, `T = clock − birth` ({ДИЗ} `sub_4D1570`: ",
    "verified": "none",
    "wired": true,
@@ -38940,7 +38929,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -38951,7 +38940,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::combat::debris::normalized_dir",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:224",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:225",
    "role": "`normalize(центр − hitpoint)` — направление разлёта оригинала (`sub_4D0430`: `центр AABB − a3`; `sub_4EE760`: `центр − a6`). `hitpoint: None` (скриптовый destruct без точки удара) даёт вертикальный разлёт `0,0,1`.",
    "verified": "test",
    "wired": true,
@@ -38985,7 +38974,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -38996,7 +38985,7 @@
   {
    "rva_fn": "sub_4EEC90",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39007,7 +38996,7 @@
   {
    "rva_fn": "sub_4EECB8",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39018,7 +39007,7 @@
   {
    "rva_fn": "sub_4EED02",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39029,7 +39018,7 @@
   {
    "rva_fn": "sub_4EED33",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39040,7 +39029,7 @@
   {
    "rva_fn": "sub_4EED8E",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39051,7 +39040,7 @@
   {
    "rva_fn": "sub_4EEE00",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39062,7 +39051,7 @@
   {
    "rva_fn": "sub_4EEE34",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39073,7 +39062,7 @@
   {
    "rva_fn": "sub_4EEE45",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -39084,7 +39073,7 @@
   {
    "rva_fn": "sub_4EEE45",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39095,7 +39084,7 @@
   {
    "rva_fn": "sub_4EEF04",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -39106,7 +39095,7 @@
   {
    "rva_fn": "sub_4EEF04",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39117,7 +39106,7 @@
   {
    "rva_fn": "sub_4EEF5B",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -39128,7 +39117,7 @@
   {
    "rva_fn": "sub_4EEF5B",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39161,7 +39150,7 @@
   {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -39195,7 +39184,7 @@
   {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::state::destruction::Destruction::advance_destruction",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:449",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:457",
    "role": "Тик ПОЛЁТА осколков и обломков — подшаг кадра, как у оригинала:",
    "verified": "none",
    "wired": true,
@@ -39206,7 +39195,7 @@
   {
    "rva_fn": "sub_4EF265",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -39228,7 +39217,7 @@
   {
    "rva_fn": "sub_4EF4A0",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -39239,7 +39228,7 @@
   {
    "rva_fn": "sub_4EF4A0",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39657,7 +39646,7 @@
   {
    "rva_fn": "sub_4FAB00",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -39668,7 +39657,7 @@
   {
    "rva_fn": "sub_4FAB00",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39800,7 +39789,7 @@
   {
    "rva_fn": "sub_4FABA0",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -39811,7 +39800,7 @@
   {
    "rva_fn": "sub_4FABA0",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -56841,7 +56830,7 @@
   {
    "rva_fn": "sub_523EA0",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -56852,7 +56841,7 @@
   {
    "rva_fn": "sub_523EA0",
    "ours": "level::camera::Camera::fly_to",
-   "at": "crates/kdgame/src/level/camera/mod.rs:695",
+   "at": "crates/kdgame/src/level/camera/mod.rs:702",
    "role": "Запускает перелёт в `destination` за `seconds`, заменяя текущий (`sub_523EA0` чистит очередь",
    "verified": "test",
    "wired": true,
@@ -57293,7 +57282,7 @@
   {
    "rva_fn": "sub_5267AD",
    "ours": "level::scene::ui::stats_overlay::GameScene::record_kill_for_stats",
-   "at": "crates/kdgame/src/level/scene/ui/stats_overlay.rs:185",
+   "at": "crates/kdgame/src/level/scene/ui/stats_overlay.rs:187",
    "role": "Счёт партии: тело `victim` погибло от `killer`. Считается, только если убийца — сторона игрока (`turn::Side::Player`, тот же признак, что у опыта за убийство `{ДИЗ 0x5267AD: cmp eax, 4}` и `on_kill` `{ДИЗ 0x5D019C}`), а ",
    "verified": "none",
    "wired": true,
@@ -61001,7 +60990,7 @@
   {
    "rva_fn": "sub_52A970",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -61045,7 +61034,7 @@
   {
    "rva_fn": "sub_52AA30",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -63751,7 +63740,7 @@
   {
    "rva_fn": "sub_52E730",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -66468,7 +66457,7 @@
   {
    "rva_fn": "sub_537C50",
    "ours": "level::scene::combat::debris::scattered_skin_path",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:294",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:295",
    "role": "Скин ЛЕЖАЩЕГО предмета: `item_model` (`ThingInfo+0x58`, геттер `sub_537C50`) подставляется в",
    "verified": "test",
    "wired": true,
@@ -74483,7 +74472,7 @@
   {
    "rva_fn": "sub_5500D0",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -75927,7 +75916,7 @@
   {
    "rva_fn": "sub_557040",
    "ours": "logic::ai_turn::side::AiSide::fraction_of",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:415",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:417",
    "role": "Частное `sub_557040`: `this+12` (накопитель завершённых детей) плюс доля курсорного ребёнка, делённые на вес корня. У листа вес = 1.0 (`sub_59AE10`), доля бинарная; курсорное тело, уже отмеченное «отходившим», весит полн",
    "verified": "none",
    "wired": true,
@@ -76235,7 +76224,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "logic::ai_turn::MAX_FRAMES_PER_TURN",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/mod.rs:79",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/mod.rs:81",
    "role": "СОБСТВЕННАЯ граница порта на число кадров, что одна сторона компьютера может держать ход БЕЗ ПРОГРЕССА.",
    "verified": "test",
    "wired": true,
@@ -82921,7 +82910,7 @@
   {
    "rva_fn": "sub_569F30",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -83625,7 +83614,7 @@
   {
    "rva_fn": "sub_56B0E0",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -86487,7 +86476,7 @@
   {
    "rva_fn": "sub_570DA0",
    "ours": "level::camera::unproject_direction",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1217",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1226",
    "role": "Чистая математика unproject за [`Camera::cursor_ray`], отдельно, чтобы тест менял",
    "verified": "test",
    "wired": true,
@@ -99028,7 +99017,7 @@
   {
    "rva_fn": "sub_596930",
    "ours": "logic::ai_turn::side::AiSide::fraction_of",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:415",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:417",
    "role": "Частное `sub_557040`: `this+12` (накопитель завершённых детей) плюс доля курсорного ребёнка, делённые на вес корня. У листа вес = 1.0 (`sub_59AE10`), доля бинарная; курсорное тело, уже отмеченное «отходившим», весит полн",
    "verified": "none",
    "wired": true,
@@ -101127,7 +101116,7 @@
   {
    "rva_fn": "sub_59AE10",
    "ours": "logic::ai_turn::side::AiSide::fraction_of",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:415",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:417",
    "role": "Частное `sub_557040`: `this+12` (накопитель завершённых детей) плюс доля курсорного ребёнка, делённые на вес корня. У листа вес = 1.0 (`sub_59AE10`), доля бинарная; курсорное тело, уже отмеченное «отходившим», весит полн",
    "verified": "none",
    "wired": true,
@@ -101812,7 +101801,7 @@
   {
    "rva_fn": "sub_59CEFA",
    "ours": "logic::ai_turn::tick::think_top_gate",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:844",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:845",
    "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
    "verified": "none",
    "wired": true,
@@ -101889,7 +101878,7 @@
   {
    "rva_fn": "sub_59D99B",
    "ours": "logic::ai_turn::tick::think_top_gate",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:844",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:845",
    "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
    "verified": "none",
    "wired": true,
@@ -102340,7 +102329,7 @@
   {
    "rva_fn": "sub_5A010F",
    "ours": "logic::ai_turn::tick::arm_at_think_top",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:860",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:861",
    "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
    "verified": "none",
    "wired": true,
@@ -102351,7 +102340,7 @@
   {
    "rva_fn": "sub_5A012D",
    "ours": "logic::ai_turn::tick::arm_at_think_top",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:860",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:861",
    "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
    "verified": "none",
    "wired": true,
@@ -102362,7 +102351,7 @@
   {
    "rva_fn": "sub_5A012D",
    "ours": "logic::ai_turn::tick::think_top_gate",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:844",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:845",
    "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
    "verified": "none",
    "wired": true,
@@ -102560,7 +102549,7 @@
   {
    "rva_fn": "sub_5A140F",
    "ours": "logic::ai_turn::tick::arm_at_think_top",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:860",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:861",
    "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
    "verified": "none",
    "wired": true,
@@ -102571,7 +102560,7 @@
   {
    "rva_fn": "sub_5A1429",
    "ours": "logic::ai_turn::tick::arm_at_think_top",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:860",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:861",
    "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
    "verified": "none",
    "wired": true,
@@ -102582,7 +102571,7 @@
   {
    "rva_fn": "sub_5A1429",
    "ours": "logic::ai_turn::tick::think_top_gate",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:844",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:845",
    "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
    "verified": "none",
    "wired": true,
@@ -103451,7 +103440,7 @@
   {
    "rva_fn": "sub_5A5B5A",
    "ours": "logic::ai_turn::tick::think_top_gate",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:844",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:845",
    "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
    "verified": "none",
    "wired": true,
@@ -103539,7 +103528,7 @@
   {
    "rva_fn": "sub_5A669B",
    "ours": "logic::ai_turn::tick::think_top_gate",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:844",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:845",
    "role": "Есть ли у состояния узла гейт вооружения в верху обработчика и каким компаратором он сравнивает стволы. `{ДИЗ}`: `FixedEnemyNode` — `thinkBase` `0x59D99B` и `thinkAttack` `0x59CEFA` (`FixedWeaponComparator`); `AssaultEne",
    "verified": "none",
    "wired": true,
@@ -111150,7 +111139,7 @@
   {
    "rva_fn": "sub_5B77E0",
    "ours": "logic::ai_turn::tick::arm_at_think_top",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:860",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:861",
    "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
    "verified": "none",
    "wired": true,
@@ -111315,7 +111304,7 @@
   {
    "rva_fn": "sub_5B7900",
    "ours": "logic::ai_turn::tick::arm_at_think_top",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:860",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/tick.rs:861",
    "role": "Гейт вооружения верха обработчика: «вооружён ли», с ПОБОЧКОЙ — руки перекладываются. `{ДИЗ}` у стационарного и штурмового класса сперва ствол (`sub_5B77E0`, `jnz` мимо поиска), затем граната (`sub_5B7900`); оба отказали ",
    "verified": "none",
    "wired": true,
@@ -112174,7 +112163,7 @@
   {
    "rva_fn": "sub_5B8B80",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -122728,7 +122717,7 @@
   {
    "rva_fn": "sub_5D019C",
    "ours": "level::scene::ui::stats_overlay::GameScene::record_kill_for_stats",
-   "at": "crates/kdgame/src/level/scene/ui/stats_overlay.rs:185",
+   "at": "crates/kdgame/src/level/scene/ui/stats_overlay.rs:187",
    "role": "Счёт партии: тело `victim` погибло от `killer`. Считается, только если убийца — сторона игрока (`turn::Side::Player`, тот же признак, что у опыта за убийство `{ДИЗ 0x5267AD: cmp eax, 4}` и `on_kill` `{ДИЗ 0x5D019C}`), а ",
    "verified": "none",
    "wired": true,
@@ -127835,7 +127824,7 @@
   {
    "rva_fn": "sub_631EA0",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -127879,7 +127868,7 @@
   {
    "rva_fn": "sub_631EBE",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -127912,7 +127901,7 @@
   {
    "rva_fn": "sub_631EDC",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -127945,7 +127934,7 @@
   {
    "rva_fn": "sub_631F90",
    "ours": "level::camera::Camera::play_spline",
-   "at": "crates/kdgame/src/level/camera/mod.rs:730",
+   "at": "crates/kdgame/src/level/camera/mod.rs:737",
    "role": "≙ `sub_4C65B0` (`Cameraman`, трек по ключам; вызывающий — `PoL::CamSplineAct::start`",
    "verified": "test",
    "wired": true,
@@ -128715,7 +128704,7 @@
   {
    "rva_fn": "sub_633E20",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -129860,7 +129849,7 @@
   {
    "rva_fn": "sub_6793F0",
    "ours": "level::scene::combat::debris::WHAT_IS_SKIN_KEY",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:30",
    "role": "Fallback-скин лежащего предмета — `What_is.skin`: второй вызов `sub_43BF40` в `ScatteredItem::ctor` при промахе первого (`{ДИЗ 0x40F4CE..0x40F4F9}`, префикс `unk_70BE38 = \"Animations/skins/items/\"` — `{ДИЗ 0x6793F0}`); ф",
    "verified": "none",
    "wired": true,
@@ -130675,7 +130664,7 @@
   {
    "rva_fn": "sub_682110",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -130686,7 +130675,7 @@
   {
    "rva_fn": "sub_682110",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -130719,7 +130708,7 @@
   {
    "rva_fn": "sub_68226C",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -131214,7 +131203,7 @@
   {
    "rva_fn": "sub_682BC8",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -131269,7 +131258,7 @@
   {
    "rva_fn": "sub_682C7C",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:209",
+   "at": "crates/kdgame/src/level/camera/mod.rs:218",
    "role": "Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по",
    "verified": "test",
    "wired": true,
@@ -131975,7 +131964,7 @@
   {
    "rva_fn": "sub_6849F8",
    "ours": "level::camera::Camera::PERSON_TWO_PI",
-   "at": "crates/kdgame/src/level/camera/mod.rs:316",
+   "at": "crates/kdgame/src/level/camera/mod.rs:322",
    "role": "Делитель поворота в режиме `2` — `2π` в виде оригинала: `float` `6.2831853f`, расширенный до",
    "verified": "test",
    "wired": true,
@@ -132063,7 +132052,7 @@
   {
    "rva_fn": "sub_684A08",
    "ours": "level::camera::Camera::MIN_ORBIT_DISTANCE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:224",
+   "at": "crates/kdgame/src/level/camera/mod.rs:233",
    "role": "Ближний предел орбиты — нижний зажим `sub_4C63D0`: `0x4C6464 movss xmm0, dword ptr [0x684a08]`,",
    "verified": "test",
    "wired": true,
@@ -132074,7 +132063,7 @@
   {
    "rva_fn": "sub_684A08",
    "ours": "level::camera::Camera::zoom",
-   "at": "crates/kdgame/src/level/camera/mod.rs:536",
+   "at": "crates/kdgame/src/level/camera/mod.rs:543",
    "role": "Зум оригинала (`sub_4C63D0`) — единственное, что делает колесо.",
    "verified": "test",
    "wired": true,
@@ -132778,7 +132767,7 @@
   {
    "rva_fn": "sub_689A30",
    "ours": "level::camera::Camera::FOCUS_PITCH_RADIANS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:236",
+   "at": "crates/kdgame/src/level/camera/mod.rs:245",
    "role": "Наклон, с которым приходит любой фокус, в знаках порта (минус = вниз): всегда 45° вниз.",
    "verified": "test",
    "wired": false,
@@ -132867,7 +132856,7 @@
   {
    "rva_fn": "sub_68A370",
    "ours": "level::camera::Camera::PERSON_PITCH_LIMIT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:311",
+   "at": "crates/kdgame/src/level/camera/mod.rs:317",
    "role": "Рамка наклона в режиме `2` — ровно ±81.0°, симметричная: `sub_4B8410` сравнивает с",
    "verified": "test",
    "wired": true,
@@ -132878,7 +132867,7 @@
   {
    "rva_fn": "sub_68A374",
    "ours": "level::camera::Camera::PERSON_PITCH_LIMIT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:311",
+   "at": "crates/kdgame/src/level/camera/mod.rs:317",
    "role": "Рамка наклона в режиме `2` — ровно ±81.0°, симметричная: `sub_4B8410` сравнивает с",
    "verified": "test",
    "wired": true,
@@ -132889,7 +132878,7 @@
   {
    "rva_fn": "sub_68A790",
    "ours": "level::camera::Camera::MAX_ORBIT_DISTANCE",
-   "at": "crates/kdgame/src/level/camera/mod.rs:227",
+   "at": "crates/kdgame/src/level/camera/mod.rs:236",
    "role": "Дальний предел орбиты — верхний зажим той же функции: `0x4C6453 comiss xmm1, dword ptr",
    "verified": "test",
    "wired": true,
@@ -132900,7 +132889,7 @@
   {
    "rva_fn": "sub_68A790",
    "ours": "level::camera::Camera::zoom",
-   "at": "crates/kdgame/src/level/camera/mod.rs:536",
+   "at": "crates/kdgame/src/level/camera/mod.rs:543",
    "role": "Зум оригинала (`sub_4C63D0`) — единственное, что делает колесо.",
    "verified": "test",
    "wired": true,
@@ -132922,7 +132911,7 @@
   {
    "rva_fn": "sub_68B1F0",
    "ours": "level::scene::combat::debris::Debris",
-   "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
+   "at": "crates/kdgame/src/level/scene/combat/debris.rs:48",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
    "verified": "none",
    "wired": true,
@@ -132933,7 +132922,7 @@
   {
    "rva_fn": "sub_68B1F0",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:308",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -135157,7 +135146,7 @@
   {
    "rva_fn": "sub_69A9F4",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -135212,7 +135201,7 @@
   {
    "rva_fn": "sub_69ABDC",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
-   "at": "crates/kdgame/src/level/camera/mod.rs:263",
+   "at": "crates/kdgame/src/level/camera/mod.rs:272",
    "role": "Время ключа обычного `CameraDevice::LookAt` — общее для движка `0x3E4CCCCD` = `0.2`",
    "verified": "test",
    "wired": true,
@@ -135355,7 +135344,7 @@
   {
    "rva_fn": "sub_6F1004",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -135366,7 +135355,7 @@
   {
    "rva_fn": "sub_6F1008",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -135399,7 +135388,7 @@
   {
    "rva_fn": "sub_6F11BA",
    "ours": "level::camera::Camera::CAMERA_SPEED_DEFAULT",
-   "at": "crates/kdgame/src/level/camera/mod.rs:299",
+   "at": "crates/kdgame/src/level/camera/mod.rs:305",
    "role": "Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба",
    "verified": "test",
    "wired": true,
@@ -135652,7 +135641,7 @@
   {
    "rva_fn": "sub_6F3B34",
    "ours": "level::camera::Camera::orbit_pitch",
-   "at": "crates/kdgame/src/level/camera/mod.rs:949",
+   "at": "crates/kdgame/src/level/camera/mod.rs:956",
    "role": "≙ `sub_4C5E40`: орбитальный наклон вокруг правой оси через [`Self::pivot`], коридор",
    "verified": "test",
    "wired": true,
@@ -135663,7 +135652,7 @@
   {
    "rva_fn": "sub_6F3B38",
    "ours": "level::camera::Camera::orbit_pitch",
-   "at": "crates/kdgame/src/level/camera/mod.rs:949",
+   "at": "crates/kdgame/src/level/camera/mod.rs:956",
    "role": "≙ `sub_4C5E40`: орбитальный наклон вокруг правой оси через [`Self::pivot`], коридор",
    "verified": "test",
    "wired": true,
@@ -137523,7 +137512,7 @@
   {
    "rva_fn": "sub_70DA78",
    "ours": "shell::double_click::DoubleClick::press",
-   "at": "crates/kdgame/src/shell/double_click.rs:91",
+   "at": "crates/kdgame/src/shell/double_click.rs:94",
    "role": "Одно нажатие ЛКМ. `true` ≙ движок взвёл бы `0x70DA78`.",
    "verified": "test",
    "wired": true,
@@ -137853,7 +137842,7 @@
   {
    "rva_fn": "sub_70E790",
    "ours": "level::camera::Camera::far_plane",
-   "at": "crates/kdgame/src/level/camera/mod.rs:409",
+   "at": "crates/kdgame/src/level/camera/mod.rs:415",
    "role": "Far-плоскость из `Scripts/camera.txt` (`sub_4B1770`, лениво по флагу `0x70E790`): в КДР 600,",
    "verified": "test",
    "wired": true,
@@ -137864,7 +137853,7 @@
   {
    "rva_fn": "sub_70E790",
    "ours": "level::camera::Camera::set_clip_planes",
-   "at": "crates/kdgame/src/level/camera/mod.rs:414",
+   "at": "crates/kdgame/src/level/camera/mod.rs:420",
    "role": "Применяет клип-плоскости из файла (`ClipPlanes::load`) при загрузке сцены; чтение оригинала ленивое (`0x70E790`).",
    "verified": "test",
    "wired": true,

@@ -174,9 +174,18 @@ impl Camera {
     /// `near-clip-plane-person` из `Scripts/camera.txt` ([`ClipPlanes`]); боевой near — [`Self::near_plane`].
     /// Здесь остаётся нижней рамкой стартового обзора [`Self::from_bounds`] (`* 4.0`).
     pub const NEAR_PLANE: f32 = 0.1;
-    pub const MIN_SPEED: f32 = 0.25;
-    pub const MAX_SPEED: f32 = 4_096.0;
-    pub const INITIAL_SPEED: f32 = 12.0;
+    /// Умолчание `camera.freelook_speed_min` ([`crate::core::tuning`]); в игре — `tuning()`.
+    pub const MIN_SPEED: f32 = crate::core::tuning::Tuning::DEFAULT
+        .camera
+        .freelook_speed_min;
+    /// Умолчание `camera.freelook_speed_max` ([`crate::core::tuning`]).
+    pub const MAX_SPEED: f32 = crate::core::tuning::Tuning::DEFAULT
+        .camera
+        .freelook_speed_max;
+    /// Умолчание `camera.freelook_speed_initial` ([`crate::core::tuning`]).
+    pub const INITIAL_SPEED: f32 = crate::core::tuning::Tuning::DEFAULT
+        .camera
+        .freelook_speed_initial;
     /// Обзор сверху намеренно не зависит от локального преобразования уровня: камера смотрит по `+Y`
     /// горизонтально и вниз на центр статических габаритов.
     pub const INITIAL_PITCH_RADIANS: f32 = -core::f32::consts::FRAC_PI_6;
@@ -270,13 +279,10 @@ impl Camera {
     /// Самый пологий наклон орбиты: другая граница `sub_4C5E40`, `dword_6F3B34` = `aa 61 1c 3f` =
     /// `0.6108652` = 35°.
     pub const MAX_ORBIT_PITCH_RADIANS: f32 = -0.610_865_2;
-    /// Шаг одной «зарубки» колеса для [`Self::orbit_distance`].
-    ///
-    /// ОТСТУПЛЕНИЕ: число порта. Оригинал зумит `wheel * 0.2 * camera_speed * dt` (`sub_402CF0`;
-    /// `wheel` — сырая дельта `WM_MOUSEWHEEL`, 120 на зарубку): шаг зависит от частоты кадров;
-    /// колесо приходит в `GameScene::on_event` без `dt`, порт берёт фиксированный шаг: коридор `[7,
-    /// 40]` ≈ 16 зарубок.
-    pub const ZOOM_PER_WHEEL_NOTCH: f32 = 2.0;
+    /// Шаг одной «зарубки» колеса для [`Self::orbit_distance`] по умолчанию: параметр порта
+    /// `camera.wheel_zoom_step` ([`crate::core::tuning`], там же источник); в игре — `tuning()`.
+    pub const ZOOM_PER_WHEEL_NOTCH: f32 =
+        crate::core::tuning::Tuning::DEFAULT.camera.wheel_zoom_step;
     /// Статический инициализатор `game.camera_speed`: `0x6F1008` (`flt_6F1008`) и `0x6F1004`, оба
     /// `1.0f`.
     ///
@@ -297,11 +303,11 @@ impl Camera {
     /// Эта константа — старт без конфига (фикстуры, оффскрин); `GameScene` сразу ставит значение
     /// конфига ([`Self::set_camera_speed`]).
     pub const CAMERA_SPEED_DEFAULT: f32 = 1.0;
-    /// Границы [`Self::set_camera_speed`]. ОТСТУПЛЕНИЕ: у оригинала зажима нет (диапазон держит ползунок UI);
-    /// порт страхует ручную правку конфига.
-    pub const MIN_CAMERA_SPEED: f32 = 0.05;
+    /// Границы [`Self::set_camera_speed`] по умолчанию: параметры порта `camera.camera_speed_min`/`max`
+    /// ([`crate::core::tuning`]; у оригинала зажима нет); в игре — `tuning()`.
+    pub const MIN_CAMERA_SPEED: f32 = crate::core::tuning::Tuning::DEFAULT.camera.camera_speed_min;
     /// Верхняя граница [`Self::MIN_CAMERA_SPEED`].
-    pub const MAX_CAMERA_SPEED: f32 = 20.0;
+    pub const MAX_CAMERA_SPEED: f32 = crate::core::tuning::Tuning::DEFAULT.camera.camera_speed_max;
 
     /// Рамка наклона в режиме `2` — ровно ±81.0°, симметричная: `sub_4B8410` сравнивает с
     /// `[0x68A374]` и пишет иммедиат `0xBFB4F4AA`, затем с `[0x68A370]` и `0x3FB4F4AA`; байты по
@@ -340,7 +346,7 @@ impl Camera {
             pose: initial_pose,
             initial_pose,
             bounds_radius,
-            speed: Self::INITIAL_SPEED,
+            speed: crate::core::tuning::tuning().camera.freelook_speed_initial,
             orbit_distance,
             initial_orbit_distance: orbit_distance,
             flight: None,
@@ -437,7 +443,8 @@ impl Camera {
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn set_speed(&mut self, speed: f32) {
         if speed.is_finite() {
-            self.speed = speed.clamp(Self::MIN_SPEED, Self::MAX_SPEED);
+            let camera = &crate::core::tuning::tuning().camera;
+            self.speed = speed.clamp(camera.freelook_speed_min, camera.freelook_speed_max);
         }
     }
 
@@ -550,7 +557,7 @@ impl Camera {
     /// Одна зарубка колеса для [`Self::zoom`] (`dword_70DA50` в `sub_402CF0`) с фиксированным шагом порта
     /// ([`Self::ZOOM_PER_WHEEL_NOTCH`]).
     pub fn zoom_from_wheel(&mut self, wheel_units: f32) {
-        self.zoom(wheel_units * Self::ZOOM_PER_WHEEL_NOTCH);
+        self.zoom(wheel_units * crate::core::tuning::tuning().camera.wheel_zoom_step);
     }
 
     /// `sub_494300` (`Cameraman::MoveTo`): `target` в центре кадра на [`Self::FOCUS_DISTANCE`],
@@ -1048,7 +1055,8 @@ impl Camera {
     /// Ставит [`Self::camera_speed`], конечные значения зажимает в `[MIN_CAMERA_SPEED, MAX_CAMERA_SPEED]`.
     pub fn set_camera_speed(&mut self, speed: f32) {
         if speed.is_finite() {
-            self.camera_speed = speed.clamp(Self::MIN_CAMERA_SPEED, Self::MAX_CAMERA_SPEED);
+            let camera = &crate::core::tuning::tuning().camera;
+            self.camera_speed = speed.clamp(camera.camera_speed_min, camera.camera_speed_max);
         }
     }
 
@@ -1065,8 +1073,9 @@ impl Camera {
         if !wheel_units.is_finite() {
             return;
         }
-        self.speed =
-            (self.speed * 2.0_f32.powf(wheel_units)).clamp(Self::MIN_SPEED, Self::MAX_SPEED);
+        let camera = &crate::core::tuning::tuning().camera;
+        self.speed = (self.speed * 2.0_f32.powf(wheel_units))
+            .clamp(camera.freelook_speed_min, camera.freelook_speed_max);
     }
 
     /// Ставит ТЕКУЩУЮ позу, не трогая ту, к которой возвращает [`Self::reset`]: нужна, чтобы посадить

@@ -58,6 +58,8 @@ impl GameScene {
         progress: LoadProgressSink<'_>,
         restore: Option<super::population::RestorePlan<'_>>,
     ) -> Result<Self, GameLoadError> {
+        // Параметры порта перечитываются на каждой загрузке уровня (только в настоящем запуске).
+        crate::core::tuning::reload_if_enabled();
         load_trace
             .level_enter(level_name)
             .map_err(GameLoadError::Trace)?;

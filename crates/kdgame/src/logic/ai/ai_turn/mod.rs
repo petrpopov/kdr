@@ -76,7 +76,9 @@ pub use self::world::*;
 /// ограничителем оригинала (`skin_ui::frame_limiter`, `{ДИЗ sub_4AF600}`: при средней частоте выше
 /// `100` кадров/с сон до периода `0.015` с), то есть держится между ≈66 и 100 кадрами/с, а на
 /// мониторе 60 Гц — 60. Отсюда `900` кадров ≈ 9–15 с; перевод на секунды изменил бы поведение.
-pub const MAX_FRAMES_PER_TURN: u32 = 900;
+///
+/// Это умолчание параметра порта `ai.max_frames_per_turn` ([`crate::core::tuning`]); ход читает `tuning()`.
+pub const MAX_FRAMES_PER_TURN: u32 = crate::core::tuning::Tuning::DEFAULT.ai.max_frames_per_turn;
 
 /// Та же граница для стороны, ждущей активность, которую она ВИДИТ играющей.
 ///
@@ -86,7 +88,11 @@ pub const MAX_FRAMES_PER_TURN: u32 = 900;
 /// секунд. Но активность, которая не кончается, — зависание, поэтому потолок свой, больший: полторы
 /// минуты на 60 кадрах/с, выше самого длинного оплаченного маршрута. Единица — кадр, как у
 /// [`MAX_FRAMES_PER_TURN`] (там же про частоту кадров): ≈ 54–90 с.
-pub const MAX_FRAMES_WHILE_ACTION_PLAYS: u32 = 5400;
+///
+/// Умолчание параметра порта `ai.max_frames_while_action_plays` ([`crate::core::tuning`]).
+pub const MAX_FRAMES_WHILE_ACTION_PLAYS: u32 = crate::core::tuning::Tuning::DEFAULT
+    .ai
+    .max_frames_while_action_plays;
 
 // Разделение осмысленно, пока потолок ожидания больше другого: проверено на этапе компиляции, потому что тест утверждал бы про две константы.
 const _: () = assert!(MAX_FRAMES_WHILE_ACTION_PLAYS > MAX_FRAMES_PER_TURN);

@@ -4,10 +4,6 @@
 use crate::level::scene::*;
 use std::ops::Range;
 
-/// Доля высоты кадра под панель.
-const PANEL_FRACTION: f32 = 0.5;
-/// Непрозрачность фона панели (просьба владельца 2026-10-11: плотнее, было 0.78).
-const PANEL_ALPHA: f32 = 0.9;
 /// Гарнитура консоли: `msg_b` (высота строки 18) крупнее `tip`; догружается при открытии консоли, без неё — `tip`.
 pub(super) const FONT: &str = "msg_b";
 /// Поля панели, логические пиксели.
@@ -92,9 +88,11 @@ impl GameScene {
                 None => return,
             },
         };
-        let panel_height = ((height as f32 * PANEL_FRACTION) as i32).max(80);
+        // Доля высоты и непрозрачность панели — параметры порта `console.panel_fraction`/`panel_alpha` ([`crate::core::tuning`]).
+        let panel = &crate::core::tuning::tuning().console;
+        let panel_height = ((height as f32 * panel.panel_fraction) as i32).max(80);
         builder.fill(
-            [0.0, 0.0, 0.0, PANEL_ALPHA],
+            [0.0, 0.0, 0.0, panel.panel_alpha],
             [0, 0, width, panel_height],
             clip,
         );

@@ -10,10 +10,11 @@ pub(in crate::level::scene) const SCATTERED_ROTATION_DEGREES: f32 = 100.0;
 pub(in crate::level::scene) const SCATTERED_GROUND_LIFT: f32 = 0.1;
 
 /// Кап осколков стекла на ОДИН объект — защита от мегамешей; при переполнении остаются ПЕРВЫЕ [`SHARD_CAP`]. ОТСТУПЛЕНИЕ: у оригинала капа нет.
-pub(in crate::level::scene) const SHARD_CAP: usize = 512;
-
-/// Кап обломков на ОДИН объект, суммарно по трём слоям `ModelDestructEffect` (Density=50/150/50 — на крупной части оригинал выдал бы сотни). ОТСТУПЛЕНИЕ: у оригинала капа нет.
-pub(in crate::level::scene) const DEBRIS_CAP: usize = 384;
+/// Умолчание параметра порта `limits.glass_shards_per_object` ([`crate::core::tuning`]); в игре — `tuning()`.
+#[cfg_attr(not(test), expect(dead_code, reason = "для тестов: в игре tuning()"))]
+pub(in crate::level::scene) const SHARD_CAP: usize = crate::core::tuning::Tuning::DEFAULT
+    .limits
+    .glass_shards_per_object;
 
 /// Система доп. эффекта РАЗРУШЕНИЯ blast-объекта — хвост `sub_4A03B0` (`obj+96 == 1` → `sub_49CE60`, игра «взрыв» в центре AABB). {ДАН} система есть в шипнутой `3DEffects.txt` (9 слоёв).
 pub(in crate::level::scene) const BLAST_EFFECT_SYSTEM: &str = "hit_medium_g_explosion";

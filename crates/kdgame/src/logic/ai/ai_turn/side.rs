@@ -328,9 +328,11 @@ impl AiSide {
             self.move_points_events,
             self.new_enemy_interrupts,
             self.frames,
-            MAX_FRAMES_PER_TURN,
+            crate::core::tuning::tuning().ai.max_frames_per_turn,
             self.frames_playing,
-            MAX_FRAMES_WHILE_ACTION_PLAYS,
+            crate::core::tuning::tuning()
+                .ai
+                .max_frames_while_action_plays,
             self.ticks,
             self.last_progress.map_or_else(
                 || "never".to_owned(),
@@ -350,9 +352,9 @@ impl AiSide {
             self.spent,
             self.completed_weight,
             self.frames,
-            MAX_FRAMES_PER_TURN,
+            crate::core::tuning::tuning().ai.max_frames_per_turn,
             self.frames_playing,
-            MAX_FRAMES_WHILE_ACTION_PLAYS,
+            crate::core::tuning::tuning().ai.max_frames_while_action_plays,
         );
         out.push_str(&format!(
             "  new_enemy_interrupts {:?}, move_points_events {:?}, repositioned {:?}, fire_refused {:?}, panic_player {:?}\n",

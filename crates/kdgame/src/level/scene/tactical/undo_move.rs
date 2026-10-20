@@ -4,7 +4,7 @@
 //!
 //! # Что запоминается
 //!
-//! Перед каждым приказом игрока идти ([`GameScene::order_player_move`]; тем же входом идёт и довод недошедшего) снимок тела [`MoveUndo`]: гекс, мировое место, курс, очки действия, долг точности бега, запись таблицы недошедших ([`crate::logic::walkers`]) и «отпечаток необратимого» (см. ниже). Снимки лежат стопкой по телу ([`TurnState::move_undo`]), глубина [`DEPTH`]: Backspace снимает верхний.
+//! Перед каждым приказом игрока идти ([`GameScene::order_player_move`]; тем же входом идёт и довод недошедшего) снимок тела [`MoveUndo`]: гекс, мировое место, курс, очки действия, долг точности бега, запись таблицы недошедших ([`crate::logic::walkers`]) и «отпечаток необратимого» (см. ниже). Снимки лежат стопкой по телу ([`TurnState::move_undo`]), глубина — `tactical.undo_depth` ([`crate::core::tuning`]): Backspace снимает верхний.
 //!
 //! # Правила: когда отмена есть
 //!
@@ -20,9 +20,6 @@
 //!
 //! Что откатывается: место, курс, очки действия, долг точности бега, запись недошедшего; стирается ожидающий заказ в [`TurnState::walker_orders`]. Что НЕ откатывается (потому и не должно случиться): всё из списка выше. Известное упрощение: разведка тумана, открытая ходьбой, остаётся открытой.
 use crate::level::scene::*;
-
-/// Сколько приказов на тело помнит стопка отмены.
-pub(in crate::level::scene) const DEPTH: usize = 8;
 
 /// Снимок тела ДО приказа идти и отпечаток мира на момент после запуска ходьбы.
 #[derive(Clone, Debug)]
@@ -135,8 +132,10 @@ impl GameScene {
     pub(in crate::level::scene) fn push_move_undo(&mut self, mut snapshot: MoveUndo) {
         snapshot.epoch = self.bus.irreversible_events;
         let stack = self.turn.move_undo.entry(snapshot.body).or_default();
-        if stack.len() == DEPTH {
-            stack.remove(0);
+        let depth = crate::core::tuning::tuning().tactical.undo_depth;
+        // `>=` и срез, а не `== → remove(0)`: глубину можно уменьшить на ходу (`tuning reload`).
+        if stack.len() >= depth {
+            stack.drain(..=stack.len() - depth);
         }
         stack.push(snapshot);
     }

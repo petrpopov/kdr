@@ -13,5 +13,6 @@ pub mod game_dir;
 pub mod log;
 pub mod logging;
 pub mod scanner_mode;
+pub mod tuning;
 pub mod yolo;
 pub mod yolo_gear;

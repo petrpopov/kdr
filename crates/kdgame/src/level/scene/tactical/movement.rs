@@ -1413,7 +1413,7 @@ pub(in crate::level::scene) struct GroupWait {
     pub(in crate::level::scene) secs: f32,
     /// Ждёт в этом кадре: тело играет «стоять», а не ходьбу ([`GameScene::active_movement_actions`]).
     pub(in crate::level::scene) waiting: bool,
-    /// Ждал слишком долго ([`crate::level::scene::tactical::squad_group::GROUP_WAIT_LIMIT_SECS`]) — идёт насквозь, пока счётчик пройденных гексов не дорастёт до этого числа (вошёл в гекс, которого ждал).
+    /// Ждал слишком долго (`tactical.group_wait_seconds`, [`crate::core::tuning`]) — идёт насквозь, пока счётчик пройденных гексов не дорастёт до этого числа (вошёл в гекс, которого ждал).
     pub(in crate::level::scene) pass_until: Option<u32>,
 }
 
