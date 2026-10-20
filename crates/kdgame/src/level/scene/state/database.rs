@@ -323,7 +323,12 @@ impl Database {
                 &level.item_tables,
             )
             .and_then(|item| {
-                crate::logic::item_card::item_card(&item, &level.item_tables, &level.strings)
+                crate::logic::item_card::item_card(
+                    &item,
+                    &level.item_tables,
+                    &level.strings,
+                    &level.unit_inv_extra(),
+                )
             })
             .map(|card| card.rows)
             .unwrap_or_default();
