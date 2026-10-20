@@ -12,9 +12,7 @@ fn off() {
 }
 
 fn hold(scene: &mut GameScene, pressed: bool) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::KeyD, pressed), &mut ctx);
 }

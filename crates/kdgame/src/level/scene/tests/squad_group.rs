@@ -39,9 +39,7 @@ fn done() {
 }
 
 fn chord(scene: &mut GameScene, modifier: KeyCode, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (1280, 720);
     scene.on_event(key_event(modifier, true), &mut ctx);
     scene.on_event(key_event(code, true), &mut ctx);
@@ -50,9 +48,7 @@ fn chord(scene: &mut GameScene, modifier: KeyCode, code: KeyCode) {
 }
 
 fn tap(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (1280, 720);
     scene.on_event(key_event(code, true), &mut ctx);
     scene.on_event(key_event(code, false), &mut ctx);
@@ -1876,9 +1872,7 @@ fn let_the_pair_expire(scene: &mut GameScene) {
 #[test]
 fn shift_click_on_a_body_adds_him_to_the_group_and_again_removes_him() {
     let (mut scene, members) = trio(true);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let (x, y) = body_point(&mut scene, &mut ctx, members[1]);
     hold_shift(&mut scene, &mut ctx, true);
     live_click(&mut scene, &mut ctx, x, y);
@@ -1918,9 +1912,7 @@ fn shift_click_on_a_body_adds_him_to_the_group_and_again_removes_him() {
 fn shift_click_on_a_body_with_nothing_selected_selects_him() {
     let (mut scene, members) = trio(true);
     scene.deselect();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let (x, y) = body_point(&mut scene, &mut ctx, members[1]);
     hold_shift(&mut scene, &mut ctx, true);
     live_click(&mut scene, &mut ctx, x, y);
@@ -1936,9 +1928,7 @@ fn shift_click_on_a_body_with_nothing_selected_selects_him() {
 #[test]
 fn shift_click_on_an_avatar_adds_him_to_the_group_and_again_removes_him() {
     let (mut scene, members) = trio(true);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     hold_shift(&mut scene, &mut ctx, true);
     let (x, y) = monitor_point_of(&mut scene, members[2]);
     live_click(&mut scene, &mut ctx, x, y);
@@ -1958,9 +1948,7 @@ fn shift_click_on_an_avatar_adds_him_to_the_group_and_again_removes_him() {
 #[test]
 fn shift_over_an_own_body_shows_the_selection_cursor_with_his_name() {
     let (mut scene, members) = trio(true);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let (x, y) = body_point(&mut scene, &mut ctx, members[1]);
     let plain_hint = scene.debug_cursor_hint_lines()[0].clone();
     assert!(plain_hint.is_some(), "без Shift есть имя");
@@ -1991,9 +1979,7 @@ fn shift_over_an_own_body_shows_the_selection_cursor_with_his_name() {
 #[test]
 fn without_the_option_shift_over_a_body_stays_the_original_rotate() {
     let (mut scene, members) = trio(false);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let (x, y) = body_point(&mut scene, &mut ctx, members[1]);
     hold_shift(&mut scene, &mut ctx, true);
     live_move(&mut scene, &mut ctx, x, y);
@@ -2071,9 +2057,7 @@ fn hud_widget_point(scene: &mut GameScene, name: &str) -> (i32, i32) {
 #[test]
 fn clicking_the_run_and_sit_buttons_while_grouped_acts_on_the_whole_group() {
     let (mut scene, members) = trio(true);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
     let _ = scene.switch_to_run(members[1]);
     let (x, y) = hud_widget_point(&mut scene, "run_hot");

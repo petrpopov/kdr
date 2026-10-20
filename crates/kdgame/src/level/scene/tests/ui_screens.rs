@@ -483,9 +483,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
 fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
 
     assert!(scene.shell.options.is_none());
     let opened = scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
@@ -518,9 +516,7 @@ fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
 #[test]
 fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let frame = Duration::from_millis(16);
     // Реплики сцены ждут игрока (`PoL::SayAct` держит очередь) — подбадриваем приёмом проверки меню выше.
     let idle_ticks = |scene: &mut GameScene, ctx: &mut SceneCtx<'_>| {
@@ -582,9 +578,7 @@ fn key_i_is_the_only_key_that_opens_the_inventory() {
         "InventoryScreen.txt must load, or `open_screen` refuses and this measures nothing"
     );
     let _body = a_body_with_a_gappy_storage(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
 
     scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
     assert_eq!(scene.ui.screens.current(), GameScreenState::Inventory);
@@ -598,9 +592,7 @@ fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
     let mut scene = real_h_house();
     quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
     assert_eq!(scene.ui.screens.current(), GameScreenState::Inventory);
 
@@ -674,9 +666,7 @@ fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
     let mut scene = real_h_house();
     quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
 
     // Гейт первым: при опущенном флаге клавиши курсор не трогают.
     scene.body_mut(body).fast_access_slot = Some(22);
@@ -814,9 +804,7 @@ fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
 #[test]
 fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // Нажатие пришло, отпускание потерялось.
@@ -888,9 +876,7 @@ fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
         .cloned()
         .expect("взломанная машина обязана дать значок");
     scene.input.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(
         UiEvent::MouseButton {
             button: UiMouseButton::Left,

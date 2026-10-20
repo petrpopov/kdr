@@ -165,9 +165,7 @@ fn key_c_brings_the_selected_walker_on_and_ignores_everyone_else() {
     let remaining = steps_to(&scene, stopped_at, rig.far);
     assert!(remaining > 0);
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // Никто не выбран -- клавиша молчит.
@@ -202,9 +200,7 @@ fn a_walker_with_no_move_points_stays_listed_and_does_not_hold_the_turn() {
     let stopped_at = scene.body(rig.body).hex;
     scene.body_mut(rig.body).current_mp = Some(0);
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::KeyC, true), &mut ctx);
     assert!(!scene.is_moving(), "запас нуль -- C не ведёт");
@@ -236,9 +232,7 @@ fn ending_the_turn_first_brings_every_walker_with_move_points_to_its_target() {
     // Осталось 8 шагов пути: очков ровно на них, довод доходит за один отрезок.
     give_budget(&mut scene, &rig, 8);
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     let before = scene.turn.counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);

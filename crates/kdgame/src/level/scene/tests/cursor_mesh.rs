@@ -64,9 +64,7 @@ fn pose_box(scene: &mut GameScene, body: usize, centre: Vec3, half: f32, height:
 #[test]
 fn a_ray_past_the_figure_misses_the_body_the_old_cylinder_would_catch() {
     let (mut scene, body, chest, across) = aimed_at_squad_body(0);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let base = Vec3::from_array(scene.body(body).position);
     let at = screen_of(&scene, chest);
 
@@ -108,9 +106,7 @@ fn hull_edge(
 #[test]
 fn a_wide_hull_is_picked_far_from_its_axis() {
     let (mut scene, body, chest, across) = aimed_at_squad_body(0);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let base = Vec3::from_array(scene.body(body).position);
     pose_box(&mut scene, body, base, 2.0, 2.5);
 
@@ -128,9 +124,7 @@ fn a_jittery_click_on_the_edge_of_a_wide_hull_selects_it() {
     scene.world.selected = None;
     let base = Vec3::from_array(scene.body(target).position);
     pose_box(&mut scene, target, base, 2.0, 2.5);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
 
     let edge = hull_edge(&mut scene, &mut ctx, target, chest, across)
         .expect("курсор над краем корпуса обязан выбирать тело");

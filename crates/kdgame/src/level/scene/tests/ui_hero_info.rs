@@ -19,9 +19,7 @@ pub(super) fn widget_center(scene: &mut GameScene, screen: &str, widget: &str) -
 #[test]
 fn the_info_button_opens_the_hero_biography_and_ok_returns_to_the_inventory() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let hero = scene.world.selected.expect("вход на карту выделяет бойца");
     scene.body_mut(hero).description = "Биография героя.".to_owned();
     scene.open_screen(GameScreenState::Inventory);
@@ -58,9 +56,7 @@ fn the_info_button_opens_the_hero_biography_and_ok_returns_to_the_inventory() {
 #[test]
 fn four_keys_close_the_biography_back_to_the_inventory() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for key in [
         KeyCode::Escape,
         KeyCode::Enter,
@@ -85,9 +81,7 @@ fn four_keys_close_the_biography_back_to_the_inventory() {
 #[test]
 fn the_biography_scrolls_with_the_wheel_and_a_new_text_starts_on_top() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let hero = scene.world.selected.expect("вход на карту выделяет бойца");
     scene.body_mut(hero).description = long_text();
     scene.open_screen(GameScreenState::Inventory);
@@ -133,9 +127,7 @@ fn open_hacker_info(scene: &mut GameScene, ctx: &mut SceneCtx<'_>) -> crate::lev
 #[test]
 fn the_biography_shows_the_hacker_portrait() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let frame = open_hacker_info(&mut scene, &mut ctx);
 
     let portrait = crate::logic::say::portrait_path("player");
@@ -152,9 +144,7 @@ fn the_biography_shows_the_hacker_portrait() {
 #[test]
 fn the_biography_scrolls_with_a_smooth_wheel_and_its_arrows() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let _ = open_hacker_info(&mut scene, &mut ctx);
     // Настоящая биография Хакера длиннее рамки.
     let (x, y) = widget_center(&mut scene, "HeroInfoScreen", "content");

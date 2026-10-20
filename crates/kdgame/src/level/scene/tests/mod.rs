@@ -10,8 +10,7 @@ use crate::logic::pol::world::ScriptWorld;
 use crate::logic::registry::{
     ANY_PLACE, KIND_PEOPLE, KIND_VEHICLE, PLACE_ON_MAP, TEAM_PLAYER_SQUAD,
 };
-use skin_ui::audio::SilentPlayer;
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use crate::testkit::{key_event, mouse_event, right_mouse_event};
 use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
 use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
 use vis_mesh::RenderPiece;
@@ -438,18 +437,6 @@ fn squad_body(scene: &GameScene) -> usize {
 
 // Регрессионные проверки на реальном корпусе для проводки, которой не видят чистые тесты `pick.rs`/`cursor_manager.rs`/`squad.rs` (события, реальная рамка камеры, реальная занятость).
 
-fn key_event(code: KeyCode, pressed: bool) -> UiEvent {
-    UiEvent::Key {
-        code,
-        state: if pressed {
-            UiElementState::Pressed
-        } else {
-            UiElementState::Released
-        },
-        repeat: false,
-    }
-}
-
 // Прицел и трассировка — пять проверок. Каждая гоняет НАСТОЯЩИЙ путь игры: карта грузится целиком, автобус ставится глаголом `spawnz` из очереди актов (как вступительная сцена), мышь двигается `UiEvent::CursorPosition`, выстрел начинается той же дверью, что клавиша и ИИ.
 
 /// `h_house` с автобусом: `armored_vechicle` стоит в таблице расстановки с ПУСТОЙ фазой, то есть попадает на карту только скриптом. Вместимость `6`, сторона `enemy` (`Scripts/Logic/tech.txt`, `Scripts/Spawn/h_house.txt`): пассажиров дают из врагов той же стороны, иначе слот 3 (`sub_5804D0`) откажет.
@@ -466,10 +453,8 @@ fn r6_h_house_with_a_bus() -> Option<(GameScene, usize)> {
     ));
     // Единственный законный пропуск: файлов игры на этой машине нет.
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for _ in 0..12 {
-        let mut ctx = silent_ctx(&sound, &text);
+        let mut ctx = crate::testkit::ctx();
         scene.tick(Duration::from_millis(50), &mut ctx);
     }
     let bus = scene
@@ -502,9 +487,7 @@ fn r6_enemy_people(scene: &GameScene) -> Vec<usize> {
 
 /// Настоящее движение мыши: событие, а не запись в поле; гоняет кадровую цепочку курсора (`GameForm::updateCursor`) и отдаёт номер тела под курсором, если есть.
 fn r6_move_mouse_and_pick(scene: &mut GameScene, at: (f64, f64)) -> Option<usize> {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(UiEvent::CursorPosition { physical: at }, &mut ctx);
     let _ = scene.debug_cursor_over_pick(800, 600);
     match scene.cursor.pick {
@@ -605,18 +588,6 @@ fn r6_load_magazine(scene: &mut GameScene, body: usize, rounds: i32) -> bool {
 
 // ПКМ в интерфейсе (потребители оригинала доказаны).
 
-/// Правая кнопка, обе грани. Кадр 800×600, курсор логический — как [`Self::click_interface`].
-fn right_mouse_event(pressed: bool) -> UiEvent {
-    UiEvent::MouseButton {
-        button: UiMouseButton::Right,
-        state: if pressed {
-            UiElementState::Pressed
-        } else {
-            UiElementState::Released
-        },
-    }
-}
-
 /// Скан холста за точкой, где HUD отвечает `HudHit::Widget(name)`. Хит-тест оригинала видит только ВИДИМЫЕ виджеты — скан по видимости: `weapon_icon` появляется лишь при непустых руках выделенного бойца.
 fn find_widget_point(hud: &crate::level::hud::Hud, name: &str) -> Option<(i32, i32)> {
     let mut point = None;
@@ -666,17 +637,6 @@ fn unseen_by_squad(scene: &GameScene, target: usize) -> bool {
 
 // Внутриигровое меню (`M` / кнопка HUD 8 / хвост каскада `Esc`).
 
-fn mouse_event(pressed: bool) -> UiEvent {
-    UiEvent::MouseButton {
-        button: UiMouseButton::Left,
-        state: if pressed {
-            UiElementState::Pressed
-        } else {
-            UiElementState::Released
-        },
-    }
-}
-
 /// Целый клик в точке логического холста интерфейса 800×600. Фиксирует размер кадра, чтобы физ→логическое преобразование [`GameScene::interface_point`] было тождественным.
 fn click_interface(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) -> SceneCmd {
     scene.input.frame_size = (800, 600);
@@ -696,15 +656,6 @@ const YES_BUTTON: (i32, i32) = (243 + 67, 236 + 111);
 const NO_BUTTON: (i32, i32) = (243 + 177, 236 + 111);
 
 // F5: `B` — переключатель ИСТОЧНИКА активного предмета (`sub_56B780`), не клавиша инвентаря.
-
-/// Контекст сцены, которым ключевые тесты гонят `on_event`.
-fn silent_ctx<'a>(sound: &'a SilentPlayer, text: &'a TextRenderer) -> SceneCtx<'a> {
-    SceneCtx {
-        sound,
-        text,
-        present: None,
-    }
-}
 
 /// Каждый занятый слот [`a_body_with_a_gappy_storage`] — вся группа `8`, кольцо или нет. Слот `1` (голова) В группе 8, поэтому слот рук не первый.
 const GAPPY_OCCUPIED: [usize; 7] = [1, 3, 22, 24, 25, 26, 27];
@@ -1185,9 +1136,7 @@ fn a_free_cell_beside(scene: &GameScene, carrier: usize, step_back: usize) -> us
 }
 
 fn tick_china_town(scene: &mut GameScene, frames: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for _ in 0..frames {
         scene.tick(std::time::Duration::from_millis(16), &mut ctx);
     }

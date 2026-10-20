@@ -116,9 +116,7 @@ fn killing_both_street_traders_still_returns_the_guaranteed_tail_of_one() {
 #[test]
 fn losing_the_focus_cancels_a_press_on_both_overlays() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.open_ingame_menu();
     scene.input.frame_size = (800, 600);
     let at = |x: i32, y: i32| UiEvent::CursorPosition {
@@ -162,9 +160,7 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
 #[test]
 fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // Ребро клавиши: платформа лифта ПРОХОДИМА ([`Self::cursor_target`]: `walkable: true` для лифта) — без модификатора над тем же гексом Move, а юз держится Alt/`Cmd`. Тест держит ДОГОВОР `Cmd`-как-`Alt`, а не прежний курсор лифта.

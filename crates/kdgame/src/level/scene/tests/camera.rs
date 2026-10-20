@@ -622,9 +622,7 @@ fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
 #[test]
 fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.input.mouse_sensitivity = 1.7;
     // Правая кнопка = орбита. `Shift` НЕ нажат: с ним ветка другая и коридора у неё нет.
@@ -662,9 +660,7 @@ fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
 #[test]
 fn the_pointer_is_free_until_a_camera_button_grabs_it() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     assert_eq!(
@@ -823,9 +819,7 @@ fn pass_the_turn_round_to_the_player(scene: &mut GameScene) {
 
 /// Снять выбор так, как снимает игрок, — клавишей `Esc`.
 fn deselect_by_escape(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     scene.on_event(key_event(KeyCode::Escape, false), &mut ctx);
     assert_eq!(scene.world.selected, None, "Esc снимает выбор");
@@ -837,9 +831,7 @@ fn deselect_by_escape(scene: &mut GameScene) {
 fn space_without_a_selection_leaves_the_camera_where_it_is() {
     quiet_after_load();
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let body = a_squad_body_of(&scene);
     assert!(scene.debug_select(body));
     scene.rig.camera.cancel_flight();

@@ -101,9 +101,7 @@ fn journal_content_rect(scene: &GameScene) -> [i32; 4] {
 #[test]
 fn the_wheel_scrolls_a_long_journal_entry_and_stops_at_both_ends() {
     let mut scene = journal_with_a_long_entry();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let [left, top, right, bottom] = journal_content_rect(&scene);
     move_mouse(&mut scene, &mut ctx, (left + right) / 2, (top + bottom) / 2);
     let (line, hidden) = line_and_overflow(&mut scene, "JournalSheet", "content");
@@ -139,9 +137,7 @@ fn the_wheel_scrolls_a_long_journal_entry_and_stops_at_both_ends() {
 #[test]
 fn the_scroll_arrows_step_by_a_line_and_repeat_while_held() {
     let mut scene = journal_with_a_long_entry();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let rect = journal_content_rect(&scene);
     let scroll = match &scene.ui.in_game_screens["JournalSheet"]
         .widget("content")

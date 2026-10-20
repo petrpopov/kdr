@@ -60,9 +60,7 @@ fn run_until(
 #[test]
 fn a_cutscene_hides_the_cursor_and_ignores_the_players_keys() {
     let mut scene = h_house_playing("sscene(wait(2))");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     assert!(
         run_until(&mut scene, &mut ctx, |scene| scene.debug_scene_depth() > 0),
         "`sscene(...)` так и не включил режим катсцены"
@@ -106,9 +104,7 @@ fn a_cutscene_hides_the_cursor_and_ignores_the_players_keys() {
 #[test]
 fn a_busy_act_queue_without_a_cutscene_still_holds_the_keys_but_keeps_the_cursor() {
     let mut scene = h_house_playing("wait(2)");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     assert!(
         run_until(&mut scene, &mut ctx, |_| queue_busy()),
         "`wait(2)` так и не встал в очередь"

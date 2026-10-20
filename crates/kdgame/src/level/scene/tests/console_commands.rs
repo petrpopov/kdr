@@ -439,9 +439,7 @@ fn free_edit_lifts_the_ceilings_and_the_point_cost_and_the_values_survive_a_save
     super::save_content::fresh_process();
     super::save_content::probe_campaign();
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let hero = scene.world.selected.expect("вход на карту выделяет бойца");
     let id = scene.body_id(hero);
     let free_points = |scene: &GameScene| {

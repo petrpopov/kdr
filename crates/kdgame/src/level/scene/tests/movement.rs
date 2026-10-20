@@ -82,9 +82,7 @@ fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
     }
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // 1. Настоящий путь до перехода: `Enter` → вопрос → «да».

@@ -28,9 +28,7 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
     );
     let before = scene.turn.counter;
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
 
@@ -210,9 +208,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
     }
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // 1. «нет»
@@ -253,9 +249,7 @@ fn the_level_transition_question_answers_to_y_and_n() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
     }
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // 1. «нет» с клавиатуры: карта та же, ход передан (`this[6] = 4` уже записано).
@@ -621,9 +615,7 @@ fn a_change_of_side_writes_its_banner_into_the_message_feed() {
     scene.debug_pin_combat_mode(Some(true));
     let before = scene.messages.lines.len();
     scene.debug_end_turn();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for _ in 0..30000 {
         scene.tick(std::time::Duration::from_millis(16), &mut ctx);
         if scene.messages.lines[before..]
@@ -809,9 +801,7 @@ fn the_player_turn_refills_foreign_cars_with_capacity() {
     scene.debug_set_current_mp(bus, 1);
 
     // Круг ходов: Player → (компьютерные стороны) → Player; второй ход Player запускает второй проход.
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     scene.debug_end_turn();
     let mut frames = 0;
@@ -962,9 +952,7 @@ fn a_full_round_of_turns_ticks_the_ground_fire_once() {
     let _body = a_player_body_standing_in_fire(&mut scene);
     let lit = scene.debug_ground_fire_count();
     assert!(lit > 0);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     scene.debug_end_turn();
     let mut frames = 0;

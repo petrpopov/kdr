@@ -101,9 +101,7 @@ fn key_b_flips_the_active_item_source_and_opens_no_screen() {
         .expect("h_house places more than one body");
     scene.body_mut(neighbour).fast_access = false;
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
 
     assert!(!scene.body(body).fast_access, "starts down");
     scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
@@ -149,9 +147,7 @@ fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
     let mut scene = real_h_house();
     quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.body_mut(body).fast_access = true;
 
     // Два полных круга в каждую сторону: должна быть видна каждая остановка кольца и ничего больше.

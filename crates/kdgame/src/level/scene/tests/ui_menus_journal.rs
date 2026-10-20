@@ -158,9 +158,7 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
 #[test]
 fn a_double_click_on_a_squad_panel_brings_the_camera_to_that_fighter() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     lay_out_hud_for_clicks(&mut scene);
     let (x, y) = find_monitor_point(scene.ui.hud.as_ref().expect("h_house builds a HUD"), 0)
@@ -190,9 +188,7 @@ fn a_double_click_on_a_squad_panel_brings_the_camera_to_that_fighter() {
 #[test]
 fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     // Ровно по центру: краевой скролл — второй, независимый способ движения камеры (`camera_input::camera_commands` шаг 3), и мерить нужно не его.
     scene.input.cursor_screen = Some((400.0, 300.0));
@@ -279,9 +275,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
     // Пауза меню меряется на пустой очереди: иначе после закрытия меню гейт хода держал бы кольцо до конца вступительной сцены ([`install_triggerless_campaign`]).
     install_triggerless_campaign();
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.set_clock_seconds(0.0);
     // Открывается ДО включения `autoturn` нарочно: `autoturn` отдаёт ход игрока компьютерной стороне, а компьютерный ход поднимает занавес скрытого движения, над которым `open_ingame_menu` не открывается вовсе.
     scene.open_ingame_menu();
@@ -322,9 +316,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
 #[test]
 fn the_back_button_closes_the_menu_and_returns_to_the_level() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.open_ingame_menu();
     assert!(scene.shell.options.is_some());
 
@@ -340,9 +332,7 @@ fn the_back_button_closes_the_menu_and_returns_to_the_level() {
 #[test]
 fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.open_ingame_menu();
     scene.input.frame_size = (800, 600);
     let (x, y) = BACK_BUTTON;
@@ -443,9 +433,7 @@ fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
 #[test]
 fn a_press_dragged_off_the_back_button_closes_nothing() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.open_ingame_menu();
     scene.input.frame_size = (800, 600);
     let at = |x: i32, y: i32| UiEvent::CursorPosition {
@@ -472,9 +460,7 @@ fn a_press_dragged_off_the_back_button_closes_nothing() {
 #[test]
 fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.open_ingame_menu();
     scene.input.frame_size = (800, 600);
     let at = |x: i32, y: i32| UiEvent::CursorPosition {
@@ -503,9 +489,7 @@ fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
 #[test]
 fn the_exit_button_asks_before_it_leaves_the_level() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.open_ingame_menu();
 
     // 1. `exit` поднимает вопрос и оставляет всё остальное на месте.
@@ -548,9 +532,7 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
 #[test]
 fn the_menu_question_answers_to_y_and_n() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.open_ingame_menu();
 
     // 1. `N`: вопрос снят, меню осталось, уровень цел.
@@ -686,9 +668,7 @@ fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
 fn a_shift_release_under_the_ingame_menu_does_not_stick() {
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
 
     // `M` (DIK `0x32`): меню поверх уровня.
@@ -754,9 +734,7 @@ fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
         scene.ui.in_game_screens.contains_key("JournalScreen"),
         "JournalScreen.txt must load, or `open_screen` refuses and this measures nothing"
     );
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
@@ -778,9 +756,7 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     use crate::logic::screens::GameScreenState;
     install_start_game_records_only();
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     // Прокачать кампанию: `strigger start_game` (`__sys.act`, контекст `h_house`) кладёт свои `addrec(...)` в журнал в первый же тик, по одному пумпу за кадр.
     let frame = Duration::from_millis(16);
     for _ in 0..60 {
@@ -873,9 +849,7 @@ fn an_empty_journal_shows_the_originals_blank_placeholders() {
     // Пустой квестовый лог — кампания без триггеров (`install_triggerless_campaign`), `addrec`-ов нет: журнал показывает заглушки оригинала — пустые тексты и литерал `00/00` (хвост `sub_591CE0`).
     install_triggerless_campaign();
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     assert_eq!(
         quest_log_snapshot().0,
         0,
@@ -1009,9 +983,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     let mut scene = real_h_house();
     quiet_after_load();
     scene.give("database_organization", None);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
@@ -1139,9 +1111,7 @@ fn the_outfit_card_shows_the_item_picture_named_by_item_shader() {
         "wolf2",
         crate::logic::handbook::thing_mask::WEAPON,
     );
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
     scene.handle_screen_widget("JournalScreen", "database");
@@ -1176,9 +1146,7 @@ fn the_outfit_card_fills_the_stat_columns_from_the_item_class() {
         "standart_medikit",
         crate::logic::handbook::thing_mask::MEDIKIT,
     );
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
     scene.handle_screen_widget("JournalScreen", "database");
@@ -1217,9 +1185,7 @@ fn the_arrows_navigate_the_active_tab_only() {
     install_start_game_records_only();
     let mut scene = real_h_house();
     // Квестовый лог наполняет триггер start_game (`__sys.act`), реестр — give.
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let frame = Duration::from_millis(16);
     for _ in 0..60 {
         scene.tick(frame, &mut ctx);
@@ -1280,9 +1246,7 @@ fn a_thing_give_writes_nothing_into_the_knowledge_registry() {
 #[test]
 fn the_hud_journal_sign_draws_sign_bik_frames_while_unread() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     for _ in 0..60 {
         scene.tick(Duration::from_millis(16), &mut ctx);
     }
@@ -1370,9 +1334,7 @@ fn the_menu_always_reopens_on_the_tip_page_after_closing_on_the_save_panel() {
     use crate::shell::options_screen::Panel;
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
 
     // `M` → `save` → `Esc` → `M`.
     tap(&mut scene, &mut ctx, KeyCode::KeyM);
@@ -1430,9 +1392,7 @@ fn the_menu_always_reopens_on_the_tip_page_after_closing_on_the_save_panel() {
 fn under_the_open_menu_the_cursor_is_a_plain_arrow_that_sees_nothing_on_the_map() {
     use crate::logic::cursors::CursorKind;
     let mut scene = h_house_with_a_mouse().expect("h_house");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
+    let mut ctx = crate::testkit::ctx();
     let ((x, y), hex) = H_HOUSE_HEX_POINTS[0];
     move_mouse(&mut scene, &mut ctx, x, y);
     assert_eq!(
