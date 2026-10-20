@@ -911,30 +911,7 @@ struct CycledChatter {
     /// `*(this+17)`: время следующего жребия.
     next_at: f32,
     /// Сеяный генератор жребия и джиттера.
-    rng: CycledRng,
-}
-
-/// MSVC `rand()` — тот же 32-битный LCG с выходом из бит 16..30, что `level::particles::Rng`
-/// (скопирован, чтобы не тянуть level-слой в logic).
-#[derive(Clone, Debug)]
-struct CycledRng(u32);
-
-impl CycledRng {
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    const fn new(seed: u32) -> Self {
-        Self(seed)
-    }
-
-    /// `rand()`: 0..=32767.
-    fn next_u15(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(214_013).wrapping_add(2_531_011);
-        (self.0 >> 16) & 0x7FFF
-    }
-
-    /// `rand()/32768` — в [0,1); джиттер дедлайна.
-    fn unit(&mut self) -> f32 {
-        self.next_u15() as f32 * 0.000_030_517_578
-    }
+    rng: crate::logic::rng::CrtRand,
 }
 
 /// Слот «что звучит сейчас» одного банка — запись оригинала `+0x20` байтами наружу.
@@ -1289,7 +1266,7 @@ impl SoundBridge {
             position,
             last: None,
             next_at: 0.0,
-            rng: CycledRng::new(seed),
+            rng: crate::logic::rng::CrtRand::new(seed),
         });
     }
 
@@ -1323,12 +1300,12 @@ impl SoundBridge {
             return;
         }
         let len = pool.names.len();
-        let mut index = pool.rng.next_u15() as usize % len;
+        let mut index = pool.rng.next_rand() as usize % len;
         if let Some(last) = pool.last {
             // `while (*(this+4) != -1) { if (v4 == 1) break; if (i != last) break; i = rand()%v4; }`
             let mut guard = 0;
             while len > 1 && index == last && guard < CHATTER_REROLL_GUARD {
-                index = pool.rng.next_u15() as usize % len;
+                index = pool.rng.next_rand() as usize % len;
                 guard += 1;
             }
         }
@@ -1336,7 +1313,7 @@ impl SoundBridge {
         let flat = pool.flat;
         let position = pool.position;
         pool.last = Some(index);
-        let jitter = (CHATTER_JITTER_BASE + CHATTER_JITTER_SPAN * pool.rng.unit()) * pool.interval;
+        let jitter = (CHATTER_JITTER_BASE + CHATTER_JITTER_SPAN * pool.rng.next_unit_open()) * pool.interval;
         pool.next_at += jitter.max(0.0);
 
         // sub_4489D0: прежний голос этого банка гасится, новый занимает место; голос паркуется как

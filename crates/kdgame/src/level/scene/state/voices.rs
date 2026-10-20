@@ -12,7 +12,7 @@ pub(in crate::level::scene) struct Voices {
     /// Пустая — молчат перетаскивание, отказ покупки, продажа, levelup, журнал.
     pub(in crate::level::scene) logic_sounds: crate::logic::logic_sounds::LogicSounds,
     /// Состояние СВОЕГО генератора болтовни `random sound`: оригинал крутит общий `rand()`, а общий генератор мира порт не трогает на каждый кадр (бросок тика идёт каждый кадр и сдвинул бы все остальные броски).
-    pub(in crate::level::scene) chatter_rng: u32,
+    pub(in crate::level::scene) chatter_rng: crate::logic::rng::CrtRand,
     /// Пулы `random sound` по схемам (нижний регистр): имена из ячейки `2d:` и период после `=`; `None` — у схемы строки нет. Заполняется лениво.
     pub(in crate::level::scene) chatter_pools:
         std::collections::BTreeMap<String, Option<(Vec<String>, f32)>>,

@@ -94,10 +94,7 @@ impl GameScene {
             };
             let priority = self.voices.schemes.priority(sound::EVENT_RANDOM_SOUND);
             let state = &mut self.voices.chatter_rng;
-            let mut roll = || {
-                *state = state.wrapping_mul(214_013).wrapping_add(2_531_011);
-                ((*state >> 16) & 0x7FFF) as f32 * 0.000_030_517_578
-            };
+            let mut roll = || state.next_unit_open();
             let pool = sound::ChatterPool {
                 body,
                 scheme: &scheme,

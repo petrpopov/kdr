@@ -9,6 +9,8 @@ description = "Settings core of the port's Options (system.cfg store, Mods/ scan
 [dependencies]
 # Ключ шифра паков — главный признак игры (`game_kind`).
 mll_fs = { path = "../mll_fs" }
+# Таблица CP1251 (`mod_scan`: `info.txt` модов).
+mll_core = { path = "../mll_core" }
 
 [dev-dependencies]
 # Пути к данным игр для тестов (переменные окружения, одно место определения).

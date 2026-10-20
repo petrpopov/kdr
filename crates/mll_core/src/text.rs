@@ -93,6 +93,13 @@ pub fn encode_cp1251(c: char) -> Option<u8> {
         .map(|index| index as u8)
 }
 
+/// A whole string back to CP1251 bytes, dropping every character [`encode_cp1251`] cannot
+/// represent (the engine's byte-oriented text code skips such a glyph the same way).
+#[must_use]
+pub fn encode_cp1251_lossy(text: &str) -> Vec<u8> {
+    text.chars().filter_map(encode_cp1251).collect()
+}
+
 // 0x00..0x7F identity; 0x80..0xFF Windows-1251.
 const CP1251: [char; 256] = build_cp1251();
 const fn build_cp1251() -> [char; 256] {

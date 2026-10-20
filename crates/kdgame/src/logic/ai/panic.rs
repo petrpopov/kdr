@@ -410,17 +410,7 @@ mod tests {
         10\t10\t30\t40\t20\r\n\
         0\t0\t25\t50\t25\r\n";
 
-    fn encode_cp1251(text: &str) -> Vec<u8> {
-        text.chars()
-            .map(|character| match character {
-                '\u{0}'..='\u{7F}' => character as u8,
-                'А'..='я' => (character as u32 - 0x0410 + 0xC0) as u8,
-                'Ё' => 0xA8,
-                'ё' => 0xB8,
-                other => panic!("no CP1251 byte for {other:?}"),
-            })
-            .collect()
-    }
+    use crate::data::table::encode_cp1251;
 
     fn parse_shipped() -> PanicTable {
         PanicTable::parse(&encode_cp1251(PANIC_TXT)).expect("parse shipped table")

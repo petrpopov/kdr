@@ -11,7 +11,8 @@ use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::item_sets::ItemSets;
-use kdgame::logic::spawn::{load_spawn_table, AiTable, ItemCell, Section, SpawnEntry};
+use kdgame::logic::ai_table::AiTable;
+use kdgame::logic::spawn::{load_spawn_table, ItemCell, Section, SpawnEntry};
 use kdgame::testkit::assets_plain as assets;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -185,10 +186,12 @@ fn every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve() 
 #[test]
 fn ai_txt_parses_with_no_duplicate_labels() {
     let assets = assets();
-    let ai = AiTable::load(&assets).expect("ai.txt must parse");
     let bytes = assets
         .asset_bytes("scripts/spawn/ai.txt")
         .expect("ai.txt must be readable");
+    let ai = AiTable::parse(&bytes).expect("ai.txt must parse");
+    let labels: BTreeSet<&str> = ai.rows().iter().map(|row| row.label.as_str()).collect();
+    assert_eq!(labels.len(), ai.len(), "метки ai.txt без повторов");
     assert_eq!(
         ai.len(),
         spawn_raw::ai_rows(&bytes),
@@ -365,7 +368,12 @@ fn every_zone_is_a_grid_region_on_the_same_level() {
 #[test]
 fn every_label_exists_in_ai_txt() {
     let assets = assets();
-    let ai = AiTable::load(&assets).expect("ai.txt");
+    let ai = AiTable::parse(
+        &assets
+            .asset_bytes("scripts/spawn/ai.txt")
+            .expect("ai.txt must be readable"),
+    )
+    .expect("ai.txt");
     let mut missing: Vec<String> = Vec::new();
     let mut checked = 0usize;
     for (level, table) in spawn_tables(&assets) {

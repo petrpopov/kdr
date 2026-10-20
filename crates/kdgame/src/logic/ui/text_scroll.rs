@@ -43,12 +43,10 @@ pub fn layout_width(region_width: i32, scroll: Option<&Scroll>) -> i32 {
     region_width - scroll.map_or(0, |scroll| scroll.width)
 }
 
-/// Строки порта уже декодированы из CP1251; движок работает байтами.
+/// Обратно в байты, на которых работает текстовый конвейер движка: строки порта уже декодированы из CP1251 (`Table::parse`), а [`crate::model::text`] и шрифт — байтовые машины (таблица глифов на 256 по байту CP1251, перенос считает байты). Символ вне CP1251 отбрасывается — как `Font::glyph`: перо над ним не двигается.
 #[must_use]
 pub fn cp1251_bytes(text: &str) -> Vec<u8> {
-    text.chars()
-        .filter_map(mll_core::text::encode_cp1251)
-        .collect()
+    mll_core::text::encode_cp1251_lossy(text)
 }
 
 /// Высота уложенного текста (`+152`): строки × высота строки, пишется и при переполнении ([`crate::model::text::Paragraph::total_height`]).
