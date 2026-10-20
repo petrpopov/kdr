@@ -57,56 +57,341 @@ fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-/// ВЗ: правки КДР (`kdrport_update/kdr/`, там свой `trigger inc_nturns`) к ВЗ не подключаются,
-/// счётчик ходов растёт один раз за начало хода. До разделения `kdrport_update` по играм строк
-/// было две.
-#[test]
-fn power_of_law_counts_a_turn_once() {
-    let Some((ok, log)) = run_scenario(VZ_DIR, "vz/vz_turn_counter.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("Власть Закона"),
-        "игра определена как ВЗ:\n{log}"
-    );
-    assert_eq!(
-        log.matches("trigger inc_nturns fired").count(),
-        1,
-        "inc_nturns срабатывает один раз за начало хода"
-    );
+/// Что сценарий обязан оставить в выводе бина.
+enum Check {
+    /// Строка есть в выводе.
+    Has(&'static str, &'static str),
+    /// Строки нет в выводе.
+    Lacks(&'static str, &'static str),
+    /// Строка встречается ровно столько раз.
+    Count(&'static str, usize, &'static str),
 }
 
-/// ВЗ, новая игра на pd_5floor: стартовый `add_hero(player)` вопроса «Взять Кэти в команду?» не
-/// задаёт — у `player` `cannot_dismiss = yes`, байт `+108` нулевой, `sub_5C62E0` вступает без окна.
-#[test]
-fn power_of_law_new_game_takes_katie_without_asking() {
-    let Some((ok, log)) = run_scenario(VZ_DIR, "vz/vz_new_game_katie_joins.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("add_hero(player) -- без вопроса (cannot_dismiss"),
-        "вступление без окна:\n{log}"
-    );
-    assert!(
-        log.contains("act hero_joined(player)"),
-        "hero(player) поднят:\n{log}"
-    );
+/// Сценарий на одной из игр и проверки его вывода; `name` — имя прежнего отдельного теста.
+struct Case {
+    name: &'static str,
+    game: &'static str,
+    scenario: &'static str,
+    checks: &'static [Check],
 }
 
-/// ВЗ, pd_5floor: дверь `armory_door` рядом с Кэти (`Use=uo_autodoor` с заглавной) открывается
-/// кликом — свойства читаются без учёта регистра, как `ReadVars` (`tolower` ключа и значения).
+/// Сценарии, проверка которых — «прошёл» плюс строки вывода. Каждый случай — прежний отдельный
+/// тест; комментарий над случаем — его прежнее описание.
+const CASES: &[Case] = &[
+    // ВЗ: правки КДР (`kdrport_update/kdr/`, там свой `trigger inc_nturns`) к ВЗ не подключаются,
+    // счётчик ходов растёт один раз за начало хода. До разделения `kdrport_update` по играм строк
+    // было две.
+    Case {
+        name: "power_of_law_counts_a_turn_once",
+        game: VZ_DIR,
+        scenario: "vz/vz_turn_counter.kdr",
+        checks: &[
+            Check::Has("Власть Закона", "игра определена как ВЗ"),
+            Check::Count(
+                "trigger inc_nturns fired",
+                1,
+                "inc_nturns срабатывает один раз за начало хода",
+            ),
+        ],
+    },
+    // ВЗ, новая игра на pd_5floor: стартовый `add_hero(player)` вопроса «Взять Кэти в команду?» не
+    // задаёт — у `player` `cannot_dismiss = yes`, байт `+108` нулевой, `sub_5C62E0` вступает без окна.
+    Case {
+        name: "power_of_law_new_game_takes_katie_without_asking",
+        game: VZ_DIR,
+        scenario: "vz/vz_new_game_katie_joins.kdr",
+        checks: &[
+            Check::Has(
+                "add_hero(player) -- без вопроса (cannot_dismiss",
+                "вступление без окна",
+            ),
+            Check::Has("act hero_joined(player)", "hero(player) поднят"),
+        ],
+    },
+    // ВЗ, pd_5floor: дверь `armory_door` рядом с Кэти (`Use=uo_autodoor` с заглавной) открывается
+    // кликом — свойства читаются без учёта регистра, как `ReadVars` (`tolower` ключа и значения).
+    Case {
+        name: "power_of_law_capitalised_door_opens",
+        game: VZ_DIR,
+        scenario: "vz/vz_pd_5floor_armory_door.kdr",
+        checks: &[Check::Has(
+            "click object \"armory_door\" at hex 10844 -- cursor manager Use",
+            "курсор над дверью — «использовать»",
+        )],
+    },
+    // КДР 1.8: штурм `specops`/`armored_vechicle` из `__sys.act` ремастера на h_house не
+    // запускается — правки КДР к 1.8 не подключаются; очки хода есть (`kdrport_update/pc18/`),
+    // герой ходит по клику и тратит их.
+    Case {
+        name: "preremaster_h_house_walks_and_has_no_remaster_assault",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_h_house_walk.kdr",
+        checks: &[
+            Check::Has("1.8", "игра определена как 1.8"),
+            Check::Lacks("specops", "чужой штурм ремастера на 1.8"),
+            Check::Lacks("armored_vechicle", "чужой штурм ремастера на 1.8"),
+        ],
+    },
+    // КДР ремастер, любая версия: меню, новая игра, h_house; игра определена как ремастер, шрифты читаются.
+    Case {
+        name: "remaster_starts_a_new_game",
+        game: REMASTER_DIR,
+        scenario: "new_game.kdr",
+        checks: &[
+            Check::Has("ремастер", "игра определена как ремастер"),
+            Check::Lacks("interface font", "шрифт интерфейса не прочитан"),
+        ],
+    },
+    // КДР 1.8 вне боя (`-sandbox`): очки хода видны, герой ходит по клику, очки не тратятся.
+    Case {
+        name: "preremaster_sandbox_walks_with_move_points_shown",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_h_house_walk_sandbox.kdr",
+        checks: &[],
+    },
+    // YOLO «статистика игры» на фракциях ВЗ: убийство Кэти засчитано в подкоманду `htpd`, убийство полицейского полицейским — нет.
+    Case {
+        name: "power_of_law_game_stats_count_a_squad_kill",
+        game: VZ_DIR,
+        scenario: "vz/vz_game_stats_kill.kdr",
+        checks: &[],
+    },
+    // YOLO «статистика игры» на данных 1.8: человек и робот (`tech.txt` 1.8, `type = robot`) идут в свои группы.
+    Case {
+        name: "preremaster_game_stats_count_a_human_and_a_robot",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_game_stats_kill.kdr",
+        checks: &[],
+    },
+    // КДР 1.8: переводчик старых таблиц (`kdrport_converted/`) — имя героя из колонки `name`
+    // `people.txt`, Бартоломью выдаёт задание `start_game` репликой из `quests_1.txt`.
+    Case {
+        name: "preremaster_bartolomiu_gives_the_converted_quest",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_h_house_quest.kdr",
+        checks: &[Check::Has("kdrport convert 1.8", "слой перевода подключён")],
+    },
+    // КДР 1.8: сцена `Episode1::Scene1` (`kdrport_update/pc18/Scripts/acts/pc18_scenes.act`) — герой
+    // бежит к клетке (8,15), камера ведёт его, сцена уводит отряд на china_town.
+    Case {
+        name: "preremaster_e1_scene1_runs_to_the_cage_and_leaves_for_china_town",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_e1_scene1.kdr",
+        checks: &[Check::Has("run(player,8,15)", "бег к клетке")],
+    },
+    // КДР 1.8: пути `LVLSPL` `china_town` читаются при загрузке карты и режутся на куски клеток.
+    Case {
+        name: "preremaster_china_town_reads_its_bus_routes",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_china_town_routes.kdr",
+        checks: &[
+            Check::Has("LVLSPL train01 -- ", "путь train01"),
+            Check::Has("LVLSPL train02 -- ", "путь train02"),
+        ],
+    },
+    // КДР 1.8, `Episode3::Scene2` на radar: пять specops сцены — и только они — на клетках
+    // `(54 + i / 5, 34 + i % 5)` (`kdr_place`).
+    Case {
+        name: "preremaster_radar_e3_scene2_places_the_scene_specops",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_radar_e3_scene2.kdr",
+        checks: &[Check::Has(
+            "kdr_place(specops,54,34) -> 5 body(ies) placed",
+            "поставлены пять тел сцены",
+        )],
+    },
+    // КДР 1.8, `Episode3::Scene3` на cybercenter: gem гибнет без виновника (`sub_53C630(gem, 0)`).
+    Case {
+        name: "preremaster_cybercenter_e3_scene3_destroys_gem",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_cybercenter_e3_scene3.kdr",
+        checks: &[Check::Has("act die(gem)", "die(gem)")],
+    },
+    // КДР 1.8: «первая фраза» (`FirstPhraseDrv`) — приказ идти не исполняется, пока видимый с места
+    // Бартоломью не повернётся и не заговорит; разговор тот же, что по клику: выдача `start_game`, затем
+    // сцена `Episode1::Scene1`.
+    Case {
+        name: "preremaster_first_phrase_stops_the_walk_and_starts_the_talk",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_h_house_first_phrase.kdr",
+        checks: &[
+            Check::Has("первая фраза: ходок", "наблюдатель и разговор вида 2"),
+            Check::Has("(sub_57EEE0)", "наблюдатель и разговор вида 2"),
+        ],
+    },
+    // КДР 1.8: сцена `Episode1::Scene1` — только на первом разговоре с Бартоломью (строка таблицы
+    // сцен одноразовая, как вычёркивание `sub_5B3990` → `sub_5B2410` у `game.exe`).
+    Case {
+        name: "preremaster_e1_scene1_plays_on_the_first_talk_only",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_h_house_e1_scene1_once.kdr",
+        checks: &[Check::Count(
+            "trigger pc18_ss_e0_0 fired",
+            1,
+            "строка сцены сработала один раз",
+        )],
+    },
+    // КДР 1.8: дверь к Сам Ли, открытая кликом, открыта и на следующем заходе на china_town
+    // (`levels.dat` `game.exe`: `sub_501400` пишет открытость на уходе, `sub_516B80` ставит на входе).
+    Case {
+        name: "preremaster_a_clicked_door_stays_open_for_the_next_visit",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_china_town_door_stays_open.kdr",
+        checks: &[Check::Has(
+            "open as left last visit",
+            "дверь открыта входом",
+        )],
+    },
+    // КДР 1.8: ворота тюрьмы, выбитые гранатой, выбиты и на следующем заходе на prison
+    // (`game.exe`: взрыв пишет имя в множество разрушенных `sub_518CC0`, `levels.dat` уносит его,
+    // вход снимает объект `sub_501400` → `sub_4AA0D0`).
+    Case {
+        name: "preremaster_a_blown_gate_stays_open_for_the_next_visit",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_prison_blown_gate_stays_open.kdr",
+        checks: &[Check::Has(
+            "restored destroyed object \"door_entr_01\"",
+            "ворота сняты входом",
+        )],
+    },
+    // КДР 1.8: курсор над мирным NPC — «использовать» и имя тела подсказкой (шрифт `Cursors.txt`
+    // по правилу `game.exe`: первая строка).
+    Case {
+        name: "preremaster_cursor_over_a_civilian_names_him",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_h_house_cursor_hint.kdr",
+        checks: &[Check::Has(
+            "manager=Use kind=Some(CanUse)",
+            "курсор «использовать»",
+        )],
+    },
+    // КДР 1.8, замечание владельца «точность всегда 0»: пробежка вне боя точность не снимает
+    // (писатель канала `sub_518C80` пишет только в бою), на листе остаётся база `people.txt`.
+    Case {
+        name: "preremaster_running_outside_combat_keeps_accuracy",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_run_accuracy_peace.kdr",
+        checks: &[],
+    },
+    // КДР 1.8: «Помощник» `game.exe` — новая игра открывает `new_game`, за ним подсказку игровой
+    // формы `game_menu`; `ok` и клавиши закрывают, закрытое не возвращается, F1 на тактическом
+    // экране повторяет подсказку формы, журнал показывает свою один раз.
+    Case {
+        name: "preremaster_helper_shows_its_hints_once_and_closes",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_helper.kdr",
+        checks: &[Check::Count(
+            "помощник new_game (строка 2) показан",
+            1,
+            "`new_game` ровно один раз",
+        )],
+    },
+    // КДР 1.8, замечание владельца: окно «Помощника» поверх бойца не делает курсор «активным»
+    // (`sub_4BA970`: `sub_4D5F30(0, …)` перед вложенным циклом — стрелка без подсказок), клик в мир
+    // под окном не проходит; то же под вопросом «выйти на уровень?».
+    Case {
+        name: "preremaster_helper_window_blinds_the_world_cursor",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_helper_modal_cursor.kdr",
+        checks: &[],
+    },
+    // Власть Закона: у `kdgame.exe` 1.64 «Помощника» нет — ни одного окна даже с живыми окнами.
+    Case {
+        name: "power_of_law_has_no_helper",
+        game: VZ_DIR,
+        scenario: "vz/vz_no_helper.kdr",
+        checks: &[Check::Lacks("помощник", "окно помощника у ВЗ")],
+    },
+    // КДР 1.8, замечание владельца 2: Мору и Томас, ушедшие в сцене `Episode1::Scene7`, больше не
+    // расставляются (`sub_5B03E0`: список убитых героев, затем снятие) — ни на freezone, ни на
+    // china_town.
+    Case {
+        name: "preremaster_e1_scene7_leavers_never_come_back",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_freezone_e1_scene7_vanish.kdr",
+        checks: &[],
+    },
+    // КДР 1.8, сцена `Episode1::Scene6`: chill подходит к troy, даже когда игрок стоит на прежнем
+    // фиксированном гексе подхода (54,70) — `kdr_runto` к свободному соседу troy (`sub_5AF450`).
+    Case {
+        name: "preremaster_e1_scene6_chill_walks_up_to_troy",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_cityhall_e1_scene6.kdr",
+        checks: &[Check::Has(
+            "kdr_runto(chill, Body(\"troy\")) -> body #",
+            "chill пошёл к troy",
+        )],
+    },
+    // КДР 1.8, замечание владельца 5: заставки `buka`/`mistland`/`intro` и ролик новой игры
+    // `e1_1.bik` (`sub_4C7910`, `sub_4D4100`) открываются — не имена kdgame.
+    Case {
+        name: "preremaster_films_open",
+        game: PC18_DIR,
+        scenario: "pc18/pc18_films.kdr",
+        checks: &[Check::Lacks("не открылся", "ролик не открылся")],
+    },
+];
+
+/// Ошибки одного случая: провал сценария или несовпавшие строки вывода. `None` — игры нет.
+fn check_case(case: &Case) -> Option<Vec<String>> {
+    let (ok, log) = run_scenario(case.game, case.scenario)?;
+    let mut errors = Vec::new();
+    if !ok {
+        errors.push("сценарий провален".to_owned());
+    }
+    for check in case.checks {
+        match *check {
+            Check::Has(needle, what) if !log.contains(needle) => {
+                errors.push(format!("{what}: нет строки {needle:?}"));
+            }
+            Check::Lacks(needle, what) if log.contains(needle) => {
+                errors.push(format!("{what}: лишняя строка {needle:?}"));
+            }
+            Check::Count(needle, expected, what) => {
+                let count = log.matches(needle).count();
+                if count != expected {
+                    errors.push(format!(
+                        "{what}: {needle:?} — {count} раз(а), ждали {expected}"
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    if !errors.is_empty() {
+        errors.push(format!("вывод:\n{log}"));
+    }
+    Some(errors)
+}
+
+/// Все случаи [`CASES`]; процессы бина идут параллельно (по числу ядер), падение называет случай.
 #[test]
-fn power_of_law_capitalised_door_opens() {
-    let Some((ok, log)) = run_scenario(VZ_DIR, "vz/vz_pd_5floor_armory_door.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("click object \"armory_door\" at hex 10844 -- cursor manager Use"),
-        "курсор над дверью — «использовать»:\n{log}"
-    );
+fn scenarios_on_other_games_pass_and_log_what_they_must() {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failures = std::sync::Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(4, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(case) = CASES.get(index) else {
+                    break;
+                };
+                if let Some(errors) = check_case(case) {
+                    if !errors.is_empty() {
+                        failures
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push(format!("{}: {}", case.name, errors.join("\n")));
+                    }
+                }
+            });
+        }
+    });
+    let failures = failures
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
 /// ВЗ, pd_5floor: решётка шахты вокруг стеклянной комнаты (`met_constr`) не залита красно-белой
@@ -153,91 +438,6 @@ fn power_of_law_shaft_lights_stay_on_the_mask() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
-/// КДР 1.8: штурм `specops`/`armored_vechicle` из `__sys.act` ремастера на h_house не
-/// запускается — правки КДР к 1.8 не подключаются; очки хода есть (`kdrport_update/pc18/`),
-/// герой ходит по клику и тратит их.
-#[test]
-fn preremaster_h_house_walks_and_has_no_remaster_assault() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_walk.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(log.contains("1.8"), "игра определена как 1.8:\n{log}");
-    assert!(
-        !log.contains("specops") && !log.contains("armored_vechicle"),
-        "чужой штурм ремастера на 1.8"
-    );
-}
-
-/// КДР ремастер, любая версия: меню, новая игра, h_house; игра определена как ремастер, шрифты читаются.
-#[test]
-fn remaster_starts_a_new_game() {
-    let Some((ok, log)) = run_scenario(REMASTER_DIR, "new_game.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("ремастер"),
-        "игра определена как ремастер:\n{log}"
-    );
-    assert!(
-        !log.contains("interface font"),
-        "шрифт интерфейса не прочитан:\n{log}"
-    );
-}
-
-/// КДР 1.8 вне боя (`-sandbox`): очки хода видны, герой ходит по клику, очки не тратятся.
-#[test]
-fn preremaster_sandbox_walks_with_move_points_shown() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_walk_sandbox.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-}
-
-/// YOLO «статистика игры» на фракциях ВЗ: убийство Кэти засчитано в подкоманду `htpd`, убийство полицейского полицейским — нет.
-#[test]
-fn power_of_law_game_stats_count_a_squad_kill() {
-    let Some((ok, log)) = run_scenario(VZ_DIR, "vz/vz_game_stats_kill.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-}
-
-/// YOLO «статистика игры» на данных 1.8: человек и робот (`tech.txt` 1.8, `type = robot`) идут в свои группы.
-#[test]
-fn preremaster_game_stats_count_a_human_and_a_robot() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_game_stats_kill.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-}
-
-/// КДР 1.8: переводчик старых таблиц (`kdrport_converted/`) — имя героя из колонки `name`
-/// `people.txt`, Бартоломью выдаёт задание `start_game` репликой из `quests_1.txt`.
-#[test]
-fn preremaster_bartolomiu_gives_the_converted_quest() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_quest.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("kdrport convert 1.8"),
-        "слой перевода подключён:\n{log}"
-    );
-}
-
-/// КДР 1.8: сцена `Episode1::Scene1` (`kdrport_update/pc18/Scripts/acts/pc18_scenes.act`) — герой
-/// бежит к клетке (8,15), камера ведёт его, сцена уводит отряд на china_town.
-#[test]
-fn preremaster_e1_scene1_runs_to_the_cage_and_leaves_for_china_town() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_e1_scene1.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(log.contains("run(player,8,15)"), "бег к клетке:\n{log}");
-}
-
 /// КДР 1.8: пролёт `Camera01` из `models/prison.cameras` (сцена `Episode2::Scene1`) — камера идёт
 /// по ключам файла его длину и отпускается.
 #[test]
@@ -257,21 +457,6 @@ fn preremaster_prison_plays_camera01() {
         .find("floors GroundOnly (camspline)")
         .expect("крыши снова сняты");
     assert!(shown < back, "сначала показ, потом возврат");
-}
-
-/// КДР 1.8: пути `LVLSPL` `china_town` читаются при загрузке карты и режутся на куски клеток.
-#[test]
-fn preremaster_china_town_reads_its_bus_routes() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_china_town_routes.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    for route in ["train01", "train02"] {
-        assert!(
-            log.contains(&format!("LVLSPL {route} -- ")),
-            "путь {route}:\n{log}"
-        );
-    }
 }
 
 /// КДР 1.8: автобусы `china_town` ездят по своим маршрутам `LVLSPL` узлом `BusNode` порта. Два тела
@@ -330,30 +515,6 @@ fn preremaster_lift_e2_scene2_soldiers_surround_the_player() {
     );
 }
 
-/// КДР 1.8, `Episode3::Scene2` на radar: пять specops сцены — и только они — на клетках
-/// `(54 + i / 5, 34 + i % 5)` (`kdr_place`).
-#[test]
-fn preremaster_radar_e3_scene2_places_the_scene_specops() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_radar_e3_scene2.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("kdr_place(specops,54,34) -> 5 body(ies) placed"),
-        "поставлены пять тел сцены:\n{log}"
-    );
-}
-
-/// КДР 1.8, `Episode3::Scene3` на cybercenter: gem гибнет без виновника (`sub_53C630(gem, 0)`).
-#[test]
-fn preremaster_cybercenter_e3_scene3_destroys_gem() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_cybercenter_e3_scene3.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(log.contains("act die(gem)"), "die(gem):\n{log}");
-}
-
 /// КДР 1.8 сквозь этапы 6–7: разговор с Бартоломью — реплика выдачи `start_game` (переводчик), затем
 /// триггер сцены переводчика (`pc18_sscenes.act`) и сцена `Episode1::Scene1` ручного файла: бег к
 /// клетке и уход на china_town.
@@ -374,127 +535,6 @@ fn preremaster_talk_to_bartolomiu_plays_e1_scene1_after_the_quest_line() {
     assert!(line < run, "реплика задания раньше сцены");
 }
 
-/// КДР 1.8: «первая фраза» (`FirstPhraseDrv`) — приказ идти не исполняется, пока видимый с места
-/// Бартоломью не повернётся и не заговорит; разговор тот же, что по клику: выдача `start_game`, затем
-/// сцена `Episode1::Scene1`.
-#[test]
-fn preremaster_first_phrase_stops_the_walk_and_starts_the_talk() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_first_phrase.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("первая фраза: ходок") && log.contains("(sub_57EEE0)"),
-        "наблюдатель и разговор вида 2:\n{log}"
-    );
-}
-
-/// КДР 1.8: сцена `Episode1::Scene1` — только на первом разговоре с Бартоломью (строка таблицы
-/// сцен одноразовая, как вычёркивание `sub_5B3990` → `sub_5B2410` у `game.exe`).
-#[test]
-fn preremaster_e1_scene1_plays_on_the_first_talk_only() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_e1_scene1_once.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert_eq!(
-        log.matches("trigger pc18_ss_e0_0 fired").count(),
-        1,
-        "строка сцены сработала один раз:\n{log}"
-    );
-}
-
-/// КДР 1.8: дверь к Сам Ли, открытая кликом, открыта и на следующем заходе на china_town
-/// (`levels.dat` `game.exe`: `sub_501400` пишет открытость на уходе, `sub_516B80` ставит на входе).
-#[test]
-fn preremaster_a_clicked_door_stays_open_for_the_next_visit() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_china_town_door_stays_open.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("open as left last visit"),
-        "дверь открыта входом:\n{log}"
-    );
-}
-
-/// КДР 1.8: ворота тюрьмы, выбитые гранатой, выбиты и на следующем заходе на prison
-/// (`game.exe`: взрыв пишет имя в множество разрушенных `sub_518CC0`, `levels.dat` уносит его,
-/// вход снимает объект `sub_501400` → `sub_4AA0D0`).
-#[test]
-fn preremaster_a_blown_gate_stays_open_for_the_next_visit() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_prison_blown_gate_stays_open.kdr")
-    else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("restored destroyed object \"door_entr_01\""),
-        "ворота сняты входом:\n{log}"
-    );
-}
-
-/// КДР 1.8: курсор над мирным NPC — «использовать» и имя тела подсказкой (шрифт `Cursors.txt`
-/// по правилу `game.exe`: первая строка).
-#[test]
-fn preremaster_cursor_over_a_civilian_names_him() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_h_house_cursor_hint.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("manager=Use kind=Some(CanUse)"),
-        "курсор «использовать»:\n{log}"
-    );
-}
-
-/// КДР 1.8, замечание владельца «точность всегда 0»: пробежка вне боя точность не снимает
-/// (писатель канала `sub_518C80` пишет только в бою), на листе остаётся база `people.txt`.
-#[test]
-fn preremaster_running_outside_combat_keeps_accuracy() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_run_accuracy_peace.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-}
-
-/// КДР 1.8: «Помощник» `game.exe` — новая игра открывает `new_game`, за ним подсказку игровой
-/// формы `game_menu`; `ok` и клавиши закрывают, закрытое не возвращается, F1 на тактическом
-/// экране повторяет подсказку формы, журнал показывает свою один раз.
-#[test]
-fn preremaster_helper_shows_its_hints_once_and_closes() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_helper.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert_eq!(
-        log.matches("помощник new_game (строка 2) показан").count(),
-        1,
-        "`new_game` ровно один раз:\n{log}"
-    );
-}
-
-/// КДР 1.8, замечание владельца: окно «Помощника» поверх бойца не делает курсор «активным»
-/// (`sub_4BA970`: `sub_4D5F30(0, …)` перед вложенным циклом — стрелка без подсказок), клик в мир
-/// под окном не проходит; то же под вопросом «выйти на уровень?».
-#[test]
-fn preremaster_helper_window_blinds_the_world_cursor() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_helper_modal_cursor.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-}
-
-/// Власть Закона: у `kdgame.exe` 1.64 «Помощника» нет — ни одного окна даже с живыми окнами.
-#[test]
-fn power_of_law_has_no_helper() {
-    let Some((ok, log)) = run_scenario(VZ_DIR, "vz/vz_no_helper.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(!log.contains("помощник"), "окно помощника у ВЗ:\n{log}");
-}
-
 /// КДР 1.8, замечание владельца 1: сдача предмета — реплика Complete ДО вопроса «отдать?» и
 /// изъятия (`sub_57B260` → `sub_57B0F0`); переводчик кладёт её в `on pre_success`.
 #[test]
@@ -510,42 +550,6 @@ fn preremaster_bring_says_its_line_before_taking_the_item() {
         .find("bring money500 -> samlee -- предмет взят")
         .expect("деньги взяты");
     assert!(said < taken, "реплика раньше изъятия:\n{log}");
-}
-
-/// КДР 1.8, замечание владельца 2: Мору и Томас, ушедшие в сцене `Episode1::Scene7`, больше не
-/// расставляются (`sub_5B03E0`: список убитых героев, затем снятие) — ни на freezone, ни на
-/// china_town.
-#[test]
-fn preremaster_e1_scene7_leavers_never_come_back() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_freezone_e1_scene7_vanish.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-}
-
-/// КДР 1.8, сцена `Episode1::Scene6`: chill подходит к troy, даже когда игрок стоит на прежнем
-/// фиксированном гексе подхода (54,70) — `kdr_runto` к свободному соседу troy (`sub_5AF450`).
-#[test]
-fn preremaster_e1_scene6_chill_walks_up_to_troy() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_cityhall_e1_scene6.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(
-        log.contains("kdr_runto(chill, Body(\"troy\")) -> body #"),
-        "chill пошёл к troy:\n{log}"
-    );
-}
-
-/// КДР 1.8, замечание владельца 5: заставки `buka`/`mistland`/`intro` и ролик новой игры
-/// `e1_1.bik` (`sub_4C7910`, `sub_4D4100`) открываются — не имена kdgame.
-#[test]
-fn preremaster_films_open() {
-    let Some((ok, log)) = run_scenario(PC18_DIR, "pc18/pc18_films.kdr") else {
-        return;
-    };
-    assert!(ok, "сценарий провален:\n{log}");
-    assert!(!log.contains("не открылся"), "ролик не открылся:\n{log}");
 }
 
 /// КДР 1.8, замечание владельца 4: шкафы кабинета Стрима (`command`, `HTCase07/08`, повёрнуты на
