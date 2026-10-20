@@ -386,7 +386,12 @@ impl GameScene {
     /// ОД оригинал платит на хвосте активности и только если вылетела хоть одна пуля (`UpdateMPDrv`, бит `4` в `sub_5BBE30`): списанные на спуске ([`ActiveShot::mp_paid`]) возвращаются, лишь когда не вылетело ничего.
     /// Стороне игрока (`sub_516670 == 4`, `{ДИЗ sub_5BDCA0}`) `sub_5B9760` шлёт событие `19` (реплика `no line of fire`, свой гейт — `human_sound_strategy`) и строку `str_res["no_lof"]` с именем стрелка (`sub_52B5B0`) в ленту (`sub_56E350`); прочим — тишина.
     /// ИИ запоминает отказ ([`CombatInFlight::line_refusals`]): ветка узла «нет линии огня» ([`Self::ai_can_fire`]).
-    pub(super) fn refuse_line_of_fire(&mut self, shot: &mut ActiveShot, shooter: usize, target: usize) {
+    pub(super) fn refuse_line_of_fire(
+        &mut self,
+        shot: &mut ActiveShot,
+        shooter: usize,
+        target: usize,
+    ) {
         shot.activity.interrupt();
         let refund = if shot.activity.has_fired() {
             0

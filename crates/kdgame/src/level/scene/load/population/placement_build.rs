@@ -35,7 +35,10 @@ pub(super) fn build_placements(
 /// Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ, плюс запись героя ([`crate::logic::hero_records`]).
 /// ≙ ветка `sub_57C2B0(имя) != 0` спавнера `sub_54C000`: герой, чьё прежнее тело ушло из реестра, получает в ПУСТЫЕ группы свои предметы, недостающие импланты, прокачку, опыт и полное здоровье.
 /// Порядок оригинала: колонки спавна → предметы записи → очки хода по итоговому снаряжению (`sub_51FCC0(A, sub_5165F0(B))` после вставки), поэтому вес и стартовые очки хода считаются по восстановленному телу.
-pub(super) fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> PopulationPlacement {
+pub(super) fn build_placement(
+    body: &PlacedCharacter,
+    tables: &PopulationTables,
+) -> PopulationPlacement {
     let role = tables
         .people
         .people

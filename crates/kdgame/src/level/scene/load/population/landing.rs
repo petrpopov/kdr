@@ -149,7 +149,9 @@ pub(super) fn landing_hexes_of(grid: &Grid, incoming: &Incoming) -> Vec<usize> {
 }
 
 /// Реестр уровня начинается ДО прохода расстановки, отряд в нём первым; имена для правила «не ставить тиммейта» снимаются с этого обхода.
-pub(super) fn register_landed_squad(landed: &[PlacedCharacter]) -> (registry::Registry<usize>, Vec<String>) {
+pub(super) fn register_landed_squad(
+    landed: &[PlacedCharacter],
+) -> (registry::Registry<usize>, Vec<String>) {
     // (`sub_50BC40`): реестр уровня начинается ДО прохода расстановки, отряд в нём первым; конструктор `DoNotSpawnTeammateRule` снимает имена с ЭТОГО обхода (`begin(0x100, 4, 0x3B0000)` по реестру на момент загрузки).
     // Содержимое на поставочных данных то же, что список `landed` (записи `0..squad_landed`), но узел обязан быть «строка → маска».
     let mut entities: registry::Registry<usize> = registry::Registry::new();

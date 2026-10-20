@@ -30,7 +30,12 @@ pub(super) struct BodyDrawing<'a> {
 }
 
 impl<'a> BodyDrawing<'a> {
-    pub(super) fn new(assets: &'a Assets, tables: &'a PopulationTables, anispeed: f32, bodies: usize) -> Self {
+    pub(super) fn new(
+        assets: &'a Assets,
+        tables: &'a PopulationTables,
+        anispeed: f32,
+        bodies: usize,
+    ) -> Self {
         Self {
             assets,
             tables,
