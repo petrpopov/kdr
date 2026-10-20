@@ -6,9 +6,7 @@
 //! reader that quietly lost a section, misread a quoted cell or dropped the transposition would
 //! change.
 
-use crate::common::require_game_dir;
 use kdgame::data::locale2::Locale2;
-use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::carried::Carried;
 use kdgame::logic::grid::Grid;
@@ -18,12 +16,8 @@ use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::logic::trade::{self, TradeCategory, TraderTable};
+use kdgame::testkit::assets_plain as assets;
 use std::collections::BTreeSet;
-
-fn assets() -> Option<Assets> {
-    let base = require_game_dir();
-    Some(Assets::new(base))
-}
 
 /// The 15 shipped columns, in the file's own order — the same list
 /// `tests/logic_spawn.rs::every_traders_section_name_is_a_trader_column_of_traders_txt` checks the
@@ -50,7 +44,7 @@ const SECTION_ROWS: [(TradeCategory, usize); 10] = [
 
 #[test]
 fn the_shipped_table_reads_as_fifteen_traders() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let names: Vec<&str> = traders.traders.keys().map(String::as_str).collect();
     let mut expected = TRADERS.to_vec();
@@ -60,7 +54,7 @@ fn the_shipped_table_reads_as_fifteen_traders() {
 
 #[test]
 fn every_section_has_the_shipped_number_of_rows_for_every_trader() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     for name in TRADERS {
         let trader = traders.get(name).expect(name);
@@ -83,7 +77,7 @@ fn every_section_has_the_shipped_number_of_rows_for_every_trader() {
 /// cell that yields a price pair.
 #[test]
 fn every_shipped_cell_is_either_a_bare_zero_or_a_price_pair() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let (mut priced, mut unpriced) = (0usize, 0usize);
     for name in TRADERS {
@@ -109,7 +103,7 @@ fn every_shipped_cell_is_either_a_bare_zero_or_a_price_pair() {
 /// merely plausible. 151 of 151 resolve.
 #[test]
 fn every_item_row_names_a_record_of_the_table_its_section_implies() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let items = ItemTables::load(&assets).expect("item tables must load");
     let trader = traders.get("doshi").expect("doshi");
@@ -136,7 +130,7 @@ fn every_item_row_names_a_record_of_the_table_its_section_implies() {
 /// `name`/`description` rows, which `sub_57D900` files under category `0` and drops.
 #[test]
 fn the_display_text_is_the_locale2_overlay() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let overlay = Locale2::load(&assets).expect("locale2 must load");
     assert_eq!(
@@ -171,7 +165,7 @@ fn the_display_text_is_the_locale2_overlay() {
 /// and no shipped column has one.
 #[test]
 fn every_shipped_trader_trades() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     for name in TRADERS {
         assert!(traders.get(name).expect(name).trades, "{name}");
@@ -181,7 +175,7 @@ fn every_shipped_trader_trades() {
 /// Rolling the whole shipped corpus: every column, many seeds.
 #[test]
 fn rolling_every_shipped_column_stays_inside_the_authored_ranges() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let mut rng = Lehmer::new(20_260_811);
     let mut ever_stocked: BTreeSet<String> = BTreeSet::new();
@@ -239,7 +233,7 @@ fn rolling_every_shipped_column_stays_inside_the_authored_ranges() {
 /// overwhelming majority of rows.
 #[test]
 fn every_shipped_price_is_at_least_one_and_mostly_favours_the_trader() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let items = ItemTables::load(&assets).expect("item tables must load");
     let (mut priced, mut trader_wins) = (0usize, 0usize);
@@ -273,7 +267,7 @@ fn every_shipped_price_is_at_least_one_and_mostly_favours_the_trader() {
 /// its column rolled.
 #[test]
 fn every_trader_seated_on_a_shipped_level_gets_a_rolled_assortment() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let people = PeopleTables::load(&assets).expect("people tables must load");
     let mut seated = 0usize;
     let mut with_stock = 0usize;

@@ -8,20 +8,12 @@ use std::rc::Rc;
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::items::ItemTables;
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuFrame, GpuScene};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
 
 /// Нижний и верхний углы ящика позы.
 type PosedBox = ([f32; 3], [f32; 3]);
-
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
 
 fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queue) {
     let color = device.create_texture(&wgpu::TextureDescriptor {
@@ -39,14 +31,8 @@ fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queu
         view_formats: &[],
     });
     let view = color.create_view(&Default::default());
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut encoder = device.create_command_encoder(&Default::default());
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     let mut frame = GpuFrame {
         device,
         queue,

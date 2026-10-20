@@ -10,6 +10,7 @@
 //! заглушка-таблица [`kdgame::logic::sound::UNWIRED_VOICE_LINES`].
 
 use crate::common::game_dir;
+use kdgame::testkit::body_by_name;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -48,14 +49,6 @@ fn load(level: &str, seed: u32) -> Option<GameScene> {
         ..DebugOptions::default()
     };
     GameScene::load_debug(assets, level, &options, &SystemConfig::default()).ok()
-}
-
-fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
-    scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == sys_name)
-        .map(|(number, _)| number)
-        .unwrap_or_else(|| panic!("на уровне стоит {sys_name}"))
 }
 
 /// В ствол тела записывается детерминированный магазин.

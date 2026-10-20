@@ -4,23 +4,14 @@
 //! [`pick::pick_ray`]). The same methodology measured the height-field's own
 //! `30.4%`/`50.2%`/`66.0%` divergence; here it is a gated `#[test]`.
 
-use crate::common::game_dir;
 use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::hex::hex_is_solid;
 use kdgame::logic::pick::{self, Pick, MISS_DISTANCE};
+use kdgame::testkit::assets_plain as assets;
 use std::rc::Rc;
 use std::time::Instant;
-
-fn assets() -> Option<kdgame::data::Assets> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(kdgame::data::Assets::new(base))
-}
 
 /// The same three interior levels as the original measurement.
 const SAMPLE_LEVELS: [&str; 3] = ["h_house", "china_town", "cybercenter"];
@@ -92,7 +83,7 @@ fn through_a_solid_wall_column(
 /// >= through_wall` on every sampled level.
 #[test]
 fn real_trace_vs_height_field_pick_divergence_across_a_few_shipped_maps() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let assets_rc = Rc::new(assets);
     let mut any_ran = false;
 
@@ -195,7 +186,7 @@ fn real_trace_vs_height_field_pick_divergence_across_a_few_shipped_maps() {
 /// попаданий в [`pick::geometry_hit`]; контроль на china_town даёт точные гексы и после фикса.
 #[test]
 fn a_vertical_ray_over_every_walkable_hex_of_lift_resolves_to_that_hex() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let assets_rc = Rc::new(assets);
     for level in ["lift", "china_town"] {
         let Ok(grid_bytes) = assets_rc.grid_bytes(level) else {

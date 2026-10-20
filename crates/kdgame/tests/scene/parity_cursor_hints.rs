@@ -7,6 +7,7 @@
 //! `debug_set_cursor_body`, строки — `debug_cursor_hint_lines` (вызов кадра).
 
 use crate::common::game_dir;
+use kdgame::testkit::body_by_name;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -15,16 +16,8 @@ use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::cursor_manager::CursorManager;
 use kdgame::logic::cursors::{HINT_REFUSAL, HINT_TEXT};
 use kdgame::logic::items::ItemTables;
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuScene, UiElementState, UiEvent};
 use winit::keyboard::KeyCode;
-
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
 
 /// Чистый уровень без вступительных актов — тот же приём, что у `parity_voice_lines`.
 fn load(level: &str, seed: u32) -> Option<GameScene> {
@@ -49,13 +42,7 @@ fn load(level: &str, seed: u32) -> Option<GameScene> {
 /// `Ctrl` ЗАЖИМАЕТСЯ настоящим вводом и не отпускается — курсорная развилка
 /// `10 Treatment : 7 Attack` читает именно «клавиша держится» (`byte_70DC88[DIK]`).
 fn press_ctrl(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut scene_ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut scene_ctx = kdgame::testkit::ctx();
     scene.on_event(
         UiEvent::Key {
             code: KeyCode::ControlLeft,
@@ -64,14 +51,6 @@ fn press_ctrl(scene: &mut GameScene) {
         },
         &mut scene_ctx,
     );
-}
-
-fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
-    scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == sys_name)
-        .map(|(number, _)| number)
-        .unwrap_or_else(|| panic!("на уровне стоит {sys_name}"))
 }
 
 /// Актёр ставится на соседнюю СВОБОДНУЮ клетку пациента — гексами, как в

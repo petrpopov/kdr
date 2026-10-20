@@ -14,9 +14,7 @@ use std::time::Duration;
 use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
-use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{SceneCtx, SceneNode, UiElementState, UiEvent, UiMouseButton};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use winit::keyboard::KeyCode;
 
 const TICK: Duration = Duration::from_millis(16);
@@ -106,13 +104,7 @@ fn the_humans_trader_approach_walks_to_completion_through_the_real_click_path_he
     };
     game_mut(&mut node).debug_set_frame_size(SURFACE.0, SURFACE.1);
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
 
     // Ходок и цель — те же тела, что в находке человек с civilian-скоростями и
     // торговец doshi.

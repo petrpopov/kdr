@@ -2,7 +2,6 @@
 //! shipped maps resolves through `item_sets.txt` and the five item tables to concrete
 //! [`ItemInstance`]s, and the known data rot along that chain is fixed by exact numbers.
 
-use crate::common::game_dir;
 use crate::common::shipped_corpus;
 use kdgame::data::level::document::LevelDocument;
 use kdgame::data::Assets;
@@ -10,16 +9,8 @@ use kdgame::logic::inventory::{fill_object, ContainerContents, ItemInstance, Unr
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::objects::LevelObjects;
+use kdgame::testkit::assets_plain as assets;
 use std::collections::BTreeMap;
-
-fn assets() -> Option<Assets> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(Assets::new(base))
-}
 
 /// Все `.mllev` ШИПНУТОГО корпуса, разобранные. «32 карты» в числах ниже — это поставка.
 fn documents(assets: &Assets) -> Vec<(String, LevelDocument)> {
@@ -66,7 +57,7 @@ fn survey<'a>(
 
 #[test]
 fn every_storage_and_database_property_resolves_to_a_contents_outcome() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets.txt");
     let tables = ItemTables::load(&assets).expect("item tables");
     let documents = documents(&assets);
@@ -111,7 +102,7 @@ fn every_storage_and_database_property_resolves_to_a_contents_outcome() {
 
 #[test]
 fn every_resolved_item_kind_is_counted_and_nothing_is_silently_unresolved() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets.txt");
     let tables = ItemTables::load(&assets).expect("item tables");
     let documents = documents(&assets);
@@ -183,7 +174,7 @@ fn the_two_dangling_item_set_references_surface_as_unresolved_weapon_calls() {
     // container reaches these two sets to exercise the path end-to-end (previous test).
     use kdgame::logic::inventory::instantiate;
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets.txt");
     let tables = ItemTables::load(&assets).expect("item tables");
 
@@ -214,7 +205,7 @@ fn the_two_dangling_item_set_references_surface_as_unresolved_weapon_calls() {
 fn every_database_terminal_hands_out_only_encyclopedia_records() {
     // Measured fact about the shipped data, not a rule the language enforces: every one of the 15
     // distinct sets a `database=` property names contains only `info(...)` calls.
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets.txt");
     let tables = ItemTables::load(&assets).expect("item tables");
     let documents = documents(&assets);
@@ -262,7 +253,7 @@ fn a_worked_shipped_container_carries_its_measured_money_amount() {
     // china_town has a storage=`wisdom(60), items(money1000),weight(0), experience(100)` property;
     // `money1000` is a one-call set (`money(1000)`), so this is an end-to-end check that the exact
     // amount an item_sets record carries survives fill_object unchanged.
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets.txt");
     let tables = ItemTables::load(&assets).expect("item tables");
 

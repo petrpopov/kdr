@@ -13,9 +13,7 @@ use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::script_scene::SCENE_ANISPEED;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuScene, UiElementState, UiEvent};
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
@@ -46,13 +44,7 @@ fn level(source: &str) -> Option<GameScene> {
 
 /// One REAL frame of the level: [`GpuScene::tick`], the same call the window loop makes.
 fn frame(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(50), &mut ctx);
 }
 
@@ -65,13 +57,7 @@ fn dismiss_line(scene: &mut GameScene) {
     if scene.say_line().is_none() {
         return;
     }
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.on_event(
         UiEvent::Key {
             code: KeyCode::Space,

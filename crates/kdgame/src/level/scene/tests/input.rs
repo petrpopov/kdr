@@ -190,13 +190,7 @@ fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu
     assert!(scene.debug_select_by_hex(anchor_hex));
     assert!(scene.selected().is_some());
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let first = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert!(
         matches!(first, SceneCmd::Redraw),
@@ -295,13 +289,7 @@ fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
     // `-freelook`: без него мышь захватить нельзя и отпускать нечего (см. `GameScene::free_look_enabled`).
     scene.rig.free_look_enabled = true;
     scene.rig.tactical_cursor = false;
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(
         UiEvent::MouseButton {
             button: UiMouseButton::Left,
@@ -328,13 +316,7 @@ fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
 #[test]
 fn without_freelook_a_click_never_grabs_the_camera() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     assert!(
         scene.rig.tactical_cursor,
         "a fresh scene starts on the tactical cursor"
@@ -368,13 +350,7 @@ fn without_freelook_a_click_never_grabs_the_camera() {
 fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     // `T` переключает только при `free_look_enabled`; стартуем со стороны свободного взгляда, иначе защиту от повтора не проверить.
     scene.rig.free_look_enabled = true;
     scene.rig.tactical_cursor = false;

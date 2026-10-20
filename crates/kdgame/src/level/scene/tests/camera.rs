@@ -181,13 +181,7 @@ fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
     assert!(scene.debug_select_by_hex(anchor));
     assert!(scene.rig.tactical_cursor);
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     // Точка над КАРТОЙ, не над HUD: маршрутизация ответит «не потреблено».
     scene.input.cursor_screen = Some((400.0, 300.0));
@@ -729,14 +723,8 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
         .copied()
         .is_some_and(EntityTake::is_suspended));
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for _ in 0..125 {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = crate::testkit::ctx();
         scene.tick(Duration::from_millis(16), &mut ctx);
         if !scene.is_moving() {
             break;

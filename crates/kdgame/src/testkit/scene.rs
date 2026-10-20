@@ -1,8 +1,11 @@
 //! Уровень и ввод для тестов: загрузка настоящей карты, контекст сцены без звука, события клавиш
 //! и мыши, прогон кадров, поиск тел.
 
+use crate::core::config::SystemConfig;
 use crate::data::Assets;
-use crate::level::scene::GameScene;
+use crate::level::scene::{DebugOptions, GameScene};
+use crate::logic::hex::SealedGrid;
+use crate::logic::path::PassField;
 use crate::logic::pol::runtime::{self, PolRuntime};
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCmd, SceneCtx, UiElementState, UiEvent, UiMouseButton};
@@ -35,10 +38,43 @@ pub fn assets() -> Rc<Assets> {
     Rc::new(Assets::new(super::paths::game_dir()))
 }
 
+/// То же, что [`assets`], без `Rc` — для таблиц, которым сцена не нужна.
+pub fn assets_plain() -> Assets {
+    Assets::new(super::paths::game_dir())
+}
+
 /// Настоящий уровень поставки. Не загрузился — ПАДЕНИЕ с текстом ошибки, а не тихий пропуск.
 pub fn load_level(name: &str) -> GameScene {
     GameScene::load(assets(), name)
         .unwrap_or_else(|error| panic!("уровень {name} не загрузился: {error}"))
+}
+
+/// `china_town` в отладочной загрузке: посев 4242 (раскладка повторяется событие в событие),
+/// `possess_any` (выбрать можно любое тело), настройки по умолчанию, а не пользовательский
+/// конфиг, кадр 1280×720.
+pub fn load_china_town() -> GameScene {
+    crate::logic::rng::pin_seed(Some(4242));
+    let options = DebugOptions {
+        possess_any: true,
+        ..DebugOptions::default()
+    };
+    let mut scene =
+        GameScene::load_debug(assets(), "china_town", &options, &SystemConfig::default())
+            .expect("china_town loads headless");
+    scene.debug_set_frame_size(1280, 720);
+    scene
+}
+
+/// Самый дальний (по волне без учёта занятости) достижимый гекс от `start` — цель максимальной
+/// длины.
+pub fn farthest_reachable(scene: &GameScene, start: usize) -> usize {
+    let sealed: &SealedGrid = scene.debug_sealed_grid().expect("у уровня есть сетка");
+    let field = PassField::compute(sealed, start, |_| None);
+    (0..sealed.hexes.len())
+        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+        .max()
+        .map(|(_, hex)| hex)
+        .expect("a non-empty grid has a reachable hex")
 }
 
 /// Кампания без триггеров: очередь актов пуста, форма игрока принимает ввод сразу

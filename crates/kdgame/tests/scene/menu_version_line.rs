@@ -6,8 +6,7 @@ use kdgame::core::config::SystemConfig;
 use kdgame::core::game_dir::GameKind;
 use kdgame::data::Assets;
 use kdgame::shell::scenes::MenuScene;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{Scene, SceneCtx};
+use skin_ui::scene::Scene;
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::rc::Rc;
 
@@ -30,13 +29,8 @@ fn expected(game: GameKind, root: &std::path::Path) -> Option<String> {
 
 #[test]
 fn each_game_draws_its_version_line_and_the_port_link() {
-    let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     for (var, game) in INSTALLS {
         let Some(root) = kdr_test_paths::dir(var) else {
             continue;

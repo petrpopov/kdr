@@ -388,13 +388,7 @@ fn enter_asks_and_the_next_frame_passes_the_turn() {
     // Кольцо меряется на пустой очереди: иначе гейт хода держал бы его, пока играет вступительная сцена ([`install_triggerless_campaign`]).
     install_triggerless_campaign();
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
 
@@ -460,13 +454,7 @@ fn an_enemy_turn_shoots_the_player() {
             .progress(&mut ignore_load_progress),
     )
     .expect("china_town must load as an arrival destination");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
 
     let player_body = scene
@@ -606,13 +594,7 @@ fn a_dead_body_is_out_of_the_game() {
 #[test]
 fn a_repeat_enter_event_does_not_advance_the_turn() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let before = scene.current_turn_side();
     scene.on_event(
         UiEvent::Key {

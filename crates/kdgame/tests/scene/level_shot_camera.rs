@@ -12,21 +12,13 @@ use crate::common::game_dir;
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::hidden_movement;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use std::rc::Rc;
 use std::time::Duration;
 
 /// Один кадр сцены: первый `EntityTake::Update` (`sub_52AA30`) наводит камеру — при постройке take её не двигает.
 fn one_frame(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(16), &mut ctx);
 }
 

@@ -10,9 +10,7 @@ use crate::common::game_dir;
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use std::{rc::Rc, time::Duration};
 
 fn level(source: &str) -> GameScene {
@@ -36,13 +34,7 @@ fn talk(scene: &mut GameScene, who: &str) {
 /// Прокрутить и сцену, и кампанию: выстрел летит по часам СЦЕНЫ, акты — по тикам
 /// кампании; вместе — до устойчивого состояния.
 fn settle(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     for _ in 0..240 {
         scene.tick(Duration::from_millis(50), &mut ctx);
         scene.debug_pump_campaign(Duration::from_millis(50));

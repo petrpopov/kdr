@@ -82,8 +82,8 @@ pub mod testkit;
 /// для [`testkit`].
 #[cfg(test)]
 pub(crate) mod test_support {
-    /// Пути к данным игры (`game_dir`, `maps_dir`, `gold`, …).
-    pub(crate) use crate::testkit::paths;
     /// Замок звука: см. [`crate::testkit::audio`].
     pub(crate) use crate::testkit::audio::{audio_singleton, holds_audio};
+    /// Пути к данным игры (`game_dir`, `maps_dir`, `gold`, …).
+    pub(crate) use crate::testkit::paths;
 }

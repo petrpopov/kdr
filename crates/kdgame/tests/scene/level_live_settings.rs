@@ -14,9 +14,7 @@ use kdgame::core::config::{
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::options::OptionsWrapper;
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -27,12 +25,6 @@ const LEVEL: &str = "bar";
 /// `system.video.gamma`, запись 7 — единственная ⚡ запись, у которой в этом порте есть движковая
 /// половина.
 const GAMMA_REC: usize = 7;
-
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
 
 fn level_available() -> bool {
     game_dir()
@@ -114,14 +106,8 @@ fn a_setting_changed_mid_level_reaches_that_level() {
     )
     .expect("bar must load");
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let frame = |scene: &mut GameScene| {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         scene.tick(Duration::from_millis(16), &mut ctx);
     };
 

@@ -6,7 +6,6 @@
 //! Контракт: нажатие `new` в GameMenu сбрасывает счётчики/квесты/одноразовые триггеры
 //! кампании; обычный переход карты то же состояние НЕ трогает.
 
-use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
@@ -14,18 +13,13 @@ use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld;
 use kdgame::shell::scenes::MenuScene;
-use skin_ui::audio::SilentPlayer;
+use kdgame::testkit::assets;
 use skin_ui::scene::{GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::{rc::Rc, time::Duration};
+use std::time::Duration;
 
 const PROBE: &str = "counter c; \
                      strigger t = on_talk(npc) : inc(c); \
                      quest q = task: talk(npc); end_task: talk(npc); holder: npc;.";
-
-fn assets() -> Rc<Assets> {
-    Rc::new(Assets::new(game_dir()))
-}
 
 fn probe_runtime() -> PolRuntime {
     PolRuntime::from_sources(vec![("probe.act".to_owned(), PROBE.as_bytes().to_vec())])
@@ -42,13 +36,7 @@ fn talk_to_npc(assets: &Assets, scene: &mut GameScene) {
 
 fn cross_to_china_town(scene: &mut GameScene) {
     ScriptWorld::request_level(scene, "china_town");
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     for _ in 0..20 {
         if let SceneCmd::Switch(SceneNode::Gpu(_)) = scene.tick(Duration::from_millis(16), &mut ctx)
         {
@@ -109,13 +97,7 @@ fn new_game_resets_live_campaign_state_without_a_process_restart() {
     );
 
     // Новая игра из меню — сброс ЖИВЫХ состояний (5CAC80/5CBCF0/5D06B0/50E530).
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     let mut menu = MenuScene::open(assets.clone(), "GameMenu", SystemConfig::default());
     let cmd = click(&mut menu, "new", &mut ctx);
     assert!(

@@ -106,8 +106,6 @@ fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
 #[test]
 fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     scene.input.frame_size = (800, 600);
 
     let quiet = scene.interface_overlay(800, 600);
@@ -116,11 +114,7 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
         "без `Tab` подписей нет вовсе"
     );
 
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
     assert!(
         scene.input.pressed.tab,
@@ -287,13 +281,7 @@ fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
         "a SELECTED live body shows the colour portrait (state 1, no suffix)"
     );
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert_eq!(scene.selected(), None, "Esc clears the selection");
 
@@ -340,13 +328,7 @@ fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
         .expect("h_house: хотя бы один боец с оружием в руках");
     scene.select(armed);
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     lay_out_hud_for_clicks(&mut scene);
     let (x, y) = find_widget_point(
         scene.ui.hud.as_ref().expect("h_house builds a HUD"),
@@ -378,13 +360,7 @@ fn a_right_click_does_not_close_the_say_window() {
     assert!(scene.say_show(&speaker, "people.hacker_1"));
     assert!(scene.say_window_open());
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     scene.input.cursor_screen = Some((400.0, 300.0));
     scene.on_event(right_mouse_event(true), &mut ctx);
@@ -955,13 +931,7 @@ fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone(
     stand_next_to(&mut scene, hacker, robot);
     assert!(scene.debug_hack(robot), "the hack must land");
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     // `sub_56B0E0(target, 0)` уже выделил робота; возвращаем выделение человеку, иначе обе половины ничего не измерят.
     scene.select(hacker);
     assert_eq!(scene.selected(), Some(hacker));

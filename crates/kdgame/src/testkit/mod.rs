@@ -19,7 +19,8 @@ pub use paths::{
     maps_dir, models_dir, pc18_dir, require_game_dir, stock_dir, try_game_dir,
 };
 pub use scene::{
-    assets, body_by_name, ctx, install_campaign, install_start_game_records_only, key_down,
-    key_event, key_up, load_level, mouse_event, press_key, quiet_after_load, right_mouse_event,
-    run_frames, run_frames_dt, send, text, tick, DT,
+    assets, assets_plain, body_by_name, ctx, farthest_reachable, install_campaign,
+    install_start_game_records_only, key_down, key_event, key_up, load_china_town, load_level,
+    mouse_event, press_key, quiet_after_load, right_mouse_event, run_frames, run_frames_dt, send,
+    text, tick, DT,
 };

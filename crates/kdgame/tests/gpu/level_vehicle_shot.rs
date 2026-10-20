@@ -10,20 +10,12 @@ use std::time::Duration;
 
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuFrame, GpuScene};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const W: u32 = 640;
 const H: u32 = 480;
 const DT: f32 = 1.0 / 30.0;
-
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
 
 fn render_pixels(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
     let color = device.create_texture(&wgpu::TextureDescriptor {
@@ -41,14 +33,8 @@ fn render_pixels(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Que
         view_formats: &[],
     });
     let view = color.create_view(&Default::default());
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut encoder = device.create_command_encoder(&Default::default());
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     {
         let mut frame = GpuFrame {
             device,
@@ -119,13 +105,7 @@ fn save(name: &str, pixels: &[u8]) {
 }
 
 fn tick(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_secs_f32(DT), &mut ctx);
 }
 

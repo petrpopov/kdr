@@ -4,7 +4,6 @@
 //! (`logic_grid.rs`'s `Grid`, `logic_items.rs`'s `ItemSets`), never through `logic::people`, which
 //! which this gate must not depend on.
 
-use crate::common::game_dir;
 use crate::common::shipped_corpus;
 use crate::common::spawn_raw::{self, RawSection, RawSpawnShape};
 use kdgame::data::tables::load_logic_table;
@@ -13,6 +12,7 @@ use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::spawn::{load_spawn_table, AiTable, ItemCell, Section, SpawnEntry};
+use kdgame::testkit::assets_plain as assets;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Счёт записей прямо по тексту таблиц ([`spawn_raw`]), независимо от читателя порта: с ним, а
@@ -32,15 +32,6 @@ fn shipped_spawn_files(assets: &Assets) -> Vec<String> {
         .into_iter()
         .filter(|stem| !stem.eq_ignore_ascii_case("ai"))
         .collect()
-}
-
-fn assets() -> Option<Assets> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(Assets::new(base))
 }
 
 /// Every level name a `Scripts/Spawn/<name>.txt` ships for, read straight off the `Models`
@@ -101,7 +92,7 @@ fn item_cells(entry: &SpawnEntry) -> [&ItemCell; 7] {
 
 #[test]
 fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = spawn_tables(&assets);
     assert_eq!(tables.len(), shipped_spawn_files(&assets).len());
 
@@ -141,7 +132,7 @@ fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
 /// хранимый курс (`0.0`, вдоль `-Y`), не сырой час.
 #[test]
 fn every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = spawn_tables(&assets);
     assert_eq!(tables.len(), shipped_spawn_files(&assets).len());
 
@@ -193,7 +184,7 @@ fn every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve() 
 
 #[test]
 fn ai_txt_parses_with_no_duplicate_labels() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let ai = AiTable::load(&assets).expect("ai.txt must parse");
     let bytes = assets
         .asset_bytes("scripts/spawn/ai.txt")
@@ -212,7 +203,7 @@ fn ai_txt_parses_with_no_duplicate_labels() {
 
 #[test]
 fn every_spawn_table_has_a_matching_shipped_level_and_grid() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     // СВОЙ обход каталога `Scripts/Spawn`, независимо от `shipped_levels`: файл спавна без пары
     // `.grid` (и наоборот) проявился бы расхождением, а не молча не обходился; общий только фильтр
     // «шипнутый корпус» — без него попадают `Spawn/h_sandbox.txt` и AppleDouble-двойники.
@@ -234,7 +225,7 @@ fn every_spawn_table_has_a_matching_shipped_level_and_grid() {
 
 #[test]
 fn every_people_section_name_exists_in_people_txt_and_nowhere_else() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let people_names: BTreeSet<String> = load_logic_table(&assets, "people")
         .expect("people.txt")
         .rows()
@@ -277,7 +268,7 @@ fn every_people_section_name_exists_in_people_txt_and_nowhere_else() {
 
 #[test]
 fn every_vehicles_section_name_exists_in_tech_txt() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tech_names: BTreeSet<String> = load_logic_table(&assets, "tech")
         .expect("tech.txt")
         .rows()
@@ -303,7 +294,7 @@ fn every_vehicles_section_name_exists_in_tech_txt() {
 
 #[test]
 fn every_traders_section_name_is_a_trader_column_of_traders_txt() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     // traders.txt транспонирован: имена свойств идут вниз по первой колонке, одна ЗАПИСЬ
     // разобранной таблицы — один торговец, поэтому его личность — `row.get("sys_name")` (как
     // доктест `parse_transposed` в `logic::table`), НЕ `columns()[1..]` (это 165 ИМЁН свойств — от
@@ -351,7 +342,7 @@ fn every_traders_section_name_is_a_trader_column_of_traders_txt() {
 
 #[test]
 fn every_zone_is_a_grid_region_on_the_same_level() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut missing: Vec<String> = Vec::new();
     let mut checked = 0usize;
     for (level, table) in spawn_tables(&assets) {
@@ -373,7 +364,7 @@ fn every_zone_is_a_grid_region_on_the_same_level() {
 
 #[test]
 fn every_label_exists_in_ai_txt() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let ai = AiTable::load(&assets).expect("ai.txt");
     let mut missing: Vec<String> = Vec::new();
     let mut checked = 0usize;
@@ -391,7 +382,7 @@ fn every_label_exists_in_ai_txt() {
 
 #[test]
 fn every_item_cell_reference_names_an_item_set_that_exists() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets.txt");
     // Existence, not parseability — the same distinction `logic_items.rs`'s own container gate
     // draws, because a container may still name one of the two records the original itself cannot
@@ -444,7 +435,7 @@ fn choice_cells_resolve_deterministically_from_an_injected_index() {
     // Not a corpus measurement: proves `ItemCell::resolve` is a pure function of the cell and the
     // caller's `pick`, on real shipped `(~ …)` cells rather than only the synthetic ones in
     // `spawn.rs`'s own unit tests.
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut choice_cell: Option<ItemCell> = None;
     'search: for (_, table) in spawn_tables(&assets) {
         for entry in &table.entries {
@@ -475,7 +466,7 @@ fn choice_cells_resolve_deterministically_from_an_injected_index() {
 
 #[test]
 fn phase_and_quantity_and_dont_spawn_read_within_their_measured_ranges() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let (mut min_quantity, mut max_quantity) = (u32::MAX, 0u32);
     let mut empty_phase = 0usize;
     let mut dont_spawn = 0usize;
@@ -510,7 +501,7 @@ fn phase_and_quantity_and_dont_spawn_read_within_their_measured_ranges() {
 
 #[test]
 fn team_is_populated_for_people_and_vehicles_and_always_blank_for_traders() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut blank_team_by_section: BTreeMap<&str, usize> = BTreeMap::new();
     for (_, table) in spawn_tables(&assets) {
         for entry in &table.entries {

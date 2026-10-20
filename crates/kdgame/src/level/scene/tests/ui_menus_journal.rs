@@ -129,13 +129,7 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
     );
     let target = rows[0].body;
     // Выделение снято Esc-каскадом: панель обязана открыть инвентарь ИМЕННО своего бойца, а не того, кто был выделен до клика (его просто нет).
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert_eq!(scene.selected(), None, "Esc clears the selection");
 

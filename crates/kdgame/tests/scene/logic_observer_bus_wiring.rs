@@ -19,43 +19,21 @@ use kdgame::logic::observers::{EntityEvent, EventArg, ManagerEvent, ObserverId};
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::registry::{ANY_KIND, ANY_PLACE, ANY_TEAM};
 use kdgame::logic::spawn::Section;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::run_frames;
+use skin_ui::scene::{GpuScene, UiElementState, UiEvent};
 use std::rc::Rc;
-use std::time::Duration;
 use winit::keyboard::KeyCode;
-
-/// Настоящие кадры уровня: тот же вызов, что делает оконный цикл.
-fn run_frames(scene: &mut GameScene, frames: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        scene.tick(Duration::from_millis(50), &mut ctx);
-    }
-}
 
 /// Ответить «да» окну вербовки — НАЖАТИЕМ КЛАВИШИ тем же скан-кодом, что читает окно. ⛔ Журнал
 /// рассылок забирается КАЖДЫЙ кадр и копится здесь: журнал сцены — кольцо на 64 записи, чтение
 /// целиком после двух десятков кадров зависело бы от числа рассылок, и проверка краснела бы не по
 /// своему предмету.
 fn run_frames_answering(scene: &mut GameScene, frames: usize) -> Vec<BusDispatch> {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut log = scene.debug_drain_bus_log();
     for _ in 0..frames {
         run_frames(scene, 1);
         if scene.debug_recruit_question().is_some() {
-            let mut ctx = SceneCtx {
-                sound: &sound,
-                text: &text,
-                present: None,
-            };
+            let mut ctx = kdgame::testkit::ctx();
             scene.on_event(
                 UiEvent::Key {
                     code: KeyCode::KeyY,

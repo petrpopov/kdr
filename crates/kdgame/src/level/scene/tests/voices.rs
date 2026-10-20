@@ -271,13 +271,7 @@ fn a_hero_eventually_chatters_from_the_random_sound_pool() {
     let before = scene.audio.sound.voice_log().len();
 
     // Настоящим кадром ([`GpuScene::tick`]): проверяется и то, что кадр тик зовёт. Часы прыгают по 5 с; за десять периодов тик обязан сработать.
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     // Вступительная сцена держит болтовню (окно реплики/сценка), поэтому проверка идёт в первые кадры, пока она не началась: первый тик назначает дедлайн, второй — через десять периодов — обязан сработать.
     for clock in [5.0, cue.percent as f32 * 10.0] {
         scene.set_clock_seconds(clock);

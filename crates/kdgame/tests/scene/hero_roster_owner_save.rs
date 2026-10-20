@@ -9,9 +9,7 @@ use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::saves::{self, SaveData};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::key_down as press;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -31,24 +29,6 @@ fn fresh_process() {
     kdgame::logic::destroyed_memory::reset_for_tests();
     kdgame::logic::hero_records::reset();
     kdgame::logic::squad::roster::reset();
-}
-
-fn press(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    scene.on_event(
-        UiEvent::Key {
-            code,
-            state: UiElementState::Pressed,
-            repeat: false,
-        },
-        &mut ctx,
-    );
 }
 
 fn redhot(assets: &Rc<Assets>) -> GameScene {

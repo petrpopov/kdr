@@ -421,14 +421,8 @@ fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
 #[test]
 fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let frame = |scene: &mut GameScene| {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = crate::testkit::ctx();
         scene.tick(Duration::from_millis(16), &mut ctx);
     };
 

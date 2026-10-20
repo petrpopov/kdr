@@ -116,13 +116,7 @@ fn planar(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// Отыграть ход стороны ИИ кольцом: игрок сдаёт ход, сцена тикает, пока ход не вернётся к игроку; `watch` смотрит сцену после каждого кадра.
 fn play_one_enemy_round_watching(scene: &mut GameScene, mut watch: impl FnMut(&GameScene)) {
     scene.debug_end_turn();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     let mut frames = 0;
     while scene.current_turn_side() != Some(turn::Side::Player) {

@@ -9,6 +9,8 @@
 
 use crate::common::game_dir;
 use crate::common::maps_dir;
+use kdgame::testkit::body_by_name;
+use kdgame::testkit::press_key;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -17,9 +19,7 @@ use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld as _;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use winit::keyboard::KeyCode;
 
 const WIDTH: i32 = 1280;
@@ -38,37 +38,9 @@ fn load() -> Option<GameScene> {
     Some(scene)
 }
 
-fn ctx_bundle() -> (SilentPlayer, TextRenderer) {
-    (SilentPlayer, TextRenderer::from_bytes(BUNDLED_FONT))
-}
-
 fn tick(scene: &mut GameScene) {
-    let (sound, text) = ctx_bundle();
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(Duration::from_millis(50), &mut ctx);
-}
-
-fn press_key(scene: &mut GameScene, code: KeyCode) {
-    let (sound, text) = ctx_bundle();
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    for state in [UiElementState::Pressed, UiElementState::Released] {
-        scene.on_event(
-            UiEvent::Key {
-                code,
-                state,
-                repeat: false,
-            },
-            &mut ctx,
-        );
-    }
 }
 
 /// Клик по КНОПКЕ открытого листа: нажатие вдавливает, отпускание выполняет
@@ -96,14 +68,6 @@ fn open_sheet(scene: &mut GameScene, hero: usize) {
         "I открывает лист персонажа"
     );
     tick(scene);
-}
-
-fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
-    scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == sys_name)
-        .map(|(number, _)| number)
-        .unwrap_or_else(|| panic!("на уровне стоит {sys_name}"))
 }
 
 /// Гейт `cannot_dismiss`: у самого игрока кнопка мертва — вопрос не поднимается

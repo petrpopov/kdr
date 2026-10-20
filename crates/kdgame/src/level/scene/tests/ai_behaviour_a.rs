@@ -385,13 +385,7 @@ fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
     scene.debug_end_turn();
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
 
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     let mut frames = 0;
     while scene.current_turn_side() != Some(turn::Side::Player) {
@@ -1114,13 +1108,7 @@ fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
         !bots.is_empty(),
         "`factory` must carry r_bot rows, or this test measures nothing"
     );
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     let mut side =
         ai_turn::AiSide::new(i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"));

@@ -8,16 +8,13 @@
 //! врагов восстанавливается из ВСЕХ ключей матрицы ({ДИЗ sub_55DD70}), а `ReactionDrv`
 //! (`sub_5BFA80`) предзаполняет «уже известных» перебором строки матрицы.
 
-use crate::common::game_dir;
-use std::rc::Rc;
+use kdgame::testkit::body_by_name;
+use kdgame::testkit::farthest_reachable;
+use kdgame::testkit::load_china_town;
 use std::time::Duration;
 
-use kdgame::core::config::SystemConfig;
-use kdgame::data::Assets;
-use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
-use kdgame::logic::hex::SealedGrid;
-use kdgame::logic::path::PassField;
 
 const TICK: Duration = Duration::from_millis(1000 / 30);
 
@@ -28,42 +25,6 @@ const MID_HEX: usize = 4191;
 const ENEMY_HEX: usize = 4284;
 /// Старт обоих маршрутов.
 const START_HEX: usize = 4938;
-
-fn load_china_town() -> GameScene {
-    // Тот же посев, что у соседей: расстановка повторяется событие в событие.
-    kdgame::logic::rng::pin_seed(Some(4242));
-    let options = DebugOptions {
-        possess_any: true,
-        ..DebugOptions::default()
-    };
-    let mut scene = GameScene::load_debug(
-        Rc::new(Assets::new(game_dir())),
-        "china_town",
-        &options,
-        &SystemConfig::default(),
-    )
-    .expect("china_town loads headless");
-    scene.debug_set_frame_size(1280, 720);
-    scene
-}
-
-fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
-    scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == sys_name)
-        .map(|(number, _)| number)
-        .unwrap_or_else(|| panic!("china_town places {sys_name}"))
-}
-
-fn farthest_reachable(scene: &GameScene, start: usize) -> usize {
-    let sealed: &SealedGrid = scene.debug_sealed_grid().expect("china_town has a grid");
-    let field = PassField::compute(sealed, start, |_| None);
-    (0..sealed.hexes.len())
-        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
-        .max()
-        .map(|(_, hex)| hex)
-        .expect("a non-empty grid has a reachable hex")
-}
 
 fn walk_until_stopped(scene: &mut GameScene) {
     let mut ticks = 0usize;

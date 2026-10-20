@@ -783,13 +783,7 @@ fn the_real_menu_and_options_screens_render_without_one_cyan_pixel() {
         "MainMenu",
         SystemConfig::default(),
     );
-    let sound = skin_ui::audio::SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     for step in 0..2 {
         if step == 1 {
             assert!(matches!(menu.act(MenuAction::Options), SceneCmd::Redraw));

@@ -1125,13 +1125,7 @@ fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
         member_count >= 2,
         "the carried squad must reach cybercenter as selectable bodies ({member_count} found)"
     );
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let mut seen = Vec::new();
     for _ in 0..member_count {
         scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);

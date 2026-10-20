@@ -6,8 +6,6 @@
 //! cases (`icon_path` against the shipped `amc4`, and every shipped item's icon resolving through
 //! [`Assets`]) skip when `KDR_GAME_DIR` is not mounted.
 
-use crate::common::require_game_dir;
-use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::carried::Carried;
 use kdgame::logic::death::{Group, Inventory, FIXED_SLOTS};
@@ -16,11 +14,7 @@ use kdgame::logic::items::{
 };
 use kdgame::logic::slot_view::{self, CellMemory, SlotHit, SlotLayout};
 use kdgame::logic::slots::{Decorator, Placed, SlotTable};
-
-fn assets() -> Option<Assets> {
-    let base = require_game_dir();
-    Some(Assets::new(base))
-}
+use kdgame::testkit::assets_plain as assets;
 
 // A hand-written `InventorySlots.txt`-shaped table -- same 16 columns and CP1251 header cell as
 // `slots.rs`'s own embedded fixture, extended with the rows THIS module's tests need.
@@ -637,7 +631,7 @@ fn rebased_shifts_group_numbers_down_and_drops_everything_below_the_offset() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn amc4_icon_path_uses_item_shader_not_item_model() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = ItemTables::load(&assets).expect("таблицы предметов");
     let item = Carried::Weapon {
         weapon: "amc4".to_owned(),
@@ -657,7 +651,7 @@ fn amc4_icon_path_uses_item_shader_not_item_model() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_shipped_item_icon_resolves_through_assets_except_armors_base() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = ItemTables::load(&assets).expect("таблицы предметов");
     let mut items: Vec<Carried> = Vec::new();
     items.extend(tables.weapons.keys().map(|name| Carried::Weapon {
@@ -722,7 +716,7 @@ fn every_shipped_item_icon_resolves_through_assets_except_armors_base() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_sandbox_player_lays_his_whole_loadout_out() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let Ok(mut tables) = ItemTables::load(&assets) else {
         eprintln!("skip: item tables unavailable");
         return;

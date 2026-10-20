@@ -22,9 +22,7 @@ use kdgame::logic::pol::parse_str;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::sched::ActQueue;
 use kdgame::logic::pol::world::ScriptWorld;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -465,14 +463,8 @@ fn aimed_point(pose: CameraPose) -> [f32; 3] {
 /// Крутить настоящие кадры, пока камера не отправится в полёт; вернуть точку, в которую её
 /// нацелили. `None` — так и не отправилась.
 fn first_flight_target(scene: &mut GameScene, frames: usize) -> Option<[f32; 3]> {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         scene.tick(Duration::from_millis(50), &mut ctx);
         if let Some(destination) = scene.camera().flight_destination() {
             return Some(aimed_point(destination));

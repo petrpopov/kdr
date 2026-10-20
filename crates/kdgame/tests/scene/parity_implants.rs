@@ -11,11 +11,8 @@ use kdgame::level::scene::{hero_trait_values, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::turn::{side_of_team, Side};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::run_frames;
 use std::rc::Rc;
-use std::time::Duration;
 
 /// Загрузка уровня с ЧИСТОЙ кампанией: вступительные акты не играют, расстановка остаётся
 /// загрузочной (приём `logic_turn_start.rs`/`install_triggerless_campaign`).
@@ -36,19 +33,6 @@ fn level_seed(level: &str) -> u32 {
         hash = hash.wrapping_mul(0x0100_0193);
     }
     hash
-}
-
-fn run_frames(scene: &mut GameScene, frames: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        scene.tick(Duration::from_millis(50), &mut ctx);
-    }
 }
 
 fn tick_until_side(scene: &mut GameScene, side: Side, max_frames: usize) -> bool {

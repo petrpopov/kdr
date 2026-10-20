@@ -7,9 +7,8 @@ use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::key_down as press;
+use skin_ui::scene::GpuScene;
 use std::rc::Rc;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
@@ -124,14 +123,8 @@ fn nearest_walker(scene: &GameScene, trader: usize) -> Option<usize> {
 
 /// Настоящий кадр уровня: очередь, применение эффектов, выдачи.
 fn frames(scene: &mut GameScene, count: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for _ in 0..count {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         scene.tick(Duration::from_millis(50), &mut ctx);
     }
 }
@@ -145,25 +138,6 @@ fn settle_script(scene: &mut GameScene) {
         scene.debug_dismiss_line();
         scene.debug_pump_campaign(Duration::from_millis(50));
     }
-}
-
-/// Нажать клавишу настоящим событием ввода.
-fn press(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    scene.on_event(
-        UiEvent::Key {
-            code,
-            state: UiElementState::Pressed,
-            repeat: false,
-        },
-        &mut ctx,
-    );
 }
 
 /// Сам порядок — наблюдаемая последовательность событий разговора. Кадры крутятся по одному;

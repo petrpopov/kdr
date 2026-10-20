@@ -4,9 +4,7 @@ use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::assets::AssetError;
 use kdgame::level::scene::{DebugOptions, GameLoadError, GameScene, LevelSource, LoadRequest};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{SceneCtx, SceneNode, UiElementState, UiEvent, UiMouseButton};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{SceneNode, UiElementState, UiEvent, UiMouseButton};
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -115,13 +113,7 @@ fn load_failure_diagnostic_back_switches_to_fresh_canvas_menu() {
     ) else {
         panic!("load failure must use a Canvas diagnostic scene");
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
 
     let back = diagnostic.on_event(
         UiEvent::Key {

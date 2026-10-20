@@ -1,23 +1,14 @@
 //! Headless real-data gate for the item layer: every shipped `item_sets.txt` record, every
 //! `storage=` container and every `database=` terminal on all 32 maps.
 
-use crate::common::game_dir;
 use crate::common::shipped_corpus;
 use kdgame::data::level::document::LevelDocument;
 use kdgame::data::tables::load_logic_table;
 use kdgame::data::Assets;
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::params::{DatabaseSpec, StorageSpec};
+use kdgame::testkit::assets_plain as assets;
 use std::collections::BTreeSet;
-
-fn assets() -> Option<Assets> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(Assets::new(base))
-}
 
 /// Все `.mllev` ШИПНУТОГО корпуса, разобранные. «32 карты» в числах ниже — это поставка.
 fn documents(assets: &Assets) -> Vec<(String, LevelDocument)> {
@@ -39,7 +30,7 @@ fn documents(assets: &Assets) -> Vec<(String, LevelDocument)> {
 
 #[test]
 fn all_but_two_shipped_item_sets_parse_and_the_two_are_the_ones_the_original_also_rejects() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets.txt");
     assert_eq!(sets.len(), 252);
 
@@ -56,7 +47,7 @@ fn all_but_two_shipped_item_sets_parse_and_the_two_are_the_ones_the_original_als
 
 #[test]
 fn every_item_a_set_hands_out_exists_in_some_item_table() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets.txt");
     let mut known: BTreeSet<String> = BTreeSet::new();
     for table in ["weapons", "ammunition", "armors", "equipment", "grenades"] {
@@ -92,7 +83,7 @@ fn every_item_a_set_hands_out_exists_in_some_item_table() {
 
 #[test]
 fn every_container_and_terminal_names_an_item_set_that_exists() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets.txt");
     // The two records that fail to parse are still real names a container may reference, so the
     // existence check uses the table's keys, not just the sets that parsed.
@@ -136,7 +127,7 @@ fn every_container_and_terminal_names_an_item_set_that_exists() {
 
 #[test]
 fn container_capacity_and_skill_checks_read_as_numbers() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let mut with_wisdom = 0usize;
     let mut heaviest = 0i32;
     for (_, document) in documents(&assets) {
@@ -165,7 +156,7 @@ fn every_use_caption_resolves_to_a_str_res_key() {
     // value had no string, the object would be usable but nameless on screen.
     use kdgame::logic::objects::LevelObjects;
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let strings: BTreeSet<String> = load_logic_table(&assets, "str_res")
         .expect("str_res")
         .rows()
@@ -200,7 +191,7 @@ fn locked_objects_name_a_key_item_that_some_item_set_hands_out() {
     use kdgame::logic::objects::LevelObjects;
     use kdgame::logic::things::ThingSpec;
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets");
     let keys: BTreeSet<&str> = sets
         .iter()
@@ -237,7 +228,7 @@ fn the_grid_reaches_its_objects_through_the_object_table() {
     use kdgame::logic::grid::Grid;
     use kdgame::logic::objects::LevelObjects;
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let maps = assets.base.join("Data_unpacked/kdr_maps");
     let bytes = std::fs::read(maps.join("Maps/h_house.mllev")).expect("h_house.mllev");
     let document = LevelDocument::parse("h_house", &bytes).expect("parse");
@@ -267,7 +258,7 @@ fn the_grid_reaches_its_objects_through_the_object_table() {
 fn all_five_item_tables_type_every_shipped_row() {
     use kdgame::logic::items::ItemTables;
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = ItemTables::load(&assets).expect("item tables must type-check");
     assert_eq!(
         (
@@ -293,7 +284,7 @@ fn the_item_namespaces_overlap_in_exactly_one_place() {
     // ambiguously.
     use kdgame::logic::items::ItemTables;
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = ItemTables::load(&assets).expect("load");
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     let mut collisions: Vec<&str> = Vec::new();
@@ -318,7 +309,7 @@ fn every_item_an_item_set_hands_out_resolves_to_a_typed_record() {
     use kdgame::logic::items::ItemTables;
     use kdgame::logic::things::ThingSpec;
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = ItemTables::load(&assets).expect("load");
     let sets = ItemSets::load(&assets).expect("item_sets");
 
@@ -368,7 +359,7 @@ fn every_weapon_has_ammunition_of_its_caliber() {
     // A weapon whose caliber no round matches could never be loaded.
     use kdgame::logic::items::ItemTables;
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tables = ItemTables::load(&assets).expect("load");
     let mut orphans: Vec<&str> = Vec::new();
     for weapon in tables.weapons.values() {
@@ -394,7 +385,7 @@ fn every_weapon_has_ammunition_of_its_caliber() {
 fn a_shipped_lock_is_either_pickable_at_an_authored_skill_or_key_only() {
     use kdgame::logic::objects::{LevelObject, LevelObjects, KEY_ONLY_WISDOM};
 
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let keyed = |object: &LevelObject| {
         object
             .use_key

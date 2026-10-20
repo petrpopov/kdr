@@ -1191,11 +1191,11 @@ mod ui {
     use kdgame::logic::saves::{self, SaveData};
     use kdgame::shell::app::deferred_load_node_from;
     use kdgame::shell::scenes::MenuScene;
-    use skin_ui::audio::SoundPlayer;
+
     use skin_ui::scene::{
         GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent, UiMouseButton,
     };
-    use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+
     use std::path::{Path, PathBuf};
     use std::rc::Rc;
     use std::time::Duration;
@@ -1228,17 +1228,6 @@ mod ui {
             }
         }
         panic!("акт-очередь не опустела за 200 кадров");
-    }
-
-    struct SilentPlayer;
-
-    impl SoundPlayer for SilentPlayer {
-        fn play_oneshot(&self, _path: &Path) {}
-    }
-
-    /// Затычка звука + рендерер текста — пара на тест, под `SceneCtx` по ссылкам.
-    fn ctx_parts() -> (SilentPlayer, TextRenderer) {
-        (SilentPlayer, TextRenderer::from_bytes(BUNDLED_FONT))
     }
 
     /// Кликом интерфейса, как живой игрок: позиция курсора + оба края кнопки.
@@ -1430,12 +1419,7 @@ mod ui {
         let assets = real_assets();
         reset_process();
         let mut scene = usual_entry(&assets);
-        let (sound, text) = ctx_parts();
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
 
         // Мутируем мир до сейва: квест двумя разговорами, деньги, убитое тело,
         // патроны с пола, потраченные ОД.
@@ -1562,12 +1546,7 @@ mod ui {
         reset_process();
         let mut scene = usual_entry(&assets);
         settle_scene(&mut scene);
-        let (sound, text) = ctx_parts();
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         let dir = saves_dir("quick-rows");
         for (file, name) in [
             ("save0.json", "Первый"),
@@ -1648,12 +1627,7 @@ mod ui {
         data.header.format_version = 999;
 
         // Экран загрузки с БИТЫМ save0 и ЧУЖОЙ ВЕРСИЕЙ save1.
-        let (sound, text) = ctx_parts();
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         let mut menu = MenuScene::open(assets.clone(), "GameMenu", SystemConfig::default());
         menu.set_saves_dir(dir.clone());
         std::fs::write(slot_file(&dir, "save0.json"), b"not a save at all").expect("junk");
@@ -1755,12 +1729,7 @@ mod ui {
         // Имя строки — описание сейва; пустое имя оригинал не грузит (`sub_47E850`).
         data.header.description = String::from("сейв 2");
         saves::save_to_file(slot_file(&dir, "save2.json"), &data).expect("save2");
-        let (sound, text) = ctx_parts();
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         let mut menu = MenuScene::open(assets.clone(), "GameMenu", SystemConfig::default());
         menu.set_saves_dir(dir.clone());
         let _ = click_menu(&mut menu, "load", &mut ctx);
@@ -1802,12 +1771,7 @@ mod ui {
         // Имя строки — описание сейва; пустое имя оригинал не грузит (`sub_47E850`).
         data.header.description = String::from("сейв 3");
         saves::save_to_file(slot_file(&dir, "save3.json"), &data).expect("save3");
-        let (sound, text) = ctx_parts();
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         let mut menu = MenuScene::open(assets.clone(), "GameMenu", SystemConfig::default());
         menu.set_saves_dir(dir.clone());
         let _ = click_menu(&mut menu, "load", &mut ctx);
@@ -1842,12 +1806,7 @@ mod ui {
         let dir = saves_dir("quick");
         let mut scene = usual_entry(&assets);
         scene.debug_set_saves_dir(dir.clone());
-        let (sound, text) = ctx_parts();
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         let save0 = slot_file(&dir, "save0.json");
         let save1 = slot_file(&dir, "save1.json");
         let quick = slot_file(&dir, "quicksave.json");
@@ -1944,12 +1903,7 @@ mod ui {
         let dir = saves_dir("resave");
         let mut scene = usual_entry(&assets);
         scene.debug_set_saves_dir(dir.clone());
-        let (sound, text) = ctx_parts();
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
 
         ui_save_into_slot(&mut scene, &mut ctx, 0);
         let path = slot_file(&dir, "save0.json");
@@ -2011,12 +1965,7 @@ mod ui {
 
         reset_process();
         runtime::install(probe_runtime());
-        let (sound, text) = ctx_parts();
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         let node = deferred_load_node_from(
             assets,
             "save1",

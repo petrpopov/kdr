@@ -9,14 +9,14 @@
 //! шестью `runz` в `|`-группе разом. ⇒ ходьбы двух тел СОСУЩЕСТВУЮТ.
 
 use crate::common::game_dir;
+use kdgame::testkit::body_by_name;
+use kdgame::testkit::farthest_reachable;
 use std::rc::Rc;
 use std::time::Duration;
 
 use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
-use kdgame::logic::hex::SealedGrid;
-use kdgame::logic::path::PassField;
 use kdgame::logic::pol::world::{MoveGait, MoveTarget, ScriptWorld};
 
 const TICK: Duration = Duration::from_millis(1000 / 30);
@@ -33,26 +33,6 @@ fn load_h_house() -> GameScene {
         &SystemConfig::default(),
     )
     .expect("h_house loads headless")
-}
-
-fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
-    scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == sys_name)
-        .map(|(number, _)| number)
-        .unwrap_or_else(|| panic!("h_house places {sys_name}"))
-}
-
-/// Дальняя достижимая клетка от `start` — цель на десятки гексов, чтобы ходьба заняла
-/// много кадров и наложение второго заказа было гарантированным.
-fn farthest_reachable(scene: &GameScene, start: usize) -> usize {
-    let sealed: &SealedGrid = scene.debug_sealed_grid().expect("h_house has a grid");
-    let field = PassField::compute(sealed, start, |_| None);
-    (0..sealed.hexes.len())
-        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
-        .max()
-        .map(|(_, hex)| hex)
-        .expect("a non-empty grid has a reachable hex")
 }
 
 /// Приёмка п.2-бис: два скриптовых заказа ходьбы, наложенные во времени, идут ПАРАЛЛЕЛЬНО — как

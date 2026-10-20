@@ -6,9 +6,7 @@ use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::helper;
 use kdgame::logic::pol::runtime;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuScene, UiElementState, UiEvent};
 use std::rc::Rc;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
@@ -42,25 +40,13 @@ fn open(level: &str, quiet: bool) -> GameScene {
 }
 
 fn send(scene: &mut GameScene, event: UiEvent) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.on_event(event, &mut ctx);
 }
 
 fn frames(scene: &mut GameScene, count: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for _ in 0..count {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         scene.tick(Duration::from_millis(50), &mut ctx);
     }
 }

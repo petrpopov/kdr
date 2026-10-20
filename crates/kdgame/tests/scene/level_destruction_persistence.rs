@@ -7,7 +7,6 @@
 //! (`GameScene::open`): plain `GameScene::load` без `Incoming` — НОВАЯ
 //! ИГРА, она память обязана чистить.
 
-use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
@@ -15,15 +14,8 @@ use kdgame::logic::doors::{Doors, OPEN_COST, SHUT_COST};
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld;
 use kdgame::logic::saves::SaveData;
+use kdgame::testkit::assets;
 use std::rc::Rc;
-
-fn assets() -> Option<Rc<Assets>> {
-    let base = game_dir();
-    if !base.join("Data_unpacked").is_dir() && !base.join("Data").is_dir() {
-        return None;
-    }
-    Some(Rc::new(Assets::new(base)))
-}
 
 /// Кампания-проба без скриптов: сейву нужны episode/phase, триггеры не требуются.
 fn probe_runtime() -> PolRuntime {
@@ -64,9 +56,7 @@ fn return_to_freezone(assets: &Rc<Assets>, save: &SaveData) -> GameScene {
 /// (пересборка с `Incoming`) — объект разрушен, клетки свободны, отмычка не нужна.
 #[test]
 fn a_destructed_object_stays_destroyed_across_a_map_return() {
-    let Some(assets) = assets() else {
-        return;
-    };
+    let assets = assets();
     kdgame::logic::destroyed_memory::reset_for_tests();
     kdgame::logic::door_memory::reset_for_tests();
     kdgame::logic::levels_dat::disable();
@@ -116,9 +106,7 @@ fn a_destructed_object_stays_destroyed_across_a_map_return() {
 /// процесса сброшена (перезапуск), файл её восстанавливает при входе.
 #[test]
 fn a_destructed_object_survives_a_process_restart_through_levels_dat() {
-    let Some(assets) = assets() else {
-        return;
-    };
+    let assets = assets();
     let dir = std::env::temp_dir().join(format!("kdr-destruction-persist-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("saves dir");

@@ -20,17 +20,9 @@ use kdgame::logic::items::ItemTables;
 use kdgame::logic::levels::LevelTable;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::tips::Tips;
+use kdgame::testkit::assets_plain as assets;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-
-fn assets() -> Option<Assets> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(Assets::new(base))
-}
 
 fn bytes(assets: &Assets, logical: &str) -> Vec<u8> {
     let path = assets.asset(logical);
@@ -42,7 +34,7 @@ fn bytes(assets: &Assets, logical: &str) -> Vec<u8> {
 /// The whole point of the parser fix, measured on shipped bytes.
 #[test]
 fn the_two_pol_files_split_into_exactly_the_records_the_engine_grammar_gives() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     for (logical, expected) in [
         ("Scripts/pol/locale.txt", 966),
         ("Scripts/pol/locale2.txt", 1220),
@@ -58,7 +50,7 @@ fn the_two_pol_files_split_into_exactly_the_records_the_engine_grammar_gives() {
 /// The six records the old reader shredded, by name, with the text and `.wav` it used to lose.
 #[test]
 fn the_six_multi_line_unquoted_records_survive_whole() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let locale =
         Locale::parse("locale.txt", &bytes(&assets, "Scripts/pol/locale.txt")).expect("parse");
 
@@ -105,7 +97,7 @@ fn the_six_multi_line_unquoted_records_survive_whole() {
 
 #[test]
 fn locale2_has_its_shipped_shape() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let overlay = Locale2::load(&assets).expect("locale2.txt must load");
     assert_eq!(overlay.len(), 1201, "shipped key count");
 
@@ -145,7 +137,7 @@ fn locale2_has_its_shipped_shape() {
 /// The `LevelName` / `.levelname` case mismatch is what proves the loader lower-cases its keys.
 #[test]
 fn locale2_resolves_the_one_key_whose_case_disagrees_with_the_image() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let overlay = Locale2::load(&assets).expect("load");
     assert_eq!(
         overlay.field("levels", "h_house", "levelname"),
@@ -159,7 +151,7 @@ fn locale2_resolves_the_one_key_whose_case_disagrees_with_the_image() {
 
 #[test]
 fn a_locale2_miss_is_the_empty_string_and_never_the_table_column() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let overlay = Locale2::load(&assets).expect("load");
     // `people.speaker.name` is one of the four shipped rows with no overlay key at all, while
     // `people.txt` spells it `Оралка----------`. The original shows the blank.
@@ -175,7 +167,7 @@ fn a_locale2_miss_is_the_empty_string_and_never_the_table_column() {
 /// The measurement behind "the table's own column is dead": the two sources really disagree.
 #[test]
 fn the_overlay_and_the_table_column_disagree_on_five_of_the_eight_traits() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let overlay = Locale2::load(&assets).expect("load");
     let table = load_logic_table(&assets, "traits_desc").expect("traits_desc.txt");
     let mut differing = Vec::new();
@@ -210,7 +202,7 @@ fn the_overlay_and_the_table_column_disagree_on_five_of_the_eight_traits() {
 /// The wiring, checked through the loaders the game itself calls.
 #[test]
 fn the_loaders_hand_their_display_columns_through_the_overlay() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let overlay = Locale2::load(&assets).expect("load");
 
     let items = ItemTables::load(&assets).expect("item tables");
@@ -238,7 +230,7 @@ fn the_loaders_hand_their_display_columns_through_the_overlay() {
 
 #[test]
 fn locale_has_its_shipped_shape_and_its_sound_paths_are_rewritten() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let locale = Locale::load(&assets).expect("locale.txt must load");
     assert_eq!(locale.len(), 821, "shipped phrase count");
 
@@ -261,7 +253,7 @@ fn locale_has_its_shipped_shape_and_its_sound_paths_are_rewritten() {
 /// The one dictionary of the three that shows the player its own misses.
 #[test]
 fn a_missing_phrase_is_printed_where_str_res_and_locale2_stay_silent() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let locale = Locale::load(&assets).expect("load");
     let overlay = Locale2::load(&assets).expect("load");
     let strings = StringTable::from_table(&load_logic_table(&assets, "str_res").expect("str_res"));
@@ -279,7 +271,7 @@ fn a_missing_phrase_is_printed_where_str_res_and_locale2_stay_silent() {
 /// Five shipped lines carry `%i`; the old port printed the token itself.
 #[test]
 fn every_shipped_placeholder_is_filled() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let table = load_logic_table(&assets, "str_res").expect("str_res.txt");
     let strings = StringTable::from_table(&table);
 
@@ -324,7 +316,7 @@ fn every_shipped_placeholder_is_filled() {
 
 #[test]
 fn tips_is_headerless_and_holds_every_shipped_hint() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let tips = Tips::load(&assets).expect("Tips.txt must load");
     assert_eq!(tips.len(), 22, "shipped tip count");
     // The FIRST record is a tip, not a header. Treating it as one would drop this line.
@@ -345,7 +337,7 @@ fn tips_is_headerless_and_holds_every_shipped_hint() {
 
 #[test]
 fn credits_is_one_quoted_cell_with_its_own_line_breaks() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let credits = Credits::load(&assets).expect("credits.txt must load");
     assert_eq!(credits.text().matches('\n').count(), 259);
     assert!(credits.text().starts_with("Код доступа: РАЙ Ремастер."));
@@ -356,7 +348,7 @@ fn credits_is_one_quoted_cell_with_its_own_line_breaks() {
 
 #[test]
 fn flags_has_its_shipped_shape_and_its_texts_are_literal() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let flags = Flags::load(&assets).expect("Flags.txt must load");
     assert_eq!(flags.len(), 95, "shipped marker count");
 
@@ -394,7 +386,7 @@ fn flags_has_its_shipped_shape_and_its_texts_are_literal() {
 
 #[test]
 fn hotline_is_a_control_by_context_matrix() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let hotline = HotLine::load(&assets).expect("HotLine.txt must load");
     assert_eq!(hotline.len(), 41, "shipped control count");
     assert_eq!(hotline.contexts().len(), 15, "16 columns minus `name`");
@@ -437,7 +429,7 @@ fn hotline_is_a_control_by_context_matrix() {
 /// фиксирует факт.
 #[test]
 fn the_tip_column_of_the_screen_files_is_either_a_str_res_key_or_literal_text() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let strings = StringTable::from_table(&load_logic_table(&assets, "str_res").expect("str_res"));
     let dir = game_dir().join("Data_unpacked/kdr_scripts/Scripts/interface");
     let Ok(entries) = std::fs::read_dir(&dir) else {

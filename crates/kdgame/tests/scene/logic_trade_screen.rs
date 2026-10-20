@@ -7,7 +7,6 @@
 //! (`TraderTable`/`assortment`).
 
 use crate::common::game_dir;
-use crate::common::require_game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
@@ -20,13 +19,9 @@ use kdgame::logic::slot_view::SlotLayout;
 use kdgame::logic::slots::{Capacity, Expansion, SlotTable, CELL_PIXELS, TRADE_SLOT_BINDINGS};
 use kdgame::logic::spawn::Section;
 use kdgame::logic::trade::{self, BuyRefusal, Purse, TradeCategory, TraderTable};
+use kdgame::testkit::assets_plain as assets;
 use std::rc::Rc;
 use std::time::Duration;
-
-fn assets() -> Option<Assets> {
-    let base = require_game_dir();
-    Some(Assets::new(base))
-}
 
 /// Mirrors `level::scene::TRADE_TABS` — the five `UsualSheet` widgets' own category sets
 /// (`ShopFormImp::ctor`, `sub_586EA0`).
@@ -53,7 +48,7 @@ const TEST_TABS: [(&str, &[TradeCategory]); 5] = [
 /// rectangle `x + 10w, y + 10h` = `[111, 245, 331, 385]`.
 #[test]
 fn trade_slots_gives_nine_groups_and_stall_is_unlimited_to_down() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let table = SlotTable::load(&assets, "TradeSlots").expect("TradeSlots.txt must load");
     let inventory: Inventory<Carried> = Inventory::new();
     let tables = ItemTables::default();
@@ -77,7 +72,7 @@ fn trade_slots_gives_nine_groups_and_stall_is_unlimited_to_down() {
 /// tabs both claim), either of which a wrong mask table produces.
 #[test]
 fn the_five_tabs_partition_a_real_assortment_exactly_once() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let doshi = traders.get("doshi").expect("doshi");
     let mut rng = Lehmer::new(20_260_812);
@@ -109,7 +104,7 @@ fn the_five_tabs_partition_a_real_assortment_exactly_once() {
 /// widget and `sell` button both have to agree with.
 #[test]
 fn sale_cost_is_the_sum_of_sell_price_not_a_constant() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let tables = ItemTables::load(&assets).expect("item tables must load");
     let toru = traders.get("toru").expect("toru");
@@ -158,7 +153,7 @@ fn sale_cost_is_the_sum_of_sell_price_not_a_constant() {
 /// on `Ok`.
 #[test]
 fn a_purchase_refused_for_money_touches_neither_the_purse_nor_the_inventory() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let tables = ItemTables::load(&assets).expect("item tables must load");
     let doshi = traders.get("doshi").expect("doshi");
@@ -196,7 +191,7 @@ fn a_purchase_refused_for_money_touches_neither_the_purse_nor_the_inventory() {
 /// two refusal variants into one is caught even if it still returns *an* `Err`.
 #[test]
 fn a_rank_refusal_is_a_different_code_from_a_money_refusal() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let tables = ItemTables::load(&assets).expect("item tables must load");
     let doshi = traders.get("doshi").expect("doshi");
@@ -219,7 +214,7 @@ fn a_rank_refusal_is_a_different_code_from_a_money_refusal() {
 /// Selling an empty counter yields `0` and leaves the purse exactly where it was.
 #[test]
 fn selling_an_empty_counter_yields_zero_and_leaves_the_purse_alone() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let tables = ItemTables::load(&assets).expect("item tables must load");
     let doshi = traders.get("doshi").expect("doshi");
@@ -893,9 +888,7 @@ fn one_arrow_click_flips_exactly_one_distinct_item() {
 /// предыдущий товар.
 #[test]
 fn a_purchase_keeps_the_row_until_the_last_instance_is_gone() {
-    let Some(assets) = assets() else {
-        return;
-    };
+    let assets = assets();
     let Some(mut scene) = trade_scene() else {
         return;
     };
@@ -1003,9 +996,7 @@ fn dragging_backpack_to_counter_sounds_pickup_then_market() {
 /// `trade_buy`.
 #[test]
 fn selling_and_a_money_refusal_sound_their_cues() {
-    let Some(assets) = assets() else {
-        return;
-    };
+    let assets = assets();
     let Some(mut scene) = trade_scene() else {
         return;
     };

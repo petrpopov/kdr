@@ -14,10 +14,9 @@ use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::shell::scenes::MenuScene;
-use skin_ui::audio::SoundPlayer;
+use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -27,12 +26,6 @@ use winit::keyboard::KeyCode;
 /// каждый тест файла берёт замок на весь прогон. Замок внутрифайловый — соседние бинари
 /// своим процессом не мешают.
 static FILE_LOCK: Mutex<()> = Mutex::new(());
-
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &Path) {}
-}
 
 struct Ctx {
     sound: SilentPlayer,

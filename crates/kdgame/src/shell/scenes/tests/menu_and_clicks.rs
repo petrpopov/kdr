@@ -770,13 +770,7 @@ fn a_key_on_the_root_form_changes_nothing() {
     let _audio = crate::test_support::audio_singleton();
     let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
     let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
-    let sound = skin_ui::audio::SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
 
     assert!(matches!(
         menu.on_event(key_press(), &mut ctx),
@@ -797,13 +791,7 @@ fn the_four_credits_keys_return_to_the_main_menu() {
     ] {
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
-        let sound = skin_ui::audio::SilentPlayer;
-        let text = TextRenderer::from_bytes(BUNDLED_FONT);
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = crate::testkit::ctx();
 
         assert!(
             matches!(menu.on_event(press(code), &mut ctx), SceneCmd::Redraw),
@@ -825,13 +813,7 @@ fn no_key_at_all_closes_the_settings_form() {
     let _audio = crate::test_support::audio_singleton();
     let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
     let mut menu = MenuScene::open(assets, "OptionsMenu", SystemConfig::default());
-    let sound = skin_ui::audio::SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
 
     for code in [
         KeyCode::SuperLeft,
@@ -873,13 +855,7 @@ fn modifiers_leave_the_open_settings_dialog_alone() {
         menu.options.is_some(),
         "the dialog must be up to begin with"
     );
-    let sound = skin_ui::audio::SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
 
     for code in [
         KeyCode::SuperLeft,
@@ -906,13 +882,7 @@ fn auto_repeat_never_fires_a_second_time() {
     let _audio = crate::test_support::audio_singleton();
     let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
     let mut menu = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
-    let sound = skin_ui::audio::SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
 
     assert!(matches!(
         menu.on_event(auto_repeat(KeyCode::Escape), &mut ctx),

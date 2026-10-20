@@ -34,13 +34,7 @@ fn an_advertising_bot_walks_after_a_peaceful_human() {
         })
         .expect("china_town seats a peaceful human");
     scene.debug_teleport_body_beside(passerby, bot);
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
     scene.debug_pin_combat_mode(Some(true));
     // Каждый кандидат фильтра — ЧЕЛОВЕК (маска вида `sub_5B4CB0`); техника и враг-не-человек в списке не появляются, кому бы ни была враждебна подкоманда бота.
@@ -260,13 +254,7 @@ fn hex_center_y(scene: &GameScene, hex: usize) -> Option<f32> {
 fn loris_patrol_walk_interrupted_by_a_sighting_fires_within_the_same_turn() {
     install_triggerless_campaign();
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
 
     let loris = scene.debug_spawn_at("loris", 2567);
@@ -784,13 +772,7 @@ fn china_town_civilian_turn(seed: u32) -> Option<(usize, Vec<(usize, usize)>)> {
     crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::load(&assets));
     let mut scene = GameScene::load(assets, CIVIL_LEVEL)
         .unwrap_or_else(|error| panic!("{CIVIL_LEVEL} must load: {error}"));
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let frame = std::time::Duration::from_millis(16);
 
     // Где стоит каждый бот до хода: чтобы потом видеть его ходьбу.

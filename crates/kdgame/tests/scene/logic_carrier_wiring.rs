@@ -24,23 +24,15 @@ use kdgame::logic::registry::{
     ANY_KIND, ANY_PLACE, ANY_TEAM, KIND_PEOPLE, PLACE_IN_CARRIER, PLACE_ON_MAP, TEAM_ENEMY,
 };
 use kdgame::logic::spawn::Section;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::GpuScene;
 use std::rc::Rc;
 use std::time::Duration;
 
 /// Настоящие кадры уровня: тот же вызов, что делает оконный цикл.
 fn run_frames(scene: &mut GameScene, frames: usize) -> Vec<BusDispatch> {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut log = scene.debug_drain_bus_log();
     for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         scene.tick(Duration::from_millis(50), &mut ctx);
         log.extend(scene.debug_drain_bus_log());
     }

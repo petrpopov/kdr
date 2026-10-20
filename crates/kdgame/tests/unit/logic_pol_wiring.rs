@@ -11,27 +11,9 @@ use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::NoWorld;
 use kdgame::logic::turn;
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::run_frames as run_level_frames;
 use std::path::Path;
 use std::rc::Rc;
-use std::time::Duration;
-
-/// Run `frames` REAL frames of the level — [`GpuScene::tick`], the same call the window loop makes,
-/// not a re-implementation of the parts of it this test cares about.
-fn run_level_frames(scene: &mut GameScene, frames: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        scene.tick(Duration::from_millis(50), &mut ctx);
-    }
-}
 
 /// One counter of the loaded campaign, by name.
 fn counter(name: &str) -> Option<i32> {

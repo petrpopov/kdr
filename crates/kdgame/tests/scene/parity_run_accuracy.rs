@@ -12,13 +12,12 @@
 //! `debug_set_cursor_hex` → `debug_start_move` → `debug_advance_movement`; бег — публичный
 //! `set_gait`, тот же `sub_545F70`) на реальной china_town.
 
-use crate::common::game_dir;
-use std::rc::Rc;
+use kdgame::testkit::farthest_reachable;
+use kdgame::testkit::load_china_town;
+use kdgame::testkit::run_frames;
 use std::time::Duration;
 
-use kdgame::core::config::SystemConfig;
-use kdgame::data::Assets;
-use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::hex::SealedGrid;
 use kdgame::logic::movepoints::Gait;
@@ -37,36 +36,6 @@ const RECOVERY_LIMIT: i32 = 20;
 
 /// people.txt, строка `street_trader`: база канала точности.
 const TRADER_ACCURACY: i32 = 60;
-
-fn load_china_town() -> GameScene {
-    // Тот же посев и те же опции, что у соседа logic_walk_interrupt: расстановка
-    // повторяется, possess_any позволяет выбрать тело вне отряда.
-    kdgame::logic::rng::pin_seed(Some(4242));
-    let options = DebugOptions {
-        possess_any: true,
-        ..DebugOptions::default()
-    };
-    let mut scene = GameScene::load_debug(
-        Rc::new(Assets::new(game_dir())),
-        "china_town",
-        &options,
-        &SystemConfig::default(),
-    )
-    .expect("china_town loads headless");
-    scene.debug_set_frame_size(1280, 720);
-    scene
-}
-
-/// Дальнейший достижимый гекс от `start` — цель максимальной длины.
-fn farthest_reachable(scene: &GameScene, start: usize) -> usize {
-    let sealed: &SealedGrid = scene.debug_sealed_grid().expect("china_town has a grid");
-    let field = PassField::compute(sealed, start, |_| None);
-    (0..sealed.hexes.len())
-        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
-        .max()
-        .map(|(_, hex)| hex)
-        .expect("a non-empty grid has a reachable hex")
-}
 
 /// Сосед `start` на расстоянии ровно 1 — маршрут из одного входа.
 fn neighbor_hex(scene: &GameScene, start: usize) -> usize {
@@ -421,27 +390,6 @@ fn running_outside_combat_costs_no_accuracy() {
 }
 
 // ----- кольцо хода (те же хелперы, что у logic_turn_start / parity_implants) -----
-
-fn run_frames(scene: &mut GameScene, frames: usize) {
-    use skin_ui::audio::SilentPlayer;
-    use skin_ui::scene::{GpuScene, SceneCtx};
-    use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-    // Разбор шрифта дорог (~60 мс); на кадр его не создаём, а держим один на поток.
-    thread_local! {
-        static TEXT: TextRenderer = TextRenderer::from_bytes(BUNDLED_FONT);
-    }
-    let sound = SilentPlayer;
-    TEXT.with(|text| {
-        for _ in 0..frames {
-            let mut ctx = SceneCtx {
-                sound: &sound,
-                text,
-                present: None,
-            };
-            scene.tick(Duration::from_millis(50), &mut ctx);
-        }
-    });
-}
 
 fn tick_until_side(scene: &mut GameScene, side: Side, max_frames: usize) -> bool {
     for _ in 0..max_frames {

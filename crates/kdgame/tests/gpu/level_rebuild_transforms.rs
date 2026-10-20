@@ -9,6 +9,7 @@
 
 use crate::common::game_dir;
 use crate::common::gpu::test_device;
+use kdgame::testkit::key_down as press;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,20 +20,12 @@ use kdgame::logic::movement::walking_speed;
 use kdgame::logic::path::PassField;
 use kdgame::logic::spawn::Section;
 use kdgame::model::species::Action;
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx, UiElementState, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuFrame, GpuScene};
 use winit::keyboard::KeyCode;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
-
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
 
 /// Один настоящий кадр сцены — тот же `GpuScene::render`, что зовёт оконный драйвер.
 fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queue) {
@@ -51,14 +44,8 @@ fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queu
         view_formats: &[],
     });
     let view = color.create_view(&Default::default());
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut encoder = device.create_command_encoder(&Default::default());
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     let mut frame = GpuFrame {
         device,
         queue,
@@ -77,33 +64,8 @@ fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queu
 /// Один настоящий ТАКТ сцены — тот же `GpuScene::tick`, что зовёт оконный драйвер. Он и двигает
 /// часы уровня, и крутит стреляющую деятельность.
 fn tick_frame(scene: &mut GameScene, dt: Duration) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     scene.tick(dt, &mut ctx);
-}
-
-/// Нажать клавишу настоящим событием ввода — тот же путь, каким её получает игра.
-fn press(scene: &mut GameScene, code: KeyCode) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    scene.on_event(
-        UiEvent::Key {
-            code,
-            state: UiElementState::Pressed,
-            repeat: false,
-        },
-        &mut ctx,
-    );
 }
 
 #[test]

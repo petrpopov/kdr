@@ -11,11 +11,8 @@ use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::movepoints::Gait;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use kdgame::testkit::run_frames;
 use std::rc::Rc;
-use std::time::Duration;
 
 /// Кампания ровно из тех объявлений, которые нужны тесту — файлы игры не читаются вовсе.
 fn install_campaign(source: &str) {
@@ -23,20 +20,6 @@ fn install_campaign(source: &str) {
         "d1.act".to_owned(),
         source.as_bytes().to_vec(),
     )]));
-}
-
-/// Прогнать `frames` настоящих кадров уровня.
-fn run_frames(scene: &mut GameScene, frames: usize) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        scene.tick(Duration::from_millis(50), &mut ctx);
-    }
 }
 
 /// Сколько актов очередь уже доиграла — единственный способ увидеть «акт кончился», не заглядывая

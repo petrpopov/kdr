@@ -3,7 +3,6 @@
 //! `logic_tables.rs`'s own style (same env override, same silent skip when the data volume is
 //! unavailable).
 
-use crate::common::game_dir;
 use crate::common::shipped_corpus;
 use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
@@ -20,16 +19,8 @@ use kdgame::logic::unit_inv;
 use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance as SpeciesStance, WeaponClass};
+use kdgame::testkit::assets_plain as assets;
 use std::collections::BTreeMap;
-
-fn assets() -> Option<Assets> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    Some(Assets::new(base))
-}
 
 /// The task brief's own table, read straight off the shipped file's bytes independently of this
 /// port's own parser (`unit_inv.rs`'s own unit tests already exercise the parser against a
@@ -37,7 +28,7 @@ fn assets() -> Option<Assets> {
 /// literal shipped file).
 #[test]
 fn the_eleven_known_keys_match_the_shipped_file_exactly() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let load = unit_inv::load(&assets).expect("unit_inv.txt must parse");
     let inv = load.inv;
     assert_eq!(inv.hex_cost_factor1, 10.0);
@@ -57,7 +48,7 @@ fn the_eleven_known_keys_match_the_shipped_file_exactly() {
 /// флаг `all_visible_when_moves_unlimited 1` доезжает до поля.
 #[test]
 fn every_shipped_row_is_recognized() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let load = unit_inv::load(&assets).expect("unit_inv.txt must parse");
     assert!(load.unrecognized.is_empty(), "{:?}", load.unrecognized);
     assert!(load.inv.extra.all_visible_when_moves_unlimited);
@@ -66,7 +57,7 @@ fn every_shipped_row_is_recognized() {
 /// Пять потолков прокачки читаются из файла КДР, а не из образа (100/180/200/160/200).
 #[test]
 fn the_trait_ceilings_match_the_shipped_file() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let inv = unit_inv::load(&assets)
         .expect("unit_inv.txt must parse")
         .inv;
@@ -83,7 +74,7 @@ fn the_trait_ceilings_match_the_shipped_file() {
 /// test, proving the real file agrees with that fixture's values, not just the parser's own logic.
 #[test]
 fn the_twenty_one_combat_math_keys_match_the_shipped_file_exactly() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let load = unit_inv::load(&assets).expect("unit_inv.txt must parse");
     let inv = load.inv;
     assert_eq!(inv.accuracy_common_factor, 1.0);
@@ -117,7 +108,7 @@ fn the_twenty_one_combat_math_keys_match_the_shipped_file_exactly() {
 /// `people.txt`.
 #[test]
 fn every_people_txt_row_gets_the_exact_pinned_mp_per_hex_and_turn_start_mp() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let load = unit_inv::load(&assets).expect("unit_inv.txt must parse");
     let people = PeopleTables::load(&assets).expect("people.txt must parse");
 
@@ -183,7 +174,7 @@ fn every_people_txt_row_gets_the_exact_pinned_mp_per_hex_and_turn_start_mp() {
 /// теряет настоящие предметы.
 #[test]
 fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let unit_inv = unit_inv::load(&assets)
         .expect("unit_inv.txt must parse")
         .inv;
@@ -361,7 +352,7 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
 /// ОБОИХ режимах.
 #[test]
 fn the_bodies_the_first_step_gate_refuses_in_both_modes() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let unit_inv = unit_inv::load(&assets)
         .expect("unit_inv.txt must parse")
         .inv;
@@ -478,7 +469,7 @@ fn the_bodies_the_first_step_gate_refuses_in_both_modes() {
 /// членов, виден сменой счётчика, не правдоподобным итогом.
 #[test]
 fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
-    let Some(assets) = assets() else { return };
+    let assets = assets();
     let people = PeopleTables::load(&assets).expect("people.txt must parse");
     let item_tables = ItemTables::load(&assets).expect("item tables must parse");
     let item_sets = ItemSets::load(&assets).expect("item_sets.txt must parse");

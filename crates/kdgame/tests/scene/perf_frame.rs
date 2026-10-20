@@ -7,9 +7,7 @@ use std::time::{Duration, Instant};
 use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
-use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{SceneCmd, SceneCtx, SceneNode};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{SceneCmd, SceneNode};
 
 #[test]
 #[ignore = "замер, не проверка"]
@@ -25,13 +23,7 @@ fn tick_h_house_frames() {
     let SceneNode::Gpu(scene) = &mut node else {
         panic!("h_house must load as a Gpu scene");
     };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = kdgame::testkit::ctx();
     let frames = 2000u32;
     let start = Instant::now();
     for _ in 0..frames {

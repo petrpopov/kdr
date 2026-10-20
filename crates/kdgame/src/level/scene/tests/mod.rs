@@ -319,14 +319,7 @@ fn kdr112_reach_freezone() -> Option<GameScene> {
 
 /// Гнать живые кадры уровня, пока очередь актов кампании не опустеет (с потолком).
 fn kdr112_settle(scene: &mut GameScene, max_frames: usize) {
-    use skin_ui::scene::SceneCtx;
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     for _ in 0..max_frames {
         let idle =
             crate::logic::pol::runtime::with(&scene.level.assets, |rt| rt.queue().is_empty());
@@ -376,14 +369,7 @@ fn kdr112_overrides() -> Vec<(String, String, alignment::Relation)> {
 
 /// Несколько живых кадров после смерти: акт исполняется планировщиком не сразу — `start()` и первый `update()` в разных кадрах ([`crate::logic::pol::sched`]).
 fn kdr112_run_frames(scene: &mut GameScene, frames: usize) {
-    use skin_ui::scene::SceneCtx;
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     for _ in 0..frames {
         let _ = scene.tick(std::time::Duration::from_millis(50), &mut ctx);
     }

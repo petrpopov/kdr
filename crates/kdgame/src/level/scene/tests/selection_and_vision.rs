@@ -7,13 +7,7 @@ use super::*;
 #[test]
 fn the_number_row_only_selects_squad_members_with_or_without_shift() {
     let mut scene = real_h_house();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     let bare = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
     assert!(
         matches!(bare, SceneCmd::Redraw),
@@ -569,13 +563,7 @@ fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
 fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself() {
     let mut scene = real_h_house();
     quiet_after_load();
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
+    let mut ctx = crate::testkit::ctx();
     // Уровень входится с первым бойцом выделенным, поэтому `N` проверяется из реального состояния; здесь выделение снято намеренно: тест про ветку `N` «ничего не выбрано → первый слот».
     scene.deselect();
     assert_eq!(scene.selected(), None);

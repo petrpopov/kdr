@@ -8,19 +8,11 @@ use std::time::{Duration, Instant};
 
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
-use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::scene::{GpuFrame, GpuScene};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
-
-struct SilentPlayer;
-
-impl SoundPlayer for SilentPlayer {
-    fn play_oneshot(&self, _path: &std::path::Path) {}
-}
 
 #[test]
 #[ignore = "замер, не проверка"]
@@ -43,14 +35,8 @@ fn frame_h_house() {
         view_formats: &[],
     });
     let view = color.create_view(&Default::default());
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let one_frame = |scene: &mut GameScene| -> Duration {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
+        let mut ctx = kdgame::testkit::ctx();
         scene.tick(Duration::from_millis(16), &mut ctx);
         let start = Instant::now();
         let mut encoder = device.create_command_encoder(&Default::default());
