@@ -8,6 +8,7 @@
 //! and the shipped tree really does mix casing (`.SKIN`/`.skin`, `MechanicBot_lazy_01.SKEL`).
 
 use crate::common::game_dir;
+use crate::common::shipped_corpus::find_skin_files;
 use kdgame::data::tables::load_logic_table;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::items::DamageType;
@@ -39,22 +40,6 @@ fn species_basenames(root: &Path) -> BTreeSet<String> {
         }
     }
     names
-}
-
-/// Recursively collects every `.SKIN`-suffixed file (mirrors `tests/model_skn2.rs`'s
-/// `find_skin_files`).
-fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skin_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skin") {
-            out.push(path);
-        }
-    }
 }
 
 /// Maps a lower-cased `.SKIN` basename to every shipped path sharing it. 78 basenames collide

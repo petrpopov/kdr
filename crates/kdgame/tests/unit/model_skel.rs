@@ -8,30 +8,14 @@
 //! case-insensitive match, matching how the format was measured while pinning it.
 
 use crate::common::data_unpacked_dir;
+use crate::common::shipped_corpus::find_skel_files;
 use kdgame::model::skel::{Skel, SkelErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Measured directly against the shipped corpus: `datavz/Animations/Anims` (1167) +
 /// `kdr_animations/Animations/anims` (1294). See `SKEL-FORMAT.md`'s "Where the corpus lives"
 /// section for how that split was found.
 const SHIPPED_SKEL_FILES: usize = 2461;
-
-/// All shipped `.SKEL` files, found case-insensitively (see module doc). Walks the whole
-/// `Data_unpacked` tree rather than a single subdirectory because the corpus is split across two
-/// top-level directories.
-fn find_skel_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skel_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skel") {
-            out.push(path);
-        }
-    }
-}
 
 fn skel_files() -> Vec<PathBuf> {
     let root = data_unpacked_dir();

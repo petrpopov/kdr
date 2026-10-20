@@ -7,7 +7,8 @@
 //! дать связное человеческое тело с измеренной ограничивающей коробкой и распределением длин рёбер.
 
 use crate::common::require_game_dir;
-use std::path::{Path, PathBuf};
+use crate::common::shipped_corpus::find_skin_files;
+use std::path::PathBuf;
 
 use glam::Vec3;
 use kdgame::model::pose::Clip;
@@ -17,22 +18,6 @@ use kdgame::model::skn2::Skin;
 
 fn game_dir() -> Option<PathBuf> {
     Some(require_game_dir())
-}
-
-/// Recursively collects every `.SKIN`-suffixed file (case-insensitive — the shipped tree mixes
-/// `.SKIN` and `.skin`), matching `tests/model_skn2.rs`'s own corpus walk.
-fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skin_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skin") {
-            out.push(path);
-        }
-    }
 }
 
 // Whole-corpus gate

@@ -8,9 +8,9 @@
 //! either direction shows up as a changed number.
 
 use crate::common::game_dir;
+use crate::common::shipped_corpus::find_skin_files;
 use kdgame::level::assets::LevelAssets;
 use kdgame::model::skn2::{Skin, SkinErrorKind};
-use std::path::{Path, PathBuf};
 
 // Byte builder: assembles a well-formed (or deliberately broken) `.SKIN` buffer field by field,
 // mirroring `crates/vis_mesh/recon/SKN2-FORMAT.md` exactly so each test can break exactly one field.
@@ -501,23 +501,6 @@ fn bone_names_deduplicates_across_vertices_and_skips_empty_slots() {
 }
 
 // Real-data corpus gate
-
-/// Recursively collects every `.SKIN`-suffixed file (case-insensitive, as the shipped tree mixes
-/// `.SKIN` and `.skin`) under `root`. No `WalkDir` dependency in this crate, so this is hand-rolled;
-/// small enough not to need one for 614 files.
-fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skin_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skin") {
-            out.push(path);
-        }
-    }
-}
 
 /// The real gate: every `.SKIN` file across the WHOLE shipped tree (not just the 203-file
 /// `datavz/**/Skins/` subset the format document scoped its own validation to), read to exact EOF

@@ -8,6 +8,7 @@
 //! matching) was run over the real corpus before this reader was written, to know what to expect.
 
 use crate::common::game_dir;
+use crate::common::shipped_corpus::find_skel_files;
 use kdgame::data::table::Table;
 use kdgame::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
 use std::collections::BTreeSet;
@@ -31,23 +32,6 @@ fn species_files(root: &Path) -> Vec<PathBuf> {
     }
     files.sort();
     files
-}
-
-/// Recursively collects every `.SKEL`-suffixed file (case-insensitive: the shipped tree mixes
-/// `.SKEL` and `.skel`, measured 2410 vs 51) under `root`. Mirrors `model_skn2.rs`'s
-/// `find_skin_files` exactly — same reasoning (614/2461 files, no `WalkDir` dependency needed).
-fn find_skel_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skel_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skel") {
-            out.push(path);
-        }
-    }
 }
 
 /// A clip reference's basename: the task's own framing ("В именах клипов встречается слэш ... это

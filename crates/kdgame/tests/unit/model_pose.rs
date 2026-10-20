@@ -10,10 +10,11 @@
 //! перестав читать один из двух массивов ключей), не проскочит.
 
 use crate::common::data_unpacked_dir;
+use crate::common::shipped_corpus::find_skel_files;
 use kdgame::model::pose::Clip;
 use kdgame::model::skel::Skel;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Same measured total as `tests/model_skel.rs`: `datavz/Animations/Anims` (1167) +
 /// `kdr_animations/Animations/anims` (1294).
@@ -22,20 +23,6 @@ const SHIPPED_SKEL_FILES: usize = 2461;
 /// Measured while pinning `Clip::duration`'s "genuinely static single-pose clip" behavior — see
 /// this file's module doc.
 const SHIPPED_ZERO_DURATION_CLIPS: usize = 28;
-
-fn find_skel_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skel_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skel") {
-            out.push(path);
-        }
-    }
-}
 
 fn skel_files() -> Vec<PathBuf> {
     let root = data_unpacked_dir();

@@ -12,6 +12,7 @@ pub mod gpu;
 pub mod paths;
 pub mod scene;
 pub mod skip;
+pub mod unit_inv;
 
 pub use audio::{audio_lock, audio_singleton, hold_audio_for_test, holds_audio};
 pub use paths::{
@@ -24,3 +25,4 @@ pub use scene::{
     mouse_event, press_key, quiet_after_load, right_mouse_event, run_frames, run_frames_dt, send,
     text, tick, DT,
 };
+pub use unit_inv::shipped_unit_inv;

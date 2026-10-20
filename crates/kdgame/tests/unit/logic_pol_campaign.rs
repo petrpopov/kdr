@@ -232,14 +232,7 @@ fn shipped_levels(base: &Path) -> LevelTable {
 
 /// Золотая таблица `oracle/gold/level_gates.tsv`, снятая `tools/gen_gold_level_gates.py`.
 fn gold() -> Vec<Vec<String>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("oracle/gold/level_gates.tsv");
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|err| panic!("нет золотой таблицы {path:?}: {err}"));
-    text.lines()
-        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
-        .skip(1)
-        .map(|line| line.split('\t').map(str::to_owned).collect())
-        .collect()
+    crate::common::gold("level_gates.tsv")
 }
 
 // 1. золотая таблица выходов

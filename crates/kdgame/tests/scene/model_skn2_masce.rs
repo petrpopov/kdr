@@ -7,7 +7,7 @@
 //! multi-bone, so the rigid one-`Shape`-per-`Node` `MASCEV04` model cannot keep a skeleton).
 
 use crate::common::game_dir;
-use std::path::{Path, PathBuf};
+use crate::common::shipped_corpus::find_skin_files;
 
 use kdgame::model::pose::Clip;
 use kdgame::model::skel::{Skel, Track};
@@ -19,20 +19,6 @@ use vis_mesh::mesh::Mesh as VisMesh;
 /// legacy binary `SKIN\0` files whose transcoded skinning section carries the same shape. The
 /// plain-text `"Skin "` skins (2) stay foreign and are skipped.
 const SHIPPED_PARSED_FILES: usize = 612;
-
-fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            find_skin_files(&path, out);
-        } else if crate::common::shipped_corpus::is_data_file(&path, "skin") {
-            out.push(path);
-        }
-    }
-}
 
 /// A clip with no bones at all — see the module doc for why this is the corpus pose.
 fn empty_clip() -> Clip {
