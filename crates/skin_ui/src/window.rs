@@ -2101,7 +2101,12 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             .with_resizable(self.policy.resizable)
             .with_maximized(self.policy.maximized && !self.policy.fullscreen)
             .with_fullscreen(fullscreen)
-            .with_title("KDRPort")
+            // Отладочная сборка грузит уровни в 2–3 раза дольше release — подписать, чтобы не путать с регрессией.
+            .with_title(if cfg!(debug_assertions) {
+                "KDRPort [DEBUG]"
+            } else {
+                "KDRPort"
+            })
             .with_window_icon(self.policy.icon_png.and_then(decode_icon))
             .with_inner_size(winit::dpi::LogicalSize::new(w, h))
             // Окно меньше холста меню (800×600) не растягивают: ниже него целого масштаба нет.

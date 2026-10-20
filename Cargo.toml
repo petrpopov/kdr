@@ -106,10 +106,11 @@ opt-level = 3
 [profile.dev.package.bink]
 opt-level = 3
 
-# Сам kdgame — лёгкая оптимизация: загрузка h_house 2,8 с -> 0,9 с. Проверки те же.
-# Для пошаговой отладки — профиль `debugging` ниже.
+# Сам kdgame — оптимизация 2: на 1 загрузка в dev была в 2,5–3 раза дольше release
+# (h_house 1,3 с против 0,5 с), владелец принимал это за регрессию. Пересборка после
+# правки 4,4 с -> 6,5 с. Проверки переполнения те же. Для пошаговой отладки — `debugging`.
 [profile.dev.package.kdgame]
-opt-level = 1
+opt-level = 2
 
 # Режим для пошаговой отладки в lldb: всё без оптимизации, полная отладочная информация.
 #   cargo run --profile debugging -p kdr-game --bin kdrport -- ...
