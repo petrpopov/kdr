@@ -157,6 +157,46 @@ fn kill_takes_the_shot_death_path_so_scripts_and_experience_see_it() {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
+fn kill_takes_several_ids_and_kill_all_enemies_empties_the_enemy_roster() {
+    kdr112_reset();
+    let mut house = real_level("h_sandbox");
+    let Some(mut prison) = house.arrive_at_named_level("prison", None) else {
+        panic!("prison must load as a named-level destination");
+    };
+    kdr112_settle(&mut prison, 200);
+    let enemies: Vec<String> = prison
+        .bodies()
+        .filter(|(number, body)| {
+            body.team != squad::PLAYER_TEAM
+                && !body.is_gone()
+                && body.corpse.is_none()
+                && prison.is_hostile_to_player(*number)
+        })
+        .map(|(number, _)| prison.body_id(number))
+        .collect();
+    assert!(enemies.len() >= 3, "СТЕНД: на prison хотя бы три врага");
+
+    let output = run(
+        &mut prison,
+        &format!("kill {} {} нет_такого", enemies[0], enemies[1]),
+    );
+    assert_eq!(output.matches(" убит:").count(), 2, "{output}");
+    assert!(output.contains("убито: 2"), "{output}");
+    assert!(
+        output.contains("ошибка: нет_такого"),
+        "плохой id не мешает остальным: {output}"
+    );
+
+    let output = run(&mut prison, "kill_all_enemies");
+    assert!(output.contains(" убит:"), "{output}");
+    kdr112_run_frames(&mut prison, 5);
+    assert_eq!(count_of(&run(&mut prison, "all_enemies")), 0);
+    let again = run(&mut prison, "kill_all_enemies");
+    assert!(again.contains("живых врагов на карте нет"), "{again}");
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
 fn peace_and_war_rewrite_relations_like_the_script_verb_and_forgive_kills() {
     kdr112_reset();
     let mut house = real_level("h_sandbox");

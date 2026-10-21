@@ -685,6 +685,7 @@ mod tests {
             "set",
             "heal",
             "kill",
+            "kill_all_enemies",
             "life",
             "ap",
             "peace",

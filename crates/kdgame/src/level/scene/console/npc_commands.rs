@@ -58,9 +58,15 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "kill",
-        usage: "kill <id>",
-        help: "убить NPC как выстрелом отряда: смерть видят скрипты, квесты, опыт, добыча",
+        usage: "kill <id> [id ...]",
+        help: "убить NPC как выстрелом отряда: смерть видят скрипты, квесты, опыт, добыча; можно несколько id",
         run: kill,
+    },
+    Command {
+        name: "kill_all_enemies",
+        usage: "kill_all_enemies",
+        help: "убить всех живых врагов карты (как all_enemies, и невидимых) тем же путём, что kill",
+        run: kill_all_enemies,
     },
     Command {
         name: "life",
@@ -289,15 +295,59 @@ fn heal(scene: &mut GameScene, args: &[&str]) -> Reply {
 }
 
 fn kill(scene: &mut GameScene, args: &[&str]) -> Reply {
-    let [who] = args else {
-        return Err("kill <id> (id — из all_npcs/team)".to_owned());
-    };
-    let number = scene.resolve_body(who)?;
-    let id = scene.body_id(number);
-    scene.cheat_kill(number)?;
-    Ok(vec![format!(
-        "{id} убит: путь смерти от выстрела (оповещения, опыт, добыча)"
-    )])
+    if args.is_empty() {
+        return Err("kill <id> [id ...] (id — из all_npcs/team)".to_owned());
+    }
+    // Номера снимаются до первого убийства: смерть меняет отношения фракций и составы.
+    let mut errors = Vec::new();
+    let mut numbers = Vec::new();
+    for who in args {
+        match scene.resolve_body(who) {
+            Ok(number) if !numbers.contains(&number) => numbers.push(number),
+            Ok(_) => {}
+            Err(error) => errors.push(format!("{who}: {error}")),
+        }
+    }
+    kill_each(scene, numbers, errors)
+}
+
+fn kill_all_enemies(scene: &mut GameScene, args: &[&str]) -> Reply {
+    if !args.is_empty() {
+        return Err("kill_all_enemies — без аргументов".to_owned());
+    }
+    let numbers: Vec<usize> = scene
+        .bodies()
+        .filter(|(number, body)| {
+            alive(body) && !is_squad(body) && scene.is_hostile_to_player(*number)
+        })
+        .map(|(number, _)| number)
+        .collect();
+    if numbers.is_empty() {
+        return Ok(vec!["живых врагов на карте нет".to_owned()]);
+    }
+    kill_each(scene, numbers, Vec::new())
+}
+
+/// Общая часть `kill`/`kill_all_enemies`: каждое тело — через [`GameScene::cheat_kill`]; ошибка одного не останавливает остальных, но если не убит никто — это ошибка команды.
+fn kill_each(scene: &mut GameScene, numbers: Vec<usize>, mut errors: Vec<String>) -> Reply {
+    let mut lines = Vec::new();
+    for number in numbers {
+        let id = scene.body_id(number);
+        match scene.cheat_kill(number) {
+            Ok(()) => lines.push(format!(
+                "{id} убит: путь смерти от выстрела (оповещения, опыт, добыча)"
+            )),
+            Err(error) => errors.push(format!("{id}: {error}")),
+        }
+    }
+    if lines.is_empty() {
+        return Err(errors.join("; "));
+    }
+    if lines.len() > 1 {
+        lines.push(format!("убито: {}", lines.len()));
+    }
+    lines.extend(errors.into_iter().map(|error| format!("ошибка: {error}")));
+    Ok(lines)
 }
 
 fn life(scene: &mut GameScene, args: &[&str]) -> Reply {
