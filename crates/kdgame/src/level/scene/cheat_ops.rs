@@ -71,6 +71,20 @@ impl GameScene {
         self.wound_channels_after_health_change(number, delta, after);
     }
 
+    /// Начислить опыт тем же путём, что раздача за убийство и скрипт `exp(N)` (`Experience::give` ≙ `sub_514190`, пороги сцены, `levelup_rise` тела): подъём уровня платит очки развития и играет звук подъёма.
+    pub(in crate::level::scene) fn cheat_give_experience(&mut self, number: usize, delta: i32) {
+        let thresholds = self.level.level_thresholds.clone();
+        let Some(placement) = self.try_body_mut(number) else {
+            return;
+        };
+        let rise = placement.levelup_rise;
+        let Some(pool) = placement.experience.as_mut() else {
+            return;
+        };
+        let raised = pool.give(&thresholds, delta, rise);
+        self.play_levelup_if_raised(number, raised);
+    }
+
     /// Убить тело ТЕМ ЖЕ путём, что смерть от выстрела: пул ОЗ обнуляется писателем здоровья ([`Self::apply_bullet_damage`]), затем [`Self::retire_dead_body`] — оповещения `3`/`6` (триггеры `on_dead`/`dead(X)`, наблюдатель цели `eliminate`, счётчики убитых), опыт, мораль, лут, стратегия гибели. Убийца — первый живой боец отряда (опыт и «игрок убил рядового фракции» засчитываются, как от его выстрела), кроме случая, когда убивают самого отрядного.
     pub(in crate::level::scene) fn cheat_kill(&mut self, number: usize) -> Result<(), String> {
         self.cheat_alive(number)?;

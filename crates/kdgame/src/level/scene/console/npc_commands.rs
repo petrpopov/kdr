@@ -112,6 +112,12 @@ pub(super) const COMMANDS: &[Command] = &[
         run: set_stat,
     },
     Command {
+        name: "exp",
+        usage: "exp [N|+N|-N] [id|team]",
+        help: "очки опыта: показать, поставить N или добавить +N (уровни и очки развития растут, как от опыта в игре); team — весь отряд",
+        run: exp,
+    },
+    Command {
         name: "free_edit",
         usage: "free_edit [on|off]",
         help: "свободная правка характеристик на листе персонажа: кнопки +/- без очков развития и выше потолков (0..999, здоровье от 1); без аргумента показывает состояние; до выхода из игры",
@@ -546,6 +552,74 @@ fn stats(scene: &mut GameScene, args: &[&str]) -> Reply {
         lines.push(format!("  очки хода сейчас {mp}"));
     }
     lines.push("поставить: set_stat <имя> <0..999> [id]".to_owned());
+    Ok(lines)
+}
+
+/// Опыт бойца: показать (без числа), поставить `N` или сдвинуть `+N`/`-N`. Прибавка идёт тем же начислением, что раздача опыта в игре (`Experience::give` ≙ `sub_514190`): уровни растут по порогам, очки развития начисляются, звучит подъём уровня. Уменьшение снижает только накопленный опыт — уровень и очки остаются (у оригинала опыт вниз уровень не отнимает).
+fn exp(scene: &mut GameScene, args: &[&str]) -> Reply {
+    let usage = "exp [N|+N|-N] [id|team]";
+    let is_number = |word: &str| {
+        let digits = word.trim_start_matches(['+', '-']);
+        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+    };
+    let (value, who) = match args {
+        [] => (None, None),
+        [word] if is_number(word) => (Some(*word), None),
+        [who] => (None, Some(*who)),
+        [value, who] if is_number(value) => (Some(*value), Some(*who)),
+        _ => return Err(usage.to_owned()),
+    };
+    let numbers: Vec<usize> = if who == Some("team") {
+        scene
+            .bodies()
+            .filter(|(_, body)| alive(body) && is_squad(body) && body.experience.is_some())
+            .map(|(number, _)| number)
+            .collect()
+    } else {
+        vec![scene.target_or_default(who.as_ref())?]
+    };
+    let mut lines = Vec::new();
+    for number in numbers {
+        let id = scene.body_id(number);
+        let Some(before) = scene.try_body(number).and_then(|body| body.experience) else {
+            return Err(format!("{id}: опыта нет (не человек)"));
+        };
+        let Some(word) = value else {
+            lines.push(format!(
+                "{id}: опыт {} уровень {} свободных очков {}",
+                before.exp, before.level, before.free_points
+            ));
+            continue;
+        };
+        let parsed: i32 = word
+            .parse()
+            .map_err(|_| format!("«{word}» — не число; {usage}"))?;
+        let target = if word.starts_with(['+', '-']) {
+            before.exp.saturating_add(parsed)
+        } else {
+            parsed
+        }
+        .max(0);
+        if target >= before.exp {
+            scene.cheat_give_experience(number, target - before.exp);
+        } else if let Some(pool) = scene
+            .try_body_mut(number)
+            .and_then(|body| body.experience.as_mut())
+        {
+            pool.exp = target;
+        }
+        let after = scene
+            .try_body(number)
+            .and_then(|body| body.experience)
+            .unwrap_or(before);
+        lines.push(format!(
+            "{id}: опыт {} -> {}, уровень {} -> {}, свободных очков {} -> {}",
+            before.exp, after.exp, before.level, after.level, before.free_points, after.free_points
+        ));
+    }
+    if lines.is_empty() {
+        return Err("в отряде нет бойцов с опытом".to_owned());
+    }
     Ok(lines)
 }
 

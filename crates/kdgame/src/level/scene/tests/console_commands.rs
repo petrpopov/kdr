@@ -700,3 +700,39 @@ fn trust_service_and_prestige_commands_drive_the_power_of_law_counters() {
     assert!(lines.contains("Служба: 10"), "{lines}");
     assert!(lines.contains("Престиж: 7"), "{lines}");
 }
+
+/// `exp`: показ, прибавка тем же начислением, что в игре (уровни и очки развития растут), установка вниз — только накопленный опыт; `team` — весь отряд.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn exp_shows_adds_and_sets_experience_through_the_game_writer() {
+    let mut scene = real_level("h_house");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    let id = scene.body_id(fighter);
+    let before = scene.body(fighter).experience.expect("у бойца есть опыт");
+
+    let shown = run(&mut scene, &format!("exp {id}"));
+    assert!(shown.contains(&format!("опыт {}", before.exp)), "{shown}");
+
+    run(&mut scene, &format!("exp +100000 {id}"));
+    let raised = scene.body(fighter).experience.expect("опыт");
+    assert_eq!(raised.exp, before.exp + 100_000);
+    assert!(
+        raised.level > before.level,
+        "уровень вырос: {before:?} -> {raised:?}"
+    );
+    assert!(
+        raised.free_points > before.free_points,
+        "очки развития начислены"
+    );
+
+    run(&mut scene, &format!("exp 5 {id}"));
+    let lowered = scene.body(fighter).experience.expect("опыт");
+    assert_eq!(lowered.exp, 5);
+    assert_eq!(lowered.level, raised.level, "уровень опыт вниз не отнимает");
+
+    let team = run(&mut scene, "exp +10 team");
+    assert!(team.contains(&id), "{team}");
+    assert_eq!(scene.body(fighter).experience.map(|e| e.exp), Some(15));
+    assert!(run(&mut scene, "exp abc").contains("ошибка"));
+}
