@@ -236,6 +236,7 @@ fn main() {
             resistances: Resistances::default(),
             health: Health::full(TARGET_HP),
             vehicle: false,
+            volume: None,
         })
         .collect();
 

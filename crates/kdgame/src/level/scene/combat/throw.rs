@@ -726,6 +726,8 @@ impl GameScene {
                 resistances: placement.resistances,
                 health: placement.health.unwrap_or(health::Health::full(0)),
                 vehicle: placement.is_vehicle,
+                // Ящик позы — тот же, что ловит пулю ([`Self::bullet_body`]); без позы — цилиндр наведения.
+                volume: self.bullet_body(index, placement.position).posed,
             })
             .collect();
         let mut hits = blast::deliver(&blast, inv, &targets);

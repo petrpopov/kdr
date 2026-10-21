@@ -373,3 +373,37 @@ fn a_destroyed_block_stops_neither_the_rocket_nor_the_line_of_fire() {
         line(&scene)
     );
 }
+
+/// Взрыв меряет расстояние до ящика ПОЗЫ тела, а не до цилиндра человека у ног ({ДИЗ sub_401760 0x4017F0..0x401887}: мировой ящик сущности `entity+0x214..+0x22C`). {ДАН} Лог 2026-10-21 14-04-50, `c_road44`: девять снарядов `storm_tank` (радиус 2) рвутся на корпусе `battlemaster` в 3 м над его ногами — «0 bodies caught», робот без урона. Здесь корпус — ящик 4×4×4 над ногами цели, разрыв на его грани в 3.5 м над ногами (до старого цилиндра — больше 2 м).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_shell_bursting_on_a_tall_hull_catches_the_hull() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let target = squad_body(&scene);
+    let thrower = scene
+        .body_numbers()
+        .find(|&n| n != target && scene.body(n).health.is_some())
+        .expect("второе живое тело");
+    let feet = Vec3::from_array(scene.body(target).position);
+    pose_as_box(
+        &mut scene,
+        target,
+        feet - Vec3::new(2.0, 2.0, 0.0),
+        feet + Vec3::new(2.0, 2.0, 4.0),
+    );
+    scene.body_mut(target).health = Some(crate::logic::health::Health::full(500));
+    let burst = feet + Vec3::new(1.9, 0.0, 3.5);
+    scene.debug_detonate_blast(
+        thrower,
+        burst.to_array(),
+        2.0,
+        [(1, 25.0), (0, 0.0), (0, 0.0)],
+    );
+    let hp = scene.body(target).health.map(|health| health.current);
+    assert_eq!(
+        hp,
+        Some(475),
+        "разрыв на корпусе бьёт корпус полной силой (дальность до ящика 0): ОЗ {hp:?}"
+    );
+}

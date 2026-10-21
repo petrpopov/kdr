@@ -440,6 +440,8 @@ impl GameScene {
                 resistances: placement.resistances,
                 health: placement.health.unwrap_or_else(|| health::Health::full(0)),
                 vehicle: placement.is_vehicle,
+                // Ящик позы, как у взрыва гранаты/снаряда ([`Self::detonate_blast`]).
+                volume: self.bullet_body(index, placement.position).posed,
             })
             .collect();
         let mut hits = crate::logic::blast::deliver(&blast, &inv, &targets);

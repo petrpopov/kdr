@@ -9,8 +9,8 @@ const SPANGLE_PARTS_PER_DENSITY: f32 = 30.0;
 /// Прибавка к числу искр `SpangleEffect`: `(int)(30·density + 5)` (ctor `sub_4E33D0`).
 const SPANGLE_COUNT_BASE: f32 = 5.0;
 
-/// Доля скорости полёта, которую частица несёт при рождении: `0.8·dir + W` у искр `SpangleEffect`
-/// и `0.8·скорость_полёта + W` у шаров `LineBallEffect` (слот 10 обоих классов).
+/// Доля скорости полёта, которую частица несёт при рождении: `0.8·скорость_полёта + W` у искр
+/// `SpangleEffect` и у шаров `LineBallEffect` (слот 10 обоих классов).
 const VELOCITY_CARRY: f32 = 0.8;
 
 /// Доля жизни щита-вспышки на подъём яркости: до 20 % (слот 1 `sub_4EE070`).
@@ -38,10 +38,16 @@ const LINE_BALL_COUNT_BASE: f32 = 4.0;
 ///
 /// * `sub_4CAFC0` case 8: `Size VelFactor LifeTime`; ctor `sub_4E33D0`: счёт искр `(int)(30·density
 ///   + 5)` (не колонка); полёт `|to−from|/VelFactor`;
+/// * ctor: `+96..+104` = from, `+108..+116` = to, `+120..+128` = НОРМИРОВАННОЕ направление
+///   `(to−from)/|to−from|`, `+152` = полёт, `+160..+168` = скорость полёта `(to−from)/полёт`
+///   ({ДИЗ sub_4E33D0}: `this[30..32] = v31·(to−from)`, `v31 = 1/|to−from|`; `this[40..42] =
+///   (to−from)/this[38]`);
 /// * слот 10 `sub_4E4460`: искра: позиция = from, размер `(0.4 + 0.6·rand01)·Size`, жизнь `(0.4 +
-///   0.6·rand01)·LifeTime`, скорость `0.8·dir + W`, `W = (to.z·r2 − to.y·r1, to.x·r1 − to.z·r3,
-///   to.y·r3 − to.x·r2)`, `r ∈ [−2,2]` — «крест» из АБСОЛЮТНЫХ компонент `to` (разброс растёт с
-///   дальностью цели, как у оригинала);
+///   0.6·rand01)·LifeTime`, затем три жребия `a, b, c ∈ (−2, 2]` в этом порядке; скорость
+///   `0.8·скорость_полёта + W`, `W = (dir.z·b − dir.y·c, dir.x·c − dir.z·a, dir.y·a − dir.x·b)` —
+///   поперечный разброс из ЕДИНИЧНОГО направления (не больше `2√3` ед/с). Раньше порт брал
+///   абсолютные мировые координаты `to` и единичный `dir` в переносе: искры трассера танка
+///   разлетались «крестом» поперёк очереди со скоростью до ~180 ед/с;
 /// * слот 1 `sub_4E3FC0`: голова `from + скорость·elapsed`; искра `birth_pos +
 ///   скорость_искры·возраст`; возраст ≥ жизнь — РЕФОРН: `birth_pos = head − rand01·(head −
 ///   birth_pos_старое)`, счётчик в ноль; иначе +172 = 1;
@@ -70,7 +76,7 @@ pub(super) struct Spangle {
     pub(super) life: f32,
     /// `(0.4 + 0.6·rand01)·Size`.
     pub(super) size: f32,
-    /// `0.8·dir + W` (слот 10).
+    /// `0.8·скорость_полёта + W` (слот 10).
     pub(super) velocity: [f32; 3],
 }
 
@@ -103,24 +109,24 @@ impl SpangleSystem {
         let mut rng = Rng::new(seed);
         let sparks = (0..count)
             .map(|_| {
-                // Слот 10: три жребия [−2, 2] и жребии размера/жизни [0.4, 1.0).
-                let (r1, r2, r3) = (
+                // Слот 10 ({ДИЗ sub_4E4460}): жребии размера и жизни [0.4, 1.0), затем три жребия (−2, 2] — `v37`, `v36`, `v34`.
+                let size_roll = (ROLL_FLOOR + rng.unit() * ROLL_SPAN) * size;
+                let life_roll = (ROLL_FLOOR + rng.unit() * ROLL_SPAN) * life_time;
+                let (a, b, c) = (
                     rng.signed_unit() * 2.0,
                     rng.signed_unit() * 2.0,
                     rng.signed_unit() * 2.0,
                 );
-                let scale = ROLL_FLOOR + rng.unit() * ROLL_SPAN;
-                let size_roll = scale * size;
-                let life_roll = (ROLL_FLOOR + rng.unit() * ROLL_SPAN) * life_time;
                 Spangle {
                     birth_pos: from,
                     birth: 0.0,
                     life: life_roll,
                     size: size_roll,
+                    // `+160..+168` (скорость полёта) × 0.8 плюс `dir × (a, b, c)` по `+120..+128`.
                     velocity: [
-                        VELOCITY_CARRY * dir[0] + to[2] * r2 - to[1] * r1,
-                        VELOCITY_CARRY * dir[1] + to[0] * r1 - to[2] * r3,
-                        VELOCITY_CARRY * dir[2] + to[1] * r3 - to[0] * r2,
+                        VELOCITY_CARRY * velocity[0] + dir[2] * b - dir[1] * c,
+                        VELOCITY_CARRY * velocity[1] + dir[0] * c - dir[2] * a,
+                        VELOCITY_CARRY * velocity[2] + dir[1] * a - dir[0] * b,
                     ],
                 }
             })

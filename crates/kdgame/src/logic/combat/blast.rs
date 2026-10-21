@@ -100,6 +100,8 @@ pub struct BlastTarget {
     pub health: Health,
     /// Цель — техника: посетитель дамагера `sub_585100` берёт только первую запись (в ОЗ, вид не читается), записи 2-3 (шок, электричество) технике ничего не делают ([`damage::apply_tech_block`] — та же развилка у пули).
     pub vehicle: bool,
+    /// Мировой ящик тела `(низ, верх)`, до которого взрыв меряет расстояние: у оригинала — `entity+0x214..+0x22C` ({ДИЗ sub_401760 0x4017F0..0x401887}), ящик модели в мировой матрице тела (`sub_44B470`). Порт кладёт сюда ящик ПОЗЫ (габарит треугольников, по которым ходит пуля, [`crate::logic::pick::BodyCandidate::posed`]); `None` — позы нет (безоконный прогон), запасной цилиндр наведения ([`body_volume`]).
+    pub volume: Option<([f32; 3], [f32; 3])>,
 }
 
 /// Что взрыв сделал с одним телом. Тела за радиусом взрыва в результате не появляются вовсе.
@@ -142,7 +144,7 @@ fn damage_type_of_kind(kind: i32) -> DamageType {
 }
 
 /// Нижний и верхний угол объёма тела, до которого взрыв меряет расстояние: цилиндр наведения ([`BODY_PICK_RADIUS`], [`BODY_PICK_HEIGHT`]) от ступней, описанный осевым боксом.
-/// {ПСК sub_401760} `0x4017F0..0x401887`: оригинал меряет до мирового AABB тела (`entity+0x214..+0x22C`, его строит `sub_44B470` из локального бокса модели), а не до точки ног. {ВЫВ} Размеры бокса модели порт не читает и берёт замеренный объём наведения.
+/// {ПСК sub_401760} `0x4017F0..0x401887`: оригинал меряет до мирового AABB тела (`entity+0x214..+0x22C`, его строит `sub_44B470` из локального бокса модели), а не до точки ног. Это ЗАПАСНОЙ объём — для цели без ящика позы ([`BlastTarget::volume`]): у крупной техники (`battlemaster`, корпус на 3 м над ногами) цилиндр человека не доставал до точки разрыва на корпусе, и снаряд, попавший в робота, «не ловил никого».
 fn body_volume(position: [f32; 3]) -> ([f32; 3], [f32; 3]) {
     (
         [
@@ -166,7 +168,9 @@ pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<Bla
     let mut hits = Vec::new();
 
     for target in targets {
-        let (low, high) = body_volume(target.position);
+        let (low, high) = target
+            .volume
+            .unwrap_or_else(|| body_volume(target.position));
         let distance = explosion::distance_to_box(blast.point, low, high);
         if !explosion::reaches(distance, blast.radius) {
             continue;
