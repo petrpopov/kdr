@@ -539,11 +539,10 @@ impl LoadStages<'_> {
                 lift_cells
                     .names()
                     .map(|name| format!(
-                        "{name} ({}+{})",
+                        "{name} ({})",
                         lift_cells
                             .group(name)
-                            .map_or(0, |group| group.platform.len()),
-                        lift_cells.group(name).map_or(0, |group| group.shaft.len())
+                            .map_or(0, |group| group.platform.len())
                     ))
                     .collect::<Vec<_>>()
                     .join(", ")

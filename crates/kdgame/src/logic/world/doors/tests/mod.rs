@@ -245,6 +245,27 @@ fn a_lift_is_not_a_door_even_though_it_names_an_object() {
 }
 
 #[test]
+fn a_height_name_without_dynheight_is_not_a_lift() {
+    // `battlemasters_factory` (ВЗ): рядом с дверью `DOOR08` клетки несут `HeightObjName:door08` при `DynHeight:0`.
+    // Лифт-двойник с именем двери перехватывал клик и юз — из зала высадки было не выйти.
+    let mut grid = grid_with_a_door_and_a_lift();
+    grid.properties.push(HexProperty {
+        height_object_name: "door4".to_owned(),
+        ..HexProperty::default()
+    });
+    let junk = grid.index(2, 1).unwrap();
+    grid.hexes[junk].property = Some(2);
+    let lifts = LiftCells::from_grid(&grid);
+    assert_eq!(lifts.names().collect::<Vec<_>>(), ["lift"]);
+    assert!(lifts.group("door4").is_none());
+    assert_eq!(lifts.group("lift").unwrap().platform, [(3, 1)]);
+    assert_eq!(
+        DoorCells::from_grid(&grid).names().collect::<Vec<_>>(),
+        ["door4"]
+    );
+}
+
+#[test]
 fn sealing_shuts_the_doors_and_leaves_everything_else_alone() {
     // Хвост `sub_436100`: полностью проходимый гекс двери после сборки уровня непроходим; гекс лифта нетронут.
     use crate::logic::hex::edge_passable;

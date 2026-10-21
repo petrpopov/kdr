@@ -214,13 +214,11 @@ pub fn write_edges(grid: &mut Grid, cells: &[(usize, usize)], open: bool) {
 /// `sub_437920`, слот 6 `sub_4379C0` → `sub_437A10` «перестановка клеток между этажами»).
 /// Перестановка `sub_437A10`: высота клеток платформы становится целевой (`a4` = Z дорожки, `owner+108 → +2436`, не «индекс этажа»),
 /// затем по [`LiftEdge`] пишутся рёбра: открыто при разнице высот не больше допуска. Конструктор `sub_437550` зовёт её ОДИН РАЗ при создании: авторские рёбра платформы в `.grid` не годятся (у `freezone` платформа закрыта к земле и открыта к верхнему этажу). Лифты на 6 картах; на
-/// `h_house` два блока `lift1`: `DynHeight:1` (платформа) и `0` (шахта).
+/// `h_house` два блока `lift1`: `DynHeight:1` (платформа) и `0` (в реестр не входит).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LiftGroup {
     /// `DynHeight:1`: платформа, высота клеток меняется вместе с лифтом.
     pub platform: Vec<(usize, usize)>,
-    /// `DynHeight:0` при непустом `HeightObjName`: шахта/этажные блоки, высоту не меняют.
-    pub shaft: Vec<(usize, usize)>,
     /// Рёбра между клеткой платформы и соседом ДРУГОГО блока свойств, в порядке загрузчика (`sub_532750`: на каждую клетку платформы шесть направлений, прямое и встречное ребро подряд).
     pub edges: Vec<LiftEdge>,
 }
@@ -240,7 +238,8 @@ pub struct LiftCells {
 }
 
 impl LiftCells {
-    /// Собрать из сетки: блок с непустым `height_object_name` входит в группу своего имени, платформа/шахта по `dynamic_height`.
+    /// Собрать из сетки: клетка с `dynamic_height` и непустым `height_object_name` входит в платформу лифта своего имени.
+    /// Клетка с `DynHeight:0` в реестр не попадает даже с именем ({ДИЗ sub_532750: вставка в карту лифтов под `if (*(v74 + 17))`}): на `battlemasters_factory` у дверей `DOOR08`/`DOOR09` такие клетки несут мусорные `HeightObjName:door08/door09`, и лифт без платформы перехватывал дверь.
     #[must_use]
     pub fn from_grid(grid: &Grid) -> Self {
         let mut lifts: BTreeMap<String, LiftGroup> = BTreeMap::new();
@@ -249,40 +248,34 @@ impl LiftCells {
                 let Some(name) = grid
                     .hex(x, y)
                     .and_then(|hex| grid.property_of(hex))
-                    .filter(|property| !property.height_object_name.is_empty())
+                    .filter(|property| {
+                        property.dynamic_height && !property.height_object_name.is_empty()
+                    })
                     .map(|property| property.height_object_name.to_ascii_lowercase())
                 else {
                     continue;
                 };
-                let dynamic = grid
-                    .hex(x, y)
-                    .and_then(|hex| grid.property_of(hex))
-                    .is_some_and(|property| property.dynamic_height);
                 let group = lifts.entry(name).or_default();
-                if dynamic {
-                    group.platform.push((x, y));
-                    // Сосед из другого блока свойств даёт два ребра подряд ({ДИЗ sub_532750: `v88 != v129[4]`}).
-                    let Some(from) = grid.index(x, y) else {
+                group.platform.push((x, y));
+                // Сосед из другого блока свойств даёт два ребра подряд ({ДИЗ sub_532750: `v88 != v129[4]`}).
+                let Some(from) = grid.index(x, y) else {
+                    continue;
+                };
+                for dir in 0..EDGES {
+                    let Some(to) =
+                        hex::neighbour(x, y, dir).and_then(|(nx, ny)| grid.index(nx, ny))
+                    else {
                         continue;
                     };
-                    for dir in 0..EDGES {
-                        let Some(to) =
-                            hex::neighbour(x, y, dir).and_then(|(nx, ny)| grid.index(nx, ny))
-                        else {
-                            continue;
-                        };
-                        if grid.hexes[to].property == grid.hexes[from].property {
-                            continue;
-                        }
-                        group.edges.push(LiftEdge { from, to, dir });
-                        group.edges.push(LiftEdge {
-                            from: to,
-                            to: from,
-                            dir: hex::opposite(dir),
-                        });
+                    if grid.hexes[to].property == grid.hexes[from].property {
+                        continue;
                     }
-                } else {
-                    group.shaft.push((x, y));
+                    group.edges.push(LiftEdge { from, to, dir });
+                    group.edges.push(LiftEdge {
+                        from: to,
+                        to: from,
+                        dir: hex::opposite(dir),
+                    });
                 }
             }
         }
