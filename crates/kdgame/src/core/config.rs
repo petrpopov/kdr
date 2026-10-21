@@ -180,7 +180,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_CLOSE_OPEN_DOORS_KEY`] — YOLO: щелчок «использовать» по створке открытой двери закрывает её (`0`: над открытой дверью курсор-стрелка, щелчок ничего не делает, как в оригинале);
 /// * [`YOLO_BUY_TO_BACKPACK_KEY`] — YOLO: купленное ложится сразу в рюкзак покупателя, если там есть место (`0`: на прилавок, как в оригинале);
 /// * [`YOLO_AUTO_SORT_KEY`] — YOLO: предмет с земли или от торговца укладывает рюкзак плотно и склеивает обоймы, в том числе когда без перекладки места нет (`0`: как в оригинале);
-/// * [`YOLO_SORT_HOTKEY_KEY`] — YOLO: Ctrl/Cmd+S при открытом инвентаре уплотняет рюкзак и карманы выбранного бойца (`0`: клавиша ничего не делает);
+/// * [`YOLO_SORT_HOTKEY_KEY`] — YOLO: Ctrl/Cmd+S при открытом инвентаре раскладывает рюкзак и карманы выбранного бойца заново (нужное — в карманы) (`0`: клавиша ничего не делает);
 /// * [`CONSOLE_ENABLED_KEY`] — консоль на тильде доступна и без режима разработчика (`0`: только в режиме разработчика);
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
@@ -368,7 +368,7 @@ pub const YOLO_CLOSE_OPEN_DOORS_KEY: &str = "port.yolo.close_open_doors";
 pub const YOLO_BUY_TO_BACKPACK_KEY: &str = "port.yolo.buy_to_backpack";
 /// Ключ порта: YOLO «автосортировка рюкзака», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и [`crate::logic::backpack_pack`].
 pub const YOLO_AUTO_SORT_KEY: &str = "port.yolo.auto_sort";
-/// Ключ порта: YOLO «сортировка инвентаря клавишей» (действие `sort_inventory`, Ctrl/Cmd+S), см. [`crate::core::yolo::flag`] и [`crate::logic::backpack_pack::repack_groups`].
+/// Ключ порта: YOLO «сортировка инвентаря клавишей» (действие `sort_inventory`, Ctrl/Cmd+S), см. [`crate::core::yolo::flag`] и [`crate::logic::backpack_pack::repack_with_pockets`].
 pub const YOLO_SORT_HOTKEY_KEY: &str = "port.yolo.sort_hotkey";
 
 /// Ключ порта (YOLO): способ поиска маршрута: `0` — спуск по волне как у оригинала, `1` — A*, `2` — меньше поворотов, см. [`crate::logic::path::PathAlgo`]. Действует только при [`YOLO_ENABLED_KEY`].

@@ -6,7 +6,7 @@ use crate::level::scene::*;
 use crate::logic::death::Group;
 use crate::logic::slots::{SlotDef, INVENTORY_SLOT_BINDINGS, TRADE_SLOT_BINDINGS};
 
-/// Группы, которые уплотняет клавиша: сначала карманы — их обоймы при склейке остаются полными.
+/// Группы, которые уплотняет клавиша: карманы и рюкзак, вещи переезжают между ними.
 const SORTED_POCKETS: [Group; 3] = [Group::KneeLeft, Group::KneeRight, Group::Backpack];
 
 /// Номер строки раскладки, в которую привязка кладёт группу хранилища `group`; номер раскладки равен номеру привязки, пока каждая привязка разрешается (см. [`crate::logic::slot_view::SlotItem::group`]).
@@ -250,7 +250,7 @@ impl GameScene {
         Ok(())
     }
 
-    /// YOLO «сортировка клавишей» (Ctrl/Cmd+S): при открытом инвентаре уплотнить рюкзак и карманы ВЫБРАННОГО бойца и склеить обоймы. Без галки, без открытого инвентаря или без выбора клавиша ничего не делает.
+    /// YOLO «сортировка клавишей» (Ctrl/Cmd+S): при открытом инвентаре разложить заново рюкзак и карманы ВЫБРАННОГО бойца: обоймы склеиваются, в карманы — нужное под рукой, остальное плотно в рюкзак ([`crate::logic::backpack_pack::repack_with_pockets`]). Без галки, без открытого инвентаря или без выбора клавиша ничего не делает.
     pub(in crate::level::scene) fn sort_inventory_hotkey(&mut self) {
         if !yolo_on(YOLO_SORT_HOTKEY_KEY) {
             return;
@@ -268,15 +268,22 @@ impl GameScene {
             };
             defs.push((group, def));
         }
-        let groups: Vec<(Group, &SlotDef)> =
-            defs.iter().map(|(group, def)| (*group, def)).collect();
+        let pockets: Vec<(Group, &SlotDef)> = defs
+            .iter()
+            .filter(|(group, _)| *group != Group::Backpack)
+            .map(|(group, def)| (*group, def))
+            .collect();
+        let Some((_, backpack)) = defs.iter().find(|(group, _)| *group == Group::Backpack) else {
+            return;
+        };
         let item_tables = &self.level.item_tables;
         let Some(placement) = Self::body_of_mut(&mut self.world.entities, index) else {
             return;
         };
-        let done = crate::logic::backpack_pack::repack_groups(
+        let done = crate::logic::backpack_pack::repack_with_pockets(
             &mut placement.inventory,
-            &groups,
+            &pockets,
+            backpack,
             item_tables,
         );
         if done {

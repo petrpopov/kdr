@@ -321,6 +321,8 @@ fn the_sort_key_works_only_under_the_open_inventory() {
         .expect("патрон в таблице");
     assert!(cap >= 2);
     clear_backpack(&mut scene, hero);
+    scene.body_mut(hero).inventory.drain_group(Group::KneeLeft);
+    scene.body_mut(hero).inventory.drain_group(Group::KneeRight);
     for _ in 0..2 {
         scene
             .body_mut(hero)
@@ -341,7 +343,18 @@ fn the_sort_key_works_only_under_the_open_inventory() {
     assert_eq!(backpack(&scene, hero).len(), 2, "без галки — инертна");
     set_test_flag(YOLO_SORT_HOTKEY_KEY, Some(true));
     scene.sort_inventory_hotkey();
-    assert_eq!(backpack(&scene, hero), vec![shells(2)], "пачки склеены");
+    let pockets_and_backpack: Vec<carried::Carried> =
+        [Group::KneeLeft, Group::KneeRight, Group::Backpack]
+            .into_iter()
+            .flat_map(|group| scene.body(hero).inventory.iter_group(group))
+            .map(|(_, item)| item.clone())
+            .filter(|item| matches!(item, carried::Carried::Ammo { ammo, .. } if ammo == SHELL))
+            .collect();
+    assert_eq!(pockets_and_backpack, vec![shells(2)], "пачки склеены");
+    assert!(
+        backpack(&scene, hero).iter().all(|item| *item != shells(2)),
+        "патроны уехали в карман"
+    );
     set_test_flag(YOLO_SORT_HOTKEY_KEY, None);
 }
 

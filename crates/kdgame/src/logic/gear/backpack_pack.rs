@@ -263,7 +263,7 @@ pub fn repack_group(
     Ok(())
 }
 
-/// Уплотнить сразу несколько групп (рюкзак и карманы): обоймы склеиваются через все группы (раньше в списке — полнее), каждая группа укладывается в своей сетке; предметы между группами не переезжают. `false` — какую-то группу не уложить; тогда не тронуто ничего.
+/// Уплотнить несколько групп, не перенося предметы между ними: обоймы склеиваются через все группы (раньше в списке — полнее), каждая группа укладывается в своей сетке. Запасной путь [`repack_with_pockets`]. `false` — какую-то группу не уложить; тогда не тронуто ничего.
 pub fn repack_groups(
     inventory: &mut Inventory<Carried>,
     groups: &[(Group, &SlotDef)],
@@ -297,6 +297,96 @@ pub fn repack_groups(
             order.into_iter().map(|index| own[index].clone()).collect(),
         ));
     }
+    for (group, ordered) in plans {
+        inventory.drain_group(group);
+        for item in ordered {
+            let _ = inventory.insert(group, item);
+        }
+    }
+    true
+}
+
+/// Насколько предмет нужен в кармане: меньше — раньше. Аптечки и гранаты, затем патроны к стволу в руках (`caliber` — его калибр), затем прочие патроны, затем остальное; внутри — меньшие первыми.
+fn pocket_priority(item: &Carried, tables: &ItemTables, caliber: Option<f32>) -> (u8, i32) {
+    let rank = match item {
+        Carried::Medikit { .. } => 0,
+        Carried::Grenade(_) => 1,
+        Carried::Ammo { .. } => {
+            let fits_gun = caliber.is_some_and(|caliber| {
+                item.ammo(tables)
+                    .is_some_and(|info| info.caliber == caliber)
+            });
+            if fits_gun {
+                2
+            } else {
+                3
+            }
+        }
+        _ => 4,
+    };
+    let area = slots::footprint(item, tables).map_or(i32::MAX, |(w, h)| w * h);
+    (rank, area)
+}
+
+/// Уплотнить карманы и рюкзак вместе: всё, что в них лежит, склеивается (обоймы) и раскладывается заново — сперва в карманы самое нужное под рукой ([`pocket_priority`]: аптечки, гранаты, патроны к стволу в руках), что влезает, остальное плотно в рюкзак. Руки, броня, голова и импланты не трогаются. Не уложить так — [`repack_groups`] (каждая группа на своём месте); `false` — не вышло и это, ничего не тронуто.
+pub fn repack_with_pockets(
+    inventory: &mut Inventory<Carried>,
+    pockets: &[(Group, &SlotDef)],
+    backpack: &SlotDef,
+    tables: &ItemTables,
+) -> bool {
+    let caliber = inventory
+        .iter_group(Group::Hands)
+        .find_map(|(_, item)| item.weapon(tables))
+        .map(|info| info.caliber);
+    let mut pool: Vec<Carried> = pockets
+        .iter()
+        .flat_map(|(group, _)| inventory.iter_group(*group))
+        .chain(inventory.iter_group(Group::Backpack))
+        .map(|(_, item)| item.clone())
+        .collect();
+    merge_ammo(&mut pool, tables);
+    pool.sort_by_key(|item| pocket_priority(item, tables, caliber));
+    let mut taken = vec![false; pool.len()];
+    let mut plans: Vec<(Group, Vec<Carried>)> = Vec::new();
+    for (group, def) in pockets {
+        let capacity = group.range(inventory.slot_count()).len();
+        let mut chosen: Vec<Carried> = Vec::new();
+        for (index, item) in pool.iter().enumerate() {
+            if taken[index] || chosen.len() >= capacity {
+                continue;
+            }
+            chosen.push(item.clone());
+            if pack_order(def, &chosen, tables).is_some() {
+                taken[index] = true;
+            } else {
+                chosen.pop();
+            }
+        }
+        let order = pack_order(def, &chosen, tables).unwrap_or_default();
+        plans.push((
+            *group,
+            order
+                .into_iter()
+                .map(|index| chosen[index].clone())
+                .collect(),
+        ));
+    }
+    let rest: Vec<Carried> = pool
+        .iter()
+        .zip(&taken)
+        .filter(|(_, taken)| !**taken)
+        .map(|(item, _)| item.clone())
+        .collect();
+    let Some(order) = pack_order(backpack, &rest, tables) else {
+        let mut groups: Vec<(Group, &SlotDef)> = pockets.to_vec();
+        groups.push((Group::Backpack, backpack));
+        return repack_groups(inventory, &groups, tables);
+    };
+    plans.push((
+        Group::Backpack,
+        order.into_iter().map(|index| rest[index].clone()).collect(),
+    ));
     for (group, ordered) in plans {
         inventory.drain_group(group);
         for item in ordered {
@@ -501,5 +591,62 @@ S_KNEE_LEFT\t430\t265\t4\t4\t0\t1\t0\t\t430\t265\t0\t\t\t\t\r\n";
         let mut rest = backpack_items(&inventory);
         rest.sort_by_key(|item| format!("{item:?}"));
         assert_eq!(rest, vec![pack("a", 5), plate]);
+    }
+
+    /// Клавиша: гранаты и аптечки переезжают из рюкзака в карманы, крупное из карманов — в рюкзак; руки не трогаются.
+    #[test]
+    fn the_hotkey_moves_handy_items_into_the_pockets() {
+        let (backpack, knee) = defs();
+        let mut tables = ItemTables::default();
+        tables.grenades.insert(
+            "frag".to_owned(),
+            crate::logic::items::GrenadeInfo {
+                common: ItemCommon {
+                    item_width: 2,
+                    item_height: 2,
+                    ..ItemCommon::default()
+                },
+                weight: 0.0,
+                min_rank: 0,
+                strength: 0,
+                wisdom: 0,
+                mp_to_activate: 0,
+                range: 0,
+                basic_damage: 0,
+                additional_damage: 0,
+                basic_damage_type: DamageType::None,
+                additional_damage_type: DamageType::None,
+                hold_model: String::new(),
+                trace_effect: String::new(),
+                hit_effect: String::new(),
+            },
+        );
+        let grenade = Carried::Grenade("frag".to_owned());
+        let plate = armor(&mut tables, "plate", 4, 4);
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        inventory
+            .insert(Group::KneeLeft, plate.clone())
+            .expect("колено");
+        for _ in 0..2 {
+            inventory
+                .insert(Group::Backpack, grenade.clone())
+                .expect("рюкзак");
+        }
+        assert!(repack_with_pockets(
+            &mut inventory,
+            &[(Group::KneeLeft, &knee)],
+            &backpack,
+            &tables,
+        ));
+        let knee_items: Vec<Carried> = inventory
+            .iter_group(Group::KneeLeft)
+            .map(|(_, item)| item.clone())
+            .collect();
+        assert_eq!(
+            knee_items,
+            vec![grenade.clone(), grenade],
+            "гранаты в кармане"
+        );
+        assert_eq!(backpack_items(&inventory), vec![plate], "броня в рюкзаке");
     }
 }
