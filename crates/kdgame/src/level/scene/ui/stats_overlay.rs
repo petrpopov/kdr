@@ -136,6 +136,12 @@ impl GameScene {
                 lines.push(String::new());
             }
             lines.extend(crate::logic::game_stats::snapshot().lines());
+            // «Полицейские истории»: доверие, служба, престиж — счётчики скрипта `a_system.act`; у игр без них блока нет.
+            let standing = self.police_standing_lines();
+            if !standing.is_empty() {
+                lines.push(String::new());
+                lines.extend(standing);
+            }
         }
         lines
     }

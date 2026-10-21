@@ -623,3 +623,60 @@ fn look_flies_the_camera_to_a_hidden_body_without_revealing_it() {
     assert!(scene.fog_hides_body(hidden), "тело осталось скрытым");
     assert!(run(&mut scene, "look").contains("ошибка"));
 }
+
+/// «Полицейские истории»: доверие, служба и престиж — счётчики `a_system.act` ВЗ. Команды пишут их тем же писателем, что акт, и триггеры отвечают, как в игре: служба выше 25 — `trust_police_inc` (+1 доверие, служба = 10). Блок статистики `P` показывает их только у игры, где они есть.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn trust_service_and_prestige_commands_drive_the_power_of_law_counters() {
+    let Some(base) = crate::test_support::paths::stock_dir()
+        .filter(|dir| dir.join("Data").is_dir() && dir.join("PoLmis").is_dir())
+    else {
+        crate::testkit::skip::no_data("нет данных «Власти Закона» (KDR_STOCK_DIR) —");
+        return;
+    };
+    kdr112_reset();
+    let assets = Rc::new(Assets::new(base));
+    let mut scene = GameScene::load_debug(
+        Rc::clone(&assets),
+        "suburb",
+        &DebugOptions::default(),
+        &SystemConfig::default(),
+    )
+    .expect("suburb must load");
+    // Кампания из одного `a_system.act` поставки: счётчики и триггеры службы те же, а сюжетные сцены карты не занимают очередь актов.
+    let system = assets
+        .read_bytes("Scripts/acts/a_system.act")
+        .expect("в ВЗ есть a_system.act");
+    crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+        vec![("a_system.act".to_owned(), system)],
+    ));
+    let counter = |name: &str| crate::level::scene::console::campaign_counter(name);
+
+    let output = run(&mut scene, "trust 3");
+    assert!(output.contains("trust:"), "{output}");
+    assert_eq!(counter("trust"), Some(3));
+    run(&mut scene, "trust +2");
+    assert_eq!(counter("trust"), Some(5));
+    run(&mut scene, "trust -1");
+    assert_eq!(counter("trust"), Some(4));
+
+    // Служба выше 25: скрипт сам поднимает доверие и сбрасывает службу на 10.
+    run(&mut scene, "service 30");
+    kdr112_run_frames(&mut scene, 10);
+    assert_eq!(counter("trust"), Some(5), "trust_police_inc поднял доверие");
+    assert_eq!(counter("police_state"), Some(10), "и сбросил службу на 10");
+
+    run(&mut scene, "prestige 7");
+    assert_eq!(counter("rank"), Some(7));
+    let shown = run(&mut scene, "counter state_temp");
+    assert!(shown.contains("state_temp = "), "{shown}");
+    assert!(
+        run(&mut scene, "counter no_such_counter").contains("нет"),
+        "неизвестный счётчик называется"
+    );
+
+    let lines = scene.police_standing_lines().join("\n");
+    assert!(lines.contains("Доверие: 5"), "{lines}");
+    assert!(lines.contains("Служба: 10"), "{lines}");
+    assert!(lines.contains("Престиж: 7"), "{lines}");
+}

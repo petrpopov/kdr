@@ -41,6 +41,7 @@ impl Registry {
             .iter()
             .chain(super::npc_commands::COMMANDS)
             .chain(super::item_commands::COMMANDS)
+            .chain(super::campaign_commands::COMMANDS)
         {
             registry.register(*command);
         }

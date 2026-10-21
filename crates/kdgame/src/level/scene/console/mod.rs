@@ -6,6 +6,7 @@
 //! Пока консоль открыта, игра её ввод не видит: клавиши и текст идут в строку ввода, нажатия мыши глотаются, колесо листает вывод, камера не двигается ([`GameScene::drive_camera_input`]). Мир при этом идёт; пауза логики — отладочный порт.
 //!
 //! Реестр команд ([`Registry`]) — таблица «имя, справка, обработчик»; команду добавляет один вызов [`Registry::register`] (так же будет подключаться MCP-сервер).
+mod campaign_commands;
 mod commands;
 mod draw;
 mod ids;
@@ -15,6 +16,8 @@ mod npc_commands;
 use crate::level::scene::*;
 use winit::keyboard::KeyCode;
 
+#[cfg(test)]
+pub(in crate::level::scene) use self::campaign_commands::campaign_counter;
 pub(in crate::level::scene) use self::commands::Registry;
 
 /// Сколько строк вывода помнит консоль: умолчание параметра порта `console.max_lines`

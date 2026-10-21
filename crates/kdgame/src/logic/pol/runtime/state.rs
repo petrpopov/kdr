@@ -278,7 +278,6 @@ impl PolRuntime {
     }
 
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn counter(&self, name: &str) -> Option<i32> {
         self.registry
             .counter_by_name(name)
@@ -287,7 +286,6 @@ impl PolRuntime {
 
     /// Шов проверок: записать счётчик тем же писателем, что акты (`counter_set` ≙ слот 11
     /// `0x62BEF0`, с уведомлением триггеров). `false` — такого счётчика нет.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_counter(&mut self, name: &str, value: i32) -> bool {
         let Some(id) = self.registry.counter_by_name(name) else {
             return false;
