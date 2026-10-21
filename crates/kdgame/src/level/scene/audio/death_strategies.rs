@@ -318,7 +318,32 @@ impl GameScene {
             }
         }
         // Реплики разных героев не звучат разом: в очередь, играет по одной ([`Self::pump_sighting_voices`]).
-        self.voices.pending_sightings.extend(events);
+        for (body, line) in events {
+            self.queue_sighting_voice(body, line);
+        }
+    }
+
+    /// Поставить реплику видимости в очередь: у ОДНОГО тела в очереди не больше одной реплики. {ДИЗ sub_444510} у оригинала реакции на всех ставших видимыми звучат сразу через арбитраж приоритета: пока тело говорит, следующая его реплика не начинается и пропадает, а не ждёт. Очередь порта нужна только разным героям ({ВЫВ} факт владельца «по очереди»); без этого правила волна из 35 боевиков (`plaza_1` ВЗ) копила у Бика-22 десятки «замечен враг» подряд, по одной каждые 2–3 с. Новая реплика тела вытесняет ждущую, только если её приоритет (`Priority` схемы, как у `sub_447440`) выше: «treatment» сильнее «enemy sighted».
+    pub(in crate::level::scene) fn queue_sighting_voice(
+        &mut self,
+        body: usize,
+        line: sound::VoiceLine,
+    ) {
+        let priority = self.voices.schemes.priority(line.row);
+        let schemes = &self.voices.schemes;
+        match self
+            .voices
+            .pending_sightings
+            .iter_mut()
+            .find(|(waiting, _)| *waiting == body)
+        {
+            Some(slot) => {
+                if priority > schemes.priority(slot.1.row) {
+                    slot.1 = line;
+                }
+            }
+            None => self.voices.pending_sightings.push_back((body, line)),
+        }
     }
 
     /// Раз в кадр: пока кто-то из тел говорит, реплики видимости ждут; освободилось — из очереди берётся СЛУЧАЙНАЯ (бросок общего `rand()`, как у оригинала; одна реплика не бросает) и играется через [`Self::play_bank_voice`]. {ВЫВ} факт владельца: «замечен враг» нескольких героев звучит по очереди в случайном порядке; шансы и выбор фраз внутри `play_body_cue` не тронуты.

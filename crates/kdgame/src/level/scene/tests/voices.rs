@@ -491,3 +491,47 @@ fn a_fogged_body_entering_lazy_stays_silent() {
     }
     assert_eq!(scene.debug_voice_log().len(), before);
 }
+
+/// Волна врагов не копит у одного бойца очередь «замечен враг»: у тела в очереди не больше одной реплики видимости, сильнее по приоритету («treatment») вытесняет слабую ({ДИЗ sub_444510}: занятое тело новую реплику теряет, а не откладывает). Факт владельца: Бик-22 на `plaza_1` ВЗ повторял «это я твоя смерть» каждые 2–3 с — по реплике на каждого из 35 боевиков волны.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_wave_of_enemies_queues_one_sighting_line_per_fighter() {
+    let mut scene = real_h_house();
+    all_squad_sightings_in_one_frame(&mut scene);
+    let mut seen = std::collections::BTreeMap::new();
+    for (body, _) in &scene.voices.pending_sightings {
+        *seen.entry(*body).or_insert(0) += 1;
+    }
+    assert!(
+        seen.values().all(|&count| count == 1),
+        "одна реплика на бойца: {seen:?}"
+    );
+
+    let body = squad_body(&scene);
+    scene.voices.pending_sightings.clear();
+    for _ in 0..35 {
+        scene.queue_sighting_voice(body, two_d_voice(sound::EVENT_ENEMY_SIGHTED));
+    }
+    assert_eq!(
+        scene.voices.pending_sightings.len(),
+        1,
+        "35 врагов — одна реплика"
+    );
+    let scheme = scene.body(body).sys_name.clone();
+    let stronger = sound::VoiceLine {
+        row: sound::EVENT_TREATMENT,
+        subkey: sound::treatment_subkey(100),
+        flat: true,
+    };
+    if scene.voices.schemes.priority(sound::EVENT_TREATMENT)
+        > scene.voices.schemes.priority(sound::EVENT_ENEMY_SIGHTED)
+    {
+        scene.queue_sighting_voice(body, stronger);
+        assert_eq!(
+            scene.voices.pending_sightings[0].1.row,
+            sound::EVENT_TREATMENT,
+            "{scheme}: treatment вытесняет enemy sighted"
+        );
+    }
+    assert_eq!(scene.voices.pending_sightings.len(), 1);
+}
