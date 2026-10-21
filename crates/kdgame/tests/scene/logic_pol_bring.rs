@@ -965,3 +965,50 @@ fn a_loose_implant_is_offered_and_only_it_is_taken() {
         "изъятие установленного не срабатывает никогда"
     );
 }
+
+/// Ордер ВЗ (`publish_1.act`, `publish_mission_1`): квест без `start_task`, задача
+/// `bring2(<ордер>, pilot)`, сдача `talk2(pilot)`. `{ДИЗ}` `bring2`/`talk2` — те же `BringTask`/
+/// `TalkTask`, что `bring`/`talk`, с флагом 1 (`push 1` в `sub_61FF40`/`sub_621580`): без провала
+/// по смерти, сдача — тем же путём. Порт держал оба глагола инертными, и пилот молчал с ордером на
+/// руках.
+#[test]
+fn a_bring2_order_is_handed_in_like_a_bring() {
+    let source = "\
+counter order_given = 0.
+strigger hand_order = on_talk(bartolomiu) & order_given = 0 : inc(order_given) & give(k52_normal).
+quest order =
+\tholder\t\t:\tbartolomiu;
+\ttask\t\t:\tbring2(k52_normal,bartolomiu);
+\tend_task\t:\ttalk2(bartolomiu);
+\ton success\t:\texp(100);
+.
+";
+    let Some(mut scene) = level(source) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+    assert_eq!(
+        quest_state("order"),
+        Some(QuestState::Started),
+        "без `start_task` квест выдан с начала"
+    );
+
+    for _ in 0..2 {
+        talk_to(&mut scene, target);
+        dismiss_chatter(&mut scene);
+        frames(&mut scene, 4);
+        if scene.debug_bring_question_pending() {
+            break;
+        }
+    }
+    assert!(
+        scene.debug_bring_question_pending(),
+        "ордер на руках: разговор с получателем обязан спросить о выдаче"
+    );
+    press(&mut scene, KeyCode::KeyY);
+    frames(&mut scene, 8);
+    assert_eq!(quest_state("order"), Some(QuestState::Completed));
+}

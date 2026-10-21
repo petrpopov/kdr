@@ -848,6 +848,50 @@ fn killing_the_person_to_talk_to_makes_the_hand_in_play_on_failure() {
     );
 }
 
+/// `{ДИЗ}` `talk2(X)` (узел 67 → `sub_621580` → `sub_627FD0` с `push 1`) не подписан на смерть X:
+/// цель не проваливается, а `talk(X)` (флаг 0) — проваливается.
+#[test]
+fn talk2_does_not_fail_when_the_person_dies() {
+    let mut campaign = Campaign::new(&[(
+        "test.act",
+        "quest one = task : talk(troy); start_task : talk(doshi); end_task : talk(doshi);
+             holder : doshi; .
+         quest two = task : talk2(troy); start_task : talk(gill); end_task : talk(gill);
+             holder : gill; .",
+    )]);
+    campaign.talk("doshi");
+    campaign.talk("gill");
+    campaign.died("troy");
+    assert_eq!(campaign.state("one"), QuestState::ReadyToFail);
+    assert_eq!(
+        campaign.state("two"),
+        QuestState::Started,
+        "talk2 смерти не слышит"
+    );
+}
+
+/// `{ДИЗ}` `bring(item, X)` (ctor `sub_6284D0`, флаг 0) подписан на смерть X (`sub_628310`) и
+/// проваливается, как `talk`; `bring2` (ctor `sub_628740`, `push 1` в `sub_61FF40`) — нет.
+#[test]
+fn bring_fails_when_the_recipient_dies_but_bring2_does_not() {
+    let mut campaign = Campaign::new(&[(
+        "test.act",
+        "quest one = task : bring(k52_normal,troy); start_task : talk(doshi);
+             end_task : talk(doshi); holder : doshi; .
+         quest two = task : bring2(k52_normal,troy); start_task : talk(gill);
+             end_task : talk(gill); holder : gill; .",
+    )]);
+    campaign.talk("doshi");
+    campaign.talk("gill");
+    campaign.died("troy");
+    assert_eq!(campaign.state("one"), QuestState::ReadyToFail);
+    assert_eq!(
+        campaign.state("two"),
+        QuestState::Started,
+        "bring2 смерти не слышит"
+    );
+}
+
 /// Тот же порядок на ШИПНУТЫХ файлах — сама пара Мору: `__sys.act` разбирается раньше
 /// `_samlee.act`, и на первом разговоре `samlee___2a` стартует раньше, чем успех
 /// `add_moru` ставит `add_hero` и реплику-remind.

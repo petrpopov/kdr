@@ -59,7 +59,8 @@
 //! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
 //! | `kill(X)` as a TASK | 1 | [`SignalKind::Kill`] → Completed / [`SignalKind::Dead`] → Failed, keyed on `X` — named victim, not a faction |
 //! | `eliminate(faction, level)` | 15 (в условиях `completed`) | событийный автомат: спавн тела группы на уровне задачи, деструкция, вход на уровень — см. `Registry::eliminate_spawn` |
-//! | `talk2` / `bring2` / `alive` | **0** | not mapped, see [`TaskKind::Unmapped`] |
+//! | `talk2(X)` / `bring2(item, who)` | 0 в КДР, ~40 в ВЗ (все ордера пилоту/водителю/дрону) | как `talk`/`bring`, но без провала по смерти — флаг `+48`/`+64` = 1 |
+//! | `alive` | **0** | not mapped, see [`TaskKind::Unmapped`] |
 //!
 //! 232 из 266 объектов задач несёт настоящее событие, остальные 6 — `stub`. Инертный критерий квест
 //! не двигает, `qsend` двигает — им кампания ведёт квесты, критерии которых выразить не может.
@@ -113,8 +114,12 @@ impl TaskNodeId {
 /// Какой класс построил бы оригинал для этого критерия.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskKind {
-    /// `talk(X)` ≙ `PoL::TalkTask`, v-table `0x69A1A0`. Один сигнал (`+40`).
-    Talk { who: String },
+    /// `talk(X)` / `talk2(X)` ≙ `PoL::TalkTask`, v-table `0x69A1A0`. Сигнал разговора (`+40`) и,
+    /// если `fails_on_death`, сигнал смерти X (`+44`, провал).
+    /// `{ДИЗ}` `talk` (узел 66) → `sub_5F5430` → `sub_621740` → ctor `sub_627DA0`: флаг `+48 = 0`,
+    /// обе подписки. `talk2` (узел 67) → `sub_5F4FA0` → `sub_621580` → ctor `sub_627FD0` с
+    /// `push 1` (`0x6215CC`): флаг `+48 = 1`, подписка на смерть (`sub_628310`) пропущена.
+    Talk { who: String, fails_on_death: bool },
     /// `dead(X)` ≙ `PoL::KillTask`, v-table `0x69A16C`.
     /// ДВА сигнала (`+44`, `+48`), оба помечены `sub_627D70`; порт читает их как `on_kill` и
     /// `on_dead` — единственные два сигнала смерти на шине.
@@ -134,7 +139,15 @@ pub enum TaskKind {
     /// `bring(item, who)` ≙ `PoL::BringTask`, v-table `0x69A21C`: сигнал плюс подобъект, который
     /// отдаёт слот 8 (`sub_6291C0` → `*(this+7)`) — половина, которую слушает `on pre_success`:
     /// `BringTaskDetails::ThingsFinder`/`ThingsTaker`.
-    Bring { item: String, who: String },
+    /// `{ДИЗ}` Как у `TalkTask`, флаг `+64` решает, подписан ли `sub_628310` на смерть `who`
+    /// (провал): `bring` (узел 59) → `sub_5D7890` → `sub_620130` → ctor `sub_6284D0`, флаг 0,
+    /// подписан; `bring2` (узел 60) → `sub_5D72D0` → `sub_61FF40` → ctor `sub_628740` с `push 1`
+    /// (`0x61FF8E`), не подписан.
+    Bring {
+        item: String,
+        who: String,
+        fails_on_death: bool,
+    },
     /// `eliminate(faction, level)` ≙ `PoL::EliminateTask`, v-table `0x69A458`. Единственная задача
     /// со своим состоянием: переопределяет слоты 4/5/6 и держит `TaskDatabase::Connection`. ⚠️
     /// **Инертна**, как задача без драйвера: оба аргумента — фракция и карта (`s_service,club_out`,
@@ -151,12 +164,11 @@ pub enum TaskKind {
     /// Голый список примитивов — многосоставное поле `task :` ≙ `PoL::TaskList`, v-table
     /// `0x699FA0`, агрегируется `sub_627750`.
     List(Vec<TaskNodeId>),
-    /// Глагол задачи, который рекон не сопоставил классу. ⚠️ **Намеренно инертен, кампании это
-    /// ничего не стоит.** {ДАН} `talk2`, `bring2`, `alive` — **0** вхождений в 18 живых `.act`
-    /// (`alive` 36 раз, всегда УСЛОВИЕ, не поле `task :`). В образе нет v-table
-    /// `Talk2Task`/`Bring2Task`/`AliveTask`: каждый сворачивается в один из пяти классов, но в
-    /// какой и с каким флагом — не измерено, а гадать запрещено. Записывается, не завершается,
-    /// сообщается.
+    /// Глагол задачи, который рекон не сопоставил классу. ⚠️ **Намеренно инертен.** {ДАН} `alive` —
+    /// **0** вхождений как поле `task :` (36 раз, всегда УСЛОВИЕ). В образе нет v-table
+    /// `AliveTask`: глагол сворачивается в один из пяти классов, но в какой и с каким флагом — не
+    /// измерено, а гадать запрещено. Записывается, не завершается, сообщается. (`talk2`/`bring2`
+    /// сюда больше не попадают — см. [`TaskKind::Talk`], [`TaskKind::Bring`].)
     Unmapped { verb: TaskVerbKind },
     /// `REF_TASK`, называющая необъявленную задачу: инертна, записана в
     /// [`Registry::unresolved`](super::registry::Registry::unresolved).
@@ -366,9 +378,14 @@ impl Registry {
     pub(super) fn push_task(&mut self, kind: TaskKind) -> TaskNodeId {
         let id = TaskNodeId(self.task_nodes.len() as u32);
         let signals: &[SignalKind] = match &kind {
+            // ОДИН лист и для разговора, и для смерти собеседника (второй узел оригинала,
+            // `sub_628310`, только при флаге 0): листы шины не помечены видом сигнала, второй лист
+            // попал бы в обход разговора дважды — `bring` спросил бы о выдаче снова после «нет».
+            // Смерть фильтрует [`Self::task_leaf_matches`].
             TaskKind::Talk { .. } => &[SignalKind::Talk],
             // `bring(item, who)` слушает ТОТ ЖЕ сигнал разговора, что `talk(X)`, ключ — второй
-            // аргумент (`sub_628740` подписывает `sub_629330` на сигнал с именем `who`, {ДИЗ}).
+            // аргумент (`sub_6284D0`/`sub_628740` подписывают `sub_629330` на сигнал с именем
+            // `who`, {ДИЗ}); смерть `who` — как у `talk`.
             TaskKind::Bring { .. } => &[SignalKind::Talk],
             // (`6279B0` flag +28): `dead(X)` подписан ТОЛЬКО на dead (named-1) — kill его не
             // завершает; `kill(X)` на ОБА: kill → Completed (`627D40`), dead → Failed, если ещё не
@@ -493,7 +510,10 @@ impl Registry {
             // `talk(X)` (токен 66, `sub_5F5430` → `sub_627DA0`) подписан и на DEAD(X) вторым узлом
             // (`sub_628310`, вид 1): собеседник погиб — разговор уже не состоится, задача
             // проваливается (банкуется и выключенной). `talk2` (67, флаг=1) второго узла не имеет.
-            TaskKind::Talk { .. } if kind == SignalKind::Dead => self.task_mark_failed(id),
+            // `bring` — тот же `sub_628310` по `who`.
+            TaskKind::Talk { .. } | TaskKind::Bring { .. } if kind == SignalKind::Dead => {
+                self.task_mark_failed(id);
+            }
             _ => self.task_mark_completed(id),
         }
     }
@@ -597,11 +617,24 @@ impl Registry {
     /// [`Registry::bring_resume_walk`] в момент ответа.
     pub(super) fn task_leaf_matches(&self, id: TaskNodeId, kind: SignalKind, key: &str) -> bool {
         let kind_of = |who: &str| who.eq_ignore_ascii_case(key);
-        // `talk(X)` висит на kind 3 (разговор) и kind 1 (смерть X — провал).
+        // `talk(X)`/`bring(_, X)` висят на kind 3 (разговор) и, при флаге 0, kind 1 (смерть X —
+        // провал); `talk2`/`bring2` — только на kind 3.
         // `dead(X)` — только на DEAD (`6279B0` flag=1, named-1);
         // `kill(X)` — на ОБА вида смерти с разной реакцией ([`Self::task_react`]).
         match (&self.task_nodes[id.index()].kind, kind) {
-            (TaskKind::Talk { who }, SignalKind::Talk | SignalKind::Dead) => kind_of(who),
+            (TaskKind::Talk { who, .. }, SignalKind::Talk) => kind_of(who),
+            (
+                TaskKind::Talk {
+                    who,
+                    fails_on_death: true,
+                }
+                | TaskKind::Bring {
+                    who,
+                    fails_on_death: true,
+                    ..
+                },
+                SignalKind::Dead,
+            ) => kind_of(who),
             (TaskKind::Dead { who }, SignalKind::Dead) => kind_of(who),
             (TaskKind::Kill { victim }, SignalKind::Kill | SignalKind::Dead) => kind_of(victim),
             (TaskKind::Bring { who, .. }, SignalKind::Talk) => kind_of(who),
@@ -632,7 +665,7 @@ impl Registry {
         if self.bring_suspended.is_some() {
             return false;
         }
-        let TaskKind::Bring { item, who } = self.task_nodes[id.index()].kind.clone() else {
+        let TaskKind::Bring { item, who, .. } = self.task_nodes[id.index()].kind.clone() else {
             return false;
         };
         self.bring_claims.push(BringClaim {
@@ -740,6 +773,7 @@ impl Registry {
                 TaskKind::Bring {
                     item,
                     who: want_who,
+                    ..
                 } if want_who.eq_ignore_ascii_case(who) => {
                     Some((TaskNodeId(index as u32), item.clone()))
                 }
@@ -831,7 +865,8 @@ impl Registry {
             while let Some(id) = rest.next() {
                 let node = &self.task_nodes[id.index()];
                 let alive = node.enabled() && node.internal() == TaskState::NotCompleted;
-                if let TaskKind::Bring { item, who } = self.task_nodes[id.index()].kind.clone() {
+                if let TaskKind::Bring { item, who, .. } = self.task_nodes[id.index()].kind.clone()
+                {
                     if alive {
                         // Новая точка остановки обхода: вопрос встанет по этой заявке, хвост после
                         // неё продолжится её ответом.
@@ -1055,16 +1090,20 @@ fn task_kind(verb: &TaskVerb) -> TaskKind {
         .unwrap_or_default()
         .to_ascii_lowercase();
     match verb.kind {
-        TaskVerbKind::Talk => TaskKind::Talk { who: first },
+        TaskVerbKind::Talk | TaskVerbKind::Talk2 => TaskKind::Talk {
+            who: first,
+            fails_on_death: verb.kind == TaskVerbKind::Talk,
+        },
         // `dead(X)` и `kill(X)` — ОДИН класс оригинала (`KillTask 6279B0`) с разными флагами +28.
         // `kill(X)` называет ЖЕРТВУ по имени, не фракцию (в конструкторе нет ни Alignment, ни
         // обхода членов). Аргумент единственного живого употребления (`kill(mercenaries)`) —
         // свойство данных.
         TaskVerbKind::Dead => TaskKind::Dead { who: first },
         TaskVerbKind::Kill => TaskKind::Kill { victim: first },
-        TaskVerbKind::Bring => TaskKind::Bring {
+        TaskVerbKind::Bring | TaskVerbKind::Bring2 => TaskKind::Bring {
             item: first,
             who: second,
+            fails_on_death: verb.kind == TaskVerbKind::Bring,
         },
         TaskVerbKind::Eliminate => TaskKind::Eliminate {
             faction: first,
@@ -1073,9 +1112,7 @@ fn task_kind(verb: &TaskVerb) -> TaskKind {
         TaskVerbKind::Stub => TaskKind::Stub,
         // См. [`TaskKind::Unmapped`]: живых вхождений нет, класса в образе, куда сворачивать без
         // гадания, тоже.
-        TaskVerbKind::Talk2 | TaskVerbKind::Bring2 | TaskVerbKind::Alive => {
-            TaskKind::Unmapped { verb: verb.kind }
-        }
+        TaskVerbKind::Alive => TaskKind::Unmapped { verb: verb.kind },
     }
 }
 
