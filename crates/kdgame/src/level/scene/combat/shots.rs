@@ -52,22 +52,28 @@ impl GameScene {
             return false;
         };
         let Some(Pick::Body { id, .. }) = self.cursor.pick else {
-            // «В оригинале с Ctrl можно кинуть гранату в рандомное место» (владелец). Активный предмет метательный, под курсором НЕТ тела (голая земля/геометрия) — бросок В ТОЧКУ курсора (`Pick::point`, слот `+116..124` пика оригинала).
-            // В MISS-точку (луч ни во что не попал) не кидаем: прицел оригинала живёт на геометрии уровня.
-            if matches!(self.cursor.pick, Some(Pick::Hex { .. }))
-                && self
-                    .try_body(shooter_index)
-                    .and_then(Self::throw_item_slot_of)
-                    .is_some()
+            // Тела под курсором нет — исполнитель `EntityShootManager` `sub_567BC0` всё равно стреляет: без цели-сущности дескриптор строится из ТОЧКИ курсора (`sub_55F1D0(this+8)`), при имени объекта — из имени ({ДИЗ sub_567BC0}: обе ветки зовут ту же фабрику `sub_5AE2E0`). Пуля по точке створки ломает разрушаемый объект в полёте («исход 4», [`Self::destructible_mesh_hit`]).
+            // {ДАН} Так игроки разбивают деревянную `inner_door_17` (`HitPoints 5`) к мэру на `suburb_1`: она в `sscene_obj.txt`, руками не открывается.
+            // В MISS-точку (луч ни во что не попал) не стреляем и не кидаем: прицел оригинала живёт на геометрии уровня.
+            let aim = match self.cursor.pick {
+                Some(Pick::Hex { point, .. } | Pick::Named { point, .. }) => point,
+                _ => {
+                    eprintln!(
+                        "kdrport level {}: nothing under the cursor to fire at",
+                        self.level.name
+                    );
+                    return false;
+                }
+            };
+            // «В оригинале с Ctrl можно кинуть гранату в рандомное место» (владелец): `sub_568EB0` проверяет метательный предмет (`sub_516A10(.., 772)`) ДО цели — бросок в точку курсора.
+            if self
+                .try_body(shooter_index)
+                .and_then(Self::throw_item_slot_of)
+                .is_some()
             {
-                let aim = self.cursor.pick.map_or([0.0; 3], |pick| pick.point());
                 return self.throw_between(shooter_index, aim);
             }
-            eprintln!(
-                "kdrport level {}: no body under the cursor to fire at",
-                self.level.name
-            );
-            return false;
+            return self.shoot_at_point(shooter_index, aim);
         };
         self.fire_between(shooter_index, id as usize)
     }
@@ -166,8 +172,9 @@ impl GameScene {
     /// машины — [`Self::machine_out_of_reach`]); вызывающий целит в 1.7 от ног;
     /// `sub_5B5D60(shooter, nullptr, point)` «not safe shoot» ([`shot::line_of_fire`] против всех
     /// тел); цена режима и бюджет — шаги 1–2 `attack::resolve_pull` вручную ([`attack::Target`]
-    /// строить не из чего). ЕДИНСТВЕННЫЙ вызывающий `sub_5B71F0` — [`Self::bot_repair_shot`] =
-    /// [`crate::logic::ai_bot::BotWorld::shoot_above_self`].
+    /// строить не из чего). Вызывающие: [`Self::bot_repair_shot`] =
+    /// [`crate::logic::ai_bot::BotWorld::shoot_above_self`] (`sub_5B71F0`) и Ctrl-клик игрока не по телу
+    /// ([`Self::fire_at_cursor`], точечная ветка `sub_567BC0` — та же фабрика `sub_5AE2E0`).
     pub(in crate::level::scene) fn shoot_at_point(
         &mut self,
         shooter_index: usize,

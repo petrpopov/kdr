@@ -2744,3 +2744,99 @@ fn each_launcher_ammo_flies_its_own_smoke_tail() {
         assert!(report[0].1 > 3, "{ammo}: хвост виден несколько кадров");
     }
 }
+
+/// Ctrl-клик по ОБЪЕКТУ — выстрел в него ({ДИЗ sub_567BC0}: без цели-сущности `EntityShootManager` стреляет в точку/имя курсора той же фабрикой `sub_5AE2E0`). {ДАН} «Власть Закона», `suburb_1`: деревянная `inner_door_17` (`HitPoints 5`) к мэру стоит в `sscene_obj.txt` и руками не открывается; игроки её простреливают. Раньше [`GameScene::fire_at_cursor`] без тела под курсором молчал.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_ctrl_click_on_a_wooden_door_shoots_it_down() {
+    let Some(base) = crate::test_support::paths::stock_dir()
+        .filter(|dir| dir.join("Data").is_dir() && dir.join("PoLmis").is_dir())
+    else {
+        crate::testkit::skip::no_data("нет данных «Власти Закона» (KDR_STOCK_DIR) —");
+        return;
+    };
+    install_triggerless_campaign();
+    // Фаза 8 — та, на которой идёт захват мэра (`context(suburb_1,8)`): без неё на карте нет тел.
+    let options = DebugOptions {
+        phase: Some(8),
+        ..DebugOptions::default()
+    };
+    let mut scene = GameScene::load_debug(
+        Rc::new(Assets::new(base)),
+        "suburb_1",
+        &options,
+        &SystemConfig::default(),
+    )
+    .expect("suburb_1 must load");
+    let door = "inner_door_17";
+    let (low, high) = scene
+        .objects
+        .level
+        .iter()
+        .find(|object| object.name.eq_ignore_ascii_case(door) && object.is_destructible())
+        .and_then(|object| object.box_aabb())
+        .expect("на suburb_1 есть разрушаемая inner_door_17 с box_size");
+    let centre = [
+        (low[0] + high[0]) / 2.0,
+        (low[1] + high[1]) / 2.0,
+        (low[2] + high[2]) / 2.0,
+    ];
+    // Стрелок — любое тело, поставленное на клетку двери ±2 гекса: ближняя чистая линия огня.
+    let door_hex = scene.object_hex(door).expect("у двери есть гекс");
+    let sealed = scene.world.sealed_grid.as_ref().expect("сетка");
+    let (dx, dy) = sealed.coords(door_hex).expect("координаты");
+    let stand = [
+        (2i64, 0i64),
+        (-2, 0),
+        (0, 2),
+        (0, -2),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+    ]
+    .iter()
+    .filter_map(|(ox, oy)| {
+        let x = usize::try_from(dx as i64 + ox).ok()?;
+        let y = usize::try_from(dy as i64 + oy).ok()?;
+        sealed.index(x, y)
+    })
+    .collect::<Vec<_>>();
+    let shooter = scene
+        .body_numbers()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .find(|&number| {
+            let body = scene.body(number);
+            !body.is_vehicle && GameScene::body_weapon(body, &scene.level.item_tables).is_some()
+        })
+        .expect("на suburb_1 есть вооружённый человек");
+    assert!(scene.debug_set_body_team(shooter, crate::logic::registry::TEAM_PLAYER_SQUAD));
+    assert!(scene.debug_select(shooter));
+    {
+        let body = scene.body_mut(shooter);
+        body.current_mp = Some(500);
+        body.fire_mode = crate::logic::accuracy::FireMode::Aimed;
+    }
+    let mut destroyed = false;
+    for hex in stand {
+        let centre_of_hex = scene.world.sealed_grid.as_ref().unwrap().hexes[hex].center;
+        {
+            let body = scene.body_mut(shooter);
+            body.hex = hex;
+            body.position = centre_of_hex;
+        }
+        assert!(scene.debug_set_cursor_named(door));
+        if let Some(Pick::Named { point, .. }) = scene.cursor.pick.as_mut() {
+            *point = centre;
+        }
+        if scene.fire_at_cursor() {
+            scene.debug_finish_shot();
+            destroyed = scene.objects.level.is_destroyed(door);
+            if destroyed {
+                break;
+            }
+        }
+    }
+    assert!(destroyed, "Ctrl-выстрел по створке разбил inner_door_17");
+}
