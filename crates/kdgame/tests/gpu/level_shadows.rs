@@ -909,3 +909,88 @@ fn rebuilding_every_shadow_on_a_real_map_stays_cheap() {
     );
     assert!(projected_ms < 1000.0, "{projected_ms} мс на все тела");
 }
+
+/// Тел больше предела слоёв массива текстуры (`max_texture_array_layers`, у `wgpu` 256): проход теней
+/// обязан собраться и обновиться без ошибки проверки. {ДАН} `plaza_1` «Власти Закона»: волны
+/// `spawnz(soldier_a/soldier_b)` и трупы накопили 275 тел, `create_texture` с 275 слоями ронял игру.
+#[test]
+fn more_bodies_than_texture_array_layers_still_cast_shadows() {
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let Ok(bytes) = fs::read(maps.join("h_house.mllev")) else {
+        return;
+    };
+    let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
+    let prepared = scene.prepared();
+    let character = prepared.characters.first().expect("h_house places a body");
+    let kind = &prepared.character_kinds[character.kind];
+    let (device, queue) = test_device();
+    let limit = device.limits().max_texture_array_layers as usize;
+    let count = limit + 44;
+    let camera_layout = test_camera_layout(&device);
+    let texture = DecodedTexture::checkerboard();
+    let materials: Vec<SkinMaterialSetup<'_>> = kind
+        .mesh
+        .pieces()
+        .iter()
+        .map(|piece| SkinMaterialSetup {
+            name: &piece.material,
+            texture: &texture,
+            blend: BlendMode::Opaque,
+            alpha_test: None,
+        })
+        .collect();
+    let positions: Vec<[f32; 3]> = (0..count)
+        .map(|i| [(i % 20) as f32 * 2.0, (i / 20) as f32 * 2.0, 0.0])
+        .collect();
+    let mut skin_pass = SkinPass::create(
+        &device,
+        &queue,
+        SkinPassSetup {
+            camera_layout: &camera_layout,
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            depth_format: wgpu::TextureFormat::Depth32Float,
+        },
+        vec![SkinKindSetup {
+            mesh: Arc::clone(&kind.mesh),
+            materials,
+        }],
+        positions
+            .iter()
+            .enumerate()
+            .map(|(i, &position)| SkinInstanceSetup {
+                kind: 0,
+                clip_pool: Arc::clone(&character.clip_pool),
+                position,
+                facing_degrees: 0.0,
+                rng_seed: i as u32 + 1,
+            })
+            .collect(),
+    );
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut shadows = ShadowPass::create(
+        &device,
+        &queue,
+        ShadowPassSetup {
+            camera_layout: &camera_layout,
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            depth_format: wgpu::TextureFormat::Depth32Float,
+            blend: None,
+        },
+        positions,
+        0.1,
+    );
+    skin_pass.update(&queue, 0.0);
+    shadows.update(&queue, &skin_pass, 0.0);
+    queue.submit([]);
+    let error = pollster::block_on(device.pop_error_scope());
+    assert!(error.is_none(), "{count} тел: {error:?}");
+    assert_eq!(shadows.len(), count);
+    assert!(
+        shadows
+            .vertices()
+            .iter()
+            .all(|vertex| (vertex.layer as usize) < limit),
+        "слой вершины внутри своего куска массива"
+    );
+}

@@ -503,14 +503,22 @@ pub struct ShadowPassSetup<'a> {
 /// Всё для рисования теней всего населения уровня.
 pub struct ShadowPass {
     pipeline: wgpu::RenderPipeline,
-    texture_bind_group: wgpu::BindGroup,
+    /// По группе привязки на кусок массива силуэтов ([`Self::silhouettes`]).
+    texture_bind_groups: Vec<wgpu::BindGroup>,
     vertex: wgpu::Buffer,
     /// CPU-буфер, переиспользуется между кадрами (кадр ничего не аллоцирует).
     vertices: Vec<ShadowVertex>,
     /// Один `Rgba8Unorm`-слой [`SILHOUETTE_EDGE`]² на персонажа — МАССИВ, а не атлас: линейная выборка на
     /// краю не подмешает соседний силуэт (контур оригинала идёт вплотную к краям, атласу нужны были бы поля).
-    /// 16 КиБ на персонажа.
-    silhouettes: wgpu::Texture,
+    /// 16 КиБ на персонажа. Слоёв в одном массиве не больше предела устройства
+    /// (`max_texture_array_layers`, у `wgpu` по умолчанию 256), поэтому массивов несколько: тело `i` —
+    /// слой `i % chunk_layers` куска `i / chunk_layers`. Скриптовые спавны (`plaza_1` ВЗ) и трупы
+    /// копят тела за предел: один массив на 275 слоёв ронял игру при пересборке уровня.
+    silhouettes: Vec<wgpu::Texture>,
+    /// Слоёв в одном куске [`Self::silhouettes`].
+    chunk_layers: u32,
+    /// Начало вершин каждого куска в [`Self::vertices`] (заполняет [`Self::update`]: тела идут по порядку, куски — подряд).
+    chunk_starts: Vec<u32>,
     /// CPU-буфер ОДНОГО слоя (16 КиБ), общий для всех перестроений: тексели заливаются в слой массива сразу
     /// после растеризации ([`Self::update`]).
     silhouette_layer: Vec<u8>,
@@ -612,22 +620,29 @@ impl ShadowPass {
         });
         // Слой на персонажа, но не ноль: `wgpu` отвергает нулевую текстуру; пустой проход не рисуется (`Self::draw`).
         let layers = ground_positions.len().max(1) as u32;
-        let (gpu_texture, view) = create_silhouette_texture(device, layers, edge);
+        let chunk_layers = device.limits().max_texture_array_layers.max(1);
         let sampler = create_silhouette_sampler(device);
-        let texture_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("shadow texture"),
-            layout: &texture_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
+        let mut silhouettes = Vec::new();
+        let mut texture_bind_groups = Vec::new();
+        for first in (0..layers).step_by(chunk_layers as usize) {
+            let (gpu_texture, view) =
+                create_silhouette_texture(device, chunk_layers.min(layers - first), edge);
+            texture_bind_groups.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("shadow texture"),
+                layout: &texture_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                ],
+            }));
+            silhouettes.push(gpu_texture);
+        }
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow pipeline layout"),
             bind_group_layouts: &[camera_layout, &texture_layout],
@@ -655,10 +670,12 @@ impl ShadowPass {
             .collect();
         Self {
             pipeline,
-            texture_bind_group,
+            texture_bind_groups,
             vertex,
             vertices: Vec::with_capacity(capacity),
-            silhouettes: gpu_texture,
+            silhouettes,
+            chunk_layers,
+            chunk_starts: Vec::new(),
             // Массив GPU стартует нулевым (все слои прозрачны): тень видна лишь после первой перестройки.
             silhouette_layer: vec![0; layer_bytes_for(edge)],
             captured_silhouettes: Vec::new(),
@@ -737,7 +754,7 @@ impl ShadowPass {
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn silhouette_texture(&self) -> &wgpu::Texture {
-        &self.silhouettes
+        &self.silhouettes[0]
     }
 
     /// `(однослойных загрузок, байт, перестроений с неизменным силуэтом)` с создания прохода — шов для
@@ -766,7 +783,12 @@ impl ShadowPass {
     /// self.states.len()` не перепроверяется (идентичность снимка — `GpuLevel::render`).
     pub fn update(&mut self, queue: &wgpu::Queue, characters: &SkinPass, now: f32) {
         self.vertices.clear();
+        self.chunk_starts.clear();
         for index in 0..self.states.len() {
+            let (_, layer) = self.slot(index);
+            if layer == 0 {
+                self.chunk_starts.push(self.vertices.len() as u32);
+            }
             // Тень невидимого врага (туман войны) вырождается в точку: нулевая площадь при том же одиночном
             // draw ([`Self::draw`] рисует весь буфер одним диапазоном). Силуэт скрытому не пересобираем:
             // увидели — ближайший срок (`shadow_rate`) вернёт всё.
@@ -783,7 +805,7 @@ impl ShadowPass {
                         position: ground.to_array(),
                         uv,
                         color: [1.0, 1.0, 1.0, SHADOW_ALPHA],
-                        layer: index as u32,
+                        layer,
                     });
                 }
                 continue;
@@ -807,7 +829,7 @@ impl ShadowPass {
                         position,
                         uv,
                         color: [1.0, 1.0, 1.0, SHADOW_ALPHA],
-                        layer: index as u32,
+                        layer,
                     });
                 }
                 continue;
@@ -821,7 +843,7 @@ impl ShadowPass {
                     position: corners[triangle_corner].to_array(),
                     uv,
                     color: [1.0, 1.0, 1.0, SHADOW_ALPHA],
-                    layer: index as u32,
+                    layer,
                 });
             }
         }
@@ -837,14 +859,15 @@ impl ShadowPass {
         }
         self.simple = true;
         for index in 0..self.uploaded_hashes.len() {
+            let (chunk, layer) = self.slot(index);
             queue.write_texture(
                 wgpu::ImageCopyTexture {
-                    texture: &self.silhouettes,
+                    texture: &self.silhouettes[chunk],
                     mip_level: 0,
                     origin: wgpu::Origin3d {
                         x: 0,
                         y: 0,
-                        z: index as u32,
+                        z: layer,
                     },
                     aspect: wgpu::TextureAspect::All,
                 },
@@ -1000,14 +1023,15 @@ impl ShadowPass {
             return;
         }
         self.uploaded_hashes[index] = Some(digest);
+        let (chunk, layer) = self.slot(index);
         queue.write_texture(
             wgpu::ImageCopyTexture {
-                texture: &self.silhouettes,
+                texture: &self.silhouettes[chunk],
                 mip_level: 0,
                 origin: wgpu::Origin3d {
                     x: 0,
                     y: 0,
-                    z: index as u32,
+                    z: layer,
                 },
                 aspect: wgpu::TextureAspect::All,
             },
@@ -1041,10 +1065,26 @@ impl ShadowPass {
         }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, camera_bind_group, &[]);
-        pass.set_bind_group(1, &self.texture_bind_group, &[]);
         let bytes = (live_vertices * std::mem::size_of::<ShadowVertex>()) as wgpu::BufferAddress;
         pass.set_vertex_buffer(0, self.vertex.slice(..bytes));
-        pass.draw(0..live_vertices as u32, 0..1);
+        // По вызову на кусок массива силуэтов: вершины тел лежат по порядку, кусок — непрерывный диапазон.
+        for (chunk, &start) in self.chunk_starts.iter().enumerate() {
+            let end = self
+                .chunk_starts
+                .get(chunk + 1)
+                .copied()
+                .unwrap_or(live_vertices as u32);
+            if start < end {
+                pass.set_bind_group(1, &self.texture_bind_groups[chunk], &[]);
+                pass.draw(start..end, 0..1);
+            }
+        }
+    }
+
+    /// Кусок массива силуэтов и слой в нём для тела `index` ([`Self::silhouettes`]).
+    fn slot(&self, index: usize) -> (usize, u32) {
+        let chunk_layers = self.chunk_layers as usize;
+        (index / chunk_layers, (index % chunk_layers) as u32)
     }
 }
 
