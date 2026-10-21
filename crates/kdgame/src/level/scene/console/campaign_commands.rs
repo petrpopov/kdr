@@ -24,6 +24,12 @@ pub(super) const COMMANDS: &[Command] = &[
         run: service,
     },
     Command {
+        name: "rank",
+        usage: "rank [N|+N|-N|list] [id]",
+        help: "звание бойца (scripts/ranks.txt): показать, назначить номером или сдвинуть; list — все звания; без id — выбранный боец",
+        run: rank,
+    },
+    Command {
         name: "prestige",
         usage: "prestige [N|+N|-N]",
         help: "престиж (счётчик rank, ВЗ): 10 очков — вызов к протокольному офицеру и новое звание",
@@ -94,6 +100,74 @@ fn service(scene: &mut GameScene, args: &[&str]) -> Reply {
 
 fn prestige(scene: &mut GameScene, args: &[&str]) -> Reply {
     change(scene, PRESTIGE, args, "prestige [N|+N|-N]")
+}
+
+/// Звание бойца: показать, назначить или сдвинуть. Пишется то же поле, что меняет повышение `add_rank` (`sub_514510`), и оттуда же его берут лист персонажа, торговля и запись героя.
+fn rank(scene: &mut GameScene, args: &[&str]) -> Reply {
+    let usage = "rank [N|+N|-N|list] [id]";
+    let Some(table) = scene.rank_table().cloned() else {
+        return Err("у этой игры нет таблицы званий (scripts/ranks.txt)".to_owned());
+    };
+    let last = i32::try_from(table.len()).unwrap_or(i32::MAX) - 1;
+    if args.first() == Some(&"list") {
+        let mut lines = vec![format!("звания ({}):", table.len())];
+        lines.extend((0..=last).map(|number| format!("  {number:>2}  {}", table.name(number))));
+        return Ok(lines);
+    }
+    // Первое слово — значение, если похоже на число со знаком или без; иначе это id.
+    let (value, who) = match args {
+        [] => (None, None),
+        [word]
+            if word
+                .trim_start_matches(['+', '-'])
+                .bytes()
+                .all(|b| b.is_ascii_digit()) =>
+        {
+            (Some(*word), None)
+        }
+        [who] => (None, Some(who)),
+        [value, who] => (Some(*value), Some(who)),
+        _ => return Err(usage.to_owned()),
+    };
+    let number = scene.target_or_default(who)?;
+    let body = scene
+        .try_body(number)
+        .ok_or_else(|| GameScene::no_such_body(number))?;
+    if body.section != crate::logic::spawn::Section::People {
+        return Err(format!(
+            "{}: звание есть только у людей",
+            scene.body_id(number)
+        ));
+    }
+    let before = body.rank;
+    let Some(word) = value else {
+        return Ok(vec![format!(
+            "{}: звание {before} «{}» (из 0..{last}; rank list — все)",
+            scene.body_id(number),
+            table.name(before)
+        )]);
+    };
+    let parsed: i32 = word
+        .parse()
+        .map_err(|_| format!("«{word}» — не число; {usage}"))?;
+    let after = if word.starts_with(['+', '-']) {
+        before.saturating_add(parsed)
+    } else {
+        parsed
+    };
+    if !(0..=last).contains(&after) {
+        return Err(format!("звание должно быть от 0 до {last} (rank list)"));
+    }
+    scene
+        .try_body_mut(number)
+        .ok_or_else(|| GameScene::no_such_body(number))?
+        .rank = after;
+    Ok(vec![format!(
+        "{}: звание {before} «{}» -> {after} «{}»",
+        scene.body_id(number),
+        table.name(before),
+        table.name(after)
+    )])
 }
 
 impl GameScene {

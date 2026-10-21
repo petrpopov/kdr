@@ -675,6 +675,26 @@ fn trust_service_and_prestige_commands_drive_the_power_of_law_counters() {
         "неизвестный счётчик называется"
     );
 
+    // Звание: список, показ, назначение и сдвиг — поле, которое пишет `add_rank`.
+    let list = run(&mut scene, "rank list");
+    assert!(list.contains("звания ("), "{list}");
+    let katy = scene
+        .bodies()
+        .find(|(_, body)| body.section == crate::logic::spawn::Section::People)
+        .map(|(number, _)| number)
+        .expect("СТЕНД: на suburb есть люди");
+    let id = scene.body_id(katy);
+    run(&mut scene, &format!("rank 3 {id}"));
+    assert_eq!(scene.body(katy).rank, 3);
+    run(&mut scene, &format!("rank +1 {id}"));
+    assert_eq!(scene.body(katy).rank, 4);
+    assert!(run(&mut scene, &format!("rank {id}")).contains("звание 4"));
+    assert!(
+        run(&mut scene, &format!("rank 999 {id}")).contains("ошибка"),
+        "за пределами таблицы — отказ"
+    );
+    assert_eq!(scene.body(katy).rank, 4);
+
     let lines = scene.police_standing_lines().join("\n");
     assert!(lines.contains("Доверие: 5"), "{lines}");
     assert!(lines.contains("Служба: 10"), "{lines}");
