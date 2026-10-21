@@ -810,6 +810,26 @@ fn the_panels_follow_their_own_anchors_when_the_window_grows() {
     );
     // ...а второй монитор стоит на высоту панели плюс два пикселя ниже первого.
     assert_eq!(hud.monitor_offset(1), (0, 58));
+    // Восемь панелей бойцов ({ДАН} `dword_6F2120 = 8`, `sub_463640`).
+    assert_eq!(hud.monitors.len(), 8);
+}
+
+#[test]
+fn the_monitor_column_stops_one_panel_above_the_bottom_hud() {
+    let mut hud = hud();
+    let (_, _, right, _) = hud.monitors[0].sheet.bounds();
+    let (left, ..) = hud.monitors[0].sheet.bounds();
+    let width = right - left;
+    // 640×480: `metal` стенда начинается на 320; панель 56 + зазор 2 ⇒ четыре панели (низ четвёртой 230, до 320 — 90 ≥ 56; пятая дала бы 32 < 56).
+    hud.layout(640, 480);
+    assert_eq!(hud.monitor_rows(), 4);
+    assert_eq!(hud.monitor_offset(3), (0, 3 * 58));
+    // Пятая — второй столбик справа, с того же верха.
+    assert_eq!(hud.monitor_offset(4), (width + 2, 0));
+    // Высокое окно: `metal` уезжает вниз вместе с низом, все восемь в одном столбике.
+    hud.layout(1280, 1080);
+    assert!(hud.monitor_rows() >= 8, "rows = {}", hud.monitor_rows());
+    assert_eq!(hud.monitor_offset(7), (0, 7 * 58));
     // `MessageWindow.txt` — `right_bottom`.
     assert_eq!(
         Hud::panel_offset(Hud::panel_link(&hud.message_window), 1280, 720),

@@ -39,7 +39,7 @@ pub struct HudState {
     pub selected: Option<SelectedBody>,
     /// Строка на монитор бойца, не больше [`MONITORS`].
     pub monitors: Vec<MonitorRow>,
-    /// YOLO «Отряд больше шести»: сколько панелей нужно пулу мониторов; `0` и всё до [`MONITORS`] — оригинальные шесть.
+    /// YOLO «Отряд больше шести»: сколько панелей нужно пулу мониторов; `0` и всё до [`MONITORS`] — оригинальные восемь.
     pub monitor_capacity: usize,
     /// `sub_5C3800` ИНВЕРТИРОВАННЫЙ ([`crate::level::scene::GameScene::combat_mode`]): `true`, пока виден враждебный. Вне боя все цены выстрелов показываются доступными: вне боя ничего не списывается (`|| v14 != 0` в `sub_55E4B0`).
     pub in_combat: bool,
@@ -155,8 +155,8 @@ pub struct MonitorRow {
     pub in_movement: bool,
 }
 
-/// `sub_461C70` строит ровно шесть (`"vm0".."vm5"`, `this+88 .. this+135`, шаг 8).
-pub const MONITORS: usize = 6;
+/// Панели бойцов `PersonMonitor` — `pm0..pm{N-1}` одним столбиком: {ДИЗ sub_463640} `for (i = 0; i < dword_6F2120; ++i) sprintf("pm%d")`, смещение `i * (region.h + 2)`; {ДАН} `dword_6F2120 = 8` в `.data` и `kdgame.exe`, и `polmis.exe`. Восемь — это и абсолютный предел отряда `sub_5C64B0` ([`crate::logic::squad::SQUAD_LIMIT`]): гости `cannot_dismiss = yes` (Мортимер и Морган ВЗ) вступают седьмым и восьмым. Шесть — число панелей ТЕХНИКИ (`vm0..vm5`, [`VEHICLE_MONITORS`]), не бойцов.
+pub const MONITORS: usize = 8;
 
 /// Период переворота фазы мигания `levelup` — {ПСК sub_467800}: `if (*(float*)&dword_70D960 − штамп) > 0.5 → toggle`; порт подаёт `clock_seconds` в секундах вместо счётчика кадров, полпериода = 0.5 с.
 pub const LEVELUP_BLINK_PERIOD: f32 = 0.5;

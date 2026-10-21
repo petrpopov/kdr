@@ -94,7 +94,7 @@ pub use self::state::*;
 /// `GameScreen` и его панели. Четыре `.txt` — отдельные экраны и у оригинала: `sub_461C70` создаёт `MessageWindow` (`0x74` байт), шесть `PersonIconMgr::Monitor` (`0x6C`) и один `VehicleMonitor` (`0x48`), каждый — `Dialog` со своими 43 слотами.
 pub struct Hud {
     pub screen: Screen,
-    /// Шесть копий `PersonMonitor.txt` столбиком по левому краю.
+    /// [`MONITORS`] (восемь) копий `PersonMonitor.txt` столбиком по левому краю.
     pub monitors: Vec<Screen>,
     /// Шесть копий `VehicleMonitor.txt` — пул `vm0..vm5` {ДИЗ 0x461E06..0x461E4F}, занятые первыми [`VEHICLE_MONITORS`] роботами списка взлома (`HackVehicleMgr`, [`HudState::vehicles`]). Пустой вектор — лист не читается, панелей и кликов по ним нет.
     pub vehicle_monitors: Vec<Screen>,
@@ -178,25 +178,53 @@ impl Hud {
         self.size = (width, height);
     }
 
-    /// Где верхний левый i-го монитора относительно листа панели — `i * (region.h + 2)` из `sub_461C70`.
-    /// {ДИЗ} Это первые [`MONITORS`] панелей. {РЕШ YOLO} Панели сверх шести (только при опции «Отряд больше шести») идут вторым, третьим... столбиком правее: сдвиг по X на ширину листа плюс зазор, по Y на полпанели на каждый столбик, чтобы они не сливались с первым.
+    /// Где верхний левый i-го монитора относительно листа панели — `i * (region.h + 2)` из `sub_463640`.
+    /// {ДИЗ} Оригинал ставит все [`MONITORS`] панелей одним столбиком, нижние заходят на нижнюю часть HUD. {РЕШ порта} Столбик растёт, пока от низа последней панели до верха нижней левой части HUD (`metal`) остаётся не меньше одной панели ([`Self::monitor_rows`], по текущему размеру окна); следующие идут вторым, третьим... столбиком правее, с того же верха.
     #[must_use]
     pub fn monitor_offset(&self, index: usize) -> (i32, i32) {
-        let (height, width) = self.monitors.first().map_or((0, 0), |monitor| {
-            let (left, _, right, _) = monitor.sheet.bounds();
-            (monitor.sheet.height(), right - left)
-        });
-        let (column, row) = (index / MONITORS, index % MONITORS);
+        let (height, width) = self.monitor_size();
+        let rows = self.monitor_rows();
+        let (column, row) = (index / rows, index % rows);
         (
             column as i32 * (width + MONITOR_GAP),
-            row as i32 * (height + MONITOR_GAP) + column as i32 * (height / 2),
+            row as i32 * (height + MONITOR_GAP),
         )
+    }
+
+    /// `(высота, ширина)` листа одной панели бойца.
+    fn monitor_size(&self) -> (i32, i32) {
+        self.monitors.first().map_or((0, 0), |monitor| {
+            let (left, _, right, _) = monitor.sheet.bounds();
+            (monitor.sheet.height(), right - left)
+        })
+    }
+
+    /// Сколько панелей помещается в столбик при текущем размере окна: низ последней не ближе одной панели к верху виджета `metal` (нижняя левая часть HUD, `left_bottom`, уже переякорена [`Self::layout`]). Не меньше одной; без `metal` или панелей — [`MONITORS`].
+    #[must_use]
+    pub fn monitor_rows(&self) -> usize {
+        let (height, _) = self.monitor_size();
+        let Some(monitor) = self.monitors.first() else {
+            return MONITORS;
+        };
+        let Some(metal) = self.screen.widget("metal") else {
+            return MONITORS;
+        };
+        if height <= 0 {
+            return MONITORS;
+        }
+        let (width_px, height_px) = self.size;
+        let (_, py) = Hud::panel_offset(Hud::panel_link(monitor), width_px, height_px);
+        let top = py + monitor.sheet.bounds().1;
+        let floor = metal.region.bounds().1;
+        // низ последней = top + rows·(h + gap) − gap; до floor остаётся ≥ h.
+        let rows = (floor - top - height + MONITOR_GAP) / (height + MONITOR_GAP);
+        usize::try_from(rows).unwrap_or(0).max(1)
     }
 
     /// Сколько панелей пула сейчас можно показать и кликнуть: все занятые, а при свёрнутых столбиках — только первый.
     fn shown_monitors(&self) -> usize {
         if self.columns_folded {
-            self.live_monitors.min(MONITORS)
+            self.live_monitors.min(self.monitor_rows())
         } else {
             self.live_monitors
         }
@@ -234,7 +262,9 @@ impl Hud {
         let (width, height) = self.size;
         let link = self.monitors.first().map_or(Link::LeftTop, Hud::panel_link);
         let (_, py) = Hud::panel_offset(link, width, height);
-        let (_, sy) = self.monitor_offset(self.live_monitors.min(MONITORS));
+        // Массив `GameScreen+0x58` — шесть пар (`VEHICLE_MONITORS`), не стопка бойцов: зажим прежний. Столбик оригинала один — шаг `i * (h + 2)` без раскладки порта по столбикам.
+        let (height, _) = self.monitor_size();
+        let sy = self.live_monitors.min(VEHICLE_MONITORS) as i32 * (height + MONITOR_GAP);
         let top = self
             .monitors
             .first()

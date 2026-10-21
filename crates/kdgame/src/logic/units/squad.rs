@@ -267,9 +267,9 @@ pub const SQUAD_LIMIT: usize = 8;
 /// Второй, ТЕСНЫЙ предел того же `sub_5C64B0`: не больше стольких тел ОДНОЙ категории. `{ДИЗ}`
 /// `0x5C6572 mov edx, 5` / `0x5C6577 cmovne ecx, edx`. Категория — байт `+108`, т.е. отрицание
 /// колонки `cannot_dismiss` ([`crate::level::scene::PopulationPlacement::cannot_dismiss`](crate::logic::units::placement::PopulationPlacement::cannot_dismiss)). `{ДАН}`
-/// `cannot_dismiss = yes` ровно у `player`, поэтому игрок один в своей категории, а все двенадцать
-/// вербуемых делят вторую ⇒ **предел отряда на данных = 6: игрок плюс пять героев**, `SQUAD_LIMIT`
-/// не срабатывает никогда.
+/// `cannot_dismiss = yes` у `player` и у гостей (ВЗ: `mortimer`, `morgan`), все вербуемые делят
+/// вторую категорию ⇒ **игрок плюс пять героев, и сверх них гости — до общего `SQUAD_LIMIT` = 8**
+/// (столько же панелей бойцов, [`crate::level::hud::MONITORS`]).
 pub const SQUAD_KIND_LIMIT: usize = 5;
 
 /// {РЕШ YOLO «Отряд больше шести»} Предел отряда при включённой опции: сколько РАЗНЫХ героев вообще способны вступить. {ДАН} `add_hero`/`force_add_hero` в `Scripts/acts/*.act` называют 21 имя (anna, arthur, big_bob, bik14, bik22, charly, dinara, fich, husky, jenny, jerom, job, katrin, mack_hero, maxim, morgan, mortimer, moru, oilrill, sintu, tony), плюс сам `player` ⇒ 22; число не 15, как помнил владелец. Часть имён взаимоисключающая по сюжету, так что больше 22 в отряде не бывает по построению. Проверка по данным — тест `yolo_squad_max_equals_the_hero_names_in_the_scripts`.
