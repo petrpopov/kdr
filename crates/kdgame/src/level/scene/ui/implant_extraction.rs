@@ -133,9 +133,13 @@ impl GameScene {
         let Some(placement) = self.try_body_mut(index) else {
             return;
         };
-        if let Some((channel, amount)) = effect {
+        let who = placement.sys_name.clone();
+        let change = effect.map(|(channel, amount)| {
+            let before = placement.implant_channel_value(channel);
             placement.extract_implant(channel, amount);
-        }
+            let after = placement.implant_channel_value(channel);
+            format!("канал {channel:?} {before} -> {after} ({:+})", -amount)
+        });
         placement.implant_shock = in_combat;
         // «Потерять очки действия до конца хода» — только в бою: баланс в ноль.
         if in_combat && placement.current_mp.is_some() {
@@ -146,7 +150,10 @@ impl GameScene {
         } else {
             "Имплант удалён: характеристики восстановятся примерно за полминуты."
         });
-        self.tech_note("имплант извлечён (YOLO): уничтожен, прибавка снята, штраф на три хода");
+        self.tech_note(format!(
+            "имплант извлечён (YOLO) у тела #{index} {who}: уничтожен, {}, штраф на три хода",
+            change.as_deref().unwrap_or("прибавки не было")
+        ));
     }
 
     /// Вне боя штрафы вынутых имплантов спадают по времени: ступень каждые [`crate::logic::implant_fade::PEACE_STEP_SECONDS`] игровых секунд, всем телам со штрафом сразу. В бою время не считается — там штраф двигают ходы владельца.

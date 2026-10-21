@@ -1040,3 +1040,65 @@ fn selling_and_a_money_refusal_sound_their_cues() {
         "продажа звучит sell_to_trader"
     );
 }
+
+/// Имплант, поставленный из окна ТОРГОВЛИ, действует так же, как из инвентаря: писатель
+/// `sub_516F50` сидит в самой операции размещения, экран его не обходит. Раньше обходил —
+/// купленный и сразу поставленный усилитель зрения ничего не прибавлял (замер владельца, ВЗ).
+#[test]
+fn an_implant_installed_from_the_trade_screen_adds_its_bonus() {
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    let (_, hero) = open_samlee_counter(&mut scene);
+    let name = scene.body(hero).sys_name.clone();
+    assert_eq!(
+        scene
+            .bodies()
+            .filter(|(_, body)| body.sys_name == name)
+            .count(),
+        1,
+        "выдача адресуется по sys_name: имя бойца должно быть единственным на карте"
+    );
+    assert!(scene.debug_give_set_to("vision_amplifier", Some(&name)));
+    let before = scene.body(hero).sight_bonus;
+
+    let take = {
+        let layout = scene.debug_trade_layout().expect("раскладка торговли");
+        let backpack = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_BACKPACK")
+            .expect("S_BACKPACK в раскладке торговли");
+        let rect = backpack
+            .items
+            .iter()
+            .find(|item| item.icon.contains("vision_amplifier"))
+            .expect("имплант зрения выдан в рюкзак")
+            .rect;
+        rect_center(rect)
+    };
+    scene.debug_click_trade_slot(take.0, take.1);
+    assert!(
+        scene.debug_held_description().is_some(),
+        "имплант на курсоре"
+    );
+
+    let drop = {
+        let layout = scene.debug_trade_layout().expect("раскладка торговли");
+        let implants = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_IMPLANT")
+            .expect("S_IMPLANT в раскладке торговли");
+        let [left, top, right, bottom] = implants.def.region();
+        ((left + right) / 2, (top + bottom) / 2)
+    };
+    scene.debug_click_trade_slot(drop.0, drop.1);
+    assert!(
+        scene.debug_held_description().is_none(),
+        "имплант встал в гнездо"
+    );
+
+    // Шипнутый `vision_amplifier` несёт `basic_effect` 11 (equipment.txt).
+    assert_eq!(scene.body(hero).sight_bonus, before + 11.0);
+}

@@ -447,9 +447,17 @@ impl GameScene {
         let Some(amount) = info.basic_effect else {
             return;
         };
-        if let Some(placement) = self.try_body_mut(index) {
-            placement.receive_implant_bonus(channel, amount);
-        }
+        let name = info.common.sys_name.clone();
+        let Some(placement) = self.try_body_mut(index) else {
+            return;
+        };
+        let before = placement.implant_channel_value(channel);
+        placement.receive_implant_bonus(channel, amount);
+        let after = placement.implant_channel_value(channel);
+        let who = placement.sys_name.clone();
+        self.tech_note(format!(
+            "имплант {name} поставлен телу #{index} {who}: канал {channel:?} {before} -> {after} ({amount:+})"
+        ));
     }
 
     /// Клик `TradeScreen` — тот же цикл «клик взял, клик положил», что [`Self::click_inventory_slot`], над [`Self::trade_layout`] вместо [`Self::inventory_layout`]. Отдельным методом, а не внутри того: у `TradeScreen` ДВЕ строки `None`-группы (`S_TRADE`, `S_GROUND`) против одной у `InventoryScreen`, поэтому каждая ветка `NoStorage` требует третьего плеча, которого у брата нет, а прикручивать его к доказанному методу значило бы ровно то прикосновение, которое запрещает бриф («`logic/slot_drag.rs` … читай оба перед работой», не «переписывай»).
@@ -522,6 +530,11 @@ impl GameScene {
             } => {
                 self.spend_drop_mp(index, mp_spent);
                 self.trade.cells.remember(group, slot, cell);
+                // ≙ `sub_516F50`: писатель имплантов сидит в самой операции размещения, экран торговли
+                // его не обходит (раньше обходил: имплант, поставленный из торговли, не давал ничего).
+                if is_implant_group(layout, group) {
+                    self.apply_implant_writer(index, &held.item);
+                }
                 self.tech_note(format!("предмет лёг в слот {slot} (-{mp_spent} ОЗ)"));
             }
             DropOutcome::Merged {
@@ -543,6 +556,10 @@ impl GameScene {
             } => {
                 self.spend_drop_mp(index, mp_spent);
                 let icon = self.swap_into_cells(Pocket::Trade, evicted, slot, group, cell);
+                // Своп тоже размещает (см. [`Self::inventory_drop_swapped`]).
+                if is_implant_group(layout, group) {
+                    self.apply_implant_writer(index, &held.item);
+                }
                 self.tech_note(format!("своп: на курсоре теперь {icon}"));
             }
             DropOutcome::Refused(refusal) => self.drop_refused(held, refusal),
@@ -732,9 +749,14 @@ struct HeldDrop<'a> {
 impl HeldDrop<'_> {
     /// Группа — имплантная (`StrategyKind::Implant`).
     fn is_implant_group(&self, group: usize) -> bool {
-        self.layout
-            .groups
-            .get(group)
-            .is_some_and(|view| view.strategy.kind == crate::logic::slots::StrategyKind::Implant)
+        is_implant_group(self.layout, group)
     }
+}
+
+/// Группа раскладки — имплантная (`StrategyKind::Implant`); номер группы — в нумерации этой раскладки.
+fn is_implant_group(layout: &crate::logic::slot_view::SlotLayout, group: usize) -> bool {
+    layout
+        .groups
+        .get(group)
+        .is_some_and(|view| view.strategy.kind == crate::logic::slots::StrategyKind::Implant)
 }

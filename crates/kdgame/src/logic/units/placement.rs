@@ -372,6 +372,23 @@ impl PopulationPlacement {
         }
     }
 
+    /// Текущее значение живого канала `A`, в который пишет [`Self::receive_implant_bonus`] (для строки лога установки и извлечения импланта).
+    #[must_use]
+    pub fn implant_channel_value(&self, channel: crate::logic::implants::EffectChannel) -> f32 {
+        use crate::logic::implants::EffectChannel;
+        match channel {
+            EffectChannel::Sight => self.sight_bonus,
+            EffectChannel::Wisdom => self.wisdom_bonus as f32,
+            EffectChannel::Regeneration => self.regeneration as f32,
+            EffectChannel::Strength => self.strength_bonus as f32,
+            EffectChannel::Reaction => self.reaction_bonus as f32,
+            EffectChannel::Accuracy => self.accuracy_bonus as f32,
+            EffectChannel::Shock => self.resistances.shock as f32,
+            EffectChannel::Flame => self.resistances.flame as f32,
+            EffectChannel::Electric => self.resistances.electric as f32,
+        }
+    }
+
     /// Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` и снятое электричеством ([`crate::logic::units::stun::StunQueues::accuracy_loss`]) (D19/P4: `sub_518C80` снимает штраф тем же писателем, каким начало хода возвращает).
     /// Читают лист ([`crate::level::scene::hero_trait_values`]) и выстрел (`crate::level::scene::GameScene::fire_between`, `unit_accuracy`): один канал, не два расчёта. Клампы `sub_518C80` недостижимы и не моделируются:
     /// штраф зажат действующей точностью при списании (`d = min(..., эффективная_точность)`, слот 1 `sub_5C0720`), восстановление возвращает ровно снятое.
