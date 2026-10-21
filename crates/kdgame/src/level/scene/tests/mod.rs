@@ -60,6 +60,7 @@ mod machine_fire;
 mod misc;
 mod movement;
 mod patrol_tech;
+mod plaza_bridge;
 mod pools;
 mod prison_gates;
 mod push_ally;
