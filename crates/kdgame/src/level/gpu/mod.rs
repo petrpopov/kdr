@@ -45,6 +45,7 @@ mod error;
 mod geometry;
 mod level;
 mod materials;
+mod modern_fx;
 mod pipelines;
 mod prepared;
 mod rebuild;

@@ -342,6 +342,8 @@ impl GameScene {
         self.audio
             .sounds
             .tick(self.world.clock_seconds, &mut self.audio.sound);
+        // Вспышки, рождённые с прошлого кадра, сначала спрашивают видимость с камеры — слот 10 их первого тика (`sub_4EB150`).
+        self.probe_effect_visibility();
         self.audio.effects.tick(self.world.clock_seconds);
         // Полёт осколков стекла и обломков — {ДИЗ} тики `sub_4D1570`/`sub_4EF230` (у оригинала их зовёт тот же `EffectManager::tick`; у порта геометрия в слепке уровня).
         self.advance_destruction(dt.as_secs_f32());

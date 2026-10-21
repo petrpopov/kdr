@@ -69,6 +69,10 @@ pub struct GpuLevel {
     pub(super) event_particle_pass: Option<ParticlePass>,
     /// Имя материала (колонка 4 `3DEffects.txt`) → индекс группы в [`Self::event_particle_pass`].
     pub(super) event_material_index: BTreeMap<String, usize>,
+    /// YOLO «современные взрывы» ([`super::modern_fx`]): строится при первом кадре с галкой `port.yolo.modern_explosions`, до того `None`.
+    pub(super) modern_fx: Option<super::modern_fx::ModernFx>,
+    /// Спрайты событийных эффектов, отложенные до `render` при включённой галке: делить их между обычным и YOLO-проходом можно только там, где есть устройство (проход строится лениво).
+    pub(super) modern_fx_pending: Option<Vec<(String, Vec<ParticleSprite>)>>,
     /// Всё население уровня: изменяемое покадровое состояние (поза и деформированный меш каждого тела), шагает раз в кадр от общих `clock_seconds`; `None`, если [`PreparedLevel::characters`] пуст.
     pub(super) character_pass: Option<SkinPass>,
     /// Проверка тождества [`PreparedLevel::character_kinds`].
@@ -181,6 +185,12 @@ impl GpuLevel {
 
     /// Спрайты событийных эффектов на СЛЕДУЮЩИЙ кадр по имени материала (`level::effects::EffectManager::sprites_by_material`); GPU не трогается (вызывающий кладёт, `render` заливает). Материал вне таблицы эффектов молча пропускается — оригинал молча выходит на ненайденный ключ.
     pub fn set_event_effect_sprites(&mut self, groups: Vec<(String, Vec<ParticleSprite>)>) {
+        // YOLO «современные взрывы»: делит спрайты `render`, где строится YOLO-проход; выключенная галка идёт прежним путём.
+        if crate::core::yolo::flag(crate::core::config::YOLO_MODERN_EXPLOSIONS_KEY) {
+            self.modern_fx_pending = Some(groups);
+            return;
+        }
+        self.modern_fx_pending = None;
         let Some(pass) = self.event_particle_pass.as_mut() else {
             return;
         };

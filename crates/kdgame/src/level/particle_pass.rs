@@ -271,10 +271,73 @@ struct MaterialGroup {
     event_vertices: usize,
 }
 
+/// Буфер YOLO-прохода «современных взрывов» (`port.yolo.modern_explosions`), в который рисуется материал.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FxRoute {
+    /// Аддитивные слои (`blendfunc add`, `src_alpha one`): огонь, искры, вспышки — HDR-буфер без обрезки по каналам.
+    Fire,
+    /// Дым `blendfunc inv_dst_color one`: из-за перепутанных движком имён это `SRCBLEND = INVSRCCOLOR` ([`crate::level::shader`], `parse_blend_factor`) — каждый спрайт прибавляет `src·(1 − src)`; в YOLO-буфере облако копится СУММОЙ без обрезки, а на кадр ложится с мягким потолком (`fx_composite.wgsl`, `fs_smoke`).
+    Smoke,
+}
+
+impl FxRoute {
+    /// Маршрут материала по его смешиванию; `None` — материал остаётся в обычном проходе (альфа-смешивание, непрозрачные).
+    #[must_use]
+    pub fn of(blend: Option<wgpu::BlendState>) -> Option<Self> {
+        let color = blend?.color;
+        if color.operation != wgpu::BlendOperation::Add {
+            return None;
+        }
+        match (color.src_factor, color.dst_factor) {
+            (wgpu::BlendFactor::One | wgpu::BlendFactor::SrcAlpha, wgpu::BlendFactor::One) => {
+                Some(Self::Fire)
+            }
+            (wgpu::BlendFactor::OneMinusSrc, wgpu::BlendFactor::One) => Some(Self::Smoke),
+            _ => None,
+        }
+    }
+
+    /// Формат буфера маршрута: оба копят сумму без обрезки по каналам.
+    #[must_use]
+    pub const fn format(self) -> wgpu::TextureFormat {
+        wgpu::TextureFormat::Rgba16Float
+    }
+
+    /// Смешивание внутри буфера: огонь — как у материала, дым — простая сумма `src` (множитель `1 − src` оригинала применяет сборка).
+    fn blend(self, material: Option<wgpu::BlendState>) -> Option<wgpu::BlendState> {
+        match self {
+            Self::Fire => material,
+            Self::Smoke => Some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                },
+            }),
+        }
+    }
+}
+
+/// Настройки YOLO-прохода «современных взрывов»: материалы с маршрутом, третья группа привязок — глубина сцены и параметры мягкого края (`particles_modern.wgsl`).
+pub struct ModernParticleSetup<'a> {
+    pub camera_layout: &'a wgpu::BindGroupLayout,
+    pub soft_layout: &'a wgpu::BindGroupLayout,
+    pub depth_format: wgpu::TextureFormat,
+    pub materials: &'a [(ParticleMaterialSetup<'a>, FxRoute)],
+    pub dynamic_reserve: usize,
+}
+
 /// Всё для рисования частиц одного уровня.
 pub struct ParticlePass {
     /// Параллельно материалам, с которыми создан проход: индекс `material` системы выбирает группу напрямую.
     groups: Vec<MaterialGroup>,
+    /// Маршрут каждой группы в YOLO-проходе ([`Self::create_modern`]); у обычного прохода пуст.
+    routes: Vec<FxRoute>,
     systems: Vec<ParticleSimulation>,
     /// Спрайты СОБЫТИЙНЫХ эффектов этого кадра по индексу материала: ставит снаружи [`Self::set_event_sprites`], расходует [`Self::update`]. Не заливается сразу: тип видит `queue` только внутри `update` (контракт «вызывающий кладёт, рендер заливает» всех изменяемых проходов).
     pending_events: Vec<(usize, Vec<ParticleSprite>)>,
@@ -395,49 +458,8 @@ impl ParticlePass {
             label: Some("particle shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("particles.wgsl").into()),
         });
-        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("particle material layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        // `clampmap`, не `map`: все материалы частиц адресуют текстуру с зажимом, и здесь это существенно: текстуры спрайтов — атласы 2x2, частица сэмплирует один квадрант, а повтор подмешал бы противоположный квадрант в краевые тексели квада.
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("particle sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            // Трилинейный: стадия 0 оригинала ставит MIPFILTER = LINEAR ({ПСК sub_402790}).
-            mipmap_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let material_layout = material_layout(device);
+        let sampler = particle_sampler(device);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("particle pipeline layout"),
             bind_group_layouts: &[camera_layout, &material_layout],
@@ -471,9 +493,95 @@ impl ParticlePass {
             .collect();
         Self {
             groups,
+            routes: Vec::new(),
             systems,
             pending_events: Vec::new(),
             screen: None,
+        }
+    }
+
+    /// YOLO-проход «современных взрывов»: только событийные спрайты, каждый материал рисуется в буфер своего маршрута ([`FxRoute`]) шейдером `particles_modern.wgsl` (мягкий край по глубине сцены). Глубина подключается только на чтение.
+    pub fn create_modern(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        setup: ModernParticleSetup<'_>,
+    ) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("modern particle shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("particles_modern.wgsl").into()),
+        });
+        let material_layout = material_layout(device);
+        let sampler = particle_sampler(device);
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("modern particle pipeline layout"),
+            bind_group_layouts: &[setup.camera_layout, &material_layout, setup.soft_layout],
+            push_constant_ranges: &[],
+        });
+        let groups = setup
+            .materials
+            .iter()
+            .map(|(material, route)| {
+                let routed = ParticleMaterialSetup {
+                    name: material.name,
+                    texture: material.texture,
+                    blend: route.blend(material.blend),
+                    alpha_test: material.alpha_test,
+                    stage: material.stage,
+                };
+                MaterialGroup::create(
+                    device,
+                    queue,
+                    &shader,
+                    &pipeline_layout,
+                    &material_layout,
+                    &sampler,
+                    MaterialGroupSetup {
+                        material: &routed,
+                        color_format: route.format(),
+                        depth_format: setup.depth_format,
+                        capacity: setup.dynamic_reserve * VERTICES_PER_SPRITE,
+                    },
+                )
+            })
+            .collect();
+        Self {
+            groups,
+            routes: setup.materials.iter().map(|(_, route)| *route).collect(),
+            systems: Vec::new(),
+            pending_events: Vec::new(),
+            screen: None,
+        }
+    }
+
+    /// Есть ли в последнем [`Self::update`] спрайты маршрута `route`.
+    #[must_use]
+    pub fn has_route(&self, route: FxRoute) -> bool {
+        self.groups
+            .iter()
+            .zip(&self.routes)
+            .any(|(group, own)| *own == route && group.live_vertices > 0)
+    }
+
+    /// Рисует группы маршрута `route` YOLO-прохода; `soft_bind_group` — глубина сцены и мягкий край.
+    pub fn draw_route<'pass>(
+        &'pass self,
+        pass: &mut wgpu::RenderPass<'pass>,
+        camera_bind_group: &'pass wgpu::BindGroup,
+        soft_bind_group: &'pass wgpu::BindGroup,
+        route: FxRoute,
+    ) {
+        for (group, own) in self.groups.iter().zip(&self.routes) {
+            if *own != route || group.live_vertices == 0 {
+                continue;
+            }
+            pass.set_pipeline(&group.pipeline);
+            pass.set_bind_group(0, camera_bind_group, &[]);
+            pass.set_bind_group(1, &group.bind_group, &[]);
+            pass.set_bind_group(2, soft_bind_group, &[]);
+            let bytes = (group.live_vertices * std::mem::size_of::<ParticleVertex>())
+                as wgpu::BufferAddress;
+            pass.set_vertex_buffer(0, group.vertex.slice(..bytes));
+            pass.draw(0..group.live_vertices as u32, 0..1);
         }
     }
 
@@ -596,6 +704,57 @@ impl ParticlePass {
             pass.draw(0..group.live_vertices as u32, 0..1);
         }
     }
+}
+
+/// Раскладка группы материала: текстура, сэмплер, uniform стадии.
+fn material_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("particle material layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    })
+}
+
+/// Сэмплер спрайтов.
+fn particle_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+    // `clampmap`, не `map`: все материалы частиц адресуют текстуру с зажимом, и здесь это существенно: текстуры спрайтов — атласы 2x2, частица сэмплирует один квадрант, а повтор подмешал бы противоположный квадрант в краевые тексели квада.
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("particle sampler"),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        address_mode_w: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        // Трилинейный: стадия 0 оригинала ставит MIPFILTER = LINEAR ({ПСК sub_402790}).
+        mipmap_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    })
 }
 
 /// Часть аргументов [`ParticlePass::create`] на материал, сгруппированная ради читаемой сигнатуры конструктора.
@@ -748,6 +907,32 @@ impl MaterialGroup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Маршруты YOLO «современных взрывов» по смешиванию материала: аддитивные (`add`, `src_alpha one`) — огонь; дым `inv_dst_color one` — это `SRCBLEND INVSRCCOLOR` (`1 − src`, имена движок путает) — дым; альфа-смешивание и настоящий «экран» (`1 − dst`) остаются в обычном проходе.
+    #[test]
+    fn modern_routes_follow_the_material_blend() {
+        let blend = |src, dst| {
+            let component = wgpu::BlendComponent {
+                src_factor: src,
+                dst_factor: dst,
+                operation: wgpu::BlendOperation::Add,
+            };
+            Some(wgpu::BlendState {
+                color: component,
+                alpha: component,
+            })
+        };
+        use wgpu::BlendFactor as F;
+        assert_eq!(FxRoute::of(blend(F::One, F::One)), Some(FxRoute::Fire));
+        assert_eq!(FxRoute::of(blend(F::SrcAlpha, F::One)), Some(FxRoute::Fire));
+        assert_eq!(
+            FxRoute::of(blend(F::OneMinusSrc, F::One)),
+            Some(FxRoute::Smoke)
+        );
+        assert_eq!(FxRoute::of(blend(F::OneMinusDst, F::One)), None);
+        assert_eq!(FxRoute::of(blend(F::SrcAlpha, F::OneMinusSrcAlpha)), None);
+        assert_eq!(FxRoute::of(None), None);
+    }
 
     fn sprite() -> ParticleSprite {
         ParticleSprite {

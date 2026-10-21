@@ -510,7 +510,8 @@ pub(super) fn create_depth(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Depth32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        // `TEXTURE_BINDING`: YOLO «современные взрывы» читают глубину сцены для мягкого края ([`super::modern_fx`]).
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
     let view = texture.create_view(&Default::default());

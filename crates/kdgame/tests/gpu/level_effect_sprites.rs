@@ -142,7 +142,20 @@ fn capture_explosion_sprites() {
     assert!(scene.debug_camera_to(hex));
     let point = [at[0] + 1.0, at[1], at[2]];
     let system = std::env::var("KDR_EFFECT").unwrap_or_else(|_| "hit_small_g_explosion".into());
-    scene.debug_play_effect(&system, point);
+    // `KDR_YOLO_FX=1` — снять тот же кадр в режиме YOLO «современные взрывы».
+    let modern = std::env::var_os("KDR_YOLO_FX").is_some();
+    kdgame::core::yolo::set_thread_flag(
+        kdgame::core::config::YOLO_MODERN_EXPLOSIONS_KEY,
+        Some(modern),
+    );
+    // `KDR_REPEAT=N` — N взрывов в одной точке (очередь battlemaster: `quality 4`).
+    let repeat: usize = std::env::var("KDR_REPEAT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1);
+    for _ in 0..repeat {
+        scene.debug_play_effect(&system, point);
+    }
     let dts: Vec<f32> = std::env::var("KDR_DTS")
         .map(|v| v.split(',').map(|x| x.parse().unwrap()).collect())
         .unwrap_or_else(|_| vec![0.15, 0.3, 0.6]);
@@ -420,4 +433,68 @@ fn a_torn_apart_body_throws_gibs_with_a_blood_trail() {
         );
         assert!(sprite.size <= 0.1 + 1e-6, "{sprite:?}");
     }
+}
+
+/// Доля «огненных» пикселей кадра: красный заметно выше синего, яркий, но не белый.
+fn orange_fraction(pixels: &[u8]) -> f32 {
+    let orange = pixels
+        .chunks_exact(4)
+        .filter(|p| p[0] >= 180 && i32::from(p[0]) - i32::from(p[2]) >= 90 && p[2] < 200)
+        .count();
+    orange as f32 / (pixels.len() / 4) as f32
+}
+
+/// YOLO «современные взрывы» (`port.yolo.modern_explosions`): очередь из четырёх попаданий «Бога войны» (`hit_medium_g_explosion_fire`, `quality 4`) в одну точку. В режиме оригинала дым (`src·(1 − src)` на спрайт, двадцать спрайтов) и вспышки заливают пятно белым; с галкой белого заметно меньше, а огня (оранжевого) не меньше. Кадр с галкой проходит проверку wgpu: буферы эффектов, глубина сцены на чтение и семплирование той же глубины в одном проходе.
+#[test]
+fn modern_explosions_keep_the_fire_orange_and_the_smoke_off_white() {
+    let (device, queue) = test_device();
+    let shoot = |modern: bool| {
+        kdgame::core::yolo::set_thread_flag(
+            kdgame::core::config::YOLO_MODERN_EXPLOSIONS_KEY,
+            Some(modern),
+        );
+        let (mut scene, at) = setup(&device, &queue).expect("сцена");
+        let hex = scene
+            .body(
+                scene
+                    .selected()
+                    .or_else(|| scene.body_numbers().next())
+                    .unwrap(),
+            )
+            .hex;
+        assert!(scene.debug_camera_to(hex));
+        let point = [at[0] + 1.0, at[1], at[2]];
+        for _ in 0..4 {
+            scene.debug_play_effect("hit_medium_g_explosion_fire", point);
+        }
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let frames: Vec<Vec<u8>> = [0.15, 0.45]
+            .into_iter()
+            .map(|dt| {
+                advance(&mut scene, dt);
+                render_pixels(&mut scene, &device, &queue)
+            })
+            .collect();
+        let error = pollster::block_on(device.pop_error_scope());
+        assert!(error.is_none(), "modern={modern}: {error:?}");
+        frames
+    };
+    let original = shoot(false);
+    let modern = shoot(true);
+    kdgame::core::yolo::set_thread_flag(kdgame::core::config::YOLO_MODERN_EXPLOSIONS_KEY, None);
+    save("modern_original.png", &original[1]);
+    save("modern_yolo.png", &modern[1]);
+    let white = |frames: &[Vec<u8>]| white_fraction(&frames[1]);
+    assert!(
+        white(&modern) < white(&original) * 0.5,
+        "белого с галкой {} против {} без неё",
+        white(&modern),
+        white(&original)
+    );
+    assert!(
+        orange_fraction(&modern[0]) >= orange_fraction(&original[0]),
+        "огонь не пропал: оранжевого {} с галкой против {} без неё",
+        orange_fraction(&modern[0]),
+        orange_fraction(&original[0])
+    );
 }

@@ -2,6 +2,9 @@
 
 use crate::level::scene::*;
 
+/// Укорочение трассы видимости вспышки: `|d| − 0.1` ({ДИЗ sub_4EB150}), чтобы луч не упирался в саму землю под точкой.
+const FLASH_PROBE_SHORTEN: f32 = 0.1;
+
 impl GameScene {
     /// Отдать `muffle` слушателя, относительно которого затухают 3D-группы: ГЛАЗ камеры, её взгляд и её собственный верх.
     /// ≙ хвост кадра `sub_4034F0`: `ISound` слот 14 (`{ДИЗ 0x403762}`) с векторами позы камеры `GraphPipe+60` — взгляд `+0x60`, верх `+0x78`, глаз `+0x54` (`{ДИЗ 0x4036A2..0x40375F}`; [`muffle::Listener`]). Слушатель — глаз, не фокус: расстояние до тела в фокусе равно дистанции орбиты, и при орбите короче 20 м (`distance 20.0 100.0` группы `character`) тело в фокусе звучит без затухания. Оригинал зовёт слот только на кадре, где вид камеры изменился (байт `GraphPipe+344` = `camera+284`, его пишет `sub_494BA0`); порт отдаёт каждый кадр — результат тот же.
@@ -19,6 +22,37 @@ impl GameScene {
                 top: muffle::Vec3::new(top.x, top.y, top.z),
             });
         });
+    }
+
+    /// ≙ слот 10 `FlashEffect` (`sub_4EB150`) на первом тике: луч `ShotTracer` от камеры к центру вспышки, длиной `|d| − 0.1`, маска `22` (`sub_4993C0(0, камера, d, |d| − 0.1, 22)`); код трассы не `1` («ничего не задето», `sub_5208F0`) — вспышка гаснет, не нарисовавшись.
+    /// Что ловит маска `22 = 0x16`: геометрию уровня (флаг запроса `0x10 → 1`, тот же, что у маски ореолов `23`, — поэтому та же геометрия [`LevelData::world_trace`], без потолочного колпака: бит `4` маски, `sub_425B50`), объекты (`sub_433960`) и тела реестра, у которых показана фигура (бит `2`, `+97`); тело, из глаз которого смотрят, НЕ пропускается (бит `0x20` снят).
+    /// {ОТСТ} объектный проход по живым матрицам створок (`sub_433960` с маской объектов `1`: прозрачные пропускаются, `ghost` ловится) не повторён: дверь в проёме трассируется статично, как у ореолов. {ВЫВ} «фигура показана» — тело на карте, не скрытое туманом ([`Self::fog_hides_body`]).
+    /// Кадр без ждущих вспышек ничего не трассирует.
+    pub(in crate::level::scene) fn probe_effect_visibility(&mut self) {
+        let probes = self.audio.effects.visibility_probes();
+        if probes.is_empty() {
+            return;
+        }
+        let camera = self.rig.camera.position();
+        let bodies: Vec<_> = self
+            .bodies_on_map()
+            .filter(|&(index, _)| !self.fog_hides_body(index))
+            .map(|(index, placement)| self.bullet_body(index, placement.position))
+            .collect();
+        let visible: Vec<bool> = probes
+            .iter()
+            .map(|&point| {
+                let offset = Vec3::from_array(point) - camera;
+                let length = offset.length() - FLASH_PROBE_SHORTEN;
+                // Отрицательная длина трассы у оригинала ничего не задевает (код `1`).
+                if length <= 0.0 {
+                    return true;
+                }
+                let end = camera + offset.normalize() * length;
+                shot::line_of_fire(camera, end, Some(&self.level.world_trace), &bodies).is_clear()
+            })
+            .collect();
+        self.audio.effects.resolve_visibility_probes(&visible);
     }
 
     /// Сыграть звук именованной системы эффекта в точке мира — замена `FixedSound`/`ActiveSound`, которые строит конструктор эффекта (`sub_4D2A50` и соседи). Имя целиком из данных: СИСТЕМА — из `hit_effect` патрона или гранаты, ФАЙЛ — из колонки `Sound File` системы.

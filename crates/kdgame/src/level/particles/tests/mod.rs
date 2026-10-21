@@ -446,8 +446,10 @@ fn a_wave_spot_is_one_flat_square_growing_linearly_and_white_first() {
 fn a_flash_switches_its_size_at_switch_time_and_fades_over_life_time() {
     let system = ParticleSystem::from_def(&flash_row(), [0.0; 3], [0.0; 3], 1.0, 1, 0.0)
         .expect("shipped FlashEffect row parses");
-    assert_eq!(system.particle_count(), 6, "литерал 6 из sub_4EA0B0");
+    // Литерал 6 из `sub_4EA0B0` — шесть ВЕРШИН одного квада (`sub_4EA990` пишет их, `this+32 = 6`), а не шесть частиц: шесть стопкой с `blendfunc add` светили вшестеро.
+    assert_eq!(system.particle_count(), 1, "вспышка — один квад");
     let early = system.sprites(0.05);
+    assert_eq!(early.len(), 1, "в кадре один спрайт вспышки");
     // Тик `sub_4EAFC0`: размер линейно сжимается begin→end за SwitchTime (t=0.05 из 0.1: 2.0→0.1 = 1.05), цвет белый до SwitchTime.
     assert!(early
         .iter()
@@ -1221,7 +1223,7 @@ fn a_spangle_row_parses_its_columns_and_computes_its_flight() {
 }
 
 /// Искры летят за головой и РЕФОРНЯТСЯ (слот 10 `sub_4E4460`: размер `(0.4 + 0.6·rand01)·Size`, жизнь
-/// `(0.4 + 0.6·rand01)·LifeTime`, скорость `0.8·dir + «крест» из АБСОЛЮТНЫХ компонент to × [−2,2]`;
+/// `(0.4 + 0.6·rand01)·LifeTime`, скорость `0.8·скорость_полёта + dir × (a, b, c)`, `a, b, c ∈ (−2, 2]`;
 /// тик `sub_4E3FC0`: позиция = birth_pos + скорость·возраст; возраст ≥ жизнь → рефорн
 /// `head − rand01·(head − birth_pos)`). Билборды белые, полный UV (слот 11 `sub_4E3A40`).
 /// Конец — байт +172 при `elapsed ≥ полёт`.
@@ -1242,7 +1244,7 @@ fn a_spangle_rides_rebirths_and_finishes_at_arrival() {
     assert_eq!(sprites[0].color, [1.0; 4], "белые (слот 10: -1)");
     assert_eq!(sprites[0].uv, [0.0, 0.0, 1.0, 1.0], "полный UV");
     assert_eq!(sprites[0].orientation, SpriteOrientation::Billboard);
-    // to=(80,0,0): «крест» разброса из компонент to нулевой, скорость ровно 0.8·dir; искры между from и головой.
+    // to=(80,0,0): поперечный разброс по оси X нулевой, x-скорость ровно 0.8·80 = 64; искры между from и головой (40).
     system.update(0.5);
     let sprites = system.sprites(0.5);
     assert!(
@@ -1252,10 +1254,8 @@ fn a_spangle_rides_rebirths_and_finishes_at_arrival() {
         "{sprites:?}"
     );
     assert!(
-        sprites
-            .iter()
-            .any(|s| s.position[0] > 0.39 && s.position[0] < 0.41),
-        "нерефорнутая искра: from + 0.8·dir·0.5 = 0.4: {sprites:?}"
+        sprites.iter().any(|s| (s.position[0] - 32.0).abs() < 1e-3),
+        "нерефорнутая искра: from + 0.8·скорость·0.5 = 32: {sprites:?}"
     );
     // Прилёт: байт +172, искр нет; колонки жизни нет (конец прилётом).
     system.update(1.5);
@@ -1264,6 +1264,31 @@ fn a_spangle_rides_rebirths_and_finishes_at_arrival() {
     assert!(system.sprites(1.5).is_empty());
     // Рефорн: жизнь 0.36..0.9 < 1.0, к концу полёта каждая успела рефорнуться, счёт неизменен.
     assert_eq!(system.particle_count(), 35);
+}
+
+/// Искры трассера разлетаются поперёк выстрела не быстрее `|(a, b, c)| ≤ 2√3` ед/с, где бы ни стоял стрелок: разброс считается от ЕДИНИЧНОГО направления (`+120..+128`, {ДИЗ sub_4E33D0}), не от мировых координат цели. {ДАН} Очередь `storm_tank` по `battlemaster` на `c_road44` (стрелок ≈ (42, 33, 15), цель ≈ (45, 42, 15)): старая формула брала `to` целиком и пускала искры «крестом» поперёк очереди на 7+ единиц за кадр.
+#[test]
+fn spangle_sparks_spread_from_the_unit_direction_not_from_world_coordinates() {
+    let from = [42.2, 32.65, 14.85];
+    let to = [45.05, 42.26, 15.48];
+    let mut system = ParticleSystem::from_def(&spangle_row(), from, to, 1.0, 5, 0.0)
+        .expect("shipped spangle row parses");
+    let line = glam::Vec3::from(to) - glam::Vec3::from(from);
+    let dir = line.normalize();
+    system.update(0.0);
+    let age = 0.05;
+    system.update(age);
+    let sprites = system.sprites(age);
+    assert!(!sprites.is_empty());
+    for sprite in sprites {
+        let offset = glam::Vec3::from(sprite.position) - glam::Vec3::from(from);
+        let across = (offset - dir * offset.dot(dir)).length();
+        assert!(
+            across <= 2.0 * 3f32.sqrt() * age + 1e-3,
+            "искра ушла поперёк выстрела на {across} за {age} с: {:?}",
+            sprite.position
+        );
+    }
 }
 
 /// Шипнутая строка `trace_large_tail_gray`, слой `TracerLineModel` (колонки материала — ПАРА skel/skin).
@@ -2447,4 +2472,57 @@ fn a_projected_dmark_keeps_the_plane_fade_only_without_dynamic_lights() {
     on.project_onto(&floor);
     on.update(0.0);
     assert_eq!(on.sprites(25.0)[0].color, [0.2, 0.3, 0.4, 1.0]);
+}
+
+/// Растущий язык дульной вспышки (`OneUpsizingSpot`/`TwoUpsizingSpot`, {ДАН} `flash_large_flame`): ОДИН квад-трапеция от дула вдоль пути пули ({ДИЗ sub_4E0B30}/{ДИЗ sub_4E12C0}), а не четыре билборда стопкой (`this+8 = 4` у `sub_4DF850` — вершины). Путь `StartVel·t + Accel·t²/2`, полуширины `WidthFirst/WidthSecond + WidthVel·t`, белый до 0.4 жизни ({ДИЗ sub_4E2440}).
+#[test]
+fn an_upsizing_spot_is_one_stretched_quad_along_the_shot() {
+    let params = ["12", "-15.0", "0.07", "0.09", "0.55", "0.22"];
+    let one = def("OneUpsizingSpot", "flash_flame", &params);
+    let from = [1.0, 2.0, 3.0];
+    let to = [11.0, 2.0, 3.0];
+    let system = ParticleSystem::from_def(&one, from, to, 1.0, 1, 0.0).expect("строка парсится");
+    let t = 0.05;
+    let sprites = system.sprites(t);
+    assert_eq!(sprites.len(), 1, "один квад на пятно");
+    let travel = 12.0 * t - 0.5 * 15.0 * t * t;
+    let sprite = sprites[0];
+    match sprite.orientation {
+        SpriteOrientation::Segment {
+            axis,
+            length,
+            width_first,
+            width_second,
+        } => {
+            assert_eq!(axis, [1.0, 0.0, 0.0], "ось — к цели");
+            assert!((length - travel).abs() < 1e-5, "{length} vs {travel}");
+            assert!((width_first - (0.07 + 0.55 * t)).abs() < 1e-6);
+            assert!((width_second - (0.09 + 0.55 * t)).abs() < 1e-6);
+        }
+        other => panic!("ожидался Segment, а не {other:?}"),
+    }
+    assert!(
+        (sprite.position[0] - (1.0 + 0.5 * travel)).abs() < 1e-5,
+        "центр между дулом и головой"
+    );
+    assert_eq!(
+        sprite.uv,
+        [0.0, 0.0, 1.0, 1.0],
+        "текстура на весь квад (sub_4E2C10)"
+    );
+    assert_eq!(sprite.color[0], 1.0, "белое до 0.4 жизни");
+    let late = system.sprites(0.2);
+    let expected = (0.22 - 0.2) * 1.666_667 / 0.22;
+    assert!((late[0].color[0] - expected).abs() < 1e-4);
+    assert!(system.sprites(0.22).is_empty(), "жизнь кончилась");
+
+    // `Two`: хвост отражён за дуло (`2A − B`) — центр в дуле, длина удвоена.
+    let two = def("TwoUpsizingSpot", "flash_flame", &params);
+    let system = ParticleSystem::from_def(&two, from, to, 1.0, 1, 0.0).expect("строка парсится");
+    let sprite = system.sprites(t)[0];
+    assert_eq!(sprite.position, from);
+    let SpriteOrientation::Segment { length, .. } = sprite.orientation else {
+        panic!("Segment");
+    };
+    assert!((length - 2.0 * travel).abs() < 1e-5);
 }

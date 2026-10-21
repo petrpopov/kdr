@@ -317,6 +317,8 @@ impl GpuLevel {
             prepared_particles: Arc::clone(&prepared.particles),
             event_particle_pass,
             event_material_index,
+            modern_fx: None,
+            modern_fx_pending: None,
             character_pass,
             prepared_character_kinds: Arc::clone(&prepared.character_kinds),
             prepared_characters: Arc::clone(&prepared.characters),

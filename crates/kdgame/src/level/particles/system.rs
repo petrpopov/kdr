@@ -95,6 +95,22 @@ impl ParticleSystem {
         }
     }
 
+    /// Точка для проверки видимости с камеры до первого кадра — только у вспышки ([`FlashSystem::visibility_probe`]).
+    #[must_use]
+    pub fn visibility_probe(&self) -> Option<[f32; 3]> {
+        match self {
+            Self::Flash(system) => system.visibility_probe(),
+            _ => None,
+        }
+    }
+
+    /// Проверка видимости прошла ([`Self::visibility_probe`] больше не просит).
+    pub fn mark_visibility_probed(&mut self) {
+        if let Self::Flash(system) = self {
+            system.probed = true;
+        }
+    }
+
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         match self {

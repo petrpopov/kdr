@@ -277,6 +277,60 @@ impl GameScene {
         }
     }
 
+    /// Шаг (4) [`Self::destroy_object`] — звук и визуал разрушения по материалу (`sub_4A03B0`, зовётся хвостом фазы 2 `sub_430BD0` после `sub_4368E0` для ЛЮБОЙ причины, скриптовой тоже). Осколки стекла сюда не входят: их режут из меша ДО скрытия. Возврат — число обломков-скинов.
+    pub(in crate::level::scene) fn play_destruction_effects(
+        &mut self,
+        crush: objects::CrushType,
+        at: [f32; 3],
+        aabb: Option<([f32; 3], [f32; 3])>,
+        hitpoint: Option<[f32; 3]>,
+        name: &str,
+    ) -> usize {
+        // (4а) Звук: файл из данных, не хардкод. Стекло — слой GlassDestruct системы wood_destruct, дерево/металл/камень — первый звучащий слой model_destruct, blast — switch оригинала default: звука таблицы НЕТ (sub_4A03B0).
+        let sound_file = match crush {
+            objects::CrushType::Glass => self
+                .audio
+                .effect_table
+                .effects("wood_destruct")
+                .iter()
+                .find(|def| def.class == "GlassDestruct" && !def.sound.is_empty())
+                .map(|def| def.sound.clone()),
+            objects::CrushType::Wood | objects::CrushType::Metal | objects::CrushType::Stone => {
+                self.audio
+                    .effect_table
+                    .effects("model_destruct")
+                    .iter()
+                    .find(|def| !def.sound.is_empty())
+                    .map(|def| def.sound.clone())
+            }
+            _ => None,
+        };
+        if let Some(file) = sound_file {
+            let variant = sound::plain_variant_path(&file);
+            self.audio
+                .sound
+                .emit_at(sound::GROUP_AMB_ONETIME, &variant, at);
+        }
+        // (4б) Спрайтовые слои model_destruct — набор sub_4A0790, точка = центр AABB. ТОЛЬКО дерево/металл/камень: стекло у sub_4A03B0 играет только wood_destruct (осколки выше), blast (switch default) — ни спрайтов, ни обломков.
+        if matches!(
+            crush,
+            objects::CrushType::Wood | objects::CrushType::Metal | objects::CrushType::Stone
+        ) {
+            self.audio.effects.play_destruct(
+                &self.audio.effect_table,
+                "model_destruct",
+                at,
+                self.world.clock_seconds,
+            );
+        }
+        // (4г) blast — ТОЛЬКО доп. эффект `hit_medium_g_explosion` в центре AABB (sub_4A03B0: `obj+96 == 1` → sub_49CE60, «посадка на землю», маршрут Ground).
+        if crush == objects::CrushType::Blast {
+            self.play_explosion_effect(BLAST_EFFECT_SYSTEM, at);
+        }
+        // (4в) Обломки-скины: слои ModelDestructEffect, вылет из объёма части, полёт до LifeTime слоя (sub_4EE760/sub_4EF230).
+        self.spawn_debris_flight(crush, at, aabb, hitpoint, name)
+    }
+
     /// ≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —
     /// для трассы. Возврат — центр AABB разрушенной записи (кормит `sub_4A0790`); `None` — имени
     /// нет, не разрушаемо или уже разрушено (гейт `+400`, как у `sub_4368E0`,
@@ -337,49 +391,7 @@ impl GameScene {
                 }
             }
         }
-        // (4а) Звук: файл из данных, не хардкод. Стекло — слой GlassDestruct системы wood_destruct, дерево/металл/камень — первый звучащий слой model_destruct, blast — switch оригинала default: звука таблицы НЕТ (sub_4A03B0).
-        let sound_file = match crush {
-            objects::CrushType::Glass => self
-                .audio
-                .effect_table
-                .effects("wood_destruct")
-                .iter()
-                .find(|def| def.class == "GlassDestruct" && !def.sound.is_empty())
-                .map(|def| def.sound.clone()),
-            objects::CrushType::Wood | objects::CrushType::Metal | objects::CrushType::Stone => {
-                self.audio
-                    .effect_table
-                    .effects("model_destruct")
-                    .iter()
-                    .find(|def| !def.sound.is_empty())
-                    .map(|def| def.sound.clone())
-            }
-            _ => None,
-        };
-        if let Some(file) = sound_file {
-            let variant = sound::plain_variant_path(&file);
-            self.audio
-                .sound
-                .emit_at(sound::GROUP_AMB_ONETIME, &variant, at);
-        }
-        // (4б) Спрайтовые слои model_destruct — набор sub_4A0790, точка = центр AABB. ТОЛЬКО дерево/металл/камень: стекло у sub_4A03B0 играет только wood_destruct (осколки выше), blast (switch default) — ни спрайтов, ни обломков.
-        if matches!(
-            crush,
-            objects::CrushType::Wood | objects::CrushType::Metal | objects::CrushType::Stone
-        ) {
-            self.audio.effects.play_destruct(
-                &self.audio.effect_table,
-                "model_destruct",
-                at,
-                self.world.clock_seconds,
-            );
-        }
-        // (4в) Обломки-скины: слои ModelDestructEffect, вылет из объёма части, полёт до LifeTime слоя (sub_4EE760/sub_4EF230).
-        let debris_spawned = self.spawn_debris_flight(crush, at, aabb, hitpoint, name);
-        // (4г) blast — ТОЛЬКО доп. эффект `hit_medium_g_explosion` в центре AABB (sub_4A03B0: `obj+96 == 1` → sub_49CE60, «посадка на землю», маршрут Ground).
-        if crush == objects::CrushType::Blast {
-            self.play_explosion_effect(BLAST_EFFECT_SYSTEM, at);
-        }
+        let debris_spawned = self.play_destruction_effects(crush, at, aabb, hitpoint, name);
         eprintln!(
             "kdrport level {}: SMASH {name:?}: материал {crush:?}, центр {at:?}, сломал {cause}, \
              скрыто дроу {hidden}, обломков {debris_spawned}, осколков {shards_spawned}",

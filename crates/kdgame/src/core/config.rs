@@ -180,6 +180,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_CLOSE_OPEN_DOORS_KEY`] — YOLO: щелчок «использовать» по створке открытой двери закрывает её (`0`: над открытой дверью курсор-стрелка, щелчок ничего не делает, как в оригинале);
 /// * [`YOLO_BUY_TO_BACKPACK_KEY`] — YOLO: купленное ложится сразу в рюкзак покупателя, если там есть место (`0`: на прилавок, как в оригинале);
 /// * [`YOLO_AUTO_SORT_KEY`] — YOLO: предмет с земли или от торговца укладывает рюкзак плотно и склеивает обоймы, в том числе когда без перекладки места нет (`0`: как в оригинале);
+/// * [`YOLO_MODERN_EXPLOSIONS_KEY`] — YOLO: взрывы рисуются через буферы эффектов — дым ложится одним слоем, края облака мягкие, огонь не выгорает в белый (`0`: как в оригинале);
 /// * [`YOLO_SORT_HOTKEY_KEY`] — YOLO: Ctrl/Cmd+S при открытом инвентаре раскладывает рюкзак и карманы выбранного бойца заново (нужное — в карманы) (`0`: клавиша ничего не делает);
 /// * [`CONSOLE_ENABLED_KEY`] — консоль на тильде доступна и без режима разработчика (`0`: только в режиме разработчика);
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
@@ -234,6 +235,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_BUY_TO_BACKPACK_KEY, Setting::Int(0)),
     (YOLO_AUTO_SORT_KEY, Setting::Int(0)),
     (YOLO_SORT_HOTKEY_KEY, Setting::Int(0)),
+    (YOLO_MODERN_EXPLOSIONS_KEY, Setting::Int(0)),
     (PATHFINDING_KEY, Setting::Int(0)),
     (BIG_SQUAD_KEY, Setting::Int(0)),
     (CARRY_TRANSPORT_KEY, Setting::Int(0)),
@@ -370,6 +372,8 @@ pub const YOLO_BUY_TO_BACKPACK_KEY: &str = "port.yolo.buy_to_backpack";
 pub const YOLO_AUTO_SORT_KEY: &str = "port.yolo.auto_sort";
 /// Ключ порта: YOLO «сортировка инвентаря клавишей» (действие `sort_inventory`, Ctrl/Cmd+S), см. [`crate::core::yolo::flag`] и [`crate::logic::backpack_pack::repack_with_pockets`].
 pub const YOLO_SORT_HOTKEY_KEY: &str = "port.yolo.sort_hotkey";
+/// Ключ порта: YOLO «современные взрывы» (буферы эффектов, мягкие частицы, сжатие яркости огня), см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `level::gpu::modern_fx`.
+pub const YOLO_MODERN_EXPLOSIONS_KEY: &str = "port.yolo.modern_explosions";
 
 /// Ключ порта (YOLO): способ поиска маршрута: `0` — спуск по волне как у оригинала, `1` — A*, `2` — меньше поворотов, см. [`crate::logic::path::PathAlgo`]. Действует только при [`YOLO_ENABLED_KEY`].
 pub const PATHFINDING_KEY: &str = "port.yolo.pathfinding";

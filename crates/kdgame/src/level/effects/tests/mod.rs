@@ -1360,3 +1360,43 @@ fn flat_grid(width: usize, height: usize) -> Grid {
         properties: Vec::new(),
     }
 }
+
+/// Разовые классы считают возраст от РОЖДЕНИЯ эффекта, а не от нуля часов уровня (`FlashEffect`, `ExplosionSmokeRing`, `WaveSpot`, `UpsizingSpot`; у оригинала `t = time − this[21]`, момент пишет слот 10 на первом тике, напр. `sub_4EB150`/`sub_4E2C10`). Раньше взрыв на 100-й секунде уровня рисовался уже погасшим (цвет 0, конечный размер) — в живой игре вспышки и кольца не было видно вовсе; капчуры этого не ловили, потому что часы тестовой сцены стартуют с нуля.
+#[test]
+fn burst_layers_age_from_their_own_birth_not_from_the_level_clock() {
+    let text = "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
+boom\td\t4\n\
+\t\t\tFlashEffect\thit_flash_yellow\t\t\tSizeBegin=2.0\tSizeEnd=0.1\tSwitchTime=0.1\tLifeTime=0.7\n\
+\t\t\tExplosionSmokeRing\thit_grenade_ring\t\t\tSizeBegin=1.5\tSizeRange=10.0\tLifeTime=1.2\n\
+\t\t\tWaveSpot\tflash_wave\t\t\tStartSize=0.1\tSizeVel=10.0\tLifeTime=0.3\n\
+\t\t\tOneUpsizingSpot\tflash_flame\t\t\tStartVel=12\tAccel=-15.0\tWidthFirst=0.07\tWidthSecond=0.09\tWidthVel=0.55\tLifeTime=0.22\n";
+    let table = EffectTable::parse(text);
+    let frame = |born: f32| {
+        let mut manager = EffectManager::new(1.0);
+        manager.play_two_point(&table, "boom", [0.0; 3], [5.0, 0.0, 0.0], born);
+        manager.play_ground(&table, "boom", [0.0; 3], [0.0; 3], 0.0, born);
+        manager.tick(born + 0.05);
+        manager.sprites_by_material(born + 0.05)
+    };
+    let early = frame(0.0);
+    let late = frame(100.0);
+    assert!(!early.is_empty());
+    assert_eq!(early.len(), late.len(), "{early:?} vs {late:?}");
+    for ((material, a), (_, b)) in early.iter().zip(&late) {
+        assert_eq!(a.len(), b.len(), "{material}");
+        for (x, y) in a.iter().zip(b) {
+            assert!(
+                (x.size - y.size).abs() < 1e-3,
+                "{material}: размер {} vs {}",
+                x.size,
+                y.size
+            );
+            assert!(
+                (x.color[0] - y.color[0]).abs() < 1e-3,
+                "{material}: цвет {:?} vs {:?}",
+                x.color,
+                y.color
+            );
+        }
+    }
+}

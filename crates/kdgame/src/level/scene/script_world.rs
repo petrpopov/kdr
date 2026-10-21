@@ -45,8 +45,12 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// возврат игнорируется. Если путь отказал ПО ПРОЧНОСТИ (нет `hitpoints`/`crushtype`:
     /// `depot01a` на freezone — решётка `usekey=picklock`, единственный выход Томаса,
     /// `__sys.act:131`), script-причина всё равно разрушает: скрыть дроу, освободить гексы, взвести
-    /// `+400`; шаги (2)–(3) повторяют хвост `Self::destroy_object`; эффекты/звук не нужны
-    /// (материала нет). `{ДАН}` глагол встречается 15 раз в пяти `.act`.
+    /// `+400`; шаги (2)–(4) повторяют хвост `Self::destroy_object`, ЭФФЕКТЫ ТОЖЕ: у радиуса 0
+    /// `sub_430BD0` гейтит фазу 2 только `+236`/`+400`/`+401`, где `+401 = !(desc+24 & 0x80)`
+    /// (`sub_436100`), а `0x80` ← `0x200` части (`sub_4372E0`) ← ключ `invisible=yes` (`sub_42B440`)
+    /// — прочность не спрашивается, и хвост `sub_4368E0` → `sub_4A03B0` играет эффект материала.
+    /// `{ДАН}` лифты `delichi_lift_1..4` на `delichi_1` (ВЗ): `CrushType Blast` без `hitpoints` —
+    /// без эффектов скрипт «взрывал» их молча. `{ДАН}` глагол встречается 15 раз в пяти `.act`.
     fn destruct(&mut self, name: &str) {
         if let Some(centre) = self.destroy_object(name, "script", None) {
             eprintln!(
@@ -79,6 +83,16 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .expect("индекс из smash_unconditionally всегда валиден");
         let crush = object.crush_type;
         let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
+        let aabb = object.box_aabb();
+        // (2а) Стекло режется на осколки ДО скрытия меша, как в `Self::destroy_object`.
+        if crush == objects::CrushType::Glass {
+            self.spawn_glass_shards(placement, name, None);
+        }
+        let object = self
+            .objects
+            .level
+            .get(placement)
+            .expect("индекс из smash_unconditionally всегда валиден");
         // (2) Скрыть меш — приём хвоста destroy_object: опустошить геометрию дроу разрушенной записи в слепке и пересобрать уровень следующим кадром.
         let draw_indices: Vec<usize> = self
             .objects
@@ -133,9 +147,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 );
             }
         }
+        // (4) Звук и визуал по материалу — общий хвост `sub_4A03B0`; скрипт без точки удара.
+        let debris = self.play_destruction_effects(crush, at, aabb, None, name);
         eprintln!(
             "kdrport level {}: destruct({name}) -- script-разрушение без прочности: материал \
-             {crush:?}, центр {at:?}, скрыто дроу {hidden}",
+             {crush:?}, центр {at:?}, скрыто дроу {hidden}, обломков {debris}",
             self.level.name
         );
         self.note_trace(

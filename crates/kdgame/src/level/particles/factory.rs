@@ -12,10 +12,6 @@ const GRENADE_PARTS_PER_DENSITY: f32 = 8.0;
 /// Число частиц `ExplosionSmokeEffect` на единицу `density`: `density*4 + 1` (`sub_4D7D00`).
 const EXPLOSION_SMOKE_PARTS_PER_DENSITY: f32 = 4.0;
 
-/// Соль зерна жребия квадранта атласа растущего пятна. Порт: своё зерно, чтобы жребий кадра не
-/// совпадал с жребиями самой системы.
-const UPSIZING_FRAME_SEED_SALT: u32 = 0x5EED_0003;
-
 impl ParticleSystem {
     /// Моделирует ли [`Self::from_def`] этот класс эффекта вообще, ничего не строя.
     ///
@@ -228,6 +224,7 @@ impl ParticleSystem {
                 def.param(1)?,
                 def.param(2)?,
                 ctx.origin,
+                ctx.now,
             ))),
             // id 6 и 42: `StartSize SizeVel LifeTime`, один ctor у `WaveSpot2`.
             "WaveSpot" | "WaveSpot2" => Some(Self::WaveSpot(WaveSpotSystem::new(
@@ -235,19 +232,23 @@ impl ParticleSystem {
                 def.param(1)?,
                 def.param(2)?,
                 ctx.origin,
+                ctx.now,
             ))),
             // id 18 и 19: один ctor `sub_4DF850` на оба пресета.
             "OneUpsizingSpot" | "TwoUpsizingSpot" => {
-                let mut frame_rng = Rng::new(ctx.seed ^ UPSIZING_FRAME_SEED_SALT);
-                let uv = atlas_quadrant(&mut frame_rng);
                 Some(Self::UpsizingSpot(UpsizingSpotSystem::new(
-                    def.param(0)?,
-                    def.param(1)?,
-                    def.param(2)?,
-                    def.param(4)?,
-                    def.param(5)?,
+                    UpsizingSpotParams {
+                        start_vel: def.param(0)?,
+                        accel: def.param(1)?,
+                        width_first: def.param(2)?,
+                        width_second: def.param(3)?,
+                        width_vel: def.param(4)?,
+                        life_time: def.param(5)?,
+                    },
                     ctx.origin,
-                    uv,
+                    ctx.direction,
+                    def.class == "TwoUpsizingSpot",
+                    ctx.now,
                 )))
             }
             // id 29 и 32: `SizeBegin SizeEnd SwitchTime LifeTime`, один ctor `sub_4EA0B0`.
@@ -258,6 +259,7 @@ impl ParticleSystem {
                 def.param(3)?,
                 ctx.origin,
                 def.class == "MultiTexFlashEffect",
+                ctx.now,
             ))),
             _ => None,
         }

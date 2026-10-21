@@ -553,6 +553,14 @@ pub trait EventEffect {
         false
     }
 
+    /// Точка, видимость которой с камеры эффект просит проверить ДО первого кадра (`FlashEffect`: слот 10 `sub_4EB150` трассирует луч камера→точка); `None` — проверка не нужна или уже прошла.
+    fn visibility_probe(&self) -> Option<[f32; 3]> {
+        None
+    }
+
+    /// Ответ сцены на [`Self::visibility_probe`]: `false` — точку закрыли геометрия или тело, эффект кончается сразу (`this+160 = 1`).
+    fn resolve_visibility(&mut self, _visible: bool) {}
+
     /// Концы двухточечной системы (`from`, `to`) — тестовый шов «куда смотрит трассер»; по умолчанию `None`.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn two_point_ends(&self) -> Option<([f32; 3], [f32; 3])> {
@@ -685,6 +693,17 @@ impl EventEffect for ParticleEffect {
 
     fn model_draw(&self, now: f32) -> Option<crate::level::particles::ModelTracerDraw> {
         self.system.model_draw(now)
+    }
+
+    fn visibility_probe(&self) -> Option<[f32; 3]> {
+        self.system.visibility_probe()
+    }
+
+    fn resolve_visibility(&mut self, visible: bool) {
+        self.system.mark_visibility_probed();
+        if !visible {
+            self.finished = true;
+        }
     }
 
     #[cfg(any(test, feature = "internals"))]
@@ -1057,6 +1076,26 @@ impl EffectManager {
             live.effect.tick(now);
         }
         self.live.retain(|live| !live.effect.is_finished());
+    }
+
+    /// Точки живых эффектов, ждущих проверки видимости с камеры ([`EventEffect::visibility_probe`]), в порядке обхода. Сцена трассирует их и отвечает [`Self::resolve_visibility_probes`] тем же порядком.
+    #[must_use]
+    pub fn visibility_probes(&self) -> Vec<[f32; 3]> {
+        self.live
+            .iter()
+            .filter_map(|live| live.effect.visibility_probe())
+            .collect()
+    }
+
+    /// Ответы на [`Self::visibility_probes`] (`true` — видно), тем же порядком; закрытые эффекты кончаются и уходят следующим [`Self::tick`].
+    pub fn resolve_visibility_probes(&mut self, visible: &[bool]) {
+        let mut answers = visible.iter().copied();
+        for live in &mut self.live {
+            if live.effect.visibility_probe().is_some() {
+                live.effect
+                    .resolve_visibility(answers.next().unwrap_or(true));
+            }
+        }
     }
 
     /// Походовый тик живых эффектов: слот 6 (`0x4D71D0`) каждому. Висит на конце хода стороны. Горящую землю НЕ трогает: её счётчик снимает [`Self::risk_site_tick`] на другом событии.

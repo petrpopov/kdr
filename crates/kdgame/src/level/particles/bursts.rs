@@ -12,15 +12,18 @@ const WAVE_WHITE_SHARE: f32 = 0.4;
 /// Крутизна серого фейда пятна-волны после белой фазы: `(1 − t/life)·1.667` ({ПСК sub_4E2680}).
 const WAVE_FADE_GAIN: f32 = 1.666_667;
 
-/// Число квадов растущего пятна: ctor заводит 4 частицы (`this+8 = 4`, `sub_4DF850`).
-const UPSIZING_PARTICLES: usize = 4;
+/// Доля жизни растущего пятна, которую оно остаётся белым: до `0.4·LifeTime` цвет `255` ({ДИЗ sub_4E2440}).
+const UPSIZING_WHITE_SHARE: f32 = 0.4;
 
-/// Вертикальный разнос квадов растущего пятна на индекс. {ВЫВ} порт: чтобы четыре квада струи
-/// не сливались в один.
-const UPSIZING_STACK_STEP: f32 = 0.01;
+/// Крутизна фейда растущего пятна после белой фазы: `(LifeTime − t)·1.666667/LifeTime` ({ДИЗ sub_4E2440}).
+const UPSIZING_FADE_GAIN: f32 = 1.666_667;
 
-/// Число частиц вспышки: литерал ctor'а `this+8 = 6` (`sub_4EA0B0`).
-const FLASH_PARTICLES: usize = 6;
+/// Число квадов вспышки — ОДИН. Литерал ctor'а `this+8 = 6` (`sub_4EA0B0`) — число ВЕРШИН, а не частиц:
+/// вектор `this+16` из шести 44-байтных вершин (два треугольника), UV углов пишет `sub_4EB150`
+/// ((0,1) (1,1) (1,0) (0,1) (1,0) (0,0)), позиции — `sub_4EA990` (шесть углов одного квада вокруг
+/// центра, счётчик `this+32 = 6`). Шесть одинаковых квадов с `blendfunc add` давали вспышку в шесть
+/// раз ярче: взрывы заливались белым.
+const FLASH_PARTICLES: usize = 1;
 
 /// Потолок длины хвоста искры `DirectSparkles`. Порт: защита от битой колонки `PartNum`.
 const DIRECT_SPARKS_MAX_TRAIL: u32 = 256;
@@ -44,18 +47,27 @@ pub struct ExplosionSmokeRingSystem {
     /// Колонка `LifeTime` — длительность эффекта.
     pub(super) life_time: f32,
     pub(super) origin: [f32; 3],
+    /// Момент рождения на часах уровня (`now` фабрики; у тика оригинала `t = time − this[21]`, `this[21]` пишет слот 10 на первом тике). Без него класс считал возраст от НУЛЯ часов: в живой игре, где часы давно больше `LifeTime`, эффект рисовался уже погасшим.
+    pub(super) birth: f32,
     /// Спрайтов в кадре: один ромб (четыре ВЕРШИНЫ `sub_4D7FE0`, не четыре частицы).
     pub(super) count: usize,
 }
 
 impl ExplosionSmokeRingSystem {
     #[must_use]
-    pub fn new(size_begin: f32, size_range: f32, life_time: f32, origin: [f32; 3]) -> Self {
+    pub fn new(
+        size_begin: f32,
+        size_range: f32,
+        life_time: f32,
+        origin: [f32; 3],
+        birth: f32,
+    ) -> Self {
         Self {
             size_begin,
             size_range,
             life_time,
             origin,
+            birth,
             count: 1,
         }
     }
@@ -71,6 +83,7 @@ impl ExplosionSmokeRingSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let now = now - self.birth;
         let t = now.min(self.life_time).max(0.0);
         let radius = self.radius_at(now);
         let gray = SMOKE_RING_GRAY * (1.0 - t / self.life_time.max(f32::EPSILON));
@@ -100,17 +113,26 @@ pub struct WaveSpotSystem {
     /// Колонка `LifeTime`.
     pub(super) life_time: f32,
     pub(super) origin: [f32; 3],
+    /// Момент рождения на часах уровня (`now` фабрики; у тика оригинала `t = time − this[21]`, `this[21]` пишет слот 10 на первом тике). Без него класс считал возраст от НУЛЯ часов: в живой игре, где часы давно больше `LifeTime`, эффект рисовался уже погасшим.
+    pub(super) birth: f32,
     pub(super) count: usize,
 }
 
 impl WaveSpotSystem {
     #[must_use]
-    pub fn new(start_size: f32, size_vel: f32, life_time: f32, origin: [f32; 3]) -> Self {
+    pub fn new(
+        start_size: f32,
+        size_vel: f32,
+        life_time: f32,
+        origin: [f32; 3],
+        birth: f32,
+    ) -> Self {
         Self {
             start_size,
             size_vel,
             life_time,
             origin,
+            birth,
             count: 1,
         }
     }
@@ -120,7 +142,7 @@ impl WaveSpotSystem {
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         // Тик `sub_4E2680` и bbox-слот `sub_4E09E0` прочитаны: ЧЕТЫРЕ частицы стоят по СТОРОНАМ СВЕТА (±R,0)/(0,±R) и разлетаются наружу, радиус `R = StartSize + SizeVel·t` (ЛИНЕЙНО, не по прогрессу); цвет — БЕЛЫЙ первые 40% жизни, затем серый фейд `(1 − t/life)·1.667·255/255` до нуля к концу. Текстура однокадровая на весь кадр ({ДАН}; четвертование было ошибкой). Размер квада — {ВЫВ}: половина радиуса.
-        let t = now.min(self.life_time).max(0.0);
+        let t = (now - self.birth).min(self.life_time).max(0.0);
         let radius = self.size_vel.mul_add(t, self.start_size);
         let gray = if t < self.life_time * WAVE_WHITE_SHARE {
             1.0
@@ -143,43 +165,72 @@ impl WaveSpotSystem {
     }
 }
 
-/// `OneUpsizingSpot` (18) / `TwoUpsizingSpot` (19) — растущее пятно, один ctor `sub_4DF850` на оба пресета (различаются только vtable). Колонки (`this+33 = a5[7]`, `this+34 = a5[8]`, `this+32 = a5[12]`): `StartVel Accel WidthFirst WidthSecond WidthVel LifeTime`.
+/// `OneUpsizingSpot` (18) / `TwoUpsizingSpot` (19) — растущий язык дульной вспышки (`flash_*_flame`, `flash_gasjet`). Один ctor `sub_4DF850(from, to, def)` на оба пресета (фабрика `sub_49BF30` кейсы 18/19 отдаёт дуло и конец пути пули), различаются vtable. Колонки (`this+33..37 = a8[7..11]`, `this+32 = a8[12]`): `StartVel Accel WidthFirst WidthSecond WidthVel LifeTime`.
 ///
-/// {ВЫВ} Данные (`flash_gasjet`, `flash_*_flame`) читаются как вертикальная струя: скалярная скорость `StartVel` против торможения `Accel` по z, ширина растёт на `WidthVel` в секунду. ctor заводит 4 частицы (`this+8 = 4`); чем `Two` отличается от `One`, кроме vtable, — не решено, порт рисует их одинаково.
+/// {ДИЗ} ОДИН вытянутый квад, а не частицы: `this+8 = 4` — четыре 44-байтные ВЕРШИНЫ (вектор `this+16`).
+/// * ctor: `A = from` (`this+22..24`), `dir = normalize(to − from)` (`this+28..30`).
+/// * тик `sub_4E2440`: путь `s = StartVel·t + Accel·t²/2`, голова `B = A + dir·s` (`this+25..27`), прирост ширины `g = WidthVel·t` (`this+38`); цвет белый до `0.4·LifeTime`, затем `(LifeTime − t)·1.666667/LifeTime`.
+/// * писатель `One` (`sub_4E0B30`): хвост в `A` с полушириной `WidthSecond + g`, голова в `B` с `WidthFirst + g`, поперечина `dir × [камера+0x60]` без нормировки — ровно [`SpriteOrientation::Segment`] (`LineEffect`).
+/// * писатель `Two` (`sub_4E12C0`): то же, но хвост отражён за дуло — `2A − B`: язык в обе стороны.
+/// * UV ставит `sub_4E2C10` на весь кадр: (1,1) (0,1) (0,0) (1,0) — U поперёк, V вдоль (голова 0), как у `Segment`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UpsizingSpotSystem {
     pub(super) start_vel: f32,
     pub(super) accel: f32,
+    /// Полуширина головы (`this+35`).
     pub(super) width_first: f32,
+    /// Полуширина хвоста (`this+36`).
+    pub(super) width_second: f32,
     pub(super) width_vel: f32,
     /// Колонка `LifeTime`.
     pub(super) life_time: f32,
+    /// Точка `A` — дуло.
     pub(super) origin: [f32; 3],
-    pub(super) count: usize,
-    /// Квадрант атласа (жребий `start()`).
-    pub(super) uv: [f32; 4],
+    /// `normalize(to − from)`; вырожденная разность — вверх (у оригинала деление на ноль).
+    pub(super) direction: [f32; 3],
+    /// `TwoUpsizingSpot`: хвост отражён за `A`.
+    pub(super) two_sided: bool,
+    /// Момент рождения на часах уровня (`now` фабрики; у тика оригинала `t = time − this[21]`, `this[21]` пишет слот 10 на первом тике). Без него класс считал возраст от НУЛЯ часов: в живой игре, где часы давно больше `LifeTime`, эффект рисовался уже погасшим.
+    pub(super) birth: f32,
+}
+
+/// Колонки растущего пятна, разобранные из строки таблицы.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UpsizingSpotParams {
+    pub start_vel: f32,
+    pub accel: f32,
+    pub width_first: f32,
+    pub width_second: f32,
+    pub width_vel: f32,
+    pub life_time: f32,
 }
 
 impl UpsizingSpotSystem {
     #[must_use]
     pub fn new(
-        start_vel: f32,
-        accel: f32,
-        width_first: f32,
-        width_vel: f32,
-        life_time: f32,
+        params: UpsizingSpotParams,
         origin: [f32; 3],
-        uv: [f32; 4],
+        direction: [f32; 3],
+        two_sided: bool,
+        birth: f32,
     ) -> Self {
+        let length = direction.iter().map(|c| c * c).sum::<f32>().sqrt();
+        let direction = if length > f32::EPSILON {
+            direction.map(|c| c / length)
+        } else {
+            [0.0, 0.0, 1.0]
+        };
         Self {
-            start_vel,
-            accel,
-            width_first,
-            width_vel,
-            life_time,
+            start_vel: params.start_vel,
+            accel: params.accel,
+            width_first: params.width_first,
+            width_second: params.width_second,
+            width_vel: params.width_vel,
+            life_time: params.life_time,
             origin,
-            count: UPSIZING_PARTICLES,
-            uv,
+            direction,
+            two_sided,
+            birth,
         }
     }
 
@@ -187,40 +238,54 @@ impl UpsizingSpotSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        let now = now.min(self.life_time);
-        let half_square = 0.5 * now * now;
-        // Затухание `1 - progress` и один квадрант атласа: полная текстура показывала все четыре тайла разом.
-        let progress = if self.life_time > 0.0 {
-            (now / self.life_time).clamp(0.0, 1.0)
-        } else {
+        // Тик `sub_4E2440` идёт, пока `t < LifeTime`; дальше эффект кончен (`this+168`).
+        let t = now - self.birth;
+        if t >= self.life_time {
+            return Vec::new();
+        }
+        let t = t.max(0.0);
+        let travel = (0.5 * self.accel * t).mul_add(t, self.start_vel * t);
+        let grow = self.width_vel * t;
+        let gray = if t < self.life_time * UPSIZING_WHITE_SHARE {
             1.0
+        } else {
+            ((self.life_time - t) * UPSIZING_FADE_GAIN / self.life_time).clamp(0.0, 1.0)
         };
-        let brightness = 1.0 - progress;
-        (0..self.count)
-            .map(|index| ParticleSprite {
-                // {ВЫВ} четыре квада разнесены по вертикали на пройденный путь, чтобы струя читалась.
-                position: [
-                    self.origin[0],
-                    self.origin[1],
-                    self.start_vel.mul_add(now, self.origin[2])
-                        + self.accel * half_square
-                        + index as f32 * UPSIZING_STACK_STEP,
+        let head = self.direction.map(|c| c * travel);
+        // Хвост: `A` у `One`, `2A − B` у `Two`; квад `Segment` строится от центра на ±length/2 вдоль оси.
+        let (center, length) = if self.two_sided {
+            (self.origin, 2.0 * travel)
+        } else {
+            (
+                [
+                    self.origin[0] + 0.5 * head[0],
+                    self.origin[1] + 0.5 * head[1],
+                    self.origin[2] + 0.5 * head[2],
                 ],
-                size: self.width_vel.mul_add(now, self.width_first),
-                color: [brightness; 4],
-                uv: self.uv,
-                orientation: SpriteOrientation::Billboard,
-            })
-            .collect()
+                travel,
+            )
+        };
+        vec![ParticleSprite {
+            position: center,
+            size: 0.0,
+            color: [gray; 4],
+            uv: FULL_UV,
+            orientation: SpriteOrientation::Segment {
+                axis: self.direction,
+                length,
+                width_first: self.width_first + grow,
+                width_second: self.width_second + grow,
+            },
+        }]
     }
 
     #[must_use]
     pub fn particle_count(&self) -> usize {
-        self.count
+        1
     }
 }
 
-/// `FlashEffect` (29) / `MultiTexFlashEffect` (32) — вспышка взрыва. Один ctor `sub_4EA0B0` (мультитекс — перезапись vtable + байт `this+41`). Колонки (`this+25 = a3[7]`, `this+26 = a3[8]`, `this+23 = a3[9]`, `this+22 = a3[10]`): `SizeBegin SizeEnd SwitchTime LifeTime`. Число частиц — литерал `6` ctor'а (`this+8 = 6`).
+/// `FlashEffect` (29) / `MultiTexFlashEffect` (32) — вспышка взрыва. Один ctor `sub_4EA0B0` (мультитекс — перезапись vtable + байт `this+41`). Колонки (`this+25 = a3[7]`, `this+26 = a3[8]`, `this+23 = a3[9]`, `this+22 = a3[10]`): `SizeBegin SizeEnd SwitchTime LifeTime`. Квад один ([`FLASH_PARTICLES`]: литерал `6` ctor'а — вершины).
 ///
 /// {ВЫВ} Закон размера (`SizeBegin` до `SwitchTime`, затем `SizeEnd`) и затухание яркости за `LifeTime` прочитаны по именам колонок и поставочным значениям (`SizeBegin=6.4, SizeEnd=0.1, SwitchTime=0.6, LifeTime=1.9` у `hit_large_g_explosion`), не по телу update'а. Мультитекс-флаг в порте означает полный квад текстуры вместо одного квадранта атласа.
 #[derive(Clone, Debug, PartialEq)]
@@ -232,6 +297,10 @@ pub struct FlashSystem {
     pub(super) life_time: f32,
     pub(super) origin: [f32; 3],
     pub(super) multi_tex: bool,
+    /// Проверка видимости с камеры уже прошла ({ДИЗ sub_4EB150}: слот 10 на первом тике трассирует `ShotTracer` `sub_4993C0(0, камера, точка − камера, |d| − 0.1, 22)` и при любом попадании — код трассы не `1` — ставит `this+160 = 1`: вспышку за стеной или телом не рисуют).
+    pub(super) probed: bool,
+    /// Момент рождения на часах уровня (`now` фабрики; у тика оригинала `t = time − this[21]`, `this[21]` пишет слот 10 на первом тике). Без него класс считал возраст от НУЛЯ часов: в живой игре, где часы давно больше `LifeTime`, эффект рисовался уже погасшим.
+    pub(super) birth: f32,
     pub(super) count: usize,
 }
 
@@ -244,6 +313,7 @@ impl FlashSystem {
         life_time: f32,
         origin: [f32; 3],
         multi_tex: bool,
+        birth: f32,
     ) -> Self {
         Self {
             size_begin,
@@ -252,14 +322,23 @@ impl FlashSystem {
             life_time,
             origin,
             multi_tex,
+            probed: false,
+            birth,
             count: FLASH_PARTICLES,
         }
     }
 
     pub fn update(&mut self, _now: f32) {}
 
+    /// Центр вспышки (`this+112..120`), пока видимость с камеры не проверена.
+    #[must_use]
+    pub fn visibility_probe(&self) -> Option<[f32; 3]> {
+        (!self.probed).then_some(self.origin)
+    }
+
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let now = now - self.birth;
         // Тик `sub_4EAFC0` прочитан: (1) размер ЛИНЕЙНО сжимается `SizeBegin → SizeEnd` за `SwitchTime` и остаётся SizeEnd (`(SizeEnd−SizeBegin)·t/SwitchTime + SizeBegin`), с компенсацией камерного множителя прохода; (2) цвет БЕЛЫЙ до `SwitchTime`, затем фейд `1 − (t−switch)/(life−switch)`; (3) текстура ОДНОКАДРОВАЯ на весь кадр ({ДАН} `flash.tga` bbox 41..86 — центральная вспышка; четвертование и цикл кадров были ошибкой), мультитекс — тоже полный кадр.
         let size = (if self.switch_time > 0.0 && now < self.switch_time {
             self.size_begin + (self.size_end - self.size_begin) * (now / self.switch_time)

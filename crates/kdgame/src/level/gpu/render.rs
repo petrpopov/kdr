@@ -43,8 +43,19 @@ impl GpuLevel {
         self.upload_blit_uniform(frame, gamma);
         // {ПСК sub_4034F0} 3D-блок кадра гасит `byte_70BC94` (его пишет `sub_522560` из `HMForm`): под занавесом мир не рисуется вовсе, а не рисуется и затирается чёрным. Занавес и ролик этот кадр всё равно закрывают целиком.
         if !self.pending_curtain {
+            self.route_modern_fx(frame, prepared);
             self.update_world_passes(frame, camera, clock_seconds);
             self.encode_main_pass(frame, prepared, camera, floors)?;
+            if let Some(modern) = self.modern_fx.as_mut() {
+                modern.encode(
+                    frame,
+                    camera,
+                    &self.camera_bind_group,
+                    &self.color.view,
+                    &self.depth.view,
+                    self.stats.depth_generation,
+                );
+            }
         }
         self.encode_present_pass(frame);
         self.draw_interface(frame);
@@ -52,6 +63,31 @@ impl GpuLevel {
     }
 
     /// Покадровое тождество подготовленных данных с теми, по которым создан уровень.
+    /// YOLO «современные взрывы»: отложенные спрайты кадра делятся между YOLO-проходом (строится здесь при первом включении) и обычным проходом событийных эффектов; без галки YOLO-проход гасится.
+    fn route_modern_fx(&mut self, frame: &GpuFrame<'_>, prepared: &PreparedLevel) {
+        let Some(groups) = self.modern_fx_pending.take() else {
+            if let Some(modern) = self.modern_fx.as_mut() {
+                modern.clear();
+            }
+            return;
+        };
+        let modern = self.modern_fx.get_or_insert_with(|| {
+            super::modern_fx::ModernFx::create(frame, prepared, &self.layouts.camera)
+        });
+        let classic = modern.take_sprites(groups);
+        if let Some(pass) = self.event_particle_pass.as_mut() {
+            let indexed = classic
+                .into_iter()
+                .filter_map(|(material, sprites)| {
+                    self.event_material_index
+                        .get(&material)
+                        .map(|index| (*index, sprites))
+                })
+                .collect();
+            pass.set_event_sprites(indexed);
+        }
+    }
+
     fn check_prepared_identity(&self, prepared: &PreparedLevel) -> Result<(), GpuError> {
         if !Arc::ptr_eq(&self.prepared_draws, &prepared.draws)
             || !Arc::ptr_eq(&self.prepared_textures, &prepared.textures)
@@ -225,6 +261,15 @@ impl GpuLevel {
             );
         }
         // Тот же билборд-конвейер для событийных эффектов. Собственных систем у прохода нет, `update` лишь перестраивает четырёхугольники по спрайтам, положенным `set_event_effect_sprites`; симуляцию двигает `EffectManager::tick` в `GameScene::tick`, а не рендер.
+        if let Some(modern) = self.modern_fx.as_mut() {
+            modern.update(
+                frame.queue,
+                screen,
+                camera_right.into(),
+                camera_up.into(),
+                clock_seconds,
+            );
+        }
         if let Some(events) = self.event_particle_pass.as_mut() {
             events.set_screen(screen);
             events.update(

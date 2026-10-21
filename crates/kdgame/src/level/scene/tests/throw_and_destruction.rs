@@ -1358,3 +1358,105 @@ fn a_bullet_through_a_shield_is_caught_and_does_no_damage() {
         scene.audio.effects.live_systems()
     );
 }
+
+/// Скриптовый `destruct` взрывает и объект без прочности ({ДИЗ `sub_430BD0`}: у радиуса 0 фаза 2 гейтится только «меш есть / цел / не `invisible`», хвост `sub_4368E0` → `sub_4A03B0` играет эффект материала). {ДАН} «Власть Закона», `delichi_1`: лифты `delichi_lift_1..4` — `CrushType Blast` без `hitpoints`; сцена `new_zone` (открыли ворота к лифтам) зовёт `destruct` всех четырёх. Раньше порт прятал их молча — взрыва не было.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn script_destruct_of_a_blast_object_without_hitpoints_plays_the_explosion() {
+    use crate::logic::pol::world::ScriptWorld;
+    let Some(base) = crate::test_support::paths::stock_dir()
+        .filter(|dir| dir.join("Data").is_dir() && dir.join("PoLmis").is_dir())
+    else {
+        crate::testkit::skip::no_data("нет данных «Власти Закона» (KDR_STOCK_DIR) —");
+        return;
+    };
+    install_triggerless_campaign();
+    let mut scene = GameScene::load_debug(
+        Rc::new(Assets::new(base)),
+        "delichi_1",
+        &DebugOptions::default(),
+        &SystemConfig::default(),
+    )
+    .expect("delichi_1 must load");
+    let lift = "delichi_lift_1";
+    let object = scene
+        .objects
+        .level
+        .iter()
+        .find(|object| object.name.eq_ignore_ascii_case(lift))
+        .expect("СТЕНД: на delichi_1 есть delichi_lift_1");
+    assert_eq!(object.crush_type, objects::CrushType::Blast, "СТЕНД");
+    assert!(!object.is_destructible(), "СТЕНД: у лифта нет hitpoints");
+    assert!(
+        !scene
+            .audio
+            .effects
+            .live_systems()
+            .contains(&"hit_medium_g_explosion"),
+        "СТЕНД: взрыва до destruct нет"
+    );
+    scene.destruct(lift);
+    assert!(scene.objects.level.is_destroyed(lift), "лифт разрушен");
+    assert!(
+        scene
+            .audio
+            .effects
+            .live_systems()
+            .contains(&"hit_medium_g_explosion"),
+        "destruct лифта играет взрыв: {:?}",
+        scene.audio.effects.live_systems()
+    );
+}
+
+/// Вспышка взрыва проверяет видимость с камеры до первого кадра ({ДИЗ sub_4EB150}: `ShotTracer` камера→центр, `|d| − 0.1`, маска `22`; любое попадание — `this+160 = 1`). Вспышка в открытом воздухе перед камерой рисуется, вспышка под полом гаснет, не нарисовавшись; остальные слои взрыва не трогаются.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_explosion_flash_hidden_from_the_camera_is_cancelled_before_its_first_frame() {
+    let mut scene = real_level("h_house");
+    quiet_after_load();
+    let body = squad_body(&scene);
+    let feet = scene.body(body).position;
+    let camera = scene.rig.camera.position();
+    let toward = (Vec3::from_array(feet) - camera).normalize();
+    let open_air = (camera + toward * 2.0).to_array();
+    let buried = [feet[0], feet[1], feet[2] - 30.0];
+    let flashes = |scene: &GameScene| {
+        scene
+            .audio
+            .effects
+            .sprites_by_material(scene.world.clock_seconds)
+            .into_iter()
+            .filter(|(material, _)| material == "hit_flash_yellow")
+            .map(|(_, sprites)| sprites.len())
+            .sum::<usize>()
+    };
+    for (point, expected_visible) in [(open_air, true), (buried, false)] {
+        scene.audio.effects = crate::level::effects::EffectManager::new(1.0);
+        let clock = scene.world.clock_seconds;
+        scene.audio.effects.play_ground(
+            &scene.audio.effect_table,
+            "hit_medium_g_explosion_fire",
+            point,
+            point,
+            point[2],
+            clock,
+        );
+        assert!(flashes(&scene) > 0, "СТЕНД: вспышка родилась");
+        scene.probe_effect_visibility();
+        scene.audio.effects.tick(clock);
+        assert_eq!(
+            flashes(&scene) > 0,
+            expected_visible,
+            "вспышка в {point:?} (камера {camera:?})"
+        );
+        assert!(
+            scene
+                .audio
+                .effects
+                .sprites_by_material(clock)
+                .iter()
+                .any(|(material, _)| material == "hit_grenade_explosion"),
+            "огонь взрыва остаётся при любой видимости вспышки"
+        );
+    }
+}
