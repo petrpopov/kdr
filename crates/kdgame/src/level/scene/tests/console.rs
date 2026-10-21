@@ -130,6 +130,81 @@ fn an_open_console_keeps_every_key_away_from_the_game_and_escape_only_closes_it(
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
+fn typing_every_letter_and_digit_in_the_console_fires_no_game_binding() {
+    crate::core::dev_mode::set_thread_override(Some(true));
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    let mut ctx = crate::testkit::ctx();
+    scene.input.frame_size = (800, 600);
+    scene.debug_set_body_health(fighter, 3);
+    let health_before = scene.body(fighter).health;
+    let mp_before = scene.body(fighter).current_mp;
+    let selected_before = scene.selected_person();
+    let floors_before = scene.world.floor_visibility;
+
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(scene.console_open());
+    let keys: Vec<(KeyCode, char)> = (b'a'..=b'z')
+        .map(|c| c as char)
+        .chain('0'..='9')
+        .map(|ch| {
+            let name = if ch.is_ascii_digit() {
+                format!("Digit{ch}")
+            } else {
+                format!("Key{}", ch.to_ascii_uppercase())
+            };
+            (
+                crate::level::scene::key_code(&name).expect("имя клавиши"),
+                ch,
+            )
+        })
+        .collect();
+    // Каждая клавиша зажата, пока набирается следующая (наложение при быстром наборе): проверяется и удержание, и нажатие.
+    for (code, ch) in &keys {
+        scene.on_event(key_event(*code, true), &mut ctx);
+        scene.on_event(UiEvent::Text(ch.to_string()), &mut ctx);
+        assert!(
+            !scene.input.pressed.l
+                && !scene.input.pressed.tab
+                && !scene.input.held_keys.hack
+                && !scene.input.held_keys.swap
+                && !scene.input.push_held,
+            "клавиша {code:?} под консолью защёлкнулась в игру"
+        );
+    }
+    crate::testkit::tick(&mut scene, crate::testkit::DT);
+    assert!(!scene.visibility_zones_on(), "L не включила зоны видимости");
+    for (code, _) in &keys {
+        scene.on_event(key_event(*code, false), &mut ctx);
+    }
+    assert_eq!(
+        scene.debug.console.input, "abcdefghijklmnopqrstuvwxyz0123456789",
+        "все символы в строке ввода"
+    );
+    assert!(scene.debug.god_teams.is_empty(), "Q не взвела бога");
+    assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
+    assert_eq!(scene.body(fighter).current_mp, mp_before, "O не дошла");
+    assert_eq!(
+        scene.selected_person(),
+        selected_before,
+        "цифры не сменили бойца"
+    );
+    assert_eq!(
+        scene.world.floor_visibility, floors_before,
+        "крыши не переключились"
+    );
+    assert_eq!(
+        scene.ui.screens.current().screen_name(),
+        None,
+        "экраны не открылись"
+    );
+    assert!(scene.shell.options.is_none(), "M не открыла меню");
+    assert!(scene.debug.scene_dump_requested.is_none());
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
 fn the_console_commands_god_life_get_level_and_help_answer() {
     crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");

@@ -155,28 +155,9 @@ impl GameScene {
         // (`Self::pump_exit_question`, `_ => Some(SceneCmd::Continue)`) съедалось, флаг оставался `true`: стрелки вращали камеру вместо панорамы. То же окно даёт меню (`Self::pump_ingame_menu`).
         // У оригинала окна нет: `sub_56A420` читает `byte_70DC88[DIK]`, который DirectInput держит сам независимо от формы; порт собирает массив из событий там же, где устройство.
         if let UiEvent::Key { code, state, .. } = event {
-            let pressed = *state == UiElementState::Pressed;
-            self.input.pressed.set(&self.input.keymap, *code, pressed);
-            // Пять модификаторов, которые оригинал читает из массива УДЕРЖАНИЯ; `repeat` игнорируется.
-            match code {
-                KeyCode::AltLeft | KeyCode::AltRight => self.input.held_keys.alt = pressed,
-                // Cmd — второй физический источник use_ (`HeldKeys::logo`): на macOS владелец привык к Cmd+клику из Wine-запусков (mac-драйвер шлёт Cmd как VK_MENU). Alt — родной модификатор (sub_56DCE0).
-                KeyCode::SuperLeft | KeyCode::SuperRight => self.input.held_keys.logo = pressed,
-                KeyCode::ControlLeft | KeyCode::ControlRight => self.input.held_keys.ctrl = pressed,
-                KeyCode::ShiftLeft | KeyCode::ShiftRight => self.input.held_keys.shift = pressed,
-                _ => {}
-            }
-            // Удерживаемые клавиши курсора идут через раскладку (`hack_mode`, `swap_modifier`).
-            if self.input.keymap.is(*code, "hack_mode") {
-                self.input.held_keys.hack = pressed;
-            }
-            if self.input.keymap.is(*code, "swap_modifier") {
-                self.input.held_keys.swap = pressed;
-            }
-            // YOLO «подвинуть» (E5): защёлка клавиши; действует, только пока включена галка ([`GameScene::push_mode_on`]).
-            if self.input.keymap.is(*code, "push_aside") {
-                self.input.push_held = pressed;
-            }
+            let typing = self.console_open();
+            self.input
+                .latch_key(*code, *state == UiElementState::Pressed, typing);
         }
         // `Shift` из рёбер «нажал/отпустил» терял отпускание (`Cmd`+`Tab`, системные комбинации, окно поверх) и флаг `Rotate` (`{ДИЗ}` `sub_56DCB0`: `byte_70DCB2` / `byte_70DCBE`)
         // залипал: каждый клик по карте становился поворотом. Структурная причина: у оригинала нет рёбер, `sub_56A420` читает массив `byte_70DC88[DIK]`.
