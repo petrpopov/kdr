@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12584,
+  "entries": 12586,
   "distinct_addresses": 5384,
-  "distinct_symbols": 3660,
+  "distinct_symbols": 3661,
   "wired_false": 157,
   "verified_gold": 585,
-  "verified_test": 5763,
-  "verified_none": 6236,
+  "verified_test": 5775,
+  "verified_none": 6226,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1906,7 +1906,7 @@
   {
    "rva_fn": "sub_409FC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:745",
+   "at": "crates/kdgame/src/core/config.rs:757",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -16853,7 +16853,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:524",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -23481,7 +23481,7 @@
   {
    "rva_fn": "sub_480740",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:745",
+   "at": "crates/kdgame/src/core/config.rs:757",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -24252,7 +24252,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:524",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -24307,7 +24307,7 @@
   {
    "rva_fn": "sub_484100",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:223",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24318,7 +24318,7 @@
   {
    "rva_fn": "sub_484100",
    "ours": "logic::slots::grid::Grid::place_near",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:287",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:286",
    "role": "≙ `sub_486600` — уложить предмет ВОКРУГ желаемой ячейки: спиральный поиск первого свободного",
    "verified": "none",
    "wired": true,
@@ -24362,7 +24362,7 @@
   {
    "rva_fn": "sub_484460",
    "ours": "logic::slots::grid::Grid::place_near",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:287",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:286",
    "role": "≙ `sub_486600` — уложить предмет ВОКРУГ желаемой ячейки: спиральный поиск первого свободного",
    "verified": "none",
    "wired": true,
@@ -24395,7 +24395,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:572",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:591",
    "role": "Какой из ЧЕТЫРЁХ готовых растров иконки показан. У объекта вида четыре текстуры, построенные",
    "verified": "gold",
    "wired": true,
@@ -24461,7 +24461,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:572",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:591",
    "role": "Какой из ЧЕТЫРЁХ готовых растров иконки показан. У объекта вида четыре текстуры, построенные",
    "verified": "gold",
    "wired": true,
@@ -24505,7 +24505,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:572",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:591",
    "role": "Какой из ЧЕТЫРЁХ готовых растров иконки показан. У объекта вида четыре текстуры, построенные",
    "verified": "gold",
    "wired": true,
@@ -24549,7 +24549,7 @@
   {
    "rva_fn": "sub_484E00",
    "ours": "logic::slot_view::SlotLayout::build_with_memory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:236",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:255",
    "role": "То же, что [`Self::build`], но ячейки, которые игрок уже назначил руками, СОХРАНЯЮТСЯ —",
    "verified": "test",
    "wired": true,
@@ -24560,7 +24560,7 @@
   {
    "rva_fn": "sub_484E00",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:223",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24571,7 +24571,7 @@
   {
    "rva_fn": "sub_484E42",
    "ours": "logic::slot_view::SlotLayout::build_with_memory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:236",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:255",
    "role": "То же, что [`Self::build`], но ячейки, которые игрок уже назначил руками, СОХРАНЯЮТСЯ —",
    "verified": "test",
    "wired": true,
@@ -24582,7 +24582,7 @@
   {
    "rva_fn": "sub_484E42",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:223",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24604,7 +24604,7 @@
   {
    "rva_fn": "sub_484F52",
    "ours": "logic::slots::grid::Grid::set_fill_from_right",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:131",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:130",
    "role": "`engine[12]`, колонка `left_align` уже В ИНВЕРТИРОВАННОМ виде — то, что кладёт",
    "verified": "test",
    "wired": true,
@@ -24648,7 +24648,7 @@
   {
    "rva_fn": "sub_485260",
    "ours": "logic::slot_view::SlotLayout::scroll_ground",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:359",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:378",
    "role": "Прокрутить полку земли (группы [`slots::StrategyKind::Ground`]) на `offset` клеток по X и",
    "verified": "test",
    "wired": true,
@@ -24659,7 +24659,7 @@
   {
    "rva_fn": "sub_485260",
    "ours": "logic::slot_view::one_item_rect",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:467",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:486",
    "role": "≙ `sub_485260`, ветка one_item (`+44 == 1`): бокс предмета центрируется в прямоугольнике СЛОТА —",
    "verified": "test",
    "wired": true,
@@ -24681,7 +24681,7 @@
   {
    "rva_fn": "sub_485470",
    "ours": "logic::slots::grid::Grid::cell_is_open",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:191",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:190",
    "role": "`sub_485470` (`0x485470`) — точка внутри сетки И ячейка не «занята навсегда»: `0 <= cx <",
    "verified": "gold",
    "wired": true,
@@ -24692,7 +24692,7 @@
   {
    "rva_fn": "sub_4854F0",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:223",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24714,7 +24714,7 @@
   {
    "rva_fn": "sub_4855D8",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:223",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24857,7 +24857,7 @@
   {
    "rva_fn": "sub_485E00",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:223",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24890,7 +24890,7 @@
   {
    "rva_fn": "sub_485ED9",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:223",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24923,7 +24923,7 @@
   {
    "rva_fn": "sub_485EE0",
    "ours": "logic::slots::grid::Grid::pixel_to_cell",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:174",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:173",
    "role": "`sub_485EE0` (`0x485EE0`) — экранный пиксель в координаты ячейки: `cellX = (mx - region.left - abs.x) / 10`, `cellY = (my - region.top - abs.y) / 10`, деление ЗНАКОВОЕ с трункацией к",
    "verified": "gold",
    "wired": true,
@@ -24956,7 +24956,7 @@
   {
    "rva_fn": "sub_485F21",
    "ours": "logic::slots::grid::Grid::pixel_to_cell",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:174",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:173",
    "role": "`sub_485EE0` (`0x485EE0`) — экранный пиксель в координаты ячейки: `cellX = (mx - region.left - abs.x) / 10`, `cellY = (my - region.top - abs.y) / 10`, деление ЗНАКОВОЕ с трункацией к",
    "verified": "gold",
    "wired": true,
@@ -24978,7 +24978,7 @@
   {
    "rva_fn": "sub_485F60",
    "ours": "logic::slot_view::SlotLayout::scroll_ground",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:359",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:378",
    "role": "Прокрутить полку земли (группы [`slots::StrategyKind::Ground`]) на `offset` клеток по X и",
    "verified": "test",
    "wired": true,
@@ -25000,7 +25000,7 @@
   {
    "rva_fn": "sub_486080",
    "ours": "logic::slots::grid::Grid::fill_rect",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:150",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:149",
    "role": "`sub_486080` (`0x486080`) — залить `[x0, x1) × [y0, y1)` значением. Порядок циклов оригинала",
    "verified": "gold",
    "wired": true,
@@ -25110,7 +25110,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:572",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:591",
    "role": "Какой из ЧЕТЫРЁХ готовых растров иконки показан. У объекта вида четыре текстуры, построенные",
    "verified": "gold",
    "wired": true,
@@ -25121,7 +25121,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::IconVariant::index",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:595",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:614",
    "role": "Номер слота в четвёрке текстур — то, что `sub_486360` пишет в `[+0x6C]`.",
    "verified": "gold",
    "wired": true,
@@ -25132,7 +25132,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::icon_variant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:692",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:711",
    "role": "`sub_486360` (`0x486360`) — какой из четырёх растров показать для `item`. ПОРЯДОК обязателен и",
    "verified": "test",
    "wired": true,
@@ -25143,7 +25143,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::requirements_met",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:650",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:669",
    "role": "`sub_52CC90` + `sub_52CC20` вместе — хватает ли бойцу силы И интеллекта на предмет.",
    "verified": "none",
    "wired": true,
@@ -25154,7 +25154,7 @@
   {
    "rva_fn": "sub_48638F",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:572",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:591",
    "role": "Какой из ЧЕТЫРЁХ готовых растров иконки показан. У объекта вида четыре текстуры, построенные",
    "verified": "gold",
    "wired": true,
@@ -25165,7 +25165,7 @@
   {
    "rva_fn": "sub_4863E0",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:524",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -25198,7 +25198,7 @@
   {
    "rva_fn": "sub_486600",
    "ours": "logic::slot_view::SlotLayout::build_with_memory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:236",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:255",
    "role": "То же, что [`Self::build`], но ячейки, которые игрок уже назначил руками, СОХРАНЯЮТСЯ —",
    "verified": "test",
    "wired": true,
@@ -25209,7 +25209,7 @@
   {
    "rva_fn": "sub_486600",
    "ours": "logic::slots::grid::Grid::place_near",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:287",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:286",
    "role": "≙ `sub_486600` — уложить предмет ВОКРУГ желаемой ячейки: спиральный поиск первого свободного",
    "verified": "none",
    "wired": true,
@@ -26664,7 +26664,7 @@
   {
    "rva_fn": "sub_48EFE0",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:482",
+   "at": "crates/kdgame/src/core/config.rs:494",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -26686,7 +26686,7 @@
   {
    "rva_fn": "sub_48F03D",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:482",
+   "at": "crates/kdgame/src/core/config.rs:494",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -26708,7 +26708,7 @@
   {
    "rva_fn": "sub_48F080",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:505",
+   "at": "crates/kdgame/src/core/config.rs:517",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "none",
    "wired": true,
@@ -26730,7 +26730,7 @@
   {
    "rva_fn": "sub_48F0A3",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:505",
+   "at": "crates/kdgame/src/core/config.rs:517",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "none",
    "wired": true,
@@ -26752,7 +26752,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:656",
+   "at": "crates/kdgame/src/core/config.rs:668",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26763,7 +26763,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:862",
+   "at": "crates/kdgame/src/core/config.rs:874",
    "role": "`sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, \"wt\")`, затем ВСЕ",
    "verified": "test",
    "wired": true,
@@ -26774,7 +26774,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:979",
+   "at": "crates/kdgame/src/core/config.rs:991",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -26884,7 +26884,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:656",
+   "at": "crates/kdgame/src/core/config.rs:668",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26895,7 +26895,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:1011",
+   "at": "crates/kdgame/src/core/config.rs:1023",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -27005,7 +27005,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:784",
+   "at": "crates/kdgame/src/core/config.rs:796",
    "role": "Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа",
    "verified": "gold",
    "wired": true,
@@ -27082,7 +27082,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:656",
+   "at": "crates/kdgame/src/core/config.rs:668",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27104,7 +27104,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:987",
+   "at": "crates/kdgame/src/core/config.rs:999",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "none",
    "wired": true,
@@ -27115,7 +27115,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:970",
+   "at": "crates/kdgame/src/core/config.rs:982",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -27236,7 +27236,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:745",
+   "at": "crates/kdgame/src/core/config.rs:757",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -27247,7 +27247,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:656",
+   "at": "crates/kdgame/src/core/config.rs:668",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27269,7 +27269,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:987",
+   "at": "crates/kdgame/src/core/config.rs:999",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "none",
    "wired": true,
@@ -27280,7 +27280,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:979",
+   "at": "crates/kdgame/src/core/config.rs:991",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -27423,7 +27423,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:656",
+   "at": "crates/kdgame/src/core/config.rs:668",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27434,7 +27434,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::RETIRED_KEYS",
-   "at": "crates/kdgame/src/core/config.rs:245",
+   "at": "crates/kdgame/src/core/config.rs:251",
    "role": "Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mip",
    "verified": "test",
    "wired": true,
@@ -27456,7 +27456,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:1011",
+   "at": "crates/kdgame/src/core/config.rs:1023",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -27467,7 +27467,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:970",
+   "at": "crates/kdgame/src/core/config.rs:982",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -27478,7 +27478,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::init_registry",
-   "at": "crates/kdgame/src/core/config.rs:670",
+   "at": "crates/kdgame/src/core/config.rs:682",
    "role": "Явно засевает [`registry`] ≙ `sub_4908A0` + наложение файла до любого чтения; вызывается один раз из",
    "verified": "test",
    "wired": true,
@@ -27489,7 +27489,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::registered_default",
-   "at": "crates/kdgame/src/core/config.rs:388",
+   "at": "crates/kdgame/src/core/config.rs:400",
    "role": "Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.",
    "verified": "test",
    "wired": true,
@@ -30430,7 +30430,7 @@
   {
    "rva_fn": "sub_4A57D0",
    "ours": "level::scene::load::fresh_scene::bus_routes_of",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:764",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:765",
    "role": "Маршруты автобусов `.bsp` ≙ ветка вида 0 `sub_4A57D0` при загрузке: куски в клетках, ключ —",
    "verified": "none",
    "wired": true,
@@ -30716,7 +30716,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:745",
+   "at": "crates/kdgame/src/core/config.rs:757",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -30727,7 +30727,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::GAMMA_MIN",
-   "at": "crates/kdgame/src/core/config.rs:448",
+   "at": "crates/kdgame/src/core/config.rs:460",
    "role": "Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.",
    "verified": "test",
    "wired": true,
@@ -30738,7 +30738,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:756",
+   "at": "crates/kdgame/src/core/config.rs:768",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -30804,7 +30804,7 @@
   {
    "rva_fn": "sub_4ACDB5",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:756",
+   "at": "crates/kdgame/src/core/config.rs:768",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -30815,7 +30815,7 @@
   {
    "rva_fn": "sub_4ACDCE",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:756",
+   "at": "crates/kdgame/src/core/config.rs:768",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -31442,7 +31442,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:745",
+   "at": "crates/kdgame/src/core/config.rs:757",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -31508,7 +31508,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:904",
+   "at": "crates/kdgame/src/core/config.rs:916",
    "role": "Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)",
    "verified": "test",
    "wired": true,
@@ -34842,7 +34842,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "core::config::EFFECTS_QUALITY_MIN",
-   "at": "crates/kdgame/src/core/config.rs:452",
+   "at": "crates/kdgame/src/core/config.rs:464",
    "role": "Зажим слайдера опций на `system.video.effectsquality` (`sub_4BD980`); сам сеттер не зажимает.",
    "verified": "none",
    "wired": true,
@@ -39036,7 +39036,7 @@
   {
    "rva_fn": "sub_4ED350",
    "ours": "level::scene::tactical::selection::GameScene::selected_person",
-   "at": "crates/kdgame/src/level/scene/tactical/selection.rs:277",
+   "at": "crates/kdgame/src/level/scene/tactical/selection.rs:295",
    "role": "Выбранный — человек: ≙ `sel && sel->vtable[5]()` оригинала, слот 5 = `AsHuman()` (`NULL` у `VehicleEntity`, `{ДИЗ}` `sub_4ED350`).",
    "verified": "none",
    "wired": true,
@@ -40270,7 +40270,7 @@
   {
    "rva_fn": "sub_4FB390",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:524",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -45168,7 +45168,7 @@
   {
    "rva_fn": "sub_511C60",
    "ours": "level::scene::ui::trade::TRADER_HEALTH",
-   "at": "crates/kdgame/src/level/scene/ui/trade.rs:197",
+   "at": "crates/kdgame/src/level/scene/ui/trade.rs:219",
    "role": "Пул HP торговца секции `traders` — РЕШЕНИЕ ПОРТА, у оригинала величины нет. Смерть торговца в движке ШТАТНАЯ: у реестра есть `TraderDeathStrategy` (`sub_5823E0`, выбирается фабрикой `sub_5806C0` по коду вида 1 — торговец",
    "verified": "none",
    "wired": true,
@@ -46854,7 +46854,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_514BA0",
    "kind": "fn",
@@ -50464,7 +50464,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "level::scene::ui::inventory_clicks::GameScene::apply_implant_writer",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:433",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:454",
    "role": "≙ `sub_516F50(H, group, item)` — писатель имплантов: предмет kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6 (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` ",
    "verified": "none",
    "wired": true,
@@ -51106,7 +51106,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_516F50",
    "kind": "fn",
@@ -51126,7 +51126,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::ui::inventory_clicks::GameScene::apply_implant_writer",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:433",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:454",
    "role": "≙ `sub_516F50(H, group, item)` — писатель имплантов: предмет kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6 (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` ",
    "verified": "none",
    "wired": true,
@@ -51434,7 +51434,7 @@
   {
    "rva_fn": "sub_517210",
    "ours": "level::scene::ui::trade::GameScene::trade_sell",
-   "at": "crates/kdgame/src/level/scene/ui/trade.rs:88",
+   "at": "crates/kdgame/src/level/scene/ui/trade.rs:101",
    "role": "`sell` ≙ `sub_588B00`: [`crate::logic::trade::sell_all`] над содержимым [`TradeUi::counter`], затем прилавок пустеет. Продажа ПЕРЕДАЁТ ЭКЗЕМПЛЯРЫ торговцу: после расчёта цены оригинал проходит предметы прилавка, забирает",
    "verified": "test",
    "wired": true,
@@ -58874,7 +58874,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5275C0",
    "kind": "fn",
@@ -59733,7 +59733,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_527F80",
    "kind": "fn",
@@ -60380,7 +60380,7 @@
   {
    "rva_fn": "sub_528780",
    "ours": "logic::slot_view::ammo_fits",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:677",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:696",
    "role": "`sub_52D030` (`0x52D030`) над предметами порта — «эти двое — совместимая пара патрон/ствол».",
    "verified": "test",
    "wired": true,
@@ -62668,7 +62668,7 @@
   {
    "rva_fn": "sub_52BAD0",
    "ours": "level::scene::load::fresh_scene::GameScene::fresh_trade",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:700",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:701",
    "role": "Начальное состояние группы «торговля».",
    "verified": "test",
    "wired": true,
@@ -62943,7 +62943,7 @@
   {
    "rva_fn": "sub_52C1F0",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:524",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -63207,7 +63207,7 @@
   {
    "rva_fn": "sub_52CC20",
    "ours": "logic::slot_view::requirements_met",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:650",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:669",
    "role": "`sub_52CC90` + `sub_52CC20` вместе — хватает ли бойцу силы И интеллекта на предмет.",
    "verified": "none",
    "wired": true,
@@ -63284,7 +63284,7 @@
   {
    "rva_fn": "sub_52CC90",
    "ours": "logic::slot_view::requirements_met",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:650",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:669",
    "role": "`sub_52CC90` + `sub_52CC20` вместе — хватает ли бойцу силы И интеллекта на предмет.",
    "verified": "none",
    "wired": true,
@@ -63416,7 +63416,7 @@
   {
    "rva_fn": "sub_52D030",
    "ours": "logic::slot_view::ammo_fits",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:677",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:696",
    "role": "`sub_52D030` (`0x52D030`) над предметами порта — «эти двое — совместимая пара патрон/ствол».",
    "verified": "test",
    "wired": true,
@@ -63427,7 +63427,7 @@
   {
    "rva_fn": "sub_52D030",
    "ours": "logic::slot_view::kind_and_caliber",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:661",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:680",
    "role": "Тип и калибр предмета так, как прочитал бы `sub_52D030`: `[info+0x14]` и `f80`/`f94`.",
    "verified": "none",
    "wired": true,
@@ -63944,7 +63944,7 @@
   {
    "rva_fn": "sub_52E540",
    "ours": "level::scene::tactical::item_actions::TreatmentVerdict",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:463",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:501",
    "role": "Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`) и пишет вторую строку подсказки курсора ([`GameScene::cursor_hint_lines`], слот подсказк",
    "verified": "test",
    "wired": true,
@@ -65649,7 +65649,7 @@
   {
    "rva_fn": "sub_5322B8",
    "ours": "level::scene::load::fresh_scene::GameScene::fresh_trade",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:700",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:701",
    "role": "Начальное состояние группы «торговля».",
    "verified": "test",
    "wired": true,
@@ -65660,7 +65660,7 @@
   {
    "rva_fn": "sub_5322F5",
    "ours": "level::scene::load::fresh_scene::GameScene::fresh_trade",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:700",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:701",
    "role": "Начальное состояние группы «торговля».",
    "verified": "test",
    "wired": true,
@@ -67929,7 +67929,7 @@
   {
    "rva_fn": "sub_53BC50",
    "ours": "level::scene::state::inventory_ui::InventoryUi::ground_items",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:61",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:63",
    "role": "Источник `S_GROUND`: что нашёл бы [`GameScene::pick_up_from_ground`] под бойцом по тому же правилу — предметы в радиусе 2.0 мировых единицы от центра гекса бойца (`UsualGround`/`sub_569660`+`sub_53BC50`+`sub_546BE0`), не",
    "verified": "none",
    "wired": true,
@@ -67940,7 +67940,7 @@
   {
    "rva_fn": "sub_53BC50",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:125",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -67953,7 +67953,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_53BC50",
    "kind": "fn",
@@ -68217,7 +68217,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_53DD60",
    "kind": "fn",
@@ -68842,7 +68842,7 @@
   {
    "rva_fn": "sub_545330",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:125",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -69788,7 +69788,7 @@
   {
    "rva_fn": "sub_546160",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:125",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -70184,7 +70184,7 @@
   {
    "rva_fn": "sub_546900",
    "ours": "level::scene::state::inventory_ui::InventoryUi::standing_hex_center",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:105",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:107",
    "role": "Центр гекса бойца для полки пола: у оригинала читается из геометрической таблицы карты (`sub_546900` → гекс владельца → `sub_546BE0` берёт центр из таблицы, stride 56, поля +0/+4). Порт берёт ТАБЛИЧНЫЙ центр из своей коп",
    "verified": "none",
    "wired": true,
@@ -70383,7 +70383,7 @@
   {
    "rva_fn": "sub_5469C0",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:125",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -70460,7 +70460,7 @@
   {
    "rva_fn": "sub_546BE0",
    "ours": "level::scene::state::inventory_ui::InventoryUi::ground_items",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:61",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:63",
    "role": "Источник `S_GROUND`: что нашёл бы [`GameScene::pick_up_from_ground`] под бойцом по тому же правилу — предметы в радиусе 2.0 мировых единицы от центра гекса бойца (`UsualGround`/`sub_569660`+`sub_53BC50`+`sub_546BE0`), не",
    "verified": "none",
    "wired": true,
@@ -70471,7 +70471,7 @@
   {
    "rva_fn": "sub_546BE0",
    "ours": "level::scene::state::inventory_ui::InventoryUi::standing_hex_center",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:105",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:107",
    "role": "Центр гекса бойца для полки пола: у оригинала читается из геометрической таблицы карты (`sub_546900` → гекс владельца → `sub_546BE0` берёт центр из таблицы, stride 56, поля +0/+4). Порт берёт ТАБЛИЧНЫЙ центр из своей коп",
    "verified": "none",
    "wired": true,
@@ -70484,7 +70484,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_546BE0",
    "kind": "fn",
@@ -70504,7 +70504,7 @@
   {
    "rva_fn": "sub_546C31",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:125",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -75480,7 +75480,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::ui::trade::GameScene::open_trade_with",
-   "at": "crates/kdgame/src/level/scene/ui/trade.rs:155",
+   "at": "crates/kdgame/src/level/scene/ui/trade.rs:177",
    "role": "≙ `sub_550E90` (`0x550E90`) — единственный открыватель экрана торговли во всём образе, у него ровно ОДИН вызывающий — `sub_572110`. Разделено с [`Self::finish_use_approach`] по границе оригинала: там гейты визитора, здес",
    "verified": "none",
    "wired": true,
@@ -80889,7 +80889,7 @@
   {
    "rva_fn": "sub_5658F0",
    "ours": "level::scene::tactical::item_actions::TreatmentVerdict",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:463",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:501",
    "role": "Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`) и пишет вторую строку подсказки курсора ([`GameScene::cursor_hint_lines`], слот подсказк",
    "verified": "test",
    "wired": true,
@@ -82969,7 +82969,7 @@
   {
    "rva_fn": "sub_569350",
    "ours": "level::scene::tactical::item_actions::TreatmentVerdict",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:463",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:501",
    "role": "Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`) и пишет вторую строку подсказки курсора ([`GameScene::cursor_hint_lines`], слот подсказк",
    "verified": "test",
    "wired": true,
@@ -83046,7 +83046,7 @@
   {
    "rva_fn": "sub_569660",
    "ours": "level::scene::state::inventory_ui::InventoryUi::ground_items",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:61",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:63",
    "role": "Источник `S_GROUND`: что нашёл бы [`GameScene::pick_up_from_ground`] под бойцом по тому же правилу — предметы в радиусе 2.0 мировых единицы от центра гекса бойца (`UsualGround`/`sub_569660`+`sub_53BC50`+`sub_546BE0`), не",
    "verified": "none",
    "wired": true,
@@ -83057,7 +83057,7 @@
   {
    "rva_fn": "sub_569660",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:125",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -83070,7 +83070,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_569660",
    "kind": "fn",
@@ -83970,7 +83970,7 @@
   {
    "rva_fn": "sub_56B0E0",
    "ours": "level::scene::tactical::selection::GameScene::try_select_by_player",
-   "at": "crates/kdgame/src/level/scene/tactical/selection.rs:243",
+   "at": "crates/kdgame/src/level/scene/tactical/selection.rs:261",
    "role": "Выделение РУКОЙ ИГРОКА: `try_select` и тот же код `0x29`, что шлёт `sub_56B0E0` при `notify == 1` (`{ДИЗ 0x56B20B}`) — тело отвечает репликой `selection`. Программные выделения (вход на уровень, посадка, торговля) зовут ",
    "verified": "test",
    "wired": true,
@@ -84036,7 +84036,7 @@
   {
    "rva_fn": "sub_56B20B",
    "ours": "level::scene::tactical::selection::GameScene::try_select_by_player",
-   "at": "crates/kdgame/src/level/scene/tactical/selection.rs:243",
+   "at": "crates/kdgame/src/level/scene/tactical/selection.rs:261",
    "role": "Выделение РУКОЙ ИГРОКА: `try_select` и тот же код `0x29`, что шлёт `sub_56B0E0` при `notify == 1` (`{ДИЗ 0x56B20B}`) — тело отвечает репликой `selection`. Программные выделения (вход на уровень, посадка, торговля) зовут ",
    "verified": "test",
    "wired": true,
@@ -87316,7 +87316,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::ui::trade::GameScene::open_trade_with",
-   "at": "crates/kdgame/src/level/scene/ui/trade.rs:155",
+   "at": "crates/kdgame/src/level/scene/ui/trade.rs:177",
    "role": "≙ `sub_550E90` (`0x550E90`) — единственный открыватель экрана торговли во всём образе, у него ровно ОДИН вызывающий — `sub_572110`. Разделено с [`Self::finish_use_approach`] по границе оригинала: там гейты визитора, здес",
    "verified": "none",
    "wired": true,
@@ -87327,7 +87327,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::ui::trade::GameScene::trade_heroes_in_radius",
-   "at": "crates/kdgame/src/level/scene/ui/trade.rs:179",
+   "at": "crates/kdgame/src/level/scene/ui/trade.rs:201",
    "role": "Бойцы, которых показывает `RadiusHeroScroller` — те из отряда, кто стоит внутри [`crate::logic::trade::HERO_SCROLLER_RADIUS`] от торговца, в порядке [`Self::bodies`]. {ДАН} `dword_710C18 = 1084227584 = 0x40A00000 = 5.0f`",
    "verified": "none",
    "wired": true,
@@ -92898,7 +92898,7 @@
   {
    "rva_fn": "sub_5806C0",
    "ours": "level::scene::ui::trade::TRADER_HEALTH",
-   "at": "crates/kdgame/src/level/scene/ui/trade.rs:197",
+   "at": "crates/kdgame/src/level/scene/ui/trade.rs:219",
    "role": "Пул HP торговца секции `traders` — РЕШЕНИЕ ПОРТА, у оригинала величины нет. Смерть торговца в движке ШТАТНАЯ: у реестра есть `TraderDeathStrategy` (`sub_5823E0`, выбирается фабрикой `sub_5806C0` по коду вида 1 — торговец",
    "verified": "none",
    "wired": true,
@@ -94429,7 +94429,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_582180",
    "kind": "fn",
@@ -94912,7 +94912,7 @@
   {
    "rva_fn": "sub_5823E0",
    "ours": "level::scene::ui::trade::TRADER_HEALTH",
-   "at": "crates/kdgame/src/level/scene/ui/trade.rs:197",
+   "at": "crates/kdgame/src/level/scene/ui/trade.rs:219",
    "role": "Пул HP торговца секции `traders` — РЕШЕНИЕ ПОРТА, у оригинала величины нет. Смерть торговца в движке ШТАТНАЯ: у реестра есть `TraderDeathStrategy` (`sub_5823E0`, выбирается фабрикой `sub_5806C0` по коду вида 1 — торговец",
    "verified": "none",
    "wired": true,
@@ -96764,7 +96764,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "level::scene::ui::trade::TRADER_HEALTH",
-   "at": "crates/kdgame/src/level/scene/ui/trade.rs:197",
+   "at": "crates/kdgame/src/level/scene/ui/trade.rs:219",
    "role": "Пул HP торговца секции `traders` — РЕШЕНИЕ ПОРТА, у оригинала величины нет. Смерть торговца в движке ШТАТНАЯ: у реестра есть `TraderDeathStrategy` (`sub_5823E0`, выбирается фабрикой `sub_5806C0` по коду вида 1 — торговец",
    "verified": "none",
    "wired": true,
@@ -97426,7 +97426,7 @@
   {
    "rva_fn": "sub_586EA0",
    "ours": "level::scene::ui::trade::TRADE_TABS",
-   "at": "crates/kdgame/src/level/scene/ui/trade.rs:201",
+   "at": "crates/kdgame/src/level/scene/ui/trade.rs:223",
    "role": "Пять виджетов `TradeScreen` `guns`/`ammo`/`equip`/`gren`/`armor` — `ShopFormImp::ctor` (`sub_586EA0`), пять `UsualSheet`, каждый — фильтр по [`crate::logic::trade::TradeCategory`], а не смена листа, как у [`JOURNAL_TABS`",
    "verified": "none",
    "wired": true,
@@ -97624,7 +97624,7 @@
   {
    "rva_fn": "sub_588B00",
    "ours": "level::scene::ui::trade::GameScene::trade_sell",
-   "at": "crates/kdgame/src/level/scene/ui/trade.rs:88",
+   "at": "crates/kdgame/src/level/scene/ui/trade.rs:101",
    "role": "`sell` ≙ `sub_588B00`: [`crate::logic::trade::sell_all`] над содержимым [`TradeUi::counter`], затем прилавок пустеет. Продажа ПЕРЕДАЁТ ЭКЗЕМПЛЯРЫ торговцу: после расчёта цены оригинал проходит предметы прилавка, забирает",
    "verified": "test",
    "wired": true,
@@ -106687,7 +106687,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5B06C0",
    "kind": "fn",
@@ -106742,7 +106742,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5B0720",
    "kind": "fn",
@@ -107201,6 +107201,17 @@
   },
   {
    "rva_fn": "sub_5B2190",
+   "ours": "logic::backpack_pack",
+   "at": "crates/kdgame/src/logic/gear/backpack_pack.rs:1",
+   "role": "YOLO «автосортировка»: плотная укладка рюкзака и карманов и склейка одинаковых обойм. У оригинала такого нет ({ОТСТ решение владельца}).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B2190",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B2190",
    "ours": "logic::slot_view",
    "at": "crates/kdgame/src/logic/gear/slot_view.rs:1",
    "role": "ЭКРАННАЯ половина движка слотов: превращает [`SlotTable`] и живой [`Inventory<Carried>`] тела в",
@@ -107224,7 +107235,7 @@
   {
    "rva_fn": "sub_5B2190",
    "ours": "logic::slot_view::order_for_grid",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:434",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:453",
    "role": "`sub_5B2190`: порядок, в котором предметы человеческой группы хранения предлагаются",
    "verified": "none",
    "wired": true,
@@ -107600,7 +107611,7 @@
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:357",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5B27D0",
    "kind": "fn",
@@ -107609,7 +107620,7 @@
   {
    "rva_fn": "sub_5B27D0",
    "ours": "level::scene::tactical::item_actions::PickUp",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:439",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:477",
    "role": "Чем кончилась попытка подобрать предмет с земли (`GameScene::pick_up_from_ground`). [`PickUp::Refused`] несёт КОД оригинала и ключ `str_res` — то, что `sub_5B27D0` показал бы игроку строкой; без этого «не подобралось» не",
    "verified": "test",
    "wired": true,
@@ -107708,12 +107719,23 @@
   {
    "rva_fn": "sub_5B2E70",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:524",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5B2E70",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B2F50",
+   "ours": "logic::backpack_pack",
+   "at": "crates/kdgame/src/logic/gear/backpack_pack.rs:1",
+   "role": "YOLO «автосортировка»: плотная укладка рюкзака и карманов и склейка одинаковых обойм. У оригинала такого нет ({ОТСТ решение владельца}).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B2F50",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -116847,7 +116869,7 @@
   {
    "rva_fn": "sub_5C0720",
    "ours": "core::config::RUN_ACCURACY_PENALTY_KEY",
-   "at": "crates/kdgame/src/core/config.rs:336",
+   "at": "crates/kdgame/src/core/config.rs:342",
    "role": "YOLO: множитель (0..=300 %) штрафа точности за бег (`DecAccuracyDrv`, `sub_5C0720`): 100 — как у оригинала, 0 — бег точность не сбивает, см. [`crate::logic::accuracy::run_penalty_percent`].",
    "verified": "test",
    "wired": true,
@@ -131195,7 +131217,7 @@
   {
    "rva_fn": "sub_682300",
    "ours": "logic::slot_view::HIGHLIGHT_HOVER_SECONDS",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:715",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:734",
    "role": "Сколько курсор обязан провисеть над предметом, чтобы тот стал «интересом» и зажёг совместимые",
    "verified": "none",
    "wired": true,
@@ -135930,7 +135952,7 @@
   {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:745",
+   "at": "crates/kdgame/src/core/config.rs:757",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,

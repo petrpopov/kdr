@@ -417,27 +417,10 @@ pub fn drop_into(
             return outcome;
         }
     }
-    let Some(item_facts) = slots::facts_for(&held.item, tables) else {
-        return DropOutcome::Refused(Refusal::UnsuitablePack);
+    let mp_spent = match acceptance(layout, held, group_index, tables, taker, in_combat) {
+        Ok(mp_spent) => mp_spent,
+        Err(refusal) => return DropOutcome::Refused(refusal),
     };
-    let source = source_of(layout, held);
-    let refusal = if strategy.kind.checks_acceptance() {
-        slots::can_take(source, taker, &item_facts, group.code(), false, in_combat)
-    } else {
-        Refusal::None
-    };
-    if !slots::strategy_accepts(strategy.kind, refusal) {
-        return DropOutcome::Refused(refusal);
-    }
-    let mp_spent = slots::mp_cost(
-        source,
-        group.code(),
-        item_facts.kind,
-        item_facts.weight,
-        item_facts.equip,
-        false,
-        taker.pick_up_mps_per_kg,
-    );
 
     if let Some(occupant_index) = occupant {
         return drop_onto_occupant(
@@ -460,6 +443,44 @@ pub fn drop_into(
         inventory,
         mp_spent,
     )
+}
+
+/// `CanAccept` группы `group_index` для держимого (шаг 3 [`drop_into`]) и цена сброса в ОД: `Ok(цена)` — группа примет предмет, если найдётся место; `Err` — отказ своим кодом. Группе без хранилища (земля, прилавок) отвечает отказом [`Refusal::UnsuitablePack`]: туда сбрасывает не этот модуль.
+pub fn acceptance(
+    layout: &SlotLayout,
+    held: &Held,
+    group_index: usize,
+    tables: &ItemTables,
+    taker: &Taker,
+    in_combat: bool,
+) -> Result<i32, Refusal> {
+    let Some(strategy) = layout.groups.get(group_index).map(|view| view.strategy) else {
+        return Err(Refusal::UnsuitablePack);
+    };
+    let Some(group) = strategy.group else {
+        return Err(Refusal::UnsuitablePack);
+    };
+    let Some(item_facts) = slots::facts_for(&held.item, tables) else {
+        return Err(Refusal::UnsuitablePack);
+    };
+    let source = source_of(layout, held);
+    let refusal = if strategy.kind.checks_acceptance() {
+        slots::can_take(source, taker, &item_facts, group.code(), false, in_combat)
+    } else {
+        Refusal::None
+    };
+    if !slots::strategy_accepts(strategy.kind, refusal) {
+        return Err(refusal);
+    }
+    Ok(slots::mp_cost(
+        source,
+        group.code(),
+        item_facts.kind,
+        item_facts.weight,
+        item_facts.equip,
+        false,
+        taker.pick_up_mps_per_kg,
+    ))
 }
 
 /// Сброс патронов на ствол в слоте рук (`HandsSlotStrategy`): `Some` — сброс разрешён этой веткой, `None` — идти общим путём.

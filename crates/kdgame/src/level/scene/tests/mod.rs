@@ -21,6 +21,7 @@ mod ai_behaviour_a;
 mod ai_behaviour_b;
 mod ai_brawl;
 mod ai_rearm;
+mod backpack_sort;
 mod blast_objects;
 mod blast_report;
 mod bodies;

@@ -65,12 +65,25 @@ impl GameScene {
                     stock.remove(position)
                 };
                 // {ДИЗ 0x587A20..0x587A61}: после `sub_5888C0` кнопка `buy` зовёт `sub_587500` на `[esi+0x24]` — декораторе `S_TRADE` (`MarketSlotDecorator`, `sub_586EA0`: `0x58714D mov [edi+24h], esi`), а не на кармане героя: купленное ложится в зону `S_TRADE` (сетка растёт вниз, `unlimited=1`, вместиться обязано), цена пересчитывается (`sub_589230`). Оттуда игрок переносит вещь сам; оставшееся при закрытии уходит владельцу (`sub_589060`). {ВЫВ} владелец лота — выделенный в момент покупки: у оригинала он один на зону (`+0x10`, взводится при раскладке), порт хранит его на лоте.
-                self.trade.counter.push(CounterLot {
-                    owner: buyer_index,
-                    item: purchased,
-                });
-                self.play_logic_cue(crate::logic::logic_sounds::CUE_BUY_FROM_TRADER_SUCCEED);
-                self.tech_note(format!("куплено за {price}"));
+                // YOLO «покупка сразу в рюкзак»: вещь минует прилавок, если рюкзак покупателя её примет; иначе — прилавок, как у оригинала.
+                match self.buy_into_backpack(buyer_index, purchased) {
+                    Ok(()) => {
+                        self.play_logic_cue(
+                            crate::logic::logic_sounds::CUE_BUY_FROM_TRADER_SUCCEED,
+                        );
+                        self.tech_note(format!("куплено за {price}, сразу в рюкзак"));
+                    }
+                    Err(purchased) => {
+                        self.trade.counter.push(CounterLot {
+                            owner: buyer_index,
+                            item: purchased,
+                        });
+                        self.play_logic_cue(
+                            crate::logic::logic_sounds::CUE_BUY_FROM_TRADER_SUCCEED,
+                        );
+                        self.tech_note(format!("куплено за {price}"));
+                    }
+                }
             }
             Err(crate::logic::trade::BuyRefusal::Rank) => {
                 // ≙ `sub_5888C0`: отказу сопутствует cue 26 (`logic_denied`): у оригинала оба гейта (ранг/деньги) играют его ПЕРЕД сообщением.
@@ -129,6 +142,15 @@ impl GameScene {
             .and_then(|index| self.try_body(index))
             .map(|body| body.position);
         for lot in lots {
+            // YOLO «автосортировка»: вещь от торговца укладывает рюкзак владельца плотно; не уложить — прежний путь.
+            if Self::auto_sort_on()
+                && !self.is_gone(lot.owner)
+                && self
+                    .repack_backpack(lot.owner, Some(lot.item.clone()))
+                    .is_ok()
+            {
+                continue;
+            }
             let landed = self
                 .try_body_mut(lot.owner)
                 .map(|placement| {

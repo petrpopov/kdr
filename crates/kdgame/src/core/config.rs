@@ -178,6 +178,9 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_PEACE_HIDE_MOVE_COST_KEY`] — YOLO: вне боя ходовой курсор не подписывает цену хода в ОД (`0`: подписывает, как в оригинале);
 /// * [`YOLO_HIDE_AI_BRAWL_KEY`] — YOLO: в ходе ИИ действия, где отряд не участвует (ИИ против ИИ), проигрываются мгновенно и без камеры (`0`: показываются, как в оригинале);
 /// * [`YOLO_CLOSE_OPEN_DOORS_KEY`] — YOLO: щелчок «использовать» по створке открытой двери закрывает её (`0`: над открытой дверью курсор-стрелка, щелчок ничего не делает, как в оригинале);
+/// * [`YOLO_BUY_TO_BACKPACK_KEY`] — YOLO: купленное ложится сразу в рюкзак покупателя, если там есть место (`0`: на прилавок, как в оригинале);
+/// * [`YOLO_AUTO_SORT_KEY`] — YOLO: предмет с земли или от торговца укладывает рюкзак плотно и склеивает обоймы, в том числе когда без перекладки места нет (`0`: как в оригинале);
+/// * [`YOLO_SORT_HOTKEY_KEY`] — YOLO: Ctrl/Cmd+S при открытом инвентаре уплотняет рюкзак и карманы выбранного бойца (`0`: клавиша ничего не делает);
 /// * [`CONSOLE_ENABLED_KEY`] — консоль на тильде доступна и без режима разработчика (`0`: только в режиме разработчика);
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
@@ -228,6 +231,9 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_PEACE_HIDE_MOVE_COST_KEY, Setting::Int(0)),
     (YOLO_HIDE_AI_BRAWL_KEY, Setting::Int(0)),
     (YOLO_CLOSE_OPEN_DOORS_KEY, Setting::Int(0)),
+    (YOLO_BUY_TO_BACKPACK_KEY, Setting::Int(0)),
+    (YOLO_AUTO_SORT_KEY, Setting::Int(0)),
+    (YOLO_SORT_HOTKEY_KEY, Setting::Int(0)),
     (PATHFINDING_KEY, Setting::Int(0)),
     (BIG_SQUAD_KEY, Setting::Int(0)),
     (CARRY_TRANSPORT_KEY, Setting::Int(0)),
@@ -358,6 +364,12 @@ pub const YOLO_PEACE_HIDE_MOVE_COST_KEY: &str = "port.yolo.peace_hide_move_cost"
 pub const YOLO_HIDE_AI_BRAWL_KEY: &str = "port.yolo.hide_ai_brawl";
 /// Ключ порта: YOLO «закрывать открытые двери щелчком», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::open_door_refuses_use`.
 pub const YOLO_CLOSE_OPEN_DOORS_KEY: &str = "port.yolo.close_open_doors";
+/// Ключ порта: YOLO «покупка сразу в рюкзак», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::trade_buy`.
+pub const YOLO_BUY_TO_BACKPACK_KEY: &str = "port.yolo.buy_to_backpack";
+/// Ключ порта: YOLO «автосортировка рюкзака», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и [`crate::logic::backpack_pack`].
+pub const YOLO_AUTO_SORT_KEY: &str = "port.yolo.auto_sort";
+/// Ключ порта: YOLO «сортировка инвентаря клавишей» (действие `sort_inventory`, Ctrl/Cmd+S), см. [`crate::core::yolo::flag`] и [`crate::logic::backpack_pack::repack_groups`].
+pub const YOLO_SORT_HOTKEY_KEY: &str = "port.yolo.sort_hotkey";
 
 /// Ключ порта (YOLO): способ поиска маршрута: `0` — спуск по волне как у оригинала, `1` — A*, `2` — меньше поворотов, см. [`crate::logic::path::PathAlgo`]. Действует только при [`YOLO_ENABLED_KEY`].
 pub const PATHFINDING_KEY: &str = "port.yolo.pathfinding";

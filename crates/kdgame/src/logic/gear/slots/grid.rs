@@ -96,7 +96,6 @@ impl Grid {
     }
 
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn height(&self) -> i32 {
         self.height
     }

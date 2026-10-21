@@ -33,8 +33,8 @@ pub use units::{
 };
 mod gear;
 pub use gear::{
-    bring, carried, inventory, item_card, item_sets, items, loadout, params, slot_drag, slot_view,
-    slots, things, trade,
+    backpack_pack, bring, carried, inventory, item_card, item_sets, items, loadout, params,
+    slot_drag, slot_view, slots, things, trade,
 };
 mod camera;
 pub use camera::{camera_focus, camera_input, camera_take};

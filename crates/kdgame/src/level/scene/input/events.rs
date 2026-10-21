@@ -40,6 +40,8 @@ pub(in crate::level::scene) enum HotKey {
     /// YOLO (E4): отменить последний приказ идти выбранного ([`GameScene::undo_last_move`]).
     UndoMove,
     SelectAll,
+    /// YOLO «сортировка клавишей» (Ctrl/Cmd+S): уплотнить инвентарь выбранного; действует только под открытым экраном инвентаря ([`GameScene::sort_inventory_hotkey`]).
+    SortInventory,
     /// YOLO «Отряд больше шести»: свернуть или показать столбики аватарок сверх шести.
     SquadColumnsShow,
     /// YOLO «Отряд больше шести»: свернуть столбики аватарок сверх шести (клавиша «−»).
@@ -98,6 +100,7 @@ impl HotKey {
             "pick_up" => Self::PickUp,
             "undo_move" => Self::UndoMove,
             "select_all" => Self::SelectAll,
+            "sort_inventory" => Self::SortInventory,
             "squad_columns_show" => Self::SquadColumnsShow,
             "squad_columns_hide" => Self::SquadColumnsHide,
             "god_squad" => Self::GodSquad,
@@ -415,6 +418,18 @@ impl GameScene {
         // Пока открыт экран, клавиши мира мертвы: оригинал подменяет весь менеджер ввода (`EmptyInputManager`, vtable `0x693D30`), а не проверяет каждую клавишу.
         // Клавиши КАМЕРЫ гаснут отдельно через `sub_522510(0)` ([`crate::logic::screens::Gates::camera_input`]); мир под экраном идёт.
         if self.ui.screens.current().screen_name().is_some() {
+            // YOLO «сортировка клавишей» — единственная клавиша порта, живая ПОД экраном: уплотняет инвентарь, пока он открыт.
+            if HotKey::from_key(
+                &self.input.keymap,
+                code,
+                repeat,
+                self.rig.free_look_enabled,
+                self.command_modifier_held(),
+            ) == Some(HotKey::SortInventory)
+            {
+                self.sort_inventory_hotkey();
+                return SceneCmd::Redraw;
+            }
             self.note_swallowed_key(code, state, repeat, "открыт экран");
             return SceneCmd::Redraw;
         }
@@ -510,6 +525,7 @@ impl GameScene {
             | HotKey::PickUp
             | HotKey::UndoMove
             | HotKey::SelectAll
+            | HotKey::SortInventory
             | HotKey::SquadColumnsShow
             | HotKey::SquadColumnsHide => {
                 self.run_port_hotkey(hotkey);
@@ -705,6 +721,8 @@ impl GameScene {
             }
             // Ctrl/Cmd+A: YOLO «группа отряда» — весь отряд; без галки клавиша инертна.
             HotKey::SelectAll => self.select_whole_squad(),
+            // Ctrl/Cmd+S: YOLO «сортировка клавишей»; без открытого инвентаря клавиша инертна.
+            HotKey::SortInventory => self.sort_inventory_hotkey(),
             // `D`: свернуть или показать столбики аватарок сверх шести (YOLO «Отряд больше шести»; без опции клавиша инертна).
             HotKey::SquadColumnsShow => {
                 self.set_squad_columns_folded(false);

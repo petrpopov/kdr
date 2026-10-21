@@ -101,7 +101,10 @@ impl GameScene {
         let caller = std::panic::Location::caller();
         // YOLO «группа отряда»: одиночный выбор снимает группу.
         self.world.group.clear();
-        self.world.selected = Some(index);
+        let previous = self.world.selected.replace(index);
+        if previous != Some(index) {
+            self.rebind_slot_screens();
+        }
         if !self.debug.selection_diagnostics {
             return;
         }
@@ -163,6 +166,21 @@ impl GameScene {
             caller.file().rsplit('/').next().unwrap_or_default(),
             caller.line(),
         );
+    }
+
+    /// Сменился выбранный при открытом инвентаре или торговле: экран показывает другое тело, и раскладка его карманов строится заново, как при открытии (`SlotStrategy::Fill`, [`Self::open_screen`]). Память ячеек — места предметов ПРЕЖНЕГО тела: с ней предметы нового тела ложились бы в чужие клетки, а не вместившиеся пропадали из виду до первого свободного места.
+    fn rebind_slot_screens(&mut self) {
+        match self.ui.screens.current() {
+            crate::logic::screens::GameScreenState::Inventory => {
+                self.inventory.cells.clear();
+                self.spill_unfitting_to_ground(false);
+            }
+            crate::logic::screens::GameScreenState::Trade => {
+                self.trade.cells.clear();
+                self.spill_unfitting_to_ground(true);
+            }
+            _ => {}
+        }
     }
 
     pub(in crate::level::scene) fn selection_ring_sprites(

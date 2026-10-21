@@ -9,6 +9,8 @@ pub(in crate::level::scene) struct InventoryUi {
     /// Предмет «на курсоре» — состояние `DragDropManager`, а не поле тела: отпускания кнопки у оригинала нет, только клик-взял/клик-положил через ОДИН общий курсор игрока.
     /// Клик СНИМАЕТ предмет с экрана либо кладёт снятый ранее; отдельного «выделения» нет. `None` — курсор пуст.
     pub(in crate::level::scene) held: Option<crate::logic::slot_drag::Held>,
+    /// Предмет на курсоре взят С ЗЕМЛИ или С ПРИЛАВКА (снимок предмета; `None` — взят из карманов или курсор пуст). YOLO «автосортировка» укладывает рюкзак только для таких предметов: перекладка внутри инвентаря рюкзак не сортирует. Ставит [`Self::lift`], снимает сброс.
+    pub(in crate::level::scene) outside: Option<carried::Carried>,
     /// Где лежат предметы `InventoryScreen`, пока экран открыт: [`crate::logic::slot_view::CellMemory`] — объект вида оригинала ({ДИЗ} `0x48436C–0x48437C`).
     /// Без него раскладка first-fit пересобиралась каждый кадр и предмет уезжал из ячейки игрока. Обнуляется в [`GameScene::open_screen`] — `SlotStrategy::Fill` (`sub_5B2190`).
     pub(in crate::level::scene) cells: crate::logic::slot_view::CellMemory,
@@ -148,6 +150,7 @@ impl InventoryUi {
             grab: (cursor.0 - slot_item.rect[0], cursor.1 - slot_item.rect[1]),
         };
         let icon = held.icon.clone();
+        self.outside = Some(held.item.clone());
         self.held = Some(held);
         icon
     }

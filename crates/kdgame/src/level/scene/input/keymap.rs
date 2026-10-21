@@ -191,7 +191,6 @@ mod tests {
             (KeyCode::NumpadEnter, "end_turn"),
             (KeyCode::KeyR, "run"),
             (KeyCode::KeyC, "bring_walker"),
-            (KeyCode::KeyS, "crouch"),
             (KeyCode::KeyW, "stand_up"),
             (KeyCode::KeyE, "reload"),
             (KeyCode::Slash, "aimshot"),
@@ -240,6 +239,8 @@ mod tests {
         }
         // `Z` -- подбор; та же буква с Ctrl -- отмена хода (YOLO), они разведены флагом `ctrl` в реестре.
         assert_eq!(keymap.ids_for(KeyCode::KeyZ), ["pick_up", "undo_move"]);
+        // `S` -- сесть/встать; Ctrl+S -- уплотнить инвентарь (YOLO).
+        assert_eq!(keymap.ids_for(KeyCode::KeyS), ["crouch", "sort_inventory"]);
         // `P` -- статистика (YOLO), Ctrl+P -- «управлять любым»; Ctrl+X -- инспектор гекса (отладка).
         assert_eq!(
             keymap.ids_for(KeyCode::KeyP),
@@ -269,7 +270,7 @@ mod tests {
         let bound: usize = keymap.by_key.values().map(Vec::len).sum();
         assert_eq!(
             bound,
-            old.len() + digits.len() + 7, // + `Z`, `P`, `A` (по два действия, `A` с `select_all`) и Ctrl+X
+            old.len() + digits.len() + 9, // + `Z`, `P`, `A`, `S` (по два действия, `A` с `select_all`, `S` с `sort_inventory`) и Ctrl+X
             "лишних клавиш в умолчаниях нет"
         );
     }

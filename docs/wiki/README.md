@@ -92,8 +92,10 @@
 - [`port.menu.blur_brightness`](yolo.md#portmenublur_brightness) — Яркость размытого фона
 - [`port.menu.native_size`](yolo.md#portmenunative_size) — Главное меню в родном размере
 - [`port.sound.hover_fallback`](yolo.md#portsoundhover_fallback) — Звук при наведении на кнопки
+- [`port.yolo.auto_sort`](yolo.md#portyoloauto_sort) — Автосортировка рюкзака
 - [`port.yolo.big_squad`](yolo.md#portyolobig_squad) — Отряд больше шести
 - [`port.yolo.board_trams`](yolo.md#portyoloboard_trams) — Садиться в трамвай
+- [`port.yolo.buy_to_backpack`](yolo.md#portyolobuy_to_backpack) — Покупка сразу в рюкзак
 - [`port.yolo.carry_robots`](yolo.md#portyolocarry_robots) — Взломанные роботы едут с отрядом
 - [`port.yolo.carry_transport`](yolo.md#portyolocarry_transport) — Машина едет с отрядом
 - [`port.yolo.close_open_doors`](yolo.md#portyoloclose_open_doors) — Закрывать открытые двери щелчком
@@ -114,6 +116,7 @@
 - [`port.yolo.push_ally`](yolo.md#portyolopush_ally) — Подвинуть союзника
 - [`port.yolo.run_accuracy_penalty`](yolo.md#portyolorun_accuracy_penalty) — Штраф точности за бег, %
 - [`port.yolo.script_doors_no_wait`](yolo.md#portyoloscript_doors_no_wait) — Не ждать скриптовых дверей
+- [`port.yolo.sort_hotkey`](yolo.md#portyolosort_hotkey) — Сортировка инвентаря клавишей
 - [`port.yolo.squad_group`](yolo.md#portyolosquad_group) — Выделение отряда группой
 - [`port.yolo.stray_kills_no_grudge`](yolo.md#portyolostray_kills_no_grudge) — Случайные жертвы не ссорят с фракцией
 - [`port.yolo.undo_move`](yolo.md#portyoloundo_move) — Отмена хода

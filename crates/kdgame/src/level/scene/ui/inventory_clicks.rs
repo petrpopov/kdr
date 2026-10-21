@@ -12,6 +12,8 @@ impl GameScene {
         let Some(layout) = self.inventory_layout() else {
             return;
         };
+        // Место каждого лежащего предмета закрепляется до клика: соседи не переезжают, когда один предмет взяли или положили ([`crate::logic::slot_view::CellMemory::pin_all`]).
+        self.inventory.cells.pin_all(&layout);
 
         match self.inventory.held.take() {
             None => self.pick_up_inventory_slot(&layout, index, (x, y)),
@@ -87,6 +89,8 @@ impl GameScene {
         match outcome {
             TakeOutcome::Took(held) => {
                 let icon = held.icon.clone();
+                // Взят из карманов, не с земли и не с прилавка: автосортировка его не касается.
+                self.inventory.outside = None;
                 self.inventory.held = Some(held);
                 // «на курсоре: {icon}» показывает ПУТЬ К РЕСУРСУ — добавка порта (живого отправителя в ленту у оригинала нет); диагностика, только stderr.
                 self.tech_note(format!("на курсоре: {icon}"));
@@ -191,6 +195,23 @@ impl GameScene {
 
     /// Сброс: по исходу `drop_into` — свой обработчик.
     fn drop_held_into_inventory_now(
+        &mut self,
+        layout: &crate::logic::slot_view::SlotLayout,
+        index: usize,
+        held: crate::logic::slot_drag::Held,
+        (x, y): (i32, i32),
+    ) {
+        let outside = self.take_outside_mark(&held);
+        // YOLO «автосортировка»: предмет с земли или с прилавка ложится в рюкзак перекладкой.
+        if outside && Self::auto_sort_on() && self.drop_with_repack(layout, index, &held, (x, y)) {
+            return;
+        }
+        self.drop_held_into_inventory_plain(layout, index, held.clone(), (x, y));
+        self.keep_outside_mark(outside, &held.item);
+    }
+
+    /// Обычный сброс в инвентаре: по исходу `drop_into` — свой обработчик.
+    fn drop_held_into_inventory_plain(
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
         index: usize,
@@ -468,6 +489,7 @@ impl GameScene {
         let Some(layout) = self.trade_layout() else {
             return;
         };
+        self.trade.cells.pin_all(&layout);
 
         match self.inventory.held.take() {
             None => self.pick_up_trade_slot(&layout, index, (x, y)),
@@ -508,6 +530,42 @@ impl GameScene {
 
     /// Клик по слоту торговли с предметом на курсоре: положить, слить, поменять, отказать; по исходу — свой обработчик.
     fn drop_held_into_trade(
+        &mut self,
+        layout: &crate::logic::slot_view::SlotLayout,
+        index: usize,
+        held: crate::logic::slot_drag::Held,
+        (x, y): (i32, i32),
+    ) {
+        let outside = self.take_outside_mark(&held);
+        if outside && Self::auto_sort_on() && self.drop_with_repack(layout, index, &held, (x, y)) {
+            return;
+        }
+        self.drop_held_into_trade_plain(layout, index, held.clone(), (x, y));
+        self.keep_outside_mark(outside, &held.item);
+    }
+
+    /// Снять пометку «на курсоре предмет с земли или с прилавка»; ответ — относилась ли она к `held`.
+    fn take_outside_mark(&mut self, held: &crate::logic::slot_drag::Held) -> bool {
+        self.inventory
+            .outside
+            .take()
+            .is_some_and(|item| item == held.item)
+    }
+
+    /// Предмет с земли или с прилавка остался на курсоре (отказ, промах, остаток склейки): пометка возвращается ему.
+    fn keep_outside_mark(&mut self, outside: bool, original: &carried::Carried) {
+        if !outside {
+            return;
+        }
+        if let Some(held) = &self.inventory.held {
+            if held.item.sys_name() == original.sys_name() {
+                self.inventory.outside = Some(held.item.clone());
+            }
+        }
+    }
+
+    /// Обычный сброс на экране торговли.
+    fn drop_held_into_trade_plain(
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
         index: usize,

@@ -681,6 +681,7 @@ impl GameScene {
         InventoryUi {
             slot_table: None,
             held: None,
+            outside: None,
             // Память пуста до первого открытия экрана — состояние, которое оставляет `SlotStrategy::Fill`.
             cells: crate::logic::slot_view::CellMemory::new(),
             // Свежий leveluper без прибавок: `sub_58AA00` обнуляет `this+12..+40`.

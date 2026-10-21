@@ -409,21 +409,22 @@ impl GameScene {
             false,
             taker.pick_up_mps_per_kg,
         );
+        let slot = match self.put_picked_up_item(index, &item) {
+            Ok(slot) => slot,
+            Err(refusal) => {
+                let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
+                eprintln!(
+                    "kdrport level {}: body #{index} has no room for {item:?} -- {key}",
+                    self.level.name
+                );
+                return PickUp::Refused { refusal, key };
+            }
+        };
         let Some(placement) = self.try_body_mut(index) else {
             return PickUp::Nothing;
         };
         // Безусловно, как `sub_518DF0(unit, -cost)`: вне боя гейт выше не кусается, а списание всё равно происходит.
         placement.current_mp = placement.current_mp.map(|mp| mp - cost);
-        let slot = match placement.inventory.insert(group, item.clone()) {
-            Ok(slot) => slot,
-            Err(full) => {
-                eprintln!(
-                    "kdrport level {}: body #{index} has nowhere to put {item:?}: {full}",
-                    self.level.name
-                );
-                return PickUp::Nothing;
-            }
-        };
         self.objects.drops.take(entry);
         eprintln!(
             "kdrport level {}: body #{index} picked up {item:?} into slot {slot} for {cost} MP \
@@ -431,6 +432,43 @@ impl GameScene {
             self.level.name, facts.weight
         );
         PickUp::Taken { slot, cost }
+    }
+}
+
+impl GameScene {
+    /// Положить поднятое клавишей в рюкзак тела `index` и ответить слотом. Рюкзак проверяется по МЕСТУ: раскладка экрана обязана вместить все предметы, иначе при открытии инвентаря лишнее упало бы на землю, а до того висело бы невидимым под другими вещами (`SlotStrategy::Fill`, [`Self::spill_unfitting_to_ground`]). С YOLO «автосортировка» место ищется перекладкой всего рюкзака. Нет места — [`crate::logic::slots::Refusal::PackIsFull`], рюкзак не тронут.
+    fn put_picked_up_item(
+        &mut self,
+        index: usize,
+        item: &carried::Carried,
+    ) -> Result<usize, crate::logic::slots::Refusal> {
+        use crate::logic::death::Group;
+        use crate::logic::slots::Refusal;
+        if Self::auto_sort_on() && self.repack_backpack(index, Some(item.clone())).is_ok() {
+            let slot = self
+                .try_body(index)
+                .and_then(|placement| {
+                    placement
+                        .inventory
+                        .iter_group(Group::Backpack)
+                        .find(|(_, carried)| *carried == item)
+                        .map(|(slot, _)| slot)
+                })
+                .unwrap_or(0);
+            return Ok(slot);
+        }
+        let placement = self.try_body_mut(index).ok_or(Refusal::PackIsFull)?;
+        let slot = placement
+            .inventory
+            .insert(Group::Backpack, item.clone())
+            .map_err(|_| Refusal::PackIsFull)?;
+        if !self.backpack_lays_out(index) {
+            if let Some(placement) = self.try_body_mut(index) {
+                placement.inventory.take(slot);
+            }
+            return Err(Refusal::PackIsFull);
+        }
+        Ok(slot)
     }
 }
 

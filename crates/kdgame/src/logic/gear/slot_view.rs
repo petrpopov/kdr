@@ -159,6 +159,25 @@ impl CellMemory {
         self.cells.clear();
     }
 
+    /// Запомнить ячейку КАЖДОГО предмета раскладки, лежащего в группе с хранилищем (кроме однопредметных слотов). Зовётся перед кликом по экрану: оригинал держит место каждого предмета в его объекте вида, пока экран открыт, и соседи не переезжают, когда один предмет взяли или положили. Без этого предметы без записи раскладывались заново каждый кадр и могли не влезть вокруг переложенного — и пропадали из виду, пока не освободится место.
+    pub fn pin_all(&mut self, layout: &SlotLayout) {
+        for (group, view) in layout.groups.iter().enumerate() {
+            if view.strategy.group.is_none()
+                || view.grid.capacity_mode() == slots::Capacity::OneItem
+            {
+                continue;
+            }
+            for item in &view.items {
+                self.cells.insert((group, item.inventory_slot), item.cell);
+            }
+        }
+    }
+
+    /// Забыть все ячейки группы `group` — её слоты переписаны заново (укладка YOLO), и старые номера ничего не значат.
+    pub fn forget_group(&mut self, group: usize) {
+        self.cells.retain(|&(owner, _), _| owner != group);
+    }
+
     /// Ничего не запомнено — [`SlotLayout::build_with_memory`] тогда в точности равен [`SlotLayout::build`].
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -437,7 +456,7 @@ fn order_for_grid(mut items: Vec<(usize, &Carried)>) -> Vec<(usize, &Carried)> {
 }
 
 /// Корзина, по которой сортирует [`order_for_grid`]: `0` первым, `3` последним.
-fn kind_bucket(kind_bits: i32) -> u8 {
+pub(crate) fn kind_bucket(kind_bits: i32) -> u8 {
     match kind_bits {
         slots::kind::FIREARM => 0,
         slots::kind::GRENADE => 1,

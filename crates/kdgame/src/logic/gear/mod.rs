@@ -1,4 +1,5 @@
 //! Снаряжение: предметы, инвентарь, слоты, торговля, наборы.
+pub mod backpack_pack;
 pub mod bring;
 pub mod carried;
 pub mod inventory;

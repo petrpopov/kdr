@@ -76,6 +76,7 @@
 | `port.key.pick_up` | Подобрать с земли | Добавки порта | `KeyZ` | порт |
 | `port.key.undo_move` | Отменить ход (YOLO), Ctrl+ (на Mac Cmd+) | Добавки порта | `KeyZ` | порт |
 | `port.key.select_all` | Выделить весь отряд (YOLO), Ctrl+ (на Mac Cmd+) | Добавки порта | `KeyA` | порт |
+| `port.key.sort_inventory` | Уплотнить инвентарь (YOLO), Ctrl+ (на Mac Cmd+) | Добавки порта | `KeyS` | порт |
 | `port.key.fps_overlay` | Счётчик кадров (YOLO) | Добавки порта | `KeyU` | порт |
 | `port.key.stats_overlay` | Статистика игры (YOLO) | Добавки порта | `KeyP` | порт |
 | `port.key.push_aside` | Подвинуть (удерживать, YOLO) | Добавки порта | `KeyD` | порт |
