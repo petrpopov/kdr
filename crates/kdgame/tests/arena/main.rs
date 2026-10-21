@@ -9,6 +9,7 @@
 mod common;
 
 mod duel;
+mod god;
 mod lane;
 mod report;
 mod roster;
