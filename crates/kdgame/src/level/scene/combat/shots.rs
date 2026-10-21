@@ -920,6 +920,29 @@ impl GameScene {
             .copied()
     }
 
+    /// Может ли тело `index` надеть скафандр — `sub_514BA0` = колонка `can_use_scuba` его строки `people.txt` (вход [`crate::logic::slots::Taker::can_use_scuba`]). Нет строки (машина, торговец) — `false`.
+    #[must_use]
+    pub(in crate::level::scene) fn can_use_scuba_of(&self, index: usize) -> bool {
+        let Some(body) = self.try_body(index) else {
+            return false;
+        };
+        self.level
+            .people_scuba
+            .get_or_init(|| {
+                crate::logic::people::PeopleTables::load(&self.level.assets)
+                    .map(|people| {
+                        people
+                            .people
+                            .values()
+                            .filter(|person| person.can_use_scuba)
+                            .map(|person| person.sys_name.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            })
+            .contains(&body.sys_name)
+    }
+
     /// Сколько патронов у ствола тела `index` — то, что `sub_5BABF0`/`sub_5283B0` читают как `sub_516C60`: у человека счёт магазина активного оружия ([`Self::active_weapon_slot_of`]), у машины — её остаток ([`Self::machine_ammo_of`]). `None` — не ведётся (нет оружия, неотслеживаемый ствол): патронов хватает ([`shot::has_rounds`]).
     #[must_use]
     pub(in crate::level::scene) fn loaded_rounds_of(&self, index: usize) -> Option<i32> {

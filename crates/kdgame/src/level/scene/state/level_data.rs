@@ -37,6 +37,9 @@ pub(in crate::level::scene) struct LevelData {
     /// `tech.txt`, колонка `shots` по `sys_name` машины — начальный остаток её патронов ([`GameScene::machine_ammo_of`], {ДИЗ sub_512240}: `VehicleContext[17] = tech[+0x68]`). Лениво, один раз на сцену.
     pub(in crate::level::scene) tech_shots:
         std::cell::OnceCell<std::collections::BTreeMap<String, i32>>,
+    /// `people.txt`, колонка `can_use_scuba` по `sys_name` человека ≙ `sub_514BA0` (`[person+0x6E]`): кто может надеть скафандр ([`GameScene::can_use_scuba_of`]). Лениво, один раз на сцену; в сейв не идёт (запись тела закреплена сохранёнными файлами).
+    pub(in crate::level::scene) people_scuba:
+        std::cell::OnceCell<std::collections::BTreeSet<String>>,
     /// Две кости дула машины (`Bone one`/`Bone two` строки `vehicle.txt`) и вызов гильзы (`shells_effect` строки `tech.txt`) по `sys_name` машины ([`GameScene::vehicle_muzzles`]). Лениво, один раз на сцену; в сейв не идёт (запись тела закреплена сохранёнными файлами).
     pub(in crate::level::scene) vehicle_muzzles: std::cell::OnceCell<
         std::collections::BTreeMap<String, crate::logic::vehicle_muzzle::VehicleMuzzles>,

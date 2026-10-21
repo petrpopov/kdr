@@ -119,7 +119,7 @@ impl GameScene {
             move_points: placement.current_mp.unwrap_or(0),
             wisdom: placement.wisdom + placement.wisdom_bonus,
             strength: placement.effective_strength(),
-            can_use_scuba: false,
+            can_use_scuba: self.can_use_scuba_of(index),
             pick_up_mps_per_kg,
         };
         // Отказ приёма (сила, ум, ОД) — тот же, что дал бы обычный сброс: пусть его и покажет обычный путь.
@@ -193,7 +193,7 @@ impl GameScene {
             move_points: placement.current_mp.unwrap_or(0),
             wisdom: placement.wisdom + placement.wisdom_bonus,
             strength: placement.effective_strength(),
-            can_use_scuba: false,
+            can_use_scuba: self.can_use_scuba_of(buyer),
             pick_up_mps_per_kg,
         };
         // Как перенос с прилавка в рюкзак: источник не земля.

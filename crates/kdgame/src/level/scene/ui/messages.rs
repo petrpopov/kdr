@@ -19,6 +19,19 @@ impl GameScene {
         eprintln!("kdrport level {}: {}", self.level.name, line.into());
     }
 
+    /// ≙ хвост `sub_5B27D0`: `sub_52BD10(код)` — ключ `str_res` ([`crate::logic::slots::refusal_message`]), `sub_56E350(текст, 1)` — строка в ленту. Звук отказа (cue 18/19, до текста) играет вызывающий.
+    pub(in crate::level::scene) fn post_refusal(&mut self, refusal: crate::logic::slots::Refusal) {
+        let Some(key) = crate::logic::slots::refusal_message(refusal) else {
+            return;
+        };
+        let text = self.level.strings.get(key).to_owned();
+        if text.is_empty() {
+            self.tech_note(format!("отказ {refusal:?}: ключа {key} нет в str_res"));
+        } else {
+            self.post_message(text);
+        }
+    }
+
     /// Видимое окно ленты: см. [`MessageLog::window`].
     pub(in crate::level::scene) fn message_window(&self) -> &[String] {
         self.messages.window()

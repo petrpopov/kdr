@@ -351,9 +351,7 @@ impl GameScene {
     /// не срабатывает, а списание идёт — как [`Self::reload_body`]), затем `sub_516F50`
     /// ([`crate::logic::death::Inventory::insert`]) и освобождение записи реестра. ОТСТУПЛЕНИЕ:
     /// клавиша `Z` — добавка порта (как `KeyK`/`KeyV`); у оригинала — перетаскиванием. `sub_514BA0`
-    /// (`people.txt::can_use_scuba`) недоступен (не снят на [`PopulationPlacement`](crate::logic::placement::PopulationPlacement)):
-    /// [`crate::logic::slots::Refusal::Scuba`] читает его только при `group == 2` (броня), а
-    /// предметы кладутся в группу 7, поэтому `false`; снимется с перетаскиванием в слот брони.
+    /// — [`Self::can_use_scuba_of`].
     pub(in crate::level::scene) fn pick_up_from_ground(&mut self, index: usize) -> PickUp {
         // Игрок не действует посреди чужой активности: тот же гейт, что у аптечки.
         if self.player_input_locked() {
@@ -379,8 +377,7 @@ impl GameScene {
             move_points: placement.current_mp.unwrap_or(0),
             wisdom: placement.wisdom + placement.wisdom_bonus,
             strength: placement.effective_strength(),
-            // Группа 7 этого поля не читает (см. док).
-            can_use_scuba: false,
+            can_use_scuba: self.can_use_scuba_of(index),
             pick_up_mps_per_kg: self.level.unit_inv_extra().pick_up_mps_per_kg,
         };
         let group = crate::logic::death::Group::Backpack;
@@ -398,6 +395,7 @@ impl GameScene {
                 "kdrport level {}: body #{index} refuses {item:?} -- {refusal:?} ({key}) -- sub_527F80",
                 self.level.name
             );
+            self.post_refusal(refusal);
             return PickUp::Refused { refusal, key };
         }
         let cost = crate::logic::slots::mp_cost(
@@ -417,6 +415,7 @@ impl GameScene {
                     "kdrport level {}: body #{index} has no room for {item:?} -- {key}",
                     self.level.name
                 );
+                self.post_refusal(refusal);
                 return PickUp::Refused { refusal, key };
             }
         };

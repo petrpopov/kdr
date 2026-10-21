@@ -106,6 +106,7 @@ impl GameScene {
                 assets,
                 tech_shell_radii: std::cell::OnceCell::new(),
                 tech_shots: std::cell::OnceCell::new(),
+                people_scuba: std::cell::OnceCell::new(),
                 vehicle_muzzles: std::cell::OnceCell::new(),
                 ranks: std::cell::OnceCell::new(),
                 cameras: std::cell::OnceCell::new(),

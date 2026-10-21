@@ -64,10 +64,9 @@ impl StringTable {
             if key.is_empty() {
                 continue;
             }
-            rows.insert(
-                key.to_owned(),
-                row.get(TEXT_COLUMN).unwrap_or_default().to_owned(),
-            );
+            // Повтор ключа не перезаписывает: поиск `sub_5231E0` — линейный `std::find` (`sub_41AC80`) от начала таблицы, побеждает ПЕРВАЯ строка. {ДАН} `str_res.txt` ВЗ несёт `aui_unsuitable_pack` дважды: «неподходящее место» и ниже «Одели скафандр».
+            rows.entry(key.to_owned())
+                .or_insert_with(|| row.get(TEXT_COLUMN).unwrap_or_default().to_owned());
         }
         StringTable { rows }
     }
@@ -154,6 +153,15 @@ mod tests {
         assert_eq!(table.resolve("no_such_key"), "<no_such_key?>");
         // Строка без `sys_name` не строка.
         assert_eq!(table.len(), 1);
+    }
+
+    #[test]
+    fn a_repeated_key_keeps_its_first_row() {
+        // `sub_5231E0` ищет `std::find` от начала: `str_res.txt` ВЗ, `aui_unsuitable_pack` дважды.
+        let text = "sys_name\tcontents\tdescription\r\naui_unsuitable_pack\tplace\t-\r\naui_unsuitable_pack\tscuba on\t-\r\n";
+        let bytes: Vec<u8> = text.bytes().collect();
+        let table = StringTable::parse("str_res.txt", &bytes).expect("parse");
+        assert_eq!(table.get("aui_unsuitable_pack"), "place");
     }
 
     #[test]

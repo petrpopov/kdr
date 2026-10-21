@@ -377,12 +377,12 @@ impl GameScene {
         let taker = self
             .world
             .selected
-            .and_then(|index| self.try_body(index))
-            .map(|placement| crate::logic::slots::Taker {
+            .and_then(|index| Some((self.try_body(index)?, self.can_use_scuba_of(index))))
+            .map(|(placement, can_use_scuba)| crate::logic::slots::Taker {
                 move_points: placement.current_mp.unwrap_or(0),
                 wisdom: placement.wisdom + placement.wisdom_bonus,
                 strength: placement.effective_strength(),
-                can_use_scuba: false, // тот же пробел, что у `Self::click_inventory_slot`
+                can_use_scuba,
                 pick_up_mps_per_kg: self.level.unit_inv_extra().pick_up_mps_per_kg,
             });
         // Что под курсором СЕЙЧАС — та же пара «группа, номер», которой отвечает клик.

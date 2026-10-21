@@ -1149,6 +1149,14 @@ fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
         },
         "в бою -- отказ кодом 6 и ключом оригинала"
     );
+    // Хвост `sub_5B27D0`: причина отказа — текстом `str_res` в ленту, не только звуком.
+    let text = scene.level.strings.get("aui_no_movepnts").to_owned();
+    assert!(!text.is_empty(), "СТЕНД: в str_res есть aui_no_movepnts");
+    assert_eq!(
+        scene.debug_messages().last(),
+        Some(&text),
+        "отказ виден игроку в ленте"
+    );
 }
 
 /// Режим огня: клавиша листает все три, пропускает очередь, которой у оружия нет, а выстрел ОПЛАЧИВАЕТСЯ в том режиме, на котором оказалось тело. Ожидаемые цены берутся из [`crate::logic::shot::mp_cost`] по `mp_to_shot` оружия — источник, отличный от пути списания сцены, — и сверяются точными числами, чтобы проводка, продолжающая слать `FireMode::Aimed` в резолвер, упала на втором выстреле, а не на поле.
@@ -1369,4 +1377,30 @@ fn a_class_change_remeasures_the_walking_speeds_of_the_new_clips() {
         "the walk speed follows the clips of the new class, not the old measurement"
     );
     assert_eq!(placement.run_speed, run, "and so does the run speed");
+}
+
+/// `sub_514BA0` — колонка `can_use_scuba` строки `people.txt` тела. Окно инвентаря подставляло всем `false`, и скафандр («Марк XXV „Мягкий“ мод. А» ВЗ) отказывал Кэти с `can_use_scuba = yes`: «Этот персонаж не может одеть этот тип брони».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn can_use_scuba_follows_the_people_row_of_the_body() {
+    let scene = real_h_house();
+    let people = crate::logic::people::PeopleTables::load(&scene.level.assets).expect("people.txt");
+    let (mut yes, mut no) = (0, 0);
+    for number in scene.body_numbers().collect::<Vec<_>>() {
+        let sys_name = scene.body(number).sys_name.clone();
+        let expected = people
+            .people
+            .get(&sys_name)
+            .is_some_and(|person| person.can_use_scuba);
+        assert_eq!(scene.can_use_scuba_of(number), expected, "{sys_name}");
+        if expected {
+            yes += 1;
+        } else {
+            no += 1;
+        }
+    }
+    assert!(
+        yes > 0 && no > 0,
+        "СТЕНД: на h_house есть оба вида тел ({yes}/{no})"
+    );
 }

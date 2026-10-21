@@ -4,7 +4,7 @@ use crate::level::scene::*;
 
 impl GameScene {
     /// Клик ЛКМ по слоту инвентаря — «клик взял, клик положил» (доказано дизассемблером; отпускания кнопки у оригинала нет вовсе). Пусто на курсоре → [`crate::logic::slot_drag::take`]; непусто → [`crate::logic::slot_drag::drop_into`]. Земля (`S_GROUND`) — особый случай ОБЕИХ веток: за ней нет собственного [`crate::logic::death::Inventory`], только [`WorldObjects::drops`], пересобираемый в [`Self::ground_under`] каждый кадр; [`crate::logic::slot_drag`] структурно не может этим владеть и правильно не пытается (см. [`crate::logic::slot_drag::DropOutcome::NoStorage`]).
-    /// ОТСТУПЛЕНИЕ: `can_use_scuba` недоступен — тот же пробел, что у [`Self::pick_up_from_ground`] (`people.txt::can_use_scuba` не снят ни на одном поле [`PopulationPlacement`](crate::logic::placement::PopulationPlacement)). Передаётся `false`, и здесь это РЕАЛЬНАЯ неточность (подъём с земли эту ветку никогда не бьёт): при дропе скафандра в `S_BODY` [`crate::logic::slots::Refusal::Scuba`] может отказать бойцу, который на самом деле обучен его носить.
+    /// `can_use_scuba` (`sub_514BA0`) — [`Self::can_use_scuba_of`].
     pub(in crate::level::scene) fn click_inventory_slot(&mut self, x: i32, y: i32) {
         let Some(index) = self.world.selected else {
             return;
@@ -123,12 +123,13 @@ impl GameScene {
         // Положить: `sub_5B1530` + `sub_5B0650`. Поля сцены берутся раздельно: телу правится инвентарь, а рядом читаются таблицы предметов и боевой режим ([`Self::body_of_mut`]).
         let item_tables = &self.level.item_tables;
         let combat_mode = self.world.combat.current;
+        let can_use_scuba = self.can_use_scuba_of(index);
         let placement = Self::body_of_mut(&mut self.world.entities, index)?;
         let taker = crate::logic::slots::Taker {
             move_points: placement.current_mp.unwrap_or(0),
             wisdom: placement.wisdom + placement.wisdom_bonus,
             strength: placement.effective_strength(),
-            can_use_scuba: false, // см. doc-комментарий `Self::click_inventory_slot`
+            can_use_scuba,
             pick_up_mps_per_kg: self.level.unit_inv_extra().pick_up_mps_per_kg,
         };
         let position = placement.position;
@@ -326,15 +327,14 @@ impl GameScene {
         }
     }
 
-    /// Отказ сброса: предмет остаётся на курсоре, ключ причины — в ленту.
+    /// Отказ сброса: предмет остаётся на курсоре, причина — в ленту ([`Self::post_refusal`]).
     fn drop_refused(
         &mut self,
         held: crate::logic::slot_drag::Held,
         refusal: crate::logic::slots::Refusal,
     ) {
-        let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
         self.inventory.held = Some(held);
-        self.tech_note(format!("не влезает: {key}"));
+        self.post_refusal(refusal);
     }
 
     /// Своп в памяти ячеек `pocket`: вытесненный уезжает на курсор, его запись гасится ДО записи нового хозяина ячейки (у свопа обычно тот же слот, порядок важен). Ответ — иконка вытесненного.
