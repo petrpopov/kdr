@@ -71,6 +71,39 @@ impl GameScene {
         self.wound_channels_after_health_change(number, delta, after);
     }
 
+    /// Консольное `unstick` {ОТСТ порта}: снять то, что держит ввод игрока ([`Self::activity_in_flight`]) без хозяина — объекты слежения камеры, поворот, держащую первую фразу и ходьбы (место ходока финализируется хвостом смерти посреди ходьбы, [`Self::stop_walk_on_death`]). Выстрел и летящая граната не трогаются: у них свой конец, их только называет снимок. Возвращает снимок до и что снято.
+    pub(in crate::level::scene) fn cheat_unstick(&mut self) -> Vec<String> {
+        let mut lines = vec![format!("до: {}", self.stall_snapshot())];
+        let takes = self.rig.takes.len() + self.rig.damage_takes.len();
+        self.rig.takes.clear();
+        self.rig.damage_takes.clear();
+        self.ui.forms.set_camera_take(false);
+        let rotation = self.turn.active_rotation.take().is_some();
+        let phrase = self.first_phrase_holds(None);
+        if let Some(run) = self.movement.first_phrase.as_mut() {
+            run.holding = false;
+        }
+        let walkers: Vec<usize> = self
+            .movement
+            .active
+            .iter()
+            .map(|active| active.index)
+            .collect();
+        for &walker in &walkers {
+            self.stop_walk_on_death(walker);
+        }
+        self.overlay.invalidate();
+        lines.push(format!(
+            "снято: объектов слежения камеры {takes}, поворот {rotation}, первая фраза {phrase}, ходьб {} {walkers:?}",
+            walkers.len()
+        ));
+        lines.push(format!(
+            "ввод заперт активностью: {}",
+            self.activity_in_flight()
+        ));
+        lines
+    }
+
     /// Начислить опыт тем же путём, что раздача за убийство и скрипт `exp(N)` (`Experience::give` ≙ `sub_514190`, пороги сцены, `levelup_rise` тела): подъём уровня платит очки развития и играет звук подъёма.
     pub(in crate::level::scene) fn cheat_give_experience(&mut self, number: usize, delta: i32) {
         let thresholds = self.level.level_thresholds.clone();

@@ -11,10 +11,16 @@ impl GameScene {
             // Диагностика «молчаливых выходов» (баг lift): клик не дошёл до менеджеров.
             eprintln!(
                 "kdrport level {}: tactical click REFUSED: player_input_locked \
-                 (activity_in_flight={}, player_side_has_the_turn={})",
+                 (activity_in_flight={}, player_side_has_the_turn={}){}",
                 self.level.name,
                 self.activity_in_flight(),
-                self.player_side_has_the_turn()
+                self.player_side_has_the_turn(),
+                // Свой ход, а ввод заперт активностью — что именно держит (консоль `unstick` снимет).
+                if self.activity_in_flight() && self.player_side_has_the_turn() {
+                    format!(" | {}", self.stall_snapshot())
+                } else {
+                    String::new()
+                }
             );
             return;
         }

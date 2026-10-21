@@ -182,8 +182,8 @@ impl GameScene {
         }
     }
 
-    /// Снимает выбор и финализирует место тела, погибшего посреди ходьбы.
-    fn stop_walk_on_death(&mut self, index: usize) {
+    /// Снимает выбор и финализирует место тела, погибшего посреди ходьбы (тем же хвостом пользуется консольное `unstick` для зависшей ходьбы).
+    pub(in crate::level::scene) fn stop_walk_on_death(&mut self, index: usize) {
         if self.world.selected == Some(index) {
             self.world.selected = None;
         }

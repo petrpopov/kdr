@@ -1,4 +1,4 @@
-//! Сторожок хода не-игрока: если ход ИИ/мирных не продвигается, в лог идёт одна строка `kdr STALL` с полным снимком причины.
+//! Сторожок хода: если ход ИИ/мирных (или ход игрока с запертым активностью вводом) не продвигается, в лог идёт одна строка `kdr STALL` с полным снимком причины.
 //!
 //! Владелец не умеет ловить зависание сам; следующий лог обязан показать, кто держит ход. Это диагностика порта, не поведение оригинала: ход не обрывается и не подгоняется.
 
@@ -57,7 +57,13 @@ impl GameScene {
     /// Подпись прогресса хода не-игрока: всё, что двигается, пока ход живой. `None` на ходу игрока и до первого хода.
     fn turn_progress_signature(&self) -> Option<u64> {
         let side = self.turn.current_side()?;
-        if side == turn::Side::Player {
+        // Ход игрока сторожится, только пока его ввод заперт активностью без сценария и окна: у такого застоя нет хозяина-ИИ, и без строки в логе не узнать, что держит (plaza_1 ВЗ после сцены `armada`: ввод заперт до сейва/лоада).
+        if side == turn::Side::Player
+            && !(self.activity_in_flight()
+                && self.say.window.is_none()
+                && crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty())
+                    .unwrap_or(true))
+        {
             return None;
         }
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -142,6 +148,20 @@ impl GameScene {
                 "grenade thrown by #{} (detonate_at={:?}, clock={:.2})",
                 throw.thrower, throw.detonate_at, self.world.clock_seconds
             ));
+        }
+        // Объекты слежения камеры держат ввод так же, как сами активности ([`Self::activity_in_flight`]).
+        for take in &self.rig.takes {
+            flights.push(format!(
+                "camera take of #{} on #{}",
+                take.owner(),
+                take.target()
+            ));
+        }
+        for take in &self.rig.damage_takes {
+            flights.push(format!("damage take of #{}", take.owner()));
+        }
+        if self.first_phrase_holds(None) {
+            flights.push("first phrase holds".to_owned());
         }
         let flights = if flights.is_empty() {
             "none".to_owned()

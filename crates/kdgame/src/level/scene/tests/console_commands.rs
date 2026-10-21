@@ -736,3 +736,24 @@ fn exp_shows_adds_and_sets_experience_through_the_game_writer() {
     assert_eq!(scene.body(fighter).experience.map(|e| e.exp), Some(15));
     assert!(run(&mut scene, "exp abc").contains("ошибка"));
 }
+
+/// `unstick`: зависший объект слежения камеры держит ввод игрока ({ДАН} plaza_1 ВЗ после сцены `armada`: «действие в полёте» до сейва/лоада) — команда называет его и снимает; ввод свободен.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn unstick_releases_a_hung_camera_take_holding_the_players_input() {
+    let mut scene = real_level("h_house");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    scene.build_camera_take(fighter, fighter);
+    assert!(scene.activity_in_flight(), "СТЕНД: слежение держит ввод");
+    let output = run(&mut scene, "unstick");
+    assert!(
+        output.contains("camera take of"),
+        "снимок называет держателя: {output}"
+    );
+    assert!(
+        output.contains("ввод заперт активностью: false"),
+        "{output}"
+    );
+    assert!(!scene.activity_in_flight());
+}
