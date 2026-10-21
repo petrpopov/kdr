@@ -9,6 +9,7 @@ mod convert_pc18;
 mod corpus_levels_table;
 mod debug_flags;
 mod game_kinds;
+mod ground_shelf_scroll;
 mod helper_window;
 mod hero_roster_owner_save;
 mod level_big_squad_exits;

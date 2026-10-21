@@ -854,6 +854,7 @@ S_KNEE\t100\t0\t1\t1\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n";
                     count: String::new(),
                 }],
                 overflow: Vec::new(),
+                scroll: 0,
             }],
         };
         let hit = layout.hit(5, 5).expect("hits the money");

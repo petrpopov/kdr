@@ -588,6 +588,7 @@ impl GameScene {
             description_return: None,
             hero_info_return: None,
             scroll_hold: None,
+            ground_hold: None,
             wheel_carry: None,
             journal_sign: None,
             stats: StatsOverlay::from_registry(),
@@ -687,6 +688,7 @@ impl GameScene {
             icon_interest: crate::logic::slot_view::IconInterest::new(),
             storebox: None,
             storebox_open: false,
+            ground_scroll: crate::level::scene::ui::ground_scroll::GroundScroll::default(),
         }
     }
 
@@ -715,6 +717,7 @@ impl GameScene {
             // До первого клика по торговцу партнёра нет — состояние «открывать экран торговли не с кем», не пустое значение по умолчанию.
             with: None,
             pending: None,
+            ground_scroll: crate::level::scene::ui::ground_scroll::GroundScroll::default(),
         }
     }
 

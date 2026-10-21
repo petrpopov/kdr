@@ -65,6 +65,7 @@ impl GpuScene for GameScene {
         self.message_drawer_tick(dt.as_secs_f32());
         self.message_arrow_tick(dt.as_secs_f32());
         self.tick_scroll_hold(dt.as_secs_f32());
+        self.tick_ground_hold(dt.as_secs_f32());
         // Один кадр полёта фокуса — 0.2 с `Cameraman::MoveTo`. После `Camera::update`: нажатая `WASDQE` уже отменила полёт, а отменённый не должен получить кадр.
         self.rig.camera.advance_flight(dt.as_secs_f32());
         // Пролёт по ключам `.cameras` (`camspline`) — тот же кадр оператора.

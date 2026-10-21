@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12575,
-  "distinct_addresses": 5377,
-  "distinct_symbols": 3658,
+  "entries": 12584,
+  "distinct_addresses": 5384,
+  "distinct_symbols": 3660,
   "wired_false": 157,
   "verified_gold": 585,
-  "verified_test": 5761,
-  "verified_none": 6229,
+  "verified_test": 5763,
+  "verified_none": 6236,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -12722,7 +12722,7 @@
   {
    "rva_fn": "sub_44E1C0",
    "ours": "logic::placement::PopulationPlacement::move_speed",
-   "at": "crates/kdgame/src/logic/units/placement.rs:420",
+   "at": "crates/kdgame/src/logic/units/placement.rs:437",
    "role": "Скорость корневого движения клипа, который тело РЕАЛЬНО сыграло бы, пойди оно сейчас: по",
    "verified": "test",
    "wired": true,
@@ -14409,7 +14409,7 @@
   {
    "rva_fn": "sub_45CC10",
    "ours": "level::scene::ui::inventory_layout::GameScene::layout_in_game_screens",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:200",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:208",
    "role": "≙ `sub_45CDC0(gameScreen, экран, 5)` + `sub_45CC10` `case 5`: поставить каждый внутриигровой экран туда, где его держит `GameScreen`. Все — дети `GameScreen` с меткой `center` (`sub_461C70` регистрирует каждого одним выз",
    "verified": "test",
    "wired": true,
@@ -14530,7 +14530,7 @@
   {
    "rva_fn": "sub_45CDC0",
    "ours": "level::scene::ui::inventory_layout::GameScene::layout_in_game_screens",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:200",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:208",
    "role": "≙ `sub_45CDC0(gameScreen, экран, 5)` + `sub_45CC10` `case 5`: поставить каждый внутриигровой экран туда, где его держит `GameScreen`. Все — дети `GameScreen` с меткой `center` (`sub_461C70` регистрирует каждого одним выз",
    "verified": "test",
    "wired": true,
@@ -14640,7 +14640,7 @@
   {
    "rva_fn": "sub_45D0F0",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:682",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:685",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -15543,7 +15543,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::inventory_layout::GameScene::layout_in_game_screens",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:200",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:208",
    "role": "≙ `sub_45CDC0(gameScreen, экран, 5)` + `sub_45CC10` `case 5`: поставить каждый внутриигровой экран туда, где его держит `GameScreen`. Все — дети `GameScreen` с меткой `center` (`sub_461C70` регистрирует каждого одним выз",
    "verified": "test",
    "wired": true,
@@ -15554,7 +15554,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:682",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:685",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -15565,7 +15565,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:668",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:671",
    "role": "Монитор персоны: `sub_461C70` создаёт шесть (`this+88 .. this+135`).",
    "verified": "none",
    "wired": true,
@@ -15576,7 +15576,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:671",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:674",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -15620,7 +15620,7 @@
   {
    "rva_fn": "sub_461E06",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:671",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:674",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -15642,7 +15642,7 @@
   {
    "rva_fn": "sub_461E4F",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:671",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:674",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -15698,7 +15698,7 @@
   {
    "rva_fn": "sub_463200",
    "ours": "level::scene::ui::screens::MESSAGE_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:674",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:677",
    "role": "≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): настоящая панель сообщений — вложенный `Dialog` с `textbox` и двумя стрелками скролла. Окно оригинала — справа-снизу (`230,215,630,480`, `link=right_bottom`); слев",
    "verified": "none",
    "wired": true,
@@ -15731,7 +15731,7 @@
   {
    "rva_fn": "sub_4637F0",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:671",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:674",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -15764,7 +15764,7 @@
   {
    "rva_fn": "sub_4647A0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -15929,7 +15929,7 @@
   {
    "rva_fn": "sub_464BA0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -16853,7 +16853,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:467",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -18209,6 +18209,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_46D370",
+   "ours": "level::scene::ui::ground_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/ground_scroll.rs:1",
+   "role": "Прокрутка полки земли (`S_GROUND`) в `InventoryScreen` и `TradeScreen`: кнопки `ground_to_left`/`ground_to_right` и колесо.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_46D370",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46D40A",
+   "ours": "level::scene::ui::ground_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/ground_scroll.rs:1",
+   "role": "Прокрутка полки земли (`S_GROUND`) в `InventoryScreen` и `TradeScreen`: кнопки `ground_to_left`/`ground_to_right` и колесо.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x46D40A",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46D4AC",
+   "ours": "level::scene::ui::ground_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/ground_scroll.rs:1",
+   "role": "Прокрутка полки земли (`S_GROUND`) в `InventoryScreen` и `TradeScreen`: кнопки `ground_to_left`/`ground_to_right` и колесо.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x46D4AC",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_46D580",
    "ours": "level::hud::state::hero_moral_text",
    "at": "crates/kdgame/src/level/hud/state.rs:272",
@@ -18343,7 +18376,7 @@
   {
    "rva_fn": "sub_46ECB0",
    "ours": "level::scene::ui::inventory_layout::GameScene::layout_in_game_screens",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:200",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:208",
    "role": "≙ `sub_45CDC0(gameScreen, экран, 5)` + `sub_45CC10` `case 5`: поставить каждый внутриигровой экран туда, где его держит `GameScreen`. Все — дети `GameScreen` с меткой `center` (`sub_461C70` регистрирует каждого одним выз",
    "verified": "test",
    "wired": true,
@@ -18508,7 +18541,7 @@
   {
    "rva_fn": "sub_4712B0",
    "ours": "level::scene::ui::screen_click::GameScene::activate_journal_tab",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:839",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:843",
    "role": "≙ `sub_4712B0`: вкладка `page` становится активной (зажата), остальные отпущены; лист показан.",
    "verified": "none",
    "wired": true,
@@ -18519,7 +18552,7 @@
   {
    "rva_fn": "sub_4712B0",
    "ours": "level::scene::ui::screen_click::GameScene::journal_update_line",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:896",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:900",
    "role": "Клик по строчке `*_update` экрана журнала ≙ слот 2 контроллера формы `sub_58F260`: лист раздела показывается «к непрочитанному» (`slot2(sheet, 1)`), затем включается вкладка раздела (`sub_4712B0`). Тёмная строчка (раздел",
    "verified": "none",
    "wired": true,
@@ -18618,7 +18651,7 @@
   {
    "rva_fn": "sub_4717E0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:534",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:538",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -18629,7 +18662,7 @@
   {
    "rva_fn": "sub_4717E0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_widget_is_static",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:573",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:577",
    "role": "Статик ли виджет открытого экрана — второй кандидат на «нажатие-отпускание» ([`Self::screen_click`]): вкладки журнала, под-вкладки базы, `ok`/`cancel` редактора, кнопки режима карты — все `static` в таблицах, и у оригина",
    "verified": "none",
    "wired": true,
@@ -18651,7 +18684,7 @@
   {
    "rva_fn": "sub_471BB0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:534",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:538",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -18662,7 +18695,7 @@
   {
    "rva_fn": "sub_471BB0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_widget_is_static",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:573",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:577",
    "role": "Статик ли виджет открытого экрана — второй кандидат на «нажатие-отпускание» ([`Self::screen_click`]): вкладки журнала, под-вкладки базы, `ok`/`cancel` редактора, кнопки режима карты — все `static` в таблицах, и у оригина",
    "verified": "none",
    "wired": true,
@@ -18805,7 +18838,7 @@
   {
    "rva_fn": "sub_473D30",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:668",
+   "at": "crates/kdgame/src/logic/pol/task.rs:701",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -18816,7 +18849,7 @@
   {
    "rva_fn": "sub_473E10",
    "ours": "level::scene::ui::screens::HIDDEN_MOVEMENT_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:677",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:680",
    "role": "≙ собственная таблица занавеса, `Scripts/interface/HiddenMovementScreen.txt` — лист, который читает `sub_473E10`. НЕ в [`IN_GAME_SCREENS`]: игрок такой рамки не открывает, а его два виджета переподвешиваются конструкторо",
    "verified": "none",
    "wired": true,
@@ -23955,7 +23988,7 @@
   {
    "rva_fn": "sub_4816D0",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:682",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:685",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -24186,7 +24219,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "level::scene::ui::widgets::draw_item_count",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:405",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:413",
    "role": "Цифра-подпись количества на иконке предмета ≙ дочерний `text`-виджет `SEItemView::ctor sub_4834C0`: шрифт `\"oskar\"`, цвет `56576`, бокс — НИЖНИЕ 20 пикселей иконки, `align = 3` = `BOTTOM|RIGHT`. Содержимое — [`crate::log",
    "verified": "none",
    "wired": true,
@@ -24219,7 +24252,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:467",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -24230,7 +24263,7 @@
   {
    "rva_fn": "sub_484100",
    "ours": "level::scene::ui::inventory_layout::GameScene::spill_unfitting_to_ground",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:28",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:32",
    "role": "`SlotStrategy::Fill` (`sub_5B2190`, {ДИЗ 0x5B2190}), хвост цикла: предмет группы хозяина, которому в сетке не нашлось места (`sub_484100` вернул 0), НЕ остаётся невидимым — его вынимают из хранилища (`sub_51F670`) и отда",
    "verified": "none",
    "wired": true,
@@ -24274,7 +24307,7 @@
   {
    "rva_fn": "sub_484100",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:225",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24285,7 +24318,7 @@
   {
    "rva_fn": "sub_484100",
    "ours": "logic::slots::grid::Grid::place_near",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:288",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:287",
    "role": "≙ `sub_486600` — уложить предмет ВОКРУГ желаемой ячейки: спиральный поиск первого свободного",
    "verified": "none",
    "wired": true,
@@ -24296,7 +24329,7 @@
   {
    "rva_fn": "sub_48436C",
    "ours": "logic::slot_view::CellMemory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:114",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:119",
    "role": "Где предмет лежит в сетке, ПОКА ЭКРАН ОТКРЫТ — то, что в оригинале держит объект вида, а не",
    "verified": "test",
    "wired": true,
@@ -24307,7 +24340,7 @@
   {
    "rva_fn": "sub_48437C",
    "ours": "logic::slot_view::CellMemory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:114",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:119",
    "role": "Где предмет лежит в сетке, ПОКА ЭКРАН ОТКРЫТ — то, что в оригинале держит объект вида, а не",
    "verified": "test",
    "wired": true,
@@ -24329,7 +24362,7 @@
   {
    "rva_fn": "sub_484460",
    "ours": "logic::slots::grid::Grid::place_near",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:288",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:287",
    "role": "≙ `sub_486600` — уложить предмет ВОКРУГ желаемой ячейки: спиральный поиск первого свободного",
    "verified": "none",
    "wired": true,
@@ -24362,7 +24395,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:534",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:572",
    "role": "Какой из ЧЕТЫРЁХ готовых растров иконки показан. У объекта вида четыре текстуры, построенные",
    "verified": "gold",
    "wired": true,
@@ -24428,7 +24461,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:534",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:572",
    "role": "Какой из ЧЕТЫРЁХ готовых растров иконки показан. У объекта вида четыре текстуры, построенные",
    "verified": "gold",
    "wired": true,
@@ -24472,7 +24505,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:534",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:572",
    "role": "Какой из ЧЕТЫРЁХ готовых растров иконки показан. У объекта вида четыре текстуры, построенные",
    "verified": "gold",
    "wired": true,
@@ -24505,7 +24538,7 @@
   {
    "rva_fn": "sub_484E00",
    "ours": "logic::slot_view::CellMemory::remember",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:130",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:135",
    "role": "Запомнить, что предмет из слота `slot` группы `group` лежит углом в `cell`.",
    "verified": "test",
    "wired": true,
@@ -24516,7 +24549,7 @@
   {
    "rva_fn": "sub_484E00",
    "ours": "logic::slot_view::SlotLayout::build_with_memory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:231",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:236",
    "role": "То же, что [`Self::build`], но ячейки, которые игрок уже назначил руками, СОХРАНЯЮТСЯ —",
    "verified": "test",
    "wired": true,
@@ -24527,7 +24560,7 @@
   {
    "rva_fn": "sub_484E00",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:225",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24538,7 +24571,7 @@
   {
    "rva_fn": "sub_484E42",
    "ours": "logic::slot_view::SlotLayout::build_with_memory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:231",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:236",
    "role": "То же, что [`Self::build`], но ячейки, которые игрок уже назначил руками, СОХРАНЯЮТСЯ —",
    "verified": "test",
    "wired": true,
@@ -24549,7 +24582,7 @@
   {
    "rva_fn": "sub_484E42",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:225",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24571,7 +24604,7 @@
   {
    "rva_fn": "sub_484F52",
    "ours": "logic::slots::grid::Grid::set_fill_from_right",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:132",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:131",
    "role": "`engine[12]`, колонка `left_align` уже В ИНВЕРТИРОВАННОМ виде — то, что кладёт",
    "verified": "test",
    "wired": true,
@@ -24604,7 +24637,7 @@
   {
    "rva_fn": "sub_485130",
    "ours": "logic::slot_view::CellMemory::forget",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:138",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:143",
    "role": "Забыть ячейку — предмет ушёл со слота (взят на курсор, продан, выброшен).",
    "verified": "test",
    "wired": true,
@@ -24614,8 +24647,19 @@
   },
   {
    "rva_fn": "sub_485260",
+   "ours": "logic::slot_view::SlotLayout::scroll_ground",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:359",
+   "role": "Прокрутить полку земли (группы [`slots::StrategyKind::Ground`]) на `offset` клеток по X и",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_485260",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_485260",
    "ours": "logic::slot_view::one_item_rect",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:429",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:467",
    "role": "≙ `sub_485260`, ветка one_item (`+44 == 1`): бокс предмета центрируется в прямоугольнике СЛОТА —",
    "verified": "test",
    "wired": true,
@@ -24637,7 +24681,7 @@
   {
    "rva_fn": "sub_485470",
    "ours": "logic::slots::grid::Grid::cell_is_open",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:192",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:191",
    "role": "`sub_485470` (`0x485470`) — точка внутри сетки И ячейка не «занята навсегда»: `0 <= cx <",
    "verified": "gold",
    "wired": true,
@@ -24648,7 +24692,7 @@
   {
    "rva_fn": "sub_4854F0",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:225",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24670,7 +24714,7 @@
   {
    "rva_fn": "sub_4855D8",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:225",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24778,6 +24822,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_485A50",
+   "ours": "level::scene::ui::ground_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/ground_scroll.rs:1",
+   "role": "Прокрутка полки земли (`S_GROUND`) в `InventoryScreen` и `TradeScreen`: кнопки `ground_to_left`/`ground_to_right` и колесо.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_485A50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_485A80",
    "ours": "data::level::bsp",
    "at": "crates/kdgame/src/data/level/bsp.rs:1",
@@ -24802,7 +24857,7 @@
   {
    "rva_fn": "sub_485E00",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:225",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24835,7 +24890,7 @@
   {
    "rva_fn": "sub_485ED9",
    "ours": "logic::slots::grid::Grid::place",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:225",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:224",
    "role": "`sub_484100` (`0x484100`) — уложить предмет `width × height` ячеек: возвращает ячейку, в",
    "verified": "test",
    "wired": true,
@@ -24868,7 +24923,7 @@
   {
    "rva_fn": "sub_485EE0",
    "ours": "logic::slots::grid::Grid::pixel_to_cell",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:175",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:174",
    "role": "`sub_485EE0` (`0x485EE0`) — экранный пиксель в координаты ячейки: `cellX = (mx - region.left - abs.x) / 10`, `cellY = (my - region.top - abs.y) / 10`, деление ЗНАКОВОЕ с трункацией к",
    "verified": "gold",
    "wired": true,
@@ -24901,11 +24956,33 @@
   {
    "rva_fn": "sub_485F21",
    "ours": "logic::slots::grid::Grid::pixel_to_cell",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:175",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:174",
    "role": "`sub_485EE0` (`0x485EE0`) — экранный пиксель в координаты ячейки: `cellX = (mx - region.left - abs.x) / 10`, `cellY = (my - region.top - abs.y) / 10`, деление ЗНАКОВОЕ с трункацией к",
    "verified": "gold",
    "wired": true,
    "cited_as": "0x485F21",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_485F60",
+   "ours": "level::scene::ui::ground_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/ground_scroll.rs:1",
+   "role": "Прокрутка полки земли (`S_GROUND`) в `InventoryScreen` и `TradeScreen`: кнопки `ground_to_left`/`ground_to_right` и колесо.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_485F60",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_485F60",
+   "ours": "logic::slot_view::SlotLayout::scroll_ground",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:359",
+   "role": "Прокрутить полку земли (группы [`slots::StrategyKind::Ground`]) на `offset` клеток по X и",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_485F60",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -24923,7 +25000,7 @@
   {
    "rva_fn": "sub_486080",
    "ours": "logic::slots::grid::Grid::fill_rect",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:151",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:150",
    "role": "`sub_486080` (`0x486080`) — залить `[x0, x1) × [y0, y1)` значением. Порядок циклов оригинала",
    "verified": "gold",
    "wired": true,
@@ -25033,7 +25110,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:534",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:572",
    "role": "Какой из ЧЕТЫРЁХ готовых растров иконки показан. У объекта вида четыре текстуры, построенные",
    "verified": "gold",
    "wired": true,
@@ -25044,7 +25121,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::IconVariant::index",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:557",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:595",
    "role": "Номер слота в четвёрке текстур — то, что `sub_486360` пишет в `[+0x6C]`.",
    "verified": "gold",
    "wired": true,
@@ -25055,7 +25132,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::icon_variant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:654",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:692",
    "role": "`sub_486360` (`0x486360`) — какой из четырёх растров показать для `item`. ПОРЯДОК обязателен и",
    "verified": "test",
    "wired": true,
@@ -25066,7 +25143,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::requirements_met",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:612",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:650",
    "role": "`sub_52CC90` + `sub_52CC20` вместе — хватает ли бойцу силы И интеллекта на предмет.",
    "verified": "none",
    "wired": true,
@@ -25077,7 +25154,7 @@
   {
    "rva_fn": "sub_48638F",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:534",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:572",
    "role": "Какой из ЧЕТЫРЁХ готовых растров иконки показан. У объекта вида четыре текстуры, построенные",
    "verified": "gold",
    "wired": true,
@@ -25088,7 +25165,7 @@
   {
    "rva_fn": "sub_4863E0",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:467",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -25121,7 +25198,7 @@
   {
    "rva_fn": "sub_486600",
    "ours": "logic::slot_view::SlotLayout::build_with_memory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:231",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:236",
    "role": "То же, что [`Self::build`], но ячейки, которые игрок уже назначил руками, СОХРАНЯЮТСЯ —",
    "verified": "test",
    "wired": true,
@@ -25132,12 +25209,23 @@
   {
    "rva_fn": "sub_486600",
    "ours": "logic::slots::grid::Grid::place_near",
-   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:288",
+   "at": "crates/kdgame/src/logic/gear/slots/grid.rs:287",
    "role": "≙ `sub_486600` — уложить предмет ВОКРУГ желаемой ячейки: спиральный поиск первого свободного",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_486600",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4869D0",
+   "ours": "level::scene::ui::ground_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/ground_scroll.rs:1",
+   "role": "Прокрутка полки земли (`S_GROUND`) в `InventoryScreen` и `TradeScreen`: кнопки `ground_to_left`/`ground_to_right` и колесо.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4869D0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -25286,7 +25374,7 @@
   {
    "rva_fn": "sub_487920",
    "ours": "level::scene::state::input::ScrollHold",
-   "at": "crates/kdgame/src/level/scene/state/input.rs:142",
+   "at": "crates/kdgame/src/level/scene/state/input.rs:145",
    "role": "Стрелка `up`/`down` текстбокса, зажатая мышью: `{ДИЗ}` `sub_487920` шлёт шаг на нажатие (событие 2) и на удержание (событие 4), частота — [`crate::logic::text_scroll::REPEAT_SECONDS`].",
    "verified": "none",
    "wired": true,
@@ -25594,7 +25682,7 @@
   {
    "rva_fn": "sub_488AD0",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_commodity_icon",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:135",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:139",
    "role": "Ниже — док метода «путь картинки текущего товара и прямоугольник, в котором её центрирует оригинал»: прямоугольник — регион ТЕКСТОВОГО виджета `commodity` того же экрана; иконку движок создаёт кодом (`sub_488BD0` → `sub_",
    "verified": "none",
    "wired": true,
@@ -25605,7 +25693,7 @@
   {
    "rva_fn": "sub_488BD0",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_commodity_icon",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:135",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:139",
    "role": "Ниже — док метода «путь картинки текущего товара и прямоугольник, в котором её центрирует оригинал»: прямоугольник — регион ТЕКСТОВОГО виджета `commodity` того же экрана; иконку движок создаёт кодом (`sub_488BD0` → `sub_",
    "verified": "none",
    "wired": true,
@@ -25614,9 +25702,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_489610",
+   "ours": "level::scene::ui::ground_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/ground_scroll.rs:1",
+   "role": "Прокрутка полки земли (`S_GROUND`) в `InventoryScreen` и `TradeScreen`: кнопки `ground_to_left`/`ground_to_right` и колесо.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_489610",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_489A2C",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_commodity_icon",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:135",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:139",
    "role": "Ниже — док метода «путь картинки текущего товара и прямоугольник, в котором её центрирует оригинал»: прямоугольник — регион ТЕКСТОВОГО виджета `commodity` того же экрана; иконку движок создаёт кодом (`sub_488BD0` → `sub_",
    "verified": "none",
    "wired": true,
@@ -26452,7 +26551,7 @@
   {
    "rva_fn": "sub_48DE70",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:282",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:283",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -26475,7 +26574,7 @@
   {
    "rva_fn": "sub_48DE79",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:282",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:283",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -26486,7 +26585,7 @@
   {
    "rva_fn": "sub_48DE96",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:282",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:283",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -26509,7 +26608,7 @@
   {
    "rva_fn": "sub_48DEE8",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:282",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:283",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -26532,7 +26631,7 @@
   {
    "rva_fn": "sub_48DF4E",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:282",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:283",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -30331,7 +30430,7 @@
   {
    "rva_fn": "sub_4A57D0",
    "ours": "level::scene::load::fresh_scene::bus_routes_of",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:761",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:764",
    "role": "Маршруты автобусов `.bsp` ≙ ветка вида 0 `sub_4A57D0` при загрузке: куски в клетках, ключ —",
    "verified": "none",
    "wired": true,
@@ -34368,7 +34467,7 @@
   {
    "rva_fn": "sub_4BBF40",
    "ours": "level::scene::ui::screen_click::GameScene::static_click_sound_name",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:635",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:639",
    "role": "Имя `static_sound_click` статика открытого экрана (`{ДИЗ}` `sub_4BBF40`): играется на нажатии. Пустая колонка и не-статик — `None`.",
    "verified": "none",
    "wired": true,
@@ -34600,7 +34699,7 @@
   {
    "rva_fn": "sub_4BD3E0",
    "ours": "level::scene::ui::screen_click::GameScene::play_button_release_sound",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:658",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:662",
    "role": "Слот `normal` кнопки (звук отпускания, ветка C `sub_4BD3E0`). У статика колонки нет.",
    "verified": "none",
    "wired": true,
@@ -34611,7 +34710,7 @@
   {
    "rva_fn": "sub_4BD3E0",
    "ours": "level::scene::ui::screen_click::GameScene::refresh_screen_button_states",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:589",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:593",
    "role": "Три состояния кнопки открытого экрана по одному кадровому вопросу «где курсор» (`{ДИЗ}` `sub_4BD3E0` + `sub_4BD5F0`): вдавленная — `Pushed`, под курсором — `Selected`, остальные — `Normal`. У оригинала это события `Mouse",
    "verified": "none",
    "wired": true,
@@ -34622,7 +34721,7 @@
   {
    "rva_fn": "sub_4BD3E0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:534",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:538",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -34666,7 +34765,7 @@
   {
    "rva_fn": "sub_4BD5F0",
    "ours": "level::scene::ui::screen_click::GameScene::refresh_screen_button_states",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:589",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:593",
    "role": "Три состояния кнопки открытого экрана по одному кадровому вопросу «где курсор» (`{ДИЗ}` `sub_4BD3E0` + `sub_4BD5F0`): вдавленная — `Pushed`, под курсором — `Selected`, остальные — `Normal`. У оригинала это события `Mouse",
    "verified": "none",
    "wired": true,
@@ -34677,7 +34776,7 @@
   {
    "rva_fn": "sub_4BD5F0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:534",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:538",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -40171,7 +40270,7 @@
   {
    "rva_fn": "sub_4FB390",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:467",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -45718,7 +45817,7 @@
   {
    "rva_fn": "sub_513BF0",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_tab_stock",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:173",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:181",
    "role": "Список товаров ТЕКУЩЕЙ вкладки — [`TradeUi::tab_rows`] над полкой партнёра [`Self::trade_partner`] и страницей [`UiRoot::screen_page`]. Пусто без торговца или без товара.",
    "verified": "test",
    "wired": true,
@@ -46742,7 +46841,7 @@
   {
    "rva_fn": "sub_514AF0",
    "ours": "logic::placement::PopulationPlacement::can_crouch",
-   "at": "crates/kdgame/src/logic/units/placement.rs:437",
+   "at": "crates/kdgame/src/logic/units/placement.rs:454",
    "role": "`sub_514AF0` (`canCrouch`): только проверка скафандра ([`crate::logic::movepoints::can_crouch`] — почему это не `can_run` с выключенными слагаемыми). Это `enabled` собственной `game.button.sit` оригинала.",
    "verified": "test",
    "wired": true,
@@ -47589,7 +47688,7 @@
   {
    "rva_fn": "sub_515D10",
    "ours": "logic::placement::PopulationPlacement::vehicle_shot_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:395",
+   "at": "crates/kdgame/src/logic/units/placement.rs:412",
    "role": "Процент попадания машины: `tech.txt accuracy` минус снятое электричеством, в `[0, 100]` {ПСК sub_5B7360: `sub_52E700(entity, sub_515D10(stats))`, `stats+80`}.",
    "verified": "none",
    "wired": true,
@@ -49484,7 +49583,7 @@
   {
    "rva_fn": "sub_516760",
    "ours": "logic::placement::PopulationPlacement::effective_strength",
-   "at": "crates/kdgame/src/logic/units/placement.rs:388",
+   "at": "crates/kdgame/src/logic/units/placement.rs:405",
    "role": "Действующая сила — `sub_516760` = `A[11] + A[21]`: база `people.txt` плюс живой бонус ([`Self::strength_bonus`]: надетое, импланты, повышения).",
    "verified": "none",
    "wired": true,
@@ -50442,7 +50541,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "logic::placement::PopulationPlacement::effective_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:379",
+   "at": "crates/kdgame/src/logic/units/placement.rs:396",
    "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` и снятое электричеством ([`crate::logic::units::stun::StunQueues::accuracy_loss`",
    "verified": "test",
    "wired": true,
@@ -51192,7 +51291,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "logic::slot_view::CellMemory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:114",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:119",
    "role": "Где предмет лежит в сетке, ПОКА ЭКРАН ОТКРЫТ — то, что в оригинале держит объект вида, а не",
    "verified": "test",
    "wired": true,
@@ -51412,7 +51511,7 @@
   {
    "rva_fn": "sub_5172E0",
    "ours": "level::scene::ui::inventory_layout::GameScene::spill_unfitting_to_ground",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:28",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:32",
    "role": "`SlotStrategy::Fill` (`sub_5B2190`, {ДИЗ 0x5B2190}), хвост цикла: предмет группы хозяина, которому в сетке не нашлось места (`sub_484100` вернул 0), НЕ остаётся невидимым — его вынимают из хранилища (`sub_51F670`) и отда",
    "verified": "none",
    "wired": true,
@@ -52732,7 +52831,7 @@
   {
    "rva_fn": "sub_518C80",
    "ours": "logic::placement::PopulationPlacement::effective_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:379",
+   "at": "crates/kdgame/src/logic/units/placement.rs:396",
    "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` и снятое электричеством ([`crate::logic::units::stun::StunQueues::accuracy_loss`",
    "verified": "test",
    "wired": true,
@@ -54074,7 +54173,7 @@
   {
    "rva_fn": "sub_51F670",
    "ours": "level::scene::ui::inventory_layout::GameScene::spill_unfitting_to_ground",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:28",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:32",
    "role": "`SlotStrategy::Fill` (`sub_5B2190`, {ДИЗ 0x5B2190}), хвост цикла: предмет группы хозяина, которому в сетке не нашлось места (`sub_484100` вернул 0), НЕ остаётся невидимым — его вынимают из хранилища (`sub_51F670`) и отда",
    "verified": "none",
    "wired": true,
@@ -54140,7 +54239,7 @@
   {
    "rva_fn": "sub_51F670",
    "ours": "logic::slot_view::CellMemory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:114",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:119",
    "role": "Где предмет лежит в сетке, ПОКА ЭКРАН ОТКРЫТ — то, что в оригинале держит объект вида, а не",
    "verified": "test",
    "wired": true,
@@ -55229,7 +55328,7 @@
   {
    "rva_fn": "sub_520370",
    "ours": "logic::pol::task::Registry::next_task_pass",
-   "at": "crates/kdgame/src/logic/pol/task.rs:783",
+   "at": "crates/kdgame/src/logic/pol/task.rs:817",
    "role": "Следующий проход обхода шины ≙ один круг цикла `sub_5CF170`: из ждущих берутся листья, чей",
    "verified": "none",
    "wired": true,
@@ -55570,7 +55669,7 @@
   {
    "rva_fn": "sub_520630",
    "ours": "logic::slot_view::CellMemory",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:114",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:119",
    "role": "Где предмет лежит в сетке, ПОКА ЭКРАН ОТКРЫТ — то, что в оригинале держит объект вида, а не",
    "verified": "test",
    "wired": true,
@@ -59302,7 +59401,7 @@
   {
    "rva_fn": "sub_527930",
    "ours": "logic::placement::PopulationPlacement::move_speed",
-   "at": "crates/kdgame/src/logic/units/placement.rs:420",
+   "at": "crates/kdgame/src/logic/units/placement.rs:437",
    "role": "Скорость корневого движения клипа, который тело РЕАЛЬНО сыграло бы, пойди оно сейчас: по",
    "verified": "test",
    "wired": true,
@@ -59313,7 +59412,7 @@
   {
    "rva_fn": "sub_527930",
    "ours": "logic::placement::PopulationPlacement::vehicle_shot_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:395",
+   "at": "crates/kdgame/src/logic/units/placement.rs:412",
    "role": "Процент попадания машины: `tech.txt accuracy` минус снятое электричеством, в `[0, 100]` {ПСК sub_5B7360: `sub_52E700(entity, sub_515D10(stats))`, `stats+80`}.",
    "verified": "none",
    "wired": true,
@@ -59665,7 +59764,7 @@
   {
    "rva_fn": "sub_527F80",
    "ours": "logic::placement::PopulationPlacement::effective_strength",
-   "at": "crates/kdgame/src/logic/units/placement.rs:388",
+   "at": "crates/kdgame/src/logic/units/placement.rs:405",
    "role": "Действующая сила — `sub_516760` = `A[11] + A[21]`: база `people.txt` плюс живой бонус ([`Self::strength_bonus`]: надетое, импланты, повышения).",
    "verified": "none",
    "wired": true,
@@ -60281,7 +60380,7 @@
   {
    "rva_fn": "sub_528780",
    "ours": "logic::slot_view::ammo_fits",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:639",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:677",
    "role": "`sub_52D030` (`0x52D030`) над предметами порта — «эти двое — совместимая пара патрон/ствол».",
    "verified": "test",
    "wired": true,
@@ -62569,7 +62668,7 @@
   {
    "rva_fn": "sub_52BAD0",
    "ours": "level::scene::load::fresh_scene::GameScene::fresh_trade",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:698",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:700",
    "role": "Начальное состояние группы «торговля».",
    "verified": "test",
    "wired": true,
@@ -62833,7 +62932,7 @@
   {
    "rva_fn": "sub_52C1F0",
    "ours": "level::scene::ui::widgets::draw_item_count",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:405",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:413",
    "role": "Цифра-подпись количества на иконке предмета ≙ дочерний `text`-виджет `SEItemView::ctor sub_4834C0`: шрифт `\"oskar\"`, цвет `56576`, бокс — НИЖНИЕ 20 пикселей иконки, `align = 3` = `BOTTOM|RIGHT`. Содержимое — [`crate::log",
    "verified": "none",
    "wired": true,
@@ -62844,7 +62943,7 @@
   {
    "rva_fn": "sub_52C1F0",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:467",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -63097,7 +63196,7 @@
   {
    "rva_fn": "sub_52CC20",
    "ours": "logic::placement::PopulationPlacement::effective_strength",
-   "at": "crates/kdgame/src/logic/units/placement.rs:388",
+   "at": "crates/kdgame/src/logic/units/placement.rs:405",
    "role": "Действующая сила — `sub_516760` = `A[11] + A[21]`: база `people.txt` плюс живой бонус ([`Self::strength_bonus`]: надетое, импланты, повышения).",
    "verified": "none",
    "wired": true,
@@ -63108,7 +63207,7 @@
   {
    "rva_fn": "sub_52CC20",
    "ours": "logic::slot_view::requirements_met",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:612",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:650",
    "role": "`sub_52CC90` + `sub_52CC20` вместе — хватает ли бойцу силы И интеллекта на предмет.",
    "verified": "none",
    "wired": true,
@@ -63185,7 +63284,7 @@
   {
    "rva_fn": "sub_52CC90",
    "ours": "logic::slot_view::requirements_met",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:612",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:650",
    "role": "`sub_52CC90` + `sub_52CC20` вместе — хватает ли бойцу силы И интеллекта на предмет.",
    "verified": "none",
    "wired": true,
@@ -63317,7 +63416,7 @@
   {
    "rva_fn": "sub_52D030",
    "ours": "logic::slot_view::ammo_fits",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:639",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:677",
    "role": "`sub_52D030` (`0x52D030`) над предметами порта — «эти двое — совместимая пара патрон/ствол».",
    "verified": "test",
    "wired": true,
@@ -63328,7 +63427,7 @@
   {
    "rva_fn": "sub_52D030",
    "ours": "logic::slot_view::kind_and_caliber",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:623",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:661",
    "role": "Тип и калибр предмета так, как прочитал бы `sub_52D030`: `[info+0x14]` и `f80`/`f94`.",
    "verified": "none",
    "wired": true,
@@ -63966,7 +64065,7 @@
   {
    "rva_fn": "sub_52E700",
    "ours": "logic::placement::PopulationPlacement::vehicle_shot_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:395",
+   "at": "crates/kdgame/src/logic/units/placement.rs:412",
    "role": "Процент попадания машины: `tech.txt accuracy` минус снятое электричеством, в `[0, 100]` {ПСК sub_5B7360: `sub_52E700(entity, sub_515D10(stats))`, `stats+80`}.",
    "verified": "none",
    "wired": true,
@@ -65550,7 +65649,7 @@
   {
    "rva_fn": "sub_5322B8",
    "ours": "level::scene::load::fresh_scene::GameScene::fresh_trade",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:698",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:700",
    "role": "Начальное состояние группы «торговля».",
    "verified": "test",
    "wired": true,
@@ -65561,7 +65660,7 @@
   {
    "rva_fn": "sub_5322F5",
    "ours": "level::scene::load::fresh_scene::GameScene::fresh_trade",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:698",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:700",
    "role": "Начальное состояние группы «торговля».",
    "verified": "test",
    "wired": true,
@@ -66067,7 +66166,7 @@
   {
    "rva_fn": "sub_536350",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_tab_stock",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:173",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:181",
    "role": "Список товаров ТЕКУЩЕЙ вкладки — [`TradeUi::tab_rows`] над полкой партнёра [`Self::trade_partner`] и страницей [`UiRoot::screen_page`]. Пусто без торговца или без товара.",
    "verified": "test",
    "wired": true,
@@ -66661,7 +66760,7 @@
   {
    "rva_fn": "sub_537BD0",
    "ours": "level::scene::ui::inventory_layout::GameScene::spill_unfitting_to_ground",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:28",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:32",
    "role": "`SlotStrategy::Fill` (`sub_5B2190`, {ДИЗ 0x5B2190}), хвост цикла: предмет группы хозяина, которому в сетке не нашлось места (`sub_484100` вернул 0), НЕ остаётся невидимым — его вынимают из хранилища (`sub_51F670`) и отда",
    "verified": "none",
    "wired": true,
@@ -67830,7 +67929,7 @@
   {
    "rva_fn": "sub_53BC50",
    "ours": "level::scene::state::inventory_ui::InventoryUi::ground_items",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:59",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:61",
    "role": "Источник `S_GROUND`: что нашёл бы [`GameScene::pick_up_from_ground`] под бойцом по тому же правилу — предметы в радиусе 2.0 мировых единицы от центра гекса бойца (`UsualGround`/`sub_569660`+`sub_53BC50`+`sub_546BE0`), не",
    "verified": "none",
    "wired": true,
@@ -67841,7 +67940,7 @@
   {
    "rva_fn": "sub_53BC50",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:121",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -68127,7 +68226,7 @@
   {
    "rva_fn": "sub_53DD60",
    "ours": "level::scene::ui::inventory_layout::GameScene::spill_unfitting_to_ground",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:28",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:32",
    "role": "`SlotStrategy::Fill` (`sub_5B2190`, {ДИЗ 0x5B2190}), хвост цикла: предмет группы хозяина, которому в сетке не нашлось места (`sub_484100` вернул 0), НЕ остаётся невидимым — его вынимают из хранилища (`sub_51F670`) и отда",
    "verified": "none",
    "wired": true,
@@ -68743,7 +68842,7 @@
   {
    "rva_fn": "sub_545330",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:121",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -69689,7 +69788,7 @@
   {
    "rva_fn": "sub_546160",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:121",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -70085,7 +70184,7 @@
   {
    "rva_fn": "sub_546900",
    "ours": "level::scene::state::inventory_ui::InventoryUi::standing_hex_center",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:103",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:105",
    "role": "Центр гекса бойца для полки пола: у оригинала читается из геометрической таблицы карты (`sub_546900` → гекс владельца → `sub_546BE0` берёт центр из таблицы, stride 56, поля +0/+4). Порт берёт ТАБЛИЧНЫЙ центр из своей коп",
    "verified": "none",
    "wired": true,
@@ -70096,7 +70195,7 @@
   {
    "rva_fn": "sub_546900",
    "ours": "level::scene::ui::inventory_layout::GameScene::spill_unfitting_to_ground",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:28",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:32",
    "role": "`SlotStrategy::Fill` (`sub_5B2190`, {ДИЗ 0x5B2190}), хвост цикла: предмет группы хозяина, которому в сетке не нашлось места (`sub_484100` вернул 0), НЕ остаётся невидимым — его вынимают из хранилища (`sub_51F670`) и отда",
    "verified": "none",
    "wired": true,
@@ -70284,7 +70383,7 @@
   {
    "rva_fn": "sub_5469C0",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:121",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -70361,7 +70460,7 @@
   {
    "rva_fn": "sub_546BE0",
    "ours": "level::scene::state::inventory_ui::InventoryUi::ground_items",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:59",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:61",
    "role": "Источник `S_GROUND`: что нашёл бы [`GameScene::pick_up_from_ground`] под бойцом по тому же правилу — предметы в радиусе 2.0 мировых единицы от центра гекса бойца (`UsualGround`/`sub_569660`+`sub_53BC50`+`sub_546BE0`), не",
    "verified": "none",
    "wired": true,
@@ -70372,7 +70471,7 @@
   {
    "rva_fn": "sub_546BE0",
    "ours": "level::scene::state::inventory_ui::InventoryUi::standing_hex_center",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:103",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:105",
    "role": "Центр гекса бойца для полки пола: у оригинала читается из геометрической таблицы карты (`sub_546900` → гекс владельца → `sub_546BE0` берёт центр из таблицы, stride 56, поля +0/+4). Порт берёт ТАБЛИЧНЫЙ центр из своей коп",
    "verified": "none",
    "wired": true,
@@ -70405,7 +70504,7 @@
   {
    "rva_fn": "sub_546C31",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:121",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -71133,7 +71232,7 @@
   {
    "rva_fn": "sub_547CC0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -75018,7 +75117,7 @@
   {
    "rva_fn": "sub_550850",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -75238,7 +75337,7 @@
   {
    "rva_fn": "sub_550A90",
    "ours": "logic::pol::task::Registry::task_leaf_matches",
-   "at": "crates/kdgame/src/logic/pol/task.rs:598",
+   "at": "crates/kdgame/src/logic/pol/task.rs:618",
    "role": "Сигнал дошёл до задач; зовётся из [`Registry::signal_about`] сразу после того, как условия",
    "verified": "none",
    "wired": true,
@@ -75326,7 +75425,7 @@
   {
    "rva_fn": "sub_550B40",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:682",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:685",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -75370,7 +75469,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_partner",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:119",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:123",
    "role": "С каким торговцем `TradeScreen` торгует — тот, к которому подошёл боец. Закрывает прежнее решение порта (`trader_stock.keys().next()` — первый посаженный торговец уровня, пометка «решение порта, не реверс»: путь клика к ",
    "verified": "test",
    "wired": true,
@@ -75712,7 +75811,7 @@
   {
    "rva_fn": "sub_554120",
    "ours": "logic::pol::task::Registry::eliminate_spawn",
-   "at": "crates/kdgame/src/logic/pol/task.rs:890",
+   "at": "crates/kdgame/src/logic/pol/task.rs:925",
    "role": "Спавн-событие тела `sys_name` группы `group` на уровне `level` (фильтр «не сторона игрока»",
    "verified": "test",
    "wired": true,
@@ -79854,7 +79953,7 @@
   {
    "rva_fn": "sub_55D7B0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -82045,7 +82144,7 @@
   {
    "rva_fn": "sub_568070",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -82122,7 +82221,7 @@
   {
    "rva_fn": "sub_568180",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -82947,7 +83046,7 @@
   {
    "rva_fn": "sub_569660",
    "ours": "level::scene::state::inventory_ui::InventoryUi::ground_items",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:59",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:61",
    "role": "Источник `S_GROUND`: что нашёл бы [`GameScene::pick_up_from_ground`] под бойцом по тому же правилу — предметы в радиусе 2.0 мировых единицы от центра гекса бойца (`UsualGround`/`sub_569660`+`sub_53BC50`+`sub_546BE0`), не",
    "verified": "none",
    "wired": true,
@@ -82958,7 +83057,7 @@
   {
    "rva_fn": "sub_569660",
    "ours": "level::scene::state::inventory_ui::InventoryUi::within_ground_shelf_radius",
-   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:121",
+   "at": "crates/kdgame/src/level/scene/state/inventory_ui.rs:123",
    "role": "Предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра гекса бойца», строго (`{ДИЗ 0x546C31} comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`, ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов ",
    "verified": "none",
    "wired": true,
@@ -83409,7 +83508,7 @@
   {
    "rva_fn": "sub_56A420",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -83651,7 +83750,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -83959,7 +84058,7 @@
   {
    "rva_fn": "sub_56B270",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -84179,7 +84278,7 @@
   {
    "rva_fn": "sub_56B780",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -84201,7 +84300,7 @@
   {
    "rva_fn": "sub_56B830",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -84234,7 +84333,7 @@
   {
    "rva_fn": "sub_56B990",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -86127,7 +86226,7 @@
   {
    "rva_fn": "sub_56EFF0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:166",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:167",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -87195,7 +87294,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_partner",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:119",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:123",
    "role": "С каким торговцем `TradeScreen` торгует — тот, к которому подошёл боец. Закрывает прежнее решение порта (`trader_stock.keys().next()` — первый посаженный торговец уровня, пометка «решение порта, не реверс»: путь клика к ",
    "verified": "test",
    "wired": true,
@@ -87206,7 +87305,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::ui::screen_click::GameScene::handle_screen_widget",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:678",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:682",
    "role": "Действия рамки, которые порт честно умеет: закрыться, переключить вкладки (три листа `JournalScreen`, пять фильтров `TradeScreen`) и `buy`/`sell`/`up_buy`/`down_buy` `TradeScreen`. Остальное на этих пяти экранах — данные",
    "verified": "test",
    "wired": true,
@@ -87272,7 +87371,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "logic::pol::task::Registry::bring_claim_will_ask",
-   "at": "crates/kdgame/src/logic/pol/task.rs:679",
+   "at": "crates/kdgame/src/logic/pol/task.rs:712",
    "role": "Гейт прилавка: живая заявка (включена и не решена, [`Self::bring_claim_alive`]) И предмет",
    "verified": "none",
    "wired": true,
@@ -97426,7 +97525,7 @@
   {
    "rva_fn": "sub_588200",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_tab_stock",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:173",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:181",
    "role": "Список товаров ТЕКУЩЕЙ вкладки — [`TradeUi::tab_rows`] над полкой партнёра [`Self::trade_partner`] и страницей [`UiRoot::screen_page`]. Пусто без торговца или без товара.",
    "verified": "test",
    "wired": true,
@@ -97459,7 +97558,7 @@
   {
    "rva_fn": "sub_5888C0",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_selected_item",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:191",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:199",
    "role": "НАСТОЯЩИЙ экземпляр под выделением списка покупки: цена (`cost`/`buy_price`) и сама покупка обязаны читать один и тот же предмет (`sub_5888C0` считает цену на вещи, которую потом и передаёт игроку). Строка — различный то",
    "verified": "test",
    "wired": true,
@@ -98548,7 +98647,7 @@
   {
    "rva_fn": "sub_58F260",
    "ours": "level::scene::ui::screen_click::GameScene::journal_update_line",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:896",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:900",
    "role": "Клик по строчке `*_update` экрана журнала ≙ слот 2 контроллера формы `sub_58F260`: лист раздела показывается «к непрочитанному» (`slot2(sheet, 1)`), затем включается вкладка раздела (`sub_4712B0`). Тёмная строчка (раздел",
    "verified": "none",
    "wired": true,
@@ -106465,7 +106564,7 @@
   {
    "rva_fn": "sub_5AFC70",
    "ours": "level::scene::ui::inventory_layout::GameScene::trade_partner",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:119",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:123",
    "role": "С каким торговцем `TradeScreen` торгует — тот, к которому подошёл боец. Закрывает прежнее решение порта (`trader_stock.keys().next()` — первый посаженный торговец уровня, пометка «решение порта, не реверс»: путь клика к ",
    "verified": "test",
    "wired": true,
@@ -107092,7 +107191,7 @@
   {
    "rva_fn": "sub_5B2190",
    "ours": "level::scene::ui::inventory_layout::GameScene::spill_unfitting_to_ground",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:28",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_layout.rs:32",
    "role": "`SlotStrategy::Fill` (`sub_5B2190`, {ДИЗ 0x5B2190}), хвост цикла: предмет группы хозяина, которому в сетке не нашлось места (`sub_484100` вернул 0), НЕ остаётся невидимым — его вынимают из хранилища (`sub_51F670`) и отда",
    "verified": "none",
    "wired": true,
@@ -107114,7 +107213,7 @@
   {
    "rva_fn": "sub_5B2190",
    "ours": "logic::slot_view::CellMemory::clear",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:153",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:158",
    "role": "`SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`): экран открыт заново — раскладка строится с",
    "verified": "test",
    "wired": true,
@@ -107125,7 +107224,7 @@
   {
    "rva_fn": "sub_5B2190",
    "ours": "logic::slot_view::order_for_grid",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:396",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:434",
    "role": "`sub_5B2190`: порядок, в котором предметы человеческой группы хранения предлагаются",
    "verified": "none",
    "wired": true,
@@ -107609,7 +107708,7 @@
   {
    "rva_fn": "sub_5B2E70",
    "ours": "logic::slot_view::count_label",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:467",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:505",
    "role": "Логический путь иконки носимого предмета — `\"pictures/interface/inventory/\" + item_shader +",
    "verified": "test",
    "wired": true,
@@ -111066,7 +111165,7 @@
   {
    "rva_fn": "sub_5B7360",
    "ours": "logic::placement::PopulationPlacement::vehicle_shot_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:395",
+   "at": "crates/kdgame/src/logic/units/placement.rs:412",
    "role": "Процент попадания машины: `tech.txt accuracy` минус снятое электричеством, в `[0, 100]` {ПСК sub_5B7360: `sub_52E700(entity, sub_515D10(stats))`, `stats+80`}.",
    "verified": "none",
    "wired": true,
@@ -116792,7 +116891,7 @@
   {
    "rva_fn": "sub_5C0720",
    "ours": "logic::placement::PopulationPlacement::effective_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:379",
+   "at": "crates/kdgame/src/logic/units/placement.rs:396",
    "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` и снятое электричеством ([`crate::logic::units::stun::StunQueues::accuracy_loss`",
    "verified": "test",
    "wired": true,
@@ -117178,7 +117277,7 @@
   {
    "rva_fn": "sub_5C2060",
    "ours": "logic::pol::task::Registry::bring_claim_will_ask",
-   "at": "crates/kdgame/src/logic/pol/task.rs:679",
+   "at": "crates/kdgame/src/logic/pol/task.rs:712",
    "role": "Гейт прилавка: живая заявка (включена и не решена, [`Self::bring_claim_alive`]) И предмет",
    "verified": "none",
    "wired": true,
@@ -122105,7 +122204,7 @@
   {
    "rva_fn": "sub_5CCC80",
    "ours": "logic::pol::task::Registry::next_task_pass",
-   "at": "crates/kdgame/src/logic/pol/task.rs:783",
+   "at": "crates/kdgame/src/logic/pol/task.rs:817",
    "role": "Следующий проход обхода шины ≙ один круг цикла `sub_5CF170`: из ждущих берутся листья, чей",
    "verified": "none",
    "wired": true,
@@ -122270,7 +122369,7 @@
   {
    "rva_fn": "sub_5CECF0",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:668",
+   "at": "crates/kdgame/src/logic/pol/task.rs:701",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -122325,7 +122424,7 @@
   {
    "rva_fn": "sub_5CF170",
    "ours": "logic::pol::task::Registry::next_task_pass",
-   "at": "crates/kdgame/src/logic/pol/task.rs:783",
+   "at": "crates/kdgame/src/logic/pol/task.rs:817",
    "role": "Следующий проход обхода шины ≙ один круг цикла `sub_5CF170`: из ждущих берутся листья, чей",
    "verified": "none",
    "wired": true,
@@ -122534,7 +122633,7 @@
   {
    "rva_fn": "sub_5CF9E0",
    "ours": "logic::pol::task::Registry::eliminate_spawn",
-   "at": "crates/kdgame/src/logic/pol/task.rs:890",
+   "at": "crates/kdgame/src/logic/pol/task.rs:925",
    "role": "Спавн-событие тела `sys_name` группы `group` на уровне `level` (фильтр «не сторона игрока»",
    "verified": "test",
    "wired": true,
@@ -122545,7 +122644,7 @@
   {
    "rva_fn": "sub_5CF9F0",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:668",
+   "at": "crates/kdgame/src/logic/pol/task.rs:701",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -123095,7 +123194,7 @@
   {
    "rva_fn": "sub_5D04B0",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:668",
+   "at": "crates/kdgame/src/logic/pol/task.rs:701",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -124811,7 +124910,7 @@
   {
    "rva_fn": "sub_624610",
    "ours": "logic::pol::task::Registry::task_set_enabled",
-   "at": "crates/kdgame/src/logic/pol/task.rs:408",
+   "at": "crates/kdgame/src/logic/pol/task.rs:425",
    "role": "Включить/выключить задачу ≙ `Task::setEnabled`, `sub_624610`:",
    "verified": "none",
    "wired": true,
@@ -124965,7 +125064,7 @@
   {
    "rva_fn": "sub_625B00",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:734",
+   "at": "crates/kdgame/src/logic/pol/task.rs:767",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -125064,7 +125163,7 @@
   {
    "rva_fn": "sub_625B20",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:668",
+   "at": "crates/kdgame/src/logic/pol/task.rs:701",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -125075,7 +125174,7 @@
   {
    "rva_fn": "sub_625B20",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:734",
+   "at": "crates/kdgame/src/logic/pol/task.rs:767",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -125086,7 +125185,7 @@
   {
    "rva_fn": "sub_625B20",
    "ours": "logic::pol::task::Registry::settle_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:708",
+   "at": "crates/kdgame/src/logic/pol/task.rs:741",
    "role": "Долежать обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки (живой прогон:",
    "verified": "none",
    "wired": true,
@@ -125196,7 +125295,7 @@
   {
    "rva_fn": "sub_625CF0",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:734",
+   "at": "crates/kdgame/src/logic/pol/task.rs:767",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -125383,7 +125482,7 @@
   {
    "rva_fn": "sub_626060",
    "ours": "logic::pol::task::Registry::task_leaf_matches",
-   "at": "crates/kdgame/src/logic/pol/task.rs:598",
+   "at": "crates/kdgame/src/logic/pol/task.rs:618",
    "role": "Сигнал дошёл до задач; зовётся из [`Registry::signal_about`] сразу после того, как условия",
    "verified": "none",
    "wired": true,
@@ -125460,7 +125559,7 @@
   {
    "rva_fn": "sub_627750",
    "ours": "logic::pol::task::Registry::task_recompute_list",
-   "at": "crates/kdgame/src/logic/pol/task.rs:526",
+   "at": "crates/kdgame/src/logic/pol/task.rs:546",
    "role": "Пересчитать `TaskList` по членам ≙ `sub_627750`: любой провал проваливает список, иначе",
    "verified": "none",
    "wired": true,
@@ -125493,7 +125592,7 @@
   {
    "rva_fn": "sub_6282F0",
    "ours": "logic::pol::task::Registry::next_task_pass",
-   "at": "crates/kdgame/src/logic/pol/task.rs:783",
+   "at": "crates/kdgame/src/logic/pol/task.rs:817",
    "role": "Следующий проход обхода шины ≙ один круг цикла `sub_5CF170`: из ждущих берутся листья, чей",
    "verified": "none",
    "wired": true,
@@ -125515,7 +125614,7 @@
   {
    "rva_fn": "sub_628310",
    "ours": "logic::pol::task::Registry::task_mark_failed",
-   "at": "crates/kdgame/src/logic/pol/task.rs:454",
+   "at": "crates/kdgame/src/logic/pol/task.rs:471",
    "role": "Критерий уже не выполнить ≙ `0x628310` — банкуется и при выключенной, публикуется",
    "verified": "test",
    "wired": true,
@@ -125537,7 +125636,7 @@
   {
    "rva_fn": "sub_628340",
    "ours": "logic::pol::task::Registry::bring_resume_walk",
-   "at": "crates/kdgame/src/logic/pol/task.rs:807",
+   "at": "crates/kdgame/src/logic/pol/task.rs:841",
    "role": "Продолжить приостановленный заявкой обход. `delivered` отвечает на give-вопрос, на котором",
    "verified": "none",
    "wired": true,
@@ -125548,7 +125647,7 @@
   {
    "rva_fn": "sub_628340",
    "ours": "logic::pol::task::Registry::task_mark_completed",
-   "at": "crates/kdgame/src/logic/pol/task.rs:436",
+   "at": "crates/kdgame/src/logic/pol/task.rs:453",
    "role": "Критерий выполнен ≙ `0x628340` — полностью игнорируется при выключенной задаче (почему",
    "verified": "none",
    "wired": true,
@@ -125603,7 +125702,7 @@
   {
    "rva_fn": "sub_628CB0",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:734",
+   "at": "crates/kdgame/src/logic/pol/task.rs:767",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -125867,7 +125966,7 @@
   {
    "rva_fn": "sub_629260",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:734",
+   "at": "crates/kdgame/src/logic/pol/task.rs:767",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -125878,7 +125977,7 @@
   {
    "rva_fn": "sub_629260",
    "ours": "logic::pol::task::Registry::settle_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:708",
+   "at": "crates/kdgame/src/logic/pol/task.rs:741",
    "role": "Долежать обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки (живой прогон:",
    "verified": "none",
    "wired": true,
@@ -125900,7 +125999,7 @@
   {
    "rva_fn": "sub_6292FB",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:734",
+   "at": "crates/kdgame/src/logic/pol/task.rs:767",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -125911,7 +126010,7 @@
   {
    "rva_fn": "sub_6292FB",
    "ours": "logic::pol::task::Registry::settle_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:708",
+   "at": "crates/kdgame/src/logic/pol/task.rs:741",
    "role": "Долежать обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки (живой прогон:",
    "verified": "none",
    "wired": true,
@@ -126021,7 +126120,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::BringClaim",
-   "at": "crates/kdgame/src/logic/pol/task.rs:1086",
+   "at": "crates/kdgame/src/logic/pol/task.rs:1123",
    "role": "Одна заявка give-тракта: задача `bring`, на которой остановился обход разговора, плюс предмет и",
    "verified": "none",
    "wired": true,
@@ -126032,7 +126131,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::bring_claim_alive",
-   "at": "crates/kdgame/src/logic/pol/task.rs:773",
+   "at": "crates/kdgame/src/logic/pol/task.rs:807",
    "role": "Открывающий гейт `sub_629330`, перечитанный, когда выдача доходит до вопроса: `if (байт 24",
    "verified": "none",
    "wired": true,
@@ -126043,7 +126142,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::bring_claim_will_ask",
-   "at": "crates/kdgame/src/logic/pol/task.rs:679",
+   "at": "crates/kdgame/src/logic/pol/task.rs:712",
    "role": "Гейт прилавка: живая заявка (включена и не решена, [`Self::bring_claim_alive`]) И предмет",
    "verified": "none",
    "wired": true,
@@ -126054,7 +126153,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::bring_resume_walk",
-   "at": "crates/kdgame/src/logic/pol/task.rs:807",
+   "at": "crates/kdgame/src/logic/pol/task.rs:841",
    "role": "Продолжить приостановленный заявкой обход. `delivered` отвечает на give-вопрос, на котором",
    "verified": "none",
    "wired": true,
@@ -126065,7 +126164,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::settle_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:708",
+   "at": "crates/kdgame/src/logic/pol/task.rs:741",
    "role": "Долежать обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки (живой прогон:",
    "verified": "none",
    "wired": true,
@@ -126076,7 +126175,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::take_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:656",
+   "at": "crates/kdgame/src/logic/pol/task.rs:689",
    "role": "Заявки give-тракта: обработчики `bring`, которые оригинал выполнил бы на импульсе разговора,",
    "verified": "none",
    "wired": true,
@@ -126087,7 +126186,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::task_leaf_matches",
-   "at": "crates/kdgame/src/logic/pol/task.rs:598",
+   "at": "crates/kdgame/src/logic/pol/task.rs:618",
    "role": "Сигнал дошёл до задач; зовётся из [`Registry::signal_about`] сразу после того, как условия",
    "verified": "none",
    "wired": true,
@@ -126153,7 +126252,7 @@
   {
    "rva_fn": "sub_6293E8",
    "ours": "logic::pol::task::Registry::settle_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:708",
+   "at": "crates/kdgame/src/logic/pol/task.rs:741",
    "role": "Долежать обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки (живой прогон:",
    "verified": "none",
    "wired": true,
@@ -126219,7 +126318,7 @@
   {
    "rva_fn": "sub_6295B0",
    "ours": "logic::pol::task::Registry::task_leaf_matches",
-   "at": "crates/kdgame/src/logic/pol/task.rs:598",
+   "at": "crates/kdgame/src/logic/pol/task.rs:618",
    "role": "Сигнал дошёл до задач; зовётся из [`Registry::signal_about`] сразу после того, как условия",
    "verified": "none",
    "wired": true,
@@ -126230,7 +126329,7 @@
   {
    "rva_fn": "sub_6295B0",
    "ours": "logic::pol::task::Registry::task_notify",
-   "at": "crates/kdgame/src/logic/pol/task.rs:561",
+   "at": "crates/kdgame/src/logic/pol/task.rs:581",
    "role": "Обойти список уведомлений в порядке подписки ≙ `sub_6295B0`.",
    "verified": "none",
    "wired": true,
@@ -126461,7 +126560,7 @@
   {
    "rva_fn": "sub_62C9CD",
    "ours": "logic::pol::task::Watched",
-   "at": "crates/kdgame/src/logic/pol/task.rs:205",
+   "at": "crates/kdgame/src/logic/pol/task.rs:217",
    "role": "Наблюдаемое тело EliminateTask. Узел списка `+0x3C` оригинала несёт пару: копию строки имени",
    "verified": "none",
    "wired": true,
@@ -126472,7 +126571,7 @@
   {
    "rva_fn": "sub_62C9D7",
    "ours": "logic::pol::task::Watched",
-   "at": "crates/kdgame/src/logic/pol/task.rs:205",
+   "at": "crates/kdgame/src/logic/pol/task.rs:217",
    "role": "Наблюдаемое тело EliminateTask. Узел списка `+0x3C` оригинала несёт пару: копию строки имени",
    "verified": "none",
    "wired": true,
@@ -126483,7 +126582,7 @@
   {
    "rva_fn": "sub_62C9DD",
    "ours": "logic::pol::task::Watched",
-   "at": "crates/kdgame/src/logic/pol/task.rs:205",
+   "at": "crates/kdgame/src/logic/pol/task.rs:217",
    "role": "Наблюдаемое тело EliminateTask. Узел списка `+0x3C` оригинала несёт пару: копию строки имени",
    "verified": "none",
    "wired": true,
@@ -126494,7 +126593,7 @@
   {
    "rva_fn": "sub_62C9E0",
    "ours": "logic::pol::task::Watched",
-   "at": "crates/kdgame/src/logic/pol/task.rs:205",
+   "at": "crates/kdgame/src/logic/pol/task.rs:217",
    "role": "Наблюдаемое тело EliminateTask. Узел списка `+0x3C` оригинала несёт пару: копию строки имени",
    "verified": "none",
    "wired": true,
@@ -126505,7 +126604,7 @@
   {
    "rva_fn": "sub_62CC60",
    "ours": "logic::pol::task::Registry::eliminate_drop_joined",
-   "at": "crates/kdgame/src/logic/pol/task.rs:1008",
+   "at": "crates/kdgame/src/logic/pol/task.rs:1043",
    "role": "Сейв, записанный до того, как порт понимал событие 9 (переход тела к игроку): запись",
    "verified": "test",
    "wired": true,
@@ -126516,7 +126615,7 @@
   {
    "rva_fn": "sub_62CCA4",
    "ours": "logic::pol::task::Registry::eliminate_destroy",
-   "at": "crates/kdgame/src/logic/pol/task.rs:954",
+   "at": "crates/kdgame/src/logic/pol/task.rs:989",
    "role": "Деструкция-событие (14): снять наблюдаемого.",
    "verified": "test",
    "wired": true,
@@ -126527,7 +126626,7 @@
   {
    "rva_fn": "sub_62CCA4",
    "ours": "logic::pol::task::Watched",
-   "at": "crates/kdgame/src/logic/pol/task.rs:205",
+   "at": "crates/kdgame/src/logic/pol/task.rs:217",
    "role": "Наблюдаемое тело EliminateTask. Узел списка `+0x3C` оригинала несёт пару: копию строки имени",
    "verified": "none",
    "wired": true,
@@ -126538,7 +126637,7 @@
   {
    "rva_fn": "sub_62CD7A",
    "ours": "logic::pol::task::Registry::eliminate_spawn",
-   "at": "crates/kdgame/src/logic/pol/task.rs:890",
+   "at": "crates/kdgame/src/logic/pol/task.rs:925",
    "role": "Спавн-событие тела `sys_name` группы `group` на уровне `level` (фильтр «не сторона игрока»",
    "verified": "test",
    "wired": true,
@@ -126549,7 +126648,7 @@
   {
    "rva_fn": "sub_62CDD5",
    "ours": "logic::pol::task::Registry::eliminate_spawn",
-   "at": "crates/kdgame/src/logic/pol/task.rs:890",
+   "at": "crates/kdgame/src/logic/pol/task.rs:925",
    "role": "Спавн-событие тела `sys_name` группы `group` на уровне `level` (фильтр «не сторона игрока»",
    "verified": "test",
    "wired": true,
@@ -126560,7 +126659,7 @@
   {
    "rva_fn": "sub_62CE16",
    "ours": "logic::pol::task::Registry::eliminate_spawn",
-   "at": "crates/kdgame/src/logic/pol/task.rs:890",
+   "at": "crates/kdgame/src/logic/pol/task.rs:925",
    "role": "Спавн-событие тела `sys_name` группы `group` на уровне `level` (фильтр «не сторона игрока»",
    "verified": "test",
    "wired": true,
@@ -126571,7 +126670,7 @@
   {
    "rva_fn": "sub_62CE57",
    "ours": "logic::pol::task::Registry::eliminate_spawn",
-   "at": "crates/kdgame/src/logic/pol/task.rs:890",
+   "at": "crates/kdgame/src/logic/pol/task.rs:925",
    "role": "Спавн-событие тела `sys_name` группы `group` на уровне `level` (фильтр «не сторона игрока»",
    "verified": "test",
    "wired": true,
@@ -126924,7 +127023,7 @@
   {
    "rva_fn": "sub_62FCD0",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:668",
+   "at": "crates/kdgame/src/logic/pol/task.rs:701",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -131096,7 +131195,7 @@
   {
    "rva_fn": "sub_682300",
    "ours": "logic::slot_view::HIGHLIGHT_HOVER_SECONDS",
-   "at": "crates/kdgame/src/logic/gear/slot_view.rs:677",
+   "at": "crates/kdgame/src/logic/gear/slot_view.rs:715",
    "role": "Сколько курсор обязан провисеть над предметом, чтобы тот стал «интересом» и зажёг совместимые",
    "verified": "none",
    "wired": true,

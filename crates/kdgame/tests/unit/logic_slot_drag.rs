@@ -254,6 +254,7 @@ fn taking_money_gives_an_amount_and_never_a_held_item() {
                 count: String::new(),
             }],
             overflow: Vec::new(),
+            scroll: 0,
         }],
     };
     let hit = layout.hit(5, 5).expect("hits the money");

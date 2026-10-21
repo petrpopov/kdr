@@ -129,6 +129,9 @@ pub(in crate::level::scene) struct UiRoot {
     pub(in crate::level::scene) hero_info_return: Option<crate::logic::screens::GameScreenState>,
     /// Зажатая стрелка прокрутки текстбокса: пока левая кнопка держится, шаг повторяется ([`GameScene::tick_scroll_hold`]).
     pub(in crate::level::scene) scroll_hold: Option<ScrollHold>,
+    /// Зажатая кнопка прокрутки полки земли ([`GameScene::tick_ground_hold`]).
+    pub(in crate::level::scene) ground_hold:
+        Option<crate::level::scene::ui::ground_scroll::GroundHold>,
     /// Недобранный до шага остаток колеса над текстбоксом: `(лист, виджет, сырые единицы)` ([`crate::logic::text_scroll::wheel_pixels`]). Другой текстбокс начинает с нуля.
     pub(in crate::level::scene) wheel_carry: Option<(String, String, f32)>,
     /// Кадры `binks-kdr/sign.bik` — ключи картинок в [`Self::resources`] по порядку, плюс период кадра в секундах; грузятся при первом мигании значка журнала ([`GameScene::ensure_journal_sign`]).

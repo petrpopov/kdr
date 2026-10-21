@@ -280,6 +280,63 @@ fn unlimited_to_right_grows_on_the_twenty_eighth_item() {
     );
 }
 
+/// Прокрутка полки земли ≙ `sub_485F60` ({ДИЗ}): смещение в клетках зажато в `[ширина_видимая −
+/// ширина_сетки, 0]`, рамки предметов сдвинуты на `10·смещение`, клик по экранной клетке попадает
+/// в предмет `клетка − смещение`.
+#[test]
+fn the_ground_shelf_scrolls_by_cells_within_its_grown_width() {
+    let table = fixture();
+    let inventory: Inventory<Carried> = Inventory::new();
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("g".to_owned(), weapon_1x1());
+    // 30 предметов 1×1 на полке шириной 27: сетка выросла до 30, листать можно на 3 клетки.
+    let ground: Vec<Carried> = (0..30)
+        .map(|_| Carried::Weapon {
+            weapon: "g".to_owned(),
+            ammo: None,
+            rounds: None,
+        })
+        .collect();
+    let build = || {
+        SlotLayout::build(
+            &table,
+            &[("S_GROUND_SMALL", 6, None)],
+            &inventory,
+            &ground,
+            &tables,
+        )
+    };
+
+    let mut layout = build();
+    assert_eq!(layout.groups[0].grid.width(), 30);
+    assert_eq!(
+        layout.scroll_ground(1),
+        0,
+        "вправо от начала листать некуда"
+    );
+    assert_eq!(
+        layout.scroll_ground(-10),
+        -3,
+        "не дальше правого края сетки"
+    );
+
+    let mut layout = build();
+    let plain = layout.groups[0].items[29].rect;
+    assert_eq!(layout.scroll_ground(-3), -3);
+    let group = &layout.groups[0];
+    assert_eq!(group.scroll, -3);
+    assert_eq!(
+        group.items[29].rect[0],
+        plain[0] - 30,
+        "рамка сдвинута на три клетки"
+    );
+    // Последняя видимая клетка (26) показывает предмет 29.
+    match layout.hit(26 * 10 + 5, 5) {
+        Some(SlotHit::Item { item, .. }) => assert_eq!(layout.groups[0].items[item].cell.x, 29),
+        other => panic!("ждали предмет, получили {other:?}"),
+    }
+}
+
 /// `sub_5B2190`'s four passes: a backpack holding a grenade (inserted FIRST, so it is earlier in
 /// `Inventory` order) and a firearm (inserted SECOND) offers the FIREARM to the grid first --
 /// checked by which one wins the single contested cell, not by list order.

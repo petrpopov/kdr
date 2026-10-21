@@ -366,6 +366,14 @@ pub(in crate::level::scene) fn draw_inventory_slots(
         }
     }
     for (group_index, group) in layout.groups.iter().enumerate() {
+        // Полка земли обрезает предметы своей рамкой: `sub_485260` включает Clipper виджету
+        // предмета у неограниченной сетки ({ДИЗ 0x485341}), иначе выросшая вправо полка
+        // рисовалась поверх HUD.
+        let clip = if group.strategy.kind == crate::logic::slots::StrategyKind::Ground {
+            crate::level::ui::intersect(clip, shifted(group.def.region()))
+        } else {
+            clip
+        };
         for (item_index, item) in group.items.iter().enumerate() {
             let variant = variants
                 .get(group_index)

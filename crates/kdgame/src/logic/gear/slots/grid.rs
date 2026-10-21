@@ -91,7 +91,6 @@ impl Grid {
     }
 
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn width(&self) -> i32 {
         self.width
     }

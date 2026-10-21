@@ -77,6 +77,11 @@ pub struct SlotGroupView {
     /// Оригинал отдаёт их на землю (`sub_53DD60` через `sub_5B0650`); порт ЗДЕСЬ этого не делает,
     /// лишь не теряет их молча.
     pub overflow: Vec<usize>,
+    /// Прокрутка неограниченной полки в КЛЕТКАХ, `<= 0` — минус номер первого видимого столбца
+    /// (`slot+0x20` оригинала, {ДИЗ `sub_485F60`}); у прочих групп `0`. Ставит
+    /// [`SlotLayout::scroll_ground`]: рамки предметов уже сдвинуты, [`SlotLayout::hit`] вычитает её
+    /// из клетки под курсором.
+    pub scroll: i32,
 }
 
 /// Все группы экрана в порядке, в каком их дал [`SlotLayout::build`], — это порядок рисования и,
@@ -337,9 +342,39 @@ impl SlotLayout {
                 grid,
                 items,
                 overflow,
+                scroll: 0,
             });
         }
         SlotLayout { groups }
+    }
+
+    /// Прокрутить полку земли (группы [`slots::StrategyKind::Ground`]) на `offset` клеток по X и
+    /// вернуть применённое значение. ≙ `sub_485F60` ({ДИЗ}): `x = min(0, x)`, затем `x = max(x,
+    /// ширина_видимая − ширина_сетки)` — сетка, выросшая вправо (`to_right`), листается до своего
+    /// правого края и не дальше; предмет ставится в `10·(смещение + клетка)`. Рисование обрезает
+    /// предметы рамкой полки (`sub_485260` включает Clipper только у неограниченной сетки).
+    /// ⚠️ Оригинал хранит смещение в объекте слота и зажимает его только при прокрутке; порт
+    /// пересобирает раскладку каждый кадр и зажимает при каждой сборке — полка, ставшая короче,
+    /// не показывает пустоту справа.
+    pub fn scroll_ground(&mut self, offset: i32) -> i32 {
+        let mut applied = 0;
+        for group in &mut self.groups {
+            if group.strategy.kind != slots::StrategyKind::Ground
+                || group.grid.capacity_mode() != slots::Capacity::Unlimited
+            {
+                continue;
+            }
+            let lowest = (group.def.width - group.grid.width()).min(0);
+            let scroll = offset.min(0).max(lowest);
+            let shift = slots::CELL_PIXELS * scroll;
+            for item in &mut group.items {
+                item.rect[0] += shift;
+                item.rect[2] += shift;
+            }
+            group.scroll = scroll;
+            applied = scroll;
+        }
+        applied
     }
 
     /// Над чем стоит пиксель `(x, y)` (авторские пиксели, пространство [`SlotDef::region`]):
@@ -357,6 +392,9 @@ impl SlotLayout {
                 continue;
             }
             let (cell_x, cell_y) = Grid::pixel_to_cell(x, y, left, top, (0, 0));
+            // Прокрученная полка: на экране клетка `смещение + x` ({ДИЗ `sub_485F60`}), назад —
+            // вычесть смещение (`sub_485680`).
+            let cell_x = cell_x - group.scroll;
             // Хвост sub_485260: у one_item-слота вид предмета ЦЕНТРИРОВАН, логическая клетка —
             // (0,0); клик по видимой иконке обязан попасть в предмет, поэтому one_item-предмет
             // накрывает ВЕСЬ регион слота. Для Normal/Unlimited проверка по rect эквивалентна

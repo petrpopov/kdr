@@ -1,5 +1,6 @@
 //! Интерфейс сцены: экраны, оверлей, меню, журнал, торговля, окна сообщений.
 
+pub(in crate::level::scene) mod ground_scroll;
 mod helper_window;
 mod hero_info;
 mod hud_icons;

@@ -615,11 +615,14 @@ impl GameScene {
         match state {
             GameScreenState::Inventory => {
                 self.inventory.cells.clear();
+                // `Fill` полки земли сбрасывает её прокрутку (`sub_5B1FA0` → `sub_4869D0`).
+                self.inventory.ground_scroll = Default::default();
                 self.ensure_inventory_slot_table();
                 self.spill_unfitting_to_ground(false);
             }
             GameScreenState::Trade => {
                 self.trade.cells.clear();
+                self.trade.ground_scroll = Default::default();
                 self.spill_unfitting_to_ground(true);
             }
             _ => {}

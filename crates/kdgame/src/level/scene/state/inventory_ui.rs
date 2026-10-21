@@ -24,6 +24,8 @@ pub(in crate::level::scene) struct InventoryUi {
     /// Показано ли СЕЙЧАС окно-хранилище (полка ящика в листе персонажа). Открыватель `sub_550850` получает `StoreBoxGround2` АРГУМЕНТОМ:
     /// обычный инвентарь по `I` полку не показывает, даже пока [`Self::storebox`] жив; закрытие экрана гасит флаг, но не остаток.
     pub(in crate::level::scene) storebox_open: bool,
+    /// Прокрутка полки земли `InventoryScreen` ([`crate::level::scene::ui::ground_scroll`]).
+    pub(in crate::level::scene) ground_scroll: crate::level::scene::ui::ground_scroll::GroundScroll,
 }
 
 impl InventoryUi {

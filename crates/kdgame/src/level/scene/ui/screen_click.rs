@@ -418,6 +418,10 @@ impl GameScene {
             if self.press_scroll_arrow(x, y) {
                 return true;
             }
+            // Кнопки полки земли: шаг на нажатие (событие 2), повтор на удержание ([`Self::tick_ground_hold`]).
+            if self.press_ground_arrow(x, y) {
+                return true;
+            }
             let screen = self.ui.in_game_screens.get(name);
             let mut hit = screen
                 .and_then(|screen| screen.hit_test(x, y))

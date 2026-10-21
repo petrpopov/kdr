@@ -28,6 +28,8 @@ pub(in crate::level::scene) struct TradeUi {
     /// Порт поднимает вопрос кадрами позже ([`crate::logic::pol::runtime::PolRuntime::pump_bring_deliveries`]): визитор ставит торговца сюда, экран открывает [`GameScene::pump_campaign`] после разговора.
     /// Сбрасывается открытием экрана ([`GameScene::open_trade_with`]) и новым визитором.
     pub(in crate::level::scene) pending: Option<usize>,
+    /// Прокрутка полки земли `TradeScreen` ([`crate::level::scene::ui::ground_scroll`]).
+    pub(in crate::level::scene) ground_scroll: crate::level::scene::ui::ground_scroll::GroundScroll,
 }
 
 impl TradeUi {

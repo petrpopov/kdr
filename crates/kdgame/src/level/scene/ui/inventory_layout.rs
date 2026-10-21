@@ -18,10 +18,14 @@ impl GameScene {
         &self,
     ) -> Option<crate::logic::slot_view::SlotLayout> {
         self.inventory.slot_table.as_ref()?;
-        let placement = self.try_body(self.world.selected?)?;
+        let selected = self.world.selected?;
+        let placement = self.try_body(selected)?;
         let ground = self.ground_under(placement);
-        self.inventory
-            .layout(placement, &ground, &self.level.item_tables)
+        let mut layout = self
+            .inventory
+            .layout(placement, &ground, &self.level.item_tables)?;
+        layout.scroll_ground(self.inventory.ground_scroll.for_body(selected));
+        Some(layout)
     }
 
     /// `SlotStrategy::Fill` (`sub_5B2190`, {ДИЗ 0x5B2190}), хвост цикла: предмет группы хозяина, которому в сетке не нашлось места (`sub_484100` вернул 0), НЕ остаётся невидимым — его вынимают из хранилища (`sub_51F670`) и отдают миру у хозяина (`sub_53DD60(sub_537BD0(), sub_546900(позиция хозяина), предмет)`): он падает на землю. Зовётся при ОТКРЫТИИ экрана. Правило общее для Human/Body/Implant (слот 3 у них один адрес `5B2190`); `Hands` (`5B2140`) не читан — не трогается ({ВЫВ}). ⚠️ Ветка `sub_5172E0(entity+4(0x80000), id)` («уже подходит по маске — место не проверять») не расшифрована и не воспроизводится.
@@ -161,10 +165,14 @@ impl GameScene {
     ) -> Option<crate::logic::slot_view::SlotLayout> {
         self.trade.slot_table.as_ref()?;
         self.trade_partner()?;
-        let placement = self.try_body(self.world.selected?)?;
+        let selected = self.world.selected?;
+        let placement = self.try_body(selected)?;
         let ground = self.ground_under(placement);
-        self.trade
-            .layout(placement, &ground, &self.level.item_tables)
+        let mut layout = self
+            .trade
+            .layout(placement, &ground, &self.level.item_tables)?;
+        layout.scroll_ground(self.trade.ground_scroll.for_body(selected));
+        Some(layout)
     }
 
     /// Список товаров ТЕКУЩЕЙ вкладки — [`TradeUi::tab_rows`] над полкой партнёра [`Self::trade_partner`] и страницей [`UiRoot::screen_page`]. Пусто без торговца или без товара.

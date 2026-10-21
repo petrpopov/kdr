@@ -853,6 +853,7 @@ impl GameScene {
             // Отпускание левой кнопки — это и есть «нажали кнопку» (`{ДИЗ}` `sub_4BD3E0`): иначе кнопка не покажет нажатую картинку и не отработает по правилам оригинала.
             (UiElementState::Released, UiMouseButton::Left) => {
                 self.release_scroll_arrow();
+                self.release_ground_arrow();
                 let (x, y) = self
                     .input
                     .cursor_screen
@@ -909,6 +910,10 @@ impl GameScene {
             UiWheelDelta::Pixels(_, y) => crate::logic::text_scroll::wheel_pixels_to_notches(y),
         };
         if self.wheel_over_textbox(notches) {
+            return SceneCmd::Redraw;
+        }
+        // Над полкой земли колесо её листает (`SESlotView` слот 33, `sub_485A50`).
+        if self.wheel_over_ground(notches) {
             return SceneCmd::Redraw;
         }
         // Колесо читает только тик ввода камеры (`dword_70DA50` в `sub_402CF0`), а он гасится воротами `byte_6F1001` ([`crate::logic::screens::Gates::camera_input`]); занавес закрывает их.
