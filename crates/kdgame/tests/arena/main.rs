@@ -13,6 +13,7 @@ mod god;
 mod lane;
 mod report;
 mod roster;
+mod shields;
 
 use std::rc::Rc;
 

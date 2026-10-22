@@ -393,7 +393,7 @@ impl GameScene {
             radius,
             damage,
         };
-        self.detonate_blast(thrower, &blast, "", "test");
+        self.detonate_blast(thrower, &blast, "", "test", None);
     }
 
     /// Шов: поставить щит без броска — запись пула и эффект, как после прилёта ([`Self::place_shield`]).

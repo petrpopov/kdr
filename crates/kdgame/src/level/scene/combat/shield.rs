@@ -236,35 +236,48 @@ impl GameScene {
             .map(|(hit, _)| ShieldCatch { point: hit.point })
     }
 
-    /// Пуля перехвачена щитом: трассер идёт до точки входа, патрон потрачен, урона нет; эффект `hit_shield` играется при ПРИЛЁТЕ ([`Self::shield_hit_arrived`]).
+    /// Пуля перехвачена щитом: трассер идёт до точки на стенке, патрон потрачен; эффект `hit_shield` и блок урона пули `blast` срабатывают при ПРИЛЁТЕ ([`Self::shield_hit_arrived`]).
     /// Возврат — момент прилёта (как у любого трассера).
     pub(in crate::level::scene) fn shield_stops_bullet(
         &mut self,
         trace_effect: &str,
         muzzle: [f32; 3],
         catch: &ShieldCatch,
+        blast: Option<explosion::Blast>,
     ) -> f32 {
         let arrive_at = self.play_tracer_effect(trace_effect, muzzle, catch.point);
-        self.inflight.shield_arrivals.push(catch.point);
+        self.inflight.shield_arrivals.push((catch.point, blast));
         arrive_at
     }
 
-    /// Прилёт без цели: если это точка перехвата щитом — `sub_5B9D60` исход `5` → `hit_shield` в точке. `true`, когда прилёт был щитовым и дальше ничего не делается.
-    pub(in crate::level::scene) fn shield_hit_arrived(&mut self, point: [f32; 3]) -> bool {
+    /// Прилёт без цели: если это точка перехвата щитом — `sub_5B9D60` исход `5` → `hit_shield` в точке, затем блок урона пули в той же точке. `true`, когда прилёт был щитовым и дальше ничего не делается.
+    /// {ДИЗ} Щит урон не гасит, он только останавливает луч: `sub_5BA080` для исхода `5` зовёт слот 3 `DamagerImp` (`sub_523810`) → слот 3 `ParadiseExpMan`, а в его vtable (`0x682C44`) слоты 1, 2 и 3 — одна `sub_40D5A0`, та же, что у попадания. Блок радиуса `damage_radius` ложится на стенку цилиндра:
+    /// обычная пуля (`0.1`) достаёт лишь тело, чей ящик в 10 см от точки, и не стрелка; снаряд (ракета, граната подствольника, взрывной патрон, `high_energy`) взрывается на стенке и бьёт всех внутри в своём радиусе, стрелка тоже.
+    pub(in crate::level::scene) fn shield_hit_arrived(
+        &mut self,
+        shooter: usize,
+        point: [f32; 3],
+    ) -> bool {
         let Some(index) = self
             .inflight
             .shield_arrivals
             .iter()
-            .position(|caught| *caught == point)
+            .position(|(caught, _)| *caught == point)
         else {
             return false;
         };
-        self.inflight.shield_arrivals.swap_remove(index);
+        let (_, blast) = self.inflight.shield_arrivals.swap_remove(index);
         let system = effects::ShotEffects::name_for(effects::OUTCOME_HIT_SHIELD, "").to_owned();
         let system = system.as_str();
         if !system.is_empty() {
             // Звук слоя играет [`Self::play_explosion_effect`]. `sub_5BA080` зовёт слот 4 игрока эффектов (`sub_5BA5E0`) → `sub_546EA0`: «посадка на землю» (Ground), единственный маршрут, что порождает `ShieldEffect` (40) и `FlashEffect` (29/32) строки `hit_shield`.
             self.play_explosion_effect(system, point);
+        }
+        if let Some(template) = blast {
+            let blast = explosion::Blast { point, ..template };
+            let spare = blast.spares_shooter().then_some(shooter);
+            // Эффект исхода `5` уже сыгран выше: `ParadiseExpMan` своих эффектов не играет.
+            self.detonate_blast(shooter, &blast, "", "shield", spare);
         }
         true
     }
@@ -296,5 +309,13 @@ impl GameScene {
             .iter()
             .map(|shield| (shield.position, shield.turns_left, shield.radius))
             .collect()
+    }
+
+    /// Шов полигона: снять все щиты вместе с эффектами (как истечение срока).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_clear_shields(&mut self) {
+        for visual in self.inflight.shields.clear() {
+            self.stop_pool_effect(visual);
+        }
     }
 }

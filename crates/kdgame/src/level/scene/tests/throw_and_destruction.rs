@@ -1359,6 +1359,158 @@ fn a_bullet_through_a_shield_is_caught_and_does_no_damage() {
     );
 }
 
+/// Пара «вооружённый стрелок → цель с чистой линией огня» на `prison`; у всех тел пары огромный запас ОЗ, у стрелка — точность наверняка.
+fn shield_duel() -> (GameScene, usize, usize) {
+    let mut scene = real_level("prison");
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let mut pair = None;
+    'search: for shooter in numbers.iter().copied() {
+        if carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables).is_none() {
+            continue;
+        }
+        for target in numbers.iter().copied() {
+            if shooter != target
+                && scene
+                    .try_body(target)
+                    .is_some_and(|placement| placement.health.is_some())
+                && r6_line(&scene, shooter, target).is_clear()
+            {
+                pair = Some((shooter, target));
+                break 'search;
+            }
+        }
+    }
+    let (shooter, target) = pair.expect("prison offers one clear line of fire");
+    for body in [shooter, target] {
+        scene.body_mut(body).health = Some(health::Health::full(100_000));
+    }
+    scene.body_mut(shooter).accuracy_bonus = 10_000;
+    (scene, shooter, target)
+}
+
+/// Сколько ОЗ потеряли стрелок и цель за `shots` выстрелов (между выстрелами ОЗ и места возвращаются).
+fn shield_series(scene: &mut GameScene, shooter: usize, target: usize, shots: usize) -> (i32, i32) {
+    let (mut shooter_lost, mut target_lost) = (0, 0);
+    for _ in 0..shots {
+        let positions = (scene.body(shooter).position, scene.body(target).position);
+        let pack = scene.body(shooter).inventory.clone();
+        scene.body_mut(shooter).current_mp = Some(500);
+        let fired = scene.fire_between(shooter, target);
+        scene.debug_finish_shot();
+        assert!(fired, "the shot is accepted");
+        for (body, lost) in [(shooter, &mut shooter_lost), (target, &mut target_lost)] {
+            let health = scene.body(body).health.expect("pool");
+            *lost += health.max - health.current;
+            scene.body_mut(body).health = Some(health::Health::full(health.max));
+        }
+        scene.body_mut(shooter).inventory = pack;
+        scene.body_mut(shooter).position = positions.0;
+        scene.body_mut(target).position = positions.1;
+    }
+    (shooter_lost, target_lost)
+}
+
+fn place_test_shield(scene: &mut GameScene, at: [f32; 3], radius: f32) {
+    scene.place_shield(
+        at,
+        &ShieldCharge {
+            turns: 3,
+            radius,
+            effect: "spc_shield".to_owned(),
+        },
+    );
+}
+
+/// Снаряд щит не гасит: {ДИЗ} исход `5` зовёт слот 3 `ParadiseExpMan`, а слоты 1-3 его vtable (`0x682C44`) — одна `sub_40D5A0`, та же, что у попадания. Граната подствольника (`standart_grenade`, радиус 5) взрывается на стенке щита радиуса 1 вокруг цели и ранит её.
+/// Раньше порт на исходе `5` выходил до взрыва: щит держал ракеты и гранаты целиком.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_shell_caught_by_a_shield_explodes_on_its_wall_and_wounds_the_body_inside() {
+    let (mut scene, shooter, target) = shield_duel();
+    let hands = crate::logic::death::Group::Hands
+        .range(scene.body(shooter).inventory.slot_count())
+        .start;
+    scene.body_mut(shooter).inventory.place(
+        hands,
+        carried::Carried::Weapon {
+            weapon: "bull".to_owned(),
+            ammo: Some("standart_grenade".to_owned()),
+            rounds: Some(5),
+        },
+    );
+    let centre = scene.body(target).position;
+    place_test_shield(&mut scene, centre, 1.0);
+    let (_, target_lost) = shield_series(&mut scene, shooter, target, 1);
+    let blast = scene.debug_last_blast_point().expect("the shell went off");
+    let off_axis = ((blast[0] - centre[0]).powi(2) + (blast[1] - centre[1]).powi(2)).sqrt();
+    assert!(
+        (0.5..=1.01).contains(&off_axis),
+        "the shell blew up on the shield wall, {off_axis} from the axis"
+    );
+    assert!(
+        target_lost > 0,
+        "the blast on the wall reaches the body inside"
+    );
+    assert!(
+        scene.audio.effects.live_systems().contains(&"hit_shield"),
+        "the catch still plays hit_shield"
+    );
+    assert!(scene.inflight.shield_arrivals.is_empty());
+}
+
+/// Обычная пуля, упёршаяся в стенку щита, бьёт блоком радиуса `0.1` в точке на стенке ({ДИЗ sub_401760}): стенка, проходящая сквозь тело цели, её не защищает. Щит радиуса 1 стоит ЗА целью так, что ближняя к стрелку стенка идёт через неё.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_bullet_caught_on_a_shield_wall_through_the_target_still_wounds_it() {
+    let (mut scene, shooter, target) = shield_duel();
+    let (a, b) = (scene.body(shooter).position, scene.body(target).position);
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let length = (dx * dx + dy * dy).sqrt();
+    let centre = [b[0] + dx / length, b[1] + dy / length, a[2].min(b[2])];
+    place_test_shield(&mut scene, centre, 1.0);
+    let (shooter_lost, target_lost) = shield_series(&mut scene, shooter, target, 20);
+    assert!(
+        target_lost > 0,
+        "the wall runs through the target: it is wounded"
+    );
+    assert_eq!(shooter_lost, 0, "a plain bullet never hurts its shooter");
+}
+
+/// Из-под щита не выстрелить: дуло внутри цилиндра, ближний корень луча позади (`t <= 0`), дальний — стенка на выходе ловит пулю ({ДИЗ sub_4B0260}). Щит, из которого дуло торчит наружу, пулю не держит: оба корня позади.
+/// Решает только точка дула (кость руки + `barrel` оружия, `sub_5BA800`), не клетка стрелка; без окна костей нет, и дуло — на оси тела, поэтому щит ставится относительно самой точки дула.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_shooter_under_a_shield_hits_only_when_the_muzzle_sticks_out() {
+    let (mut scene, shooter, target) = shield_duel();
+    let feet = scene.body(shooter).position;
+    let muzzle = scene.debug_bullet_muzzle(shooter).expect("armed");
+    let aim = scene.body(target).position;
+    let (dx, dy) = (aim[0] - muzzle[0], aim[1] - muzzle[1]);
+    let length = (dx * dx + dy * dy).sqrt();
+    // Щит радиуса 1 позади дула: дуло в 5 см от стенки снаружи, стрелок почти весь внутри.
+    let behind = [
+        muzzle[0] - dx / length * 1.05,
+        muzzle[1] - dy / length * 1.05,
+        feet[2],
+    ];
+    place_test_shield(&mut scene, behind, 1.0);
+    let (_, through) = shield_series(&mut scene, shooter, target, 20);
+    assert!(through > 0, "the muzzle sticks out: bullets fly");
+    // Тот же щит, сдвинутый на 10 см вперёд: дуло в 5 см внутри.
+    let _ = scene.inflight.shields.clear();
+    let inside = [
+        muzzle[0] - dx / length * 0.95,
+        muzzle[1] - dy / length * 0.95,
+        feet[2],
+    ];
+    place_test_shield(&mut scene, inside, 1.0);
+    let (_, held) = shield_series(&mut scene, shooter, target, 20);
+    assert_eq!(
+        held, 0,
+        "the muzzle is inside: the far wall catches every bullet"
+    );
+}
+
 /// Скриптовый `destruct` взрывает и объект без прочности ({ДИЗ `sub_430BD0`}: у радиуса 0 фаза 2 гейтится только «меш есть / цел / не `invisible`», хвост `sub_4368E0` → `sub_4A03B0` играет эффект материала). {ДАН} «Власть Закона», `delichi_1`: лифты `delichi_lift_1..4` — `CrushType Blast` без `hitpoints`; сцена `new_zone` (открыли ворота к лифтам) зовёт `destruct` всех четырёх. Раньше порт прятал их молча — взрыва не было.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

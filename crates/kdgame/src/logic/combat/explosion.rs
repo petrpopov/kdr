@@ -193,18 +193,37 @@ impl Blast {
         ammo: &crate::logic::items::AmmoInfo,
         point: [f32; 3],
     ) -> Option<Blast> {
-        if ammo.damage_radius < SHELL_BLAST_MIN_RADIUS {
+        Self::from_round(weapon, Some(ammo), 0.0, point).filter(|blast| !blast.spares_shooter())
+    }
+
+    /// Блок урона ЛЮБОЙ пули спуска, без порога `0.2`: радиус — `damage_radius` патрона, у машины без патрона — её `radius` (`tech.txt`). `None` — радиус ноль: {ДИЗ sub_401760} `if (a4[6] != 0.0 && ...)` — блок без радиуса не достаёт никого.
+    /// Нужен исходу `5` (пуля упёрлась в щит): {ДИЗ vtable `ParadiseExpMan` `0x682C44`} слоты 1, 2 и 3 — одна функция `sub_40D5A0` (`sub_401760` по телам + `sub_430B70` по объектам), так что пуля в щите бьёт тем же блоком, что попадание, только в точке на стенке цилиндра.
+    #[must_use]
+    pub fn from_round(
+        weapon: &crate::logic::items::WeaponInfo,
+        ammo: Option<&crate::logic::items::AmmoInfo>,
+        machine_radius: f32,
+        point: [f32; 3],
+    ) -> Option<Blast> {
+        let radius = ammo.map_or(machine_radius, |ammo| ammo.damage_radius);
+        if radius == 0.0 {
             return None;
         }
-        let slots = crate::logic::damage::shot_slots(weapon, Some(ammo));
+        let slots = crate::logic::damage::shot_slots(weapon, ammo);
         let entry = |slot: crate::logic::damage::DamageSlot| {
             (slot.damage_type.code().unwrap_or(0), slot.amount as f32)
         };
         Some(Blast {
             point,
-            radius: ammo.damage_radius,
+            radius,
             damage: [entry(slots[0]), entry(slots[1]), entry(slots[2])],
         })
+    }
+
+    /// {ДИЗ sub_401760} `i != a3 || a4[6] >= 0.2`: блок меньше порога обходит тело стрелка (`a3`), от порога — бьёт и его.
+    #[must_use]
+    pub fn spares_shooter(&self) -> bool {
+        self.radius < SHELL_BLAST_MIN_RADIUS
     }
 
     /// Взрыв снаряда МАШИНЫ: радиус — колонка `radius` её строки `tech.txt`, урон — пары её орудия. {ДИЗ sub_5BABF0} инициализатор выстрела машины кладёт `sub_516350(tech)` в `this+28` — то же поле записи, из которого `sub_5BA080` берёт радиус блока `a4[6]` у человеческих снарядов; порог `0.2` и всё остальное (`from_shell`) общее. Меньше порога — `None`, остаётся прямое попадание (`0.1` — обычная пуля).
@@ -214,18 +233,7 @@ impl Blast {
         radius: f32,
         point: [f32; 3],
     ) -> Option<Blast> {
-        if radius < SHELL_BLAST_MIN_RADIUS {
-            return None;
-        }
-        let slots = crate::logic::damage::shot_slots(weapon, None);
-        let entry = |slot: crate::logic::damage::DamageSlot| {
-            (slot.damage_type.code().unwrap_or(0), slot.amount as f32)
-        };
-        Some(Blast {
-            point,
-            radius,
-            damage: [entry(slots[0]), entry(slots[1]), entry(slots[2])],
-        })
+        Self::from_round(weapon, None, radius, point).filter(|blast| !blast.spares_shooter())
     }
 
     /// Ломает ли этот взрыв тело с боксом `low..high` и прочностью `strength`. Повторяет весь гейт `sub_430BD0`: расстояние до бокса, тест радиуса, затухание и затем любая одна доставленная запись, побеждающая прочность.

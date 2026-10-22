@@ -79,8 +79,8 @@ pub(in crate::level::scene) struct CombatInFlight {
     pub(in crate::level::scene) shields: crate::logic::shield::ShieldPool<effects::EffectHandle>,
     /// Брошенные камеры — `logic_camera_pool` (`sub_52B800`): видят чужие тела в радиусе, ход игрока снимает счётчик ([`GameScene::tick_shields`]).
     pub(in crate::level::scene) cameras: crate::logic::shield::CameraPool<effects::EffectHandle>,
-    /// Точки пуль, пойманных щитом и ещё не прилетевших: прилёт без цели с такой точкой играет `hit_shield`, а не ломает стекло ([`GameScene::shield_hit_arrived`]).
-    pub(in crate::level::scene) shield_arrivals: Vec<[f32; 3]>,
+    /// Пули, пойманные щитом и ещё не прилетевшие: точка на стенке и блок урона пули. Прилёт без цели с такой точкой играет `hit_shield` и бьёт блоком в этой точке, а не ломает стекло ([`GameScene::shield_hit_arrived`]).
+    pub(in crate::level::scene) shield_arrivals: Vec<([f32; 3], Option<explosion::Blast>)>,
     /// ≙ флаг `dword_70BE18` + `sub_40D840`: константы физики гранаты из `Scripts/grenade.txt` читаются при ПЕРВОМ полёте; [`None`] — ещё не читали ([`Self::grenade_physics`]).
     pub(in crate::level::scene) grenade_physics: Option<crate::logic::grenade::GrenadePhysics>,
     /// Тестовый шов: точка ПОСЛЕДНЕЙ детонации ([`GameScene::detonate_grenade`]); двери рвутся по 3D-дистанции, нужна точка настоящего взрыва.

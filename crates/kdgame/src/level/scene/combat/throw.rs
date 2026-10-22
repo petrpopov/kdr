@@ -698,16 +698,17 @@ impl GameScene {
         // Детонация — второй рассыльщик `sub_5BAF80` (`sub_5BE9C0`): событие `1` (взрыв) с именем эффекта grenades.txt. Плазменная граната несёт `hit_large_plasma_explosion` — строку, с которой `sub_583240` играет «saw termoplasma exlosion» бросившему.
         // Цели у груза нет (`0`): бита «попал» детонация не ставит; порядок против урона как у пуль (рассылка — хвост `sub_5BA080`/`sub_5BE9C0`, после применения).
         self.shoot_snd_player_explosion(thrower_index, None, grenade.hit_effect.as_str());
-        self.detonate_blast(thrower_index, &blast, &grenade.hit_effect, "grenade");
+        self.detonate_blast(thrower_index, &blast, &grenade.hit_effect, "grenade", None);
     }
 
-    /// Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — только слово для журнала.
+    /// Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — только слово для журнала; `spare` — тело, которое блок обходит (стрелок у блока меньше `0.2`, {ДИЗ sub_401760} `i != a3`).
     pub(in crate::level::scene) fn detonate_blast(
         &mut self,
         thrower_index: usize,
         blast: &explosion::Blast,
         hit_effect: &str,
         source: &str,
+        spare: Option<usize>,
     ) {
         let landing = blast.point;
         let blast = *blast;
@@ -719,7 +720,9 @@ impl GameScene {
         // Каждое живое тело с пулом ОЗ — кандидат; `blast::deliver` сам отбрасывает вне радиуса. Метатель в списке намеренно (док метода).
         let targets: Vec<blast::BlastTarget> = self
             .bodies()
-            .filter(|&(index, placement)| !self.is_gone(index) && placement.health.is_some())
+            .filter(|&(index, placement)| {
+                Some(index) != spare && !self.is_gone(index) && placement.health.is_some()
+            })
             .map(|(index, placement)| blast::BlastTarget {
                 id: index as u32,
                 position: placement.position,

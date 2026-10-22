@@ -522,10 +522,11 @@ impl GameScene {
         // Щит ловит пулю ДО всех остальных исходов: хвост `sub_5208F0` перезаписывает результат трассы исходом `5`, что бы она нашла раньше ([`GameScene::shield_catching`]).
         if let Some(catch) = self.shield_catching(muzzle.into(), aim.into()) {
             let tracer = shot.trace_effect.clone();
-            let arrive_at = self.shield_stops_bullet(&tracer, muzzle.into(), &catch);
+            let arrive_at =
+                self.shield_stops_bullet(&tracer, muzzle.into(), &catch, shot.round_blast);
             eprintln!(
                 "kdrport level {}: bullet {shooter_index} -> {target_index} caught by a shield at \
-                 [{:.1}, {:.1}, {:.1}] (исход 5) -- без урона, патрон израсходован",
+                 [{:.1}, {:.1}, {:.1}] (исход 5) -- урон блоком пули в этой точке, патрон израсходован",
                 self.level.name, catch.point[0], catch.point[1], catch.point[2],
             );
             shot.activity.push_bullet(shoot_activity::PendingHit {
@@ -713,7 +714,7 @@ impl GameScene {
         // Тот же перехват щитом, что у выстрела по телу.
         if let Some(catch) = self.shield_catching(muzzle, point) {
             let tracer = shot.trace_effect.clone();
-            let arrive_at = self.shield_stops_bullet(&tracer, muzzle, &catch);
+            let arrive_at = self.shield_stops_bullet(&tracer, muzzle, &catch, shot.round_blast);
             shot.activity.push_bullet(shoot_activity::PendingHit {
                 arrive_at,
                 target: None,
@@ -811,6 +812,8 @@ pub(in crate::level::scene) struct ActiveShot {
     pub(in crate::level::scene) mp_paid: i32,
     /// Взрыв, который несёт каждая пуля этого спуска (радиус патрона от `0.2`, [`explosion::Blast::from_shell`]); точка — на прилёте. `None` — обычная пуля, прямое попадание.
     pub(in crate::level::scene) shell_blast: Option<explosion::Blast>,
+    /// Блок урона той же пули без порога `0.2` ([`explosion::Blast::from_round`]): им бьёт пуля, упёршаяся в щит (исход `5`), в точке на стенке. `None` — радиус ноль.
+    pub(in crate::level::scene) round_blast: Option<explosion::Blast>,
     /// YOLO «не показывать бой ИИ с ИИ»: клипы и доворот стрелка со сроком «сейчас», как у ненарисованного тела ([`GameScene::ai_brawl_hidden_strike`]). Выключено — всегда `false`.
     pub(in crate::level::scene) brawl_hidden: bool,
 }
@@ -838,6 +841,12 @@ impl ActiveShot {
             watched,
             mp_paid: 0,
             brawl_hidden: false,
+            round_blast: explosion::Blast::from_round(
+                loadout.weapon,
+                loadout.ammo,
+                loadout.shell_radius,
+                [0.0; 3],
+            ),
             shell_blast: match loadout.ammo {
                 Some(ammo) => explosion::Blast::from_shell(loadout.weapon, ammo, [0.0; 3]),
                 // Машина без патрона: радиус — её колонка `radius` (`sub_5BABF0`).

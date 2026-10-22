@@ -179,7 +179,7 @@ impl GameScene {
     ) {
         if hit.target.is_none() {
             // Пуля, пойманная щитом (исход `5`), стекло не ломает.
-            if self.shield_hit_arrived(hit.point) {
+            if self.shield_hit_arrived(shooter, hit.point) {
                 return;
             }
             self.break_destructible_at_arrival(hit.point);
@@ -220,7 +220,7 @@ impl GameScene {
 
     /// Прилёт снаряда с радиусом: взрыв по площади в точке конца пути вместо прямого попадания ([`explosion::Blast::from_shell`]).
     /// {ДИЗ} `sub_5BA080` для любого исхода (`0..5`) зовёт слот `DamagerImp`, и все они сходятся в `sub_401760`: цель не получает отдельного прямого урона, она просто ближайшее тело в радиусе (дальность до бокса `0`, затухание `1.0`). Эффект `hit_effect` — слот 4 игрока эффектов (`sub_5BA5E0` → `sub_546EA0`): посадка на землю, как у гранаты.
-    /// Щит ловит снаряд раньше взрыва (исход `5`); разрушаемое в точке падения ломается так же, как у обычной пули.
+    /// Щит снаряд не гасит: исход `5` взрывает его на стенке цилиндра ([`Self::shield_hit_arrived`]); разрушаемое в точке падения ломается так же, как у обычной пули.
     /// ОТСТУПЛЕНИЕ: у порта промах не катится дальше цели, точка конца пути — точка прицела (при радиусе 5-12 разброс промаха в радиус всё равно укладывается).
     pub(in crate::level::scene) fn shell_arrival(
         &mut self,
@@ -240,7 +240,8 @@ impl GameScene {
             ),
         );
         if hit.target.is_none() {
-            if self.shield_hit_arrived(hit.point) {
+            // Снаряд в щите взрывается на стенке блоком той же пули ([`Self::shield_hit_arrived`]).
+            if self.shield_hit_arrived(shooter, hit.point) {
                 return;
             }
             self.break_destructible_at_arrival(hit.point);
@@ -249,7 +250,7 @@ impl GameScene {
             point: hit.point,
             ..template
         };
-        self.detonate_blast(shooter, &blast, effect, "shell");
+        self.detonate_blast(shooter, &blast, effect, "shell", None);
     }
 
     /// Прилёт без цели-сущности: пробивает первый целый разрушаемый объект вокруг точки.
