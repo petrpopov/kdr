@@ -1,0 +1,44 @@
+//! Подпись YOLO-автосейва по шаблону ([`super::autosave_description`]).
+
+use super::{autosave_description, DESCRIPTION_MAX_CHARS};
+use crate::core::config::{AUTOSAVE_LEVEL_NAME_DEFAULT, AUTOSAVE_TURN_NAME_DEFAULT};
+
+fn moment() -> time::OffsetDateTime {
+    time::macros::datetime!(2026-10-02 09:05:07 UTC)
+}
+
+#[test]
+fn tokens_expand_with_leading_zeros() {
+    assert_eq!(
+        autosave_description("YYYYMMDD_HH:mm:ss", moment()),
+        "20261002_09:05:07"
+    );
+    assert_eq!(autosave_description("YY.MM.DD", moment()), "26.10.02");
+}
+
+#[test]
+fn the_defaults_fit_the_panel_row() {
+    assert_eq!(
+        autosave_description(AUTOSAVE_TURN_NAME_DEFAULT, moment()),
+        "Ход 02.10 09:05"
+    );
+    assert_eq!(
+        autosave_description(AUTOSAVE_LEVEL_NAME_DEFAULT, moment()),
+        "Карта 02.10 09:05"
+    );
+}
+
+#[test]
+fn a_long_name_is_cut_to_the_row_width() {
+    let name = autosave_description("автосейв_ход_YYYYMMDD_HH:mm", moment());
+    assert_eq!(name.chars().count(), DESCRIPTION_MAX_CHARS);
+    assert_eq!(name, "автосейв_ход_20261");
+}
+
+#[test]
+fn text_without_tokens_stays_and_case_matters() {
+    // `mm` — минуты, `MM` — месяц; одиночные буквы не токены.
+    assert_eq!(autosave_description("Y M D H m", moment()), "Y M D H m");
+    assert_eq!(autosave_description("mm/MM", moment()), "05/10");
+    assert_eq!(autosave_description("", moment()), "");
+}

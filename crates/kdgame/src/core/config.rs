@@ -182,6 +182,8 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_AUTO_SORT_KEY`] — YOLO: предмет с земли или от торговца укладывает рюкзак плотно и склеивает обоймы, в том числе когда без перекладки места нет (`0`: как в оригинале);
 /// * [`YOLO_MODERN_EXPLOSIONS_KEY`] — YOLO: взрывы рисуются через буферы эффектов — дым ложится одним слоем, края облака мягкие, огонь не выгорает в белый (`0`: как в оригинале);
 /// * [`YOLO_SORT_HOTKEY_KEY`] — YOLO: Ctrl/Cmd+S при открытом инвентаре раскладывает рюкзак и карманы выбранного бойца заново (нужное — в карманы) (`0`: клавиша ничего не делает);
+/// * [`YOLO_AUTOSAVE_TURN_KEY`], [`YOLO_AUTOSAVE_TURN_NAME_KEY`] — YOLO: автосейв в `save0` перед концом хода игрока, подпись по шаблону (`0`: нет автосейва, как в оригинале);
+/// * [`YOLO_AUTOSAVE_LEVEL_KEY`], [`YOLO_AUTOSAVE_LEVEL_NAME_KEY`] — YOLO: автосейв в `save1` при смене карты, подпись по шаблону (`0`: нет автосейва, как в оригинале);
 /// * [`CONSOLE_ENABLED_KEY`] — консоль на тильде доступна и без режима разработчика (`0`: только в режиме разработчика);
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
@@ -236,6 +238,16 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_AUTO_SORT_KEY, Setting::Int(0)),
     (YOLO_SORT_HOTKEY_KEY, Setting::Int(0)),
     (YOLO_MODERN_EXPLOSIONS_KEY, Setting::Int(0)),
+    (YOLO_AUTOSAVE_TURN_KEY, Setting::Int(0)),
+    (
+        YOLO_AUTOSAVE_TURN_NAME_KEY,
+        Setting::Str(AUTOSAVE_TURN_NAME_DEFAULT),
+    ),
+    (YOLO_AUTOSAVE_LEVEL_KEY, Setting::Int(0)),
+    (
+        YOLO_AUTOSAVE_LEVEL_NAME_KEY,
+        Setting::Str(AUTOSAVE_LEVEL_NAME_DEFAULT),
+    ),
     (PATHFINDING_KEY, Setting::Int(0)),
     (BIG_SQUAD_KEY, Setting::Int(0)),
     (CARRY_TRANSPORT_KEY, Setting::Int(0)),
@@ -374,6 +386,18 @@ pub const YOLO_AUTO_SORT_KEY: &str = "port.yolo.auto_sort";
 pub const YOLO_SORT_HOTKEY_KEY: &str = "port.yolo.sort_hotkey";
 /// Ключ порта: YOLO «современные взрывы» (буферы эффектов, мягкие частицы, сжатие яркости огня), см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `level::gpu::modern_fx`.
 pub const YOLO_MODERN_EXPLOSIONS_KEY: &str = "port.yolo.modern_explosions";
+/// Ключ порта: YOLO «автосейв перед концом хода» (слот `save0`), см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::request_end_turn`.
+pub const YOLO_AUTOSAVE_TURN_KEY: &str = "port.yolo.autosave_turn";
+/// Ключ порта: шаблон подписи автосейва хода ([`crate::logic::saves::autosave_description`]).
+pub const YOLO_AUTOSAVE_TURN_NAME_KEY: &str = "port.yolo.autosave_turn_name";
+/// Умолчание [`YOLO_AUTOSAVE_TURN_NAME_KEY`]: 15 знаков, влезает в строку панели (18).
+pub const AUTOSAVE_TURN_NAME_DEFAULT: &str = "Ход DD.MM HH:mm";
+/// Ключ порта: YOLO «автосейв при смене карты» (слот `save1`), см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::autosave_before_exit`.
+pub const YOLO_AUTOSAVE_LEVEL_KEY: &str = "port.yolo.autosave_level";
+/// Ключ порта: шаблон подписи автосейва смены карты ([`crate::logic::saves::autosave_description`]).
+pub const YOLO_AUTOSAVE_LEVEL_NAME_KEY: &str = "port.yolo.autosave_level_name";
+/// Умолчание [`YOLO_AUTOSAVE_LEVEL_NAME_KEY`]: 17 знаков, влезает в строку панели (18).
+pub const AUTOSAVE_LEVEL_NAME_DEFAULT: &str = "Карта DD.MM HH:mm";
 
 /// Ключ порта (YOLO): способ поиска маршрута: `0` — спуск по волне как у оригинала, `1` — A*, `2` — меньше поворотов, см. [`crate::logic::path::PathAlgo`]. Действует только при [`YOLO_ENABLED_KEY`].
 pub const PATHFINDING_KEY: &str = "port.yolo.pathfinding";
@@ -731,6 +755,22 @@ pub fn registry_int(key: &str) -> i64 {
         None => match registered_default(key) {
             Some(Setting::Int(value)) => value,
             _ => 0,
+        },
+    }
+}
+
+/// Строка из реестра процесса: см. [`registry_flag`].
+#[must_use]
+pub fn registry_text(key: &str) -> String {
+    match seeded_registry() {
+        Some(lock) => lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .text(key)
+            .to_owned(),
+        None => match registered_default(key) {
+            Some(Setting::Str(value)) => value.to_owned(),
+            _ => String::new(),
         },
     }
 }

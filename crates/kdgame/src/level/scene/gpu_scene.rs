@@ -108,6 +108,8 @@ impl GpuScene for GameScene {
             return SceneCmd::Redraw;
         }
         self.advance_level_frame(dt);
+        // YOLO «автосейв при смене карты» после перехода по скрипту: ждёт, пока игрок снова может действовать.
+        self.pump_pending_autosave();
         // Отложенная смена сцены на форму меню ([`ShellState::pending_menu`]): `wingame` просит `off_6F28AC` = `CreditsMenu` ([`Self::end_game`]), но из тика очереди сцену не заменить (контракт §6).
         if let Some(command) = self.serve_pending_shell_menu() {
             return command;

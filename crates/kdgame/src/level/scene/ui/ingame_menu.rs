@@ -161,30 +161,36 @@ impl GameScene {
             Some(typed) => typed.trim().to_owned(),
             None => self.level.strings.get("os_quicksave").trim().to_owned(),
         };
-        match self.snapshot() {
-            Ok(mut data) => {
+        if self.write_save_slot(slot, description) {
+            // `str_res` здесь недоступен (метод trait-impl ScriptWorld): читается та же таблица напрямую.
+            let line = self.level.strings.get("mm_gamesaved").to_owned();
+            self.post_message(if line.is_empty() {
+                String::from("Игра сохранена.")
+            } else {
+                line
+            });
+        }
+    }
+
+    /// Снять мир и записать его в `slot` с подписью `description`; `false` — отказ, его строка уже в ленте. Строки открытой панели перечитываются в любом случае. Общая часть [`Self::perform_ui_save`] и YOLO-автосейвов ([`Self::autosave`]).
+    pub(in crate::level::scene) fn write_save_slot(
+        &mut self,
+        slot: crate::logic::saves::SaveSlot,
+        description: String,
+    ) -> bool {
+        let written = self
+            .snapshot()
+            .map_err(|error| error.to_string())
+            .and_then(|mut data| {
                 data.header.description = description;
                 let path = crate::logic::saves::slot_path(&self.shell.saves_dir, slot);
-                match crate::logic::saves::save_to_file(path, &data) {
-                    Ok(()) => {
-                        // `str_res` здесь недоступен (метод trait-impl ScriptWorld): читается та же таблица напрямую.
-                        let line = self.level.strings.get("mm_gamesaved").to_owned();
-                        self.post_message(if line.is_empty() {
-                            String::from("Игра сохранена.")
-                        } else {
-                            line
-                        });
-                    }
-                    Err(error) => {
-                        self.post_message(format!("Сохранение невозможно: {error}."));
-                    }
-                }
-            }
-            Err(error) => {
-                self.post_message(format!("Сохранение невозможно: {error}."));
-            }
+                crate::logic::saves::save_to_file(path, &data).map_err(|error| error.to_string())
+            });
+        if let Err(error) = &written {
+            self.post_message(format!("Сохранение невозможно: {error}."));
         }
         self.refresh_save_slots();
+        written.is_ok()
     }
 
     /// Загрузить слот из окна игры — `ok` панели в стратегии загрузки. Успех ≙ `OptionsScreen+160 = 2`: уровень СНОСИТСЯ целиком и строится заново из сейва ([`LoadingScene::saved_node`](crate::shell::loading_screen::LoadingScene::saved_node) → [`Self::open`]). Отказ чтения (класс `Wrong save version`) остаётся сообщением на панели — процесс жив.

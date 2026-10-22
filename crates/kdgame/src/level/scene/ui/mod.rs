@@ -1,5 +1,6 @@
 //! Интерфейс сцены: экраны, оверлей, меню, журнал, торговля, окна сообщений.
 
+mod autosave;
 mod backpack_sort;
 pub(in crate::level::scene) mod ground_scroll;
 mod helper_window;
@@ -21,6 +22,7 @@ mod textbox_scroll;
 mod trade;
 mod widgets;
 
+pub(in crate::level::scene) use self::autosave::Autosave;
 pub(in crate::level::scene) use self::helper_window::HelperForm;
 #[cfg_attr(
     not(feature = "internals"),

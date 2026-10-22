@@ -13,6 +13,8 @@
 //!   `None`. Интерфейс (панель SaveLoad, F5/F9, `-load`) — вне модуля.
 
 #[cfg(test)]
+mod autosave_tests;
+#[cfg(test)]
 mod hero_records_tests;
 pub mod msav;
 #[cfg(test)]
@@ -713,6 +715,38 @@ pub fn quick_load_source(saves_dir: &Path) -> SaveSlot {
     } else {
         SaveSlot::One
     }
+}
+
+/// YOLO «автосейв перед концом хода» ({ОТСТ решение владельца}) пишет в `save0`: верхняя быстрая строка панели, F5 по-прежнему ротирует пару и может её перезаписать.
+pub const AUTOSAVE_TURN_SLOT: SaveSlot = SaveSlot::Zero;
+/// YOLO «автосейв при смене карты» ({ОТСТ решение владельца}) пишет в `save1` — вторую быструю строку.
+pub const AUTOSAVE_LEVEL_SLOT: SaveSlot = SaveSlot::One;
+
+/// Подпись автосейва по шаблону: `YYYY` — год, `YY` — две цифры года, `MM` — месяц, `DD` — день, `HH` — час, `mm` — минуты, `ss` — секунды, остальное как есть. Результат обрезается до [`DESCRIPTION_MAX_CHARS`] — больше строка панели не вмещает; пустой шаблон даёт пустую подпись.
+#[must_use]
+pub fn autosave_description(template: &str, now: time::OffsetDateTime) -> String {
+    const TOKENS: [&str; 7] = ["YYYY", "YY", "MM", "DD", "HH", "mm", "ss"];
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(first) = rest.chars().next() {
+        let Some(token) = TOKENS.iter().find(|token| rest.starts_with(**token)) else {
+            out.push(first);
+            rest = &rest[first.len_utf8()..];
+            continue;
+        };
+        let value = match *token {
+            "YYYY" => format!("{:04}", now.year()),
+            "YY" => format!("{:02}", now.year().rem_euclid(100)),
+            "MM" => format!("{:02}", u8::from(now.month())),
+            "DD" => format!("{:02}", now.day()),
+            "HH" => format!("{:02}", now.hour()),
+            "mm" => format!("{:02}", now.minute()),
+            _ => format!("{:02}", now.second()),
+        };
+        out.push_str(&value);
+        rest = &rest[token.len()..];
+    }
+    out.trim().chars().take(DESCRIPTION_MAX_CHARS).collect()
 }
 
 /// Записать сейв: JSON с отступами (читается любым редактором; порядок полей — порядок кусков

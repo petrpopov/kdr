@@ -252,6 +252,8 @@ pub(in crate::level::scene) struct ShellState {
     /// Отложенная смена сцены на ФОРМУ МЕНЮ — победный путь `wingame` (`sub_47B240(sub_403D20(), off_6F28AC)`, `off_6F28AC` = `CreditsMenu`).
     /// Как [`Self::pending_level_change`]: `end_game` зовётся из тика очереди актов ([`GameScene::pump_campaign`]), где сцена себя не заменит.
     pub(in crate::level::scene) pending_menu: Option<&'static str>,
+    /// YOLO «автосейв при смене карты»: карта открыта переходом по скрипту (`level(X)`, приказ ВЗ), сейв ждёт, пока скрипт отпустит игрока ([`GameScene::pump_pending_autosave`]). Перед уходом по скрипту сохранять нельзя: кампания уже переключена на новую карту, триггер помечен сработавшим, а очередь актов в сейв не пишется — загрузка оставила бы отряд на старой карте без перехода.
+    pub(in crate::level::scene) autosave_on_quiet: bool,
     /// Каталог сейвов `<игра>/saves`; по умолчанию рядом с корнем ассетов, тесты подменяют [`GameScene::debug_set_saves_dir`].
     pub(in crate::level::scene) saves_dir: std::path::PathBuf,
 }

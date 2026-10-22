@@ -239,6 +239,8 @@ impl GameScene {
     /// из 87 поставочных переходов ТОТ ЖЕ, что ведёт обратно ([`crate::logic::transitions`]) — без
     /// вопроса каждый конец хода по прибытии отбрасывал бы отряд назад.
     pub(in crate::level::scene) fn request_end_turn(&mut self) {
+        // YOLO «автосейв перед концом хода»: мир ещё стоит в ходе игрока (ввод свободен, очередь актов пуста).
+        self.autosave(Autosave::Turn);
         self.widen_exits_for_party();
         let Some((slot, destination)) = self.party_exit() else {
             self.begin_catch_up();
@@ -347,6 +349,8 @@ impl GameScene {
                 };
                 self.input.captured = false;
                 self.input.pressed.clear();
+                // YOLO «автосейв при смене карты»: выход через зону — сохранение ДО ухода, загрузка вернёт отряд на участок перехода.
+                self.autosave(Autosave::Level);
                 Some(self.go_through_exit(slot, present))
             }
             // `sub_569F30` оставил `this[6] = 4`: ход проходит, отряд остаётся.
@@ -741,6 +745,8 @@ impl GameScene {
             Ok(mut scene) => {
                 // Тот же экран над прибывшим уровнем, что у перехода через выход.
                 scene.hold_loading_screen(last_frame);
+                // YOLO «автосейв при смене карты»: переход по скрипту сохраняется уже на новой карте, когда скрипт отпустит игрока (почему не до ухода — [`ShellState::autosave_on_quiet`]).
+                scene.shell.autosave_on_quiet = Autosave::Level.enabled();
                 scene
             }
             Err(error) => {

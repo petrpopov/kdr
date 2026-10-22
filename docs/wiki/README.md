@@ -93,6 +93,10 @@
 - [`port.menu.native_size`](yolo.md#portmenunative_size) — Главное меню в родном размере
 - [`port.sound.hover_fallback`](yolo.md#portsoundhover_fallback) — Звук при наведении на кнопки
 - [`port.yolo.auto_sort`](yolo.md#portyoloauto_sort) — Автосортировка рюкзака
+- [`port.yolo.autosave_level`](yolo.md#portyoloautosave_level) — Автосейв при смене карты
+- [`port.yolo.autosave_level_name`](yolo.md#portyoloautosave_level_name) — Имя автосейва смены карты
+- [`port.yolo.autosave_turn`](yolo.md#portyoloautosave_turn) — Автосейв перед концом хода
+- [`port.yolo.autosave_turn_name`](yolo.md#portyoloautosave_turn_name) — Имя автосейва хода
 - [`port.yolo.big_squad`](yolo.md#portyolobig_squad) — Отряд больше шести
 - [`port.yolo.board_trams`](yolo.md#portyoloboard_trams) — Садиться в трамвай
 - [`port.yolo.buy_to_backpack`](yolo.md#portyolobuy_to_backpack) — Покупка сразу в рюкзак

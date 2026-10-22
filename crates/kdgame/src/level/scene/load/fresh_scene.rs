@@ -295,6 +295,8 @@ impl GameScene {
             // Игра идёт; флаг конца поднимает только акт (`wingame`/`loosegame`).
             game_ended: None,
             pending_menu: None,
+            // Ставит только переход по скрипту ([`GameScene::arrive_at_named_level`]) на прибывшей сцене.
+            autosave_on_quiet: false,
             saves_dir,
         }
     }

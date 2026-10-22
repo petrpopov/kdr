@@ -63,12 +63,29 @@ pub fn file_name(stamp: &str, attempt: u32) -> String {
     }
 }
 
+/// Пояс процесса, снятый первым вызовом [`local_offset`]: `time` отдаёт пояс только пока поток один, поэтому [`crate::run`] спрашивает его до первого потока, а позже берётся запомненный.
+static LOCAL_OFFSET: std::sync::OnceLock<Option<time::UtcOffset>> = std::sync::OnceLock::new();
+
+/// Местный пояс процесса; `None` — не определился (первый вызов пришёлся на несколько потоков).
+pub fn local_offset() -> Option<time::UtcOffset> {
+    *LOCAL_OFFSET.get_or_init(|| time::UtcOffset::current_local_offset().ok())
+}
+
+/// Сейчас по местному времени ([`local_offset`]); пояс неизвестен — UTC.
+#[must_use]
+pub fn local_now() -> time::OffsetDateTime {
+    let now = time::OffsetDateTime::now_utc();
+    local_offset().map_or(now, |offset| now.to_offset(offset))
+}
+
 /// `ГГГГ-ММ-ДД_ЧЧ-ММ-СС` местного времени; пояс не определился (или потоков уже несколько) — UTC.
 #[must_use]
 pub fn local_stamp() -> (String, &'static str) {
-    let (now, zone) = match time::UtcOffset::current_local_offset() {
-        Ok(offset) => (time::OffsetDateTime::now_utc().to_offset(offset), "местное"),
-        Err(_) => (time::OffsetDateTime::now_utc(), "UTC"),
+    let now = local_now();
+    let zone = if local_offset().is_some() {
+        "местное"
+    } else {
+        "UTC"
     };
     let format = time::macros::format_description!("[year]-[month]-[day]_[hour]-[minute]-[second]");
     (
