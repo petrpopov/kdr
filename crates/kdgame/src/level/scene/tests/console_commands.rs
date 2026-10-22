@@ -839,3 +839,40 @@ fn tab_labels_map_objects_when_the_yolo_flag_is_on() {
     );
     set_test_flag(YOLO_OBJECT_LABELS_KEY, None);
 }
+
+/// Замок объекта в перечне — теми же входами, что гейт использования `sub_566F50`: `china_town` (ремастер) несёт сейф с порогом, дверь с ключом и порогом, открытые шкафы. Интеллект «от N+1»: гейт пропускает строго больше порога.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn objects_show_the_lock_the_use_gate_checks() {
+    use crate::level::scene::world::Lock;
+    let mut scene = real_level("china_town");
+    let objects = scene.interactive_objects();
+    let lock = |name: &str| {
+        objects
+            .iter()
+            .find(|object| object.name == name)
+            .unwrap_or_else(|| panic!("{name} в перечне"))
+            .lock
+            .clone()
+    };
+    assert_eq!(
+        lock("safe_06"),
+        Some(Lock::Locked {
+            key: None,
+            wisdom: Some(20)
+        })
+    );
+    assert_eq!(
+        lock("door_08"),
+        Some(Lock::Locked {
+            key: Some("old_key".to_owned()),
+            wisdom: Some(150)
+        })
+    );
+    assert_eq!(lock("case_21"), Some(Lock::Open));
+    let out = run(&mut scene, "objects safe");
+    assert!(
+        out.contains("safe_06 — сейф, заперто (интеллект от 21)"),
+        "{out}"
+    );
+}

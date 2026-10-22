@@ -65,8 +65,26 @@ fn objects(scene: &mut GameScene, args: &[&str]) -> Reply {
     )];
     for (object, kind, metres) in rows.iter().take(LIST_LIMIT) {
         let distance = metres.map_or(String::new(), |metres| format!(", {metres:.0} м"));
+        let lock = match &object.lock {
+            None => String::new(),
+            Some(crate::level::scene::world::Lock::Open) => ", не заперто".to_owned(),
+            Some(crate::level::scene::world::Lock::Locked { key, wisdom }) => {
+                let mut ways = Vec::new();
+                if let Some(key) = key {
+                    ways.push(format!("ключ {key}"));
+                }
+                if let Some(wisdom) = wisdom {
+                    ways.push(format!("интеллект от {}", wisdom.saturating_add(1)));
+                }
+                if ways.is_empty() {
+                    ", заперто".to_owned()
+                } else {
+                    format!(", заперто ({})", ways.join(" или "))
+                }
+            }
+        };
         lines.push(format!(
-            "{} {} — {kind}{distance} ({:.0}, {:.0})",
+            "{} {} — {kind}{lock}{distance} ({:.0}, {:.0})",
             if object.plot { "★" } else { " " },
             object.name,
             object.position[0],

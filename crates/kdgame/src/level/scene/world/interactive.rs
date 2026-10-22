@@ -16,6 +16,20 @@ pub(in crate::level::scene) struct InteractiveObject {
     pub(in crate::level::scene) plot: bool,
     /// Точка размещения (первое размещение имени).
     pub(in crate::level::scene) position: [f32; 3],
+    /// Замок по гейту использования `sub_566F50` ([`crate::logic::doors::use_permission`]); `None` — у объекта замка не бывает (лифт).
+    pub(in crate::level::scene) lock: Option<Lock>,
+}
+
+/// Замок объекта, как его видит гейт использования `sub_566F50`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::level::scene) enum Lock {
+    /// Откроется у любого: порог `0` без ключа, объект уже употреблён (`sub_57A960`) или сценарный (`sscene_obj.txt` уводит мимо гейта, `sub_56CD00`).
+    Open,
+    /// Заперт. Открывает ключ `key` (расходуется) или интеллект СТРОГО больше `wisdom` (`wisdom > usewisdom`, `0x566F50`); `wisdom: None` — порога нет (`usewisdom < 0`), только ключ.
+    Locked {
+        key: Option<String>,
+        wisdom: Option<i32>,
+    },
 }
 
 impl GameScene {
@@ -30,8 +44,8 @@ impl GameScene {
             .then_some(position)
     }
 
-    /// Имена объектов, использование которых слушает сценарий (`sscene_obj.txt` этой карты и `on_use` кампании).
-    fn plot_objects(&self) -> BTreeSet<String> {
+    /// Имена объектов, использование которых слушает сценарий: `(все сюжетные, из них — из sscene_obj.txt этой карты)`; первые — ещё и `on_use` кампании.
+    fn plot_objects(&self) -> (BTreeSet<String>, BTreeSet<String>) {
         let mut names: BTreeSet<String> =
             crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                 campaign
@@ -52,19 +66,47 @@ impl GameScene {
                 )
                 .ok()
             });
+        let mut scripted_names = BTreeSet::new();
         if let Some(scripted) = scripted {
             for object in self.objects.level.iter() {
                 if scripted.is_scripted_use(&self.level.name, &object.name) {
-                    names.insert(object.name.clone());
+                    scripted_names.insert(object.name.clone());
                 }
             }
         }
-        names
+        names.extend(scripted_names.iter().cloned());
+        (names, scripted_names)
+    }
+
+    /// Замок объекта `name` теми же входами, что гейт [`Self::check_use_permission`]: ключ — у любого размещения имени, порог — у первого.
+    fn object_lock(&self, name: &str, scripted: bool) -> Lock {
+        let use_key = self
+            .objects
+            .level
+            .by_name(name)
+            .find_map(|object| object.use_key.as_deref())
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned);
+        let use_wisdom = self
+            .objects
+            .level
+            .by_name(name)
+            .map(|object| object.use_wisdom)
+            .next()
+            .unwrap_or(-1);
+        if scripted || self.objects.doors.was_used(name) || (use_wisdom == 0 && use_key.is_none()) {
+            return Lock::Open;
+        }
+        Lock::Locked {
+            key: use_key,
+            wisdom: (use_wisdom >= 0).then_some(use_wisdom),
+        }
     }
 
     /// Все объекты карты, которыми можно пользоваться, по имени; разрушенные не входят.
     pub(in crate::level::scene) fn interactive_objects(&self) -> Vec<InteractiveObject> {
-        let plot = self.plot_objects();
+        let (plot, scripted) = self.plot_objects();
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
         for object in self.objects.level.iter() {
@@ -74,7 +116,8 @@ impl GameScene {
             if self.objects.level.is_destroyed(&object.name) {
                 continue;
             }
-            let label = if self.objects.lifts.contains_key(&object.name) {
+            let lift = self.objects.lifts.contains_key(&object.name);
+            let label = if lift {
                 "Лифт".to_owned()
             } else if object.database.is_some() {
                 "Терминал".to_owned()
@@ -92,7 +135,10 @@ impl GameScene {
             let Some(position) = self.object_point(&object.name) else {
                 continue;
             };
+            let lock =
+                (!lift).then(|| self.object_lock(&object.name, scripted.contains(&object.name)));
             out.push(InteractiveObject {
+                lock,
                 plot: plot.contains(&object.name),
                 name: object.name.clone(),
                 label,
