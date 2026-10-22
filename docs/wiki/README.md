@@ -118,6 +118,7 @@
 - [`port.yolo.modern_explosions`](yolo.md#portyolomodern_explosions) — Современные взрывы
 - [`port.yolo.music_no_heavy`](yolo.md#portyolomusic_no_heavy) — Не включать тяжёлую тему боя
 - [`port.yolo.music_peace_only`](yolo.md#portyolomusic_peace_only) — Всегда мирная музыка
+- [`port.yolo.object_labels`](yolo.md#portyoloobject_labels) — Подписи объектов по Tab
 - [`port.yolo.pathfinding`](yolo.md#portyolopathfinding) — Поиск пути
 - [`port.yolo.peace_hide_move_cost`](yolo.md#portyolopeace_hide_move_cost) — Без цены хода вне боя
 - [`port.yolo.push_ally`](yolo.md#portyolopush_ally) — Подвинуть союзника

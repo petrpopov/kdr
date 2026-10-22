@@ -596,6 +596,7 @@ impl GameScene {
             journal_sign: None,
             stats: StatsOverlay::from_registry(),
             map_banner: MapBanner::default(),
+            object_labels: None,
         }
     }
 

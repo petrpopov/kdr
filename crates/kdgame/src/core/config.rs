@@ -185,6 +185,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_AUTOSAVE_TURN_KEY`], [`YOLO_AUTOSAVE_TURN_NAME_KEY`] — YOLO: автосейв в `save0` перед концом хода игрока, подпись по шаблону (`0`: нет автосейва, как в оригинале);
 /// * [`YOLO_AUTOSAVE_LEVEL_KEY`], [`YOLO_AUTOSAVE_LEVEL_NAME_KEY`] — YOLO: автосейв в `save1` при смене карты, подпись по шаблону (`0`: нет автосейва, как в оригинале);
 /// * [`YOLO_MAP_BANNER_KEY`], [`YOLO_MAP_BANNER_SECONDS_KEY`] — YOLO: надпись «Карта … загружена» вверху экрана на несколько секунд после загрузки карты (`0`: надписи нет, как в оригинале; `4` секунды);
+/// * [`YOLO_OBJECT_LABELS_KEY`] — YOLO: по Tab подписаны и объекты карты (двери, пульты, хранилища, лифты), нужные сюжету — своим цветом (`0`: только люди и техника, как в оригинале);
 /// * [`CONSOLE_ENABLED_KEY`] — консоль на тильде доступна и без режима разработчика (`0`: только в режиме разработчика);
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
@@ -251,6 +252,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     ),
     (YOLO_MAP_BANNER_KEY, Setting::Int(0)),
     (YOLO_MAP_BANNER_SECONDS_KEY, Setting::Int(4)),
+    (YOLO_OBJECT_LABELS_KEY, Setting::Int(0)),
     (PATHFINDING_KEY, Setting::Int(0)),
     (BIG_SQUAD_KEY, Setting::Int(0)),
     (CARRY_TRANSPORT_KEY, Setting::Int(0)),
@@ -405,6 +407,8 @@ pub const AUTOSAVE_LEVEL_NAME_DEFAULT: &str = "Карта DD.MM HH:mm";
 pub const YOLO_MAP_BANNER_KEY: &str = "port.yolo.map_banner";
 /// Ключ порта: сколько секунд держится надпись [`YOLO_MAP_BANNER_KEY`] ([`MAP_BANNER_SECONDS_RANGE`]).
 pub const YOLO_MAP_BANNER_SECONDS_KEY: &str = "port.yolo.map_banner_seconds";
+/// Ключ порта: YOLO «подписи объектов по Tab» — над дверями, пультами, хранилищами и лифтами, нужные сюжету другим цветом, см. [`crate::core::yolo::flag`] и `level::scene::ui::object_labels`.
+pub const YOLO_OBJECT_LABELS_KEY: &str = "port.yolo.object_labels";
 /// Допустимые значения [`YOLO_MAP_BANNER_SECONDS_KEY`], секунды; тот же диапазон у ползунка окна настроек.
 pub const MAP_BANNER_SECONDS_RANGE: std::ops::RangeInclusive<i64> = 1..=30;
 

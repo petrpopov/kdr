@@ -14,6 +14,7 @@ mod inventory_layout;
 mod journal;
 mod map_banner;
 mod messages;
+mod object_labels;
 mod overlay;
 mod say_window;
 mod screen_click;
@@ -36,6 +37,10 @@ pub(in crate::level::scene) use self::journal::*;
 pub(in crate::level::scene) use self::map_banner::BannerStyle;
 pub(in crate::level::scene) use self::map_banner::MapBanner;
 pub(in crate::level::scene) use self::messages::*;
+#[cfg(test)]
+pub(in crate::level::scene) use self::object_labels::{
+    OTHER as OBJECT_LABEL_OTHER, PLOT as OBJECT_LABEL_PLOT,
+};
 pub(in crate::level::scene) use self::screens::*;
 pub(in crate::level::scene) use self::stats_overlay::StatsOverlay;
 pub use self::trade::*;

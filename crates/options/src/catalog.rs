@@ -524,6 +524,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.music_peace_only", G::Yolo, Basic, K::Bool, D::Int(0),
         "Всегда мирная музыка", "Тема боя не включается никогда, всегда мирная музыка.",
         "Ключ порта: у оригинала такого нет (sub_50E110). Читает logic::audio::music."),
+    p("port.yolo.object_labels", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Подписи объектов по Tab", "Пока зажат Tab, подписаны не только люди и техника, но и двери, пульты, хранилища и лифты; нужные сюжету — голубым.",
+        "Ключ порта: у оригинала Tab подписывает только сущности со слотом 21 = sub_443F20 (RealEntity, Person, Vehicle; обход sub_401950); двери и пульты — DynObject без этого слота. «Сюжет» — объект из sscene_obj.txt карты или из on_use(...) кампании. Читает level::scene::ui::object_labels."),
     p("port.yolo.pathfinding", G::Yolo, Basic, K::Choice(PATHFINDING_MODES), D::Int(0),
         "Поиск пути", "Другие способы дают путь той же длины, но другой формы.",
         "Ключ порта: у оригинала один способ (sub_55A080 + sub_55A720). Проверка в коде — logic::path::PathAlgo::configured()."),
@@ -888,8 +891,8 @@ mod tests {
         );
         assert_eq!(
             real.len(),
-            original + 57,
-            "плюс пятьдесят семь ключей порта"
+            original + 58,
+            "плюс пятьдесят восемь ключей порта"
         );
     }
 

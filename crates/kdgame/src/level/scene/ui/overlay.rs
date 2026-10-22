@@ -109,7 +109,10 @@ impl GameScene {
         let cursor_hints = self.cursor_hint_quads();
         // Подписи над головами (`Tab`): шрифт `tip` тоже не назван ни одним листом интерфейса.
         self.ensure_font(crate::level::banners::FONT);
-        let banners = self.banner_overlays(width_px, height_px);
+        let mut banners = self.banner_overlays(width_px, height_px);
+        // YOLO: под Tab подписаны и объекты карты ([`Self::object_label_overlays`]).
+        self.prepare_object_labels();
+        banners.extend(self.object_label_overlays(width_px, height_px));
         // Курсорные картинки не названы ни одним виджетом `Scripts/interface/*.txt`, поэтому предзагрузка по `ui::screen_assets` их не видит — догружаем лениво, как иконку ствола в руке (`Self::load_hud_icons`).
         if let Some((logical, _)) = &cursor_quad {
             let logical = logical.clone();

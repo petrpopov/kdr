@@ -787,3 +787,55 @@ fn objects_lists_the_plot_doors_and_look_flies_to_an_object() {
     assert!(run(&mut scene, "look no_such_thing_xyz").contains("тоже нет"));
     crate::core::dev_mode::set_thread_override(None);
 }
+
+/// YOLO «подписи объектов по Tab» на яхте: под зажатым Tab с галкой перечень есть и пульт сюжета в нём помечен; без галки или без Tab — нет; отпущенный Tab сбрасывает перечень.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn tab_labels_map_objects_when_the_yolo_flag_is_on() {
+    use crate::core::config::YOLO_OBJECT_LABELS_KEY;
+    use crate::level::scene::tactical::set_test_flag;
+    let Some(base) = crate::testkit::paths::stock_dir() else {
+        crate::testkit::skip::no_data("KDR_STOCK_DIR");
+        return;
+    };
+    let mut scene = GameScene::load(Rc::new(Assets::new(base)), "m_ship").expect("m_ship");
+    set_test_flag(YOLO_OBJECT_LABELS_KEY, Some(true));
+    scene.input.pressed.tab = true;
+    let _ = scene.interface_overlay(800, 600);
+    let objects = scene.ui.object_labels.clone().expect("перечень под Tab");
+    let console = objects
+        .iter()
+        .find(|object| object.name == "console_02")
+        .expect("console_02 в перечне");
+    assert!(console.plot);
+    assert_eq!(console.label, "Информационная консоль");
+    assert!(objects
+        .iter()
+        .any(|object| object.name == "console_03" && !object.plot));
+    // Подпись проецируется туда же, куда подпись тела в той же точке.
+    for (text, colour, _, _) in scene.object_label_overlays(800, 600) {
+        assert!(!text.is_empty());
+        assert!(
+            [
+                crate::level::scene::ui::OBJECT_LABEL_PLOT,
+                crate::level::scene::ui::OBJECT_LABEL_OTHER
+            ]
+            .contains(&colour),
+            "{text}: {colour:#08x}"
+        );
+    }
+    scene.input.pressed.tab = false;
+    let _ = scene.interface_overlay(800, 600);
+    assert!(
+        scene.ui.object_labels.is_none(),
+        "отпущенный Tab сбрасывает перечень"
+    );
+    set_test_flag(YOLO_OBJECT_LABELS_KEY, Some(false));
+    scene.input.pressed.tab = true;
+    let _ = scene.interface_overlay(800, 600);
+    assert!(
+        scene.ui.object_labels.is_none(),
+        "без галки подписей объектов нет"
+    );
+    set_test_flag(YOLO_OBJECT_LABELS_KEY, None);
+}

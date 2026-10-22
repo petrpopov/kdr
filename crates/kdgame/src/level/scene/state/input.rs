@@ -140,6 +140,9 @@ pub(in crate::level::scene) struct UiRoot {
     pub(in crate::level::scene) stats: StatsOverlay,
     /// YOLO: надпись «Карта … загружена» вверху экрана ([`MapBanner`]).
     pub(in crate::level::scene) map_banner: MapBanner,
+    /// YOLO: перечень объектов для подписей по Tab; `None` — Tab отпущен ([`GameScene::prepare_object_labels`]).
+    pub(in crate::level::scene) object_labels:
+        Option<Vec<crate::level::scene::world::InteractiveObject>>,
 }
 
 /// Стрелка `up`/`down` текстбокса, зажатая мышью: `{ДИЗ}` `sub_487920` шлёт шаг на нажатие (событие 2) и на удержание (событие 4), частота — [`crate::logic::text_scroll::REPEAT_SECONDS`].
