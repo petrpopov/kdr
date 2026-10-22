@@ -87,10 +87,13 @@ impl GameScene {
     /// Катсцена гасит тот же флаг: конструктор `ScriptSceneScreen` — `push 0; call sub_47B860` ({ДИЗ 0x47499D}), деструктор возвращает — `push 1; call sub_47B860` ({ДИЗ 0x474B9F}); экран живёт ровно столько, сколько режим `sscene` (`sub_465E40`/`sub_464790`).
     fn game_mouse_cursor_drawn(&self) -> bool {
         use crate::logic::screens::GameScreenState;
-        !matches!(
-            self.ui.screens.current(),
-            GameScreenState::HiddenMovement | GameScreenState::Panic
-        ) && (self.ui.scene_mode.screen().is_none() || self.modal_window_open())
+        // Порт: пока ОС показывает свою стрелку (указатель вне окна, окно без фокуса), второй курсор не рисуется ([`InputState::os_pointer_shown`]).
+        !self.input.os_pointer_shown
+            && !matches!(
+                self.ui.screens.current(),
+                GameScreenState::HiddenMovement | GameScreenState::Panic
+            )
+            && (self.ui.scene_mode.screen().is_none() || self.modal_window_open())
     }
 
     /// {ОТСТ владелец} Окно реплики и вопрос да/нет, поднятые внутри катсцены, ловят мышь, поэтому курсор над ними виден, хотя сам экран катсцены его гасит (`sub_4748A0`: `sub_47B860(0)`).

@@ -223,7 +223,25 @@ impl GpuScene for GameScene {
             UiEvent::MouseButton { state, button } => self.on_mouse_button(state, button),
             UiEvent::CursorPosition { physical } => self.on_cursor_moved(physical),
             UiEvent::Wheel(delta) => self.on_wheel(delta),
-            UiEvent::Focused(false) => self.on_focus_lost(),
+            UiEvent::Focused(false) => {
+                self.note_os_pointer(true, "окно без фокуса");
+                self.on_focus_lost()
+            }
+            UiEvent::Focused(true) => {
+                self.note_os_pointer(false, "окно в фокусе");
+                SceneCmd::Redraw
+            }
+            UiEvent::PointerInside(inside) => {
+                self.note_os_pointer(
+                    !inside,
+                    if inside {
+                        "указатель вернулся в окно"
+                    } else {
+                        "указатель вышел из окна"
+                    },
+                );
+                SceneCmd::Redraw
+            }
             // Смена фактора окна (перетащили на другой монитор) приходит раньше кадра, а раскладка по событию ([`Self::layout_overlays`], клик по открытому экрану) идёт в логическом холсте:
             // [`InputState::ui_scale`] обновляется немедленно. Единственный писатель — этот матч; тела swallow-веток (`Self::pump_*`) событий не трогают.
             UiEvent::ScaleFactorChanged { scale_factor, .. } => {
@@ -305,6 +323,22 @@ impl GpuScene for GameScene {
 }
 
 impl GameScene {
+    /// Видна ли сейчас стрелка ОС вместо курсора игры ([`InputState::os_pointer_shown`]); смена пишется в журнал — по нему видно, откуда взялся второй курсор.
+    fn note_os_pointer(&mut self, shown: bool, why: &str) {
+        if self.input.os_pointer_shown != shown {
+            eprintln!(
+                "kdrport level {}: курсор: {why} -- {}",
+                self.level.name,
+                if shown {
+                    "стрелка ОС, курсор игры спрятан"
+                } else {
+                    "курсор игры"
+                }
+            );
+        }
+        self.input.os_pointer_shown = shown;
+    }
+
     /// Повесить над только что загруженным уровнем экран загрузки, который его грузил: `last_frame` — последний показанный кадр экрана. Снимется сам на третьем тике ([`crate::shell::loading_screen::LoadingHold`]); до того кадр уровня не рисуется.
     /// Зовёт тот, кто показывал экран (`LoadingScene`, переход через выход, `level(X)`/`movie(X, L)`).
     pub fn hold_loading_screen(&mut self, last_frame: Canvas) {

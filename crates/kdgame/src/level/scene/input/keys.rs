@@ -139,6 +139,7 @@ mod tests {
             keymap: SceneKeymap::default(),
             pressed: PressedKeys::default(),
             captured: false,
+            os_pointer_shown: false,
             double_click: crate::level::double_click::DoubleClick::default(),
             frame_size: (0, 0),
             ui_scale: 1,

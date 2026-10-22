@@ -8,6 +8,8 @@ pub(in crate::level::scene) struct InputState {
     pub(in crate::level::scene) keymap: SceneKeymap,
     pub(in crate::level::scene) pressed: PressedKeys,
     pub(in crate::level::scene) captured: bool,
+    /// Стрелка ОС сейчас видна вместо курсора игры: указатель вне окна ([`UiEvent::PointerInside`]: выехала строка меню или Dock полноэкранного окна, второй монитор) или окно без фокуса (Cmd-Tab). Тогда игра свой курсор не рисует — иначе на экране два курсора. {ОТСТ порта}: у оригинала окно DirectInput держит мышь эксклюзивно, стрелки ОС над игрой не бывает.
+    pub(in crate::level::scene) os_pointer_shown: bool,
     /// Детектор пары кликов ≙ `CMouse` оригинала ([`crate::level::double_click`]).
     /// Обновляется на каждое нажатие левой кнопки до разбора: пара живёт на МЫШИ, а не на виджете.
     pub(in crate::level::scene) double_click: crate::level::double_click::DoubleClick,

@@ -1501,3 +1501,34 @@ fn the_hack_cursor_lasts_only_while_h_is_held_and_esc_drops_the_sticky_bit_first
         "выбор снимает только следующий `Esc`"
     );
 }
+
+/// Указатель ушёл из окна (выехала строка меню или Dock полноэкранного окна) или окно потеряло фокус: ОС показывает свою стрелку, и курсор игры не рисуется — иначе на экране два курсора. Вернулся — курсор игры снова на месте.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_game_cursor_hides_while_the_os_arrow_is_shown() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let mut ctx = crate::testkit::ctx();
+    let quads = |scene: &mut GameScene| scene.interface_overlay(800, 600).quads.len();
+    // Курсор игры стоит посреди кадра (его сеет первый `render`, которого у теста нет); первый кадр догружает картинку курсора, меряется второй.
+    scene.input.cursor_screen = Some((400.0, 300.0));
+    let _ = quads(&mut scene);
+    let inside = quads(&mut scene);
+    scene.on_event(UiEvent::PointerInside(false), &mut ctx);
+    assert!(scene.input.os_pointer_shown);
+    let outside = quads(&mut scene);
+    assert!(
+        outside < inside,
+        "без курсора игры квадов меньше: {outside} < {inside}"
+    );
+    scene.on_event(UiEvent::PointerInside(true), &mut ctx);
+    assert_eq!(
+        quads(&mut scene),
+        inside,
+        "указатель вернулся — курсор снова рисуется"
+    );
+    scene.on_event(UiEvent::Focused(false), &mut ctx);
+    assert!(scene.input.os_pointer_shown, "окно без фокуса — стрелка ОС");
+    scene.on_event(UiEvent::Focused(true), &mut ctx);
+    assert!(!scene.input.os_pointer_shown);
+}

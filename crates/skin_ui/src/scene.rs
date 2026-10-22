@@ -76,6 +76,11 @@ pub enum UiEvent {
         physical_size: (u32, u32),
     },
     Focused(bool),
+    /// The OS pointer entered (`true`) or left (`false`) the window's content area. On macOS a
+    /// borderless-fullscreen window loses the pointer to the revealed menu bar, the Dock or a
+    /// second display; the OS arrow is visible there, so a scene drawing its own cursor should
+    /// stop drawing it until the pointer is back.
+    PointerInside(bool),
     /// The CURRENT state of the modifier keys, as the platform knows it — not an edge.
     ///
     /// winit reports this whenever the modifier set changes, including when a window regains the

@@ -563,6 +563,15 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         self.apply_cursor();
     }
 
+    /// Снова спрятать стрелку ОС, если сцена рисует свой курсор. На macOS winit прячет стрелку прозрачной «зоной курсора» окна (`resetCursorRects`) и пересобирает зону, только когда видимость МЕНЯЕТСЯ; вернувшийся указатель (строка меню, Dock, Cmd-Tab) иногда остаётся системной стрелкой поверх курсора игры. Переключение видимости туда-обратно заставляет AppKit пересобрать зону.
+    fn reassert_hidden_cursor(&mut self) {
+        let Some(gfx) = &self.gfx else { return };
+        if self.driver.cursor_mode() != CursorMode::Released {
+            gfx.window.set_cursor_visible(true);
+            gfx.window.set_cursor_visible(false);
+        }
+    }
+
     fn apply_cursor(&mut self) {
         let Some(gfx) = &self.gfx else { return };
         let mode = self.driver.cursor_mode();
@@ -1139,6 +1148,18 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             WindowEvent::Focused(focused) => {
                 let event = self.input.focus(focused);
                 self.dispatch(event, el);
+                if focused {
+                    self.reassert_hidden_cursor();
+                }
+                self.apply_cursor();
+            }
+            // Указатель ушёл из окна (выехала строка меню или Dock полноэкранного окна, второй монитор) и вернулся: сцена со своим курсором его не рисует, пока ОС показывает стрелку.
+            WindowEvent::CursorLeft { .. } => {
+                self.dispatch(UiEvent::PointerInside(false), el);
+            }
+            WindowEvent::CursorEntered { .. } => {
+                self.dispatch(UiEvent::PointerInside(true), el);
+                self.reassert_hidden_cursor();
                 self.apply_cursor();
             }
             // Состояние модификаторов приходит от платформы целиком, а не рёбрами: это то же
