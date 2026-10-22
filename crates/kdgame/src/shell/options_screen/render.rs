@@ -22,10 +22,10 @@ impl OptionsScreenView {
             self.render_save_load_cpu(canvas);
         }
         for index in 0..self.buttons.len() {
-            let button = &self.buttons[index];
-            if !button_visible(self.mode, self.active, button.name) {
+            if !self.button_live(index) {
                 continue;
             }
+            let button = &self.buttons[index];
             if let Some(image) = pick(&button.hotspot.images, self.draw_state(index)) {
                 canvas.blit_alpha(image, button.hotspot.rect.l, button.hotspot.rect.t);
             }
@@ -91,10 +91,10 @@ impl OptionsScreenView {
             }
         }
         for index in 0..self.buttons.len() {
-            let button = &self.buttons[index];
-            if !button_visible(self.mode, self.active, button.name) {
+            if !self.button_live(index) {
                 continue;
             }
+            let button = &self.buttons[index];
             let slot = match self.draw_state(index) {
                 HotspotState::Normal => 0,
                 HotspotState::Hover | HotspotState::Disabled => 1,

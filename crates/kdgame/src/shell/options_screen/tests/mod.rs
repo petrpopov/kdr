@@ -1035,3 +1035,40 @@ fn a_missing_data_tree_yields_no_dialog() {
         OptionsScreenView::open(&assets, OptionsMode::Options, &SystemConfig::default()).is_none()
     );
 }
+
+/// Панель сейвов накрывает вкладки, которые лежат под её листом: у «Власти Закона» с `PoLmis` лист `SaveLoad.txt` (`9,23,364,324`) накрывает вкладки (`y 62..86`), и они не рисуются и не ловят щелчок, пока панель открыта; `сохранить`/`загрузить` и нижняя пара — вне листа и живы. У ремастера лист вкладок не задевает — вкладки на месте.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_save_panel_covers_the_tabs_under_its_sheet() {
+    let config = SystemConfig::default();
+    let check = |base: PathBuf, tabs_covered: bool| {
+        let mut view =
+            OptionsScreenView::open(&Assets::new(base), OptionsMode::InGame, &config).unwrap();
+        view.active = Panel::SaveLoad;
+        for tab in ["video", "audio", "system", "camera"] {
+            assert_eq!(
+                view.visible_button_rect(tab, SCREEN_WIDTH, SCREEN_HEIGHT)
+                    .is_none(),
+                tabs_covered,
+                "{tab}"
+            );
+        }
+        for name in ["save", "load", "ok", "cancel"] {
+            assert!(
+                view.visible_button_rect(name, SCREEN_WIDTH, SCREEN_HEIGHT)
+                    .is_some(),
+                "{name}"
+            );
+        }
+        view.active = Panel::Video;
+        assert!(view
+            .visible_button_rect("video", SCREEN_WIDTH, SCREEN_HEIGHT)
+            .is_some());
+    };
+    check(crate::test_support::paths::game_dir(), false);
+    let Some(stock) = crate::testkit::paths::stock_dir() else {
+        crate::testkit::skip::no_data("KDR_STOCK_DIR");
+        return;
+    };
+    check(stock, true);
+}

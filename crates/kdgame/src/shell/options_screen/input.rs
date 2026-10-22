@@ -28,7 +28,7 @@ impl OptionsScreenView {
         }
         let mut redraw = false;
         for index in 0..self.buttons.len() {
-            if !button_visible(self.mode, self.active, self.buttons[index].name) {
+            if !self.button_live(index) {
                 continue;
             }
             let previous = self.buttons[index].hotspot.state;
@@ -104,7 +104,7 @@ impl OptionsScreenView {
         }
         let mut redraw = false;
         for index in 0..self.buttons.len() {
-            if !button_visible(self.mode, self.active, self.buttons[index].name) {
+            if !self.button_live(index) {
                 continue;
             }
             let previous = self.buttons[index].hotspot.state;
@@ -141,7 +141,7 @@ impl OptionsScreenView {
         let mut fired: Option<&'static str> = None;
         let mut redraw = dragged.is_some();
         for index in 0..self.buttons.len() {
-            if !button_visible(self.mode, self.active, self.buttons[index].name) {
+            if !self.button_live(index) {
                 continue;
             }
             // `Hotspot::on_release` поднимает `redraw` безусловно, поэтому настоящее изменение меряется по самому состоянию — иначе каждое отпускание где угодно перерисовывало бы экран.

@@ -375,13 +375,30 @@ impl OptionsScreenView {
         self.mode
     }
 
+    /// Кнопка `index` видна и ловит мышь: её пускает режим и панель ([`button_visible`]), и её не накрывает открытая панель сейвов. {ВЫВ ПОРТА} панель — ребёнок диалога, добавленный после виджетов листа `OptionsScreen`, и рисуется поверх них; у «Власти Закона» с `PoLmis` лист `SaveLoad.txt` (`9,23,364,324`) накрывает вкладки (`y 62..86`), а подложка `save.tga` непрозрачная — вкладок под ней не видно и щелчок до них не доходит. У ремастера и стока лист вкладок не задевает.
+    pub(super) fn button_live(&self, index: usize) -> bool {
+        let button = &self.buttons[index];
+        if !button_visible(self.mode, self.active, button.name) {
+            return false;
+        }
+        if self.active != Panel::SaveLoad {
+            return true;
+        }
+        let (left, top) = self.save_load_origin;
+        let (width, height) = self.save_load.sheet_size;
+        let rect = button.hotspot.rect;
+        let covered =
+            rect.l < left + width && rect.r > left && rect.t < top + height && rect.b > top;
+        !covered
+    }
+
     /// Шов headless-прогона: прямоугольник ВИДИМОЙ кнопки по имени, в пикселях кадра (после [`Self::layout`]). `None` — такой кнопки нет или она невидима в текущем режиме и на текущей панели (`button_visible`): клик по спрятанной кнопке — то же «никуда», что у оригинала, где спрятанный виджет не получает событий. От `Self::button_rect` отличается дважды: тот не фильтрует по видимости и не перекладывает диалог.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn visible_button_rect(&mut self, name: &str, width: i32, height: i32) -> Option<[i32; 4]> {
         self.layout(width, height);
-        let button = self.buttons.iter().find(|button| {
-            button.name == name && button_visible(self.mode, self.active, button.name)
-        })?;
+        let index = (0..self.buttons.len())
+            .find(|&index| self.buttons[index].name == name && self.button_live(index))?;
+        let button = &self.buttons[index];
         let rect = button.hotspot.rect;
         Some([rect.l, rect.t, rect.r, rect.b])
     }
