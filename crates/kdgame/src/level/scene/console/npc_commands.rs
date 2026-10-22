@@ -52,8 +52,8 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "look",
-        usage: "look <id>",
-        help: "навести камеру на тело (и невидимое): камера летит как обычно, тело остаётся скрытым",
+        usage: "look <id|объект>",
+        help: "навести камеру на тело (и невидимое, тело остаётся скрытым) или на объект карты по имени из objects",
         run: look,
     },
     Command {
@@ -278,9 +278,24 @@ fn pos(scene: &mut GameScene, args: &[&str]) -> Reply {
 /// Тот же перелёт, что щелчок по значку тела ([`GameScene::center_camera_on_body`], точка + метр); туман и видимость не трогаются — скрытое тело остаётся скрытым.
 fn look(scene: &mut GameScene, args: &[&str]) -> Reply {
     let [word] = args else {
-        return Err("нужен id тела: look <id> (id — в all_npcs, team)".to_owned());
+        return Err(
+            "нужен id тела или имя объекта: look <id|объект> (id — в all_npcs, team; объекты — в objects)"
+                .to_owned(),
+        );
     };
-    let number = scene.resolve_body(word)?;
+    let number = match scene.resolve_body(word) {
+        Ok(number) => number,
+        Err(body_error) => {
+            // Не тело — объект карты по имени (`objects`): камера на точку размещения, как скриптовый `camfocus`.
+            let Some(point) = scene.object_point(word) else {
+                return Err(format!(
+                    "{body_error}; объекта «{word}» на карте тоже нет (objects)"
+                ));
+            };
+            scene.center_camera_on_over(point, crate::level::camera::Camera::LOOK_AT_SECONDS);
+            return Ok(vec![format!("камера на объект {}", word.to_lowercase())]);
+        }
+    };
     let body = scene
         .try_body(number)
         .ok_or_else(|| GameScene::no_such_body(number))?;

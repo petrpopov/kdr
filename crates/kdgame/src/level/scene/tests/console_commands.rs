@@ -757,3 +757,33 @@ fn unstick_releases_a_hung_camera_take_holding_the_players_input() {
     );
     assert!(!scene.activity_in_flight());
 }
+
+/// `objects` на яхте «Власти Закона» (`m_ship`, `PoLmis`): сюжетные пульт и двери помечены звёздочкой (`sscene_obj.txt` и `on_use` кампании), `look` по имени объекта наводит камеру, а не ищет тело.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn objects_lists_the_plot_doors_and_look_flies_to_an_object() {
+    let Some(base) = crate::testkit::paths::stock_dir() else {
+        crate::testkit::skip::no_data("KDR_STOCK_DIR");
+        return;
+    };
+    let mut scene = GameScene::load(Rc::new(Assets::new(base)), "m_ship").expect("m_ship");
+    let plot = run(&mut scene, "objects plot");
+    for name in ["console_02", "door54", "door50", "door0902", "door56"] {
+        assert!(
+            plot.lines()
+                .any(|line| line.starts_with('★') && line.contains(&format!(" {name} "))),
+            "{name} не помечен сюжетным:\n{plot}"
+        );
+    }
+    assert!(
+        !plot.contains("console_03"),
+        "console_03 сценарий не слушает:\n{plot}"
+    );
+    let doors = run(&mut scene, "objects door5");
+    assert!(doors.contains("door54"), "{doors}");
+    assert!(doors.contains("дверь"), "подпись вида из str_res: {doors}");
+    let look = run(&mut scene, "look console_02");
+    assert!(look.contains("камера на объект console_02"), "{look}");
+    assert!(run(&mut scene, "look no_such_thing_xyz").contains("тоже нет"));
+    crate::core::dev_mode::set_thread_override(None);
+}

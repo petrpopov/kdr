@@ -12,6 +12,7 @@ mod draw;
 mod ids;
 mod item_commands;
 mod npc_commands;
+mod object_commands;
 
 use crate::level::scene::*;
 use winit::keyboard::KeyCode;

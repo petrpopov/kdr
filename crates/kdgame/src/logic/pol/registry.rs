@@ -455,6 +455,22 @@ fn as_value(value: i64) -> i32 {
 }
 
 impl Registry {
+    /// Объекты, чьё использование слушает хоть одно условие `on_use(<объект>)` кампании, в нижнем регистре. Имя без карты: одноимённый объект другой карты тоже попадёт.
+    #[must_use]
+    pub fn use_signal_objects(&self) -> BTreeSet<&str> {
+        self.conditions
+            .iter()
+            .filter_map(|node| match &node.kind {
+                CondKind::Signal(SignalSpec {
+                    kind: SignalKind::Use,
+                    key,
+                    ..
+                }) if !key.is_empty() => Some(key.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn files(&self) -> &[String] {

@@ -42,6 +42,7 @@ impl Registry {
             .chain(super::npc_commands::COMMANDS)
             .chain(super::item_commands::COMMANDS)
             .chain(super::campaign_commands::COMMANDS)
+            .chain(super::object_commands::COMMANDS)
         {
             registry.register(*command);
         }
@@ -115,6 +116,7 @@ const SAFE_WITHOUT_DEVELOPER_MODE: &[&str] = &[
     "echo",
     "level",
     "map",
+    "objects",
     "get",
     "find",
     "team",
