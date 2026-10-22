@@ -198,6 +198,8 @@ impl GameScene {
         // Здесь это `resync_combat_mode_silently`, затем `refresh_combat_mode` из `pump_turn_ring`: без тихого ctor-овский `combat_mode: true` читался бы как ИЗМЕНЕНИЕ на уровне с недружественным населением (`command`, `factory`, `suburbia`), и порт выдал бы полный ход ОД на входе.
         self.settle_combat_flag_on_arrival(arrival_combat_flag);
         self.pump_turn_ring();
+        // Вес и перегруз — по живому инвентарю и восстановленной силе, а не по снимку, построенному вместе с телом.
+        self.refresh_movement_of_everyone();
         self.select_on_level_entry();
         // Узел 1 из шести: `{ДИЗ 0x50C87C}` — ПОСЛЕДНИЙ содержательный шаг загрузки, прямо перед
         // полосой 100 % (порядок тот же):

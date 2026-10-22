@@ -332,6 +332,8 @@ impl GameScene {
         self.world.invalidate_gpu();
         self.pick_up_waiting_crew(&vehicles_before);
         self.enlist_spawned_squad_bodies();
+        // Снимок движения новых тел — по живой силе и инвентарю (запись героя возвращает прокачку после постройки тела).
+        self.refresh_movement_of_everyone();
         eprintln!("kdrport level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
         // Телеметрия headless-прогона: СПАВН по имени скриптовой расстановки.
         self.note_trace("spawn", None, None, format!("sys={sys_id} placed={placed}"));

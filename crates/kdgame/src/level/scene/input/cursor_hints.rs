@@ -144,6 +144,10 @@ impl GameScene {
         height: i32,
     ) -> CursorManager {
         self.refresh_cursor_pick_if_dirty();
+        // Подсказка «перегруз» и цена хода — по живому весу выбранного бойца, как у приказа идти ([`Self::start_move_along`] пересчитывает перед планом): выложенная из рюкзака вещь снимает перегруз под курсором сразу, а не после первого шага.
+        if let Some(selected) = self.world.selected {
+            self.refresh_movement_of(selected);
+        }
         let over_ui = self.cursor_over_ui(width, height);
         let manager = cursor_manager::select_manager(
             over_ui,

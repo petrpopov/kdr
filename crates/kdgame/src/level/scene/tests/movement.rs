@@ -1454,3 +1454,32 @@ fn standing_in_ground_fire_burns_every_own_turn_start_with_a_feed_line() {
         scene.debug_messages()
     );
 }
+
+/// Подсказка «перегруз» читает ЖИВОЙ вес выбранного бойца: протухший снимок (вещь выложена, сила восстановлена после постройки тела) пересчитывается на кадре курсора, а не на первом приказе идти. Живой прогон: Кэти на `c_road44_1` — «39.6 из 22.5, перегруз» до первого шага и «39.6 из 63.5» после.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_overload_hint_follows_the_live_weight_of_the_selected_fighter() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    scene.select(fighter);
+    let live = scene
+        .body(fighter)
+        .movement
+        .as_ref()
+        .expect("у бойца есть снимок движения")
+        .overloaded;
+    assert!(!live, "боец h_house не перегружен");
+    // Снимок протух: так он выглядел у Кэти до первого шага.
+    scene
+        .body_mut(fighter)
+        .movement
+        .as_mut()
+        .unwrap()
+        .overloaded = true;
+    let _ = scene.refresh_cursor_manager(800, 600);
+    assert!(
+        !scene.body(fighter).movement.as_ref().unwrap().overloaded,
+        "кадр курсора пересчитывает перегруз по живому инвентарю"
+    );
+}
