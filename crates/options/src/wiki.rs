@@ -2,8 +2,8 @@
 //! ([`crate::catalog`]) и данных справки ([`crate::help_data`]). Тест `wiki_files_are_in_sync` не даёт файлам
 //! разойтись с кодом; обновить: `UPDATE_WIKI=1 cargo test -p options wiki_files_are_in_sync`.
 use crate::catalog::{
-    self, group_options, inactive_while, yolo_section, yolo_section_is_gated, Def, Group, Kind,
-    Level, OptionDef, Origin, Status, LAUNCH_FLAGS, RETIRED_KEYS, YOLO_SECTIONS,
+    self, active_only_with, group_options, inactive_while, yolo_section, yolo_section_is_gated,
+    Def, Group, Kind, Level, OptionDef, Origin, Status, LAUNCH_FLAGS, RETIRED_KEYS, YOLO_SECTIONS,
 };
 use crate::help_data::{help, IN_GAME_WINDOW_KEYS};
 use crate::keymap;
@@ -217,6 +217,12 @@ fn render_key(out: &mut String, page: &str, def: &OptionDef) {
         related.push(format!(
             "недоступна, пока включён {}",
             key_link(page, blocker)
+        ));
+    }
+    if let Some((owner, _)) = active_only_with(def.key) {
+        related.push(format!(
+            "доступна, только пока включён {}",
+            key_link(page, owner)
         ));
     }
     if let Some(entry) = entry {

@@ -113,6 +113,8 @@
 - [`port.yolo.hide_ai_brawl`](yolo.md#portyolohide_ai_brawl) — Не показывать бой ИИ с ИИ
 - [`port.yolo.implant_extraction`](yolo.md#portyoloimplant_extraction) — Извлечение имплантов с последствиями
 - [`port.yolo.keep_vehicles`](yolo.md#portyolokeep_vehicles) — Сохранять машину
+- [`port.yolo.map_banner`](yolo.md#portyolomap_banner) — Надпись «Карта загружена»
+- [`port.yolo.map_banner_seconds`](yolo.md#portyolomap_banner_seconds) — Время надписи, с
 - [`port.yolo.modern_explosions`](yolo.md#portyolomodern_explosions) — Современные взрывы
 - [`port.yolo.music_no_heavy`](yolo.md#portyolomusic_no_heavy) — Не включать тяжёлую тему боя
 - [`port.yolo.music_peace_only`](yolo.md#portyolomusic_peace_only) — Всегда мирная музыка

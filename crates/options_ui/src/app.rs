@@ -553,8 +553,11 @@ impl OptionsApp {
         // «По экрану»: ширина и высота без ползунка (число появится, когда выбран размер из списка).
         let by_screen =
             matches!(def.key, WIDTH_KEY | HEIGHT_KEY) && self.settings.window_by_screen();
-        let blocked =
-            catalog::inactive_while(def.key).filter(|(other, _)| self.settings.flag(other));
+        let blocked = catalog::inactive_while(def.key)
+            .filter(|(other, _)| self.settings.flag(other))
+            .or_else(|| {
+                catalog::active_only_with(def.key).filter(|(owner, _)| !self.settings.flag(owner))
+            });
         let editable = matches!(def.status, Status::Applied | Status::NotApplied)
             && !matches!(def.key, "game.movies" | "game.mod")
             && blocked.is_none();

@@ -12,6 +12,7 @@ mod ingame_menu;
 mod inventory_clicks;
 mod inventory_layout;
 mod journal;
+mod map_banner;
 mod messages;
 mod overlay;
 mod say_window;
@@ -31,6 +32,9 @@ pub(in crate::level::scene) use self::helper_window::HelperForm;
 pub use self::helper_window::HelperWindowView;
 pub(in crate::level::scene) use self::implant_extraction::*;
 pub(in crate::level::scene) use self::journal::*;
+#[cfg(test)]
+pub(in crate::level::scene) use self::map_banner::BannerStyle;
+pub(in crate::level::scene) use self::map_banner::MapBanner;
 pub(in crate::level::scene) use self::messages::*;
 pub(in crate::level::scene) use self::screens::*;
 pub(in crate::level::scene) use self::stats_overlay::StatsOverlay;

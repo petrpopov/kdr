@@ -114,6 +114,7 @@ const SAFE_WITHOUT_DEVELOPER_MODE: &[&str] = &[
     "clear",
     "echo",
     "level",
+    "map",
     "get",
     "find",
     "team",
@@ -186,6 +187,12 @@ const BUILTIN: &[Command] = &[
         usage: "level",
         help: "имя уровня, фаза, число тел, выбранный боец",
         run: level,
+    },
+    Command {
+        name: "map",
+        usage: "map",
+        help: "имя текущей карты; при YOLO-надписи «Карта загружена» показывает её снова",
+        run: map,
     },
     Command {
         name: "get",
@@ -414,6 +421,19 @@ fn give_list(scene: &GameScene, filter: &str) -> Reply {
         ));
     } else if total == 0 {
         lines.push("ничего не нашлось".to_owned());
+    }
+    Ok(lines)
+}
+
+fn map(scene: &mut GameScene, _args: &[&str]) -> Reply {
+    let mut lines = vec![format!(
+        "карта «{}» ({})",
+        scene.map_title(),
+        scene.level.name
+    )];
+    if crate::level::scene::tactical::yolo_on(config::YOLO_MAP_BANNER_KEY) {
+        scene.ui.map_banner.replay();
+        lines.push("надпись показана снова".to_owned());
     }
     Ok(lines)
 }

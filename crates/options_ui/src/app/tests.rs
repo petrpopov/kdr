@@ -266,8 +266,8 @@ fn save_writes_the_games_file_and_keeps_foreign_keys() {
     assert!(text.contains("future.key \"keep\"\r\n"));
     assert_eq!(
         text.lines().count(),
-        56 - options::catalog::RETIRED_KEYS.len() + 55 + 1,
-        "реестр без снятых с поддержки, пятьдесят пять порт-ключей и один чужой"
+        56 - options::catalog::RETIRED_KEYS.len() + 57 + 1,
+        "реестр без снятых с поддержки, пятьдесят семь порт-ключей и один чужой"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

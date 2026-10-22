@@ -58,6 +58,7 @@ mod level_exit;
 mod line_of_fire;
 mod loading;
 mod machine_fire;
+mod map_banner;
 mod misc;
 mod movement;
 mod patrol_tech;

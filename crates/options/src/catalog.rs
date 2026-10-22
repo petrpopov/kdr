@@ -114,6 +114,18 @@ pub fn inactive_while(key: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// Обратная зависимость: ключ `key` правится, только пока включён ключ `.0` (иначе серый, причина — `.1`).
+#[must_use]
+pub fn active_only_with(key: &str) -> Option<(&'static str, &'static str)> {
+    match key {
+        "port.yolo.map_banner_seconds" => Some((
+            "port.yolo.map_banner",
+            "Недоступно: выключена «Надпись „Карта загружена“».",
+        )),
+        _ => None,
+    }
+}
+
 /// Разделы вкладки YOLO по порядку; последний («Затеи YOLO») серый, пока погашен `port.yolo.enabled`.
 pub const YOLO_SECTIONS: [&str; 6] = [
     "Вид",
@@ -497,6 +509,12 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.keep_vehicles", G::Yolo, Basic, K::Bool, D::Int(0),
         "Сохранять машину", "Брошенная машина, на которой ездил отряд, ждёт на том месте, где её оставили, а не возвращается на стоянку.",
         "Ключ порта: у оригинала машина живёт одну карту, при возврате таблица расстановки ставит её заново. Читает level::scene::world::transport (logic::vehicle_memory)."),
+    p("port.yolo.map_banner", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Надпись «Карта загружена»", "После загрузки карты вверху экрана на несколько секунд появляется надпись «Карта … загружена» в цветах игры.",
+        "Ключ порта: у оригинала имя карты видно только на экране загрузки (ld_loadlevel, LevelName из levels.txt/locale2). Читает level::scene::ui::map_banner."),
+    p("port.yolo.map_banner_seconds", G::Yolo, Basic, K::Int { min: 1, max: 30 }, D::Int(4),
+        "Время надписи, с", "Сколько секунд держится надпись «Карта … загружена».",
+        "Ключ порта: длительность надписи port.yolo.map_banner вместе с плавным появлением и угасанием. Читает level::scene::ui::map_banner."),
     p("port.yolo.modern_explosions", G::Yolo, Basic, K::Bool, D::Int(0),
         "Современные взрывы", "Взрывы рисуются иначе: дым ложится одним слоем и не заливает всё белым, края облака у пола мягкие, центр огня остаётся оранжевым.",
         "Ключ порта: у оригинала каждый спрайт дыма hit_grenade_smoke прибавляет к кадру src·(1−src) (blendfunc inv_dst_color one: движок путает имена, выходит SRCBLEND INVSRCCOLOR — sub_4F94F0, sub_4B2E00), пять спрайтов на взрыв (density*4+1, sub_4D7D00) и четыре взрыва на очередь battlemaster дают почти белое пятно; аддитивные слои (add, src_alpha one) обрезаются по каналам. Порт с галкой копит огонь в буфер Rgba16Float и сжимает яркость с сохранением оттенка, дым — суммой с мягким потолком (одно наложение на облако), спрайты гаснут у геометрии по глубине. Читает level::gpu::modern_fx."),
@@ -870,8 +888,8 @@ mod tests {
         );
         assert_eq!(
             real.len(),
-            original + 55,
-            "плюс пятьдесят пять ключей порта"
+            original + 57,
+            "плюс пятьдесят семь ключей порта"
         );
     }
 
