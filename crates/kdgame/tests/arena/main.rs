@@ -8,6 +8,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod camera;
 mod duel;
 mod god;
 mod lane;

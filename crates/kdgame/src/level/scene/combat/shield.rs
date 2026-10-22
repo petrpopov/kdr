@@ -311,6 +311,21 @@ impl GameScene {
             .collect()
     }
 
+    /// Шов полигона: какие тела видят брошенные камеры команды `team` ([`Self::camera_seen_bodies`]).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_camera_seen_bodies(&self, team: &str) -> Vec<usize> {
+        self.camera_seen_bodies(team)
+    }
+
+    /// Шов полигона: снять все брошенные камеры вместе с эффектами (как истечение срока).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_clear_cameras(&mut self) {
+        for visual in self.inflight.cameras.clear() {
+            self.stop_pool_effect(visual);
+        }
+    }
+
     /// Шов полигона: снять все щиты вместе с эффектами (как истечение срока).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_clear_shields(&mut self) {
