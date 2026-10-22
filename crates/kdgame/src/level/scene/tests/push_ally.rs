@@ -440,3 +440,75 @@ fn while_the_key_is_held_a_click_on_the_ground_does_not_walk() {
 fn the_push_trace_kind_is_irreversible_for_undo() {
     assert!(!REVERSIBLE_TRACE_KINDS.contains(&"push_ally"));
 }
+
+/// Не только друзья: на china_town (отряд привезён из h_house) двигаются горожане и люди нейтральных к игроку фракций (`trade_coalition`, `syndicate`), а полиция -- враг игрока по `alignment.txt` -- нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn civilians_and_neutral_factions_are_pushed_police_is_refused() {
+    on();
+    install_triggerless_campaign();
+    pin_level_rng("china_town");
+    let from = real_h_house();
+    let mut scene = GameScene::open(
+        Rc::new(Assets::new(game_dir())),
+        LoadRequest::new(LevelSource::Name("china_town"))
+            .incoming(Incoming {
+                combat_flag: None,
+                squad: from.squad().clone(),
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            })
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
+    )
+    .expect("china_town с отрядом");
+    quiet_after_load();
+    let pusher = squad_body(&scene);
+    assert!(scene.debug_select(pusher));
+    scene.debug_pin_combat_mode(Some(false));
+    let pick = |scene: &GameScene, team: &str, subteam: &str| {
+        scene
+            .bodies()
+            .find(|(_, p)| {
+                p.team == team
+                    && p.subteam == subteam
+                    && p.section == Section::People
+                    && !p.is_vehicle
+                    && p.movement.is_some()
+            })
+            .map(|(number, _)| number)
+            .unwrap_or_else(|| panic!("на china_town есть {team}/{subteam}"))
+    };
+    // Боец на открытом месте: на клетке первого горожанина (тот уходит в сторону).
+    let civilian = pick(&scene, "civilian", "");
+    let spot = scene.body(civilian).hex;
+    assert!(scene.debug_teleport_body(civilian, 0));
+    assert!(scene.debug_teleport_body(pusher, spot));
+    let pusher_hex = scene.body(pusher).hex;
+    for target in [
+        civilian,
+        pick(&scene, "enemy", "trade_coalition"),
+        pick(&scene, "enemy", "syndicate"),
+    ] {
+        let beside = free_neighbour(&scene, pusher_hex);
+        assert!(scene.debug_teleport_body(target, beside));
+        let plan = scene.plan_push(pusher, target).expect("можно подвинуть");
+        hold(&mut scene, true);
+        scene.debug_set_cursor_body(Some(target));
+        scene.debug_click_body(target);
+        assert!(scene.is_moving(), "#{target} пошёл");
+        run_walk_out(&mut scene);
+        hold(&mut scene, false);
+        assert_eq!(scene.body(target).hex, plan.to_hex, "#{target}");
+        assert!(scene.debug_teleport_body(target, 0));
+    }
+    let police = pick(&scene, "enemy", "police");
+    let beside = free_neighbour(&scene, pusher_hex);
+    assert!(scene.debug_teleport_body(police, beside));
+    assert_eq!(scene.plan_push(pusher, police), Err(PushRefusal::NotAlly));
+    off();
+}
