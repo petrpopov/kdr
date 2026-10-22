@@ -53,7 +53,11 @@ fn describe(item: &ItemInstance<'_>) -> String {
 
 fn main() {
     let base = kdr_test_paths::require_game_dir();
-    let maps = base.join("Data_unpacked/kdr_maps/Maps");
+    // `KDR_MAPS` — распакованные карты другой игры (у стока ВЗ своего `Data_unpacked` нет).
+    let maps = std::env::var_os("KDR_MAPS").map_or_else(
+        || base.join("Data_unpacked/kdr_maps/Maps"),
+        std::path::PathBuf::from,
+    );
     let only = std::env::args().nth(1);
 
     let assets = Assets::new(base.clone());
@@ -96,7 +100,15 @@ fn main() {
                 }
                 ContainerContents::Filled(filled) => {
                     if only.is_some() {
-                        println!("{}:", object.name);
+                        let at = &object.world.0;
+                        println!(
+                            "{} @ ({:.1}, {:.1}, {:.1}), wisdom {:?}:",
+                            object.name,
+                            at[12],
+                            at[13],
+                            at[14],
+                            object.storage.as_ref().map(|spec| spec.wisdom)
+                        );
                     }
                     for item in &filled.items {
                         items += 1;

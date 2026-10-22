@@ -27,6 +27,12 @@ pub(super) const COMMANDS: &[Command] = &[
         run: enemies,
     },
     Command {
+        name: "spawn",
+        usage: "spawn <sys_id>",
+        help: "поставить на карту тех, кого скрипт ставит spawn/spawnz (строки таблицы карты с пустой фазой)",
+        run: spawn,
+    },
+    Command {
         name: "all_npcs",
         usage: "all_npcs",
         help: "все живые NPC карты, и невидимые тоже",
@@ -207,6 +213,20 @@ fn enemies(scene: &mut GameScene, _args: &[&str]) -> Reply {
     roster(scene, "видимые враги", |scene, number, body| {
         !is_squad(body) && !scene.fog_hides_body(number) && scene.is_hostile_to_player(number)
     })
+}
+
+/// `spawn <sys_id>` — тот же путь, что акт `spawn`/`spawnz` ([`crate::logic::pol::world::ScriptWorld::spawn_by_sys_id`], слот 12 `sub_54B490`): ставятся строки таблицы карты с пустой фазой и этим `sys_id`. Нужна, когда сценарий уже отыграл, а тело не встало (пилот ВЗ до починки `spawn`).
+fn spawn(scene: &mut GameScene, args: &[&str]) -> Reply {
+    let [sys_id] = args else {
+        return Err("spawn <sys_id> (имя из Scripts/Spawn/<карта>.txt)".to_owned());
+    };
+    let placed = crate::logic::pol::world::ScriptWorld::spawn_by_sys_id(scene, sys_id);
+    if placed == 0 {
+        return Err(format!(
+            "{sys_id}: в таблице карты нет строки только для скрипта с таким именем, или зоне некуда ставить"
+        ));
+    }
+    Ok(vec![format!("{sys_id}: поставлено тел {placed}")])
 }
 
 fn all_npcs(scene: &mut GameScene, _args: &[&str]) -> Reply {

@@ -64,9 +64,17 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
         // `PoL::SpawnAct::execute` `0x630730`: собрать список из одного правила
         // `SpawnOnlyWithSysId(X)`, отдать слоту 12 спавнера (`sub_54B490`), поднять событие 25
         // «состав уровня изменился». Имя вне таблицы ничего не ставит и не ошибка.
-        ActVerbKind::SpawnZ => {
+        // `spawn` — тот же акт: правило `sub_6183B0` берёт оба токена (202 `spawn`, 203 `spawnz`) и
+        // ставит узлу тип 44 (`{ПСК 0x6183B0}`: `setType(44)`). {ДАН} ВЗ: `spawn(pilot)` в `aqua.act`
+        // и `m_ship.act` — пилот подводной станции и корабля, без него ордер отдать некому.
+        ActVerbKind::Spawn | ActVerbKind::SpawnZ => {
             let placed = ctx.world().spawn_by_sys_id(name);
-            eprintln!("kdrport pol: spawnz({name}) -> {placed} body(ies)");
+            let keyword = if verb == ActVerbKind::Spawn {
+                "spawn"
+            } else {
+                "spawnz"
+            };
+            eprintln!("kdrport pol: {keyword}({name}) -> {placed} body(ies)");
             // Обиды забываются на скриптовом спавн-акте: акт (`sub_630350`; его `execute` —
             // 0x630730) зовёт эмиттер произвольного кода спавнера `sub_54B1B0`, уведомление
             // `sub_5752B0` стирает контейнеры обид (`sub_575CD0`) — как построение уровня и

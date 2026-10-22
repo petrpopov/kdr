@@ -200,7 +200,7 @@ pub(super) fn arrived_squad_slots(
     let squad_bodies: Vec<usize> = if carried_poses.is_empty() {
         Vec::new()
     } else {
-        // Тот же фильтр, которым отряд отбирается на другом конце переезда (`GameScene::squad_body_indices`, `Squad::form`): при живом `incoming` строки `team == "player"` карты выброшены, это ровно приземлившиеся тела в порядке `Squad::members`.
+        // Тот же фильтр, которым отряд отбирается на другом конце переезда (`GameScene::squad_body_indices`, `Squad::form`): при живом `incoming` это приземлившиеся тела, за ними вступившие из таблицы карты — тот же порядок, что `Squad::members`.
         placements
             .iter()
             .enumerate()
@@ -337,6 +337,7 @@ pub(super) fn squad_body_links(
     squad_bodies: &[usize],
     placed_bodies: &[PlacedCharacter],
     squad_landed: usize,
+    joined_from_table: &[usize],
 ) -> (BTreeMap<usize, usize>, Vec<Option<usize>>) {
     // Связка «член отряда → тело» переезжает БЕЗ переприсвоения (номер окончательный — посадка
     // [`seat_bodies`]): `preassigned` — номера, которые тело УЖЕ носит в реестре
@@ -359,8 +360,11 @@ pub(super) fn squad_body_links(
         None => BTreeMap::new(),
     };
     let squad_member_bodies: Vec<Option<usize>> = match incoming {
-        // Приехавший отряд: член `i` — тело `landed[i]`, проход `i`; членам без клеток (`landed` короче) тела нет.
-        Some(_) => (0..squad_landed).map(Some).collect(),
+        // Приехавший отряд: член `i` — тело `landed[i]`, проход `i`; членам без клеток (`landed` короче) тела нет. За ними — вступившие из таблицы карты, в порядке `Squad::join_from_table`.
+        Some(value) => (0..value.squad.members.len())
+            .map(|index| (index < squad_landed).then_some(index))
+            .chain(joined_from_table.iter().copied().map(Some))
+            .collect(),
         // Свой отряд: [`Squad::form`] берёт строки `team == "player"` слева направо — те же индексы, что легли в реестр прохода.
         None => placed_bodies
             .iter()

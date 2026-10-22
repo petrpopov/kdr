@@ -75,6 +75,7 @@ mod shots;
 mod squad_group;
 mod stall_and_curtain;
 mod stun;
+mod table_squad_rows;
 mod throw_and_destruction;
 mod tony_join;
 mod treatment_approach;

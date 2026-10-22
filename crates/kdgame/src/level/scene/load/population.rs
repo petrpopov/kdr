@@ -191,8 +191,8 @@ pub(in crate::level::scene) fn level_population_seed(level_name: &str) -> u32 {
 /// конверсия дала бы «нет данных» отрядного бойца как двенадцать часов.
 /// # Перенос отряда
 /// `incoming` — `Some` на каждой загрузке [`GameScene::go_through_exit`]. При `Some`: собственные
-/// строки `team == "player"` уровня выпадают из населения ([`Squad::is_member`], иначе отряд
-/// задвоился бы); отряд ставится на клетки перехода ([`crate::logic::squad::land`]) ДО обычного
+/// строки `team == "player"` приехавших бойцов не ставятся (`DoNotSpawnTeammateRule`), прочие люди
+/// стороны игрока из таблицы вступают в отряд следом за приехавшими; отряд ставится на клетки перехода ([`crate::logic::squad::land`]) ДО обычного
 /// прохода из той же [`Occupancy`]: `{ДИЗ}` `sub_54DD60` `0x54E267` шлёт событие 1
 /// (`UsualLevelEnter`, `sub_5107C0` лишь пересаживает существующие тела), и только `0x54E294` зовёт
 /// `sub_549BC0`; приехавшие идут в тот же цикл видов ПЕРВЫМИ; [`PopulationAssembly::squad`] — тот
@@ -440,7 +440,7 @@ pub(in crate::level::scene) fn load_population(
         );
         all_placed.push(placed.clone());
     }
-    let squad = match incoming {
+    let mut squad = match incoming {
         Some(value) => value.squad.clone(),
         None => Squad::form(&all_placed),
     };
@@ -452,6 +452,21 @@ pub(in crate::level::scene) fn load_population(
         &mut suppressed,
         spawned,
     );
+    // Люди стороны игрока из таблицы этой карты (за приехавшими, `[squad_landed..]`) вступают в отряд следом за приехавшими.
+    let joined_from_table: Vec<usize> = if incoming.is_some() {
+        placed_bodies
+            .iter()
+            .enumerate()
+            .skip(squad_landed)
+            .filter(|(_, body)| body.section == Section::People && Squad::is_member(body))
+            .map(|(index, _)| index)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for &index in &joined_from_table {
+        squad.join_from_table(&placed_bodies[index]);
+    }
     register_level_entities(&pass_entities, &renumbered, &placed_bodies, &mut entities);
     let mut placements = build_placements(&placed_bodies, &tables);
     let (carried_poses, squad_bodies) = arrived_squad_slots(incoming, &squad, &placements);
@@ -480,6 +495,7 @@ pub(in crate::level::scene) fn load_population(
         &squad_bodies,
         &placed_bodies,
         squad_landed,
+        &joined_from_table,
     );
     // Техника садится в СВОИ слоты, как люди: номер сущности переживает карту.
     for (offset, &slot) in vehicle_links.iter().enumerate() {
@@ -861,8 +877,9 @@ fn seat_bodies_in_final_order(
         let mut stock_by_body: BTreeMap<usize, Vec<carried::Carried>> = BTreeMap::new();
         let mut renumbered: Vec<Option<usize>> = Vec::with_capacity(all_placed.len());
         for (old_index, body) in all_placed.into_iter().enumerate() {
-            // Строки «своих» из таблицы уровня выбрасываются: эти тела уже приехали, второй экземпляр рисовать нельзя.
-            if Squad::is_member(&body) {
+            // Люди стороны игрока из таблицы ОСТАЮТСЯ: приехавших бойцов проход уже не поставил (`DoNotSpawnTeammateRule`, [`register_landed_squad`]), а прочие встают за игрока, как у оригинала (крысы `bik14`/`bik22` на delichi_l3 — только из таблицы).
+            // Техника и торговцы стороны игрока по-прежнему выбрасываются — {РЕШ} порта: правило тиммейта у оригинала только для людей, повторная машина отряда не воспроизводится.
+            if Squad::is_member(&body) && body.section != Section::People {
                 renumbered.push(None);
                 continue;
             }
@@ -1007,7 +1024,7 @@ fn register_level_entities(
             // Тело выброшено фильтром «свой»: в итоговом списке его нет, значит нет места и в реестре.
             continue;
         };
-        // На карте с приехавшим отрядом сюда не доходит ни одно «своё» тело (фильтр выше), так что ветка `0x04` работает ровно на стартовой карте.
+        // «Своё» тело таблицы — на стартовой карте отряд, на карте с приехавшим отрядом — вступивший из таблицы (`joined_from_table`): оба получают сторону `0x04`.
         let body = &placed_bodies[index];
         let word = if body.section == Section::People && Squad::is_member(body) {
             entry.word().with_team(registry::TEAM_PLAYER_SQUAD)
