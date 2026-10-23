@@ -1039,16 +1039,40 @@ impl LoadStages<'_> {
         // ≙ ленивое чтение `sub_4B12D0` (флаг `0x70E790`, аксессоры `sub_4B1770`/`sub_4B17D0`/`sub_4B1830`): клип-плоскости из `Scripts/camera.txt` (поставочный: near-person 0.1 / near-free 1.0 / far 600; дефолты кода 0.1/1.0/420).
         // Оригинал читает при первом обращении, порт при загрузке сцены — тот же паттерн «прочитано один раз», что у `game.camera_speed`.
         camera.set_clip_planes(crate::level::camera::ClipPlanes::load(assets));
-        // Из того же `assembly.prepared`, который ниже уйдёт в `Self::prepared`: заимствуется до переноса, чисто CPU (`gameplay_trace_geometry`, без GPU).
-        let world_trace = gameplay_trace_geometry(prepared);
-        // Статика линии огня: то же без створок дверей (живая половина — `FireTrace` сцены).
-        let fire_world_trace = fire_trace_geometry(prepared, anim_skip_draws);
-        // Строится тут же и тогда же, чисто CPU, из того же `assembly.prepared`, до переноса в `Self::prepared`.
-        let camera_trace = camera_clearance_geometry(prepared);
-        // Собственный трейс запроса видимости: тот же момент и источник, своя маска (`vision_trace_geometry`). Дверные дроу из него уходят: живую половину несёт [`LevelData::door_vision`].
-        let vision_world_trace = vision_trace_geometry(prepared, anim_skip_draws);
-        // Геометрия под проекцию декалей (следы, кровь, пятна света): тот же момент и источник, своя маска ({ДИЗ sub_4259D0}).
-        let decal_trace = std::sync::Arc::new(decal_trace_geometry(prepared, anim_skip_draws));
+        // Пять независимых деревьев строятся параллельно: каждое читает один и тот же `prepared` и ничего не пишет, порядок треугольников в листьях задаёт сам построитель ([`WorldTrace::build`]) и от потоков не зависит.
+        // - игровая трасса (`gameplay_trace_geometry`, чисто CPU, без GPU);
+        // - статика линии огня: то же без створок дверей (живая половина — `FireTrace` сцены);
+        // - просвет камеры (`camera_clearance_geometry`);
+        // - собственный трейс запроса видимости (`vision_trace_geometry`): дверные дроу из него уходят, живую половину несёт [`LevelData::door_vision`];
+        // - геометрия под проекцию декалей (следы, кровь, пятна света): своя маска ({ДИЗ sub_4259D0}).
+        let mut world_trace = None;
+        let mut fire_world_trace = None;
+        let mut camera_trace = None;
+        let mut vision_world_trace = None;
+        let mut decal_trace = None;
+        rayon::scope(|scope| {
+            scope.spawn(|_| world_trace = Some(gameplay_trace_geometry(prepared)));
+            scope
+                .spawn(|_| fire_world_trace = Some(fire_trace_geometry(prepared, anim_skip_draws)));
+            scope.spawn(|_| camera_trace = Some(camera_clearance_geometry(prepared)));
+            scope.spawn(|_| {
+                vision_world_trace = Some(vision_trace_geometry(prepared, anim_skip_draws));
+            });
+            scope.spawn(|_| {
+                decal_trace = Some(std::sync::Arc::new(decal_trace_geometry(
+                    prepared,
+                    anim_skip_draws,
+                )));
+            });
+        });
+        let built = "rayon::scope дождался всех деревьев";
+        let (world_trace, fire_world_trace, camera_trace, vision_world_trace, decal_trace) = (
+            world_trace.expect(built),
+            fire_world_trace.expect(built),
+            camera_trace.expect(built),
+            vision_world_trace.expect(built),
+            decal_trace.expect(built),
+        );
         eprintln!(
             "kdrport level {level_name}: gameplay_trace_triangles={} vision_trace_triangles={} camera_trace_triangles={}",
             world_trace.triangle_count(),

@@ -345,8 +345,8 @@ pub(in crate::level::scene) fn build_item_kind(
             definition.map_or_else(MaterialState::default, ShaderDef::material_state);
         let base = definition.and_then(ShaderDef::base_material);
         let (name, texture) = match base {
-            Some(base) => match assets.texture_rgba(&base.texture) {
-                Ok(texture) => (base.texture.clone(), Arc::new(texture)),
+            Some(base) => match crate::level::assets::texture_shared(assets, &base.texture) {
+                Ok(texture) => (base.texture.clone(), texture),
                 Err(_) => (
                     "__kdr_checkerboard__".to_owned(),
                     Arc::new(DecodedTexture::checkerboard()),

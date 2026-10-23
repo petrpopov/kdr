@@ -411,6 +411,20 @@ fn preload_interface_pictures(
     }
 }
 
+/// Картинка интерфейса с наложенным ключом прозрачности — из кеша запуска либо декодированная и запомненная (ключ накладывается один раз). `None` — не загрузилась (отсутствие отмечает сам `texture_rgba`). Зовётся из рабочих потоков.
+fn keyed_picture(assets: &Assets, logical: &str) -> Option<Arc<DecodedTexture>> {
+    let key = format!("picture\0{}", crate::data::normalize_logical(logical));
+    if let Some(hit) = assets.memo().get_heavy::<DecodedTexture>(&key) {
+        return Some(hit);
+    }
+    let mut image = assets.texture_rgba(logical).ok()?;
+    crate::level::ui::apply_picture_color_key(&mut image);
+    let weight = image.rgba.len();
+    let image = Arc::new(image);
+    assets.memo().put_heavy(&key, Arc::clone(&image), weight);
+    Some(image)
+}
+
 /// Декодирует картинки интерфейса параллельно (rayon), накладывает ключ прозрачности там же и кладёт в ресурсы в порядке `logicals`. Возвращает число не загрузившихся. Каждая картинка декодируется отдельным заданием, потому что до кадра их сотни.
 fn load_pictures_parallel<'a>(
     assets: &Assets,
@@ -419,19 +433,14 @@ fn load_pictures_parallel<'a>(
 ) -> usize {
     use rayon::prelude::*;
     let logicals: Vec<&String> = logicals.collect();
-    let decoded: Vec<Option<DecodedTexture>> = logicals
+    let decoded: Vec<Option<Arc<DecodedTexture>>> = logicals
         .par_iter()
-        .map(|logical| {
-            assets.texture_rgba(logical).ok().map(|mut image| {
-                crate::level::ui::apply_picture_color_key(&mut image);
-                image
-            })
-        })
+        .map(|logical| keyed_picture(assets, logical))
         .collect();
     let mut missing = 0usize;
     for (logical, image) in logicals.into_iter().zip(decoded) {
         match image {
-            Some(image) => resources.insert_keyed_picture(logical, image),
+            Some(image) => resources.insert_keyed_picture(logical, DecodedTexture::clone(&image)),
             None => missing += 1,
         }
     }

@@ -159,6 +159,11 @@ where
         .collect()
 }
 
+/// Текстура из кеша запуска ([`Assets::memo`]): декодируется один раз на запуск и раздаётся через `Arc` (потолок кеша — в [`crate::data::memo`]). `logical` нормализуется здесь. Зовётся и из рабочих потоков.
+pub fn texture_shared(assets: &Assets, logical: &str) -> Result<Arc<DecodedTexture>, AssetError> {
+    cached_texture(assets, &normalize_logical(logical))
+}
+
 /// Декодированная текстура с отметкой отката расширения: что запомнить в кеше запуска.
 struct CachedTexture {
     texture: Arc<DecodedTexture>,

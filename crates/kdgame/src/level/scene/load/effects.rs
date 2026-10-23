@@ -153,6 +153,16 @@ pub(in crate::level::scene) fn resolve_event_particle_materials(
         level_diagnostics.extend(own);
         return Vec::new();
     };
+    // Спрайты всех событийных материалов декодируются разом и параллельно (кеш запуска); цикл ниже разрешает их по порядку уже готовыми.
+    let _ = crate::level::assets::decode_textures(
+        assets,
+        names.iter().filter_map(|name| {
+            shader
+                .definition(name)
+                .and_then(ShaderDef::base_material)
+                .map(|base| base.texture)
+        }),
+    );
     let resolved: Vec<ParticleMaterial> = names
         .iter()
         .filter_map(|name| {
@@ -289,8 +299,9 @@ pub(in crate::level::scene) fn resolve_effect_material(
         ));
         return None;
     };
-    match assets.texture_rgba(&base.texture) {
-        Ok(texture) => Some((texture, definition.material_state())),
+    // Спрайт из кеша запуска: декодирование дороже копии пикселей.
+    match crate::level::assets::texture_shared(assets, &base.texture) {
+        Ok(texture) => Some((DecodedTexture::clone(&texture), definition.material_state())),
         Err(error) => {
             diagnostics.insert(format!("effect sprite {:?}: {error}", base.texture));
             None
