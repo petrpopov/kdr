@@ -27,7 +27,11 @@ impl AiWorld for GameScene {
         };
         // Орудие машины — её строка `tech.txt`, а не что-то в руках.
         let has_usable_weapon = Self::body_weapon(placement, &self.level.item_tables).is_some();
-        let own_target = self.ai_target_for(body);
+        // Одна видимость врагов на тело за вызов: общая у цели и у «подойдем поближе» (трасса окклюзии — самая дорогая часть).
+        let visible = self.ai_visible_hostiles(body);
+        let own_target = visible
+            .clone()
+            .and_then(|visible| self.ai_nearest_of(body, visible));
         // `sub_5B4AC0` — набор видимых врагов ГРУППЫ, спрашивается в порядке веток `thinkBase` (только когда собственный набор пуст) и при попадании кормит тело целью: набор — номера сущностей, `FixedEnemyNode::thinkBase` берёт один как любого врага (диапазонный гейт `sub_5B6130`).
         // ПЕРВЫЙ номер — порядок обхода набора (`std::set`, по возрастанию); какого из них движок отдаёт телу, не читано — ОТСТУПЛЕНИЕ.
         // Доклад группы читают ТОЛЬКО стационарные классы: `callers sub_5B4AC0` = `sub_59CEB0`/`sub_59D950`/`sub_59E110` (`FixedEnemyNode`) и `sub_5A80B0`/`sub_5A86B0` (`|FT|`, `FixedTech`). Штурм (`sub_5A5B10`), патруль (`sub_5A00D0`/`sub_5A13D0`) и их машинные двойники берут цель только из своего зрения (`sub_5B4950`);
@@ -45,6 +49,17 @@ impl AiWorld for GameScene {
                 None
             };
         let target = own_target.or(group_target);
+        // Волна проходимости и карта занятости — одни на тело за вызов: у «подойдем поближе» и у достижимости клетки цели входы те же.
+        let needs_field = target.is_some()
+            && placement.movement.is_some()
+            && placement.current_mp.unwrap_or(0) > 0;
+        let wave = needs_field
+            .then(|| {
+                let sealed = self.world.sealed_grid.as_ref()?;
+                let occupancy = self.occupancy_for_mover(body);
+                Some(self.walker_pass_field(body, sealed, placement.hex, &occupancy))
+            })
+            .flatten();
         ai_turn::Sensed {
             // busy — ПЕР-ТЕЛЬНЫЙ вопрос: `sub_5B8750` читает слот `+0x10` КОНКРЕТНОГО узла (BUSY-кадр у узла, чья активность играет, а не у всей стороны). Глобальный ответ (`activity_in_flight()`) морозил решения ВСЕХ тел из-за ходьбы одного; ходьба тела A держит курсор на A
             // ([`crate::logic::ai_turn::AiSide::tick`] через [`AiWorld::activity_owner`]). Ходьба, доворот и выстрел — три класса одного слота, `sub_5B8750` не различает, какой в нём ([`Self::activity_owner`]).
@@ -62,16 +77,14 @@ impl AiWorld for GameScene {
             turned_onto_target: target.is_none_or(|target| self.is_aimed_at(body, target)),
             // `route_to_target` — настоящая достижимость цели волной [`Self::ai_hex_reachable`] (PassField от тела), а не «есть движение и ОД»; флуд только для тел с целью и живым бюджетом.
             // «подойдем поближе» найдёт маршрут ([`Self::ai_approach_plan`]): единственный вопрос ветки прерывания `1` у ходячих классов. Волна — только для тел с целью и живым бюджетом.
-            approach_route: target.is_some()
-                && placement.movement.is_some()
-                && placement.current_mp.unwrap_or(0) > 0
-                && self.ai_approach_plan(body).has_route(),
-            route_to_target: target.is_some()
-                && placement.movement.is_some()
-                && placement.current_mp.unwrap_or(0) > 0
-                && target
+            approach_route: wave.as_ref().is_some_and(|field| {
+                self.ai_approach_has_route(body, field, visible.unwrap_or_default())
+            }),
+            route_to_target: wave.as_ref().is_some_and(|field| {
+                target
                     .and_then(|target| self.body_hex(target))
-                    .is_some_and(|hex| self.ai_hex_reachable(body, hex)),
+                    .is_some_and(|hex| field.distance(hex).is_some())
+            }),
             // `at_home` — «тело на своей спавн-клетке» (`thinkReturn2Base` `+44/+48`, пишет конструктор класса из клетки старта; у порта [`PopulationPlacement::spawn_hex`]). Константа `true` мгновенно сваливала `Return2Base` в `Base` — состояние не жило.
             at_home: placement.hex == placement.spawn_hex,
             // Пока ничего не происходит, ходят только два патрульных поведения `ai.txt`. `fixed` стоит на месте по имени, гражданские поведения (`randomNPC`, `indifferent`, `alarmist`, боты) — свои узлы, которых порт не моделирует вовсе.

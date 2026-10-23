@@ -249,13 +249,14 @@ pub(in crate::level::scene) fn hostile_factions_in(
     other: usize,
 ) -> bool {
     // «Давить врагов»: сторона из СЛОВА записи (`sub_516670`), не из строки расстановки. Носитель принимает сторону севшего СЛОВОМ (`sub_515A30`/`sub_518F80`), строка остаётся «none», и машина со словом «игрок» не считалась враждебной никому. Четвёртый читатель того же второго хозяина (после `try_select`, `cursor_target`, `hidden_movement_candidate`).
-    let key = |number: usize| -> Option<String> {
+    // Ключи — `&str` без выделений: вопрос задаётся на каждую пару тел на каждый кадр ИИ.
+    let key = |number: usize| -> Option<&str> {
         let entry = entities.entry(number)?;
         let placement = entry.payload().placement();
         match entry.word().team() {
-            registry::TEAM_PLAYER_SQUAD => Some(alignment::PLAYER_FACTION.to_owned()),
+            registry::TEAM_PLAYER_SQUAD => Some(alignment::PLAYER_FACTION),
             registry::TEAM_ENEMY | registry::TEAM_CIVILIAN => {
-                (!placement.subteam.is_empty()).then(|| placement.subteam.clone())
+                (!placement.subteam.is_empty()).then_some(placement.subteam.as_str())
             }
             _ => None,
         }
@@ -263,14 +264,14 @@ pub(in crate::level::scene) fn hostile_factions_in(
     let (Some(subject_key), Some(other_key)) = (key(subject), key(other)) else {
         return false;
     };
-    if alignment.is_enemy(&subject_key, &other_key) {
+    if alignment.is_enemy(subject_key, other_key) {
         return true;
     }
     // Вторая половина парного запроса `sub_5767A0` — рантайм-контейнеры `EnemyDetector` (`sub_575330`, `this+68`/`this+80`): «убитый член фракции → вся фракция враг». Кампания thread-local, сцене не нужна, поэтому свободная функция читает её напрямую; без кампании (юнит-стенд) ответа нет — как прежде.
     crate::logic::campaign::peek(|campaign| {
         campaign
             .enemy_detector()
-            .is_enemy_pair(&subject_key, &other_key)
+            .is_enemy_pair(subject_key, other_key)
     })
     .unwrap_or(false)
 }
