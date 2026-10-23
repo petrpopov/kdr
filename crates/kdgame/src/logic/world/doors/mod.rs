@@ -447,7 +447,10 @@ pub type PartPose = (glam::Mat4, glam::Mat4);
 
 /// Кеш поз деталей одной сцены: на деталь — фаза (биты `f32`), для которой посчитано, и матрицы её кусков. Ключ — сама фаза, поэтому писателей состояния дверей (`set_open`, `toggle`, `force`, ход часов) отслеживать не нужно: сменилась фаза — пересчёт. Клон реестра начинает с пустого кеша.
 #[derive(Debug, Default)]
-struct PoseCache(std::cell::RefCell<Vec<Option<(u32, std::rc::Rc<[PartPose]>)>>>);
+struct PoseCache(std::cell::RefCell<Vec<Option<PoseEntry>>>);
+
+/// Фаза (биты `f32`) и позы кусков, посчитанные для неё.
+type PoseEntry = (u32, std::rc::Rc<[PartPose]>);
 
 impl Clone for PoseCache {
     fn clone(&self) -> Self {
