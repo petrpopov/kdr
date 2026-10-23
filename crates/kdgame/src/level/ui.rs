@@ -215,6 +215,11 @@ impl UiResources {
     /// Кладёт картинку в кэш, НАЛОЖИВ ключ прозрачности ([`apply_picture_color_key`]): `SurfaceMgr::Load` (`sub_4BC680`, шапка модуля) вешает `DDCKEY_SRCBLT` ровно на то, что попадает в этот кэш. Мировые текстуры идут из того же `crate::level::assets::Assets::texture_rgba`, но сюда не ложатся — ключа у них нет. Наложение здесь, а не в загрузчике, потому что загрузчик один на 2D и 3D.
     pub fn insert_picture(&mut self, logical: &str, mut image: DecodedTexture) {
         apply_picture_color_key(&mut image);
+        self.insert_keyed_picture(logical, image);
+    }
+
+    /// Кладёт картинку, к которой ключ прозрачности уже применён ([`apply_picture_color_key`]) — так её готовят параллельно при загрузке уровня ([`load_pictures_parallel`]).
+    pub fn insert_keyed_picture(&mut self, logical: &str, image: DecodedTexture) {
         self.pictures.insert(logical.to_owned(), Arc::new(image));
     }
 

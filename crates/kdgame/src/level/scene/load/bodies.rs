@@ -1,6 +1,7 @@
 //! Загрузка уровня: посадка тел, выбор клипов и пулов анимаций для людей и техники.
 
-use crate::level::assets::LevelAssets;
+use crate::data::normalize_logical;
+use crate::level::assets::{decode_textures, LevelAssets};
 use crate::level::scene::*;
 use crate::logic::placement::PopulationPlacement;
 
@@ -602,15 +603,25 @@ pub(in crate::level::scene) fn resolve_character_kind(
         }
     };
 
+    // Текстуры материалов тела декодируются разом: каждая уникальная — один раз и параллельно (куски одного скина часто делят текстуру).
+    let bases: Vec<_> = mesh
+        .pieces()
+        .iter()
+        .map(|piece| {
+            units_shader
+                .definition(&piece.material)
+                .and_then(ShaderDef::base_material)
+        })
+        .collect();
+    let decoded = decode_textures(assets, bases.iter().flatten().map(|base| &base.texture));
     let mut materials = Vec::with_capacity(mesh.pieces().len());
-    for piece in mesh.pieces() {
+    for (piece, base) in mesh.pieces().iter().zip(bases) {
         let definition = units_shader.definition(&piece.material);
         let material_state =
             definition.map_or_else(MaterialState::default, ShaderDef::material_state);
-        let base = definition.and_then(ShaderDef::base_material);
         let (texture_key, texture) = match base {
-            Some(base) => match assets.texture_rgba(&base.texture) {
-                Ok(texture) => (base.texture.clone(), texture),
+            Some(base) => match &decoded[&normalize_logical(&base.texture)] {
+                Ok(texture) => (base.texture.clone(), DecodedTexture::clone(texture)),
                 Err(error) => {
                     diagnostics.insert(format!(
                         "character material {:?}: texture {:?}: {error}",

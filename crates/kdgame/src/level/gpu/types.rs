@@ -144,8 +144,8 @@ impl PreparedStage {
 }
 
 /// Один разрешённый вход многопроходной стадии для [`PreparedLevel::from_multistage_pieces`]; разрешение текстуры ([`StageTexture::Map`](crate::level::shader::StageTexture::Map) → [`DecodedTexture`]) — дело вызывающего, как у [`PreparedLevel::from_pieces`].
-pub struct StageInput<S: AsRef<str>> {
-    pub texture: StageTextureInput<S>,
+pub struct StageInput<S: AsRef<str>, T = DecodedTexture> {
+    pub texture: StageTextureInput<S, T>,
     pub blend: BlendMode,
     pub uv_scale: [f32; 2],
     pub alpha_test: Option<f32>,
@@ -171,8 +171,9 @@ pub struct StageInput<S: AsRef<str>> {
 }
 
 /// Текстурная половина [`StageInput`].
-pub enum StageTextureInput<S: AsRef<str>> {
-    Map { key: S, texture: DecodedTexture },
+/// `T` — как хранится текстура: по значению или общей через `Arc` (одна декодированная текстура на все куски).
+pub enum StageTextureInput<S: AsRef<str>, T = DecodedTexture> {
+    Map { key: S, texture: T },
     Lightmap,
 }
 

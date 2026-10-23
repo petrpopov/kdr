@@ -1,7 +1,8 @@
 //! Загрузка уровня: статическая геометрия, размещённые меши, интерфейс, портреты, сетка.
 
 use crate::core::game_dir::GameKind;
-use crate::level::assets::LevelAssets;
+use crate::data::normalize_logical;
+use crate::level::assets::{decode_textures, LevelAssets};
 use crate::level::scene::*;
 use crate::level::shader::{BlendFactor, SecondUnitOp, SecondUnitRules, StageList, StageUvSet};
 use crate::level::ui_overlays::HiddenMovementDraw;
@@ -394,13 +395,7 @@ fn preload_interface_pictures(
     for face in &census.fonts {
         load_interface_face(assets, face, fonts, resources);
     }
-    let mut missing = 0usize;
-    for logical in &census.pictures {
-        match assets.texture_rgba(logical) {
-            Ok(image) => resources.insert_picture(logical, image),
-            Err(_) => missing += 1,
-        }
-    }
+    let missing = load_pictures_parallel(assets, census.pictures.iter(), resources);
     eprintln!(
         "kdrport interface: hud={} screens={} curtain={} pictures={}/{} fonts={} cursors={}",
         hud.is_some(),
@@ -414,6 +409,33 @@ fn preload_interface_pictures(
     if missing > 0 {
         eprintln!("kdrport interface: {missing} interface picture(s) did not load");
     }
+}
+
+/// Декодирует картинки интерфейса параллельно (rayon), накладывает ключ прозрачности там же и кладёт в ресурсы в порядке `logicals`. Возвращает число не загрузившихся. Каждая картинка декодируется отдельным заданием, потому что до кадра их сотни.
+fn load_pictures_parallel<'a>(
+    assets: &Assets,
+    logicals: impl Iterator<Item = &'a String>,
+    resources: &mut crate::level::ui::UiResources,
+) -> usize {
+    use rayon::prelude::*;
+    let logicals: Vec<&String> = logicals.collect();
+    let decoded: Vec<Option<DecodedTexture>> = logicals
+        .par_iter()
+        .map(|logical| {
+            assets.texture_rgba(logical).ok().map(|mut image| {
+                crate::level::ui::apply_picture_color_key(&mut image);
+                image
+            })
+        })
+        .collect();
+    let mut missing = 0usize;
+    for (logical, image) in logicals.into_iter().zip(decoded) {
+        match image {
+            Some(image) => resources.insert_keyed_picture(logical, image),
+            None => missing += 1,
+        }
+    }
+    missing
 }
 
 /// Портреты, нужные мониторам персонажей этого уровня. Статическая перепись `ui::screen_assets` их не видит: у `icon` в `PersonMonitor.txt` `static_states = 0`, картинку ставит рантайм (`sub_4682A0`). Оригинал грузит её в момент построения пути; порт — все сразу при загрузке уровня, до первого кадра (их немного).
@@ -447,13 +469,7 @@ pub(in crate::level::scene) fn load_portraits<'a>(
             paths.insert(big);
         }
     }
-    let mut missing = 0usize;
-    for logical in &paths {
-        match assets.texture_rgba(logical) {
-            Ok(image) => resources.insert_picture(logical, image),
-            Err(_) => missing += 1,
-        }
-    }
+    let missing = load_pictures_parallel(assets, paths.iter(), resources);
     if missing > 0 {
         eprintln!("kdrport interface: {missing} portrait(s) did not load");
     }
@@ -509,15 +525,19 @@ pub(in crate::level::scene) fn load_level_shader_or_fallback(
 
 /// Делит кусок между быстрым однопроходным путём (свёрнутая пара base+lightmap) и общим многопроходным: материал, чей `StageList` — ровно свёрнутая пара base+lightmap либо даёт не больше одного прохода, остаётся на нетронутом legacy-пути — [`ShaderDef::base_material`]/[`ShaderDef::material_state`] уже дают верный результат (включая 19 расходящихся материалов «placeholder отражения, затем настоящая текстура», чей выбранный одиночный проход никогда не placeholder: `ShaderStage::base_material` исключает проход с `tcGen reflection`). Всё остальное, ВКЛЮЧАЯ любой материал с `tcGen reflection` где угодно (`folds_to_lightmap_pair` его больше не отбрасывает первым), идёт через [`PreparedLevel::from_multistage_pieces`], рисующий каждый проход по-настоящему.
 pub(in crate::level::scene) enum PiecePlan {
+    /// `texture` — логический путь базовой текстуры; `None` — у материала нет пригодного прохода (шахматка, диагностика уже записана).
     Legacy {
-        texture_key: String,
-        texture: DecodedTexture,
+        texture: Option<String>,
         uv_scale: [f32; 2],
     },
+    /// Текстуры стадий названы путями (`texture: ()`): декодирует их позже [`assemble_static_level_with`] один раз на уникальный путь.
     Multistage {
-        stage_inputs: Vec<StageInput<String>>,
+        stage_inputs: Vec<StageInput<String, ()>>,
     },
 }
+
+/// Ключ шахматки — подмена текстуры, которую не удалось декодировать.
+const CHECKERBOARD_KEY: &str = "__kdr_checkerboard__";
 
 /// Метка куска геометрии размещения объектов уровня: чьё это размещение в `document.object_placements` и, только у АНИМИРУЕМОЙ детали (створки двери), какая локальная матрица куска была ДО наложения матрицы записи. Сборка (`assemble_static_level`) по меткам возвращает индексы дроу: анимируемые — в [`StaticAssembly::anim_draws`] (сцена кладёт на них выборку дорожки), ВСЕ размещённые — в [`StaticAssembly::object_draws`] (разрушение опустошает их геометрию).
 #[derive(Clone, Copy, Debug)]
@@ -569,8 +589,9 @@ pub(in crate::level::scene) fn assemble_static_level_with<I>(
 where
     I: IntoIterator<Item = (RenderPiece, Floor, Option<PartTag>, [f32; 4])>,
 {
-    let mut legacy_pieces = Vec::new();
-    let mut multistage_pieces = Vec::new();
+    // Фаза 1: план каждого куска без декодирования — только пути текстур.
+    let mut legacy_planned = Vec::new();
+    let mut multistage_planned = Vec::new();
     // Метки идут ПАРАЛЛЕЛЬНО кускам каждого плана: позиция в векторе станет индексом дроу этого плана (legacy-пакеты нумеруются первыми, multipass следом).
     let mut legacy_tags: Vec<Option<PartTag>> = Vec::new();
     let mut multistage_tags: Vec<Option<PartTag>> = Vec::new();
@@ -589,20 +610,89 @@ where
             &mut tally,
         );
         match plan {
-            PiecePlan::Legacy {
-                texture_key,
-                texture,
-                uv_scale,
-            } => {
-                legacy_pieces.push((piece, texture_key, texture, uv_scale, material_state, floor));
+            PiecePlan::Legacy { texture, uv_scale } => {
+                legacy_planned.push((piece, texture, uv_scale, material_state, floor));
                 legacy_tags.push(part);
             }
             PiecePlan::Multistage { stage_inputs } => {
-                multistage_pieces.push((piece, material_state, stage_inputs, floor));
+                multistage_planned.push((piece, material_state, stage_inputs, floor));
                 multistage_tags.push(part);
             }
         }
     }
+    // Фаза 2: каждая уникальная текстура декодируется один раз, параллельно; куски делят её через `Arc`.
+    let wanted = legacy_planned
+        .iter()
+        .filter_map(|(_, texture, ..)| texture.as_deref())
+        .chain(
+            multistage_planned
+                .iter()
+                .flat_map(|(_, _, inputs, _)| inputs.iter())
+                .filter_map(|input| match &input.texture {
+                    StageTextureInput::Map { key, .. } => Some(key.as_str()),
+                    StageTextureInput::Lightmap => None,
+                }),
+        );
+    let decoded = decode_textures(assets, wanted);
+    let checkerboard = Arc::new(DecodedTexture::checkerboard());
+    // Фаза 3: в прежнем порядке кусков — счётчики и диагностика, как при декодировании по месту.
+    let resolve = |name: &str, tally: &mut AssemblyTally| -> (String, Arc<DecodedTexture>) {
+        match decoded.get(&normalize_logical(name)) {
+            Some(Ok(texture)) => (name.to_owned(), Arc::clone(texture)),
+            other => {
+                tally.fallback_count = tally.fallback_count.saturating_add(1);
+                if let Some(Err(error)) = other {
+                    tally.diagnostics.insert(format!("texture error: {error}"));
+                }
+                (CHECKERBOARD_KEY.to_owned(), Arc::clone(&checkerboard))
+            }
+        }
+    };
+    let legacy_pieces: Vec<_> = legacy_planned
+        .into_iter()
+        .map(|(piece, texture, uv_scale, material_state, floor)| {
+            let (key, texture) = match texture {
+                Some(name) => resolve(&name, &mut tally),
+                None => (CHECKERBOARD_KEY.to_owned(), Arc::clone(&checkerboard)),
+            };
+            (piece, key, texture, uv_scale, material_state, floor)
+        })
+        .collect();
+    let multistage_pieces: Vec<_> = multistage_planned
+        .into_iter()
+        .map(|(piece, material_state, inputs, floor)| {
+            let inputs = inputs
+                .into_iter()
+                .map(|input| {
+                    let texture = match input.texture {
+                        StageTextureInput::Map { key, .. } => {
+                            let (key, texture) = resolve(&key, &mut tally);
+                            StageTextureInput::Map { key, texture }
+                        }
+                        StageTextureInput::Lightmap => StageTextureInput::Lightmap,
+                    };
+                    StageInput {
+                        texture,
+                        blend: input.blend,
+                        uv_scale: input.uv_scale,
+                        alpha_test: input.alpha_test,
+                        depth_write: input.depth_write,
+                        depth_equal: input.depth_equal,
+                        clamp: input.clamp,
+                        reflection: input.reflection,
+                        no_mipmap: input.no_mipmap,
+                        rgb_gen: input.rgb_gen,
+                        alpha_gen: input.alpha_gen,
+                        tcmod: input.tcmod,
+                        zbias: input.zbias,
+                        uv_set: input.uv_set,
+                        fold: input.fold,
+                    }
+                })
+                .collect::<Vec<_>>();
+            (piece, material_state, inputs, floor)
+        })
+        .collect();
     let mut prepared =
         PreparedLevel::from_pieces(legacy_pieces, bounds).map_err(GameLoadError::Prepare)?;
     if !multistage_pieces.is_empty() {
@@ -772,21 +862,10 @@ fn plan_piece(
             tally.folded_count = tally.folded_count.saturating_add(1);
         }
         let material = definition.and_then(ShaderDef::base_material);
-        let (texture_key, texture, uv_scale) = match material {
+        let (texture, uv_scale) = match material {
             Some(material) => {
                 tally.material_count = tally.material_count.saturating_add(1);
-                match assets.texture_rgba(&material.texture) {
-                    Ok(texture) => (material.texture, texture, material.uv_scale),
-                    Err(error) => {
-                        tally.fallback_count = tally.fallback_count.saturating_add(1);
-                        tally.diagnostics.insert(format!("texture error: {error}"));
-                        (
-                            "__kdr_checkerboard__".to_owned(),
-                            DecodedTexture::checkerboard(),
-                            material.uv_scale,
-                        )
-                    }
-                }
+                (Some(material.texture), material.uv_scale)
             }
             None => {
                 tally.fallback_count = tally.fallback_count.saturating_add(1);
@@ -794,34 +873,19 @@ fn plan_piece(
                 tally
                     .diagnostics
                     .insert(format!("no usable base material {name:?}"));
-                (
-                    "__kdr_checkerboard__".to_owned(),
-                    DecodedTexture::checkerboard(),
-                    [1.0, 1.0],
-                )
+                (None, [1.0, 1.0])
             }
         };
-        PiecePlan::Legacy {
-            texture_key,
-            texture,
-            uv_scale,
-        }
+        PiecePlan::Legacy { texture, uv_scale }
     } else {
         tally.general_multipass_count = tally.general_multipass_count.saturating_add(1);
         tally.material_count = tally.material_count.saturating_add(1);
         let mut stage_inputs = Vec::with_capacity(stages.len());
         for (stage, uv_set, fold) in stages {
             let texture = match stage.texture {
-                StageTexture::Map(name) => match assets.texture_rgba(&name) {
-                    Ok(texture) => StageTextureInput::Map { key: name, texture },
-                    Err(error) => {
-                        tally.fallback_count = tally.fallback_count.saturating_add(1);
-                        tally.diagnostics.insert(format!("texture error: {error}"));
-                        StageTextureInput::Map {
-                            key: "__kdr_checkerboard__".to_owned(),
-                            texture: DecodedTexture::checkerboard(),
-                        }
-                    }
+                StageTexture::Map(name) => StageTextureInput::Map {
+                    key: name,
+                    texture: (),
                 },
                 // На уровне нет атласа (выключен или карта его не несёт): стадии не с чем сэмплировать, её отбрасывают, а не оставляют висячей ссылкой — то же структурное рассуждение, что у переключателя `lightmapped` legacy-пути.
                 StageTexture::Lightmap if !has_lightmap || !carries_lightmap_uv => {
