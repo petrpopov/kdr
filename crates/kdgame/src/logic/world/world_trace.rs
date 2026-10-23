@@ -100,6 +100,41 @@ impl Aabb {
     }
 }
 
+/// Стек обхода дерева без выделения на луч: первые 64 записи лежат в массиве (глубина дерева — десятки), остальное уходит в `Vec` и снимается первым, порядок LIFO сохранён.
+struct NodeStack {
+    inline: [usize; 64],
+    len: usize,
+    spill: Vec<usize>,
+}
+
+impl NodeStack {
+    /// Стек с одним корнем `0`.
+    fn with_root() -> Self {
+        Self {
+            inline: [0; 64],
+            len: 1,
+            spill: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, node: usize) {
+        if self.len < self.inline.len() {
+            self.inline[self.len] = node;
+            self.len += 1;
+        } else {
+            self.spill.push(node);
+        }
+    }
+
+    fn pop(&mut self) -> Option<usize> {
+        if let Some(node) = self.spill.pop() {
+            return Some(node);
+        }
+        self.len = self.len.checked_sub(1)?;
+        Some(self.inline[self.len])
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Node {
     Leaf {
@@ -212,7 +247,7 @@ impl WorldTrace {
         // Исключает оба конца. 1e-3 отрезка — меньше миллиметра на важных метровых дистанциях и всё
         // же освобождает поверхность, на которой стоит гало.
         let epsilon = 1e-3;
-        let mut stack = vec![0usize];
+        let mut stack = NodeStack::with_root();
         while let Some(index) = stack.pop() {
             match self.nodes[index] {
                 Node::Leaf { bounds, start, len } => {
@@ -246,7 +281,7 @@ impl WorldTrace {
         let overlaps = |bounds: &Aabb| {
             (0..3).all(|axis| bounds.min[axis] <= max[axis] && bounds.max[axis] >= min[axis])
         };
-        let mut stack = vec![0usize];
+        let mut stack = NodeStack::with_root();
         while let Some(index) = stack.pop() {
             match self.nodes[index] {
                 Node::Leaf { bounds, start, len } => {
@@ -308,7 +343,7 @@ impl WorldTrace {
         const NEAR_EPSILON: f32 = 1e-5;
         // `best` несёт треугольник с собой, чтобы попадание вернулось с нормалью.
         let mut best: Option<(f32, [[f32; 3]; 3])> = None;
-        let mut stack = vec![0usize];
+        let mut stack = NodeStack::with_root();
         while let Some(index) = stack.pop() {
             match self.nodes[index] {
                 Node::Leaf { bounds, start, len } => {

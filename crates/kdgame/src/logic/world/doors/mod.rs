@@ -438,6 +438,49 @@ pub struct Doors {
     used: BTreeSet<String>,
     /// Имена размещений, зарегистрированные поверх клеток grid-имени ([`Doors::alias_cells`]): один физический объект под двумя именами, состояние у них одно ([`Doors::sync_twins`]).
     aliases: BTreeSet<String>,
+    /// Позы створок для лучей видимости/огня/курсора ([`Doors::cached_poses`]).
+    poses: PoseCache,
+}
+
+/// Мировая матрица куска створки и обратная к ней.
+pub type PartPose = (glam::Mat4, glam::Mat4);
+
+/// Кеш поз деталей одной сцены: на деталь — фаза (биты `f32`), для которой посчитано, и матрицы её кусков. Ключ — сама фаза, поэтому писателей состояния дверей (`set_open`, `toggle`, `force`, ход часов) отслеживать не нужно: сменилась фаза — пересчёт. Клон реестра начинает с пустого кеша.
+#[derive(Debug, Default)]
+struct PoseCache(std::cell::RefCell<Vec<Option<(u32, std::rc::Rc<[PartPose]>)>>>);
+
+impl Clone for PoseCache {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl Doors {
+    /// Позы кусков детали номер `part` из `parts` деталей сцены в фазе `phase`: из кеша, если фаза та же бит в бит, иначе `build` и запоминание. `build` обязан быть чистой функцией детали и фазы.
+    pub fn cached_poses(
+        &self,
+        part: usize,
+        parts: usize,
+        phase: f32,
+        build: impl FnOnce() -> Vec<PartPose>,
+    ) -> std::rc::Rc<[PartPose]> {
+        let bits = phase.to_bits();
+        let mut entries = self.poses.0.borrow_mut();
+        if entries.len() != parts {
+            entries.clear();
+            entries.resize(parts, None);
+        }
+        if let Some((cached_bits, poses)) = entries.get(part).and_then(Option::as_ref) {
+            if *cached_bits == bits {
+                return std::rc::Rc::clone(poses);
+            }
+        }
+        let poses: std::rc::Rc<[PartPose]> = build().into();
+        if let Some(slot) = entries.get_mut(part) {
+            *slot = Some((bits, std::rc::Rc::clone(&poses)));
+        }
+        poses
+    }
 }
 
 impl Doors {
@@ -474,6 +517,7 @@ impl Doors {
             doors,
             used: BTreeSet::new(),
             aliases: BTreeSet::new(),
+            poses: PoseCache::default(),
         }
     }
 
@@ -543,6 +587,18 @@ impl Doors {
 
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&Door> {
+        // Ключи реестра в нижнем регистре; имена короче 64 байт приводятся на стеке, без выделения (вызывается на каждую деталь каждого луча).
+        let bytes = name.as_bytes();
+        if bytes.len() <= 64 {
+            let mut buffer = [0u8; 64];
+            let lowered = &mut buffer[..bytes.len()];
+            lowered.copy_from_slice(bytes);
+            lowered.make_ascii_lowercase();
+            // `make_ascii_lowercase` не ломает UTF-8: меняются только байты ASCII.
+            return std::str::from_utf8(lowered)
+                .ok()
+                .and_then(|key| self.doors.get(key));
+        }
         self.doors.get(&name.to_ascii_lowercase())
     }
 
