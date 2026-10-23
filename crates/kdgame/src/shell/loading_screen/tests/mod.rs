@@ -493,6 +493,8 @@ fn the_loading_seam_presents_the_stand_by_frame_every_phase_and_the_level_start_
         for stage in LoadStage::ALL {
             progress(ProgressTick::Stage(stage, 0.0));
             stages.push(stage);
+            // Present идёт не чаще раза за интервал: ждём, чтобы каждая эмиссия дошла до экрана.
+            std::thread::sleep(super::PRESENT_INTERVAL);
         }
         stages
     });
@@ -514,6 +516,30 @@ fn the_loading_seam_presents_the_stand_by_frame_every_phase_and_the_level_start_
     assert!(
         !distinct.contains(&log.prints[0].3),
         "ни один кадр экрана не равен заглушке"
+    );
+}
+
+/// Быстрые эмиссии подряд не дают Present на каждую: показаны первый кадр экрана и «Старт уровня», а состояние (полоса, текст) обновляется на каждой.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn rapid_emissions_present_only_the_first_frame_and_the_level_start() {
+    let Some(base) = game_dir() else {
+        panic!("дерево игры не смонтировано");
+    };
+    let assets = Assets::new(base);
+    let mut log = FrameLog { prints: Vec::new() };
+    with_loading_screen(&assets, "h_house", Some(&mut log), |progress| {
+        for stage in LoadStage::ALL {
+            progress(ProgressTick::Stage(stage, 0.0));
+        }
+    });
+    let shown = log.prints.len();
+    assert!((3..10).contains(&shown), "показано {shown} кадров");
+    assert_eq!(log.prints[0].2, CLEAR_COLOR, "первым идёт кадр заглушки");
+    assert_ne!(
+        log.prints[shown - 1].3,
+        log.prints[1].3,
+        "последний кадр — «Старт уровня»"
     );
 }
 

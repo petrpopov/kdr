@@ -59,8 +59,24 @@ fn exe_version(root: &Path) -> Option<String> {
         })
         .collect();
     exes.sort();
-    exes.iter()
-        .find_map(|exe| version_in_exe(&std::fs::read(exe).ok()?))
+    exes.iter().find_map(|exe| cached_version_in_exe(exe))
+}
+
+/// [`version_in_exe`] по файлу, с кешем на процесс: версию спрашивают и запуск, и игра, а разбор exe — десятки миллисекунд. Ключ — путь, размер и время изменения: заменённый exe читается заново.
+fn cached_version_in_exe(exe: &Path) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
+    static CACHE: OnceLock<Mutex<HashMap<Key, Option<String>>>> = OnceLock::new();
+    let meta = std::fs::metadata(exe).ok()?;
+    let key = (exe.to_path_buf(), meta.len(), meta.modified().ok());
+    let cache = CACHE.get_or_init(Mutex::default);
+    if let Some(hit) = cache.lock().ok()?.get(&key) {
+        return hit.clone();
+    }
+    let version = version_in_exe(&std::fs::read(exe).ok()?);
+    cache.lock().ok()?.insert(key, version.clone());
+    version
 }
 
 /// Секция PE-образа: адрес в памяти, размер и смещение сырых данных в файле.
@@ -165,12 +181,10 @@ fn version_in_exe(image: &[u8]) -> Option<String> {
 
 /// Все смещения `needle` в `haystack`.
 fn find_all(haystack: &[u8], needle: &[u8]) -> Vec<usize> {
-    haystack
-        .windows(needle.len())
-        .enumerate()
-        .filter(|(_, w)| *w == needle)
-        .map(|(i, _)| i)
-        .collect()
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    memchr::memmem::find_iter(haystack, needle).collect()
 }
 
 fn remaster_version(root: &Path) -> Option<String> {

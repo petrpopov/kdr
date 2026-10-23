@@ -2293,6 +2293,7 @@ dependencies = [
 name = "mll_fs"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "kdr_test_paths",
  "miniz_oxide",
  "regex",
@@ -2900,6 +2901,7 @@ name = "options"
 version = "0.1.0"
 dependencies = [
  "kdr_test_paths",
+ "memchr",
  "mll_core",
  "mll_fs",
 ]
