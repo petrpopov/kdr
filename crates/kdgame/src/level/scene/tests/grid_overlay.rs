@@ -176,25 +176,53 @@ fn front_grid_budget_uses_the_anchor_bodys_real_movement_not_the_fixed_placehold
     let mut scene = real_h_house();
     scene.debug_pin_combat_mode(Some(true));
     let body = squad_body(&scene);
-    let full = scene
-        .body(body)
-        .current_mp
-        .expect("у бойца отряда есть очки хода");
-    assert!(full > 1, "боец входит в уровень с запасом очков хода");
-    let front_with = |scene: &mut GameScene, mp: i32| {
-        scene.body_mut(body).current_mp = Some(mp);
-        scene.grid_overlay_layers().front.len()
+    let other = scene
+        .bodies()
+        .find(|(number, placement)| *number != body && placement.movement.is_some())
+        .map(|(number, _)| number)
+        .expect("на h_house есть второе ходячее тело");
+    let grid = scene.world.grid.clone().expect("h_house ships a grid");
+    // Дальность зоны — самый дальний её гекс в шагах от бойца, по собственной волне теста.
+    let field = {
+        let sealed = scene.world.sealed_grid.as_ref().expect("сетка");
+        let occupancy = scene.occupancy_by_hex();
+        crate::logic::path::PassField::compute(sealed, scene.body(body).hex, |at| {
+            occupancy.get(at).copied().flatten()
+        })
     };
-    let at_full = front_with(&mut scene, full);
-    let at_half = front_with(&mut scene, full / 2);
-    let at_zero = front_with(&mut scene, 0);
+    let reach_with = |scene: &mut GameScene, mp: i32| {
+        scene.body_mut(body).current_mp = Some(mp);
+        // Выбор другого и снова этого бойца: зона якоря строится заново.
+        scene.set_possess_any(true);
+        assert!(scene.debug_select(other));
+        let _ = scene.grid_overlay_layers();
+        assert!(scene.debug_select(body));
+        scene
+            .grid_overlay_layers()
+            .front
+            .iter()
+            .filter_map(|center| grid.world_to_hex(center[0], center[1]))
+            .filter_map(|hex| field.distance(hex))
+            .max()
+            .unwrap_or(0)
+    };
+    // Очки задаются в ценах клетки этого бойца: на запасе входа зона упирается в стены дома, а не в очки.
+    let per_hex = scene
+        .body(body)
+        .movement
+        .as_ref()
+        .expect("боец ходит")
+        .mp_per_hex;
+    let at_full = reach_with(&mut scene, 6 * per_hex);
+    let at_half = reach_with(&mut scene, 3 * per_hex);
+    let at_zero = reach_with(&mut scene, 0);
     assert!(
         at_half < at_full,
-        "половина очков — зона меньше: {at_half} против {at_full}"
+        "половина очков — зона ближе: {at_half} против {at_full}"
     );
     assert!(
         at_zero < at_half,
-        "без очков зона меньше, чем при половине: {at_zero} против {at_half}"
+        "без очков зона ближе, чем при половине: {at_zero} против {at_half}"
     );
 }
 

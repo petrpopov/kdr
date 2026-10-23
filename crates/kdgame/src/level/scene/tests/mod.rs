@@ -783,7 +783,10 @@ fn h_house_hex_points(scene: &mut GameScene, ctx: &mut SceneCtx<'_>) -> Vec<((i3
             continue;
         }
         move_mouse(scene, ctx, x, y);
-        if scene.cursor_target_hex() == Some(hex) {
+        // Годна только точка над картой: курсор ходьбы, а не над панелью интерфейса.
+        if scene.cursor_target_hex() == Some(hex)
+            && scene.cursor.manager == crate::logic::cursor_manager::CursorManager::Move
+        {
             found.push(((x, y), hex));
         }
     }

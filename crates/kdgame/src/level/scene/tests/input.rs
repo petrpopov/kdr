@@ -1285,14 +1285,20 @@ fn the_tab_name_label_follows_a_walking_body() {
     let ((x, y), _) = h_house_hex_points(&mut scene, &mut ctx)[0];
     jittery_click(&mut scene, &mut ctx, x, y);
     assert!(scene.is_moving());
-    for _ in 0..30 {
+    // Перед первым шагом тело может развернуться на месте: кадры идут, пока оно в пути.
+    let mut moved = false;
+    for _ in 0..600 {
         scene.tick(Duration::from_millis(16), &mut ctx);
+        if !scene.is_moving() {
+            break;
+        }
+        if label_of(&scene) != Some(before) {
+            moved = true;
+            break;
+        }
     }
-    assert!(scene.is_moving(), "боец ещё в пути");
-    let during = label_of(&scene);
-    assert_ne!(
-        during,
-        Some(before),
+    assert!(
+        moved,
         "подпись обязана ехать с телом, а не стоять на клетке старта"
     );
 }
@@ -1464,11 +1470,18 @@ fn the_game_cursor_hides_while_the_os_arrow_is_shown() {
     let mut scene = real_h_house();
     quiet_after_load();
     let mut ctx = crate::testkit::ctx();
+    // Сколько раз каждая картинка нарисована в кадре: курсор может делить картинку с интерфейсом, поэтому сравниваются количества, а не набор.
     let pictures = |scene: &mut GameScene| {
-        scene
-            .debug_interface_picture_keys()
-            .into_iter()
-            .collect::<std::collections::BTreeSet<String>>()
+        let frame = scene.interface_overlay(800, 600);
+        let mut counts = std::collections::BTreeMap::<String, usize>::new();
+        for quad in &frame.quads {
+            let key = frame.textures.get(quad.texture).map_or_else(
+                || format!("#{}", quad.texture),
+                |texture| texture.key.clone(),
+            );
+            *counts.entry(key).or_default() += 1;
+        }
+        counts
     };
     // Курсор игры стоит посреди кадра (его сеет первый `render`, которого у теста нет); первый кадр догружает картинку курсора, меряется второй.
     scene.input.cursor_screen = Some((400.0, 300.0));
@@ -1477,15 +1490,19 @@ fn the_game_cursor_hides_while_the_os_arrow_is_shown() {
     scene.on_event(UiEvent::PointerInside(false), &mut ctx);
     assert!(scene.input.os_pointer_shown);
     let outside = pictures(&mut scene);
-    let cursor: Vec<&String> = inside.difference(&outside).collect();
+    let fewer: Vec<&String> = inside
+        .iter()
+        .filter(|(key, count)| outside.get(*key).copied().unwrap_or(0) < **count)
+        .map(|(key, _)| key)
+        .collect();
     assert!(
-        !cursor.is_empty(),
+        !fewer.is_empty(),
         "без курсора игры его картинка уходит из кадра"
     );
     scene.on_event(UiEvent::PointerInside(true), &mut ctx);
-    let back = pictures(&mut scene);
-    assert!(
-        cursor.iter().all(|key| back.contains(*key)),
+    assert_eq!(
+        pictures(&mut scene),
+        inside,
         "указатель вернулся — курсор снова рисуется"
     );
     scene.on_event(UiEvent::Focused(false), &mut ctx);

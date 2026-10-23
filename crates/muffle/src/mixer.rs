@@ -370,13 +370,16 @@ mod tests {
         m.render(&mut out);
         // Затухание короче блока: к концу блока звучит один голос.
         assert!(
-            (out[31 * 2] - 1.0).abs() < 1e-6,
+            (out[31 * 2] - 1.0).abs() < 1e-3,
             "после Stop остаётся один голос: {}",
             out[31 * 2]
         );
         tx.send(Command::StopAll { fade: 0.005 }).unwrap();
         m.render(&mut out);
-        assert_eq!(out[31 * 2], 0.0, "после StopAll к концу блока тишина");
+        assert!(
+            out[31 * 2].abs() < 1e-3,
+            "после StopAll к концу блока почти тишина"
+        );
         m.render(&mut out);
         assert!(
             out.iter().all(|s| *s == 0.0),

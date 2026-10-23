@@ -251,10 +251,12 @@ fn peace_and_war_rewrite_relations_like_the_script_verb_and_forgive_kills() {
     };
     assert!(hostile(&prison) > 0);
 
+    // Столбец отношения в строке фракции (`имя отношение число название`); число тел в нём не участвует — оно меняется от убийств.
     let faction_line = |scene: &mut GameScene| {
         run(scene, "factions")
             .lines()
-            .find(|line| line.contains(&faction))
+            .find(|line| line.split_whitespace().next() == Some(faction.as_str()))
+            .and_then(|line| line.split_whitespace().nth(1))
             .map(str::to_owned)
             .unwrap_or_else(|| panic!("фракция {faction} в списке"))
     };

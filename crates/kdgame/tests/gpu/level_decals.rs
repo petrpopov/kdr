@@ -62,7 +62,7 @@ fn vertices(sprite: &ParticleSprite) -> [[f32; 3]; 3] {
 fn height_spread(sprites: &[ParticleSprite]) -> f32 {
     let heights: Vec<f32> = sprites
         .iter()
-        .flat_map(|sprite| vertices(sprite))
+        .flat_map(vertices)
         .map(|vertex| vertex[2])
         .collect();
     let low = heights.iter().copied().fold(f32::INFINITY, f32::min);

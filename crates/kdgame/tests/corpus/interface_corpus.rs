@@ -522,12 +522,11 @@ fn widget_sound_columns_come_out_at_their_shipped_counts() {
                             .cloned(),
                     );
                 }
-                Body::Static(art) => {
-                    if art.sound.is_some() {
+                Body::Static(art)
+                    if art.sound.is_some() => {
                         statics_with_click += 1;
                         names.extend(art.sound.iter().cloned());
                     }
-                }
                 _ => {}
             }
         }

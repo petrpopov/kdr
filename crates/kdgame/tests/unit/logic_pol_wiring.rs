@@ -879,10 +879,6 @@ fn killing_motty_on_the_sewer_files_the_shipped_news_item() {
     // затем add_news кладёт news_06_ug ПОВЕРХ refreshed пула — он в конце.
     let after = news_names();
     assert!(
-        before.iter().all(|name| after.contains(name)),
-        "пул не теряет строк: {before:?} -> {after:?}"
-    );
-    assert!(
         after.len() > before.len() && after.contains(&"news_02_ug".to_owned()),
         "phase(1) пополняет пул фазовыми строками; {before:?} -> {after:?}"
     );

@@ -1297,7 +1297,7 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
     let more = smallest_buffer as usize / std::mem::size_of::<GpuVertex>() + 1;
     Arc::make_mut(&mut oversized_vertex.draws)[0]
         .vertices
-        .extend(std::iter::repeat(vertex).take(more));
+        .extend(std::iter::repeat_n(vertex, more));
     assert!(matches!(
         validate(&oversized_vertex, &limits),
         Err(kdgame::level::gpu::GpuError::LimitExceeded {

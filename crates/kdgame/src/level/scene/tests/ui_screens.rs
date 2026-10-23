@@ -1162,6 +1162,8 @@ fn the_shelf_click_works_before_the_first_drawn_frame() {
     let (x, y) = {
         let mut drawn = open_the_shelf();
         let _ = drawn.debug_interface_picture_keys();
+        // Раскладка под тот же кадр 1280×720, в котором пойдёт клик.
+        drawn.layout_in_game_screens(1280, 720);
         let layout = drawn
             .inventory_layout()
             .expect("после кадра раскладка есть");
@@ -1171,9 +1173,16 @@ fn the_shelf_click_works_before_the_first_drawn_frame() {
             .flat_map(|group| group.items.iter())
             .find(|item| item.icon.ends_with("equipment/money.tga"))
             .expect("деньги лежат на полке");
+        // Прямоугольник полки — в системе листа; клик по кадру идёт с углом листа на экране.
+        let (origin_x, origin_y) = drawn
+            .ui
+            .in_game_screens
+            .get("InventoryScreen")
+            .expect("лист инвентаря загружен")
+            .origin();
         (
-            (money.rect[0] + money.rect[2]) / 2,
-            (money.rect[1] + money.rect[3]) / 2,
+            origin_x + (money.rect[0] + money.rect[2]) / 2,
+            origin_y + (money.rect[1] + money.rect[3]) / 2,
         )
     };
     let mut scene = open_the_shelf();

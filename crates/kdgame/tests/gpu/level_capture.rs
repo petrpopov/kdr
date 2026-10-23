@@ -10,9 +10,7 @@ use crate::common::gpu::test_device;
 use crate::common::{game_dir, maps_dir};
 use kdgame::data::Assets;
 use kdgame::level::camera::{Camera, CameraPose};
-use kdgame::level::gpu::{
-    FloorVisibility, GpuLevel, GpuStats, PreparedLevel,
-};
+use kdgame::level::gpu::{FloorVisibility, GpuLevel, GpuStats, PreparedLevel};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::BlendMode;
 use skin_ui::scene::GpuFrame;

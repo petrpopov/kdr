@@ -46,9 +46,15 @@ fn the_map_banner_names_the_map_in_the_games_colours() {
         output.contains(&title) && output.contains("h_house"),
         "{output}"
     );
+    // Надпись встаёт заново со следующим кадром интерфейса.
+    let _ = scene.interface_overlay(800, 600);
     assert!(
-        scene.ui.map_banner.shown_text().is_some(),
-        "надпись на экране"
+        scene
+            .ui
+            .map_banner
+            .shown_text()
+            .is_some_and(|shown| shown.contains(&title)),
+        "надпись снова на экране"
     );
     crate::core::dev_mode::set_thread_override(None);
 

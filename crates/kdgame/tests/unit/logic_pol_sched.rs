@@ -53,7 +53,7 @@ fn queue(source: &str, names: &[&str]) -> ActQueue {
 /// таблица тактов первой сцены съехала бы на восемь кадров. `SpyWorld` отвечает «тело есть» на
 /// любое имя; ветка промаха — в `logic_pol_cam.rs`.
 fn run_to_empty(queue: &mut ActQueue, dt: f32) -> u64 {
-    let mut world = SpyWorld::default();
+    let mut world = SpyWorld;
     while !queue.is_empty() {
         assert!(
             queue.frame() < FRAME_LIMIT,
@@ -608,7 +608,7 @@ fn every_world_verb_runs_to_completion_in_chain_order() {
     ";
 
     let mut queue = queue(SOURCE, &["world_verbs"]);
-    let mut spy = SpyWorld::default();
+    let mut spy = SpyWorld;
     while !queue.is_empty() {
         assert!(
             queue.frame() < FRAME_LIMIT,

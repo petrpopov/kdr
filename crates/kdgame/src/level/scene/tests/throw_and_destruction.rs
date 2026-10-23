@@ -538,7 +538,7 @@ fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
 
     let live = scene.debug_effect_systems();
     assert!(
-        live.iter().any(|name| *name == "hit_huge_g_explosion_fire"),
+        live.contains(&"hit_huge_g_explosion_fire"),
         "система взрыва гранаты играет: {live:?}"
     );
     assert!(
