@@ -47,4 +47,22 @@ impl ZipCrypto {
         self.update(plain);
         plain
     }
+
+    /// Расшифровать срез на месте: те же шаги, что и [`Self::decrypt_byte`], но ключи живут в регистрах на весь срез.
+    pub fn decrypt_in_place(&mut self, data: &mut [u8]) {
+        let (mut k0, mut k1, mut k2) = (self.k0, self.k1, self.k2);
+        for b in data {
+            let t = (k2 | 2) & 0xffff;
+            let ks = (t.wrapping_mul(t ^ 1) >> 8) as u8;
+            let plain = *b ^ ks;
+            *b = plain;
+            k0 = crc32_byte(k0, plain);
+            k1 = k1
+                .wrapping_add(k0 & 0xff)
+                .wrapping_mul(134_775_813)
+                .wrapping_add(1);
+            k2 = crc32_byte(k2, (k1 >> 24) as u8);
+        }
+        (self.k0, self.k1, self.k2) = (k0, k1, k2);
+    }
 }

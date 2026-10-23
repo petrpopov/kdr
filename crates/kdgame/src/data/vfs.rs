@@ -495,6 +495,12 @@ impl muffle::FileSource for VfsFiles {
         read_indexed_disk(&self.disk, &normalized)
             .or_else(|| self.system.read(&mll_fs::FsPath::new(&normalized)).ok())
     }
+
+    fn exists(&self, vfs_path: &str) -> bool {
+        let normalized = normalize_logical(vfs_path);
+        self.disk.contains_key(&normalized)
+            || self.system.file_exists(&mll_fs::FsPath::new(&normalized))
+    }
 }
 
 /// Путь под `base`, чьи компоненты совпадают с `normalized` без учёта регистра (при нескольких

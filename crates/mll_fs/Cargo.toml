@@ -8,6 +8,7 @@ description = "Faithful cross-platform reimplementation of the KDR engine's mll_
 
 [dependencies]
 miniz_oxide.workspace = true
+crc32fast.workspace = true
 regex.workspace = true
 thiserror.workspace = true
 

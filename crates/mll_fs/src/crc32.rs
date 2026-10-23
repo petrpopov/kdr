@@ -30,11 +30,8 @@ pub fn crc32_byte(crc: u32, b: u8) -> u32 {
 
 /// CRC-32 of a buffer (pre/post-conditioned with 0xFFFFFFFF, as ZIP stores it).
 pub fn crc32(data: &[u8]) -> u32 {
-    let mut c = 0xFFFF_FFFFu32;
-    for &b in data {
-        c = crc32_byte(c, b);
-    }
-    c ^ 0xFFFF_FFFF
+    // Табличный/SIMD-расчёт крейта: на килобайтах в десятки раз быстрее побайтного.
+    crc32fast::hash(data)
 }
 
 #[cfg(test)]
@@ -44,5 +41,12 @@ mod tests {
     fn known_vector() {
         // CRC-32 of "123456789" is the canonical 0xCBF43926.
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        // Побайтный расчёт шифра даёт то же значение, что и быстрый.
+        let data: Vec<u8> = (0..1000u32).map(|i| (i * 31 + 7) as u8).collect();
+        let slow = data
+            .iter()
+            .fold(0xFFFF_FFFFu32, |c, &b| super::crc32_byte(c, b))
+            ^ 0xFFFF_FFFF;
+        assert_eq!(crc32(&data), slow);
     }
 }
