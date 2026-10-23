@@ -3,7 +3,7 @@
 //! разойтись с кодом; обновить: `UPDATE_WIKI=1 cargo test -p options wiki_files_are_in_sync`.
 use crate::catalog::{
     self, group_options, yolo_section, yolo_section_is_gated, Def, Group, Kind, Level, OptionDef,
-    LAUNCH_FLAGS, RETIRED_KEYS, YOLO_SECTIONS,
+    LAUNCH_FLAGS, YOLO_SECTIONS,
 };
 use crate::help_data::{help, Apply};
 use crate::keymap;
@@ -13,8 +13,8 @@ use std::fmt::Write as _;
 /// Где лежит справка в сети: по ссылке `…/<страница>.md#<якорь>` открывается раздел ключа.
 pub const WIKI_BASE_URL: &str = "https://github.com/petrpopov/kdr/blob/master/docs/wiki/";
 
-/// Группы, у которых есть страница справки (все, у кого есть ключи).
-pub const WIKI_GROUPS: [Group; 8] = [
+/// Группы, у которых есть страница справки (служебные ключи `Legacy` в справку не попадают).
+pub const WIKI_GROUPS: [Group; 7] = [
     Group::Video,
     Group::Sound,
     Group::Input,
@@ -22,7 +22,6 @@ pub const WIKI_GROUPS: [Group; 8] = [
     Group::Camera,
     Group::Interface,
     Group::Yolo,
-    Group::Legacy,
 ];
 
 /// Имя страницы группы (без `.md`).
@@ -53,7 +52,9 @@ pub fn help_anchor(key: &str) -> String {
 /// Страница справки ключа: `video.md`.
 #[must_use]
 pub fn help_page(key: &str) -> Option<String> {
-    catalog::find(key).map(|def| format!("{}.md", group_slug(def.group)))
+    catalog::find(key)
+        .filter(|def| WIKI_GROUPS.contains(&def.group))
+        .map(|def| format!("{}.md", group_slug(def.group)))
 }
 
 /// Ссылка на раздел справки ключа (для окна настроек): `https://github.com/petrpopov/kdr/blob/master/docs/wiki/video.md#portwindowwidth`.
@@ -200,9 +201,6 @@ fn render_group(group: Group) -> String {
     if group == Group::Input {
         out.push_str(&render_keys_section());
     }
-    if group == Group::Legacy {
-        out.push_str(&render_retired());
-    }
     out.truncate(out.trim_end().len());
     out.push('\n');
     out
@@ -251,15 +249,6 @@ fn render_keys_section() -> String {
             def.label,
             keys
         );
-    }
-    out
-}
-
-fn render_retired() -> String {
-    let mut out = String::from("## Снятые с поддержки ключи оригинала\n\n");
-    out.push_str("Ключи устаревшего железа и ключи, которые ни на что не влияют: при чтении файла игнорируются, при записи пропадают.\n\n");
-    for key in RETIRED_KEYS {
-        let _ = writeln!(out, "- `{key}`");
     }
     out
 }
@@ -391,7 +380,7 @@ mod tests {
 
     #[test]
     fn every_group_with_keys_has_a_page() {
-        for def in OPTIONS {
+        for def in OPTIONS.iter().filter(|d| d.group != Group::Legacy) {
             assert!(
                 WIKI_GROUPS.contains(&def.group),
                 "{}: группа без страницы",
@@ -418,7 +407,10 @@ mod tests {
     fn every_key_section_and_link_target_exists_in_the_files() {
         let files = render_wiki();
         for def in OPTIONS {
-            let page = help_page(def.key).unwrap();
+            let Some(page) = help_page(def.key) else {
+                assert_eq!(def.group, Group::Legacy, "{}: нет страницы", def.key);
+                continue;
+            };
             let text = &files.iter().find(|(name, _)| *name == page).unwrap().1;
             assert!(
                 text.contains(&format!("\n### {}\n", def.key)),

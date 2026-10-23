@@ -1,8 +1,8 @@
 //! Окно `Options`: вкладки по смыслу, кнопки ОК/Применить/Отмена/Запуск игры.
 //!
 //! Набор опций и их границы — из каталога (`options::catalog`), UI ничего не придумывает: что
-//! попало в окно, определяет каталог (видны основные; редкие и устаревшие — только с ключом
-//! запуска `--all`, с именем ключа, описанием и статусом).
+//! попало в окно, определяет каталог (служебные ключи не показываются; с ключом
+//! запуска `--all` у опций видны имя ключа и умолчание).
 use crate::launcher::{self, LaunchPrefs};
 use crate::theme;
 use eframe::egui::{self, Color32, RichText};
@@ -35,9 +35,9 @@ impl Tab {
         }
     }
 
-    /// Вкладки в порядке показа; «Устаревшее» — только с ключом запуска `--all`.
+    /// Вкладки в порядке показа (служебные ключи `Legacy` своей вкладки не имеют).
     #[must_use]
-    pub fn all(show_all: bool) -> Vec<Tab> {
+    pub fn all() -> Vec<Tab> {
         let mut tabs: Vec<Tab> = catalog::Group::TABS
             .iter()
             .map(|g| Tab::Group(*g))
@@ -45,9 +45,6 @@ impl Tab {
         tabs.push(Tab::Mods);
         tabs.push(Tab::Saves);
         tabs.push(Tab::Launch);
-        if show_all {
-            tabs.push(Tab::Group(catalog::Group::Legacy));
-        }
         tabs
     }
 }
@@ -361,7 +358,7 @@ impl OptionsApp {
         let [kdr, vz] = self.logo_textures(ui.ctx());
         ui.add_space(8.0);
         // Две картинки рядом в пропорциях 93×302; по высоте окна уменьшаются, чтобы вкладки поместились.
-        let tabs = Tab::all(self.show_all);
+        let tabs = Tab::all();
         let gap = 6.0;
         let tabs_height = tabs.len() as f32 * (theme::SIZE_TAB + 20.0) + 34.0;
         let by_width = (ui.available_width() - gap) / 2.0;

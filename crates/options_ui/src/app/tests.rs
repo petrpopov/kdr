@@ -19,7 +19,7 @@ fn app(tag: &str, show_all: bool) -> (OptionsApp, PathBuf) {
 /// Вкладка YOLO есть всегда, выключатель по умолчанию погашен.
 #[test]
 fn yolo_tab_exists_and_the_switch_defaults_off() {
-    assert!(Tab::all(false).contains(&Tab::Group(catalog::Group::Yolo)));
+    assert!(Tab::all().contains(&Tab::Group(catalog::Group::Yolo)));
     let (mut app, dir) = app("yolo", false);
     assert_eq!(app.settings.int(YOLO_KEY), 0);
     assert!(app.settings.is_default(YOLO_KEY));
@@ -184,7 +184,7 @@ fn every_tab_renders_with_and_without_all_options() {
     for show_all in [false, true] {
         let (mut app, dir) = app(&format!("render{show_all}"), show_all);
         let ctx = egui::Context::default();
-        for tab in Tab::all(true) {
+        for tab in Tab::all() {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 app.show_all = show_all;
                 match tab {
@@ -410,6 +410,5 @@ fn basic_view_shows_real_options_and_hides_legacy() {
         .collect();
     assert!(basic.contains(&"system.video.gamma"));
     assert!(basic.contains(&"system.video.reflection"));
-    assert!(!Tab::all(false).contains(&Tab::Group(catalog::Group::Legacy)));
-    assert!(Tab::all(true).contains(&Tab::Group(catalog::Group::Legacy)));
+    assert!(!Tab::all().contains(&Tab::Group(catalog::Group::Legacy)));
 }

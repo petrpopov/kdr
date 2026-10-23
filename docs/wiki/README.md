@@ -132,15 +132,6 @@
 - [`port.yolo.voice_miss_chance`](yolo.md#portyolovoice_miss_chance) — Реплика после промахов, % от обычного
 - [`port.yolo.voice_one_at_a_time`](yolo.md#portyolovoice_one_at_a_time) — Одна фоновая фраза за раз
 
-### [Служебное и устаревшее](legacy.md)
-
-Служебные ключи: обычно их не правят руками.
-
-- [`game.mod`](legacy.md#gamemod) — Модификация
-- [`game.movies`](legacy.md#gamemovies) — Просмотренные ролики (маска)
-- [`port.overlay.fps_shown`](legacy.md#portoverlayfps_shown) — Счётчик кадров показан
-- [`port.overlay.stats_shown`](legacy.md#portoverlaystats_shown) — Статистика игры показана
-
 ## Флаги запуска
 
 [Флаги запуска](launch-flags.md): флаги командной строки игры и галки окна запуска.
