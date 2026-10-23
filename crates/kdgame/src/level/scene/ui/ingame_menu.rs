@@ -143,6 +143,10 @@ impl GameScene {
 
     /// Перечитать строки слотов в ОТКРЫТУЮ панель сейвов. Меню закрыто (`options` нет) — делать нечего: перечитывание случится при открытии.
     pub(in crate::level::scene) fn refresh_save_slots(&mut self) {
+        // Меню закрыто — строки никому не нужны: прежде все восемь слотов читались с диска (и разбирались `levels.txt` с `locale2`) ради отбрасываемого результата, на каждом автосейве.
+        if self.shell.options.is_none() {
+            return;
+        }
         let rows = crate::logic::saves::slot_rows(&self.shell.saves_dir, &self.level.assets);
         if let Some(view) = self.shell.options.as_mut() {
             view.refresh_save_slots(rows.to_vec());
