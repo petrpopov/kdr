@@ -174,10 +174,7 @@ impl OptionsApp {
             ui.heading("Клавиши");
             super::help_link(ui, &keys_help_url(), "клавиши");
         });
-        rows::hint(
-            ui,
-            "«Назначить» — и нажмите клавишу (Esc — отмена), «+» — вторая клавиша, «Из списка» — клавиши цифровой панели. Esc, Shift, Ctrl и Alt не переназначаются.",
-        );
+        rows::hint(ui, "");
         ui.add_space(6.0);
         self.poll_capture(&ui.ctx().clone());
         let tabs = key_tabs(self.show_all);

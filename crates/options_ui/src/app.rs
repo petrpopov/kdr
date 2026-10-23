@@ -494,7 +494,7 @@ impl OptionsApp {
                     }
                 });
         });
-        rows::hint(ui, "Ставит ширину и высоту разом.");
+        rows::hint(ui, "Установка ширины и высоты экрана");
         if picked != current {
             self.set_window_size(picked);
         }

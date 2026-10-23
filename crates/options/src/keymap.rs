@@ -89,13 +89,13 @@ impl Section {
     #[must_use]
     pub fn title(self) -> &'static str {
         match self {
-            Section::Squad => "Отряд и ход",
-            Section::Fire => "Стойка и стрельба",
-            Section::Screens => "Окна и подсказки",
+            Section::Squad => "Отряд",
+            Section::Fire => "Управление персонажем",
+            Section::Screens => "UI",
             Section::Camera => "Камера и подписи",
-            Section::Port => "Добавки порта",
-            Section::Developer => "Отладка (режим разработчика)",
-            Section::Console => "Консоль (заложено)",
+            Section::Port => "Дополнительно",
+            Section::Developer => "Режим разработчика",
+            Section::Console => "Консоль",
         }
     }
 }
@@ -160,9 +160,9 @@ pub const ACTIONS: &[ActionDef] = &[
     a("hero_slot_6", S::Squad, "Боец 6", "", Press, Original, &["Digit6"]),
     a("hero_slot_7", S::Squad, "Боец 7", "", Press, Original, &["Digit7"]),
     a("hero_slot_8", S::Squad, "Боец 8", "", Press, Original, &["Digit8"]),
-    a("hero_slot_9", S::Squad, "Значки 9", "9 и 0 не выбирают бойцов: с Ctrl или Alt они работают со списками значков, как в оригинале.", Press, Original, &["Digit9"]),
+    a("hero_slot_9", S::Squad, "Значки 9", "9 и 0 не выбирают персонажей: с Ctrl или Alt они работают со списками значков, как в оригинале.", Press, Original, &["Digit9"]),
     a("hero_slot_10", S::Squad, "Значки 0", "", Press, Original, &["Digit0"]),
-    a("bring_walker", S::Squad, "Довести бойца до цели", "Выбранный боец продолжает путь к цели.", Press, Original, &["KeyC"]),
+    a("bring_walker", S::Squad, "Довести бойца до цели", "Выбранный персонаж продолжит путь к цели (с прошлого хода)", Press, Original, &["KeyC"]),
     a("run", S::Fire, "Бег / стойка", "Переключает бег и шаг.", Press, Original, &["KeyR"]),
     a("crouch", S::Fire, "Сесть / встать", "", Press, Original, &["KeyS"]),
     a("stand_up", S::Fire, "Встать", "", Press, Original, &["KeyW"]),
@@ -170,7 +170,7 @@ pub const ACTIONS: &[ActionDef] = &[
     a("aimshot", S::Fire, "Прицельный выстрел", "Режим огня.", Press, Original, &["Slash"]),
     a("snapshot", S::Fire, "Выстрел навскидку", "Режим огня.", Press, Original, &["Period"]),
     a("autoshot", S::Fire, "Очередь", "Режим огня.", Press, Original, &["Comma"]),
-    a("fast_access", S::Fire, "Руки / быстрый доступ", "Переключает руки и ячейки быстрого доступа.", Press, Original, &["KeyB"]),
+    a("fast_access", S::Fire, "Быстрый доступ к рюкзаку", "Переключает руки и ячейки быстрого доступа.", Press, Original, &["KeyB"]),
     a("prev_item", S::Fire, "Предыдущий предмет быстрого доступа", "", Press, Original, &["BracketLeft"]),
     a("next_item", S::Fire, "Следующий предмет быстрого доступа", "", Press, Original, &["BracketRight"]),
     a("hack_mode", S::Fire, "Взлом (удерживать)", "Пока зажата — курсор взлома. Режим до отмены включает кнопка на панели, снимает Esc.", Hold, Original, &["KeyH"]),
@@ -194,27 +194,27 @@ pub const ACTIONS: &[ActionDef] = &[
     a("roofs", S::Camera, "Крыши", "Показать или спрятать.", Press, Original, &["Home"]),
     a("show_labels", S::Camera, "Подписи над головами (удерживать)", "", Hold, Original, &["Tab"]),
     a("show_zones", S::Camera, "Зоны видимости (удерживать)", "", Hold, Original, &["KeyL"]),
-    a("reset_camera", S::Port, "Сбросить камеру", "Вернуть камеру на место.", Repeat, Port, &["KeyF"]),
-    a("tactical_cursor", S::Port, "Свободная камера / тактический курсор", "Только при запуске с флагом -freelook.", Press, Port, &["KeyT"]),
+    a("reset_camera", S::Port, "Сбросить камеру", "Сбросить вид камеры до состояния - посмотреть сверху на карту", Repeat, Port, &["KeyF"]),
+    a("tactical_cursor", S::Port, "Свободная камера", "Свободный полет камеры, без ограничений по видимости, только при запуске с флагом -freelook.", Press, Port, &["KeyT"]),
     a("medikit", S::Port, "Аптечка", "Лечит выбранного бойца аптечкой из рюкзака.", Press, Port, &["KeyK"]),
-    a("squad_columns_show", S::Port, "Показать второй столбик бойцов (+)", "Для YOLO «Отряд больше шести»: бойцы сверх шести.", Press, Port, &["Equal"]),
-    a("squad_columns_hide", S::Port, "Свернуть второй столбик бойцов (−)", "Для YOLO «Отряд больше шести».", Press, Port, &["Minus"]),
-    a("pick_up", S::Port, "Подобрать с земли", "Предмет под ногами выбранного бойца.", Press, Port, &["KeyZ"]),
+    a("squad_columns_show", S::Port, "Показать второй столбик персонажей (+)", "Только для включенной YOLO опции Отряд больше 6 человек", Press, Port, &["Equal"]),
+    a("squad_columns_hide", S::Port, "Свернуть второй столбик персонажей (−)", "Только для включенной YOLO опции Отряд больше 6 человек", Press, Port, &["Minus"]),
+    a("pick_up", S::Port, "Подобрать с земли", "Убрать опцию", Press, Port, &["KeyZ"]),
     ActionDef {
         ctrl: true,
-        ..a("undo_move", S::Port, "Отменить ход (YOLO), Ctrl+ (на Mac Cmd+)", "Нужна галка «Отмена хода» на вкладке YOLO.", Press, Port, &["KeyZ"])
+        ..a("undo_move", S::Port, "Отменить ход", "Только для включенной YOLO опции Отмена хода", Press, Port, &["KeyZ"])
     },
     ActionDef {
         ctrl: true,
-        ..a("select_all", S::Port, "Выделить весь отряд (YOLO), Ctrl+ (на Mac Cmd+)", "Нужна галка «Выделение отряда группой» на вкладке YOLO.", Press, Port, &["KeyA"])
+        ..a("select_all", S::Port, "Выделить весь отряд", "Только для включенной YOLO опции Выделение всего отряда", Press, Port, &["KeyA"])
     },
     ActionDef {
         ctrl: true,
-        ..a("sort_inventory", S::Port, "Уплотнить инвентарь (YOLO), Ctrl+ (на Mac Cmd+)", "При открытом инвентаре раскладывает рюкзак и карманы выбранного бойца заново: обоймы склеиваются, аптечки и гранаты — в карманы, остальное плотно в рюкзак. Нужна галка «Сортировка инвентаря клавишей» на вкладке YOLO.", Press, Port, &["KeyS"])
+        ..a("sort_inventory", S::Port, "Сортировка инвентаря", "При открытом инвентаре сортирует и уплотняет предметы в рюкзаке и карманах", Press, Port, &["KeyS"])
     },
-    a("fps_overlay", S::Port, "Счётчик кадров (YOLO)", "Показать или спрятать число кадров в секунду справа. Нужна галка «Счётчик кадров» на вкладке YOLO.", Press, Port, &["KeyU"]),
-    a("stats_overlay", S::Port, "Статистика игры (YOLO)", "Показать или спрятать справа счёт партии: убитые отрядом и закрытые задания. Нужна галка «Статистика игры» на вкладке YOLO.", Press, Port, &["KeyP"]),
-    a("push_aside", S::Port, "Подвинуть (удерживать, YOLO)", "Удержание и щелчок по союзнику рядом. Нужна галка «Подвинуть союзника» на вкладке YOLO.", Hold, Port, &["KeyD"]),
+    a("fps_overlay", S::Port, "Счётчик кадров", "Показать счетчик кадров", Press, Port, &["KeyU"]),
+    a("stats_overlay", S::Port, "Статистика игры", "Показать статистику убитых/квестов", Press, Port, &["KeyP"]),
+    a("push_aside", S::Port, "Подвинуть NPC", "Подвинуть NPC если мешается (как в Fallout 2)", Hold, Port, &["KeyD"]),
     ActionDef {
         ctrl: true,
         ..a("possess_any", S::Developer, "Управлять любым, Ctrl+ (на Mac Cmd+)", "Управлять любым персонажем.", Press, Developer, &["KeyP"])

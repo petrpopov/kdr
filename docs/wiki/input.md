@@ -24,39 +24,39 @@
 
 | Действие | Название | Раздел | Умолчание | Откуда |
 |---|---|---|---|---|
-| `port.key.end_turn` | Передать ход | Отряд и ход | `Enter` `NumpadEnter` | оригинал |
-| `port.key.next_squad` | Следующий боец | Отряд и ход | `KeyN` | оригинал |
-| `port.key.hero_slot_1` | Боец 1 | Отряд и ход | `Digit1` | оригинал |
-| `port.key.hero_slot_2` | Боец 2 | Отряд и ход | `Digit2` | оригинал |
-| `port.key.hero_slot_3` | Боец 3 | Отряд и ход | `Digit3` | оригинал |
-| `port.key.hero_slot_4` | Боец 4 | Отряд и ход | `Digit4` | оригинал |
-| `port.key.hero_slot_5` | Боец 5 | Отряд и ход | `Digit5` | оригинал |
-| `port.key.hero_slot_6` | Боец 6 | Отряд и ход | `Digit6` | оригинал |
-| `port.key.hero_slot_7` | Боец 7 | Отряд и ход | `Digit7` | оригинал |
-| `port.key.hero_slot_8` | Боец 8 | Отряд и ход | `Digit8` | оригинал |
-| `port.key.hero_slot_9` | Значки 9 | Отряд и ход | `Digit9` | оригинал |
-| `port.key.hero_slot_10` | Значки 0 | Отряд и ход | `Digit0` | оригинал |
-| `port.key.bring_walker` | Довести бойца до цели | Отряд и ход | `KeyC` | оригинал |
-| `port.key.run` | Бег / стойка | Стойка и стрельба | `KeyR` | оригинал |
-| `port.key.crouch` | Сесть / встать | Стойка и стрельба | `KeyS` | оригинал |
-| `port.key.stand_up` | Встать | Стойка и стрельба | `KeyW` | оригинал |
-| `port.key.reload` | Перезарядить | Стойка и стрельба | `KeyE` | оригинал |
-| `port.key.aimshot` | Прицельный выстрел | Стойка и стрельба | `Slash` | оригинал |
-| `port.key.snapshot` | Выстрел навскидку | Стойка и стрельба | `Period` | оригинал |
-| `port.key.autoshot` | Очередь | Стойка и стрельба | `Comma` | оригинал |
-| `port.key.fast_access` | Руки / быстрый доступ | Стойка и стрельба | `KeyB` | оригинал |
-| `port.key.prev_item` | Предыдущий предмет быстрого доступа | Стойка и стрельба | `BracketLeft` | оригинал |
-| `port.key.next_item` | Следующий предмет быстрого доступа | Стойка и стрельба | `BracketRight` | оригинал |
-| `port.key.hack_mode` | Взлом (удерживать) | Стойка и стрельба | `KeyH` | оригинал |
-| `port.key.swap_modifier` | Обмен (удерживать) | Стойка и стрельба | `KeyG` | оригинал |
-| `port.key.journal` | Журнал | Окна и подсказки | `KeyJ` | оригинал |
-| `port.key.inventory` | Инвентарь | Окна и подсказки | `KeyI` | оригинал |
-| `port.key.menu` | Меню | Окна и подсказки | `KeyM` | оригинал |
-| `port.key.quick_save` | Быстрое сохранение | Окна и подсказки | `F5` | оригинал |
-| `port.key.quick_load` | Быстрая загрузка | Окна и подсказки | `F9` | оригинал |
-| `port.key.helper_hint` | Подсказка «Помощника» | Окна и подсказки | `F1` | оригинал |
-| `port.key.messages_expand` | Лента сообщений: больше | Окна и подсказки | `NumpadAdd` | оригинал |
-| `port.key.messages_collapse` | Лента сообщений: меньше | Окна и подсказки | `NumpadSubtract` | оригинал |
+| `port.key.end_turn` | Передать ход | Отряд | `Enter` `NumpadEnter` | оригинал |
+| `port.key.next_squad` | Следующий боец | Отряд | `KeyN` | оригинал |
+| `port.key.hero_slot_1` | Боец 1 | Отряд | `Digit1` | оригинал |
+| `port.key.hero_slot_2` | Боец 2 | Отряд | `Digit2` | оригинал |
+| `port.key.hero_slot_3` | Боец 3 | Отряд | `Digit3` | оригинал |
+| `port.key.hero_slot_4` | Боец 4 | Отряд | `Digit4` | оригинал |
+| `port.key.hero_slot_5` | Боец 5 | Отряд | `Digit5` | оригинал |
+| `port.key.hero_slot_6` | Боец 6 | Отряд | `Digit6` | оригинал |
+| `port.key.hero_slot_7` | Боец 7 | Отряд | `Digit7` | оригинал |
+| `port.key.hero_slot_8` | Боец 8 | Отряд | `Digit8` | оригинал |
+| `port.key.hero_slot_9` | Значки 9 | Отряд | `Digit9` | оригинал |
+| `port.key.hero_slot_10` | Значки 0 | Отряд | `Digit0` | оригинал |
+| `port.key.bring_walker` | Довести бойца до цели | Отряд | `KeyC` | оригинал |
+| `port.key.run` | Бег / стойка | Управление персонажем | `KeyR` | оригинал |
+| `port.key.crouch` | Сесть / встать | Управление персонажем | `KeyS` | оригинал |
+| `port.key.stand_up` | Встать | Управление персонажем | `KeyW` | оригинал |
+| `port.key.reload` | Перезарядить | Управление персонажем | `KeyE` | оригинал |
+| `port.key.aimshot` | Прицельный выстрел | Управление персонажем | `Slash` | оригинал |
+| `port.key.snapshot` | Выстрел навскидку | Управление персонажем | `Period` | оригинал |
+| `port.key.autoshot` | Очередь | Управление персонажем | `Comma` | оригинал |
+| `port.key.fast_access` | Быстрый доступ к рюкзаку | Управление персонажем | `KeyB` | оригинал |
+| `port.key.prev_item` | Предыдущий предмет быстрого доступа | Управление персонажем | `BracketLeft` | оригинал |
+| `port.key.next_item` | Следующий предмет быстрого доступа | Управление персонажем | `BracketRight` | оригинал |
+| `port.key.hack_mode` | Взлом (удерживать) | Управление персонажем | `KeyH` | оригинал |
+| `port.key.swap_modifier` | Обмен (удерживать) | Управление персонажем | `KeyG` | оригинал |
+| `port.key.journal` | Журнал | UI | `KeyJ` | оригинал |
+| `port.key.inventory` | Инвентарь | UI | `KeyI` | оригинал |
+| `port.key.menu` | Меню | UI | `KeyM` | оригинал |
+| `port.key.quick_save` | Быстрое сохранение | UI | `F5` | оригинал |
+| `port.key.quick_load` | Быстрая загрузка | UI | `F9` | оригинал |
+| `port.key.helper_hint` | Подсказка «Помощника» | UI | `F1` | оригинал |
+| `port.key.messages_expand` | Лента сообщений: больше | UI | `NumpadAdd` | оригинал |
+| `port.key.messages_collapse` | Лента сообщений: меньше | UI | `NumpadSubtract` | оригинал |
 | `port.key.camera_up` | Камера: вперёд (наклон вверх) | Камера и подписи | `ArrowUp` | оригинал |
 | `port.key.camera_down` | Камера: назад (наклон вниз) | Камера и подписи | `ArrowDown` | оригинал |
 | `port.key.camera_left` | Камера: влево | Камера и подписи | `ArrowLeft` | оригинал |
@@ -68,22 +68,22 @@
 | `port.key.roofs` | Крыши | Камера и подписи | `Home` | оригинал |
 | `port.key.show_labels` | Подписи над головами (удерживать) | Камера и подписи | `Tab` | оригинал |
 | `port.key.show_zones` | Зоны видимости (удерживать) | Камера и подписи | `KeyL` | оригинал |
-| `port.key.reset_camera` | Сбросить камеру | Добавки порта | `KeyF` | порт |
-| `port.key.tactical_cursor` | Свободная камера / тактический курсор | Добавки порта | `KeyT` | порт |
-| `port.key.medikit` | Аптечка | Добавки порта | `KeyK` | порт |
-| `port.key.squad_columns_show` | Показать второй столбик бойцов (+) | Добавки порта | `Equal` | порт |
-| `port.key.squad_columns_hide` | Свернуть второй столбик бойцов (−) | Добавки порта | `Minus` | порт |
-| `port.key.pick_up` | Подобрать с земли | Добавки порта | `KeyZ` | порт |
-| `port.key.undo_move` | Отменить ход (YOLO), Ctrl+ (на Mac Cmd+) | Добавки порта | `KeyZ` | порт |
-| `port.key.select_all` | Выделить весь отряд (YOLO), Ctrl+ (на Mac Cmd+) | Добавки порта | `KeyA` | порт |
-| `port.key.sort_inventory` | Уплотнить инвентарь (YOLO), Ctrl+ (на Mac Cmd+) | Добавки порта | `KeyS` | порт |
-| `port.key.fps_overlay` | Счётчик кадров (YOLO) | Добавки порта | `KeyU` | порт |
-| `port.key.stats_overlay` | Статистика игры (YOLO) | Добавки порта | `KeyP` | порт |
-| `port.key.push_aside` | Подвинуть (удерживать, YOLO) | Добавки порта | `KeyD` | порт |
-| `port.key.possess_any` | Управлять любым, Ctrl+ (на Mac Cmd+) | Отладка (режим разработчика) | `KeyP` | отладка |
-| `port.key.god_squad` | Неуязвимость отряда | Отладка (режим разработчика) | `KeyQ` | отладка |
-| `port.key.cheat_health` | Здоровье отряда 999 | Отладка (режим разработчика) | `KeyA` | отладка |
-| `port.key.cheat_mp` | Очки действия 999 | Отладка (режим разработчика) | `KeyO` | отладка |
-| `port.key.hex_inspector` | Инспектор гекса, Ctrl+ (на Mac Cmd+) | Отладка (режим разработчика) | `KeyX` | отладка |
-| `port.key.scene_dump` | Снимок сцены | Отладка (режим разработчика) | `F11` `Backslash` | отладка |
-| `port.key.console_toggle` | Открыть консоль | Консоль (заложено) | `Backquote` | порт |
+| `port.key.reset_camera` | Сбросить камеру | Дополнительно | `KeyF` | порт |
+| `port.key.tactical_cursor` | Свободная камера | Дополнительно | `KeyT` | порт |
+| `port.key.medikit` | Аптечка | Дополнительно | `KeyK` | порт |
+| `port.key.squad_columns_show` | Показать второй столбик персонажей (+) | Дополнительно | `Equal` | порт |
+| `port.key.squad_columns_hide` | Свернуть второй столбик персонажей (−) | Дополнительно | `Minus` | порт |
+| `port.key.pick_up` | Подобрать с земли | Дополнительно | `KeyZ` | порт |
+| `port.key.undo_move` | Отменить ход | Дополнительно | `KeyZ` | порт |
+| `port.key.select_all` | Выделить весь отряд | Дополнительно | `KeyA` | порт |
+| `port.key.sort_inventory` | Сортировка инвентаря | Дополнительно | `KeyS` | порт |
+| `port.key.fps_overlay` | Счётчик кадров | Дополнительно | `KeyU` | порт |
+| `port.key.stats_overlay` | Статистика игры | Дополнительно | `KeyP` | порт |
+| `port.key.push_aside` | Подвинуть NPC | Дополнительно | `KeyD` | порт |
+| `port.key.possess_any` | Управлять любым, Ctrl+ (на Mac Cmd+) | Режим разработчика | `KeyP` | отладка |
+| `port.key.god_squad` | Неуязвимость отряда | Режим разработчика | `KeyQ` | отладка |
+| `port.key.cheat_health` | Здоровье отряда 999 | Режим разработчика | `KeyA` | отладка |
+| `port.key.cheat_mp` | Очки действия 999 | Режим разработчика | `KeyO` | отладка |
+| `port.key.hex_inspector` | Инспектор гекса, Ctrl+ (на Mac Cmd+) | Режим разработчика | `KeyX` | отладка |
+| `port.key.scene_dump` | Снимок сцены | Режим разработчика | `F11` `Backslash` | отладка |
+| `port.key.console_toggle` | Открыть консоль | Консоль | `Backquote` | порт |

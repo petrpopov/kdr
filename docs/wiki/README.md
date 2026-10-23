@@ -83,11 +83,11 @@
 
 Всё, что порт добавил от себя: вид меню и загрузки, звук, журнал, консоль и «затеи». Затеи работают только при включённом `port.yolo.enabled`.
 
-- [`port.console.enabled`](yolo.md#portconsoleenabled) — Консоль на тильде
+- [`port.console.enabled`](yolo.md#portconsoleenabled) — Консоль
 - [`port.debug.enabled`](yolo.md#portdebugenabled) — Режим разработчика
 - [`port.loading.blur_background`](yolo.md#portloadingblur_background) — Размытый фон экрана загрузки
 - [`port.loading.native_size`](yolo.md#portloadingnative_size) — Экран загрузки в родном размере
-- [`port.log.enabled`](yolo.md#portlogenabled) — Записывать лог запуска
+- [`port.log.enabled`](yolo.md#portlogenabled) — Лог запуска
 - [`port.menu.blur_background`](yolo.md#portmenublur_background) — Размытый фон меню
 - [`port.menu.blur_brightness`](yolo.md#portmenublur_brightness) — Яркость размытого фона
 - [`port.menu.native_size`](yolo.md#portmenunative_size) — Главное меню в родном размере
@@ -98,12 +98,12 @@
 - [`port.yolo.autosave_turn`](yolo.md#portyoloautosave_turn) — Автосейв перед концом хода
 - [`port.yolo.autosave_turn_name`](yolo.md#portyoloautosave_turn_name) — Имя автосейва хода
 - [`port.yolo.big_squad`](yolo.md#portyolobig_squad) — Отряд больше шести
-- [`port.yolo.board_trams`](yolo.md#portyoloboard_trams) — Садиться в трамвай
+- [`port.yolo.board_trams`](yolo.md#portyoloboard_trams) — Возможность ездить в трамвае
 - [`port.yolo.buy_to_backpack`](yolo.md#portyolobuy_to_backpack) — Покупка сразу в рюкзак
 - [`port.yolo.carry_robots`](yolo.md#portyolocarry_robots) — Взломанные роботы едут с отрядом
 - [`port.yolo.carry_transport`](yolo.md#portyolocarry_transport) — Машина едет с отрядом
-- [`port.yolo.close_open_doors`](yolo.md#portyoloclose_open_doors) — Закрывать открытые двери щелчком
-- [`port.yolo.concurrent_orders`](yolo.md#portyoloconcurrent_orders) — Приказы нескольким бойцам
+- [`port.yolo.close_open_doors`](yolo.md#portyoloclose_open_doors) — Закрывать открытые двери
+- [`port.yolo.concurrent_orders`](yolo.md#portyoloconcurrent_orders) — Приказы нескольким персонажам
 - [`port.yolo.debug_port`](yolo.md#portyolodebug_port) — Отладочный порт
 - [`port.yolo.disarmed_driver`](yolo.md#portyolodisarmed_driver) — Безоружная техника высаживает водителя
 - [`port.yolo.door_speed`](yolo.md#portyolodoor_speed) — Скорость дверей, %
@@ -119,7 +119,7 @@
 - [`port.yolo.music_no_heavy`](yolo.md#portyolomusic_no_heavy) — Не включать тяжёлую тему боя
 - [`port.yolo.music_peace_only`](yolo.md#portyolomusic_peace_only) — Всегда мирная музыка
 - [`port.yolo.object_labels`](yolo.md#portyoloobject_labels) — Подписи объектов по Tab
-- [`port.yolo.pathfinding`](yolo.md#portyolopathfinding) — Поиск пути
+- [`port.yolo.pathfinding`](yolo.md#portyolopathfinding) — Алгоритм поиска пути
 - [`port.yolo.peace_hide_move_cost`](yolo.md#portyolopeace_hide_move_cost) — Без цены хода вне боя
 - [`port.yolo.push_ally`](yolo.md#portyolopush_ally) — Подвинуть союзника
 - [`port.yolo.run_accuracy_penalty`](yolo.md#portyolorun_accuracy_penalty) — Штраф точности за бег, %
