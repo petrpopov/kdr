@@ -70,12 +70,9 @@ pub fn decode(bytes: &[u8]) -> Result<Canvas, TgaError> {
     let height = u32::from(u16::from_le_bytes([bytes[14], bytes[15]]));
     let bpp = bytes[16];
     let descriptor = bytes[17];
-    let bytes_per_pixel = match bpp {
-        16 => 2,
-        24 => 3,
-        32 => 4,
-        other => return Err(TgaError::BadBpp(other)),
-    };
+    if !matches!(bpp, 16 | 24 | 32) {
+        return Err(TgaError::BadBpp(bpp));
+    }
     let offset = 18usize.checked_add(id_len).ok_or(TgaError::TooShort)?;
     if offset > bytes.len() {
         return Err(TgaError::TooShort);
@@ -103,51 +100,54 @@ pub fn decode(bytes: &[u8]) -> Result<Canvas, TgaError> {
     {
         return Err(TgaError::DimensionsOverflow);
     }
-    let pixels = match image_type {
-        2 => decode_raw(
-            &bytes[offset..],
-            pixel_count,
-            bytes_per_pixel,
-            decoded_bytes,
-        )?,
-        10 => decode_rle(
-            &bytes[offset..],
-            pixel_count,
-            bytes_per_pixel,
-            decoded_bytes,
-        )?,
+    let payload = &bytes[offset..];
+    let mut pixels = match (image_type, bpp) {
+        (2, 16) => decode_raw::<2>(payload, pixel_count, decoded_bytes, raw16)?,
+        (2, 24) => decode_raw::<3>(payload, pixel_count, decoded_bytes, bgr24)?,
+        (2, _) => decode_raw::<4>(payload, pixel_count, decoded_bytes, bgra32)?,
+        (10, 16) => decode_rle(payload, pixel_count, 2, decoded_bytes, raw16)?,
+        (10, 24) => decode_rle(payload, pixel_count, 3, decoded_bytes, bgr24)?,
+        (10, _) => decode_rle(payload, pixel_count, 4, decoded_bytes, bgra32)?,
         _ => unreachable!("validated TGA image type"),
     };
 
-    // Some shipped 16-bpp menu TGAs advertise one attribute bit but store zero in that bit for
-    // every pixel. The original renderer treats those images as opaque RGB555, not invisible.
-    let alpha_plane_used = bpp == 16
-        && descriptor & 0x0F != 0
-        && pixels
-            .iter()
-            .any(|pixel| u16::from_le_bytes([pixel[0], pixel[1]]) & 0x8000 != 0);
-
-    let top_down = descriptor & 0x20 != 0;
-    let right_to_left = descriptor & 0x10 != 0;
-    let mut canvas = new_canvas(width, height, pixel_count, decoded_bytes)?;
-    for row in 0..height {
-        let source_row = if top_down { row } else { height - 1 - row };
-        for column in 0..width {
-            let source_column = if right_to_left {
-                width - 1 - column
-            } else {
-                column
-            };
-            let source_index = usize::try_from(
-                u64::from(source_row) * u64::from(width) + u64::from(source_column),
-            )
-            .map_err(|_| TgaError::DimensionsOverflow)?;
-            canvas.px[usize::try_from(u64::from(row) * u64::from(width) + u64::from(column))
-                .map_err(|_| TgaError::DimensionsOverflow)?] =
-                decode_pixel(pixels[source_index], bpp, alpha_plane_used);
+    if bpp == 16 {
+        // Some shipped 16-bpp menu TGAs advertise one attribute bit but store zero in that bit for
+        // every pixel. The original renderer treats those images as opaque RGB555, not invisible.
+        let alpha_plane_used = descriptor & 0x0F != 0 && pixels.iter().any(|&p| p & 0x8000 != 0);
+        for pixel in &mut pixels {
+            *pixel = argb1555(*pixel as u16, alpha_plane_used);
         }
     }
-    Ok(canvas)
+
+    // Пиксели уже в порядке файла; ориентацию применяем перестановкой целых строк.
+    let width_px = usize::try_from(width).map_err(|_| TgaError::DimensionsOverflow)?;
+    let top_down = descriptor & 0x20 != 0;
+    let right_to_left = descriptor & 0x10 != 0;
+    if width_px > 0 {
+        if right_to_left {
+            for row in pixels.chunks_exact_mut(width_px) {
+                row.reverse();
+            }
+        }
+        if !top_down {
+            flip_rows(&mut pixels, width_px);
+        }
+    }
+    Ok(Canvas {
+        w: width,
+        h: height,
+        px: pixels,
+    })
+}
+
+/// Переворачивает порядок строк на месте (обмен целых строк, memcpy-скорость).
+fn flip_rows(pixels: &mut [u32], width: usize) {
+    let rows = pixels.len() / width;
+    for top in 0..rows / 2 {
+        let (head, tail) = pixels.split_at_mut((rows - 1 - top) * width);
+        head[top * width..(top + 1) * width].swap_with_slice(&mut tail[..width]);
+    }
 }
 
 /// Ключ прозрачности 2D-картинок движка — голубой `RGB(0, 255, 255)`, здесь `0xAARRGGBB` с нулевой
@@ -213,25 +213,34 @@ pub fn apply_source_color_key(canvas: &mut Canvas) {
     }
 }
 
-fn decode_raw(
+/// Сырое 16-битное значение (A1R5G5B5) — переводится в ARGB после проверки плоскости альфы.
+fn raw16(bytes: &[u8]) -> u32 {
+    u32::from(u16::from_le_bytes([bytes[0], bytes[1]]))
+}
+
+fn bgr24(bytes: &[u8]) -> u32 {
+    0xFF00_0000 | u32::from(bytes[2]) << 16 | u32::from(bytes[1]) << 8 | u32::from(bytes[0])
+}
+
+fn bgra32(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+fn decode_raw<const N: usize>(
     data: &[u8],
     pixel_count: usize,
-    bytes_per_pixel: usize,
     decoded_bytes: usize,
-) -> Result<Vec<[u8; 4]>, TgaError> {
+    convert: impl Fn(&[u8]) -> u32,
+) -> Result<Vec<u32>, TgaError> {
     let needed = pixel_count
-        .checked_mul(bytes_per_pixel)
+        .checked_mul(N)
         .ok_or(TgaError::DimensionsOverflow)?;
     if data.len() < needed {
         return Err(TgaError::TooShort);
     }
     let mut result = Vec::new();
     reserve_exact(&mut result, pixel_count, decoded_bytes)?;
-    result.extend(
-        data[..needed]
-            .chunks_exact(bytes_per_pixel)
-            .map(pixel_bytes),
-    );
+    result.extend(data[..needed].chunks_exact(N).map(&convert));
     Ok(result)
 }
 
@@ -240,7 +249,8 @@ fn decode_rle(
     pixel_count: usize,
     bytes_per_pixel: usize,
     decoded_bytes: usize,
-) -> Result<Vec<[u8; 4]>, TgaError> {
+    convert: impl Fn(&[u8]) -> u32,
+) -> Result<Vec<u32>, TgaError> {
     validate_rle(data, pixel_count, bytes_per_pixel)?;
 
     let mut result = Vec::new();
@@ -251,12 +261,17 @@ fn decode_rle(
         offset += 1;
         let count = usize::from(header & 0x7F) + 1;
         if header & 0x80 != 0 {
-            let packet = read_pixel(data, &mut offset, bytes_per_pixel)?;
+            let packet = convert(&data[offset..offset + bytes_per_pixel]);
+            offset += bytes_per_pixel;
             result.extend(std::iter::repeat_n(packet, count));
         } else {
-            for _ in 0..count {
-                result.push(read_pixel(data, &mut offset, bytes_per_pixel)?);
-            }
+            let end = offset + count * bytes_per_pixel;
+            result.extend(
+                data[offset..end]
+                    .chunks_exact(bytes_per_pixel)
+                    .map(&convert),
+            );
+            offset = end;
         }
     }
     Ok(result)
@@ -300,69 +315,118 @@ fn reserve_exact<T>(
         .map_err(|_| TgaError::AllocationFailed { requested_bytes })
 }
 
-fn new_canvas(
-    width: u32,
-    height: u32,
-    pixel_count: usize,
-    decoded_bytes: usize,
-) -> Result<Canvas, TgaError> {
-    let mut pixels = Vec::new();
-    reserve_exact(&mut pixels, pixel_count, decoded_bytes)?;
-    pixels.resize(pixel_count, 0);
-    Ok(Canvas {
-        w: width,
-        h: height,
-        px: pixels,
-    })
-}
-
-fn read_pixel(
-    data: &[u8],
-    offset: &mut usize,
-    bytes_per_pixel: usize,
-) -> Result<[u8; 4], TgaError> {
-    let end = offset
-        .checked_add(bytes_per_pixel)
-        .ok_or(TgaError::TooShort)?;
-    let slice = data.get(*offset..end).ok_or(TgaError::TooShort)?;
-    *offset = end;
-    Ok(pixel_bytes(slice))
-}
-
-fn pixel_bytes(bytes: &[u8]) -> [u8; 4] {
-    let mut pixel = [0; 4];
-    pixel[..bytes.len()].copy_from_slice(bytes);
-    pixel
-}
-
-fn decode_pixel(pixel: [u8; 4], bpp: u8, alpha_plane_used: bool) -> u32 {
-    if bpp == 16 {
-        let pixel = u16::from_le_bytes([pixel[0], pixel[1]]);
-        let expand5 = |value: u16| -> u32 {
-            let value = u32::from(value);
-            (value << 3) | (value >> 2)
-        };
-        let alpha = if !alpha_plane_used || pixel & 0x8000 != 0 {
-            0xFF
-        } else {
-            0
-        };
-        (alpha << 24)
-            | (expand5((pixel >> 10) & 0x1F) << 16)
-            | (expand5((pixel >> 5) & 0x1F) << 8)
-            | expand5(pixel & 0x1F)
+fn argb1555(pixel: u16, alpha_plane_used: bool) -> u32 {
+    let expand5 = |value: u16| -> u32 {
+        let value = u32::from(value);
+        (value << 3) | (value >> 2)
+    };
+    let alpha = if !alpha_plane_used || pixel & 0x8000 != 0 {
+        0xFF
     } else {
-        let alpha = if bpp == 32 { u32::from(pixel[3]) } else { 0xFF };
-        (alpha << 24)
-            | (u32::from(pixel[2]) << 16)
-            | (u32::from(pixel[1]) << 8)
-            | u32::from(pixel[0])
-    }
+        0
+    };
+    (alpha << 24)
+        | (expand5((pixel >> 10) & 0x1F) << 16)
+        | (expand5((pixel >> 5) & 0x1F) << 8)
+        | expand5(pixel & 0x1F)
 }
+
+#[cfg(test)]
+#[path = "tga_reference.rs"]
+mod reference;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn same(new: &Result<Canvas, TgaError>, old: &Result<Canvas, TgaError>, what: &str) {
+        match (new, old) {
+            (Ok(a), Ok(b)) => assert!(a.w == b.w && a.h == b.h && a.px == b.px, "{what}"),
+            (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string(), "{what}"),
+            _ => panic!("{what}: исходы разные"),
+        }
+    }
+
+    /// Новый декодер побайтно совпадает с прежним на случайных файлах всех видов.
+    #[test]
+    fn matches_reference_decoder_on_random_files() {
+        let mut seed = 0x1234_5678_u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as u8
+        };
+        for case in 0..600u32 {
+            let image_type = if case % 2 == 0 { 2 } else { 10 };
+            let bpp = [16u8, 24, 32, 8][(case / 2 % 4) as usize];
+            let desc = (case / 8 % 16) as u8 | if bpp == 16 { 1 } else { 0 };
+            let (w, h) = (u16::from(next() % 9), u16::from(next() % 7));
+            let mut tga = tga_header(w, h, bpp, desc << 4 & 0x30 | desc & 0x0F, image_type);
+            tga[0] = next() % 3;
+            tga.extend((0..tga[0]).map(|_| next()));
+            let bytes = usize::from(bpp / 8).max(1);
+            let total = usize::from(w) * usize::from(h);
+            if image_type == 2 {
+                for _ in 0..total * bytes + usize::from(case % 7 == 0) {
+                    tga.push(next());
+                }
+            } else {
+                let mut left = total;
+                while left > 0 {
+                    let count = usize::from(next()) % left.min(128) + 1;
+                    if next() & 1 == 0 {
+                        tga.push(0x80 | (count as u8 - 1));
+                        tga.extend((0..bytes).map(|_| next()));
+                    } else {
+                        tga.push(count as u8 - 1);
+                        tga.extend((0..count * bytes).map(|_| next()));
+                    }
+                    left -= count;
+                }
+            }
+            if case % 11 == 0 {
+                let cut = usize::from(next()) % (tga.len() + 1);
+                tga.truncate(cut);
+            }
+            same(
+                &decode(&tga),
+                &reference::decode(&tga),
+                &format!("случай {case}"),
+            );
+        }
+    }
+
+    /// Все TGA из данных игры (если заданы) декодируются так же, как прежним декодером.
+    #[test]
+    fn matches_reference_decoder_on_shipped_files() {
+        let Some(game) = kdr_test_paths::game_dir() else {
+            return;
+        };
+        let mut stack = vec![game];
+        let mut checked = 0;
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("tga"))
+                {
+                    let bytes = std::fs::read(&path).unwrap();
+                    same(
+                        &decode(&bytes),
+                        &reference::decode(&bytes),
+                        &path.display().to_string(),
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        eprintln!("сверено TGA: {checked}");
+    }
     /// Build a 1×1 uncompressed 32bpp TGA (BGRA), bottom-up.
     fn tga_1x1_bgra(b: u8, g: u8, r: u8, a: u8) -> Vec<u8> {
         let mut v = vec![0u8; 18];
@@ -507,7 +571,9 @@ mod tests {
     fn the_colour_key_is_cyan_in_every_file_format() {
         // ≙ `or eax, dwGBitMask` над `dwBBitMask` (0x4BCABA): ключ — полные зелёный и синий без
         // красного. Голубой пиксель файла любой разрядности обязан узнаваться как ключ.
-        let key = |pixel: [u8; 4], bpp: u8| is_source_color_key(decode_pixel(pixel, bpp, false));
+        let key = |pixel: [u8; 4], bpp: u8| {
+            is_source_color_key(reference::decode_pixel(pixel, bpp, false))
+        };
         assert!(key([0xFF, 0x03, 0, 0], 16), "x1r5g5b5 0x03FF");
         assert!(key([0xFF, 0xFF, 0x00, 0], 24));
         // Альфа файла на ключ не влияет.

@@ -4,18 +4,10 @@ use super::*;
 
 impl PreparedLevel {
     /// Превращает нейтральные к рендеру куски в пакеты и дедуплицирует текстуры по нормализованному ключу. Одностадийное удобство: каждый draw получает ровно один [`PreparedStage`] из единственной `(texture, uv_scale, MaterialState)` на кусок (модель выбранной стадии). Вызывающим с полным многопроходным списком стадий нужен [`Self::from_multistage_pieces`].
-    pub fn from_pieces<I, S>(pieces: I, bounds: Obb3) -> Result<Self, GpuError>
+    pub fn from_pieces<I, S, T>(pieces: I, bounds: Obb3) -> Result<Self, GpuError>
     where
-        I: IntoIterator<
-            Item = (
-                RenderPiece,
-                S,
-                DecodedTexture,
-                [f32; 2],
-                MaterialState,
-                Floor,
-            ),
-        >,
+        T: Into<Arc<DecodedTexture>>,
+        I: IntoIterator<Item = (RenderPiece, S, T, [f32; 2], MaterialState, Floor)>,
         S: AsRef<str>,
     {
         let mut textures = Vec::new();
@@ -24,6 +16,7 @@ impl PreparedLevel {
         let mut draws = Vec::new();
         for (piece, key, texture, uv_scale, state, floor) in pieces {
             let key = normalize_logical(key.as_ref());
+            let texture: Arc<DecodedTexture> = texture.into();
             validate_texture(&key, &texture)?;
             let texture_index = if let Some(index) = texture_indices.get(&key) {
                 *index
@@ -31,7 +24,7 @@ impl PreparedLevel {
                 let index = textures.len();
                 texture_indices.insert(key.clone(), index);
                 texture_keys.push(key);
-                textures.push(Arc::new(texture));
+                textures.push(texture);
                 index
             };
             draws.push(prepare_draw(piece, texture_index, uv_scale, state, floor)?);
@@ -60,9 +53,10 @@ impl PreparedLevel {
     ///
     /// # Errors
     /// [`GpuError::NoTextureStage`], если в списке стадий куска нет ни одной записи [`StageTextureInput::Map`] (все настоящие вызывающие гарантируют минимум одну; два шипнутых материала со стадией 0 `$lightmap` всё равно имеют позднюю стадию `map`, `SHADER-CORPUS-CENSUS.md` §2).
-    pub fn from_multistage_pieces<I, S>(pieces: I, bounds: Obb3) -> Result<Self, GpuError>
+    pub fn from_multistage_pieces<I, S, T>(pieces: I, bounds: Obb3) -> Result<Self, GpuError>
     where
-        I: IntoIterator<Item = (RenderPiece, MaterialState, Vec<StageInput<S>>, Floor)>,
+        T: Into<Arc<DecodedTexture>>,
+        I: IntoIterator<Item = (RenderPiece, MaterialState, Vec<StageInput<S, T>>, Floor)>,
         S: AsRef<str>,
     {
         let mut textures = Vec::new();
@@ -82,6 +76,7 @@ impl PreparedLevel {
                 let source = match input.texture {
                     StageTextureInput::Map { key, texture } => {
                         let key = normalize_logical(key.as_ref());
+                        let texture: Arc<DecodedTexture> = texture.into();
                         validate_texture(&key, &texture)?;
                         let index = if let Some(index) = texture_indices.get(&key) {
                             *index
@@ -89,7 +84,7 @@ impl PreparedLevel {
                             let index = textures.len();
                             texture_indices.insert(key.clone(), index);
                             texture_keys.push(key);
-                            textures.push(Arc::new(texture));
+                            textures.push(texture);
                             index
                         };
                         StageSource::Texture(index)
