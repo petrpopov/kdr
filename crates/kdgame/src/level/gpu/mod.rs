@@ -51,6 +51,7 @@ mod prepared;
 mod rebuild;
 mod render;
 mod resources;
+mod stage_uniforms;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -72,6 +73,7 @@ use self::pipelines::*;
 pub use self::render::*;
 pub(in crate::level) use self::resources::texture_extra_mips;
 use self::resources::*;
+use self::stage_uniforms::*;
 pub use self::state::*;
 pub use self::types::*;
 pub use self::uniforms::*;

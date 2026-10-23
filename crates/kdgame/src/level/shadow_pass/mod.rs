@@ -97,7 +97,6 @@ use crate::logic::shadow_cast;
 use crate::model::species::Action;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
-use wgpu::util::DeviceExt;
 
 #[cfg(test)]
 mod tests;
@@ -657,10 +656,12 @@ impl ShadowPass {
             blend,
         );
         let capacity = ground_positions.len() * MAX_VERTICES_PER_SHADOW;
-        let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        // Новый буфер wgpu обнуляет сам: нулевой `Vec` и `create_buffer_init` не нужны.
+        let vertex = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("shadow vertices"),
-            contents: bytemuck::cast_slice(&vec![ShadowVertex::default(); capacity.max(1)]),
+            size: (capacity.max(1) * std::mem::size_of::<ShadowVertex>()) as wgpu::BufferAddress,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let (light_u, light_v) = light_basis(LIGHT_DIR);
         let ground_positions: Vec<Vec3> = ground_positions.into_iter().map(Vec3::from).collect();
@@ -896,8 +897,8 @@ impl ShadowPass {
 
     /// Тела, чью тень НЕ рисуем (туман войны) — тот же набор, что прячет
     /// [`super::skin_pass::SkinPass::draw_with_hidden`]. Вызывающий кладёт, [`Self::update`] заливает.
-    pub fn set_unseen(&mut self, unseen: std::collections::HashSet<usize>) {
-        self.unseen = unseen;
+    pub fn set_unseen(&mut self, unseen: &std::collections::HashSet<usize>) {
+        self.unseen.clone_from(unseen);
     }
 
     /// Перестроение одного созревшего персонажа (`sub_43F230`): измерить габарит, растеризовать силуэт в

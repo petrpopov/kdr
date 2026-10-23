@@ -24,6 +24,8 @@ impl SkinPass {
             self.scatter_kinds
                 .insert(kind.key.clone(), (kind.clone(), built));
         }
+        // Диапазоны прежних моделей освобождаются до выдачи новых.
+        self.scatter_items.clear();
         let mut scatter_items = Vec::with_capacity(items.len());
         for item in items {
             let Some((_, kind)) = self.scatter_kinds.get(&item.kind) else {
@@ -53,7 +55,7 @@ impl SkinPass {
             let matrix = Mat4::from_translation(Vec3::from(item.position))
                 * rotation
                 * Mat4::from_scale(Vec3::splat(item.scale));
-            let mut pieces = staging_pieces(device, &kind.mesh, "scattered item vertices");
+            let mut pieces = staging_pieces(device, &mut self.arena, &kind.mesh);
             for (piece, local) in pieces.iter_mut().zip(rest) {
                 piece.vertices.clear();
                 for vertex in local {
@@ -64,7 +66,7 @@ impl SkinPass {
                         uv: vertex.uv,
                     });
                 }
-                queue.write_buffer(&piece.vertex, 0, bytemuck::cast_slice(&piece.vertices));
+                self.arena.store(&piece.range, &piece.vertices);
             }
             scatter_items.push(ScatterInstance {
                 kind_key: item.kind.clone(),
@@ -73,6 +75,7 @@ impl SkinPass {
         }
         self.scatter_items = scatter_items;
         self.scatter_signature = items.to_vec();
+        self.arena.flush(queue);
     }
 
     /// Постройка GPU-ресурсов одного НОВОГО вида лежащего предмета — тот же цикл, что в [`Self::create_with_idle_pools`] для видов населения, плюс сразу построенный [`Kind::rest`] (предмет не анимируется, деформированных поз у него нет и не будет).

@@ -201,18 +201,14 @@ impl GpuLevel {
                     } else {
                         0.0
                     };
-                frame.queue.write_buffer(
+                self.stage_uniforms.write(
                     &stage.uniform,
-                    0,
-                    bytemuck::bytes_of(&DrawUniform::for_stage(
-                        model,
-                        prepared_stage,
-                        lightmap_enable,
-                        clock_seconds,
-                    )),
+                    &DrawUniform::for_stage(model, prepared_stage, lightmap_enable, clock_seconds),
                 );
             }
         }
+        // Одна заливка на кусок вместо `write_buffer` на стадию.
+        self.stage_uniforms.flush(frame.queue);
     }
 
     /// Uniform present-blit.
@@ -335,7 +331,7 @@ impl GpuLevel {
         if let (Some(shadows), Some(characters)) =
             (self.shadow_pass.as_mut(), self.character_pass.as_ref())
         {
-            shadows.set_unseen(self.unseen_characters.clone());
+            shadows.set_unseen(&self.unseen_characters);
             shadows.update(frame.queue, characters, clock_seconds);
         }
         // Расходует то, что `Self::set_grid_overlay` поставил с прошлого `render` (контракт «вызывающий кладёт, `render` заливает»). `take()`, чтобы кадр без нового (обычно: `GameScene` зовёт `set_grid_overlay` только при изменении своего кэша) ничего не делал; поверх у `GridPass::update` отдельный пропуск по равенству содержимого для вызывающего, толкающего те же слои снова.

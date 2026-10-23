@@ -157,7 +157,7 @@ pub(super) struct GpuStageDraw {
     /// Считается один раз; каждый кадр ищется в [`GpuLevel::pipelines`], а не пересчитывается.
     pub(super) pipeline_key: PipelineKey,
     /// Uniform каждого draw пишется один раз при создании и больше не меняется, КРОМЕ draw'а [`Floor::Sky`]: [`GpuLevel::render`] каждый кадр переписывает здесь только его поле `model`, чтобы куб оставался центрированным на текущей позиции камеры (док `Floor::Sky`).
-    pub(super) uniform: wgpu::Buffer,
+    pub(super) uniform: UniformSlot,
     pub(super) bind_group: wgpu::BindGroup,
     /// Группа текстур прохода двух текстур ([`ShaderKind::FoldedPair`]): база в привязках 0/1, слой второй стадии (текстура или атлас) — в 2/3. `None` у прохода одной текстуры — тогда берётся группа [`GpuTexture`].
     pub(super) pair_bind_group: Option<wgpu::BindGroup>,

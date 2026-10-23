@@ -42,6 +42,7 @@ impl GpuLevel {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let (camera_buffer, camera_bind_group) = create_camera_resources(frame.device, &layouts);
+        let mut stage_uniforms = StageUniforms::new(frame.device);
         let draws = prepared
             .draws
             .iter()
@@ -60,6 +61,7 @@ impl GpuLevel {
                     &pair,
                     &limits,
                     lightmapped,
+                    &mut stage_uniforms,
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -116,6 +118,7 @@ impl GpuLevel {
             camera_buffer,
             camera_bind_group,
             draws,
+            stage_uniforms,
             textures,
             ground_floor,
             blit_shader,

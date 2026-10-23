@@ -573,7 +573,7 @@ fn a_fog_hidden_body_loses_its_shadow_until_the_fog_lifts() {
     );
 
     // Туман: тело №0 скрыто, секунда -- заведомо за периодом пересборки (0.1 в этой обвязке).
-    shadows.set_unseen([0].into_iter().collect());
+    shadows.set_unseen(&[0].into_iter().collect());
     shadows.update(&queue, &skin, 1.0);
     assert_eq!(
         shadows.quad_half_extents(0),
@@ -599,7 +599,7 @@ fn a_fog_hidden_body_loses_its_shadow_until_the_fog_lifts() {
     );
 
     // Туман сняли -- ближайший срок пересборки возвращает силуэт.
-    shadows.set_unseen(Default::default());
+    shadows.set_unseen(&Default::default());
     shadows.update(&queue, &skin, 2.0);
     let (hu, hv) = shadows.quad_half_extents(0);
     assert!(

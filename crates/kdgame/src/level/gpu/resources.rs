@@ -407,6 +407,7 @@ pub(super) fn create_draw(
     pair: &PairSources<'_>,
     limits: &wgpu::Limits,
     lightmapped: bool,
+    uniforms: &mut StageUniforms,
 ) -> Result<GpuDraw, GpuError> {
     validate_draw_for_limits(draw, limits)?;
     let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -429,24 +430,17 @@ pub(super) fn create_draw(
         } else {
             0.0
         };
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("level stage transform"),
-            // Значение при создании — неанимированное: цепочка из одних `scale` от часов не зависит и пишется здесь раз и навсегда; `GpuLevel::render` пересчитывает и переписывает uniform каждый кадр для draw'а [`Floor::Sky`] или стадии с [`PreparedStage::has_per_frame_animation`] ДО первого настоящего draw-вызова любого кадра.
-            contents: bytemuck::bytes_of(&DrawUniform::for_stage(
-                draw.model,
-                stage,
-                lightmap_enable,
-                0.0,
-            )),
-            // `COPY_DST` позволяет `GpuLevel::render` переписывать этот uniform каждый кадр — поле `model` draw'а [`Floor::Sky`], чтобы куб оставался центрированным на текущей позиции камеры, и `tex_transform`/`color_multiplier` любой стадии с динамическим состоянием `rgbGen`/`alphaGen`/`tcMod`. Uniform любого другого draw пишется один раз здесь и больше не трогается, так что им это ничего не стоит.
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        // Значение при создании — неанимированное: цепочка из одних `scale` от часов не зависит и пишется здесь раз и навсегда; `GpuLevel::render` пересчитывает и переписывает ячейку каждый кадр для draw'а [`Floor::Sky`] или стадии с [`PreparedStage::has_per_frame_animation`] ДО первого настоящего draw-вызова любого кадра (общие буферы — [`StageUniforms`]).
+        let uniform = uniforms.alloc(
+            device,
+            &DrawUniform::for_stage(draw.model, stage, lightmap_enable, 0.0),
+        );
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("level stage transform"),
             layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: uniform.as_entire_binding(),
+                resource: uniforms.binding(&uniform),
             }],
         });
         let texture = match stage.source {

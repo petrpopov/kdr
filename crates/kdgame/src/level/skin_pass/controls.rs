@@ -112,7 +112,7 @@ impl SkinPass {
         if prop.rest.is_none() {
             prop.rest = Some(rest_vertices(&prop.mesh));
         }
-        let pieces = staging_pieces(device, &prop.mesh, "held prop instance vertices");
+        let pieces = staging_pieces(device, &mut self.arena, &prop.mesh);
         if let Some(instance) = self.instances.get_mut(index) {
             instance.held = Some(HeldProp {
                 kind,
@@ -130,7 +130,7 @@ impl SkinPass {
         };
         if let Some(instance) = self.instances.get_mut(index) {
             if instance.kind != kind {
-                instance.replace_kind(device, new_kind, kind);
+                instance.replace_kind(device, &mut self.arena, new_kind, kind);
             }
         }
     }
@@ -333,12 +333,20 @@ impl SkinPass {
 
 impl Instance {
     /// Подмена меша тела: буферы вершин, деформированная сетка и привязка костей строятся под новый вид; всё остальное состояние (клип, часы, поза, место, предмет в руке) остаётся.
-    pub(super) fn replace_kind(&mut self, device: &wgpu::Device, kind: &Kind, index: usize) {
+    pub(super) fn replace_kind(
+        &mut self,
+        device: &wgpu::Device,
+        arena: &mut VertexArena,
+        kind: &Kind,
+        index: usize,
+    ) {
         // `time_seconds = 0.0`: привязке важны лишь имена костей, как в `Instance::create`.
         let pose = self.pool_for(self.current_action)[self.current_clip].sample(0.0);
         self.binding = kind.mesh.bind_to(&pose);
         self.deformed = DeformedMesh::for_mesh(&kind.mesh);
-        self.pieces = staging_pieces(device, &kind.mesh, "skin instance vertices");
+        // Старые диапазоны освобождаются ДО выдачи новых: смена облика на меш того же размера берёт то же место.
+        self.pieces.clear();
+        self.pieces = staging_pieces(device, arena, &kind.mesh);
         self.kind = index;
     }
 }

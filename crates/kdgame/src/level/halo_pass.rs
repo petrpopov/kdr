@@ -4,7 +4,6 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
-use wgpu::util::DeviceExt;
 
 use super::assets::DecodedTexture;
 use super::halo::{quad_corners, HaloInstance, HaloVisibility, QUAD_UVS};
@@ -131,10 +130,12 @@ impl HaloPass {
             blend,
         );
         let capacity = instances.len() * VERTICES_PER_HALO;
-        let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        // Новый буфер wgpu обнуляет сам: нулевой `Vec` и `create_buffer_init` не нужны.
+        let vertex = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("halo vertices"),
-            contents: bytemuck::cast_slice(&vec![HaloVertex::default(); capacity.max(1)]),
+            size: (capacity.max(1) * std::mem::size_of::<HaloVertex>()) as wgpu::BufferAddress,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let visibility = vec![HaloVisibility::new(); instances.len()];
         Self {

@@ -50,9 +50,9 @@ pub(super) struct Kind {
     pub(super) rest: Option<Vec<Vec<SkinVertex>>>,
 }
 
-/// Вершинный буфер куска ПО ТЕЛУ — единственное, что не делится между телами вида: деформируются независимо.
+/// Вершины куска ПО ТЕЛУ — единственное, что не делится между телами вида: деформируются независимо. На видеокарте это диапазон общего [`VertexArena`] прохода.
 pub(super) struct InstancePiece {
-    pub(super) vertex: wgpu::Buffer,
+    pub(super) range: ArenaRange,
     /// Переиспользуется каждый кадр (кадр ничего не аллоцирует, как `super::particle_pass::MaterialGroup`).
     pub(super) vertices: Vec<SkinVertex>,
 }
@@ -426,6 +426,7 @@ impl Instance {
     /// Выбирает самый первый клип тела (равномерно из своего потока с зерном) всегда из [`Action::Stay`] (действие покоя по умолчанию) и выделяет покусковые вершинные буферы. Первый клип не смешивается: смешивать не с чем (`blend_duration: 0.0`, `previous_pose: None`).
     pub(super) fn create(
         device: &wgpu::Device,
+        arena: &mut VertexArena,
         kind: &Kind,
         held_kind: Option<(usize, &Kind)>,
         setup: IdleInstanceSetup,
@@ -451,13 +452,13 @@ impl Instance {
         let binding = kind.mesh.bind_to(&initial_pose);
         let deformed = DeformedMesh::for_mesh(&kind.mesh);
 
-        let pieces = staging_pieces(device, &kind.mesh, "skin instance vertices");
+        let pieces = staging_pieces(device, arena, &kind.mesh);
         // Предмет получает только вид, чья `rest`-геометрия построена (`create_with_idle_pools` строит её ровно для видов, которые кто-то держит): `None` здесь — расхождение двух циклов, безопасное прочтение — ничего не рисовать.
         let held = held_kind.and_then(|(index, prop)| {
             prop.rest.as_ref()?;
             Some(HeldProp {
                 kind: index,
-                pieces: staging_pieces(device, &prop.mesh, "held prop instance vertices"),
+                pieces: staging_pieces(device, arena, &prop.mesh),
                 visible: false,
             })
         });
@@ -496,7 +497,7 @@ impl Instance {
     /// Продвигает состояние переключения клипов/кросс-фейда тела до `clock_seconds`, затем заново деформирует и загружает. Две половины («Idle dispatch» в модуле): дросселируемая решает, кончился ли текущий клип и что играть дальше (не чаще [`idle::UPDATE_THROTTLE_SECONDS`], с джиттером на тело); недросселируемая сэмплирует/смешивает/загружает ТЕКУЩУЮ позу на каждом вызове, чтобы играющий клип анимировался плавно между проверками.
     pub(super) fn update(
         &mut self,
-        queue: &wgpu::Queue,
+        arena: &mut VertexArena,
         kind: &Kind,
         held_kind: Option<&Kind>,
         clock_seconds: f32,
@@ -590,14 +591,10 @@ impl Instance {
                     uv: *uv,
                 });
             }
-            queue.write_buffer(
-                &instance_piece.vertex,
-                0,
-                bytemuck::cast_slice(&instance_piece.vertices),
-            );
+            arena.store(&instance_piece.range, &instance_piece.vertices);
             debug_assert_eq!(kind_piece.vertex_count, instance_piece.vertices.len());
         }
-        self.update_held(queue, held_kind, &final_pose);
+        self.update_held(arena, held_kind, &final_pose);
         // ТА ЖЕ смешанная поза, которой деформированы вершины, сохраняется для [`SkinPass::character_bone_world`]: камера «из глаз бойца» (`PersonBoneCameraStrategy`) едет на кости живой позы тела, пересэмплирование клипа увело бы её на кросс-фейд от головы, внутри которой она должна быть (по той же причине `update_held` берёт позу аргументом).
         self.last_pose = Some(final_pose);
     }
@@ -605,7 +602,7 @@ impl Instance {
     /// Ставит удерживаемый предмет тела в кадр, для которого `update` его только что позировал («Held item» в модуле): `world = objWorld ∘ boneMatrix ∘ localPoint` из `sub_444CB0`, матрица кости — из ТОЙ ЖЕ смешанной позы, которой деформированы вершины тела. `pose` приходит аргументом, а не пересэмплируется: предмет по второй независимой позе отставал бы от руки или опережал её на кросс-фейд.
     pub(super) fn update_held(
         &mut self,
-        queue: &wgpu::Queue,
+        arena: &mut VertexArena,
         held_kind: Option<&Kind>,
         pose: &Pose,
     ) {
@@ -631,7 +628,7 @@ impl Instance {
                     uv: vertex.uv,
                 });
             }
-            queue.write_buffer(&piece.vertex, 0, bytemuck::cast_slice(&piece.vertices));
+            arena.store(&piece.range, &piece.vertices);
         }
     }
 }

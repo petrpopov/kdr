@@ -884,10 +884,12 @@ impl MaterialGroup {
             material.blend,
             false,
         );
-        let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        // Без нулевого `Vec` и `create_buffer_init`: wgpu сам обнуляет новый буфер, а рисуются только заполненные `update` вершины (`live_vertices`).
+        let vertex = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(&format!("particle vertices {}", material.name)),
-            contents: bytemuck::cast_slice(&vec![ParticleVertex::default(); capacity.max(1)]),
+            size: (capacity.max(1) * std::mem::size_of::<ParticleVertex>()) as wgpu::BufferAddress,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         Self {
             pipeline,

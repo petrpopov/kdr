@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
+mod arena;
 mod controls;
 mod instance;
 mod pass;
@@ -31,6 +32,7 @@ mod setup;
 #[cfg(test)]
 mod tests;
 
+use self::arena::*;
 use self::instance::*;
 pub use self::pass::*;
 pub use self::setup::*;

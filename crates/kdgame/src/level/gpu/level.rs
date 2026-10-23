@@ -40,6 +40,8 @@ pub struct GpuLevel {
     pub(super) camera_buffer: wgpu::Buffer,
     pub(super) camera_bind_group: wgpu::BindGroup,
     pub(super) draws: Vec<GpuDraw>,
+    /// Общие буферы uniform всех стадий `draws` ([`StageUniforms`]); переживают пересборку.
+    pub(super) stage_uniforms: StageUniforms,
     pub(super) textures: Vec<GpuTexture>,
     /// Наименьший [`Floor::Numbered`] уровня; его оставляет [`FloorVisibility::GroundOnly`], считается один раз (набор draw и теги этажей не меняются).
     pub(super) ground_floor: Option<u32>,

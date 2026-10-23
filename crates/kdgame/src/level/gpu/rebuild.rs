@@ -55,6 +55,7 @@ impl GpuLevel {
             camera_buffer,
             camera_bind_group,
             draws: old_draws,
+            mut stage_uniforms,
             textures: old_textures,
             blit_shader,
             blit_bind_group_layout,
@@ -73,6 +74,7 @@ impl GpuLevel {
             prepared_particles,
             event_particle_pass,
             event_material_index,
+            modern_fx,
             character_pass,
             prepared_character_kinds,
             prepared_characters,
@@ -170,7 +172,7 @@ impl GpuLevel {
                     let model_changed =
                         previous.is_some_and(|previous| previous.model != draw.model);
                     if model_changed || old_overrides.contains_key(&index) {
-                        rewrite_creation_uniforms(frame, &gpu_draw, draw);
+                        rewrite_creation_uniforms(&mut stage_uniforms, &gpu_draw, draw);
                     }
                     draws.push(gpu_draw);
                 }
@@ -190,6 +192,7 @@ impl GpuLevel {
                         &pair,
                         &limits,
                         lightmapped,
+                        &mut stage_uniforms,
                     )?);
                 }
             }
@@ -224,10 +227,13 @@ impl GpuLevel {
         } else {
             create_particle_pass(frame, prepared, &layouts.camera)
         };
-        let (event_particle_pass, event_material_index) = if Arc::ptr_eq(
+        // YOLO-проход строится по тем же событийным материалам: пока они те же, он переживает пересборку (его пересоздание — десятки буферов частиц и рывок кадра на каждый ход ИИ). Устройство то же (иначе была бы полная сборка), глубина и слои камеры тоже перешли как есть.
+        let events_same = Arc::ptr_eq(
             &prepared_event_particle_materials,
             &prepared.event_particle_materials,
-        ) {
+        );
+        let modern_fx = if events_same { modern_fx } else { None };
+        let (event_particle_pass, event_material_index) = if events_same {
             (event_particle_pass, event_material_index)
         } else {
             (
@@ -297,6 +303,7 @@ impl GpuLevel {
             camera_buffer,
             camera_bind_group,
             draws,
+            stage_uniforms,
             textures,
             ground_floor,
             blit_shader,
@@ -317,7 +324,7 @@ impl GpuLevel {
             prepared_particles: Arc::clone(&prepared.particles),
             event_particle_pass,
             event_material_index,
-            modern_fx: None,
+            modern_fx,
             modern_fx_pending: None,
             character_pass,
             prepared_character_kinds: Arc::clone(&prepared.character_kinds),
@@ -458,22 +465,20 @@ fn draw_textures_kept(draw: &PreparedDraw, kept: &[bool]) -> bool {
 }
 
 /// Uniform каждой стадии дроу — ровно то, что записал бы [`create_draw`].
-fn rewrite_creation_uniforms(frame: &GpuFrame<'_>, gpu_draw: &GpuDraw, draw: &PreparedDraw) {
+fn rewrite_creation_uniforms(
+    uniforms: &mut StageUniforms,
+    gpu_draw: &GpuDraw,
+    draw: &PreparedDraw,
+) {
     let lightmap_enable = if !draw.folds_lightmap || draw.state.lightmapped {
         1.0
     } else {
         0.0
     };
     for (gpu_stage, stage) in gpu_draw.stages.iter().zip(draw.stages.iter()) {
-        frame.queue.write_buffer(
+        uniforms.write(
             &gpu_stage.uniform,
-            0,
-            bytemuck::bytes_of(&DrawUniform::for_stage(
-                draw.model,
-                stage,
-                lightmap_enable,
-                0.0,
-            )),
+            &DrawUniform::for_stage(draw.model, stage, lightmap_enable, 0.0),
         );
     }
 }

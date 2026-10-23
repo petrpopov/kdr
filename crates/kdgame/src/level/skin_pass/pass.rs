@@ -4,6 +4,8 @@ use super::*;
 
 /// Всё нужное, чтобы нарисовать всё население уровня.
 pub struct SkinPass {
+    /// Общий вершинный буфер всех тел, их предметов в руках и лежащих предметов ([`VertexArena`]): за кадр одна заливка вместо `write_buffer` на кусок.
+    pub(super) arena: VertexArena,
     /// Один [`wgpu::RenderPipeline`] на каждый различный [`BlendMode`], к которому свёлся любой кусок любого вида (раздел дока модуля об общих на вид ресурсах). Не пуст, когда не пуст `instances`: у каждого куска есть материал, у каждого материала — `BlendMode`.
     pub(super) pipelines: HashMap<BlendMode, wgpu::RenderPipeline>,
     /// Параллельно срезу `kinds`, переданному в [`Self::create`].
@@ -155,6 +157,7 @@ impl SkinPass {
             depth_format,
         };
         let empty = Self {
+            arena: VertexArena::new(device),
             pipelines: HashMap::new(),
             kinds: Vec::new(),
             instances: Vec::new(),
@@ -177,12 +180,18 @@ impl SkinPass {
         base: Self,
     ) -> Self {
         let Self {
+            mut arena,
             mut pipelines,
             kinds: previous_kinds,
+            instances: previous_instances,
             scatter_kinds,
+            scatter_items: previous_scatter,
             resources,
             ..
         } = base;
+        // Диапазоны прежних тел и лежащих предметов освобождаются ДО выдачи новых: пересборка берёт те же места, а не растит буфер.
+        drop(previous_instances);
+        drop(previous_scatter);
         let mut previous_kinds: Vec<Option<Kind>> = previous_kinds.into_iter().map(Some).collect();
         let mut gpu_kinds = Vec::with_capacity(kinds.len());
         for (kind_index, kind) in kinds.into_iter().enumerate() {
@@ -238,6 +247,7 @@ impl SkinPass {
             .map(|instance| {
                 Instance::create(
                     device,
+                    &mut arena,
                     &gpu_kinds[instance.base.kind],
                     instance.held_kind.map(|held| (held, &gpu_kinds[held])),
                     instance,
@@ -246,6 +256,7 @@ impl SkinPass {
             .collect();
 
         Self {
+            arena,
             pipelines,
             kinds: gpu_kinds,
             instances: gpu_instances,
@@ -285,12 +296,13 @@ impl SkinPass {
 
     /// Продвигает состояние смены клипа/перекрёстного затухания каждого тела до `clock_seconds`, заново деформирует его и загружает результат.
     pub fn update(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {
+        let arena = &mut self.arena;
         for (index, instance) in self.instances.iter_mut().enumerate() {
             let kind = &self.kinds[instance.kind];
             let held_kind = instance.held.as_ref().map(|held| &self.kinds[held.kind]);
             let unthrottled = self.unthrottled.contains(&index);
             instance.update(
-                queue,
+                arena,
                 kind,
                 held_kind,
                 clock_seconds,
@@ -298,6 +310,8 @@ impl SkinPass {
                 unthrottled,
             );
         }
+        // Одна заливка вершин всего населения за кадр.
+        self.arena.flush(queue);
     }
 
     /// Рисует каждый кусок каждого тела одним индексированным draw-вызовом.
@@ -358,30 +372,25 @@ impl SkinPass {
             };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &kind_piece.bind_group, &[]);
-            pass.set_vertex_buffer(0, instance_piece.vertex.slice(..));
+            pass.set_vertex_buffer(0, self.arena.slice(&instance_piece.range));
             pass.set_index_buffer(kind_piece.index.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw_indexed(0..kind_piece.index_count, 0, 0..1);
         }
     }
 }
 
-/// Один пустой, лежащий в GPU промежуточный вершинный буфер на кусок `mesh`, размером под число вершин куска. Общий для деформированных кусков тела и жёстко размещённых кусков его предмета: оба каждый кадр грузят одну раскладку [`SkinVertex`], различается лишь преобразование.
+/// Один диапазон общего вершинного буфера на кусок `mesh`, размером под число вершин куска. Общий для деформированных кусков тела и жёстко размещённых кусков его предмета: оба каждый кадр кладут одну раскладку [`SkinVertex`], различается лишь преобразование.
 pub(super) fn staging_pieces(
     device: &wgpu::Device,
+    arena: &mut VertexArena,
     mesh: &SkinMesh,
-    label: &str,
 ) -> Vec<InstancePiece> {
     mesh.pieces()
         .iter()
         .map(|piece| {
             let vertex_count = piece.uvs.len();
-            let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents: bytemuck::cast_slice(&vec![SkinVertex::default(); vertex_count.max(1)]),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            });
             InstancePiece {
-                vertex,
+                range: arena.alloc(device, vertex_count),
                 vertices: Vec::with_capacity(vertex_count),
             }
         })
