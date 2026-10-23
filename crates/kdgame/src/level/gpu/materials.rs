@@ -258,10 +258,12 @@ pub struct PlacedCharacterInstance {
 }
 
 /// Материал одного куска [`CharacterKind`] до дедупликации текстур — вход вызывающего, который [`PreparedLevel::with_characters`] сворачивает в общий пул текстур; форма `(texture_key, DecodedTexture, ..)`, которую принимает [`PreparedLevel::from_pieces`] для геометрии уровня.
+#[derive(Clone)]
 pub struct CharacterKindMaterialInput {
     /// Сырой (ещё не нормализованный) логический путь текстуры, как прочитан из `Shaders.sys/units.shader`.
     pub texture_key: String,
-    pub texture: DecodedTexture,
+    /// Общий `Arc` из кеша запуска: куски разных видов и разные загрузки делят одни пиксели.
+    pub texture: Arc<DecodedTexture>,
     pub blend: BlendMode,
     pub alpha_test: Option<f32>,
 }

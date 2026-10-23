@@ -153,10 +153,47 @@ where
     unique
         .into_par_iter()
         .map(|name| {
-            let texture = assets.texture_rgba(&name).map(Arc::new);
+            let texture = cached_texture(assets, &name);
             (name, texture)
         })
         .collect()
+}
+
+/// Декодированная текстура с отметкой отката расширения: что запомнить в кеше запуска.
+struct CachedTexture {
+    texture: Arc<DecodedTexture>,
+    /// `(запрошенный, подменный)` логические пути, если сработал откат расширения: на попадании в кеш отметка ставится заново, как при настоящем чтении.
+    fallback: Option<(String, String)>,
+}
+
+/// Текстура из кеша запуска ([`Assets::memo`]) либо декодированная и запомненная. `name` нормализован. Ошибки не кешируются (редкий путь, диагностика отсутствия ставится при каждом промахе).
+fn cached_texture(assets: &Assets, name: &str) -> Result<Arc<DecodedTexture>, AssetError> {
+    if let Some(hit) = assets.memo().get_heavy::<CachedTexture>(name) {
+        if let Some((from, to)) = &hit.fallback {
+            assets.note_texture_fallback(from.clone(), to.clone());
+        }
+        return Ok(Arc::clone(&hit.texture));
+    }
+    let fallback = assets
+        .resolve_texture_path(name)
+        .and_then(|(_, resolved)| resolved)
+        .map(|resolved| (name.to_owned(), resolved));
+    let texture = Arc::new(assets.texture_rgba(name)?);
+    let weight = texture.rgba.len()
+        + texture
+            .shipped_mips
+            .iter()
+            .map(|mip| mip.rgba.len())
+            .sum::<usize>();
+    assets.memo().put_heavy(
+        name,
+        Arc::new(CachedTexture {
+            texture: Arc::clone(&texture),
+            fallback,
+        }),
+        weight,
+    );
+    Ok(texture)
 }
 
 /// Проверка длины байтов RGBA8, общая для [`DecodedTexture::new`] и построения [`MipLevel`] (путь цепочки mip-уровней DDS в `Assets::texture_rgba`).

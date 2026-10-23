@@ -581,25 +581,82 @@ pub(in crate::level::scene) fn resolve_character_kind(
     if let Some(&index) = cache.get(&cache_key) {
         return Some(index);
     }
+    // Разобранный вид — из кеша запуска: меш и текстуры одного `.SKIN` одинаковы на всех уровнях, пересобирать их на каждом заходе незачем.
+    let data = skin_kind_data(assets, units_shader, skin_logical, &cache_key);
+    // Диагностика проигрывается при КАЖДОМ первом разрешении вида за загрузку, как и при настоящем разборе.
+    diagnostics.extend(data.diagnostics.iter().cloned());
+    let built = data.built.as_ref()?;
+    let index = kind_base + kinds.len();
+    kinds.push(CharacterKindInput {
+        mesh: Arc::clone(&built.mesh),
+        materials: built.materials.clone(),
+    });
+    cache.insert(cache_key, index);
+    Some(index)
+}
+
+/// Собранный вид персонажа в кеше запуска ([`skin_kind_data`]).
+struct SkinKindData {
+    /// `None` — вид не собрался (причина в `diagnostics`).
+    built: Option<BuiltKind>,
+    /// Строки диагностики в порядке появления, их повторяет каждая загрузка, разрешающая вид.
+    diagnostics: Vec<String>,
+}
+
+struct BuiltKind {
+    mesh: Arc<SkinMesh>,
+    materials: Vec<CharacterKindMaterialInput>,
+}
+
+/// Вид по `.SKIN` из кеша запуска ([`Assets::memo`]) либо собранный и запомненный. Потокобезопасно: зовётся и из рабочих потоков ([`prewarm_character_kinds`]); состояния потока не читает.
+fn skin_kind_data(
+    assets: &Assets,
+    units_shader: &ShaderFile,
+    skin_logical: &str,
+    cache_key: &str,
+) -> Arc<SkinKindData> {
+    assets
+        .memo()
+        .get_or_make(&format!("skin-kind\0{cache_key}"), || {
+            build_skin_kind(assets, units_shader, skin_logical)
+        })
+}
+
+/// Настоящая сборка вида: байты `.SKIN` → разбор → меш → текстуры материалов `units.shader`.
+fn build_skin_kind(assets: &Assets, units_shader: &ShaderFile, skin_logical: &str) -> SkinKindData {
+    let mut diagnostics = Vec::new();
+    let fail = |mut diagnostics: Vec<String>, message: String| {
+        diagnostics.push(message);
+        SkinKindData {
+            built: None,
+            diagnostics,
+        }
+    };
     let skin_bytes = match assets.asset_bytes(skin_logical) {
         Ok(bytes) => bytes,
         Err(error) => {
-            diagnostics.insert(format!("population: skin {skin_logical:?}: {error}"));
-            return None;
+            return fail(
+                diagnostics,
+                format!("population: skin {skin_logical:?}: {error}"),
+            )
         }
     };
     let skin = match Skin::parse(skin_logical, &skin_bytes) {
         Ok(skin) => skin,
         Err(error) => {
-            diagnostics.insert(format!("population: skin {skin_logical:?}: {error}"));
-            return None;
+            return fail(
+                diagnostics,
+                format!("population: skin {skin_logical:?}: {error}"),
+            )
         }
     };
     let mesh = match SkinMesh::build(&skin) {
         Ok(mesh) => mesh,
         Err(error) => {
-            diagnostics.insert(format!("population: skin mesh {skin_logical:?}: {error}"));
-            return None;
+            return fail(
+                diagnostics,
+                format!("population: skin mesh {skin_logical:?}: {error}"),
+            )
         }
     };
 
@@ -614,6 +671,7 @@ pub(in crate::level::scene) fn resolve_character_kind(
         })
         .collect();
     let decoded = decode_textures(assets, bases.iter().flatten().map(|base| &base.texture));
+    let checkerboard = Arc::new(DecodedTexture::checkerboard());
     let mut materials = Vec::with_capacity(mesh.pieces().len());
     for (piece, base) in mesh.pieces().iter().zip(bases) {
         let definition = units_shader.definition(&piece.material);
@@ -621,27 +679,21 @@ pub(in crate::level::scene) fn resolve_character_kind(
             definition.map_or_else(MaterialState::default, ShaderDef::material_state);
         let (texture_key, texture) = match base {
             Some(base) => match &decoded[&normalize_logical(&base.texture)] {
-                Ok(texture) => (base.texture.clone(), DecodedTexture::clone(texture)),
+                Ok(texture) => (base.texture.clone(), Arc::clone(texture)),
                 Err(error) => {
-                    diagnostics.insert(format!(
+                    diagnostics.push(format!(
                         "character material {:?}: texture {:?}: {error}",
                         piece.material, base.texture
                     ));
-                    (
-                        "__kdr_checkerboard__".to_owned(),
-                        DecodedTexture::checkerboard(),
-                    )
+                    ("__kdr_checkerboard__".to_owned(), Arc::clone(&checkerboard))
                 }
             },
             None => {
-                diagnostics.insert(format!(
+                diagnostics.push(format!(
                     "character material {:?}: no usable base stage in {UNITS_SHADER_PATH}",
                     piece.material
                 ));
-                (
-                    "__kdr_checkerboard__".to_owned(),
-                    DecodedTexture::checkerboard(),
-                )
+                ("__kdr_checkerboard__".to_owned(), Arc::clone(&checkerboard))
             }
         };
         materials.push(CharacterKindMaterialInput {
@@ -651,14 +703,32 @@ pub(in crate::level::scene) fn resolve_character_kind(
             alpha_test: material_state.alpha_test,
         });
     }
+    SkinKindData {
+        built: Some(BuiltKind {
+            mesh: Arc::new(mesh),
+            materials,
+        }),
+        diagnostics,
+    }
+}
 
-    let index = kind_base + kinds.len();
-    kinds.push(CharacterKindInput {
-        mesh: Arc::new(mesh),
-        materials,
+/// Заранее собирает виды по списку `.SKIN` параллельно (rayon): по одному на файл, результат ложится в кеш запуска, а настоящее разрешение видов в главном потоке ([`resolve_character_kind`]) потом берёт готовое. Нумерация видов и порядок диагностики не меняются — тут только прогрев. Главный поток зовёт её из `load_population` до цикла рисования тел.
+pub(in crate::level::scene) fn prewarm_character_kinds(
+    assets: &Assets,
+    units_shader: &ShaderFile,
+    skins: impl IntoIterator<Item = String>,
+) {
+    use rayon::prelude::*;
+    let unique: BTreeSet<String> = skins.into_iter().collect();
+    let unique: Vec<String> = unique.into_iter().collect();
+    unique.par_iter().for_each(|skin_logical| {
+        skin_kind_data(
+            assets,
+            units_shader,
+            skin_logical,
+            &skin_logical.to_lowercase(),
+        );
     });
-    cache.insert(cache_key, index);
-    Some(index)
 }
 
 /// Кеши, которые [`resolve_idle_pools`] и [`resolve_action_pool`] протягивают через весь цикл населения: разрешённые ПУЛЫ клипов по ключу `"<путь вида>\0<класс>\0<действие>"` и отдельные `Clip` по нормализованному пути клипа (клип, названный несколькими видами или двумя ячейками одного файла, грузится раз).
@@ -764,12 +834,19 @@ pub(in crate::level::scene) fn cached_species(
     if let Some(cached) = caches.species.get(&key) {
         return cached.clone();
     }
-    let parsed = assets
-        .asset_bytes(species_path)
-        .map_err(|error| error.to_string())
-        .and_then(|bytes| Species::parse(species_path, &bytes).map_err(|error| error.to_string()));
-    let parsed = match parsed {
-        Ok(species) => Some(Arc::new(species)),
+    // Файл вида разбирается один раз за запуск (кеш `Assets`); ошибка тоже запоминается и диагностируется при каждой загрузке.
+    let parsed = assets.memo().get_or_make(&format!("species\0{key}"), || {
+        assets
+            .asset_bytes(species_path)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| {
+                Species::parse(species_path, &bytes)
+                    .map(Arc::new)
+                    .map_err(|error| error.to_string())
+            })
+    });
+    let parsed = match parsed.as_ref() {
+        Ok(species) => Some(Arc::clone(species)),
         Err(error) => {
             diagnostics.insert(format!("population: species {species_path:?}: {error}"));
             None
@@ -953,6 +1030,24 @@ pub(in crate::level::scene) fn resolve_vehicle_idle_pools(
 /// граница — девять ЗАГРУЖЕННЫХ клипов, а не токенов (не загрузившийся токен ячейке ничего не стоит). Читано по декомпиляции обеих функций. Инертно на поставке (замер: самая широкая ячейка — 8 клипов у двуногих, 6 у машин): верность, не поведение.
 pub(in crate::level::scene) const MAX_CLIPS_PER_CELL: usize = 9;
 
+/// Клип по пути `.SKEL` из кеша запуска либо разобранный и запомненный; `Err` — готовая строка диагностики.
+fn cached_clip(
+    assets: &Assets,
+    clip_logical: &str,
+    clip_key: &str,
+) -> Arc<Result<Arc<Clip>, String>> {
+    assets
+        .memo()
+        .get_or_make(&format!("skel-clip\0{clip_key}"), || {
+            let bytes = assets
+                .asset_bytes(clip_logical)
+                .map_err(|error| format!("population: clip {clip_logical:?}: {error}"))?;
+            let skel = Skel::parse(clip_logical, &bytes)
+                .map_err(|error| format!("population: clip {clip_logical:?}: {error}"))?;
+            Ok(Arc::new(Clip::from_skel(skel)))
+        })
+}
+
 /// Общее тело [`resolve_action_pool`] и [`resolve_vehicle_idle_pools`]: загрузить каждый клип из `references` под префиксом `logical_path`, пул кэшируется под `cache_key`, каждый клип — под своим нормализованным путём (клип двух ячеек или файла вида и строки машины грузится раз).
 /// Клип, не прочитавшийся/не разобравшийся, диагностируется и пропускается (поведение `sub_447200`, [`resolve_vehicle_idle_pools`]); пул перестаёт расти на [`MAX_CLIPS_PER_CELL`] успешно загруженных — где останавливается и цикл оригинала.
 pub(in crate::level::scene) fn resolve_clip_pool(
@@ -978,23 +1073,17 @@ pub(in crate::level::scene) fn resolve_clip_pool(
             clips.push(Arc::clone(existing));
             continue;
         }
-        let clip_bytes = match assets.asset_bytes(&clip_logical) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                diagnostics.insert(format!("population: clip {clip_logical:?}: {error}"));
-                continue;
+        // Клип — из кеша запуска: разбор `.SKEL` одинаков на всех уровнях; провал (нет файла/не разобрался) тоже запомнен и диагностируется при каждой загрузке, как раньше.
+        match cached_clip(assets, &clip_logical, &clip_key).as_ref() {
+            Ok(clip) => {
+                let clip = Arc::clone(clip);
+                caches.clips.insert(clip_key, Arc::clone(&clip));
+                clips.push(clip);
             }
-        };
-        let skel = match Skel::parse(&clip_logical, &clip_bytes) {
-            Ok(skel) => skel,
-            Err(error) => {
-                diagnostics.insert(format!("population: clip {clip_logical:?}: {error}"));
-                continue;
+            Err(message) => {
+                diagnostics.insert(message.clone());
             }
-        };
-        let clip = Arc::new(Clip::from_skel(skel));
-        caches.clips.insert(clip_key, Arc::clone(&clip));
-        clips.push(clip);
+        }
     }
     let pool: Arc<[Arc<Clip>]> = Arc::from(clips);
     caches.pools.insert(cache_key, Arc::clone(&pool));

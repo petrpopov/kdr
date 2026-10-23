@@ -61,6 +61,113 @@ impl<'a> BodyDrawing<'a> {
         }
     }
 
+    /// Прогрев кеша запуска параллельно ДО цикла рисования: `.SKIN` (меш и текстуры) всех видов, которые назовут тела, и клипы их видов анимаций. Только заполняет [`Assets::memo`]: нумерация видов, порядок диагностики и броски генератора остаются за [`Self::draw_body`] в главном потоке. Список снят по тем же таблицам, что и сам цикл; лишнее в нём — холостой разбор, недостающее — обычный ленивый разбор позже.
+    pub(super) fn prewarm(
+        &self,
+        placed_bodies: &[PlacedCharacter],
+        placements: &[PopulationPlacement],
+        trader_table: Option<&crate::logic::trade::TraderTable>,
+    ) {
+        use rayon::prelude::*;
+        let people = &self.tables.people;
+        let item_tables = &self.tables.item_tables;
+        let mut skins: BTreeSet<String> = BTreeSet::new();
+        let mut species: BTreeSet<(String, WeaponClass)> = BTreeSet::new();
+        let mut vehicles: BTreeMap<String, (String, &VehicleAnim)> = BTreeMap::new();
+        for (index, placed) in placed_bodies.iter().enumerate() {
+            let entry = placements.get(index);
+            let held = entry.and_then(|entry| GameScene::active_held_item(entry, item_tables));
+            let class = held
+                .as_ref()
+                .and_then(|item| item.class)
+                .unwrap_or(hold::EMPTY_HANDS_CLASS);
+            if let Some(skin) = held.as_ref().and_then(|item| item.skin_logical.clone()) {
+                skins.insert(skin);
+            }
+            if let Some(entry) = entry {
+                for (_slot, item) in entry
+                    .inventory
+                    .iter_group(crate::logic::death::Group::Everything)
+                    .filter(|(_slot, item)| carried::fits_in_hands(item))
+                {
+                    let (Some(name), Some(kind)) = (item.sys_name(), item.table()) else {
+                        continue;
+                    };
+                    if let Some(skin) =
+                        hold::resolve_as(item_tables, name, kind).and_then(|r| r.skin_logical)
+                    {
+                        skins.insert(skin);
+                    }
+                }
+            }
+            match placed.section {
+                Section::People => {
+                    if let Some(person) = people.people.get(&placed.person) {
+                        for row in [
+                            &person.skin,
+                            &person.suits[0],
+                            &person.suits[1],
+                            &person.suits[2],
+                            &person.suits[3],
+                            person.scuba.as_deref().unwrap_or(""),
+                        ] {
+                            if !row.is_empty() {
+                                skins.insert(skin_logical_path(row));
+                            }
+                        }
+                        species.insert((person.animations.clone(), class));
+                    }
+                }
+                Section::Traders => {
+                    let info = trader_table
+                        .and_then(|table| table.get(&placed.person))
+                        .filter(|info| !info.skin.is_empty() && !info.animations.is_empty());
+                    if let Some(info) = info {
+                        skins.insert(skin_logical_path(&info.skin));
+                        species.insert((info.animations.clone(), class));
+                    }
+                }
+                Section::Vehicles => {
+                    if let Some(tech) = people.tech.get(&placed.person) {
+                        if let Some(vehicle) = people.vehicle_of(tech) {
+                            skins.insert(vehicle_skin_logical_path(&vehicle.skin));
+                            vehicles
+                                .insert(vehicle.name.to_lowercase(), (tech.skin.clone(), vehicle));
+                        }
+                    }
+                }
+            }
+        }
+        let assets = self.assets;
+        let units_shader = &self.tables.units_shader;
+        let species: Vec<_> = species.into_iter().collect();
+        let vehicles: Vec<_> = vehicles.into_values().collect();
+        rayon::join(
+            || prewarm_character_kinds(assets, units_shader, skins),
+            || {
+                species.par_iter().for_each(|(path, class)| {
+                    // Холостой прогон с пустыми кешами: клипы и файл вида оседают в `Assets::memo`, диагностика выбрасывается.
+                    let _ = resolve_idle_pools(
+                        assets,
+                        path,
+                        *class,
+                        &mut ClipCaches::default(),
+                        &mut BTreeSet::new(),
+                    );
+                });
+                vehicles.par_iter().for_each(|(tech_skin, vehicle)| {
+                    let _ = resolve_vehicle_idle_pools(
+                        assets,
+                        tech_skin,
+                        vehicle,
+                        &mut ClipCaches::default(),
+                        &mut BTreeSet::new(),
+                    );
+                });
+            },
+        );
+    }
+
     /// Разрешает вид одного тела и, если всё сошлось, дописывает персонажа; тело, не дошедшее до рисования, пропускается с диагностикой.
     pub(super) fn draw_body(
         &mut self,

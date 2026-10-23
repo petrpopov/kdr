@@ -54,6 +54,8 @@ pub struct Assets {
     detection: options::game_kind::Detection,
     /// Слой перевода 1.8 ([`Assets::converted`]).
     converted: Option<super::convert_pc18::Converted>,
+    /// Кеш разобранного на весь запуск ([`super::memo`]); пересоздание `Assets` (смена мода, игры) сбрасывает его.
+    memo: super::memo::Memo,
 }
 
 /// Куда разрешается логическое имя: настоящий файл на диске (оверлей или рабочий каталог) или запись смонтированного набора паков.
@@ -159,11 +161,18 @@ impl Assets {
             texture_fallback_diagnostics: Mutex::new(BTreeMap::new()),
             detection,
             converted: None,
+            memo: super::memo::Memo::default(),
         };
         if assets.detection.kind == options::game_kind::GameKind::PreRemaster18 {
             assets.attach_converted(&above);
         }
         assets
+    }
+
+    /// Кеш разобранного на весь запуск: разбор файла один раз, дальше `Arc` (док модуля `memo`).
+    #[must_use]
+    pub fn memo(&self) -> &super::memo::Memo {
+        &self.memo
     }
 
     /// Слой перевода 1.8 ([`super::convert_pc18`]): перевести (или взять готовое по метке) и
@@ -430,7 +439,7 @@ impl Assets {
         None
     }
 
-    fn note_texture_fallback(&self, logical: String, resolved: String) {
+    pub(crate) fn note_texture_fallback(&self, logical: String, resolved: String) {
         match self.texture_fallback_diagnostics.lock() {
             Ok(mut diagnostics) => {
                 diagnostics.insert(logical, resolved);

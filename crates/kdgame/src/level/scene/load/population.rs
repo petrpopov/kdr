@@ -511,6 +511,7 @@ pub(in crate::level::scene) fn load_population(
     }
     // `.enumerate()` по тому же порядку `placed_bodies`, из которого собраны `placements`: так `walk_speed` пишется обратно в `placements[placement_index]` без второго ключа
     // (`hex`/`record` недостаточно уникальны: тела строки с `quantity > 1` делят `record`).
+    drawing.prewarm(&placed_bodies, &placements, trader_table.as_ref());
     for (placement_index, placed) in placed_bodies.iter().enumerate() {
         drawing.draw_body(
             placement_index,

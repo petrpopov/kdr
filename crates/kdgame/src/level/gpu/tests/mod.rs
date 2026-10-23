@@ -335,7 +335,7 @@ fn with_characters_dedupes_a_texture_two_kinds_share_into_one_pool_slot() {
             mesh: tiny_skin_mesh(1),
             materials: vec![CharacterKindMaterialInput {
                 texture_key: "characters/head.tga".to_owned(),
-                texture: DecodedTexture::checkerboard(),
+                texture: Arc::new(DecodedTexture::checkerboard()),
                 blend: BlendMode::Opaque,
                 alpha_test: None,
             }],
@@ -345,7 +345,7 @@ fn with_characters_dedupes_a_texture_two_kinds_share_into_one_pool_slot() {
             // Тот же нормализованный ключ текстуры, что у первого вида (зеркало случая `hacker_head_shad`/`hacker_eye_shad` из дока модуля): оба обязаны разрешиться в ОДИН индекс `textures`, а не в две копии тех же байтов.
             materials: vec![CharacterKindMaterialInput {
                 texture_key: "Characters/Head.tga".to_owned(),
-                texture: DecodedTexture::checkerboard(),
+                texture: Arc::new(DecodedTexture::checkerboard()),
                 blend: BlendMode::Opaque,
                 alpha_test: None,
             }],
@@ -407,7 +407,7 @@ fn texture_indices_sampled_by_draws_excludes_character_only_pool_entries() {
             mesh: tiny_skin_mesh(1),
             materials: vec![CharacterKindMaterialInput {
                 texture_key: "skin.tga".to_owned(),
-                texture: DecodedTexture::checkerboard(),
+                texture: Arc::new(DecodedTexture::checkerboard()),
                 blend: BlendMode::Opaque,
                 alpha_test: None,
             }],
@@ -438,7 +438,7 @@ fn with_characters_offsets_held_kind_the_same_way_it_offsets_kind() {
         mesh: tiny_skin_mesh(1),
         materials: vec![CharacterKindMaterialInput {
             texture_key: key.to_owned(),
-            texture: DecodedTexture::checkerboard(),
+            texture: Arc::new(DecodedTexture::checkerboard()),
             blend: BlendMode::Opaque,
             alpha_test: None,
         }],
@@ -482,7 +482,7 @@ fn validate_rejects_a_held_kind_index_nothing_backs() {
                 mesh: tiny_skin_mesh(1),
                 materials: vec![CharacterKindMaterialInput {
                     texture_key: "body.tga".to_owned(),
-                    texture: DecodedTexture::checkerboard(),
+                    texture: Arc::new(DecodedTexture::checkerboard()),
                     blend: BlendMode::Opaque,
                     alpha_test: None,
                 }],
@@ -511,7 +511,7 @@ fn merge_combines_both_halves_populations_and_remaps_kind_and_texture_indices() 
                 mesh: tiny_skin_mesh(1),
                 materials: vec![CharacterKindMaterialInput {
                     texture_key: "shared.tga".to_owned(),
-                    texture: DecodedTexture::checkerboard(),
+                    texture: Arc::new(DecodedTexture::checkerboard()),
                     blend: BlendMode::Opaque,
                     alpha_test: None,
                 }],
@@ -526,7 +526,7 @@ fn merge_combines_both_halves_populations_and_remaps_kind_and_texture_indices() 
                 mesh: tiny_skin_mesh(1),
                 materials: vec![CharacterKindMaterialInput {
                     texture_key: "shared.tga".to_owned(),
-                    texture: DecodedTexture::checkerboard(),
+                    texture: Arc::new(DecodedTexture::checkerboard()),
                     blend: BlendMode::Opaque,
                     alpha_test: None,
                 }],

@@ -290,7 +290,7 @@ impl PreparedLevel {
                         let index = self.textures.len() + new_textures.len();
                         texture_indices.insert(key.clone(), index);
                         new_keys.push(key);
-                        new_textures.push(Arc::new(material.texture));
+                        new_textures.push(material.texture);
                         index
                     }
                 };

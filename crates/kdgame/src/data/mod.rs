@@ -4,6 +4,7 @@ pub mod convert_pc18;
 pub mod level;
 pub mod locale;
 pub mod locale2;
+pub mod memo;
 pub mod str_res;
 pub mod table;
 pub mod tables;
