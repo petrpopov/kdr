@@ -866,8 +866,9 @@ fn objects_show_the_lock_the_use_gate_checks() {
         lock("door_08"),
         Some(Lock::Locked {
             key: Some("old_key".to_owned()),
-            wisdom: Some(150)
-        })
+            wisdom: None
+        }),
+        "ключ без своего порога — только ключ (KEY_ONLY_WISDOM)"
     );
     assert_eq!(lock("case_21"), Some(Lock::Open));
     let out = run(&mut scene, "objects safe");

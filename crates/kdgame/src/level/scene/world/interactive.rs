@@ -25,7 +25,7 @@ pub(in crate::level::scene) struct InteractiveObject {
 pub(in crate::level::scene) enum Lock {
     /// Откроется у любого: порог `0` без ключа, объект уже употреблён (`sub_57A960`) или сценарный (`sscene_obj.txt` уводит мимо гейта, `sub_56CD00`).
     Open,
-    /// Заперт. Открывает ключ `key` (расходуется) или интеллект СТРОГО больше `wisdom` (`wisdom > usewisdom`, `0x566F50`); `wisdom: None` — порога нет (`usewisdom < 0`), только ключ.
+    /// Заперт. Открывает ключ `key` (расходуется) или интеллект СТРОГО больше `wisdom` (`wisdom > usewisdom`, `0x566F50`); `wisdom: None` — только ключ (порога нет или он [`crate::logic::objects::KEY_ONLY_WISDOM`]).
     Locked {
         key: Option<String>,
         wisdom: Option<i32>,
@@ -98,9 +98,11 @@ impl GameScene {
         if scripted || self.objects.doors.was_used(name) || (use_wisdom == 0 && use_key.is_none()) {
             return Lock::Open;
         }
+        // Порог [`crate::logic::objects::KEY_ONLY_WISDOM`] ставит загрузчик объекту с ключом без своего порога: он выше любого интеллекта из `people.txt`, открывает только ключ.
+        let key_only = use_key.is_some() && use_wisdom == crate::logic::objects::KEY_ONLY_WISDOM;
         Lock::Locked {
             key: use_key,
-            wisdom: (use_wisdom >= 0).then_some(use_wisdom),
+            wisdom: (use_wisdom >= 0 && !key_only).then_some(use_wisdom),
         }
     }
 

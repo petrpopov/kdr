@@ -1,10 +1,10 @@
 //! YOLO: подписи объектов карты по Tab ({ОТСТ решение владельца}, у оригинала нет).
 //!
 //! Оригинал по Tab подписывает только людей и технику ([`crate::level::banners`]); с галкой [`crate::core::config::YOLO_OBJECT_LABELS_KEY`] к ним добавляются двери, пульты, хранилища, терминалы и лифты ([`GameScene::interactive_objects`]) — тем же шрифтом и тем же размещением, что подпись тела. Нужные сюжету — [`PLOT`], остальные — [`OTHER`].
-//! Под названием — строки замка ([`Lock`]): «Статус: заперто/не заперто», затем чем открыть — «Ключ: …» и «Интеллект: от N». Цвет строки «чем открыть» — сможет ли выбранный боец: ключ в рюкзаке, интеллект выше порога ([`crate::logic::doors::use_permission`]: `wisdom > usewisdom`).
+//! Под названием — строки замка ([`Lock`]), коротко, чтобы при отдалённой камере не сливались: «СТ: откр./закр.», затем чем открыть — «ИНТ: N» (N — наименьший достаточный интеллект), «ИНТ: N или ключ» или «нужен ключ». Открытые и выбитые двери не подписываются. Цвет строки «чем открыть» — сможет ли выбранный боец: ключ в рюкзаке, интеллект выше порога ([`crate::logic::doors::use_permission`]: `wisdom > usewisdom`).
 //! Перечень строится на нажатии Tab и живёт, пока клавиша зажата: разрушенный или отпертый между нажатиями объект меняется со следующего.
 use crate::level::scene::tactical::yolo_on;
-use crate::level::scene::world::Lock;
+use crate::level::scene::world::{InteractiveObject, Lock};
 use crate::level::scene::*;
 use glam::Vec3;
 
@@ -63,20 +63,17 @@ impl GameScene {
                 })
             })
         };
-        let can = |able: bool| {
-            if actor.is_none() {
-                OTHER
-            } else if able {
-                CAN
-            } else {
-                CANNOT
-            }
-        };
         let line_height = face.font.line_height as i32;
         let mut out = Vec::new();
         for object in objects {
             if out.len() >= banners::QUEUE_LIMIT {
                 break;
+            }
+            // Открытая или выбитая дверь — проём: подпись только мешает (курсор оригинала её тоже не подписывает, `sub_436BC0` = `use && IsClosed`). Разрушенное выпадает из перечня само.
+            if self.objects.doors.is_passed_through(&object.name)
+                || self.objects.level.is_destroyed(&object.name)
+            {
+                continue;
             }
             let point = Vec3::new(
                 object.position[0],
@@ -86,27 +83,8 @@ impl GameScene {
             let Some((x, y)) = banners::project(&view_projection, point, width, height) else {
                 continue;
             };
-            let mut lines = vec![(object.label.clone(), if object.plot { PLOT } else { OTHER })];
-            match &object.lock {
-                None => {}
-                Some(Lock::Open) => lines.push(("Статус: не заперто".to_owned(), CAN)),
-                Some(Lock::Locked { key, wisdom }) => {
-                    lines.push(("Статус: заперто".to_owned(), CANNOT));
-                    if let Some(key) = key {
-                        lines.push((
-                            format!("Ключ: {}", self.level.item_tables.display_name(key)),
-                            can(carries_key(key)),
-                        ));
-                    }
-                    if let Some(wisdom) = wisdom {
-                        // Гейт пропускает интеллект СТРОГО больше порога: «от N+1».
-                        lines.push((
-                            format!("Интеллект: от {}", wisdom.saturating_add(1)),
-                            can(actor_wisdom.is_some_and(|have| have > *wisdom)),
-                        ));
-                    }
-                }
-            }
+            let has_key = |key: &str| carries_key(key);
+            let lines = label_lines(object, actor.is_some(), actor_wisdom, &has_key);
             // Строки ставятся столбиком под названием, каждая по центру той же точки.
             for (row, (text, colour)) in lines.into_iter().enumerate() {
                 let (line_x, line_y) = banners::place(x, y, face.font.measure(&text));
@@ -114,5 +92,118 @@ impl GameScene {
             }
         }
         out
+    }
+}
+
+/// Строки подписи объекта сверху вниз `(текст, цвет)`: название, затем замок. `actor` — выбран ли боец (без него строки «чем открыть» нейтральные), `wisdom` — его интеллект с бонусом, `has_key` — несёт ли он ключ.
+pub(in crate::level::scene) fn label_lines(
+    object: &InteractiveObject,
+    actor: bool,
+    wisdom: Option<i32>,
+    has_key: &dyn Fn(&str) -> bool,
+) -> Vec<(String, u32)> {
+    let can = |able: bool| {
+        if !actor {
+            OTHER
+        } else if able {
+            CAN
+        } else {
+            CANNOT
+        }
+    };
+    let mut lines = vec![(object.label.clone(), if object.plot { PLOT } else { OTHER })];
+    match &object.lock {
+        None => {}
+        Some(Lock::Open) => lines.push(("СТ: откр.".to_owned(), CAN)),
+        Some(Lock::Locked {
+            key,
+            wisdom: threshold,
+        }) => {
+            lines.push(("СТ: закр.".to_owned(), CANNOT));
+            let key_carried = key.as_deref().is_some_and(has_key);
+            match (threshold, key) {
+                // Гейт пропускает интеллект СТРОГО больше порога: пишется N+1.
+                (Some(threshold), key) => {
+                    let able = key_carried || wisdom.is_some_and(|have| have > *threshold);
+                    let need = threshold.saturating_add(1);
+                    let text = if key.is_some() {
+                        format!("ИНТ: {need} или ключ")
+                    } else {
+                        format!("ИНТ: {need}")
+                    };
+                    lines.push((text, can(able)));
+                }
+                (None, Some(_)) => lines.push(("нужен ключ".to_owned(), can(key_carried))),
+                (None, None) => {}
+            }
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn object(lock: Option<Lock>) -> InteractiveObject {
+        InteractiveObject {
+            name: "safe_06".to_owned(),
+            label: "Сейф".to_owned(),
+            plot: false,
+            position: [0.0; 3],
+            lock,
+        }
+    }
+
+    fn texts(lines: &[(String, u32)]) -> Vec<&str> {
+        lines.iter().map(|(text, _)| text.as_str()).collect()
+    }
+
+    #[test]
+    fn a_wisdom_lock_reads_short_with_the_least_enough_wisdom() {
+        let safe = object(Some(Lock::Locked {
+            key: None,
+            wisdom: Some(40),
+        }));
+        let lines = label_lines(&safe, true, Some(40), &|_| false);
+        assert_eq!(texts(&lines), ["Сейф", "СТ: закр.", "ИНТ: 41"]);
+        assert_eq!(lines[2].1, CANNOT, "40 не больше 40");
+        let lines = label_lines(&safe, true, Some(41), &|_| false);
+        assert_eq!(lines[2].1, CAN);
+    }
+
+    #[test]
+    fn a_key_only_lock_says_a_key_is_needed() {
+        let door = object(Some(Lock::Locked {
+            key: Some("old_key".to_owned()),
+            wisdom: None,
+        }));
+        let lines = label_lines(&door, true, Some(500), &|_| false);
+        assert_eq!(texts(&lines), ["Сейф", "СТ: закр.", "нужен ключ"]);
+        assert_eq!(lines[2].1, CANNOT);
+        let lines = label_lines(&door, true, None, &|key| key == "old_key");
+        assert_eq!(lines[2].1, CAN);
+    }
+
+    #[test]
+    fn open_and_mixed_locks() {
+        assert_eq!(
+            texts(&label_lines(&object(Some(Lock::Open)), true, None, &|_| {
+                false
+            })),
+            ["Сейф", "СТ: откр."]
+        );
+        let gate = object(Some(Lock::Locked {
+            key: Some("keylock".to_owned()),
+            wisdom: Some(90),
+        }));
+        assert_eq!(
+            texts(&label_lines(&gate, false, None, &|_| false)),
+            ["Сейф", "СТ: закр.", "ИНТ: 91 или ключ"]
+        );
+        assert_eq!(
+            texts(&label_lines(&object(None), true, None, &|_| false)),
+            ["Сейф"]
+        );
     }
 }
