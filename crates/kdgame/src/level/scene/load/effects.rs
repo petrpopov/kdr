@@ -225,19 +225,31 @@ pub(in crate::level::scene) fn particle_seed(placement: usize, row: usize) -> u3
     index.wrapping_mul(2_654_435_761)
 }
 
+/// Общий файл шейдеров движка (`shaders.sys/*.shader`) из кеша запуска: читается и разбирается ОДИН раз на запуск (раньше `effects.shader` разбирался до четырёх раз за загрузку, `units.shader` до трёх, `shaders.shader` дважды), дальше раздаётся через `Arc`. `Err` — готовый текст причины (чтение или разбор), вызывающий подставляет его в свою строку диагностики. Зовётся и из рабочих потоков.
+pub(in crate::level::scene) fn shared_shader(
+    assets: &Assets,
+    path: &str,
+) -> Result<Arc<ShaderFile>, String> {
+    assets
+        .memo()
+        .get_or_make(&format!("shader-file\0{path}"), || {
+            let bytes = assets
+                .environment_shader_bytes(path)
+                .map_err(|error| error.to_string())?;
+            ShaderFile::parse_bytes(&bytes)
+                .map(Arc::new)
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .clone()
+}
+
 /// Читает и разбирает общий файл шейдеров эффектов движка, записывая причину при отказе.
 pub(in crate::level::scene) fn load_effect_shader(
     assets: &Assets,
     diagnostics: &mut BTreeSet<String>,
-) -> Option<ShaderFile> {
-    let bytes = match assets.environment_shader_bytes(EFFECT_SHADER_PATH) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            diagnostics.insert(format!("no effects: {EFFECT_SHADER_PATH}: {error}"));
-            return None;
-        }
-    };
-    match ShaderFile::parse_bytes(&bytes) {
+) -> Option<Arc<ShaderFile>> {
+    match shared_shader(assets, EFFECT_SHADER_PATH) {
         Ok(shader) => Some(shader),
         Err(error) => {
             diagnostics.insert(format!("no effects: {EFFECT_SHADER_PATH}: {error}"));
@@ -310,16 +322,7 @@ pub(in crate::level::scene) fn load_contour_material(
     diagnostics: &mut BTreeSet<String>,
 ) -> Option<GridLayerMaterial> {
     const MATERIAL_NAME: &str = "purewhite";
-    let bytes = match assets.environment_shader_bytes(SYSTEM_SHADER_PATH) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            diagnostics.insert(format!(
-                "no visibility cones: {SYSTEM_SHADER_PATH}: {error}"
-            ));
-            return None;
-        }
-    };
-    let shader = match ShaderFile::parse_bytes(&bytes) {
+    let shader = match shared_shader(assets, SYSTEM_SHADER_PATH) {
         Ok(shader) => shader,
         Err(error) => {
             diagnostics.insert(format!(
@@ -377,14 +380,7 @@ pub(in crate::level::scene) fn resolve_shadow_material(
     shadow_rate: f32,
     diagnostics: &mut BTreeSet<String>,
 ) -> Option<ShadowMaterial> {
-    let bytes = match assets.environment_shader_bytes(SYSTEM_SHADER_PATH) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            diagnostics.insert(format!("no shadows: {SYSTEM_SHADER_PATH}: {error}"));
-            return None;
-        }
-    };
-    let shader = match ShaderFile::parse_bytes(&bytes) {
+    let shader = match shared_shader(assets, SYSTEM_SHADER_PATH) {
         Ok(shader) => shader,
         Err(error) => {
             diagnostics.insert(format!("no shadows: {SYSTEM_SHADER_PATH}: {error}"));

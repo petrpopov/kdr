@@ -483,14 +483,14 @@ pub(in crate::level::scene) fn load_material_registry(
 ) -> Result<ShaderFile, GameLoadError> {
     let mut registry = ShaderFile::default();
     for path in [EFFECT_SHADER_PATH, UNITS_SHADER_PATH] {
-        let parsed = assets
-            .environment_shader_bytes(path)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| ShaderFile::parse_bytes(&bytes).map_err(|error| error.to_string()));
-        match parsed {
+        match shared_shader(assets, path) {
             Ok(file) => {
-                registry.definitions.extend(file.definitions);
-                registry.diagnostics.extend(file.diagnostics);
+                registry
+                    .definitions
+                    .extend(file.definitions.iter().cloned());
+                registry
+                    .diagnostics
+                    .extend(file.diagnostics.iter().cloned());
             }
             Err(error) => {
                 diagnostics.insert(format!("shared shader {path:?} not loaded: {error}"));

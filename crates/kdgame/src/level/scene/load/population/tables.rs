@@ -34,7 +34,7 @@ pub(super) struct PopulationTables {
     pub(super) level_thresholds: crate::logic::experience::LevelThresholds,
     pub(super) locale2: crate::data::locale2::Locale2,
     pub(super) table: crate::logic::spawn::SpawnTable,
-    pub(super) units_shader: ShaderFile,
+    pub(super) units_shader: Arc<ShaderFile>,
     pub(super) item_tables: ItemTables,
     pub(super) item_sets: ItemSets,
     pub(super) give_override: Option<hold::HeldItem>,
@@ -52,6 +52,125 @@ pub(super) type SeatedBodies = (
     Vec<Option<usize>>,
 );
 
+/// Таблицы заселения, не зависящие от уровня, — разобраны ОДИН раз на запуск ([`Assets::memo`]) и параллельно. Каждый шаг хранит и свою диагностику: [`PopulationTables::load`] проигрывает её в прежнем порядке при каждой загрузке, как если бы читал сам, а на ошибке, обрывавшей прежнее чтение, останавливается там же.
+struct SharedPopulation {
+    people: Result<PeopleTables, String>,
+    level_thresholds: (crate::logic::experience::LevelThresholds, Option<String>),
+    locale2: crate::data::locale2::Locale2,
+    units_shader: Result<Arc<ShaderFile>, String>,
+    item_tables: (ItemTables, Option<String>),
+    item_sets: (ItemSets, Option<String>),
+    unit_inv: (Option<unit_inv::UnitInv>, Option<String>),
+    ai: (
+        ai_table::AiTable,
+        alignment::Alignment,
+        panic::PanicTable,
+        BTreeSet<String>,
+    ),
+}
+
+/// Файлы заселения, общие всем уровням, из кеша запуска либо разобранные параллельно (rayon). Читает только `assets`: состояния потока (кампания, подмены) не трогает.
+fn shared_population(assets: &Assets) -> Arc<SharedPopulation> {
+    assets.memo().get_or_make("population-shared", || {
+        let mut people = None;
+        let mut level_thresholds = None;
+        let mut locale2 = None;
+        let mut units_shader = None;
+        let mut item_tables = None;
+        let mut item_sets = None;
+        let mut unit_inv_loaded = None;
+        let mut ai = None;
+        rayon::scope(|scope| {
+            scope.spawn(|_| {
+                people = Some(PeopleTables::load(assets).map_err(|error| error.to_string()));
+            });
+            scope.spawn(|_| {
+                // Пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60` (`sub_524FB0` читает файл
+                // по имени из `{ДАН 0x703800}`, строка за строкой в int). Нечитаемый файл — диагностика и
+                // единственный порог 0 (у всех уровень 0, повышение не приходит).
+                level_thresholds = Some(
+                    match assets
+                        .asset_bytes("scripts/logic/levelups.txt")
+                        .map_err(|error| format!("scripts/logic/levelups.txt: {error}"))
+                        .and_then(|bytes| crate::logic::experience::LevelThresholds::parse(&bytes))
+                    {
+                        Ok(thresholds) => (thresholds, None),
+                        Err(error) => (
+                            crate::logic::experience::LevelThresholds::parse(b"0")
+                                .expect("порог 0 читается"),
+                            Some(format!("population: levelups.txt unreadable ({error})")),
+                        ),
+                    },
+                );
+            });
+            scope.spawn(|_| {
+                // Биография для `HeroInfoScreen` живёт в ОВЕРЛЕЕ, а не в таблице: колонка `description` в `people.txt` — `-` во всех 166 строках (замер), настоящий текст — `people.<sys_name>.description` в `Scripts/pol/locale2.txt` (317 ключей `people.*`). `PeopleTables::localize` нарочно не вливает его в `PersonInfo::description` (экрана для него не было); теперь экран есть, и его загрузчик читает оверлей напрямую, как та пометка и предписывала.
+                locale2 = Some(crate::data::locale2::Locale2::load_or_empty(assets));
+            });
+            scope.spawn(|_| {
+                units_shader = Some(shared_shader(assets, UNITS_SHADER_PATH));
+            });
+            scope.spawn(|_| {
+                // Что тело держит в руках, решает, из какой КОЛОНКИ `species/*.txt` берутся его клипы (`crate::logic::hold`). Таблица, которая не грузится, диагностируется и заменяется пустой, уровень не падает: тогда каждое тело разрешается в `hold::EMPTY_HANDS_CLASS` — поведение порта до появления класса.
+                item_tables = Some(match ItemTables::load(assets) {
+                    Ok(tables) => (tables, None),
+                    Err(error) => (
+                        ItemTables::default(),
+                        Some(format!(
+                            "population: item tables unreadable ({error}); every body falls back to \
+                 {:?} animations",
+                            hold::EMPTY_HANDS_CLASS
+                        )),
+                    ),
+                });
+            });
+            scope.spawn(|_| {
+                // Ячейка `hands` таблицы спавна называет НАБОР `item_sets.txt`, а не предмет напрямую (замер — в доке `crate::logic::hold::hands_item_name`): без наборов ни одно тело не разрешает оружие, поэтому нечитаемый файл диагностируется так же.
+                item_sets = Some(match ItemSets::load(assets) {
+                    Ok(sets) => (sets, None),
+                    Err(error) => (
+                        ItemSets::default(),
+                        Some(format!(
+                            "population: item_sets.txt unreadable ({error}); every body falls back to \
+                 {:?} animations",
+                            hold::EMPTY_HANDS_CLASS
+                        )),
+                    ),
+                });
+            });
+            scope.spawn(|_| {
+                // `Scripts/pol/unit_inv.txt`: своя форма файла, вне `Scripts/Logic/` (`logic::unit_inv`). Отсутствие/неразбор — диагностика, как у таблиц выше; тогда `movement` всех расстановок `None`.
+                unit_inv_loaded = Some(match unit_inv::load(assets) {
+                    Ok(load) => (Some(load.inv), None),
+                    Err(error) => (
+                        None,
+                        Some(format!(
+                            "population: unit_inv.txt unreadable ({error}); movement points unavailable"
+                        )),
+                    ),
+                });
+            });
+            scope.spawn(|_| {
+                let mut notes = BTreeSet::new();
+                let (ai_table, alignment_graph, panic_table) =
+                    PopulationTables::load_ai_tables(assets, &mut notes);
+                ai = Some((ai_table, alignment_graph, panic_table, notes));
+            });
+        });
+        let missing = "rayon::scope дождался всех задач";
+        SharedPopulation {
+            people: people.expect(missing),
+            level_thresholds: level_thresholds.expect(missing),
+            locale2: locale2.expect(missing),
+            units_shader: units_shader.expect(missing),
+            item_tables: item_tables.expect(missing),
+            item_sets: item_sets.expect(missing),
+            unit_inv: unit_inv_loaded.expect(missing),
+            ai: ai.expect(missing),
+        }
+    })
+}
+
 impl PopulationTables {
     /// Читает все таблицы заселения; `None` — без людей, спавн-таблицы или шейдера видов населения нет вовсе (причина уже записана в `diagnostics`). Генератор не трогает.
     pub(super) fn load(
@@ -60,29 +179,18 @@ impl PopulationTables {
         give: Option<&str>,
         diagnostics: &mut BTreeSet<String>,
     ) -> Option<Self> {
-        let people = match PeopleTables::load(assets) {
-            Ok(people) => people,
+        // Всё, что не зависит от уровня, — из кеша запуска; порядок диагностики и обрыва тот же, что при прежнем последовательном чтении.
+        let shared = shared_population(assets);
+        let people = match &shared.people {
+            Ok(people) => people.clone(),
             Err(error) => {
                 diagnostics.insert(format!("no population: {error}"));
                 return None;
             }
         };
-        // Пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60` (`sub_524FB0` читает файл
-        // по имени из `{ДАН 0x703800}`, строка за строкой в int). Нечитаемый файл — диагностика и
-        // единственный порог 0 (у всех уровень 0, повышение не приходит).
-        let level_thresholds = match assets
-            .asset_bytes("scripts/logic/levelups.txt")
-            .map_err(|error| format!("scripts/logic/levelups.txt: {error}"))
-            .and_then(|bytes| crate::logic::experience::LevelThresholds::parse(&bytes))
-        {
-            Ok(thresholds) => thresholds,
-            Err(error) => {
-                diagnostics.insert(format!("population: levelups.txt unreadable ({error})"));
-                crate::logic::experience::LevelThresholds::parse(b"0").expect("порог 0 читается")
-            }
-        };
-        // Биография для `HeroInfoScreen` живёт в ОВЕРЛЕЕ, а не в таблице: колонка `description` в `people.txt` — `-` во всех 166 строках (замер), настоящий текст — `people.<sys_name>.description` в `Scripts/pol/locale2.txt` (317 ключей `people.*`). `PeopleTables::localize` нарочно не вливает его в `PersonInfo::description` (экрана для него не было); теперь экран есть, и его загрузчик читает оверлей напрямую, как та пометка и предписывала.
-        let locale2 = crate::data::locale2::Locale2::load_or_empty(assets);
+        let (level_thresholds, note) = shared.level_thresholds.clone();
+        diagnostics.extend(note);
+        let locale2 = shared.locale2.clone();
         let table = match load_spawn_table(assets, level_name) {
             Ok(table) => table,
             Err(error) => {
@@ -90,57 +198,22 @@ impl PopulationTables {
                 return None;
             }
         };
-        let units_shader_bytes = match assets.environment_shader_bytes(UNITS_SHADER_PATH) {
-            Ok(bytes) => bytes,
+        let units_shader = match &shared.units_shader {
+            Ok(shader) => Arc::clone(shader),
             Err(error) => {
                 diagnostics.insert(format!("no population: {UNITS_SHADER_PATH}: {error}"));
                 return None;
             }
         };
-        let units_shader = match ShaderFile::parse_bytes(&units_shader_bytes) {
-            Ok(shader) => shader,
-            Err(error) => {
-                diagnostics.insert(format!("no population: {UNITS_SHADER_PATH}: {error}"));
-                return None;
-            }
-        };
-        // Что тело держит в руках, решает, из какой КОЛОНКИ `species/*.txt` берутся его клипы (`crate::logic::hold`). Таблица, которая не грузится, диагностируется и заменяется пустой, уровень не падает: тогда каждое тело разрешается в `hold::EMPTY_HANDS_CLASS` — поведение порта до появления класса.
-        let item_tables = match ItemTables::load(assets) {
-            Ok(tables) => tables,
-            Err(error) => {
-                diagnostics.insert(format!(
-                    "population: item tables unreadable ({error}); every body falls back to \
-                 {:?} animations",
-                    hold::EMPTY_HANDS_CLASS
-                ));
-                ItemTables::default()
-            }
-        };
-        // Ячейка `hands` таблицы спавна называет НАБОР `item_sets.txt`, а не предмет напрямую (замер — в доке `crate::logic::hold::hands_item_name`): без наборов ни одно тело не разрешает оружие, поэтому нечитаемый файл диагностируется так же.
-        let item_sets = match ItemSets::load(assets) {
-            Ok(sets) => sets,
-            Err(error) => {
-                diagnostics.insert(format!(
-                    "population: item_sets.txt unreadable ({error}); every body falls back to \
-                 {:?} animations",
-                    hold::EMPTY_HANDS_CLASS
-                ));
-                ItemSets::default()
-            }
-        };
+        let (item_tables, note) = shared.item_tables.clone();
+        diagnostics.extend(note);
+        let (item_sets, note) = shared.item_sets.clone();
+        diagnostics.extend(note);
         let (give_override, give_carried) = Self::resolve_give(give, &item_tables, diagnostics);
-        // `Scripts/pol/unit_inv.txt`: своя форма файла, вне `Scripts/Logic/` (`logic::unit_inv`). Отсутствие/неразбор — диагностика, как у таблиц выше; тогда `movement` всех расстановок `None`.
-        let unit_inv = match unit_inv::load(assets) {
-            Ok(load) => Some(load.inv),
-            Err(error) => {
-                diagnostics.insert(format!(
-                    "population: unit_inv.txt unreadable ({error}); movement points unavailable"
-                ));
-                None
-            }
-        };
-
-        let (ai_table, alignment_graph, panic_table) = Self::load_ai_tables(assets, diagnostics);
+        let (unit_inv, note) = shared.unit_inv.clone();
+        diagnostics.extend(note);
+        let (ai_table, alignment_graph, panic_table, notes) = shared.ai.clone();
+        diagnostics.extend(notes);
         Some(Self {
             people,
             level_thresholds,
