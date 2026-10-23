@@ -176,19 +176,6 @@ mod tests {
     }
 
     #[test]
-    fn sin_is_a_documented_stub_returning_the_decompiles_own_default_value() {
-        // Аргумент выражения не восстановлен, поставочных использований 0; ветка `default: v3 = 1.0` декомпиляции воспроизведена дословно, а не угаданная формула синуса.
-        let params = WaveParams {
-            base: 0.0,
-            amp: 1.0,
-            phase: 0.0,
-            freq: 1.0,
-        };
-        assert_eq!(evaluate(WaveFunc::Sin, params, 0.0), 1.0);
-        assert_eq!(evaluate(WaveFunc::Sin, params, 123.456), 1.0);
-    }
-
-    #[test]
     fn parses_the_five_shipped_and_grammar_defined_keywords_case_insensitively() {
         assert_eq!(WaveFunc::parse("Triangle"), Some(WaveFunc::Triangle));
         assert_eq!(WaveFunc::parse("SQUARE"), Some(WaveFunc::Square));

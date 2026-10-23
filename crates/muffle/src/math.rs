@@ -166,16 +166,6 @@ mod tests {
         assert_eq!(ds_volume_curve(2.0), 1.0, ">=1 clamps: no boost");
     }
 
-    /// The curve is sub-linear in the middle (log law): a mid slider must be
-    /// QUIETER than the linear multiplier — the audit's §A8/§H.8 complaint.
-    #[test]
-    fn ds_volume_curve_is_logarithmic_not_linear() {
-        assert!(ds_volume_curve(0.5) < 0.5);
-        assert!(ds_volume_curve(0.5) > 0.4);
-        // but never drops to true zero above the 0.05 floor
-        assert!(ds_volume_curve(0.06) > 0.0);
-    }
-
     #[test]
     fn atten_endpoints_and_midpoint() {
         // inverse model, rolloff factor 5.0 (recon/RECON-VOLUME-UNITS.md)

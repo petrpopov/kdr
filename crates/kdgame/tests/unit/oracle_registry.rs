@@ -318,18 +318,6 @@ fn the_number_handed_out_is_the_first_hole_from_one() {
     }
 }
 
-/// Раскладка `zero_taken` есть в таблице и говорит `1`: занятый слот 0 на выдачу не влияет.
-#[test]
-fn an_occupied_slot_zero_does_not_change_the_number_handed_out() {
-    let rows = gold("registry_add_slot.tsv", &ADD_COLUMNS, 9);
-    let row = rows
-        .iter()
-        .find(|row| row[0] == "zero_taken")
-        .expect("в таблице нет раскладки zero_taken");
-    assert_eq!(row[1], "0");
-    assert_eq!(row[4], "1", "поиск дырки идёт с индекса 1, а не с нуля");
-}
-
 // 3. Счёт: это проход, а не счётчик
 
 const COUNT_COLUMNS: [&str; 4] = ["layout", "slots", "kind_mask", "n"];

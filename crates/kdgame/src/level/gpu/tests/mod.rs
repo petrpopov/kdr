@@ -648,18 +648,23 @@ fn validate_rejects_a_character_with_an_empty_clip_pool() {
     ));
 }
 
-/// Покрытие мутаций: `render` раньше отправлял непрозрачные → население → прозрачные тремя отдельными встроенными блоками, и мутация, двигающая блок населения после прозрачного (возвращающая ошибку «тело всегда выигрывает у оконного стекла»), оставляла все тесты зелёными: ПОРЯДОК не проверял никто, только выходы отдельных проходов. Теперь `render` идёт по этому литеральному массиву, так что это прямая проверка настоящего порядка отправки без GPU, а не на уровне пикселей захвата.
+/// Порядок отправки групп кадра ({ДИЗ 0x4034F0}): непрозрачная корзина первой, население и гекс-накладка до прозрачной корзины — тело за стеклом уже в буфере глубины, стекло ложится на накладку поверх.
 #[test]
-fn submission_order_draws_the_population_then_the_grid_then_the_transparent_bucket() {
+fn submission_order_draws_the_population_and_the_grid_before_the_transparent_bucket() {
+    let position = |group: SubmissionGroup| {
+        SUBMISSION_ORDER
+            .iter()
+            .position(|candidate| *candidate == group)
+            .unwrap_or_else(|| panic!("{group:?} не отправляется"))
+    };
     assert_eq!(
-        SUBMISSION_ORDER,
-        [
-            SubmissionGroup::Opaque,
-            SubmissionGroup::Population,
-            SubmissionGroup::GridOverlay,
-            SubmissionGroup::Transparent,
-        ]
+        position(SubmissionGroup::Opaque),
+        0,
+        "непрозрачная корзина первой"
     );
+    assert!(position(SubmissionGroup::Population) < position(SubmissionGroup::Transparent));
+    assert!(position(SubmissionGroup::GridOverlay) < position(SubmissionGroup::Transparent));
+    assert!(position(SubmissionGroup::Population) < position(SubmissionGroup::GridOverlay));
 }
 
 #[test]
@@ -701,9 +706,9 @@ fn gamma_ramp_is_an_exact_identity_at_gamma_one() {
 fn gamma_ramp_default_0_8_darkens_midtones_not_brightens() {
     // Умолчание `system.video.gamma = 0.8` (`sub_48FFC0("system.video.gamma", 1061997773)`). Показатель 1/0.8 = 1.25. При x=0.5: 0.5^1.25 = exp(1.25 * ln(0.5)) = exp(-0.8664..) = 0.42045..., то есть МЕНЬШЕ 0.5: кривая по умолчанию затемняет средние тона — обратное наивному чтению `x^gamma` (gamma<1 осветляет). Знак пришлось проверять по сырому дизассемблеру, а не рассуждением: ошибка в нём усугубила бы симптом «слишком темно».
     let got = gamma_ramp(0.5, 0.8);
-    let expected = 0.5_f32.powf(1.0 / 0.8);
-    assert!((got - expected).abs() < 1e-6);
-    assert!(expected < 0.5, "expected darkening, got {expected}");
+    // 0.5^1.25, посчитано вручную.
+    assert!((got - 0.420_448_2).abs() < 1e-6, "got {got}");
+    assert!(got < 0.5, "средние тона темнеют, получено {got}");
 }
 
 #[test]

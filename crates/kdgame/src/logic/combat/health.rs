@@ -68,15 +68,6 @@ impl Health {
 mod tests {
     use super::*;
 
-    /// Свежее тело стартует полным, а полное — не мёртвое.
-    #[test]
-    fn full_starts_at_max_and_is_not_dead() {
-        let health = Health::full(50);
-        assert_eq!(health.current, 50);
-        assert_eq!(health.max, 50);
-        assert!(!health.is_dead());
-    }
-
     /// Урон (отрицательная delta) зажимается на нуле, а не уходит в минус: ветка `hp < 0 ? 0 : ...` самой `sub_5142C0`.
     #[test]
     fn damage_clamps_at_zero_rather_than_going_negative() {

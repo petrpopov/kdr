@@ -10,12 +10,3 @@ fn named_channels_capture_output() {
     assert_eq!(h.channel("ai").contents(), "think\n");
     assert!(h.channel("net").is_valid());
 }
-
-#[test]
-fn flush_is_noop_but_valid() {
-    let mut h = LogHolder::new();
-    let log = h.channel("x");
-    log.write("a");
-    log.flush();
-    assert_eq!(log.contents(), "a");
-}

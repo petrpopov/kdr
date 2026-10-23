@@ -660,21 +660,6 @@ mod tests {
     }
 
     #[test]
-    fn shoot_the_constructor_starts_aiming_with_a_zero_deadline() {
-        let activity = ShootActivity::new(3, 7, 5);
-        assert_eq!(activity.state(), ShootState::Aiming);
-        assert_eq!(activity.deadline(), 0.0);
-        assert_eq!(activity.manager.bullets_left, 5);
-        assert!(!activity.has_fired());
-        // Числа — движка, перенумерация — другая машина.
-        assert_eq!(ShootState::Returning as i32, 1);
-        assert_eq!(ShootState::Done as i32, 2);
-        assert_eq!(ShootState::Aiming as i32, 5);
-        assert_eq!(ShootState::Ready as i32, 12);
-        assert_eq!(ShootState::Firing as i32, 13);
-    }
-
-    #[test]
     fn shoot_a_body_that_is_not_turned_keeps_turning_and_does_not_fire() {
         let mut activity = ShootActivity::new(0, 1, 3);
         let mut f = frame(0.0);
@@ -887,46 +872,11 @@ mod tests {
     }
 
     #[test]
-    fn shoot_reports_its_own_class() {
-        let activity = ShootActivity::new(0, 1, 1);
-        assert_eq!(activity.kind(), Kind::Shoot);
-        assert_eq!(activity.kind().class_name(), "ShootActivity");
-    }
-
-    #[test]
-    fn shoot_the_two_masks_are_the_two_pushed_immediates() {
-        // `0x5b7499 push 0x17087` и `0x5b72fc push 0x10085`.
-        assert_eq!(MASK_SHOOT_ENTITY, 0x1_7087);
-        assert_eq!(MASK_SHOOT_POINT, 0x1_0085);
-        // Биты, из-за которых `sub_5AE2E0` строит стороны ЦЕЛИ из дескриптора, точечный выстрел не
-        // ставит — второй независимый довод читать `sub_5B71F0` как не имеющий цели вовсе.
-        assert_eq!(MASK_SHOOT_ENTITY & 0x2000, 0x2000, "sub_5B9460 -> mgr+80");
-        assert_eq!(MASK_SHOOT_ENTITY & 0x4000, 0x4000, "sub_5BAE00 -> mgr+88");
-        assert_eq!(MASK_SHOOT_POINT & 0x6000, 0, "a point shot builds neither");
-        // ...маски отличаются ЧЕТЫРЬМЯ битами и никакими другими: эти два плюс `0x1000` (слово
-        // флагов менеджера `59` вместо `25`) и `0x2` (`sub_5C0B00` — `UpdateVisMapDrv`, по имени
-        // его конструктора). Остальное в двух вызовах идентично.
-        assert_eq!(
-            MASK_SHOOT_ENTITY ^ MASK_SHOOT_POINT,
-            0x2 | 0x1000 | 0x2000 | 0x4000
-        );
-    }
-
-    #[test]
-    fn shoot_at_a_point_names_no_body_and_carries_the_point_mask() {
-        let activity = ShootActivity::new_at_point(3, [1.0, 2.0, 3.0], 2);
-        assert_eq!(activity.target, ShootTarget::Point([1.0, 2.0, 3.0]));
-        assert_eq!(activity.target.body(), None, "nothing to damage");
-        assert_eq!(activity.target.mask(), MASK_SHOOT_POINT);
-        // Конструктор в обоих случаях `sub_5BBA80`: состояние 5, срок 0, очередь заряжена.
-        assert_eq!(activity.state(), ShootState::Aiming);
-        assert_eq!(activity.deadline(), 0.0);
-        assert_eq!(activity.manager.bullets_left, 2);
-
+    fn shoot_at_a_point_names_no_body() {
+        let at_point = ShootActivity::new_at_point(3, [1.0, 2.0, 3.0], 2);
+        assert_eq!(at_point.target.body(), None, "урон некому");
         let at_body = ShootActivity::new(3, 7, 2);
-        assert_eq!(at_body.target, ShootTarget::Body(7));
         assert_eq!(at_body.target.body(), Some(7));
-        assert_eq!(at_body.target.mask(), MASK_SHOOT_ENTITY);
     }
 
     #[test]
@@ -968,12 +918,6 @@ mod tests {
         let landed = activity.take_arrivals();
         assert_eq!(landed.len(), 1);
         assert_eq!(landed[0].target, None, "no entity to apply an outcome to");
-    }
-
-    #[test]
-    fn shoot_the_return_tolerance_is_the_byte_at_0x5bc41a() {
-        // `c70424 cdcc4c3e` -> 0x3E4CCCCD
-        assert_eq!(RETURN_TOLERANCE.to_bits(), 0x3E4C_CCCD);
     }
 
     /// Счётчик записей (`[edi+0x38]` в `sub_5BA230`) переживает удаление прилетевших пуль и

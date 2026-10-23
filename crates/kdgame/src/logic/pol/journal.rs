@@ -905,27 +905,4 @@ mod tests {
         assert!(log.contains("aqua_choose"));
         assert!(!log.contains("Aqua_Choose"));
     }
-
-    #[test]
-    fn the_hash_is_five_times_the_running_value_plus_a_signed_byte() {
-        // Посчитано вручную по последовательности инструкций (эталонных значений в рекон нет).
-        assert_eq!(key_hash(b""), 0);
-        assert_eq!(key_hash(b"a"), 97);
-        assert_eq!(key_hash(b"ab"), 5 * 97 + 98);
-        assert_eq!(key_hash(b"abc"), 5 * (5 * 97 + 98) + 99);
-        // `movsx`: 0xC0 — это -64, а не 192 (половина, которую рекон не мог подтвердить).
-        assert_eq!(key_hash(&[0xC0]), (-64i32) as u32);
-        assert_eq!(key_hash(&[0x61, 0xC0]), (5 * 97 - 64) as u32);
-    }
-
-    #[test]
-    fn the_hash_wraps_instead_of_overflowing() {
-        // 32-битное заворачивание `lea`/`add`: ключ, переполняющий хеш, — законный вход.
-        let long = vec![b'z'; 64];
-        // Независимый счёт `h = 5*h + c` по модулю 2^32 без операций, способных переполниться в debug.
-        let expected = (0..64).fold(0u32, |hash, _| {
-            hash.wrapping_mul(5).wrapping_add(b'z'.into())
-        });
-        assert_eq!(key_hash(&long), expected);
-    }
 }

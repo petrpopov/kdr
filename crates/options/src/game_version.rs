@@ -292,17 +292,14 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// Распакованный ремастер с незнакомой картинкой меню: версия не угадывается.
     #[test]
-    fn unpacked_remaster_is_recognised_by_the_menu_image_crc() {
+    fn an_unknown_menu_image_gives_no_remaster_version() {
         let root = scratch("unpacked");
         let dir = root.join("Pictures/Interface/MainMenu");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("Interface.tga"), b"not the menu").unwrap();
         assert_eq!(detect_version(&root, GameKind::KdrRemaster), None);
-        assert_eq!(
-            menu_image_crc_on_disk(&root),
-            Some(mll_fs::crc32::crc32(b"not the menu"))
-        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 

@@ -19,7 +19,10 @@
 use crate::common::gold;
 use kdgame::level::assets::DecodedTexture;
 use kdgame::level::ui::{tint_icon_variant, ICON_COLORKEY};
-use kdgame::logic::slot_view::IconVariant;
+use kdgame::logic::carried::Carried;
+use kdgame::logic::items::{AmmoInfo, DamageType, ItemCommon, ItemTables, WeaponInfo};
+use kdgame::logic::slot_view::{icon_variant, IconVariant};
+use kdgame::logic::slots::Taker;
 
 /// `COLORREF 0x00BBGGRR` → `(R, G, B)`, ровно как читает его GDI.
 fn rgb_of(colorref: u32) -> [u8; 3] {
@@ -149,11 +152,73 @@ fn the_colourkey_survives_the_tint() {
     assert_eq!(painted.rgba, source.rgba);
 }
 
+/// Ствол калибра `0.4`, требующий силы `50`, и патрон того же калибра.
+fn variant_fixture() -> (ItemTables, Carried, Carried) {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert(
+        "gun".to_owned(),
+        WeaponInfo {
+            common: ItemCommon {
+                sys_name: "gun".to_owned(),
+                ..ItemCommon::default()
+            },
+            caliber: 0.4,
+            strength: 50,
+            ..WeaponInfo::default()
+        },
+    );
+    tables.ammunition.insert(
+        "shell".to_owned(),
+        AmmoInfo {
+            common: ItemCommon {
+                sys_name: "shell".to_owned(),
+                ..ItemCommon::default()
+            },
+            caliber: 0.4,
+            shells_effect: String::new(),
+            basic_damage: 0,
+            additional_damage: 0,
+            basic_damage_type: DamageType::None,
+            additional_damage_type: DamageType::None,
+            range: 0,
+            falloff_level: 0,
+            damage_falloff: 0,
+            basic_quality: 30,
+            damage_radius: 0.0,
+            trace_effect: String::new(),
+            hit_effect: String::new(),
+        },
+    );
+    let gun = Carried::Weapon {
+        weapon: "gun".to_owned(),
+        ammo: None,
+        rounds: None,
+    };
+    let shell = Carried::Ammo {
+        ammo: "shell".to_owned(),
+        count: Some(10),
+    };
+    (tables, gun, shell)
+}
+
+fn taker_with_strength(strength: i32) -> Taker {
+    Taker {
+        move_points: 100,
+        wisdom: 100,
+        strength,
+        can_use_scuba: false,
+        pick_up_mps_per_kg: kdgame::logic::unit_inv::UnitInvExtra::IMAGE.pick_up_mps_per_kg,
+    }
+}
+
 /// `sub_486360` (`0x486360`): флаги → индекс варианта, включая порядок двух `cmovne`.
 #[test]
 fn the_variant_index_matches_the_original_flag_for_flag() {
     let rows = gold("icon_variant_index.tsv");
     assert!(!rows.is_empty(), "таблица выбора пуста");
+    let (tables, gun, shell) = variant_fixture();
+    let strong = taker_with_strength(100);
+    let weakling = taker_with_strength(10);
     let mut saw_grayed_over_highlight = false;
     for row in &rows {
         let [flags, index] = &row[..] else {
@@ -162,14 +227,15 @@ fn the_variant_index_matches_the_original_flag_for_flag() {
         let flags: i32 = flags.parse().expect("флаги");
         let expected: usize = index.parse().expect("индекс");
 
-        // Порт не хранит биты: он СЧИТАЕТ их из состояния бойца и предмета.
-        let mut actual = IconVariant::Base;
-        if flags & 0x02 != 0 {
-            actual = IconVariant::Highlight;
-        }
-        if flags & 0x04 != 0 {
-            actual = IconVariant::Grayed;
-        }
+        // Порт битов не хранит, он выводит их из состояния: бит `0x02` — у курсора подходящий
+        // патрон, бит `0x04` — бойцу не хватает силы на ствол.
+        let taker = if flags & 0x04 != 0 {
+            &weakling
+        } else {
+            &strong
+        };
+        let interest = (flags & 0x02 != 0).then_some(&shell);
+        let actual = icon_variant(Some(taker), &gun, interest, &tables);
         assert_eq!(actual.index(), expected, "флаги {flags}");
         assert_ne!(
             expected,

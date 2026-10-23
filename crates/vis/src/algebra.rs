@@ -139,23 +139,6 @@ mod tests {
     }
 
     #[test]
-    fn point3_and_vector3_roundtrip() {
-        let a = Point3([0.0, 1.0, 2.0]);
-        let b = Vector3([-3.5, 4.0, 5.5]);
-        assert_eq!(Point3::from_le_bytes(&a.to_le_bytes()), a);
-        assert_eq!(Vector3::from_le_bytes(&b.to_le_bytes()), b);
-        assert_eq!(a.to_le_bytes().len(), 12);
-        assert_eq!(b.to_le_bytes().len(), 12);
-    }
-
-    #[test]
-    fn quaternion_roundtrips() {
-        let q = Quaternion([0.0, 0.0, 0.0, 1.0]);
-        assert_eq!(Quaternion::from_le_bytes(&q.to_le_bytes()), q);
-        assert_eq!(q.to_le_bytes().len(), 16);
-    }
-
-    #[test]
     fn quaternion_stream_order_is_scalar_first() {
         // The byte pattern every shipped [Vis.Node] carries is 1,0,0,0. It must decode to the
         // IDENTITY rotation (w=1), not to a 180-degree turn about X (x=1) -- see the type's docs

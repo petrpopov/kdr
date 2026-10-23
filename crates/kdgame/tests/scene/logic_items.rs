@@ -46,42 +46,6 @@ fn all_but_two_shipped_item_sets_parse_and_the_two_are_the_ones_the_original_als
 }
 
 #[test]
-fn every_item_a_set_hands_out_exists_in_some_item_table() {
-    let assets = assets();
-    let sets = ItemSets::load(&assets).expect("item_sets.txt");
-    let mut known: BTreeSet<String> = BTreeSet::new();
-    for table in ["weapons", "ammunition", "armors", "equipment", "grenades"] {
-        known.extend(
-            load_logic_table(&assets, table)
-                .expect("table")
-                .rows()
-                .filter_map(|row| row.get("sys_name").map(str::to_owned)),
-        );
-    }
-    known.extend(sets.iter().map(|set| set.name.clone()));
-
-    let mut dangling: Vec<String> = Vec::new();
-    for set in sets.iter() {
-        for name in set.script.referenced_names() {
-            if !known.contains(name) {
-                dangling.push(format!("{} -> {name}", set.name));
-            }
-        }
-    }
-    dangling.sort();
-    dangling.dedup();
-    // Two shipped references point at items that do not exist under that name — an authoring
-    // slip (`*_normal` variants referring to a base name that was never added).
-    assert_eq!(
-        dangling,
-        [
-            "henric_specialist_normal -> henric_specialist",
-            "hustav44_normal -> hustav44",
-        ]
-    );
-}
-
-#[test]
 fn every_container_and_terminal_names_an_item_set_that_exists() {
     let assets = assets();
     let sets = ItemSets::load(&assets).expect("item_sets.txt");

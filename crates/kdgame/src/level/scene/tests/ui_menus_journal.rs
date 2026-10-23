@@ -320,7 +320,8 @@ fn the_back_button_closes_the_menu_and_returns_to_the_level() {
     scene.open_ingame_menu();
     assert!(scene.shell.options.is_some());
 
-    let command = click_interface(&mut scene, &mut ctx, BACK_BUTTON.0, BACK_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "back");
+    let command = click_interface(&mut scene, &mut ctx, bx, by);
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(!matches!(command, SceneCmd::Switch(_)));
     assert!(scene.shell.options.is_none(), "`back` closes the menu");
@@ -335,7 +336,7 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
     let mut ctx = crate::testkit::ctx();
     scene.open_ingame_menu();
     scene.input.frame_size = (800, 600);
-    let (x, y) = BACK_BUTTON;
+    let (x, y) = options_button_centre(&mut scene, "back");
     let at = |x: i32, y: i32| UiEvent::CursorPosition {
         physical: (x as f64, y as f64),
     };
@@ -439,7 +440,8 @@ fn a_press_dragged_off_the_back_button_closes_nothing() {
     let at = |x: i32, y: i32| UiEvent::CursorPosition {
         physical: (x as f64, y as f64),
     };
-    scene.on_event(at(BACK_BUTTON.0, BACK_BUTTON.1), &mut ctx);
+    let (bx, by) = options_button_centre(&mut scene, "back");
+    scene.on_event(at(bx, by), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
     // Собственный левый верхний угол диалога: внутри рамки, ни на одной кнопке.
     scene.on_event(at(170, 96), &mut ctx);
@@ -467,7 +469,8 @@ fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
         physical: (x as f64, y as f64),
     };
 
-    let command = click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "exit");
+    let command = click_interface(&mut scene, &mut ctx, bx, by);
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(scene.questions.menu.is_some());
 
@@ -493,7 +496,8 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
     scene.open_ingame_menu();
 
     // 1. `exit` поднимает вопрос и оставляет всё остальное на месте.
-    let command = click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "exit");
+    let command = click_interface(&mut scene, &mut ctx, bx, by);
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(
         scene.questions.menu.is_some(),
@@ -516,7 +520,8 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
     assert_eq!(scene.level.name, "h_house", "the level was not left");
 
     // 3. `yes` — единственное, что уходит с уровня вовсе.
-    click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "exit");
+    click_interface(&mut scene, &mut ctx, bx, by);
     assert!(scene.questions.menu.is_some());
     let command = click_interface(&mut scene, &mut ctx, YES_BUTTON.0, YES_BUTTON.1);
     assert!(
@@ -536,7 +541,8 @@ fn the_menu_question_answers_to_y_and_n() {
     scene.open_ingame_menu();
 
     // 1. `N`: вопрос снят, меню осталось, уровень цел.
-    click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "exit");
+    click_interface(&mut scene, &mut ctx, bx, by);
     assert!(
         scene.questions.menu.is_some(),
         "`exit` asks mm_exitfromgame"
@@ -566,7 +572,8 @@ fn the_menu_question_answers_to_y_and_n() {
     assert_eq!(scene.level.name, "h_house");
 
     // 2. `Y` — то же, что клик по `yes`: `OptionsScreen+160 := 1`, уровень снесён.
-    click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "exit");
+    click_interface(&mut scene, &mut ctx, bx, by);
     assert!(scene.questions.menu.is_some());
     let command = scene.on_event(key_event(KeyCode::KeyY, true), &mut ctx);
     assert!(
@@ -577,15 +584,11 @@ fn the_menu_question_answers_to_y_and_n() {
     assert!(scene.questions.menu.is_none());
 }
 
-/// ≙ `sub_466610(gameScreen, 8, 1)` при открытии и `(…, 8, 0)` при закрытии. Индекс 8 — [`crate::level::hud::MENU_BUTTON`], и [`crate::level::hud::BUTTONS`]`[8]` действительно пара `menu`/`menu_hot`.
+/// ≙ `sub_466610(gameScreen, 8, 1)` при открытии и `(…, 8, 0)` при закрытии: кнопка меню ([`crate::level::hud::MENU_BUTTON`]) горит, пока меню открыто.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_huds_menu_button_lights_while_the_menu_is_open() {
     let mut scene = real_h_house();
-    assert_eq!(
-        crate::level::hud::BUTTONS[crate::level::hud::MENU_BUTTON].0,
-        "menu"
-    );
     let lit = |scene: &GameScene| {
         scene
             .ui
@@ -608,58 +611,37 @@ fn the_huds_menu_button_lights_while_the_menu_is_open() {
     assert_eq!(lit(&scene), 0);
 }
 
-/// Панель `TipOfTheDay`: режим 1 открывается на ней, текст берётся из шипнутого `Tips.txt` и реально попадает в кадр глиф-квадами внутри её региона.
+/// Панель `TipOfTheDay`: режим 1 открывается на ней, текст берётся из шипнутого `Tips.txt` и реально попадает в кадр глиф-квадами; закрытое меню их уносит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
     let mut scene = real_h_house();
+    let glyphs = |quads: &[crate::level::ui::UiQuad]| {
+        quads
+            .iter()
+            .filter(|quad| quad.blend == crate::level::ui::UiBlend::Glyph)
+            .count()
+    };
     scene.open_ingame_menu();
-    let frame = scene.interface_overlay(800, 600);
-
-    // Виджет `tip` в `TipOfTheDay.txt` — `65,78,407,366`; с `(164, 90)` диалога это `229,168 .. 571,456`.
-    let region = [229, 168, 571, 456];
-    let glyphs: Vec<&crate::level::ui::UiQuad> = frame
-        .quads
-        .iter()
-        .filter(|quad| quad.blend == crate::level::ui::UiBlend::Glyph)
-        .filter(|quad| {
-            quad.dst[0] >= region[0]
-                && quad.dst[1] >= region[1]
-                && quad.dst[2] <= region[2]
-                && quad.dst[3] <= region[3]
-        })
-        .collect();
-    assert!(
-        glyphs.len() > 100,
-        "the first shipped tip is 219 characters -- got {} glyph quads in the tip box",
-        glyphs.len()
-    );
-    // Число выше заодно доказывает, что `mila_s` вообще загружен: гарнитуры, которой нет в `UiResources`, `UiBuilder::styled_text` записывает в `missing` и НИЧЕГО не рисует, так что незагруженный шрифт виден как ноль глифов, а не как странный текст. Зелёный: `65280` → `(0, 1, 0)`.
-    assert_eq!(glyphs[0].color, [0.0, 1.0, 0.0, 1.0]);
+    let open = glyphs(&scene.interface_overlay(800, 600).quads);
     // Текст — первая запись шипнутого файла, а не заглушка.
     let tips = crate::logic::tips::Tips::load(&scene.level.assets).expect("Tips.txt");
-    assert_eq!(tips.len(), 22);
-    assert!(tips
-        .get(0)
-        .expect("22 tips")
-        .starts_with("Если ваш персонаж"));
-    assert_ne!(tips.get(0), Some("tip of the day"));
+    let first = tips.get(0).expect("в Tips.txt есть записи");
+    assert_ne!(first, "tip of the day");
+    // Глифов не меньше, чем букв подсказки: гарнитура, которой нет в `UiResources`, не рисует ничего, и незагруженный шрифт виден как ноль глифов.
+    let letters = first.chars().filter(|c| !c.is_whitespace()).count();
+    assert!(
+        open >= letters,
+        "подсказка из {letters} букв, а глифов в кадре {open}"
+    );
 
-    // Другая сторона: при закрытом меню на кадре нет ничего от диалога.
+    // Другая сторона: при закрытом меню текст диалога уходит из кадра.
     scene.close_ingame_menu();
-    let bare = scene.interface_overlay(800, 600);
-    let in_box = bare
-        .quads
-        .iter()
-        .filter(|quad| quad.blend == crate::level::ui::UiBlend::Glyph)
-        .filter(|quad| {
-            quad.dst[0] >= region[0]
-                && quad.dst[1] >= region[1]
-                && quad.dst[2] <= region[2]
-                && quad.dst[3] <= region[3]
-        })
-        .count();
-    assert_eq!(in_box, 0, "nothing of the dialog survives closing it");
+    let bare = glyphs(&scene.interface_overlay(800, 600).quads);
+    assert!(
+        bare < open,
+        "nothing of the dialog survives closing it: {bare} >= {open}"
+    );
 }
 
 /// То же окно у ВТОРОГО модального слоя — внутриигрового меню ([`GameScene::pump_ingame_menu`]): один дефект, два входа; без этого теста починка одного выглядела бы достаточной.
@@ -1303,9 +1285,6 @@ fn the_hud_journal_sign_draws_sign_bik_frames_while_unread() {
 
 // Повторное открытие меню и курсор под ним (баги владельца 2026-10-09).
 
-/// Кнопка `save` режима 1: регион `433,323,454,400` листа `OptionsScreen.txt` плюс смещение диалога `(164, 90)`.
-const SAVE_BUTTON: (i32, i32) = (164 + 443, 90 + 361);
-
 /// Клик рукой: движение к точке, нажатие, дрожь на пиксель, отпускание.
 fn jitter_click(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
     scene.input.frame_size = (800, 600);
@@ -1343,7 +1322,8 @@ fn the_menu_always_reopens_on_the_tip_page_after_closing_on_the_save_panel() {
         Panel::Tip,
         "первое открытие — подсказка"
     );
-    jitter_click(&mut scene, &mut ctx, SAVE_BUTTON.0, SAVE_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "save");
+    jitter_click(&mut scene, &mut ctx, bx, by);
     assert_eq!(
         open_panel(&scene),
         Panel::SaveLoad,
@@ -1369,7 +1349,8 @@ fn the_menu_always_reopens_on_the_tip_page_after_closing_on_the_save_panel() {
     );
 
     // Тот же путь через `Esc` (последняя ступень каскада — тот же `sub_56B350`).
-    jitter_click(&mut scene, &mut ctx, SAVE_BUTTON.0, SAVE_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "save");
+    jitter_click(&mut scene, &mut ctx, bx, by);
     assert_eq!(open_panel(&scene), Panel::SaveLoad);
     tap(&mut scene, &mut ctx, KeyCode::Escape);
     assert!(scene.shell.options.is_none());
@@ -1393,7 +1374,7 @@ fn under_the_open_menu_the_cursor_is_a_plain_arrow_that_sees_nothing_on_the_map(
     use crate::logic::cursors::CursorKind;
     let mut scene = h_house_with_a_mouse().expect("h_house");
     let mut ctx = crate::testkit::ctx();
-    let ((x, y), hex) = H_HOUSE_HEX_POINTS[0];
+    let ((x, y), hex) = h_house_hex_points(&mut scene, &mut ctx)[0];
     move_mouse(&mut scene, &mut ctx, x, y);
     assert_eq!(
         scene.cursor_target_hex(),

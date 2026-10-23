@@ -387,93 +387,35 @@ mod tests {
         );
     }
 
-    /// Счётчик ПЕРЕЖИВАЕТ смену фазы. Поколения обесценивали бы записи СРАВНЕНИЕМ (`sub_57A1A0`/`sub_578FA0` сверяют `+0x2c` с полем синглтона), но писать это поле умеет только событие 4, а оно СПИТ {ВЕЩ} (`lor` со счётчиком 1 жив после `phase(1)`): поле константа, сравнение `[0x57910F]` всегда совпадает, «нового поколения» не наступает.
+    /// Вход в уровень ничего не забывает: ни смена фазы, ни смена эпизода не обесценивают
+    /// счётчики и не чистят поимённые списки. Писатель поколений, событие 4, СПИТ {ВЕЩ} (`lor` со
+    /// счётчиком 1 жив после `phase(1)`), а смена эпизода пересоздаёт только ФАЙЛ `levels.dat`
+    /// (`sub_5106E0`), не память; чистит её лишь новая игра (`sub_579D10`).
     #[test]
-    fn a_phase_change_keeps_the_records_valued() {
-        let mut kills = Kills::new();
-        assert_eq!(
+    fn a_level_entry_keeps_the_counters_and_the_named_lists() {
+        for (phase, episode_changed) in [(1, false), (0, true)] {
+            let mut kills = Kills::new();
             kills
                 .counters
-                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
-            0
-        );
-        kills.counters.on_death("street_trader", "c4", "citytrader");
-        // «Фаза ушла вперёд» тем же входом, которым событие 4 стояло бы в живом оригинале.
-        kills.begin_level(1, false);
-        assert_eq!(kills.counters.generation, 0, "поле поколения не пишется");
-        assert_eq!(
-            kills
-                .counters
-                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
-            1,
-            "счётчик не обесценен: поколение синглтона не сменилось, запись совпадает"
-        );
-        assert_eq!(
-            kills.counters.debug_len(),
-            1,
-            "никакой второй записи find-or-create не дописал"
-        );
-    }
+                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader");
+            kills.counters.on_death("street_trader", "c4", "citytrader");
+            kills.dead_traders.record_death("samlee");
+            kills.dead_heroes.record_death("job");
 
-    /// Смена эпизода счётчики НЕ чистит: оригинал пересоздаёт пустым только ФАЙЛ `levels.dat` (`sub_5106E0`), не память (вещдок: записи трёх карт вперемешку). Память чистит только новая игра (`sub_579D10`).
-    #[test]
-    fn an_episode_change_keeps_the_counters() {
-        let mut kills = Kills::new();
-        assert_eq!(
-            kills
-                .counters
-                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
-            0
-        );
-        kills.counters.on_death("street_trader", "c4", "citytrader");
-        kills.begin_level(0, true);
-        assert_eq!(
-            kills
-                .counters
-                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
-            1,
-            "смена эпизода не опустошает вектор: доигрывать партию — со своими убитыми"
-        );
-    }
+            kills.begin_level(phase, episode_changed);
 
-    /// Ключ БЕЗ имени карты: запись, рождённая запросом расстановки на одном уровне, видна смерти и запросу на ЛЮБОМ другом: список глобальный на процесс, как вектор `0x710E80..0x710E84` оригинала {ВЕЩ} (записи `h_house`/`freezone`/`china_town` вперемешку в одной секции `levels.dat` живого прогона).
-    #[test]
-    fn kill_counters_are_global_across_levels() {
-        let mut counters = KillCounters::default();
-        // Расстановка на china_town рождает запись ...
-        assert_eq!(
-            counters.count(PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader"),
-            0
-        );
-        // ... смерть того же кортежа на freezone её находит и инкрементирует ...
-        assert!(counters.on_death("soldier", "c4", "citytrader"));
-        // ... и запрос расстановки на h_house читает уже единицу.
-        assert_eq!(
-            counters.count(PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader"),
-            1,
-            "у ключа нет имени карты -- запись видна с любого уровня"
-        );
-        assert_eq!(counters.debug_len(), 1, "один кортеж -- одна запись");
-    }
-
-    /// Вход в уровень без смены эпизода счётчики НЕ трогает.
-    #[test]
-    fn a_level_entry_inside_one_episode_keeps_the_counters() {
-        let mut kills = Kills::new();
-        assert_eq!(
-            kills
-                .counters
-                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
-            0
-        );
-        kills.counters.on_death("street_trader", "c4", "citytrader");
-        kills.begin_level(0, false);
-        assert_eq!(
-            kills
-                .counters
-                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
-            1
-        );
+            let label = format!("фаза {phase}, смена эпизода {episode_changed}");
+            assert_eq!(
+                kills
+                    .counters
+                    .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
+                1,
+                "{label}: счётчик не обесценен"
+            );
+            assert_eq!(kills.counters.debug_len(), 1, "{label}: второй записи нет");
+            assert!(kills.dead_traders.contains("samlee"), "{label}");
+            assert!(kills.dead_heroes.contains("job"), "{label}");
+        }
     }
 
     /// Поимённый торговец: записался: вето на своей секции, чужих не трогает. Предикат правила — [`crate::logic::trade::DeadTraders::blocks`] (kind == 1024).
@@ -499,17 +441,6 @@ mod tests {
         // Торговец рождается гражданским (`{ДИЗ 0x54DAE1: push 8}`): не герой; и у техники человеческой структуры нет вовсе (слот 5 отвечает 0).
         assert!(!DeadHeroes::is_hero_side(Section::Traders, ""));
         assert!(!DeadHeroes::is_hero_side(Section::Vehicles, "none"));
-    }
-
-    /// Смена эпизода НЕ чистит поимённые списки (разведка `DeadListImp1`): их чистит только `sub_579D50` новой игры.
-    #[test]
-    fn an_episode_change_keeps_the_named_lists() {
-        let mut kills = Kills::new();
-        kills.dead_traders.record_death("samlee");
-        kills.dead_heroes.record_death("job");
-        kills.begin_level(0, true);
-        assert!(kills.dead_traders.contains("samlee"));
-        assert!(kills.dead_heroes.contains("job"));
     }
 
     /// Новая игра чистит ВСЁ ([`Kills::reset_for_new_game`], `sub_579D10`/`sub_579D50`).

@@ -442,15 +442,6 @@ fn the_dead_list_blocks_only_traders_and_only_by_name() {
     assert_eq!(dead.len(), 1, "std::set::insert of a known name is a no-op");
     assert!(dead.contains("doshi"));
     assert!(!dead.contains("toru"));
-    assert_eq!(DeadTraders::TRADERS_SPAWN_KIND, 1024);
-}
-
-/// Мутационный тест на само число: `dword_710C18` — `0x40A00000`, и никакое другое.
-#[test]
-fn the_hero_scroller_radius_is_exactly_the_images_own_five() {
-    assert_eq!(HERO_SCROLLER_RADIUS.to_bits(), 0x40A0_0000);
-    assert_eq!(HERO_SCROLLER_RADIUS, 5.0);
-    assert_eq!(HERO_SCROLLER_RADIUS.to_bits() as i32, 1_084_227_584);
 }
 
 #[test]

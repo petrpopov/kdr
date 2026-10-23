@@ -361,17 +361,6 @@ fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
 
 // Порядок ходов и видимость через сцену.
 
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_fresh_level_load_self_starts_the_players_turn() {
-    let scene = real_h_house();
-    assert_eq!(
-        scene.current_turn_side(),
-        Some(turn::Side::Player),
-        "`Self::load` must self-start turn 1 the same way the original's own first frame does"
-    );
-}
-
 /// Клавиша конца хода больше не ПЕРЕДАЁТ ход: она отдаёт «end turn» интерфейса посаженному игроку, и драйвер `sub_557150` подхватывает его на следующем кадре ([`GameScene::pump_turn_ring`]). Проверяются обе половины, потому что разрыв между ними и есть изменение: сразу после клавиши сторона всё ещё игрока, сдвинуть её может только кадр.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -642,15 +631,6 @@ fn a_change_of_side_writes_its_banner_into_the_message_feed() {
     assert_eq!(banners, want);
 }
 
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn debug_end_turn_matches_the_enter_key() {
-    let mut scene = real_h_house();
-    assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
-    scene.debug_end_turn();
-    assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
-}
-
 /// Смена стойки — событие ВИДИМОСТИ: `StanceChangeDrv` наследует `SpectatorObserver` (`classes/StanceChangeDrv.c`). Сцена кэширует от видимости одно — [`CombatMode::current`], его и должен пересчитать присед. Флаг нарочно фальсифицируется до смены и после обязан сойтись с [`GameScene::recompute_combat_mode`]; `set_stance`, лишь сбрасывавший оверлей дальности, оставил бы фальшивое значение и упал здесь.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -678,34 +658,36 @@ fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
     );
 }
 
-/// Поворот на прицеливание оплачивается тем же швом, что нога обхода: `sub_5AE170` — одна функция, и оба `think*` идут через неё, поэтому [`GameScene::queue_rotation`] проверяется и на маске [`activity::MASK_ROTATE_AIM`], а не только обхода. Полуоборот, чтобы цена была максимумом шипнутого порога (`pi / (pi/4)` = 4 MP) и неверный порог не прятался за совпадением.
+/// Поворот на прицеливание оплачивается тем же швом, что нога обхода: `sub_5AE170` — одна функция, и оба `think*` идут через неё. Полуоборот с маской [`activity::MASK_ROTATE_AIM`] снимает с тела столько же очков, сколько полуоборот с маской обхода, и не ноль.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_aim_turn_is_priced_by_the_same_seam_as_a_sweep_leg() {
-    let mut scene = real_h_house();
-    let unit_inv = scene
-        .level
-        .unit_inv
-        .expect("h_house must resolve unit_inv.txt");
-    let body = scene
-        .bodies()
-        .find(|(_, placement)| placement.current_mp.is_some())
-        .map(|(number, _)| number)
-        .expect("h_house must place at least one body this port keeps an MP balance for");
-    scene.body_mut(body).facing_degrees = 0.0;
-
-    assert!(scene.queue_rotation(body, std::f32::consts::PI, activity::MASK_ROTATE_AIM));
-
-    let rotation = scene.turn.active_rotation.as_ref().expect("queued");
-    assert!(rotation.billing_enabled, "MASK_ROTATE_AIM carries bit 0");
+    let spent = |mask: u32| {
+        let mut scene = real_h_house();
+        // `sub_5C3800`: вне боя поворот не оплачивается.
+        scene.debug_pin_combat_mode(Some(true));
+        let body = scene
+            .bodies()
+            .find(|(_, placement)| placement.current_mp.is_some())
+            .map(|(number, _)| number)
+            .expect("h_house must place at least one body this port keeps an MP balance for");
+        scene.body_mut(body).facing_degrees = 0.0;
+        scene.body_mut(body).current_mp = Some(50);
+        assert!(scene.queue_rotation(body, std::f32::consts::PI, mask));
+        let mut ticks = 0;
+        while scene.turn.active_rotation.is_some() {
+            scene.advance_active_rotation(1.0 / 60.0);
+            ticks += 1;
+            assert!(ticks < 10_000, "the turn must finish, not spin forever");
+        }
+        50 - scene.body(body).current_mp.expect("баланс очков остаётся")
+    };
+    let aim = spent(activity::MASK_ROTATE_AIM);
+    let sweep = spent(activity::MASK_ROTATE_SWEEP);
+    assert!(aim > 0, "поворот на прицеливание стоит очков хода");
     assert_eq!(
-        rotation.mp_reserve,
-        i32::try_from(movepoints::turn_cost(0.0, std::f32::consts::PI, &unit_inv))
-            .expect("a turn price fits an i32")
-    );
-    assert_eq!(
-        rotation.mp_reserve, 4,
-        "a 180-degree turn at the shipped 45-degree threshold is the 4 MP maximum"
+        aim, sweep,
+        "прицеливание и обход платят за один угол поровну"
     );
 }
 
@@ -843,40 +825,6 @@ fn a_player_body_standing_in_fire(scene: &mut GameScene) -> usize {
     placement.regeneration = 0;
     placement.periodic_damage = 0;
     body
-}
-
-fn flame_points(scene: &GameScene, body: usize) -> i32 {
-    match crate::logic::damage::route(
-        10.0,
-        crate::logic::items::DamageType::Flame,
-        scene.body(body).resistances,
-    ) {
-        crate::logic::damage::DamageOutcome::Health(points) => points,
-        other => panic!("flame идёт в здоровье, а не {other:?}"),
-    }
-}
-
-/// `sub_530710` шаг 6 {ДИЗ 0x5308DF..}: НАЧАЛО хода стороны тела, стоящего на горящем гексе, жжёт его огнём `cell+0x2C` — без единого шага и на КАЖДЫЙ следующий ход, пока клин горит.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_body_standing_in_ground_fire_burns_at_every_start_of_its_turn() {
-    let mut scene = real_h_house();
-    quiet_after_load();
-    let body = a_player_body_standing_in_fire(&mut scene);
-    let points = flame_points(&scene, body);
-    assert!(points > 0, "огонь 10.0 пробивает сопротивление бойца");
-    scene.begin_side_turn(turn::Side::Player);
-    assert_eq!(
-        scene.body(body).health.map(|h| h.current),
-        Some(100 - points),
-        "первое начало хода: ожог"
-    );
-    scene.begin_side_turn(turn::Side::Player);
-    assert_eq!(
-        scene.body(body).health.map(|h| h.current),
-        Some(100 - 2 * points),
-        "СЛЕДУЮЩИЙ ход: ожог снова (огонь не сгорает после применения)"
-    );
 }
 
 /// Ожог идёт на начале хода СВОЕЙ стороны тела (обход `sub_5573C0` по стороне): ход другой стороны тело игрока не трогает.

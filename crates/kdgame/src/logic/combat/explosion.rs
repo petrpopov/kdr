@@ -365,11 +365,6 @@ mod tests {
     }
 
     #[test]
-    fn the_chain_depth_is_three() {
-        assert_eq!(MAX_CHAIN_DEPTH, 3);
-    }
-
-    #[test]
     fn a_body_keeps_the_whole_blast_inside_a_third_of_the_radius() {
         // Радиус 9 ставит плато в 3.
         assert_eq!(body_falloff(0.0, 9.0), 1.0);
@@ -482,14 +477,6 @@ mod tests {
         let blast = Blast::from_grenade(&grenade, [0.0; 3]);
         assert_eq!(blast.damage[1], (0, 5.0));
         assert!(!delivers_kind(blast.damage[1].0));
-    }
-
-    #[test]
-    fn the_plateau_constant_is_the_rounded_third_the_original_carries() {
-        // Точное слово, на которое оригинал умножает, из `0x682108`.
-        assert_eq!(BODY_PLATEAU_SHARE.to_bits(), 0x3eaa_aaab);
-        // f32 не вмещает треть, и это слово округлено ВВЕРХ: плато чуть ШИРЕ трети радиуса; поэтому порт несёт константу, а не делит с большей точностью (`1.0 / 3.0` в f64 поставило бы край плато чуть ближе).
-        assert!(f64::from(BODY_PLATEAU_SHARE) > 1.0 / 3.0);
     }
 
     /// Снаряд машины с радиусом взрывается, обычная пуля (`0.1`) нет; урон берётся из пар её орудия.

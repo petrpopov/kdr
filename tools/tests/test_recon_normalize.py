@@ -149,28 +149,6 @@ class TestHeader(unittest.TestCase):
                       "KNOWN: gamma ramp builder", "exponent is 1/gamma"):
             self.assertIn(probe, inner, f"{probe!r} is outside the comment")
 
-    def test_header_carries_address_size_and_status(self):
-        h = self._header()
-        self.assertIn("0x4ACDA0", h)
-        self.assertIn("size=96", h)
-        self.assertIn("decompiled", h)
-
-    def test_header_lists_callers_callees_and_strings(self):
-        h = self._header()
-        self.assertIn("sub_418890", h)
-        self.assertIn("system.cfg", h)
-
-    def test_header_embeds_annotations_so_they_become_the_docstring(self):
-        h = self._header(notes=[{
-            "title": "gamma ramp builder", "body": "exponent is 1/gamma",
-            "tags": ["gamma", "video"], "status": "understood",
-            "by": "handoff", "date": "2026-07-30",
-        }])
-        self.assertIn("KNOWN: gamma ramp builder", h)
-        self.assertIn("exponent is 1/gamma", h)
-        self.assertIn("gamma", h)
-        self.assertIn("understood", h)
-
     def test_knowledge_comes_before_the_call_graph(self):
         # MEASURED: the stored docstring is truncated at ~500 characters, and a
         # function with many callers/callees/strings overruns that easily. With

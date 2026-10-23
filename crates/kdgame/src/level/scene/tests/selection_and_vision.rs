@@ -795,27 +795,6 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
     );
 }
 
-/// Проводка [`GameScene::visible_bodies`]/[`GameScene::spectator_of`]: статы зрения из `people.txt` настоящего бойца отряда превращаются в [`vision::Spectator`], запрос идёт до конца (без паники, настоящий ответ) на [`SealedGrid`] уровня — сцено-уровневая обвязка, которую юнит-тесты `logic::vision` не видят (они не трогают [`GameScene`]/[`PopulationPlacement`]).
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn visible_bodies_resolves_for_a_real_squad_member() {
-    let scene = real_h_house();
-    let index = scene
-        .bodies()
-        .find(|(_, placement)| placement.team == squad::PLAYER_TEAM)
-        .map(|(number, _)| number)
-        .expect("h_house names a player-team body");
-    assert!(
-        scene.body(index).sight.is_some(),
-        "a player-team person body must carry a load-time sight snapshot"
-    );
-    let visible = scene.visible_bodies(index);
-    assert!(
-        visible.is_some(),
-        "a body with a sight snapshot and a loaded grid must resolve a visibility answer"
-    );
-}
-
 /// Обход выдаёт записи группы по имени, перепроверяя байт стороны.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

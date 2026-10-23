@@ -533,10 +533,11 @@ mod tests {
         // The Task-9 compose order is idalib-pinned (RECON §6b) as pre_rotate · R · pre_translate ·
         // T · post_transform, i.e. the node's static `pre_translate` is applied BEFORE the runtime
         // translation `T`.
-        use crate::geometry::{mat_mul, quat_to_matrix, translation_matrix};
+        use crate::geometry::transform_point;
         use crate::mesh::test_support::{synth_mesh_bytes, IDENTITY16};
 
-        // pre_translate = non-uniform scale diag(2,3,4) + a translation -> NOT a pure translation.
+        // pre_translate = неравномерный масштаб diag(2,3,4) плюс сдвиг — не чистый перенос, иначе
+        // порядок с T был бы неразличим.
         let mut pre_t = IDENTITY16;
         pre_t.0[0] = 2.0;
         pre_t.0[5] = 3.0;
@@ -548,50 +549,24 @@ mod tests {
         let st = MeshState::new(Rc::new(
             Mesh::from_masce(&synth_mesh_bytes(pre_t, &[])).unwrap(),
         ));
-        let node = &st.mesh.nodes[0];
         assert_eq!(
-            node.pre_translate, pre_t,
+            st.mesh.nodes[0].pre_translate, pre_t,
             "loader carried the scale-block pre_translate"
         );
 
-        // Non-trivial runtime rotation (90 deg about +z) + translation.
+        // Поворот на 90° вокруг +z (x -> y) и перенос (3,4,5).
         let s = std::f32::consts::FRAC_1_SQRT_2;
-        let rotation = Quaternion([0.0, 0.0, s, s]);
-        let translation = Vector3([3.0, 4.0, 5.0]);
-        let r = quat_to_matrix(rotation);
-        let t = translation_matrix(translation);
-        let approx = |a: &Matrix3, b: &Matrix3| {
-            a.0.iter()
-                .zip(b.0.iter())
-                .all(|(x, y)| (x - y).abs() < 1e-4)
-        };
-
-        // PINNED: pre_rotate · R · pre_translate · T · post_transform.
-        let mut pinned = mat_mul(&node.pre_rotate, &r);
-        pinned = mat_mul(&pinned, &node.pre_translate);
-        pinned = mat_mul(&pinned, &t);
-        pinned = mat_mul(&pinned, &node.post_transform);
-
-        // SWAPPED: pre_rotate · R · T · pre_translate · post_transform  (the regression to catch).
-        let mut swapped = mat_mul(&node.pre_rotate, &r);
-        swapped = mat_mul(&swapped, &t);
-        swapped = mat_mul(&swapped, &node.pre_translate);
-        swapped = mat_mul(&swapped, &node.post_transform);
-
-        // The scale block makes the two orders genuinely different (guards the test itself).
+        let got =
+            st.get_transformation_pure(0, Quaternion([0.0, 0.0, s, s]), Vector3([3.0, 4.0, 5.0]));
+        // Точка (1,0,0): поворот -> (0,1,0); pre_translate -> (0·2+1.5, 1·3-2.5, 0·4+0.5) =
+        // (1.5,0.5,0.5); затем T -> (4.5,4.5,5.5). При переставленном порядке (T до pre_translate)
+        // вышло бы (7.5,12.5,20.5).
+        let p = transform_point(Point3([1.0, 0.0, 0.0]), &got);
+        let want = [4.5, 4.5, 5.5];
         assert!(
-            !approx(&pinned, &swapped),
-            "the scale-block pre_translate must not commute with T (else the test proves nothing)"
-        );
-
-        let got = st.get_transformation_pure(0, rotation, translation);
-        assert!(
-            approx(&got, &pinned),
-            "must match the PINNED order pre_rotate·R·pre_translate·T·post"
-        );
-        assert!(
-            !approx(&got, &swapped),
-            "must NOT match the swapped order (a swap of pre_translate past T is a regression)"
+            p.0.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-4),
+            "pre_translate обязан идти ДО переноса T: {:?}, ждали {want:?}",
+            p.0
         );
     }
 }

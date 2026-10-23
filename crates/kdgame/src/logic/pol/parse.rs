@@ -1061,6 +1061,38 @@ mod tests {
         }
     }
 
+    /// Слово глагола в тексте скрипта — по таблицам лексера.
+    fn verb_word(token: TokenKind) -> &'static str {
+        crate::logic::pol::lex::KEYWORDS
+            .iter()
+            .chain(crate::logic::pol::lex::PORT_KEYWORDS.iter())
+            .find(|(_, kind)| *kind == token)
+            .map(|(word, _)| *word)
+            .unwrap_or_else(|| panic!("у {token:?} нет слова в лексере"))
+    }
+
+    /// Минимальный текст аргумента для слота.
+    fn sample_arg(param: Param) -> String {
+        match param {
+            Param::Ident | Param::IdentOrNumber | Param::IdentOrString | Param::QuestOrTask => {
+                "x".to_owned()
+            }
+            Param::Int | Param::Number => "1".to_owned(),
+            Param::Act => "y".to_owned(),
+            Param::Msg => verb_word(TokenKind::QuestTaskCompleted).to_owned(),
+            Param::Task => format!("{}(x)", verb_word(TokenKind::Kill)),
+        }
+    }
+
+    /// Вызов глагола с обязательными аргументами; без параметров — без скобок.
+    fn call(token: TokenKind, args: &[String]) -> String {
+        if args.is_empty() {
+            verb_word(token).to_owned()
+        } else {
+            format!("{}({})", verb_word(token), args.join(","))
+        }
+    }
+
     #[test]
     fn every_verb_table_row_is_reachable_and_unique() {
         for table in [
@@ -1077,13 +1109,35 @@ mod tests {
             sorted.dedup();
             assert_eq!(sorted.len(), before, "a token opens two rows of one table");
         }
-        // no act verb may declare more than one optional tail's worth of arguments
+        // Каждая строка достижима: минимальный вызов разбирается в свой вид глагола.
         for row in ACT_VERBS {
-            assert!(
-                row.params.len() <= 3,
-                "{:?} has too many parameters",
-                row.kind
-            );
+            let args: Vec<String> = row.params.iter().map(|&p| sample_arg(p)).collect();
+            let source = format!("a = {};", call(row.token, &args));
+            match act_of(&source) {
+                ActExpr::Verb(verb) => assert_eq!(verb.kind, row.kind, "{source}"),
+                other => panic!("{source}: ждали глагол, пришло {other:?}"),
+            }
+        }
+        for row in COND_VERBS {
+            let args: Vec<String> = row.params.iter().map(|&p| sample_arg(p)).collect();
+            let source = format!("trigger t = {} : a;", call(row.token, &args));
+            match cond_of(&source) {
+                CondExpr::Verb(verb) => assert_eq!(verb.kind, row.kind, "{source}"),
+                other => panic!("{source}: ждали условие-глагол, пришло {other:?}"),
+            }
+        }
+        for row in TASK_VERBS {
+            let args = vec!["x".to_owned(); row.arity];
+            let source = format!("task = {};", call(row.token, &args));
+            let Decl::Task(def) = one(&source) else {
+                panic!("{source}: ждали задачу");
+            };
+            match def.task.parts.as_slice() {
+                [crate::logic::pol::ast::TaskPrim::Verb(verb)] => {
+                    assert_eq!(verb.kind, row.kind, "{source}");
+                }
+                other => panic!("{source}: ждали один глагол задачи, пришло {other:?}"),
+            }
         }
     }
 

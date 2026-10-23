@@ -17,3 +17,10 @@ pub use kdgame::testkit::paths::*;
 
 #[allow(unused_imports)]
 pub use kdgame::testkit::install_start_game_records_only;
+
+/// Значение поля `ключ=значение` из данных события трассы сцены (`TraceEvent::data`): проверка
+/// смотрит на поле, а не на текст всей строки.
+pub fn trace_field<'a>(data: &'a str, key: &str) -> Option<&'a str> {
+    data.split_whitespace()
+        .find_map(|pair| pair.strip_prefix(key)?.strip_prefix('='))
+}

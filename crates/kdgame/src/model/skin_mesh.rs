@@ -1009,7 +1009,10 @@ mod tests {
         let mesh = SkinMesh::build(&skin(vec![one_piece], weights)).expect("valid mesh");
         let pose = one_bone_pose("Bip01 Spine", Vec3::new(0.0, 0.0, 5.0), Quat::IDENTITY);
         let binding = mesh.bind_to(&pose);
-        assert_eq!(binding.pose_index, vec![Some(0)]);
+        let mut deformed = DeformedMesh::for_mesh(&mesh);
+        mesh.deform(&pose, &binding, &mut deformed);
+        // Кость найдена: вершина ушла вместе с ней, а не осталась на голом смещении (1, 0, 0).
+        assert_eq!(deformed.piece(0)[0], Vec3::new(1.0, 0.0, 5.0));
     }
 
     #[test]

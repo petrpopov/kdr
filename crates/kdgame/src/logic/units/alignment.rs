@@ -130,12 +130,6 @@ impl Alignment {
         self.factions.iter()
     }
 
-    #[must_use]
-    #[cfg(test)]
-    pub fn len(&self) -> usize {
-        self.factions.len()
-    }
-
     /// Перечисляет ли `subject` `other` среди собственных врагов. `false`, когда `subject` вообще неизвестная фракция (неизвестное имя врагов не объявляет).
     #[must_use]
     pub fn is_enemy(&self, subject: &str, other: &str) -> bool {
@@ -462,12 +456,6 @@ mod tests {
     fn sample_table() -> Alignment {
         let bytes = b"subteam\tenemies\tfriends\tname\tdescription\r\nplayer\tpolice mercenaries army s_service crusader\tnone\t\xc8\xb3\xf2\xee\xea\t...\r\npolice\tplayer syndicate\tarmy s_service mercenaries trade_coalition pub_security rich_guard bar_guard\t\xcf\xee\xeb\xee\xf6\xe8\xff\t...\r\nsyndicate\tpolice trade_coalition\tbar_guard\t\xd1\xe8\xed\xe4\xe8\xea\xe0\xf2\t...\r\nbar_guard\tpub_security\tsyndicate police\t\xce\xf5\xf0\xe0\xed\xe0 \xe1\xe0\xf0\xe0\t...\r\n";
         Alignment::parse(bytes).expect("parse")
-    }
-
-    #[test]
-    fn parses_four_rows() {
-        let a = sample_table();
-        assert_eq!(a.len(), 4);
     }
 
     #[test]

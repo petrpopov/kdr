@@ -282,12 +282,6 @@ impl PanicTable {
     }
 
     #[must_use]
-    #[cfg(test)]
-    pub fn len(&self) -> usize {
-        self.rows.len()
-    }
-
-    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
@@ -342,13 +336,6 @@ impl PanicSelector {
     #[must_use]
     pub fn state(&self) -> PanicState {
         self.state
-    }
-
-    /// Evaluations remaining before the current state is rolled again.
-    #[must_use]
-    #[cfg(test)]
-    pub fn endurance(&self) -> u32 {
-        self.endurance
     }
 
     /// Одна оценка в порядке ветвей оригинала (модульный док).
@@ -417,11 +404,6 @@ mod tests {
     }
 
     // A1 -- parsing
-
-    #[test]
-    fn shipped_table_has_seven_rows() {
-        assert_eq!(parse_shipped().len(), 7);
-    }
 
     #[test]
     fn row_40_bounds_are_exact() {
@@ -514,53 +496,40 @@ mod tests {
         assert_eq!(row.state_of_roll(1.0), PanicState::Berserk);
     }
 
-    // A5 -- rejected strictness at the 0.25 boundary
-
-    #[test]
-    fn boundary_025_is_not_strict() {
-        let table = parse_shipped();
-        let row = table.row_for(0).unwrap();
-        assert_ne!(
-            row.state_of_roll(0.25),
-            row.state_of_roll(0.250_000_04),
-            "the two rolls must differ across the boundary"
-        );
-    }
-
-    // A6 -- stickiness of Panic, four rounds of no-advance
-
     #[test]
     fn panic_is_sticky_for_four_rounds() {
-        // Artificial table: 100% Panic, so the roll cannot pick anything else.
+        // Таблица только из паники: бросок не может выбрать ничего другого.
         let txt = "morale\tnormal\tshock\tpanic\tberserk\r\n0\t0\t0\t100\t0\r\n";
         let table = PanicTable::parse(&encode_cp1251(txt)).expect("parse");
         let mut rng = Lehmer::new(42);
         let mut sel = PanicSelector::new();
-        // First call: rolls, gets Panic, endurance = 4.
-        let s1 = sel.evaluate(&table, 0, false, false, &mut rng);
-        assert_eq!(s1, PanicState::Panic);
-        assert_eq!(sel.endurance(), 4);
-
-        // Capture RNG state after the roll by cloning.
-        let mut rng_copy = rng;
-
-        // Four calls: endurance 3, 2, 1, 0 -- no RNG advance.
-        for expected_endurance in (0..4).rev() {
-            let s = sel.evaluate(&table, 0, false, false, &mut rng);
-            assert_eq!(s, PanicState::Panic);
-            assert_eq!(sel.endurance(), expected_endurance);
-        }
-        // RNG must not have moved.
-        let bits_now = rng.next_f32().to_bits();
-        let bits_copy = rng_copy.next_f32().to_bits();
         assert_eq!(
-            bits_now, bits_copy,
-            "RNG must not advance during endurance countdown"
+            sel.evaluate(&table, 0, false, false, &mut rng),
+            PanicState::Panic
         );
 
-        // Fifth call: rolls again.
+        // Четыре оценки держат панику и генератор не трогают.
+        for round in 1..=4 {
+            let mut before = rng;
+            let s = sel.evaluate(&table, 0, false, false, &mut rng);
+            assert_eq!(s, PanicState::Panic, "round {round}");
+            let mut after = rng;
+            assert_eq!(
+                after.next_f32().to_bits(),
+                before.next_f32().to_bits(),
+                "round {round}: RNG must not advance during endurance"
+            );
+        }
+
+        // Пятая бросает заново.
+        let mut before = rng;
         let _ = sel.evaluate(&table, 0, false, false, &mut rng);
-        assert_eq!(sel.endurance(), 4);
+        let mut after = rng;
+        assert_ne!(
+            after.next_f32().to_bits(),
+            before.next_f32().to_bits(),
+            "the fifth evaluation rolls again"
+        );
     }
 
     // A7 -- non-stickiness of Normal
@@ -573,11 +542,9 @@ mod tests {
         let mut sel = PanicSelector::new();
         let s = sel.evaluate(&table, 0, false, false, &mut rng);
         assert_eq!(s, PanicState::Normal);
-        assert_eq!(sel.endurance(), 0);
         // Second call rolls again -- clone before, compare after.
         let mut rng_before = rng;
         let _ = sel.evaluate(&table, 0, false, false, &mut rng);
-        assert_eq!(sel.endurance(), 0);
         // rng advanced past rng_before: their next draws differ.
         let mut rng_after = rng;
         assert_ne!(
@@ -644,21 +611,15 @@ mod tests {
     /// `>` на `>=` здесь упадёт.
     #[test]
     fn the_ceiling_is_exactly_one_ulp_above_one() {
-        assert_eq!(CUMULATIVE_CEILING.to_bits(), 0x3F80_0001);
-        assert_eq!(
-            f32::from_bits(CUMULATIVE_CEILING.to_bits() - 1),
-            1.0,
-            "the tolerance is exactly one representable step above 1.0"
-        );
-        // Сумма ровно НА допуске принимается, следующий шаг вверх — нет.
+        // Битовые картины оригинала: `0x3F800001` — сам допуск, `0x3F800002` — шаг за ним.
         assert!(!overshoots(1.0), "exactly 1.0 must pass");
         assert!(
-            !overshoots(CUMULATIVE_CEILING),
-            "a total equal to the ceiling must pass"
+            !overshoots(f32::from_bits(0x3F80_0001)),
+            "a total one ulp above 1.0 must pass"
         );
         assert!(
-            overshoots(f32::from_bits(CUMULATIVE_CEILING.to_bits() + 1)),
-            "one representable step past the ceiling must not"
+            overshoots(f32::from_bits(0x3F80_0002)),
+            "two ulps above 1.0 must not"
         );
     }
 
@@ -732,7 +693,6 @@ mod tests {
         let mut rng_before = rng;
         let s = sel.evaluate(&table, -1, false, false, &mut rng);
         assert_eq!(s, PanicState::Normal);
-        assert_eq!(sel.endurance(), 0);
         // rng must not have moved: their next draws are identical.
         let mut rng_after = rng;
         assert_eq!(

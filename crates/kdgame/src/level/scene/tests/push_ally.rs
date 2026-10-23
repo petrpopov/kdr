@@ -435,10 +435,43 @@ fn while_the_key_is_held_a_click_on_the_ground_does_not_walk() {
     off();
 }
 
-/// Сдвиг -- необратимое событие для «отмены хода»: запись в трассе стоит в списке необратимых.
+/// Сдвиг союзника — необратимое событие для «отмены хода»: после сдвига Ctrl+Z не возвращает толкавшего на прежний гекс.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_push_trace_kind_is_irreversible_for_undo() {
-    assert!(!REVERSIBLE_TRACE_KINDS.contains(&"push_ally"));
+    on();
+    set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, Some(true));
+    let mut scene = real_h_house();
+    let pair = pair(&mut scene);
+    scene.debug_pin_combat_mode(Some(false));
+    // Шаг толкающего: его и пытается отменить Ctrl+Z.
+    let step = free_neighbour(&scene, scene.body(pair.pusher).hex);
+    scene.debug_set_cursor_hex(Some(step));
+    scene.debug_start_move();
+    run_walk_out(&mut scene);
+    let walked = scene.body(pair.pusher).hex;
+    assert_eq!(walked, step, "толкающий дошёл");
+    // Союзник снова вплотную, его двигают.
+    let beside = free_neighbour(&scene, walked);
+    assert!(scene.debug_teleport_body(pair.target, beside));
+    hold(&mut scene, true);
+    scene.debug_click_body(pair.target);
+    run_walk_out(&mut scene);
+    hold(&mut scene, false);
+    assert_ne!(scene.body(pair.target).hex, beside, "союзник сдвинут");
+
+    let mut ctx = crate::testkit::ctx();
+    scene.on_event(key_event(KeyCode::ControlLeft, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::KeyZ, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::KeyZ, false), &mut ctx);
+    scene.on_event(key_event(KeyCode::ControlLeft, false), &mut ctx);
+    assert_eq!(
+        scene.body(pair.pusher).hex,
+        walked,
+        "после сдвига отмена хода запечатана"
+    );
+    set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, None);
+    off();
 }
 
 /// Не только друзья: на china_town (отряд привезён из h_house) двигаются горожане и люди нейтральных к игроку фракций (`trade_coalition`, `syndicate`), а полиция -- враг игрока по `alignment.txt` -- нет.

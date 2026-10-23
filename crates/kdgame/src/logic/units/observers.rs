@@ -79,8 +79,8 @@
 //! обобщена по ним. ⚠️ Границу держит система типов, но обход есть:
 //! `EntityEvent::from_raw(m.raw())` (оба конструктора публичны); такого перевода заводить нельзя —
 //! число из словаря в словарь меняет смысл. Что порт РЕАЛЬНО шлёт по какой шине, меряет
-//! `crates/kdgame/tests/logic_observer_bus_wiring.rs`,
-//! `a_death_sends_six_then_three_then_five_and_the_three_comes_from_the_manager_bus`. Третья шина —
+//! `crates/kdgame/tests/scene/logic_observer_bus_wiring.rs`,
+//! `the_campaign_hears_one_death_per_body_however_many_times_the_port_notices`. Третья шина —
 //! кампании (`dword_70FD78`, код `2` = «фаза изменилась», `{ДИЗ 0x54BFE5}`) — своего типа не имеет:
 //! у порта нет пути, рассылающего по ней.
 //!

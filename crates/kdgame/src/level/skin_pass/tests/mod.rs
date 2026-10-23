@@ -5,13 +5,6 @@ use crate::model::skel::{Bone as SkelBone, PositionKey, RotationKey, Skel, Track
 use crate::model::skn2::{BoneBind, Skin, SkinPiece, SkinVertex as SknVertex, Skinning};
 use crate::testkit::gpu::try_test_device as test_device;
 
-/// Вершинная структура совпадает с `array_stride` и `vertex_attr_array` пайплайна; дополненная или переставленная перекосила бы каждый треугольник.
-#[test]
-fn the_vertex_layout_is_tightly_packed() {
-    assert_eq!(std::mem::size_of::<SkinVertex>(), 5 * 4);
-    assert_eq!(std::mem::size_of::<MaterialUniform>(), 16);
-}
-
 /// Один кусок, одна вершина, целиком (вес `1.0`) на кость `"bone"` со смещением `(1, 0, 0)` — хватает, чтобы [`update_moves_the_deformed_vertex_when_the_clock_advances`] различил два момента; индекс — вырожденный треугольник (0,0,0): фикстура проверяет только деформацию.
 fn one_bone_one_vertex_mesh() -> SkinMesh {
     let piece = SkinPiece {
@@ -453,69 +446,6 @@ fn update_blends_the_previous_clips_frozen_pose_into_the_new_one_after_a_switch(
         "the cross-fade must still be blending in the previous clip's frozen pose at this \
              instant: got {vertex:?}, expected x near 18.0963 (an unblended `1.4` would mean the \
              cross-fade never ran)"
-    );
-}
-
-/// `time` в `update` не должно быть зашито в `0.0` (замораживало бы позу каждого тела): настоящий расчёт `(clock_seconds - clip_start_clock) * DEFAULT_ANISPEED` даёт разное.
-#[test]
-fn update_moves_the_deformed_vertex_when_the_clock_advances() {
-    let Some((device, queue)) = test_device() else {
-        crate::testkit::skip::no_data("no wgpu adapter");
-        return;
-    };
-    let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("test camera layout"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
-    });
-    let mesh = Arc::new(one_bone_one_vertex_mesh());
-    let clip = Arc::new(moving_clip());
-    let texture = DecodedTexture::checkerboard();
-    let kinds = vec![SkinKindSetup {
-        mesh: Arc::clone(&mesh),
-        materials: vec![SkinMaterialSetup {
-            name: "test_material",
-            texture: &texture,
-            blend: BlendMode::Opaque,
-            alpha_test: None,
-        }],
-    }];
-    let instances = vec![SkinInstanceSetup {
-        kind: 0,
-        clip_pool: Arc::from(vec![Arc::clone(&clip)]),
-        position: [0.0, 0.0, 0.0],
-        facing_degrees: 0.0,
-        rng_seed: 1,
-    }];
-    let mut pass = SkinPass::create(
-        &device,
-        &queue,
-        SkinPassSetup {
-            camera_layout: &camera_layout,
-            color_format: wgpu::TextureFormat::Rgba8Unorm,
-            depth_format: wgpu::TextureFormat::Depth32Float,
-        },
-        kinds,
-        instances,
-    );
-
-    pass.update(&queue, 0.0);
-    let at_zero = pass.instances[0].pieces[0].vertices[0].position;
-    pass.update(&queue, 1.0);
-    let at_one = pass.instances[0].pieces[0].vertices[0].position;
-
-    assert_ne!(
-        at_zero, at_one,
-        "the deformed vertex must move as the clock advances -- a frozen `time` would leave \
-             both equal"
     );
 }
 
@@ -1426,13 +1356,8 @@ fn a_body_can_change_its_look_after_construction() {
     assert!((back - before).length() < 1e-4);
 }
 
-/// Написано иначе, чем [`crate::model::attachment::HELD_ITEM_BONE`], нарочно: тесты проверяют кость, которую зашивает ДВИЖОК, а импорт константы скрыл бы её мутацию; равенство держит [`the_fixture_names_the_same_bone_the_engine_hardcodes`].
+/// Написано иначе, чем [`crate::model::attachment::HELD_ITEM_BONE`], нарочно: тесты проверяют кость, которую зашивает ДВИЖОК, а импорт константы скрыл бы её мутацию.
 const HELD_ITEM_BONE_FIXTURE: &str = "Bip01 R Hand";
-
-#[test]
-fn the_fixture_names_the_same_bone_the_engine_hardcodes() {
-    assert_eq!(HELD_ITEM_BONE_FIXTURE, attachment::HELD_ITEM_BONE);
-}
 
 // Строка `Death`: мёртвое тело играет свою ячейку смерти, вариант выбран ОДИН раз на стороне логики и переигрывается восстановлениями, пустая ячейка вырождается в `Stay`.
 

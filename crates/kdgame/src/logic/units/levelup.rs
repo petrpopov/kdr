@@ -242,13 +242,18 @@ mod tests {
     /// Порядок индексов — контракт §3: сила, ловкость, реакция, точность, интеллект, механика, зрение, HP. Закреплён через условия, различающие пары.
     #[test]
     fn the_trait_order_is_the_contract_order() {
-        let b = [10, 20, 0, 30, 40, 0, 0, 0];
-        // S+A = 40 < 160: точность можно; поменяй местами ACCURACY/WISDOM, и S+W сломается.
-        assert!(can_raise(&b, ACCURACY, &KDR));
-        assert!(can_raise(&b, WISDOM, &KDR), "S+W = 50 < 200");
-        assert!(
-            can_raise(&b, DEXTERITY, &KDR),
-            "D = 20 < 100, S+D = 30 < 180"
+        // Каждое значение стоит на границе своего потолка или под ней: перестановка любых двух
+        // индексов меняет хотя бы один ответ. Сила 100, ловкость 100 (D=100), точность 60
+        // (S+A=160), интеллект 50 (S+W=150), механика 140 (A+M=200), зрение 120.
+        let b = [100, 100, 0, 60, 50, 140, 120, 0];
+        let answers = [
+            STRENGTH, DEXTERITY, REACTION, ACCURACY, WISDOM, MECHANICS, SIGHT, HEALTH,
+        ]
+        .map(|index| can_raise(&b, index, &KDR));
+        assert_eq!(
+            answers,
+            [false, false, true, false, true, false, false, true],
+            "сила, ловкость, реакция, точность, интеллект, механика, зрение, HP"
         );
     }
 

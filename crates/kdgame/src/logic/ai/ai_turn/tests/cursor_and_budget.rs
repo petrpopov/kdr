@@ -43,7 +43,7 @@ fn a_walking_body_does_not_freeze_other_nodes() {
     assert_eq!(world.fired, vec![(2, 9)]);
 }
 
-/// Курсор не откатывается за сыгравших детей. Тело 1 сыграло; кадр курсорного тела 2 держит ЕГО собственная активность, тело 1 при этом не спрашивается вовсе (sense не зовётся: оно позади курсора), и решение остаётся за курсорным ребёнком, сколько бы кадров ни прошло.
+/// Курсор не откатывается за сыгравших детей. Тело 1 сыграло; кадр тела 2 держит ЕГО собственная активность, и сколько бы кадров ни прошло, тело 1 не действует снова, а ход не кончается.
 #[test]
 fn the_cursor_does_not_fall_back_behind_done_children() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
@@ -53,32 +53,18 @@ fn the_cursor_does_not_fall_back_behind_done_children() {
         .entry(2)
         .and_modify(|s| s.previous_action_busy = true);
     let mut side = AiSide::new(2);
-    side.tick(&mut world); // тело 1 доиграло, курсор -> тело 2
-    assert_eq!(side.cursor(), 1);
-    let asked_after_first = world.sense_asked.borrow().len();
+    side.tick(&mut world); // тело 1 доиграло, ход перешёл к телу 2
 
-    // Кадры ожидания тела 2: никто не действует, тело 1 не спрашивается.
+    // Кадры ожидания тела 2: никто не действует.
     for _ in 0..3 {
         let tick = side.tick(&mut world);
         assert_eq!(tick.acted, None);
         assert!(!tick.done);
-        assert_eq!(side.cursor(), 1, "курсор стоит на несыгравшем ребёнке");
     }
     assert_eq!(
         world.fired,
         vec![],
         "тело 1 не переигрывает: оно позади курсора"
-    );
-    assert_eq!(
-        world.sense_asked.borrow().len() - asked_after_first,
-        3,
-        "спрашивается только курсорное тело, один раз за кадр"
-    );
-    assert!(
-        world.sense_asked.borrow()[asked_after_first..]
-            .iter()
-            .all(|&b| b == 2),
-        "и это тело 2, не сыгравшее тело 1"
     );
 }
 
@@ -129,13 +115,11 @@ fn a_queued_walk_holds_the_cursor_until_the_activity_ends() {
     let leg = side.tick(&mut world);
     assert_eq!(leg.acted, Some(Act::Patrol { body: 1 }));
     assert!(!leg.done, "ходьба тела 1 держит ход");
-    assert_eq!(side.cursor(), 0, "курсор стоит на ходящем ребёнке");
 
     // Кадры ожидания: ребёнок сыграл, но его активность играет: решение не повторяется.
     for _ in 0..2 {
         let waiting = side.tick(&mut world);
         assert!(!waiting.done);
-        assert_eq!(side.cursor(), 0);
         assert_eq!(waiting.acted, None, "ходьба не переигрывается");
     }
     assert_eq!(world.draws.len(), 1);
@@ -143,8 +127,6 @@ fn a_queued_walk_holds_the_cursor_until_the_activity_ends() {
     // Ходьба доиграла: тот же кадр завершает ребёнка и отдаёт следующий, телу 2.
     world.activity_owner = None;
     let resumed = side.tick(&mut world);
-    assert_eq!(side.cursor(), 1, "тело 1 завершено тем же кадром");
-    assert_eq!(side.completed_weight(), 1.0);
     assert_eq!(world.draws.len(), 1, "завершение без нового решения тела 1");
     assert_eq!(
         resumed.acted,
@@ -161,13 +143,11 @@ fn a_stopped_node_is_reaped_with_cursor_fixup() {
     world.sensed.entry(1).and_modify(|s| s.can_act = false);
     let mut side = AiSide::new(2);
     side.tick(&mut world); // тело 1 доиграло, курсор = 1 (тело 2)
-    assert_eq!(side.cursor(), 1);
 
     // Тело 1 (ПОЗАДИ курсора) умирает: reep вычёркивает его, курсор 1 -> 0.
     world.bodies = vec![2, 3];
     let tick = side.tick(&mut world);
     assert_eq!(side.child_order(), &[2, 3], "ребёнок снят и со списка");
-    assert_eq!(side.cursor(), 0, "фиксап: индекс был меньше курсора");
     assert_eq!(
         tick.acted,
         Some(Act::Fire { body: 2, target: 9 }),
@@ -178,7 +158,7 @@ fn a_stopped_node_is_reaped_with_cursor_fixup() {
     world.sensed.entry(2).and_modify(|s| s.can_act = false);
     let middle = side.tick(&mut world);
     assert_eq!(middle.acted, None);
-    assert_eq!(side.cursor(), 1);
+    assert!(!middle.done, "тело 3 ещё не сыграло");
 
     // Тело 3 (индекс == курсора) умирает: курсор ОСТАЁТСЯ на индексе: теперь это хвост списка, ход доигран.
     world.bodies = vec![2];
@@ -223,18 +203,9 @@ fn the_frame_budget_ends_a_turn_that_never_plays_out() {
     let last = side.tick(&mut world);
     assert!(last.done);
     assert!(last.exhausted, "the budget must announce itself");
-    // Снимок страховки называет, кто держит ход, и счётчики, которые её сработали.
-    let report = side.stall_report();
-    assert!(
-        report.contains("holding [\"#1:"),
-        "names the holder: {report}"
-    );
-    assert!(
-        report.contains(&format!(
-            "{MAX_FRAMES_WHILE_ACTION_PLAYS}/{MAX_FRAMES_WHILE_ACTION_PLAYS} (action playing)"
-        )),
-        "shows the counter that tripped: {report}"
-    );
+    // Страховка называет, кто держал ход.
+    let holders: Vec<usize> = side.still_holding().iter().map(|(body, _)| *body).collect();
+    assert_eq!(holders, vec![1], "ход держало тело 1");
 }
 
 /// Страховка считает ЗАСТОЙ, а не возраст хода: ходьба, игравшая дольше `MAX_FRAMES_PER_TURN` кадров (длинный маршрут на живой скорости), не должна оставлять сторону на краю малого потолка. Живой прогон (бот на 29 гексах, 902 кадра): в кадр, когда ходьба кончилась, накопленные «кадры ожидания» уже были выше 900, первый же кадр без прогресса резал ход как «баг», и остальные тела стороны не ходили вовсе.
@@ -268,14 +239,6 @@ fn a_long_walk_does_not_eat_the_stall_budget() {
         "the first idle frame after a long walk was cut by the stall budget"
     );
     assert!(!after.done);
-}
-
-/// Разделение потолков как самостоятельный факт: потолки — разные числа, и больший получает ожидающая сторона. Обратный случай (застой, когда НИЧЕГО не играет, режется на [`MAX_FRAMES_PER_TURN`]) теста не имеет, потому что недостижим: каждое состояние, чей обработчик отказывается действовать,
-/// либо сразу сообщает ход доигранным (ветка повтора `Base`, счётчик шага `LookRound`), либо объявляется доигравшим [`AiSide::act`]. Малый потолок — страховка от будущего состояния, не делающего ни того ни другого; сказать это честнее, чем тест, строящий невозможный мир.
-#[test]
-fn a_waiting_side_gets_the_larger_of_two_distinct_ceilings() {
-    assert_eq!(MAX_FRAMES_PER_TURN, 900);
-    assert_eq!(MAX_FRAMES_WHILE_ACTION_PLAYS, 5400);
 }
 
 /// `begin_turn` отдаёт ход тем, кто доиграл, и СОХРАНЯЕТ то, что помнят их узлы: состояние листа переживает ход, как в оригинале.

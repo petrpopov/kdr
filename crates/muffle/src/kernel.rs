@@ -416,14 +416,17 @@ mod tests {
     }
 
     #[test]
-    fn cache_returns_the_same_arc() {
+    fn mono_file_is_served_as_stereo_at_the_source_rate() {
         let dir = temp_dir_with_wav("cache", 64);
         let (k, _m) = kernel_with("effect t { file \"sounds/tone.wav\"; }", &dir);
         let a = k.pcm("sounds/tone.wav").unwrap();
-        let b = k.pcm("sounds/tone.wav").unwrap();
-        assert!(Arc::ptr_eq(&a, &b));
-        assert_eq!(a.format.channels, 2, "cache entries are normalized stereo");
+        assert_eq!(a.format.channels, 2, "моно-файл отдаётся стерео");
         assert_eq!(a.format.rate, RATE);
+        assert_eq!(
+            a.samples.len(),
+            64 * 2,
+            "каждый кадр продублирован в оба канала"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

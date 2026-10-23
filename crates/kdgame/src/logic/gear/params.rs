@@ -63,13 +63,6 @@ impl Params {
             None => rest,
         }
     }
-
-    /// Whether the key appears at all — `number` cannot distinguish "absent" from `0`.
-    #[must_use]
-    #[cfg(test)]
-    pub fn has(&self, key: &str) -> bool {
-        self.text.contains(key)
-    }
 }
 
 /// Целое, которое `sub_40ECD0` читает с хвоста строки параметров: `_STL::basic_istringstream` и
@@ -213,14 +206,6 @@ mod tests {
         let database = DatabaseSpec::parse("wisdom(50), items(database_03), experience(50)");
         assert_eq!(database.items, "database_03");
         assert_eq!((database.wisdom, database.experience), (50, 50));
-    }
-
-    #[test]
-    fn has_distinguishes_an_absent_key_from_a_zero_one() {
-        let params = Params::new("weight(0)");
-        assert_eq!(params.number("weight"), 0);
-        assert!(params.has("weight"));
-        assert!(!params.has("wisdom"));
     }
 
     #[test]

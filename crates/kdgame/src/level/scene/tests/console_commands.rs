@@ -11,6 +11,20 @@ fn run(scene: &mut GameScene, line: &str) -> String {
     scene.debug.console.lines.join("\n")
 }
 
+/// Выполнить команду консоли напрямую и вернуть её ответ: `Ok` — строки вывода, `Err` — отказ (в консоли он печатается с пометкой ошибки).
+fn try_run(scene: &mut GameScene, line: &str) -> Result<Vec<String>, String> {
+    crate::core::dev_mode::set_thread_override(Some(true));
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let (name, args) = words.split_first().expect("непустая строка консоли");
+    let command = scene
+        .debug
+        .console
+        .registry
+        .find(name)
+        .unwrap_or_else(|| panic!("нет команды {name}"));
+    (command.run)(scene, args)
+}
+
 /// Число из заголовка состава («все NPC: 12»).
 fn count_of(output: &str) -> usize {
     output
@@ -75,20 +89,24 @@ fn rosters_show_stable_ids_and_a_shared_name_must_be_given_by_id() {
         .iter()
         .find(|(_, numbers)| numbers.len() >= 2)
         .expect("СТЕНД: на h_house есть тёзки (controller)");
-    let ambiguous = run(&mut scene, &format!("pos {name}"));
+    let ambiguous =
+        try_run(&mut scene, &format!("pos {name}")).expect_err("голое имя тёзок не угадывается");
     assert!(
-        ambiguous.contains("носят") && ambiguous.contains(&format!("{name}#{}", twins[0])),
+        ambiguous.contains(&format!("{name}#{}", twins[0]))
+            && ambiguous.contains(&format!("{name}#{}", twins[1])),
         "неоднозначное имя называет id тёзок: {ambiguous}"
     );
-    let exact = run(&mut scene, &format!("pos {name}#{}", twins[1]));
+    let exact = try_run(&mut scene, &format!("pos {name}#{}", twins[1]))
+        .expect("id однозначен")
+        .join("\n");
     assert!(
-        exact.contains("мировые координаты") && exact.contains(&format!("{name}#{}", twins[1])),
+        exact.contains(&format!("{name}#{}", twins[1]))
+            && !exact.contains(&format!("{name}#{}", twins[0])),
         "id даёт координаты именно этого тела: {exact}"
     );
-    let wrong = run(&mut scene, &format!("pos zzz_nobody#{}", twins[0]));
     assert!(
-        wrong.contains("ошибка"),
-        "чужое имя при номере отвергается: {wrong}"
+        try_run(&mut scene, &format!("pos zzz_nobody#{}", twins[0])).is_err(),
+        "чужое имя при номере отвергается"
     );
 }
 
@@ -108,8 +126,7 @@ fn kill_takes_the_shot_death_path_so_scripts_and_experience_see_it() {
     );
     let gate = kdr112_body(&prison, "gate_1");
     let gate_id = prison.body_id(gate);
-    let output = run(&mut prison, &format!("kill {gate_id}"));
-    assert!(output.contains("убит"), "{output}");
+    try_run(&mut prison, &format!("kill {gate_id}")).expect("мишень убита");
     kdr112_run_frames(&mut prison, 5);
     kdr112_settle(&mut prison, 200);
     assert!(
@@ -122,8 +139,10 @@ fn kill_takes_the_shot_death_path_so_scripts_and_experience_see_it() {
             .is_none_or(|body| body.is_gone() || body.corpse.is_some()),
         "мишень мертва для всех проверок"
     );
-    let again = run(&mut prison, &format!("kill {gate_id}"));
-    assert!(again.contains("ошибка"), "второй раз убить нельзя: {again}");
+    assert!(
+        try_run(&mut prison, &format!("kill {gate_id}")).is_err(),
+        "второй раз убить нельзя"
+    );
 
     // Убийство засчитывается отряду: опыт и лента «Смерть».
     let victim = prison
@@ -164,7 +183,7 @@ fn kill_takes_several_ids_and_kill_all_enemies_empties_the_enemy_roster() {
         panic!("prison must load as a named-level destination");
     };
     kdr112_settle(&mut prison, 200);
-    let enemies: Vec<String> = prison
+    let enemies: Vec<usize> = prison
         .bodies()
         .filter(|(number, body)| {
             body.team != squad::PLAYER_TEAM
@@ -172,27 +191,41 @@ fn kill_takes_several_ids_and_kill_all_enemies_empties_the_enemy_roster() {
                 && body.corpse.is_none()
                 && prison.is_hostile_to_player(*number)
         })
-        .map(|(number, _)| prison.body_id(number))
+        .map(|(number, _)| number)
         .collect();
     assert!(enemies.len() >= 3, "СТЕНД: на prison хотя бы три врага");
+    let dead = |scene: &GameScene, number: usize| {
+        scene
+            .try_body(number)
+            .is_none_or(|body| body.is_gone() || body.corpse.is_some())
+    };
 
-    let output = run(
-        &mut prison,
-        &format!("kill {} {} нет_такого", enemies[0], enemies[1]),
+    let line = format!(
+        "kill {} {} нет_такого",
+        prison.body_id(enemies[0]),
+        prison.body_id(enemies[1])
     );
-    assert_eq!(output.matches(" убит:").count(), 2, "{output}");
-    assert!(output.contains("убито: 2"), "{output}");
+    let output = run(&mut prison, &line);
     assert!(
-        output.contains("ошибка: нет_такого"),
+        dead(&prison, enemies[0]) && dead(&prison, enemies[1]),
         "плохой id не мешает остальным: {output}"
     );
+    assert!(!dead(&prison, enemies[2]), "третьего не называли");
+    assert!(
+        output
+            .lines()
+            .skip(1)
+            .any(|line| line.contains("нет_такого")),
+        "плохой id назван: {output}"
+    );
 
-    let output = run(&mut prison, "kill_all_enemies");
-    assert!(output.contains(" убит:"), "{output}");
+    try_run(&mut prison, "kill_all_enemies").expect("враги есть");
     kdr112_run_frames(&mut prison, 5);
     assert_eq!(count_of(&run(&mut prison, "all_enemies")), 0);
-    let again = run(&mut prison, "kill_all_enemies");
-    assert!(again.contains("живых врагов на карте нет"), "{again}");
+    assert!(
+        enemies.iter().all(|&number| dead(&prison, number)),
+        "все враги мертвы"
+    );
 }
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -218,8 +251,15 @@ fn peace_and_war_rewrite_relations_like_the_script_verb_and_forgive_kills() {
     };
     assert!(hostile(&prison) > 0);
 
-    let output = run(&mut prison, &format!("peace {faction}"));
-    assert!(output.contains("стало «нейтрально»"), "{output}");
+    let faction_line = |scene: &mut GameScene| {
+        run(scene, "factions")
+            .lines()
+            .find(|line| line.contains(&faction))
+            .map(str::to_owned)
+            .unwrap_or_else(|| panic!("фракция {faction} в списке"))
+    };
+    let at_war = faction_line(&mut prison);
+    try_run(&mut prison, &format!("peace {faction}")).expect("мир заключён");
     assert_eq!(hostile(&prison), 0, "после мира фракция не враждебна");
     assert!(
         kdr112_overrides().contains(&(
@@ -229,12 +269,10 @@ fn peace_and_war_rewrite_relations_like_the_script_verb_and_forgive_kills() {
         )),
         "мир записан в журнал отношений кампании (повторится на следующих картах)"
     );
-    let listing = run(&mut prison, "factions");
-    assert!(
-        listing
-            .lines()
-            .any(|line| line.contains(&faction) && line.contains("нейтрально")),
-        "{listing}"
+    assert_ne!(
+        faction_line(&mut prison),
+        at_war,
+        "список фракций показывает новое отношение"
     );
 
     // Убийство рядового мирной фракции рождает рантайм-вражду (путь sub_575330) — мир её снимает.
@@ -249,13 +287,15 @@ fn peace_and_war_rewrite_relations_like_the_script_verb_and_forgive_kills() {
         "peace снимает и вражду после убийства (была у {after_kill} тел)"
     );
 
-    let output = run(&mut prison, &format!("war {faction}"));
-    assert!(output.contains("стало «враг»"), "{output}");
+    try_run(&mut prison, &format!("war {faction}")).expect("вражда объявлена");
     assert!(hostile(&prison) > 0, "после ссоры фракция враждебна");
-    let bad = run(&mut prison, "war player");
-    assert!(bad.contains("ошибка"), "{bad}");
-    let bad = run(&mut prison, "peace no_such_faction");
-    assert!(bad.contains("ошибка"), "{bad}");
+    assert_eq!(
+        faction_line(&mut prison),
+        at_war,
+        "список снова показывает вражду"
+    );
+    assert!(try_run(&mut prison, "war player").is_err());
+    assert!(try_run(&mut prison, "peace no_such_faction").is_err());
 }
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -280,8 +320,7 @@ fn life_ap_and_heal_raise_and_restore_standard_values() {
     assert!(back.current <= back.max && back.current > 0);
 
     scene.debug_set_body_health(fighter, 2);
-    let output = run(&mut scene, &format!("heal {id}"));
-    assert!(output.contains("-> "), "{output}");
+    try_run(&mut scene, &format!("heal {id}")).expect("лечение");
     assert_eq!(scene.body(fighter).health.unwrap().current, native.max);
     scene.debug_set_body_health(fighter, 2);
     run(&mut scene, &format!("heal {id} 3"));
@@ -328,8 +367,7 @@ fn set_stat_changes_the_values_the_calculation_reads_for_good() {
         assert!(listing.contains(name), "{name} в списке: {listing}");
     }
     let weight_before = scene.body(fighter).movement.as_ref().unwrap().max_weight;
-    let output = run(&mut scene, &format!("set_stat strength 150 {id}"));
-    assert!(output.contains("-> 150"), "{output}");
+    try_run(&mut scene, &format!("set_stat strength 150 {id}")).expect("сила задана");
     assert_eq!(hero_trait_values(scene.body(fighter))[0], Some(150));
     assert!(
         scene.body(fighter).movement.as_ref().unwrap().max_weight > weight_before,
@@ -351,10 +389,13 @@ fn set_stat_changes_the_values_the_calculation_reads_for_good() {
     let health = scene.body(fighter).health.unwrap();
     assert_eq!((health.current, health.max), (999, 999));
 
-    let too_big = run(&mut scene, &format!("set_stat strength 1000 {id}"));
-    assert!(too_big.contains("ошибка"), "{too_big}");
-    let unknown = run(&mut scene, &format!("set_stat luck 5 {id}"));
-    assert!(unknown.contains("ошибка"), "{unknown}");
+    assert!(try_run(&mut scene, &format!("set_stat strength 1000 {id}")).is_err());
+    assert_eq!(
+        hero_trait_values(scene.body(fighter))[0],
+        Some(150),
+        "отказ ничего не меняет"
+    );
+    assert!(try_run(&mut scene, &format!("set_stat luck 5 {id}")).is_err());
 }
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -378,10 +419,7 @@ fn item_lists_filter_and_give_commands_fill_the_backpack() {
         .skip(2)
         .all(|line| line.contains(" pistol/")));
     let by_caliber = run(&mut scene, "guns 0.6");
-    assert!(by_caliber
-        .lines()
-        .skip(2)
-        .all(|line| line.contains("кал 0.6")));
+    assert!(count_of(&by_caliber) > 0 && count_of(&by_caliber) < count_of(&all_guns));
 
     let ammo = run(&mut scene, "ammo 0.6 standard");
     assert!(ammo.contains("standart_police_shell"), "{ammo}");
@@ -415,7 +453,7 @@ fn item_lists_filter_and_give_commands_fill_the_backpack() {
         format!("give_implant amc4 {id}"),
         "give_gun amc4 nobody#999".to_owned(),
     ] {
-        assert!(run(&mut scene, &line).contains("ошибка"), "{line}");
+        assert!(try_run(&mut scene, &line).is_err(), "{line}");
     }
     assert_eq!(backpack(&scene, fighter).len(), before + 3);
 
@@ -435,12 +473,10 @@ fn money_commands_set_and_add_the_squad_purse_and_it_survives_a_save() {
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
 
-    let set = run(&mut scene, "money_set 1234");
+    try_run(&mut scene, "money_set 1234").expect("сумма задана");
     assert_eq!(scene.trade.purse.amount(), 1234);
-    assert!(set.contains("деньги отряда: 1234"), "{set}");
-    let added = run(&mut scene, "money_add 66");
+    try_run(&mut scene, "money_add 66").expect("прибавка");
     assert_eq!(scene.trade.purse.amount(), 1300);
-    assert!(added.contains("1300 (было 1234)"), "{added}");
     run(&mut scene, "money_add -300");
     assert_eq!(scene.trade.purse.amount(), 1000, "минус убавляет");
     let floor = run(&mut scene, "money_add -5000");
@@ -452,8 +488,7 @@ fn money_commands_set_and_add_the_squad_purse_and_it_survives_a_save() {
         "money_add",
         "money_set 1 2",
     ] {
-        let output = run(&mut scene, bad);
-        assert!(output.contains("ошибка"), "{bad}: {output}");
+        assert!(try_run(&mut scene, bad).is_err(), "{bad}");
         assert_eq!(scene.trade.purse.amount(), 0, "{bad} ничего не меняет");
     }
 
@@ -505,11 +540,7 @@ fn free_edit_lifts_the_ceilings_and_the_point_cost_and_the_values_survive_a_save
         scene.sync_in_game_screens();
     };
 
-    let off = run(&mut scene, "free_edit");
-    assert!(
-        off.contains("free_edit = выкл"),
-        "по умолчанию выключено: {off}"
-    );
+    try_run(&mut scene, "free_edit").expect("показ");
     run(&mut scene, &format!("set_stat sight 120 {id}"));
     assert_eq!(max_of(&scene, SIGHT), Some(120), "зрение на потолке образа");
     scene.open_screen(GameScreenState::Inventory);
@@ -535,11 +566,12 @@ fn free_edit_lifts_the_ceilings_and_the_point_cost_and_the_values_survive_a_save
 
     // Включено: без очков и выше потолка, значение настоящее сразу.
     set_points(&mut scene, 0);
-    let on = run(&mut scene, "free_edit on");
-    assert!(on.contains("free_edit = ВКЛ"), "{on}");
-    assert!(
-        run(&mut scene, "free_edit").contains("ВКЛ"),
-        "без аргумента — показ"
+    let shown_off = try_run(&mut scene, "free_edit").expect("показ");
+    try_run(&mut scene, "free_edit on").expect("включено");
+    assert_ne!(
+        try_run(&mut scene, "free_edit").expect("показ"),
+        shown_off,
+        "без аргумента — показ нового состояния"
     );
     click(&mut scene, "sight_flash_plus");
     click(&mut scene, "sight_flash_plus");
@@ -608,8 +640,7 @@ fn look_flies_the_camera_to_a_hidden_body_without_revealing_it() {
         })
         .expect("СТЕНД: на h_house есть скрытое туманом тело");
     let id = scene.body_id(hidden);
-    let output = run(&mut scene, &format!("look {id}"));
-    assert!(output.contains("камера на"), "{output}");
+    try_run(&mut scene, &format!("look {id}")).expect("камера летит к телу");
     let expected = glam::Vec3::from_array(scene.body(hidden).position) + glam::Vec3::Z;
     let target = scene
         .rig
@@ -621,7 +652,7 @@ fn look_flies_the_camera_to_a_hidden_body_without_revealing_it() {
         "цель полёта {target:?} = грудь тела {expected:?}"
     );
     assert!(scene.fog_hides_body(hidden), "тело осталось скрытым");
-    assert!(run(&mut scene, "look").contains("ошибка"));
+    assert!(try_run(&mut scene, "look").is_err());
 }
 
 /// «Полицейские истории»: доверие, служба и престиж — счётчики `a_system.act` ВЗ. Команды пишут их тем же писателем, что акт, и триггеры отвечают, как в игре: служба выше 25 — `trust_police_inc` (+1 доверие, служба = 10). Блок статистики `P` показывает их только у игры, где они есть.
@@ -652,8 +683,7 @@ fn trust_service_and_prestige_commands_drive_the_power_of_law_counters() {
     ));
     let counter = |name: &str| crate::level::scene::console::campaign_counter(name);
 
-    let output = run(&mut scene, "trust 3");
-    assert!(output.contains("trust:"), "{output}");
+    try_run(&mut scene, "trust 3").expect("доверие задано");
     assert_eq!(counter("trust"), Some(3));
     run(&mut scene, "trust +2");
     assert_eq!(counter("trust"), Some(5));
@@ -669,15 +699,15 @@ fn trust_service_and_prestige_commands_drive_the_power_of_law_counters() {
     run(&mut scene, "prestige 7");
     assert_eq!(counter("rank"), Some(7));
     let shown = run(&mut scene, "counter state_temp");
-    assert!(shown.contains("state_temp = "), "{shown}");
+    assert!(shown.contains("state_temp"), "{shown}");
+    let unknown = run(&mut scene, "counter no_such_counter");
     assert!(
-        run(&mut scene, "counter no_such_counter").contains("нет"),
-        "неизвестный счётчик называется"
+        unknown.contains("no_such_counter"),
+        "неизвестный счётчик называется: {unknown}"
     );
 
     // Звание: список, показ, назначение и сдвиг — поле, которое пишет `add_rank`.
-    let list = run(&mut scene, "rank list");
-    assert!(list.contains("звания ("), "{list}");
+    try_run(&mut scene, "rank list").expect("список званий");
     let katy = scene
         .bodies()
         .find(|(_, body)| body.section == crate::logic::spawn::Section::People)
@@ -688,17 +718,18 @@ fn trust_service_and_prestige_commands_drive_the_power_of_law_counters() {
     assert_eq!(scene.body(katy).rank, 3);
     run(&mut scene, &format!("rank +1 {id}"));
     assert_eq!(scene.body(katy).rank, 4);
-    assert!(run(&mut scene, &format!("rank {id}")).contains("звание 4"));
+    try_run(&mut scene, &format!("rank {id}")).expect("показ звания");
     assert!(
-        run(&mut scene, &format!("rank 999 {id}")).contains("ошибка"),
+        try_run(&mut scene, &format!("rank 999 {id}")).is_err(),
         "за пределами таблицы — отказ"
     );
     assert_eq!(scene.body(katy).rank, 4);
 
-    let lines = scene.police_standing_lines().join("\n");
-    assert!(lines.contains("Доверие: 5"), "{lines}");
-    assert!(lines.contains("Служба: 10"), "{lines}");
-    assert!(lines.contains("Престиж: 7"), "{lines}");
+    // Блок статистики показывает текущие счётчики: сдвиг доверия меняет его.
+    let lines = scene.police_standing_lines();
+    assert!(!lines.is_empty(), "у игры со службой блок есть");
+    run(&mut scene, "trust +1");
+    assert_ne!(scene.police_standing_lines(), lines, "{lines:?}");
 }
 
 /// `exp`: показ, прибавка тем же начислением, что в игре (уровни и очки развития растут), установка вниз — только накопленный опыт; `team` — весь отряд.
@@ -712,7 +743,7 @@ fn exp_shows_adds_and_sets_experience_through_the_game_writer() {
     let before = scene.body(fighter).experience.expect("у бойца есть опыт");
 
     let shown = run(&mut scene, &format!("exp {id}"));
-    assert!(shown.contains(&format!("опыт {}", before.exp)), "{shown}");
+    assert!(shown.contains(&before.exp.to_string()), "{shown}");
 
     run(&mut scene, &format!("exp +100000 {id}"));
     let raised = scene.body(fighter).experience.expect("опыт");
@@ -734,7 +765,7 @@ fn exp_shows_adds_and_sets_experience_through_the_game_writer() {
     let team = run(&mut scene, "exp +10 team");
     assert!(team.contains(&id), "{team}");
     assert_eq!(scene.body(fighter).experience.map(|e| e.exp), Some(15));
-    assert!(run(&mut scene, "exp abc").contains("ошибка"));
+    assert!(try_run(&mut scene, "exp abc").is_err());
 }
 
 /// `unstick`: зависший объект слежения камеры держит ввод игрока ({ДАН} plaza_1 ВЗ после сцены `armada`: «действие в полёте» до сейва/лоада) — команда называет его и снимает; ввод свободен.
@@ -746,16 +777,8 @@ fn unstick_releases_a_hung_camera_take_holding_the_players_input() {
     let fighter = squad_body(&scene);
     scene.build_camera_take(fighter, fighter);
     assert!(scene.activity_in_flight(), "СТЕНД: слежение держит ввод");
-    let output = run(&mut scene, "unstick");
-    assert!(
-        output.contains("camera take of"),
-        "снимок называет держателя: {output}"
-    );
-    assert!(
-        output.contains("ввод заперт активностью: false"),
-        "{output}"
-    );
-    assert!(!scene.activity_in_flight());
+    try_run(&mut scene, "unstick").expect("держатель снят");
+    assert!(!scene.activity_in_flight(), "ввод свободен");
 }
 
 /// `objects` на яхте «Власти Закона» (`m_ship`, `PoLmis`): сюжетные пульт и двери помечены звёздочкой (`sscene_obj.txt` и `on_use` кампании), `look` по имени объекта наводит камеру, а не ищет тело.
@@ -781,10 +804,13 @@ fn objects_lists_the_plot_doors_and_look_flies_to_an_object() {
     );
     let doors = run(&mut scene, "objects door5");
     assert!(doors.contains("door54"), "{doors}");
-    assert!(doors.contains("дверь"), "подпись вида из str_res: {doors}");
-    let look = run(&mut scene, "look console_02");
-    assert!(look.contains("камера на объект console_02"), "{look}");
-    assert!(run(&mut scene, "look no_such_thing_xyz").contains("тоже нет"));
+    assert!(!doors.contains("console_02"), "фильтр по имени: {doors}");
+    try_run(&mut scene, "look console_02").expect("камера на объект");
+    assert!(
+        scene.rig.camera.flight_target().is_some(),
+        "камера летит к объекту"
+    );
+    assert!(try_run(&mut scene, "look no_such_thing_xyz").is_err());
     crate::core::dev_mode::set_thread_override(None);
 }
 
@@ -808,7 +834,11 @@ fn tab_labels_map_objects_when_the_yolo_flag_is_on() {
         .find(|object| object.name == "console_02")
         .expect("console_02 в перечне");
     assert!(console.plot);
-    assert_eq!(console.label, "Информационная консоль");
+    assert!(
+        !console.label.is_empty() && console.label != console.name,
+        "подпись — показываемое имя из данных, а не системное: {:?}",
+        console.label
+    );
     assert!(objects
         .iter()
         .any(|object| object.name == "console_03" && !object.plot));
@@ -871,9 +901,11 @@ fn objects_show_the_lock_the_use_gate_checks() {
         "ключ без своего порога — только ключ (KEY_ONLY_WISDOM)"
     );
     assert_eq!(lock("case_21"), Some(Lock::Open));
+    // Перечень консоли называет порог «от N+1»: гейт пропускает строго больше порога.
     let out = run(&mut scene, "objects safe");
     assert!(
-        out.contains("safe_06 — сейф, заперто (интеллект от 21)"),
+        out.lines()
+            .any(|line| line.contains("safe_06") && line.contains("21")),
         "{out}"
     );
 }

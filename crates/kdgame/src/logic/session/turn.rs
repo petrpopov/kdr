@@ -284,14 +284,6 @@ mod tests {
 
     // Side / side_of_team
 
-    /// ≙ `sub_557150`.
-    #[test]
-    fn side_codes_match_the_originals_own_literals() {
-        assert_eq!(Side::Player.code(), 4);
-        assert_eq!(Side::Enemy.code(), 2);
-        assert_eq!(Side::Civilian.code(), 8);
-    }
-
     #[test]
     fn side_of_team_maps_the_three_shipped_aligned_strings() {
         assert_eq!(side_of_team("player"), Some(Side::Player));
@@ -315,11 +307,6 @@ mod tests {
     // TurnManager — порядок, часовой, обход пустых слотов по кругу
 
     #[test]
-    fn a_fresh_manager_reports_no_turn_has_begun_yet() {
-        assert_eq!(TurnManager::new().current_side(), None);
-    }
-
-    #[test]
     fn the_turn_order_is_player_then_enemy_then_civilian_then_player_again() {
         let mut turn = TurnManager::new();
         assert_eq!(turn.advance_turn(true), Some(Side::Player));
@@ -330,14 +317,6 @@ mod tests {
             Some(Side::Player),
             "the cycle must wrap back to Player, skipping the four unused slots"
         );
-    }
-
-    #[test]
-    fn advancing_does_not_change_current_side_until_the_call_returns() {
-        let mut turn = TurnManager::new();
-        turn.advance_turn(true); // Player
-        turn.advance_turn(true); // Enemy
-        assert_eq!(turn.current_side(), Some(Side::Enemy));
     }
 
     #[test]

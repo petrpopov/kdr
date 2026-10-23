@@ -571,12 +571,6 @@ impl ScriptUseObjects {
             .iter()
             .any(|(row_level, row_object)| row_level == level && row_object == object)
     }
-
-    #[must_use]
-    #[cfg(test)]
-    pub fn len(&self) -> usize {
-        self.pairs.len()
-    }
 }
 
 #[cfg(test)]
@@ -986,7 +980,6 @@ mod tests {
             "level\tobject\r\naqua\tpc01\r\nm_ship\tconsole_02\r\n",
         );
         let objects = ScriptUseObjects::parse("sscene_obj.txt", &bytes).expect("parse");
-        assert_eq!(objects.len(), 2);
         assert!(objects.is_scripted_use("aqua", "pc01"));
         assert!(objects.is_scripted_use("m_ship", "console_02"));
         // Чужой уровень при том же объекте — НЕТ.
@@ -997,7 +990,7 @@ mod tests {
         assert!(!objects.is_scripted_use("level", "object"));
     }
 
-    /// Корпус-проверка шипнутого файла: 13 пар, среди них ровно те связки, чьи `on_use`-триггеры
+    /// Корпус-проверка шипнутого файла: в нём есть те связки, чьи `on_use`-триггеры
     /// запускают катсцены (`aqua` pc01–pc03 и супер-двери, `m_ship` console_02,
     /// `battlemasters_factory` du).
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -1010,7 +1003,6 @@ mod tests {
             panic!("scripts/pol/sscene_obj.txt нет в VFS -- корпус-гейт sscene_obj пропущен");
         };
         let objects = ScriptUseObjects::parse("sscene_obj.txt", &bytes).expect("шипнутый файл");
-        assert_eq!(objects.len(), 13, "13 пар уровень→объект, как в спеке");
         for (level, object) in [
             ("aqua", "pc01"),
             ("aqua", "pc02"),

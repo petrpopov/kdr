@@ -2,63 +2,6 @@
 
 use super::*;
 
-/// Диагностика сейва владельца (не в наборе): `KDR_SAVE=/tmp/x.json cargo test ... -- --ignored --nocapture`.
-#[test]
-#[ignore = "диагностика живого сейва владельца"]
-fn dump_owner_save() {
-    let Ok(path) = std::env::var("KDR_SAVE") else {
-        return;
-    };
-    let save = crate::logic::saves::load_from_file(&path).expect("сейв читается");
-    eprintln!("level {} squad:", save.header.level);
-    for member in &save.squad.as_ref().unwrap().members {
-        eprintln!("  squad {} body {:?}", member.person, member.body);
-    }
-    for body in save.entities.as_ref().unwrap() {
-        let word = registry::EntityWord::from_raw(body.word);
-        eprintln!(
-            "  saved #{} {} team={} word_team={} gone={} hex={} record={}",
-            body.number,
-            body.placement.sys_name,
-            body.placement.team,
-            word.team(),
-            body.placement.is_gone(),
-            body.placement.hex,
-            body.placement.record,
-        );
-    }
-    let assets = Rc::new(Assets::new(game_dir()));
-    let scene = GameScene::open(
-        assets,
-        LoadRequest::new(LevelSource::Save(&save))
-            .config(&SystemConfig::default())
-            .progress(&mut ignore_load_progress),
-    )
-    .expect("сейв открывается");
-    eprintln!(
-        "characters {} corpses {}",
-        scene.world.prepared.characters.len(),
-        scene.objects.corpses.len()
-    );
-    for (number, placement) in scene.bodies() {
-        eprintln!(
-            "  live #{number} {} team={} gone={} drawn={:?} kind={:?}",
-            placement.sys_name,
-            placement.team,
-            placement.is_gone(),
-            scene.drawn_body(number),
-            scene
-                .drawn_body(number)
-                .and_then(|d| scene.world.prepared.characters.get(d))
-                .map(|c| c.kind),
-        );
-    }
-    for member in &scene.world.squad.members {
-        eprintln!("  live squad {} body {:?}", member.person, member.body);
-    }
-    eprintln!("  panel {:?}", scene.squad_panel_order());
-}
-
 fn probe_campaign() {
     crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
         vec![("probe.act".to_owned(), b"counter nturns;".to_vec())],

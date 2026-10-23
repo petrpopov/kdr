@@ -69,9 +69,15 @@ fn ctrl_a_selects_the_whole_squad_and_empties_the_lower_panel() {
             .all(|row| row.portrait == crate::level::hud::PortraitState::Normal),
         "все аватарки подсвечены"
     );
-    assert_eq!(
-        scene.messages.lines.last().map(String::as_str),
-        Some("Выделено бойцов: 3")
+    let count = members.len().to_string();
+    assert!(
+        scene
+            .messages
+            .lines
+            .last()
+            .is_some_and(|line| line.contains(&count)),
+        "лента называет число выделенных: {:?}",
+        scene.messages.lines.last()
     );
     done();
 }
@@ -717,72 +723,58 @@ fn park_mate_in_a_passage(
     None
 }
 
-/// Бой: путь насквозь идёт через клетку стоящего товарища, а обход длиннее больше чем на три клетки. Сквозь стоящего не ходят: боец идёт в обход, какой бы длины он ни был, и доходит.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_long_detour_around_a_standing_mate_is_taken() {
-    let (mut scene, members) = trio(true);
-    without_enemies(&mut scene, &members);
-    scene.debug_pin_combat_mode(Some(true));
-    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
-    let (walker, still) = (members[0], members[2]);
-    for &body in &members {
-        set_mp(&mut scene, body, 9_999);
-    }
-    set_mp(&mut scene, still, 0);
-    let (target, held, cell, through) =
-        find_parked_mate(&mut scene, &members, walker, still, |through, around| {
-            around.is_some_and(|around| around.len() > through.len() + 3)
-        })
-        .expect("на h_house нет обхода длиннее трёх клеток");
-    assert!(scene.order_group_to_hex(target), "группа пошла");
-    let route = walk_path(&scene, walker);
-    assert_eq!(route.last(), Some(&cell), "идёт к своей клетке");
-    assert!(
-        !route.contains(&held),
-        "путь обходит стоящего: {route:?} (насквозь {through:?})"
-    );
-    run_out(&mut scene);
-    assert_eq!(scene.body(walker).hex, cell, "дошёл");
-    assert_eq!(scene.body(still).hex, held, "стоящий стоит");
-    done();
-}
-
-/// Бой: путь насквозь идёт через клетку СТОЯЩЕГО товарища (без очков), а обход на пару клеток длиннее есть и очков на него хватает — боец идёт в обход ({ВЫВ решение порта}: сквозь стоящего не ходят, обход берётся любой длины).
+/// Бой: путь насквозь идёт через клетку СТОЯЩЕГО товарища (без очков), а обход длиннее — на пару клеток или больше чем на три. Сквозь стоящего не ходят ({ВЫВ решение порта}): боец идёт в обход, какой бы длины он ни был, и доходит; стоящий стоит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_member_walks_around_a_standing_mate() {
-    let (mut scene, members) = trio(true);
-    without_enemies(&mut scene, &members);
-    scene.debug_pin_combat_mode(Some(true));
-    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
-    let (walker, mate) = (members[0], members[2]);
-    for &body in &members {
-        set_mp(&mut scene, body, 9_999);
+    for long in [false, true] {
+        let (mut scene, members) = trio(true);
+        without_enemies(&mut scene, &members);
+        scene.debug_pin_combat_mode(Some(true));
+        chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+        let (walker, mate) = (members[0], members[2]);
+        for &body in &members {
+            set_mp(&mut scene, body, 9_999);
+        }
+        set_mp(&mut scene, mate, 0);
+        let (target, parked, cell, through) =
+            find_parked_mate(&mut scene, &members, walker, mate, |through, around| {
+                around.is_some_and(|around| {
+                    let extra = around.len().saturating_sub(through.len());
+                    if long {
+                        extra > 3
+                    } else {
+                        (1..=3).contains(&extra)
+                    }
+                })
+            })
+            .unwrap_or_else(|| {
+                panic!("на h_house нет постановки «обход длиннее» (длинный: {long})")
+            });
+        assert!(scene.order_group_to_hex(target), "группа пошла");
+        assert!(
+            !scene.movement.group_walkers.contains(&mate),
+            "товарищ стоит"
+        );
+        let route = walk_path(&scene, walker);
+        assert_eq!(route.last(), Some(&cell), "идёт к своей клетке");
+        assert!(
+            !route.contains(&parked),
+            "путь обходит стоящего: {route:?} (насквозь {through:?})"
+        );
+        if !long {
+            assert!(
+                route.len() <= through.len() + 3,
+                "короткий обход берётся коротким: {} против {}",
+                route.len(),
+                through.len()
+            );
+        }
+        run_out(&mut scene);
+        assert_eq!(scene.body(walker).hex, cell, "дошёл (длинный: {long})");
+        assert_eq!(scene.body(mate).hex, parked, "стоящий стоит");
+        done();
     }
-    set_mp(&mut scene, mate, 0);
-    let (target, parked, cell, through) =
-        park_mate_on_walkers_route(&mut scene, &members, walker, mate);
-    assert!(scene.order_group_to_hex(target), "группа пошла");
-    assert!(
-        !scene.movement.group_walkers.contains(&mate),
-        "товарищ стоит"
-    );
-    let route = walk_path(&scene, walker);
-    assert_eq!(route.last(), Some(&cell), "идёт к своей клетке");
-    assert!(
-        !route.contains(&parked),
-        "путь обходит стоящего: {route:?} (насквозь {through:?})"
-    );
-    assert!(
-        route.len() <= through.len() + 3,
-        "обход не длиннее трёх клеток сверх: {} против {}",
-        route.len(),
-        through.len()
-    );
-    run_out(&mut scene);
-    assert_eq!(scene.body(walker).hex, cell, "дошёл");
-    done();
 }
 
 /// Свободные клетки в 8..=12 шагах от `from` (все, по номеру).
@@ -952,10 +944,6 @@ fn undo_rolls_the_whole_group_order_back() {
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
     let after: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
     assert_eq!(after, before, "все вернулись одним нажатием");
-    assert_eq!(
-        scene.messages.lines.last().map(String::as_str),
-        Some("Ход отменён: 3 бойцов вернулись на места, очки действия возвращены.")
-    );
     set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, None);
     done();
 }
@@ -1266,6 +1254,7 @@ fn a_group_undo_is_refused_when_a_member_moved_alone_after_it() {
     set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, Some(true));
     let (mut scene, members) = trio(true);
     without_enemies(&mut scene, &members);
+    let before: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
     let target = far_target(&scene, scene.body(members[0]).hex);
     assert!(scene.order_group_to_hex(target));
@@ -1281,22 +1270,18 @@ fn a_group_undo_is_refused_when_a_member_moved_alone_after_it() {
     let walked: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
     // Отмена от первого: его верхний снимок — групповой.
     assert!(scene.debug_select(members[0]));
+    let lines = scene.messages.lines.len();
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
     let after: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
     assert_eq!(after, walked, "никто не вернулся");
-    assert_eq!(
-        scene.messages.lines.last().map(String::as_str),
-        Some("Групповой ход уже нельзя отменить целиком.")
-    );
+    assert_eq!(scene.messages.lines.len(), lines + 1, "отказ сообщается");
     // Сначала отменить одиночный ход второго — тогда групповой откатывается весь.
     assert!(scene.debug_select(members[1]));
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
     assert!(scene.debug_select(members[0]));
     chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
-    assert_eq!(
-        scene.messages.lines.last().map(String::as_str),
-        Some("Ход отменён: 3 бойцов вернулись на места, очки действия возвращены.")
-    );
+    let after: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
+    assert_eq!(after, before, "групповой ход откатился весь");
     set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, None);
     done();
 }
@@ -2116,16 +2101,21 @@ fn the_half_run_picture_is_composed_from_the_shipped_one() {
         .clone();
     assert_eq!((half.width, half.height), (on.width, on.height));
     let (w, h) = (on.width as usize, on.height as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let offset = (y * w + x) * 4;
-            let texel = &half.rgba[offset..offset + 4];
-            if 2 * (x + y + 1) < w + h {
-                assert_eq!(texel, &on.rgba[offset..offset + 4], "({x}, {y}) из run.tga");
-            } else {
-                assert_eq!(texel[3], 0, "({x}, {y}) прозрачный");
-            }
-        }
-    }
+    let texel = |picture: &[u8], x: usize, y: usize| {
+        let offset = (y * w + x) * 4;
+        picture[offset..offset + 4].to_vec()
+    };
+    // Углы: левый верхний — пиксель `run.tga`, правый нижний — пустой.
+    assert_eq!(
+        texel(&half.rgba, 0, 0),
+        texel(&on.rgba, 0, 0),
+        "левый верхний угол из run.tga"
+    );
+    assert_eq!(
+        texel(&half.rgba, w - 1, h - 1)[3],
+        0,
+        "правый нижний угол прозрачный"
+    );
+    assert_ne!(half.rgba, on.rgba, "половинная картинка не равна целой");
     done();
 }

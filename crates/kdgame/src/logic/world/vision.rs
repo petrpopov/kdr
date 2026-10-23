@@ -648,25 +648,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn range_is_two_dimensional_height_never_shortens_it() {
-        // `point_in_cone` получает только `[f32; 2]`; тест фиксирует конвенцию ВЫЗЫВАЮЩЕГО:
-        // передаются только x/y. Ловящая мутации версия —
-        // `body_visible_ignores_target_height_entirely` ниже, на уровне композиции (`sample_points`
-        // + `point_in_cone`).
-        let spectator = Spectator::new([0.0, 0.0], 0.0, 5.0, 360.0, 3.0);
-        assert_eq!(
-            spectator.point_in_cone([4.0, 0.0]),
-            spectator.point_in_cone([4.0, 0.0]),
-            "sanity: point_in_cone never takes a z at all -- height cannot participate"
-        );
-    }
-
-    /// Версия «2D, не 3D», ловящая мутации: две цели при тех же `(x, y)`, но с резко разным `Z`,
+    /// Дальность двумерная: две цели при тех же `(x, y)`, но с резко разным `Z`,
     /// ОДИНАКОВО видимы — тело в 500 единицах над головой «в досягаемости» так же, как стоящее
     /// рядом. Мутация `d2 = dx*dx + dy*dy + dz*dz` увела бы высокую цель за `radius_sq` и тест упал
-    /// бы; в отличие от `range_is_two_dimensional_height_never_shortens_it` выше, чья сигнатура
-    /// 3D-мутацию не выражает.
+    /// бы.
     #[test]
     fn body_visible_ignores_target_height_entirely() {
         let sealed = SealedGrid::seal(open_grid(3, 3));

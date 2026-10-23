@@ -531,8 +531,9 @@ mod tests {
                 forward,
                 zoom,
             }] => {
-                assert!((*right - 0.1 * 200.0 * MOUSE_FRAME_NORMALIZER).abs() < 1e-6);
-                assert!((*forward + 0.1 * 200.0 * MOUSE_FRAME_NORMALIZER).abs() < 1e-6);
+                // Сдвиг 0.1 экрана за кадр при скорости 1 — две трети единицы.
+                assert!((*right - 0.666_666_7).abs() < 1e-5, "{right}");
+                assert!((*forward + 0.666_666_7).abs() < 1e-5, "{forward}");
                 assert_eq!(*zoom, 0.0);
             }
             other => panic!("expected one pan, got {other:?}"),
@@ -554,10 +555,7 @@ mod tests {
         );
         match commands.as_slice() {
             [CameraCommand::Pan { zoom, .. }] => {
-                assert!(
-                    (*zoom + 0.3 * 100.0 * MOUSE_FRAME_NORMALIZER).abs() < 1e-6,
-                    "{zoom}"
-                );
+                assert!((*zoom + 1.0).abs() < 1e-5, "{zoom}");
             }
             other => panic!("expected one zoom, got {other:?}"),
         }

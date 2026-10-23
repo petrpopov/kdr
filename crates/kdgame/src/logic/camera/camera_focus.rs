@@ -172,24 +172,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn sixteen_steps_of_the_azimuth_close_the_circle() {
-        let full = AZIMUTH_STEP_RADIANS * CANDIDATE_COUNT as f32;
-        assert!(
-            (full - core::f32::consts::TAU).abs() < 1.0e-5,
-            "sixteen 22.5-degree steps came to {full}, not a full turn"
-        );
-    }
-
-    #[test]
-    fn the_kernel_normalizer_is_the_reciprocal_of_the_kernel_sum() {
-        let sum: f32 = SMOOTHING_KERNEL.iter().sum();
-        assert!(
-            (SMOOTHING_NORMALIZER - 1.0 / sum).abs() < 1.0e-6,
-            "kernel sums to {sum}, whose reciprocal is not {SMOOTHING_NORMALIZER}"
-        );
-    }
-
     /// Правило непрерывности, из-за которого камера не мотается при каждом фокусе: когда ничто не блокирует ни одного кандидата, побеждает тот, что оставляет камеру где она есть.
     #[test]
     fn an_unobstructed_focus_keeps_the_side_the_camera_is_already_on() {
@@ -238,19 +220,17 @@ mod tests {
 
     #[test]
     fn the_alignment_bonus_applies_only_above_its_threshold() {
-        let below = candidate_score(ALIGNMENT_BONUS_THRESHOLD - 0.01, Some(10.0));
-        let above = candidate_score(ALIGNMENT_BONUS_THRESHOLD, Some(10.0));
-        assert!((below - (ALIGNMENT_BONUS_THRESHOLD - 0.01) * 10.0).abs() < 1.0e-5);
-        assert!((above - ALIGNMENT_BONUS_THRESHOLD * ALIGNMENT_BONUS * 10.0).abs() < 1.0e-5);
+        // Порог 0.9 включительно: ниже — без бонуса, на пороге — ×1.5.
+        assert!((candidate_score(0.89, Some(10.0)) - 8.9).abs() < 1.0e-5);
+        assert!((candidate_score(0.9, Some(10.0)) - 13.5).abs() < 1.0e-5);
+        // Ничего не задето — просвет 150.
+        assert!((candidate_score(1.0, None) - 225.0).abs() < 1.0e-3);
     }
 
     #[test]
     fn a_poorly_aligned_candidate_still_gets_half_credit() {
         let score = candidate_score(-1.0, Some(4.0));
-        assert!(
-            (score - MIN_ALIGNMENT_WEIGHT * 4.0).abs() < 1.0e-6,
-            "got {score}"
-        );
+        assert!((score - 2.0).abs() < 1.0e-6, "got {score}");
     }
 
     /// Камере точно над целью брать азимут нечего; оригинал там бросает кости, порт берёт ноль, и смысл теста в том, что рендереру не уходит NaN-курс.

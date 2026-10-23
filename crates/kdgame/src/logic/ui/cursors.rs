@@ -84,24 +84,6 @@ pub enum CursorKind {
 }
 
 impl CursorKind {
-    /// Каждый вид, для которого у таблицы переходов есть ветка, по порядку: область [`cursor_kind_to_image`].
-    #[cfg(test)]
-    pub const ALL: [CursorKind; 13] = [
-        CursorKind::CanUse,
-        CursorKind::Pickup,
-        CursorKind::Select,
-        CursorKind::Unload,
-        CursorKind::Normal,
-        CursorKind::PickupAlt,
-        CursorKind::Special,
-        CursorKind::Shipment,
-        CursorKind::CanMove,
-        CursorKind::CannotMove,
-        CursorKind::CanAttack,
-        CursorKind::CannotAttack,
-        CursorKind::Swap,
-    ];
-
     /// Сырое число, которое оригинал хранит в `CursorDeviceImp+0x54`.
     #[must_use]
     pub fn code(self) -> u32 {
@@ -416,10 +398,6 @@ CT_NORMAL\t0\t0\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\tmila_s\t200,30\r\n\
         let expected = [5usize, 10, 6, 7, 0, 10, 9, 8, 1, 2, 3, 4, 11];
         for (kind, want) in expected.into_iter().enumerate() {
             assert_eq!(cursor_kind_to_image(kind as u32), want, "kind {kind}");
-        }
-        for kind in CursorKind::ALL {
-            assert_eq!(cursor_kind_to_image(kind.code()), kind.image());
-            assert!(kind.image() < PICTURES);
         }
     }
 

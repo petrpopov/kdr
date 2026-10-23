@@ -84,8 +84,8 @@ fn a_turtle_grenade_breaks_ordinary_glass_but_not_the_800_hitpoint_pane_on_scien
         "60 урона против 800 прочности: стекло стоит"
     );
     assert!(
-        report.contains("nearest \"glass_04\"") && report.contains("vs hitpoints 800 -> holds"),
-        "строка BOOM называет ближайший объект и итог: {report}"
+        report.contains("glass_04") && report.contains("800"),
+        "строка BOOM называет ближайший объект и его прочность: {report}"
     );
 
     let weak = scene

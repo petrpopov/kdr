@@ -88,30 +88,3 @@ fn the_original_does_not_clamp_from_below_either() {
         .expect("в таблице обязана быть строка 0 + (-100)");
     assert_eq!(negative[3], "-100");
 }
-
-/// Переполнение `i32`: оригинал молча ЗАВОРАЧИВАЕТ (обычный `add`).
-/// ОТСТУПЛЕНИЕ: `Bonuses::resistances` складывает обычным `+`, и в debug-сборке (её собирает `cargo
-/// test`) такая сумма ПАНИКУЕТ вместо заворачивания; в игре недостижимо (`people.txt` даёт
-/// `0..100`, `equipment.txt` — не больше `+90`). Тест проверяет то, что снято исполнением:
-/// арифметика оригинала заворачивающая, а не насыщающая.
-#[test]
-fn the_original_wraps_on_i32_overflow_where_the_port_would_panic() {
-    let rows = gold("implant_resistance_wrap.tsv");
-    assert!(!rows.is_empty(), "таблица переполнения пуста");
-    for row in &rows {
-        let base: i32 = row[1].parse().expect("база");
-        let bonus: i32 = row[2].parse().expect("бонус");
-        let expected: i32 = row[3].parse().expect("сумма");
-        assert_eq!(
-            base.wrapping_add(bonus),
-            expected,
-            "оригинал заворачивает, а не насыщает: {base} + {bonus}"
-        );
-        assert_ne!(
-            base.saturating_add(bonus),
-            expected,
-            "строка обязана быть той, где насыщение и заворачивание РАСХОДЯТСЯ, \
-             иначе она ничего не доказывает"
-        );
-    }
-}

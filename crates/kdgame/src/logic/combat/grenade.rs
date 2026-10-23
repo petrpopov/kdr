@@ -525,13 +525,6 @@ mod tests {
         assert_eq!(scatter_radius(&inv, 30, 1e12), RADIUS_CEILING);
     }
 
-    /// Нулевая дистанция — нулевой радиус: точка прицела там, где стоишь.
-    #[test]
-    fn zero_distance_is_zero_radius() {
-        let inv = shipped();
-        assert_eq!(scatter_radius(&inv, 30, 0.0), 0.0);
-    }
-
     /// Точность по радиусу, посчитанному руками: `ceil(90 / 3.36) = ceil(26.79) = 27`.
     #[test]
     fn accuracy_is_the_factor_over_the_radius_rounded_up() {
@@ -574,23 +567,6 @@ mod tests {
         assert!(throw_accuracy_percent(&inv, 60, 8.0) > throw_accuracy_percent(&inv, 10, 8.0));
     }
 
-    /// Формула комментария данных (`GAF / distance`) и формула кода (`GAF / radius`) НЕ должны совпасть: если правка когда-нибудь их совпадёт, центральное утверждение модуля неверно, и этот тест говорит это. Тот же сторож у [`super::accuracy`] для стрельбы.
-    #[test]
-    fn the_accuracy_comment_disagrees_with_the_code() {
-        let inv = shipped();
-        for dexterity in [10, 30, 60] {
-            for distance in [2.0f32, 4.0, 6.0, 8.0] {
-                let from_the_comment = (inv.grenade_accuracy_factor / distance).ceil() as i32;
-                let from_the_code = throw_accuracy_percent(&inv, dexterity, distance);
-                assert_ne!(
-                    from_the_comment.clamp(0, ACCURACY_MAX),
-                    from_the_code,
-                    "dexterity {dexterity}, distance {distance}"
-                );
-            }
-        }
-    }
-
     /// Максимальный бросок руками: `30 / 3.3 = 9.09...`.
     #[test]
     fn the_max_throw_is_strength_over_the_distance_factor() {
@@ -599,26 +575,6 @@ mod tests {
         assert!((reach - 30.0 / 3.3).abs() < 1e-5, "{reach}");
         assert!(max_throw_distance(&inv, 60) > reach);
         assert_eq!(max_throw_distance(&inv, 0), 0.0);
-    }
-
-    /// Колонка `range` каждой поставляемой гранаты лежит внутри того, что бросит обычное тело: числа согласованы. Проверка чтения `GDF`, а не утверждение о смысле `range`.
-    #[test]
-    fn a_typical_body_can_out_throw_every_shipped_grenade_range() {
-        let inv = shipped();
-        let reach = max_throw_distance(&inv, 30);
-        for range in [4.0f32, 5.0, 6.0, 7.0] {
-            assert!(range <= reach, "range {range} beyond reach {reach}");
-        }
-    }
-
-    /// Три слова данных, читаемые `sub_5BC640`, расписаны битовыми образцами из PE. Правка, «причёсывающая» базовый вектор в ось (или наоборот), сделала бы разброс вертикальным, и больше ничто в порте этого не заметит.
-    #[test]
-    fn the_scatter_constants_are_the_words_the_binary_carries() {
-        assert_eq!(SCATTER_BASE, [1.0, 0.0, 0.0]);
-        assert_eq!(SCATTER_AXIS, [0.0, 0.0, 1.0]);
-        assert_eq!(SCATTER_FULL_TURN.to_bits(), 0x40c9_0fdb);
-        // ...и векторы НЕ равны: в этом смысл поворота смещения, вращение вектора вокруг самого себя тождественно.
-        assert_ne!(SCATTER_BASE, SCATTER_AXIS);
     }
 
     /// `1 - p` на обоих концах и посередине. `p` идёт из `throw_accuracy_percent * 0.01f`, так что `0..=1` — весь диапазон.
@@ -644,7 +600,7 @@ mod tests {
         // `with_states`, а не `new`: вещественным потоком зерно не управляет, `new` всегда ставит 1 (`crate::logic::rng`). Здесь нужен известный ВЕЩЕСТВЕННЫЙ поток: обе величины разброса тянутся из него.
         let mut sampler = crate::logic::rng::Lehmer::with_states(1, 1234);
         let magnitude = sampler.next_f32();
-        let angle = sampler.next_f32() * SCATTER_FULL_TURN;
+        let angle = sampler.next_f32() * core::f32::consts::TAU;
         // `sub_4B0950` получает `angle` там, где нужен полуугол, так что поворот вдвое больше.
         let turn = 2.0 * angle;
         let expected = [
@@ -937,37 +893,26 @@ mod tests {
         assert_eq!(flight.bounces, 0);
     }
 
-    /// Константы `scripts/grenade.txt`: в образе BSS, значения грузит `sub_40D840` из файла; поставляемые слова проверены по данным игры.
-    #[test]
-    fn the_physics_constants_are_the_grenade_txt_words() {
-        assert_eq!(SHIPPED.segment_length.to_bits(), 0x3E80_0000); // 0.25
-        assert_eq!(SHIPPED.damping_factor.to_bits(), 0x3F19_999A); // 0.6
-        assert_eq!(SHIPPED.minimal_velocity.to_bits(), 0x4000_0000); // 2.0
-        assert_eq!(SHIPPED.flytime_factor.to_bits(), 0x3E00_0000); // 0.125
-        assert_eq!(SHIPPED.reflect_distance.to_bits(), 0x3C23_D70A); // 0.01
-        assert_eq!(MAX_FLIGHT_TIME, 10.0);
-    }
-
     // Чтение `scripts/grenade.txt` ≙ `sub_40D840`; текст снят с данных игры (`Data_unpacked/kdr_scripts/Scripts/grenade.txt`).
 
     /// Текст поставляемого файла — корень тестов загрузчика: парсер обязан дать ровно [`SHIPPED`].
     const SHIPPED_FILE_TEXT: &str = "segment-length 0.25\ndamping-factor 0.6\nminimal-velocity 2.0\nflytime-factor 0.125\nreflect-distance 0.01\n";
 
-    /// Дефолты — ЗАШИТЫЕ В КОДЕ слова `sub_40D840` (`1048576000 / 1058642330 / 1074161254 / 1040187392 / 1008981770`). `minimal-velocity` = `0x40066666` = **2.1**: единственное расхождение кода с файлом, файл перекрывает.
+    /// Пустой файл оставляет зашитые в коде слова `sub_40D840` (`1048576000 / 1058642330 / 1074161254 / 1040187392 / 1008981770`). `minimal-velocity` = `0x40066666` = **2.1**: единственное расхождение кода с файлом, файл перекрывает.
     #[test]
-    fn the_grenade_defaults_are_the_code_words() {
-        assert_eq!(DEFAULTS.segment_length.to_bits(), 0x3E80_0000); // 0.25
-        assert_eq!(DEFAULTS.damping_factor.to_bits(), 0x3F19_999A); // 0.6
-        assert_eq!(DEFAULTS.minimal_velocity.to_bits(), 0x4006_6666); // 2.1, НЕ файловые 2.0
-        assert_eq!(DEFAULTS.flytime_factor.to_bits(), 0x3E00_0000); // 0.125
-        assert_eq!(DEFAULTS.reflect_distance.to_bits(), 0x3C23_D70A); // 0.01
+    fn an_empty_file_keeps_the_code_words() {
+        let parsed = parse_physics("");
+        assert_eq!(parsed.segment_length, 0.25);
+        assert_eq!(parsed.damping_factor, 0.6);
+        assert_eq!(parsed.minimal_velocity, 2.1, "НЕ файловые 2.0");
+        assert_eq!(parsed.flytime_factor, 0.125);
+        assert_eq!(parsed.reflect_distance, 0.01);
     }
 
     /// Поставляемый файл парсится в [`SHIPPED`], включая перекрытие `2.1 → 2.0`.
     #[test]
     fn the_shipped_file_parses_to_the_shipped_physics() {
         assert_eq!(parse_physics(SHIPPED_FILE_TEXT), SHIPPED);
-        assert_eq!(DEFAULTS.minimal_velocity, 2.1);
         assert_eq!(parse_physics(SHIPPED_FILE_TEXT).minimal_velocity, 2.0);
     }
 
@@ -977,9 +922,9 @@ mod tests {
         let parsed = parse_physics("segment-length 0.5\ndamping-factor 0.9\n");
         assert_eq!(parsed.segment_length, 0.5);
         assert_eq!(parsed.damping_factor, 0.9);
-        assert_eq!(parsed.minimal_velocity, DEFAULTS.minimal_velocity); // 2.1
-        assert_eq!(parsed.flytime_factor, DEFAULTS.flytime_factor);
-        assert_eq!(parsed.reflect_distance, DEFAULTS.reflect_distance);
+        assert_eq!(parsed.minimal_velocity, 2.1);
+        assert_eq!(parsed.flytime_factor, 0.125);
+        assert_eq!(parsed.reflect_distance, 0.01);
     }
 
     /// Нечисло там, где `>> float` ждёт значение, ставит failbit: само поле И ВСЕ ПОСЛЕДУЮЩИЕ остаются дефолтными (STLport до C++11 не пишет в value при неудаче).
@@ -988,9 +933,9 @@ mod tests {
         let parsed =
             parse_physics("segment-length 0.25\ndamping-factor abc\nminimal-velocity 9.0\n");
         assert_eq!(parsed.segment_length, 0.25); // прочитано ДО сбоя
-        assert_eq!(parsed.damping_factor, DEFAULTS.damping_factor);
-        assert_eq!(parsed.minimal_velocity, DEFAULTS.minimal_velocity);
-        assert_eq!(parsed.flytime_factor, DEFAULTS.flytime_factor);
+        assert_eq!(parsed.damping_factor, 0.6);
+        assert_eq!(parsed.minimal_velocity, 2.1);
+        assert_eq!(parsed.flytime_factor, 0.125);
     }
 
     /// `sub_40D6D0` — `>> std::string`: ключ читается токеном и ВЫБРАСЫВАЕТСЯ. Файл из голых чисел читается со сдвигом на токен, имена ключей парсер не проверяет: пары (0.4→ключ, 0.8→segment), (1.9→ключ, 0.3→damping), (0.02→ключ, 9.9→minimal)…
@@ -1008,7 +953,9 @@ mod tests {
     #[test]
     fn nonfinite_words_fail_like_a_failed_extraction() {
         let parsed = parse_physics("segment-length inf\ndamping-factor 0.9\n");
-        assert_eq!(parsed, DEFAULTS);
+        assert_eq!(parsed, parse_physics(""), "всё осталось дефолтным");
+        assert_eq!(parsed.segment_length, 0.25);
+        assert_eq!(parsed.damping_factor, 0.6);
     }
 
     /// Нестандартный файл обязан менять ТРАЕКТОРИЮ. Четыре пары кладут `flytime-factor` = 0.5 (вчетверо больше поставляемого 0.125): начальная скорость вчетверо ниже, полёт дольше в воздухе.

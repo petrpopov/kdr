@@ -52,7 +52,8 @@ fn smash_events(scene: &mut GameScene, name: &str) -> Vec<String> {
         .debug_drain_trace()
         .into_iter()
         .filter(|event| {
-            event.kind == "object_smash" && event.data.contains(&format!("name={name}"))
+            event.kind == "object_smash"
+                && crate::common::trace_field(&event.data, "name") == Some(name)
         })
         .map(|event| event.data)
         .collect()
@@ -80,7 +81,7 @@ fn script_destruct_takes_a_strengthless_record_off_the_map() {
         "destruct(depot01a) обязан снять решётку склада без прочности; трасса пуста"
     );
     assert!(
-        events[0].contains("script=no_strength"),
+        crate::common::trace_field(&events[0], "script") == Some("no_strength"),
         "событие обязано помечать script-ветку без прочности: {:?}",
         events[0]
     );

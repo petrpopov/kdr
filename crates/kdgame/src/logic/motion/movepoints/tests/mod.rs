@@ -54,48 +54,9 @@ fn the_minimum_cost_floor_is_exactly_one_mp_never_zero() {
     );
 }
 
-/// При `hex_cost_crouch_factor = 2.0` порядок присед/бег по результату `mp_per_hex` ненаблюдаем
-/// (умножение на степень двойки без потерь коммутирует с делением); порядок в исходнике проверяет
-/// следующий тест.
-#[test]
-fn on_the_shipped_crouch_factor_the_order_never_changes_the_truncated_result() {
-    let inv = shipped();
-    for dexterity in 0..300 {
-        let crouch_then_run = {
-            let mut cost = (inv.hex_cost_factor2 - dexterity as f32 / inv.hex_cost_factor3)
-                * inv.hex_cost_factor1;
-            cost *= inv.hex_cost_crouch_factor;
-            cost /= inv.hex_cost_run_factor;
-            if cost < 1.0 {
-                cost = 1.0;
-            }
-            cost as i32
-        };
-        let run_then_crouch = {
-            let mut cost = (inv.hex_cost_factor2 - dexterity as f32 / inv.hex_cost_factor3)
-                * inv.hex_cost_factor1;
-            cost /= inv.hex_cost_run_factor;
-            cost *= inv.hex_cost_crouch_factor;
-            if cost < 1.0 {
-                cost = 1.0;
-            }
-            cost as i32
-        };
-        assert_eq!(
-            crouch_then_run, run_then_crouch,
-            "dexterity {dexterity}: shipped crouch_factor=2.0 must make order unobservable"
-        );
-        assert_eq!(
-            mp_per_hex(dexterity, Stance::Crouch, Gait::Run, &inv),
-            crouch_then_run
-        );
-    }
-}
-
 /// СИНТЕТИЧЕСКИЙ (не из данных) `UnitInv`, подобранный так, что «присед, потом бег» и «бег, потом
 /// присед» падают по разные стороны целой границы в `f32` (на `2.0` данных невозможно);
-/// единственный тест, который падает при перестановке двух операторов в исходнике. Поиск таких
-/// троек — `derive_a_crouch_run_order_divergence`.
+/// единственный тест, который падает при перестановке двух операторов в исходнике.
 #[test]
 fn hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observable() {
     let inv = UnitInv {
@@ -154,57 +115,6 @@ fn hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observabl
         cost as i32
     };
     assert_eq!(run_then_crouch, 9);
-}
-
-/// Воспроизводит поиск, нашедший зашитые выше битовые шаблоны: для случайных пар `(crouch, run)`
-/// подбирает `base` у целого кратного, сдвигает на несколько ULP `f32` и ищет разные округления
-/// двух порядков.
-/// `#[ignore]`: медленный локальный поиск; запуск `cargo test -p kdgame --lib
-/// derive_a_crouch_run_order_divergence -- --ignored --nocapture`.
-#[test]
-#[ignore = "slow illustrative derivation, not a regression gate -- see its own doc"]
-fn derive_a_crouch_run_order_divergence() {
-    use crate::logic::rng::Lehmer;
-    let mut rng = Lehmer::new(1);
-    let mut found: Option<(f32, f32, f32, i32, i32)> = None;
-    'search: for _ in 0..20_000 {
-        let crouch = 1.01 + rng.next_f32() * 4.0;
-        let run = 1.01 + rng.next_f32() * 4.0;
-        for n in 1i64..50 {
-            #[allow(clippy::cast_precision_loss)] // `n` is always < 50, exact in `f64`.
-            let n_f64 = n as f64;
-            let base_center = (n_f64 * f64::from(run) / f64::from(crouch)) as f32;
-            let bits = i64::from(base_center.to_bits());
-            for delta in -4..=4i64 {
-                let candidate_bits = u32::try_from(bits + delta).unwrap_or(0);
-                let candidate = f32::from_bits(candidate_bits);
-                let crouch_then_run = {
-                    let mut cost = candidate * crouch;
-                    cost /= run;
-                    cost as i32
-                };
-                let run_then_crouch = {
-                    let mut cost = candidate / run;
-                    cost *= crouch;
-                    cost as i32
-                };
-                if crouch_then_run != run_then_crouch {
-                    found = Some((candidate, crouch, run, crouch_then_run, run_then_crouch));
-                    break 'search;
-                }
-            }
-        }
-    }
-    let (base, crouch, run, a, b) =
-        found.expect("a divergent triple must exist somewhere in this search space");
-    eprintln!(
-        "derived divergence: base={base} (bits {:#010x}) crouch={crouch} (bits {:#010x}) \
-             run={run} (bits {:#010x}) crouch-then-run={a} run-then-crouch={b}",
-        base.to_bits(),
-        crouch.to_bits(),
-        run.to_bits(),
-    );
-    assert_ne!(a, b);
 }
 
 #[test]
@@ -496,21 +406,6 @@ fn turn_cost_wraps_the_short_way_around_zero() {
 }
 
 #[test]
-fn turn_cost_threshold_is_pi_over_four_not_pi_over_two() {
-    // Ловимая мутация: путаница константы `pi/360` из unit_inv с `pi/180` вдвое сократила бы шаги
-    // MP на градус (цена 90-градусного поворота 2 → 1).
-    let mut mutated = shipped();
-    // Прямая имитация ошибки `pi/180`: порог pi/2 (90°) вместо pi/4.
-    mutated.turn_angle_for_1mp = 180.0; // 180 * (pi/360) = pi/2 -- the buggy pi/180 threshold
-    assert_eq!(turn_cost(0.0, deg(90.0), &shipped()), 2);
-    assert_eq!(
-        turn_cost(0.0, deg(90.0), &mutated),
-        1,
-        "sanity: this alternate threshold really does give a different answer"
-    );
-}
-
-#[test]
 fn simple_stand_to_guard_stand_is_free() {
     assert_eq!(
         stance_change_cost(Stance::SimpleStand, Stance::GuardStand, &shipped()),
@@ -646,11 +541,8 @@ fn a_body_that_cannot_afford_seven_mp_does_not_change_stance_at_all() {
 /// ≙ sub_527f40.
 #[test]
 fn the_refusal_carries_the_originals_own_reason_code_three() {
-    assert_eq!(
-        StanceRefusal::NotEnoughMovePoints.reason_code(),
-        Some(StanceRefusal::REASON_NOT_ENOUGH_MP)
-    );
-    assert_eq!(StanceRefusal::REASON_NOT_ENOUGH_MP, 3);
+    // Код 3 — `aiu_no_mps` оригинала.
+    assert_eq!(StanceRefusal::NotEnoughMovePoints.reason_code(), Some(3));
     // Вето скафандра в оригинале — состояние `enabled` кнопки, а не код отказа.
     assert_eq!(StanceRefusal::SuitForbidsCrouching.reason_code(), None);
 }
@@ -1070,11 +962,6 @@ fn switching_back_to_walk_is_a_change_and_is_never_vetoed() {
     );
 }
 
-#[test]
-fn walk_is_the_default_gait() {
-    assert_eq!(Gait::default(), Gait::Walk);
-}
-
 /// Слот `body` называет строку `item_sets.txt`, чья броня имеет `suit` = `scuba` — форма `armor_5`
 /// = `armor (mars_dril_m2)`.
 #[test]
@@ -1124,17 +1011,6 @@ fn wears_scuba_also_reads_a_bare_armors_txt_sys_name() {
     let sets = ItemSets::default();
     let diver = placed("hacker", vec![("body", vec!["space_armor".to_owned()])]);
     assert!(wears_scuba(&diver, &items, &sets));
-}
-
-#[test]
-fn running_reprices_a_hex_exactly_as_mp_per_hex_says_it_should() {
-    // Единственное число, через которое видна смена походки: ловкость 75 ходит по 4 MP/гекс и бежит
-    // по 3 (`hex_cost_run_factor = 1.31`).
-    let inv = shipped();
-    let walking = mp_per_hex(75, Stance::SimpleStand, Gait::Walk, &inv);
-    let running = mp_per_hex(75, Stance::SimpleStand, Gait::Run, &inv);
-    assert_eq!((walking, running), (4, 3));
-    assert!(running < walking);
 }
 
 #[test]

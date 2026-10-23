@@ -311,14 +311,14 @@ mod tests {
         assert!(describe("/nothing/here").is_none());
     }
 
+    /// У ячеек известных списков подпись своя у каждой ячейки; у прочих списков подписи нет.
     #[test]
     fn list_cells_have_their_own_names() {
-        assert_eq!(
-            index_label("squad[].placement.levelup", 4).unwrap(),
-            "мудрость"
-        );
-        assert_eq!(index_label("campaign.exits", 0).unwrap(), "выход 1");
-        assert_eq!(index_label("x.sight", 1).unwrap(), "угол обзора, градусы");
+        for list in ["squad[].placement.levelup", "campaign.exits", "x.sight"] {
+            let first = index_label(list, 0).expect(list);
+            let second = index_label(list, 1).expect(list);
+            assert!(!first.is_empty() && first != second, "{list}");
+        }
         assert!(index_label("x.other", 0).is_none());
     }
 

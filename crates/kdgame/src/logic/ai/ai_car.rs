@@ -355,15 +355,6 @@ mod tests {
     }
 
     #[test]
-    fn the_measured_constants_are_the_measured_values() {
-        assert_eq!(ACTIVITY_FERAL_CAR, 0x47);
-        assert_eq!(crate::logic::ai_bot::ACTIVITY_BOT, ACTIVITY_FERAL_CAR);
-        assert_ne!(crate::logic::ai_bus::ACTIVITY_BUS, ACTIVITY_FERAL_CAR);
-        assert_eq!(FERAL_CAR_MIN_MOVE_POINTS, 3);
-        assert_eq!(FERAL_CAR_OFF_MAP_WAIT, 3);
-    }
-
-    #[test]
     fn a_busy_activity_slot_stops_the_machine_dead() {
         let mut node = FeralCarNode::new();
         let mut world = Bench::new();

@@ -337,6 +337,21 @@ fn aliased_cells_equal_grid_cells() {
     );
 }
 
+/// Строка ленты «ключ использован» (`gf_key_used`): отображаемое имя актёра, затем отображаемое имя ключа.
+fn key_used_line(scene: &GameScene, actor: usize, key: &str) -> String {
+    let placement = scene.body(actor);
+    let actor_shown = if placement.display_name.trim().is_empty() {
+        placement.sys_name.clone()
+    } else {
+        placement.display_name.clone()
+    };
+    crate::data::str_res::format2(
+        scene.level.strings.get("gf_key_used"),
+        &actor_shown,
+        scene.level.item_tables.display_name(key),
+    )
+}
+
 /// {ДИЗ sub_566F50} ключ ищется ТОЛЬКО в инвентаре действующего бойца (`sub_538050(this+30)` → `sub_520630`), общего склада отряда нет: отмычка товарища замок не открывает и при открытии умением (мудрость выше порога) не расходуется. Боец с ключом тратит свой.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -398,7 +413,7 @@ fn a_squad_mates_picklock_is_neither_used_nor_spent() {
         !scene
             .debug_messages()
             .iter()
-            .any(|line| line.contains(": использовали:")),
+            .any(|line| *line == key_used_line(&scene, actor, "picklock")),
         "ключ не использовался: {:?}",
         scene.debug_messages()
     );
@@ -505,7 +520,7 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
         scene
             .debug_messages()
             .iter()
-            .any(|line| line.ends_with(&format!(": использовали: {shown}"))),
+            .any(|line| *line == key_used_line(&scene, actor, "picklock")),
         "gf_key_used names the key that was spent by its shown name {shown:?}: {:?}",
         scene.debug_messages()
     );

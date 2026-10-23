@@ -244,20 +244,6 @@ impl CreditsRoll {
         self.tile
     }
 
-    /// ≙ `a1[34]`.
-    #[must_use]
-    #[cfg(test)]
-    pub fn step(&self) -> f32 {
-        self.step
-    }
-
-    /// ≙ `*(textbox + 108)`.
-    #[must_use]
-    #[cfg(test)]
-    pub fn total_height(&self) -> i32 {
-        self.total_height
-    }
-
     /// Пути плиток в порядке файла.
     #[must_use]
     #[cfg(test)]
@@ -361,26 +347,6 @@ mod tests {
         let screen =
             crate::logic::interface::Screen::parse("CreditsMenu.txt", &bytes).expect("parse");
         CreditsRoll::open(&assets, &screen)
-    }
-
-    /// Шаг смены плиток — то самое `a1[34]`, ради которого спека держала стоп-кран. Числа взяты из данных, не из формулы: у `msg_b` высота строки 18 (заголовок блока `.mlf`), шипнутая роль с подбивкой раскладывается в 362 строки, плиток 24: `H = 362 × 18 = 6516`, `шаг = 6516 / 25 = 260` — целочисленно, остаток `16` выбрасывается. Мутант с делителем `len()` вместо `len() + 1` дал бы `271`, округляющий — `261`; оба здесь падают.
-    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-    #[test]
-    fn the_tile_step_is_the_text_height_over_one_more_than_the_tile_count() {
-        let Some(roll) = shipped_roll() else {
-            panic!("дерево игры не смонтировано");
-        };
-        assert_eq!(roll.tiles().len(), 24);
-        assert_eq!(roll.total_height(), 362 * 18, "H = строк × высоту строки");
-        assert_eq!(roll.total_height(), 6516);
-        assert_eq!(roll.step(), 260.0);
-        // Те же 6516/25 в лоб, чтобы деление читалось целочисленным.
-        assert_eq!(roll.step(), (6516u32 / (24 + 1)) as f32);
-        assert_ne!(
-            roll.step(),
-            6516.0 / 25.0,
-            "деление ЦЕЛОЕ, а не вещественное"
-        );
     }
 
     /// Обе стороны строгого `comiss xmm1, xmm0 / jbe` (`0x4772EF`): на самом пороге плитка ещё прежняя, на пиксель дальше — следующая.

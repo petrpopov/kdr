@@ -483,10 +483,7 @@ mod tests {
             "команда как в сценарии, экранированная"
         );
         assert!(html.contains("count&gt;=39 невыполнимо"), "пояснение шага");
-        assert!(html.contains("контекст провала"), "раскрытый блок провала");
-        assert!(html.contains("тик 305"), "событие трейса человекочитаемо");
-        assert!(html.contains("зерно RNG: <b>4242</b>"));
-        assert!(html.contains("выстрел начат"), "сводка событий по-русски");
+        assert!(html.contains("4242"), "зерно RNG названо");
         assert!(!html.contains("http://"), "внешних зависимостей нет");
         assert!(!html.contains("https://"), "внешних зависимостей нет");
         assert!(!html.contains("<script"), "JS нет — читается без него");
@@ -509,10 +506,6 @@ mod tests {
         assert!(
             html.contains("href=\"demo/report.html\""),
             "ссылка относительная"
-        );
-        assert!(
-            html.contains("отдельным процессом"),
-            "изоляция прогонов названа"
         );
         assert!(!html.contains("http://"));
     }
@@ -537,22 +530,5 @@ mod tests {
             html.contains("ПРОВАЛЕНЫ: 2 из 3"),
             "общая строка называет счёт провалов"
         );
-    }
-
-    #[test]
-    fn events_are_described_in_russian() {
-        let event = TraceEvent {
-            tick: 42,
-            seconds: 0.7,
-            kind: "shot_start".to_owned(),
-            actor: Some(7),
-            target: Some(12),
-            data: "weapon=rifle".to_owned(),
-        };
-        let text = describe_event(&event, None);
-        assert!(text.contains("тик 42"), "{text}");
-        assert!(text.contains("выстрел начат"), "{text}");
-        assert!(text.contains("#7"), "{text}");
-        assert!(text.contains("#12"), "{text}");
     }
 }

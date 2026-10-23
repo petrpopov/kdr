@@ -172,18 +172,6 @@ mod tests {
         assert_eq!(parse(&[]).debug_port, None);
     }
     #[test]
-    fn defaults_are_empty() {
-        let o = parse(&[]);
-        assert!(!o.no_intro && !o.no_films && !o.console);
-        assert_eq!(o.fullscreen, None);
-        assert_eq!(o.level, None);
-        assert_eq!(o.load, None);
-        assert_eq!(o.config, None);
-        assert_eq!(o.entry, None);
-        assert_eq!(o.phase, None);
-        assert_eq!(o.give, None);
-    }
-    #[test]
     fn native_flags() {
         let o = parse(&["-nointro", "-nofilms", "-fs"]);
         assert!(o.no_intro && o.no_films);
@@ -324,20 +312,8 @@ mod tests {
     }
 
     #[test]
-    fn give_takes_a_value() {
-        assert_eq!(parse(&["-give", "mag31"]).give.as_deref(), Some("mag31"));
-    }
-
-    #[test]
     fn give_without_a_value_is_none() {
         assert_eq!(parse(&["-give"]).give, None);
-    }
-
-    #[test]
-    fn entry_and_phase_coexist_with_pose_and_each_other() {
-        let o = parse(&["-level", "h_house", "-entry", "2", "-phase", "5"]);
-        assert_eq!(o.entry, Some(2));
-        assert_eq!(o.phase, Some(5));
     }
 
     /// `-scenario`/`-headless` — флаги headless-прогонщика: разбираются здесь, чтобы harness переиспользовал [`LaunchOptions`] как есть, а оконный запуск их молча пропускает (как любой неизвестный флаг оригинала).

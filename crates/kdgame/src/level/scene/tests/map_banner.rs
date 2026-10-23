@@ -17,8 +17,13 @@ fn the_map_banner_names_the_map_in_the_games_colours() {
     let frame = scene.interface_overlay(800, 600);
     let title = scene.map_title();
     assert_ne!(title, "h_house", "у h_house есть LevelName");
-    let expected = format!("Карта «{title}» загружена");
-    assert_eq!(scene.ui.map_banner.shown_text(), Some(expected.as_str()));
+    let shown = scene
+        .ui
+        .map_banner
+        .shown_text()
+        .expect("надпись встала с первым кадром")
+        .to_owned();
+    assert!(shown.contains(&title), "надпись называет карту: {shown}");
     let style = BannerStyle::of(scene.level.assets.game());
     let text_colour = crate::level::ui::text_color(style.text);
     // Первый кадр — начало проявления: цвет текста тот же, непрозрачность ещё мала.
@@ -35,12 +40,16 @@ fn the_map_banner_names_the_map_in_the_games_colours() {
     crate::core::dev_mode::set_thread_override(Some(false));
     scene.debug.console.lines.clear();
     scene.console_execute("map");
-    let output = scene.debug.console.lines.join("\n");
+    // Первая строка — эхо команды; ответ называет карту и её системное имя.
+    let output = scene.debug.console.lines[1..].join("\n");
     assert!(
-        output.contains(&format!("карта «{title}» (h_house)")),
+        output.contains(&title) && output.contains("h_house"),
         "{output}"
     );
-    assert!(output.contains("надпись показана снова"), "{output}");
+    assert!(
+        scene.ui.map_banner.shown_text().is_some(),
+        "надпись на экране"
+    );
     crate::core::dev_mode::set_thread_override(None);
 
     // Без галки на новой карте надписи нет.

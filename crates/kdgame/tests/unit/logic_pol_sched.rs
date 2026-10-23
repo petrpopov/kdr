@@ -462,49 +462,26 @@ fn a_cutscene_wraps_exactly_its_inner_act() {
     );
 }
 
-/// `isGameEnding` — десятый слот, истинный только у `wingame`/`loosegame`. Пока его никто не
-/// читает, но очередь его показывает: конец кампании ставится именно так.
-#[test]
-fn only_wingame_reports_that_it_ends_the_game() {
-    const SOURCE: &str = "
-        victory = wingame;
-        ordinary = say(a,b);
-    ";
-    let mut winner = queue(SOURCE, &["victory"]);
-    winner.tick(0.25, &mut NoWorld);
-    assert!(winner.head_ends_game());
-
-    let mut plain = queue(SOURCE, &["ordinary"]);
-    plain.tick(0.25, &mut NoWorld);
-    assert!(!plain.head_ends_game());
-}
-
 // Мир доходит до акта — и его зовут ровно глаголы кампании
 
-/// Мир-шпион: записывает имя КАЖДОГО вызванного метода и ничего больше. `ScriptWorld` идёт от
-/// `GameScene::pump_campaign` через `PolRuntime::tick` и `ActQueue::tick` в `ActCtx`.
+/// Мир-заглушка: на всё отвечает «сделано», тело есть на любое имя, прогулка кончается сразу.
+/// `ScriptWorld` идёт от `GameScene::pump_campaign` через `PolRuntime::tick` и `ActQueue::tick` в
+/// `ActCtx`.
 #[derive(Debug, Default)]
-struct SpyWorld {
-    calls: Vec<&'static str>,
-}
+struct SpyWorld;
 
 impl ScriptWorld for SpyWorld {
     fn spawn_by_sys_id(&mut self, _sys_id: &str) -> usize {
-        self.calls.push("spawn_by_sys_id");
         0
     }
 
     fn disappear(&mut self, _sys_id: &str) -> usize {
-        self.calls.push("disappear");
         0
     }
 
-    fn destruct(&mut self, _name: &str) {
-        self.calls.push("destruct");
-    }
+    fn destruct(&mut self, _name: &str) {}
 
     fn door(&mut self, _name: &str, _open: bool) -> f32 {
-        self.calls.push("door");
         0.0
     }
 
@@ -512,51 +489,31 @@ impl ScriptWorld for SpyWorld {
         0
     }
 
-    fn grant_experience(&mut self, _per_member: &[i32]) {
-        self.calls.push("grant_experience");
-    }
+    fn grant_experience(&mut self, _per_member: &[i32]) {}
 
-    fn give(&mut self, _item: &str, _to: Option<&str>) {
-        self.calls.push("give");
-    }
+    fn give(&mut self, _item: &str, _to: Option<&str>) {}
 
-    fn give_money(&mut self, _amount: i32) {
-        self.calls.push("give_money");
-    }
+    fn give_money(&mut self, _amount: i32) {}
 
-    fn set_alignment(&mut self, _a: &str, _b: &str, _relation: Relation) {
-        self.calls.push("set_alignment");
-    }
+    fn set_alignment(&mut self, _a: &str, _b: &str, _relation: Relation) {}
 
-    fn roster_set(&mut self, _sys_id: &str, _allowed: bool) {
-        self.calls.push("roster_set");
-    }
+    fn roster_set(&mut self, _sys_id: &str, _allowed: bool) {}
 
     fn squad_add(&mut self, _sys_id: &str) -> bool {
-        self.calls.push("squad_add");
         false
     }
 
     fn squad_remove(&mut self, _sys_id: &str) -> bool {
-        self.calls.push("squad_remove");
         false
     }
 
-    fn refresh_exit_mask(&mut self) {
-        self.calls.push("refresh_exit_mask");
-    }
+    fn refresh_exit_mask(&mut self) {}
 
-    fn request_level(&mut self, _destination: &str) {
-        self.calls.push("request_level");
-    }
+    fn request_level(&mut self, _destination: &str) {}
 
-    fn play_movie(&mut self, _name: &str) {
-        self.calls.push("play_movie");
-    }
+    fn play_movie(&mut self, _name: &str) {}
 
-    fn end_game(&mut self, _win: bool) {
-        self.calls.push("end_game");
-    }
+    fn end_game(&mut self, _win: bool) {}
 
     /// Шпион отвечает «пошёл, тело 0» ровно ОДИН раз на вызов и тут же — что «пошёл» уже стоит: акт
     /// движения проходит ОБЕ половины (запрос и завершение с возвратом параметров) за те же два
@@ -567,7 +524,6 @@ impl ScriptWorld for SpyWorld {
         _target: kdgame::logic::pol::world::MoveTarget<'_>,
         _gait: kdgame::logic::pol::world::MoveGait,
     ) -> Option<kdgame::logic::pol::world::ScriptMove> {
-        self.calls.push("script_move");
         Some(kdgame::logic::pol::world::ScriptMove {
             body: 0,
             // Номерок прогулки ≙ указатель `act+68` оригинала. Шпион держит один
@@ -579,18 +535,15 @@ impl ScriptWorld for SpyWorld {
         })
     }
 
-    /// `&self` — как и `squad_size`, шпион его записать не может; см. оговорку у теста ниже.
+    /// Прогулка шпиона кончается сразу.
     fn script_move_running(&self, _body: usize) -> bool {
         false
     }
 
-    fn script_move_finish(&mut self, _handle: kdgame::logic::pol::world::ScriptMove) {
-        self.calls.push("script_move_finish");
-    }
+    fn script_move_finish(&mut self, _handle: kdgame::logic::pol::world::ScriptMove) {}
 
-    /// Шпион отвечает «тело есть» на ЛЮБОЕ имя, чтобы `camfocus` дошёл до камеры первым способом —
-    /// иначе сторож ниже проверял бы ветку промаха, а не провод. Лукапы берут `&self`, записать их
-    /// шпион не может; порядок трёх способов доказывает `logic_pol_cam.rs`.
+    /// Шпион отвечает «тело есть» на ЛЮБОЕ имя, чтобы `camfocus` дошёл до камеры первым способом, а
+    /// не ушёл в ветку промаха; порядок трёх способов доказывает `logic_pol_cam.rs`.
     fn entity_position(&self, _sys_id: &str) -> Option<[f32; 3]> {
         Some([1.0, 2.0, 3.0])
     }
@@ -599,28 +552,21 @@ impl ScriptWorld for SpyWorld {
         None
     }
 
-    fn camera_move_to(&mut self, _point: [f32; 3], _seconds: f32) {
-        self.calls.push("camera_move_to");
-    }
+    fn camera_move_to(&mut self, _point: [f32; 3], _seconds: f32) {}
 
-    /// ⚠️ Как и `squad_size`, берёт `&self` — шпион записать его не может. Что ворота действительно
-    /// спрашивают у мира, доказывает `logic_pol_scene.rs`.
+    /// Ворота открыты всегда; что ворота действительно спрашивают у мира, доказывает
+    /// `logic_pol_scene.rs`.
     fn scene_gate_open(&self) -> bool {
         true
     }
 
-    fn enter_scene_mode(&mut self) {
-        self.calls.push("enter_scene_mode");
-    }
+    fn enter_scene_mode(&mut self) {}
 
-    fn leave_scene_mode(&mut self) {
-        self.calls.push("leave_scene_mode");
-    }
+    fn leave_scene_mode(&mut self) {}
 
     /// У шпиона нет ни экрана, ни сущностей — говорить некому, и акт кончается в своём первом
     /// `update`, как у оригинала с ненайденным `sys_name`. Настоящее окно меряет [`TalkingWorld`].
     fn say_show(&mut self, _who: &str, _phrase_key: &str) -> bool {
-        self.calls.push("say_show");
         false
     }
 
@@ -628,29 +574,15 @@ impl ScriptWorld for SpyWorld {
         false
     }
 
-    fn say_finish(&mut self) {
-        self.calls.push("say_finish");
-    }
+    fn say_finish(&mut self) {}
 }
 
-/// Мир ДОХОДИТ до тела акта, и его зовут ровно оживлённые глаголы: провод `ActQueue::tick(dt,
-/// world)` → `ActCtx` крутится с ЧУЖИМ миром, порядок вызовов повторяет порядок глаголов в
-/// `&`-цепочке; тест краснеет на каждом глаголе, подключаемом к миру. Глаголов больше, чем вызовов,
-/// и каждое расхождение — факт оригинала: `force_add_hero` — ДВА вызова, порядок не косметика:
-/// `roster_set` ПЕРЕД `squad_add`, потому что вступление (`sub_5C62E0`) спрашивает ростер
-/// (`sub_5CA0A0`) и отказывает имени, которого там нет (сломались бы все двенадцать живых
-/// `force_add_hero`); `remove_hero` без `force_` ростера не трогает — один вызов;
-/// `enable_level`/`disable_level` — по пересчёту маски зон (вторая половина `sub_549CF0`),
-/// `wingame` зовёт мир **вторым тактом**; `run`/`runz` — первые ДЛИТЕЛЬНЫЕ глаголы с двумя вызовами
-/// мира в разных тактах: `script_move` из `start` (кадр `n`) и `script_move_finish` из `update`,
-/// где ходьба кончилась (`0x633AB0`: `isRunning()`, возврат сохранённых параметров, `done = 1`);
-/// `camfocus` наводит из `start` (`0x633ED8`/`0x633EE5`) — в кадре, где предыдущий акт цепочки
-/// только что закончился; `camfollow` — из `update` КАЖДЫЙ кадр (здесь один: группу закрывает
-/// `wait(0.25)`). ⚠️ Методов с `&self` (`squad_size`, `script_move_running`, лукапы
-/// `entity_position`/`object_position`) в списке нет: шпион их записать не может; размер отряда
-/// спрашивается у мира — `logic_pol_world.rs`, порядок лукапов — `logic_pol_cam.rs`.
+/// Каждый подключённый к миру глагол доигрывается до конца, в порядке `&`-цепочки, ни один не
+/// вешает очередь: длительные (`run`/`runz`, `camfollow` под `|`) и двухтактный `wingame` тоже.
+/// Что каждый глагол делает с миром — поглагольно в `logic_pol_entity.rs`, `logic_pol_world.rs`,
+/// `logic_pol_campaign.rs`, `logic_pol_cam.rs`.
 #[test]
-fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
+fn every_world_verb_runs_to_completion_in_chain_order() {
     const SOURCE: &str = "
         world_verbs =
             disappear(controller) &
@@ -711,37 +643,7 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
             "wait(0.25)",
             "wingame",
         ],
-        "журнал актов от оживления глаголов не меняется: он пишется до эффекта"
-    );
-    assert_eq!(
-        spy.calls,
-        [
-            "disappear",          // disappear(controller)  C2
-            "spawn_by_sys_id",    // spawnz(specops)        C2
-            "destruct",           // destruct(barrel)       C2
-            "door",               // open(gate)             C2, из start
-            "door",               // close(gate)            C2, из start
-            "grant_experience",   // exp(200)               C1
-            "give_money",         // money(50)              C1
-            "give",               // give(pistol)           C1
-            "set_alignment",      // alignment(...)         C1
-            "roster_set",         // force_add_hero(loris)  C2, ПЕРЕД вступлением
-            "squad_add",          // force_add_hero(loris)  C2
-            "roster_set",         // remove_hero(loris)     V1: ветка «убрать» несёт ТОТ ЖЕ гейт +9
-            "squad_remove",       // remove_hero(loris)     C2
-            "refresh_exit_mask",  // enable_level(plaza)    C3
-            "refresh_exit_mask",  // disable_level(sewer)   C3
-            "play_movie",         // movie(intro)           C3
-            "request_level",      // level(china_town)      C3
-            "script_move",        // run(specops_2,27,31)   D1, из start
-            "script_move_finish", // ...и из update, когда ходьба кончилась
-            "script_move",        // runz(player,hacker_leave) D1
-            "script_move_finish",
-            "camera_move_to", // camfocus(bartolomiu)   D2, из start
-            "camera_move_to", // camfollow(specops_3)   D2, из update, раз в кадр
-            "end_game",       // wingame                C3, вторым тактом
-        ],
-        "в мир ушёл не тот набор вызовов, который подключён"
+        "глаголы цепочки доиграли по порядку"
     );
 }
 

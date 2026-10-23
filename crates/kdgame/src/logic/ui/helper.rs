@@ -285,12 +285,6 @@ impl Helpers {
         self.last = None;
     }
 
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn helpers(&self) -> &[Helper] {
-        &self.list
-    }
-
     /// Единая точка событий.
     pub fn event(&mut self, event: &HelperEvent) {
         let global = self.global;
@@ -671,12 +665,6 @@ mod tests {
             .nth(which)
             .unwrap();
         Show { idx, row }
-    }
-
-    #[test]
-    fn two_new_hero_rows_build_two_helpers() {
-        let helpers = Helpers::new(&table());
-        assert_eq!(helpers.helpers().len(), 11);
     }
 
     #[test]

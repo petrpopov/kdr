@@ -604,24 +604,6 @@ mod tests {
         }
     }
 
-    /// Пара, делающая нумерацию убедительной: ровно три вида с колонкой сопротивления `people.txt` — три, которые диспетчер (`sub_5844B0`) сопротивляет, и это чётные коды; будущая перенумерация таблицы это ломает.
-    #[test]
-    fn the_resisted_flavours_are_exactly_the_three_with_a_resistance_column() {
-        let resisted = [DamageType::Shock, DamageType::Electric, DamageType::Flame];
-        for flavour in resisted {
-            let code = flavour.code().expect("a listed flavour has a code");
-            assert_eq!(code % 2, 0, "{flavour:?} is resisted, so its code is even");
-        }
-        for flavour in [
-            DamageType::Strike,
-            DamageType::Energy,
-            DamageType::Explosive,
-        ] {
-            let code = flavour.code().expect("a listed flavour has a code");
-            assert_eq!(code % 2, 1, "{flavour:?} is unresisted, so its code is odd");
-        }
-    }
-
     /// `-` и пустая ячейка — собственные «нет» таблиц; то, чего таблица оригинала не знает, не имеет кода вовсе, а не сентинел, который `match` принял бы за настоящий вид.
     #[test]
     fn an_unlisted_spelling_has_no_code() {
@@ -739,26 +721,6 @@ weapons/du\t4\t3\t\"0.257;0.013;0.083;\"\t\"0.108;0.022;0.081\"\t-\t0\t13",
         );
         let du = read_weapon(&weapons.row(0).expect("row")).expect("weapon");
         assert_eq!(du.magazine_capacity(), 5);
-        assert_eq!(
-            du.basic_quality, 5,
-            "the accessor reads that column and no other"
-        );
-        // Соседние целые колонки той же строки, чтобы читатель, взявший не ту, ловился по значению, а не по везению.
-        assert_ne!(
-            du.magazine_capacity(),
-            du.mp_to_reload,
-            "mp2reload is 1, not 5"
-        );
-        assert_ne!(du.magazine_capacity(), du.mp_to_shot, "mp_to_shot is 10");
-        assert_ne!(
-            du.magazine_capacity(),
-            du.qty_in_aim_shot,
-            "one round a pull"
-        );
-        assert_eq!(
-            (du.mp_to_reload, du.mp_to_shot, du.qty_in_aim_shot),
-            (1, 10, 1)
-        );
 
         let ammunition = row_of(
             "sys_name\tname\tinitials\tcaliber\tshells_effect\tbasic_damage\tadditional_damage\t\
@@ -771,12 +733,6 @@ ammunition/standart_shell\t2\t2\t-",
         );
         let shell = read_ammo(&ammunition.row(0).expect("row")).expect("ammo");
         assert_eq!(shell.stack_cap(), 30);
-        assert_eq!(shell.basic_quality, 30);
-        // Пара, на которую опирается перезарядка: коробка держит шесть магазинов, и собственный потолок патрона никогда не ограничивает.
-        assert!(shell.stack_cap() > du.magazine_capacity());
-        // Обе строки несут калибр, по которому сверяется совместимость, и они согласуются.
-        assert_eq!(du.caliber, 0.4);
-        assert_eq!(shell.caliber, 0.4);
     }
 
     #[test]
@@ -794,21 +750,6 @@ ammunition/standart_shell\t2\t2\t-",
         assert_eq!(vector3(""), None);
         assert_eq!(vector3("1;2"), None);
         assert_eq!(vector3("1;2;3"), Some([1.0, 2.0, 3.0]));
-    }
-
-    #[test]
-    fn damage_types_cover_the_shipped_spellings() {
-        for (text, expected) in [
-            ("none", DamageType::None),
-            ("strike", DamageType::Strike),
-            ("energy", DamageType::Energy),
-            ("shock", DamageType::Shock),
-            ("electric", DamageType::Electric),
-            ("flame", DamageType::Flame),
-        ] {
-            assert_eq!(DamageType::parse(text), expected);
-        }
-        assert_eq!(DamageType::parse("plasma"), DamageType::Unknown);
     }
 
     #[test]

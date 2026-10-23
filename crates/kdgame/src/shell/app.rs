@@ -456,30 +456,17 @@ mod tests {
     fn window_policy_uses_cli_override_or_the_window_mode() {
         let windowed = SystemConfig::parse("port.window.mode \"0\"\r\n");
         let borderless = SystemConfig::parse("port.window.mode \"1\"\r\n");
-        let expected = |fullscreen| WindowPolicy {
-            initial_size: (1600, 1200),
-            fit_screen: true,
-            logical_canvas: (800, 600),
-            resizable: true,
-            transparent: false,
-            fullscreen,
-            exclusive: false,
-            maximized: false,
-            icon_png: Some(WINDOW_ICON_PNG),
+        let fullscreen = |options: &LaunchOptions, config: &SystemConfig| {
+            window_policy(options, config).fullscreen
         };
 
-        assert_eq!(
-            window_policy(&LaunchOptions::default(), &windowed),
-            expected(false)
-        );
-        assert_eq!(
-            window_policy(&LaunchOptions::default(), &borderless),
-            expected(true)
-        );
+        assert!(!fullscreen(&LaunchOptions::default(), &windowed));
+        assert!(fullscreen(&LaunchOptions::default(), &borderless));
+        // Флаг командной строки главнее режима из файла, в обе стороны.
         let fs = LaunchOptions::from_args(["-fs".to_owned()]);
         let windowed_flag = LaunchOptions::from_args(["-windowed".to_owned()]);
-        assert_eq!(window_policy(&fs, &windowed), expected(true));
-        assert_eq!(window_policy(&windowed_flag, &borderless), expected(false));
+        assert!(fullscreen(&fs, &windowed));
+        assert!(!fullscreen(&windowed_flag, &borderless));
     }
 
     /// Размер, режим и «развёрнуто» идут из ключей `port.window.*`; эксклюзивный режим читает размер как физический режим монитора.

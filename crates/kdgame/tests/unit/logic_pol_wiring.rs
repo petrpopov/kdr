@@ -186,23 +186,6 @@ fn the_whole_shipped_acts_directory_is_parsed_once() {
 
 // 3. entering a level announces the context
 
-/// A trigger whose condition is a `context(...)` gets its front from entering the level, in the
-/// game, through `GameScene::load` — not from anybody calling `set_context`.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn entering_a_level_gives_a_context_trigger_its_front() {
-    let base = game_dir();
-    runtime::reset();
-    let assets = Rc::new(Assets::new(base.clone()));
-    let Ok(_scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
-        return;
-    };
-    let level_seen = runtime::peek(|campaign| campaign.level().map(str::to_owned))
-        .expect("campaign is loaded")
-        .expect("the level must be announced by the time `load` returns");
-    assert_eq!(level_seen, "h_house");
-}
-
 /// The same statement over a campaign small enough to name every trigger in it, so that the
 /// property above cannot pass by accident: a `context` trigger fires on entry and a trigger for a
 /// DIFFERENT level does not.
@@ -673,24 +656,6 @@ fn a_fired_act_runs_over_frames_and_not_inside_the_signal() {
     assert_eq!(campaign.counter("c"), Some(1));
 }
 
-/// A `trigger` fires on every rising edge and an `strigger` exactly once — through real turns,
-/// not through the flag.
-#[test]
-fn strigger_fires_once_and_trigger_fires_every_turn() {
-    let mut campaign = campaign(
-        "counter every;\n\
-         counter once;\n\
-         trigger t = on_start_turn : inc(every);\n\
-         strigger s = on_start_turn : inc(once);\n",
-    );
-    for _ in 0..3 {
-        campaign.start_turn();
-        run_frames(&mut campaign, 6);
-    }
-    assert_eq!(campaign.counter("every"), Some(3));
-    assert_eq!(campaign.counter("once"), Some(1));
-}
-
 /// A counter written by an act feeds straight back into the graph, so a comparison built on it
 /// wakes its own trigger without anything polling.
 #[test]
@@ -914,9 +879,7 @@ fn killing_motty_on_the_sewer_files_the_shipped_news_item() {
     // затем add_news кладёт news_06_ug ПОВЕРХ refreshed пула — он в конце.
     let after = news_names();
     assert!(
-        after.iter().all(|name| {
-            before.contains(name) || name == "news_06_ug" || !before.contains(name)
-        }),
+        before.iter().all(|name| after.contains(name)),
         "пул не теряет строк: {before:?} -> {after:?}"
     );
     assert!(

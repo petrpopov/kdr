@@ -287,16 +287,4 @@ mod tests {
             UiEvent::Focused(true)
         );
     }
-
-    #[test]
-    fn the_log_line_names_the_mode_the_screen_and_the_frame() {
-        assert_eq!(
-            video_log_line(VideoKind::Borderless, (3456, 2234), (1600, 1200)),
-            "kdrport video: полный экран без рамки, экран 3456x2234, кадр 1600x1200"
-        );
-        assert_eq!(
-            video_log_line(VideoKind::Windowed, (1600, 1200), (1600, 1200)),
-            "kdrport video: окно, окно 1600x1200, кадр 1600x1200"
-        );
-    }
 }

@@ -533,18 +533,19 @@ progress\tstatic\t172,437,625,452\t\t1\tbar.tga\t\t\t\t\t\r\n";
         )
     }
 
+    /// `sub_4BB410`: конструктор вынимает полосу из списка детей, так что диалог её не рисует и
+    /// мышь над ней попадает в фон; сама полоса стартует полной, занавес — поднятым.
     #[test]
-    fn the_constructor_pulls_the_bar_out_of_the_dialog_and_remembers_its_width() {
+    fn the_constructor_pulls_the_bar_out_of_the_dialog() {
         let screen = curtain();
-        // `sub_4BB410`: строка ушла из списка детей, `Dialog::render` её не нарисует.
-        assert_eq!(screen.screen.widgets.len(), 1);
-        assert_eq!(screen.screen.widgets[0].name, BACKGROUND);
-        assert!(screen.screen.widget(PROGRESS).is_none());
-        // `this[24]` = 625 - 172.
-        assert_eq!(screen.full_width(), 453);
-        // `this[25]` = (int)(6 * 0.5f).
-        assert_eq!(screen.half(), 3);
-        // `this[23]` начинается как собственный бокс полосы: полная полоса, пока её не обрежут.
+        assert_eq!(
+            screen
+                .screen
+                .hit_test(300, 440)
+                .map(|widget| widget.name.as_str()),
+            Some(BACKGROUND),
+            "точка внутри полосы принадлежит фону"
+        );
         assert_eq!(screen.bar_clip(), (172, 437, 625, 452));
         assert!(screen.is_visible());
     }

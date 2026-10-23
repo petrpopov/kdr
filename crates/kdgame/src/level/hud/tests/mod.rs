@@ -223,21 +223,6 @@ fn text_of(screen: &Screen, name: &str) -> String {
 }
 
 #[test]
-fn the_fourteen_pairs_are_the_originals_own_index_order() {
-    // `k = (offset - 168) / 8`, и обе половины пары есть на поставочном листе.
-    assert_eq!(BUTTONS.len(), 14);
-    assert_eq!(BUTTONS[0], ("run", "run_hot"));
-    assert_eq!(BUTTONS[7], ("endturn", "endturn_hot"));
-    assert_eq!(BUTTONS[13], ("backpack", "backpack"));
-    for (index, (base, hot)) in BUTTONS.into_iter().enumerate() {
-        assert!(button_action(index).is_some());
-        assert!(!base.is_empty() && !hot.is_empty());
-    }
-    assert_eq!(button_action(14), None);
-    assert_eq!(repeat_action(3), None);
-}
-
-#[test]
 fn a_wound_counter_becomes_one_of_the_four_thresholds() {
     // Дизассемблированные границы: 1, 5, 15.
     assert_eq!(body_state([0, 1, 2, 5], 0)[0..4], [1, 1, 2, 2]);

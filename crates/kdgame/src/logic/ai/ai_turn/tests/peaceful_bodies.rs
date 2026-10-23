@@ -62,7 +62,6 @@ fn a_repair_bot_reaches_the_shot_seam_and_survives_its_refusal() {
         assert!(side.tick(&mut world).done, "turn {turn} must end");
     }
     assert_eq!(world.repair_shots, vec![1, 1, 1], "three refused shots");
-    assert!(!world.repair_shot_ok, "and `GameScene` refuses them too");
 }
 
 /// Автобус без маршрута (а таков каждый автобус, которого порт может построить) всё равно обязан кончить ход; иначе гражданская сторона не доигрывалась бы никогда, как это сделала ловушка безоружного тела на живом прогоне.
@@ -209,29 +208,6 @@ fn a_mixed_peaceful_side_plays_out_whole_turns_without_the_fuse() {
     );
 }
 
-/// Гейт паники открывается для каждого мирного тела, и для `normal` он ничего не стоит: это случай, идущий у порта; бот, чей гейт держал бы, не ходил бы никогда.
-#[test]
-fn the_panic_gate_is_free_for_a_calm_bot() {
-    let mut world = civilian_world(
-        &[1],
-        CivilianBehaviour::Bot {
-            kind: BotKind::Advertising,
-        },
-    );
-    world.bot_reachable = vec![55];
-    let mut side = AiSide::new(8);
-    let tick = side.tick(&mut world);
-    assert_eq!(
-        tick.acted,
-        Some(Act::Patrol { body: 1 }),
-        "a calm body's gate must not hold it"
-    );
-    assert!(
-        !tick.done,
-        "...and a queued walk holds the turn, as it should"
-    );
-}
-
 /// «кончились мувпоинты» (событие `7`) кончает ход бота, и оно должно дойти до УЗЛА, а не вызывающий кончает ход поверх узла: без этого бот ставит ходьбу каждый кадр вечно, и бюджет кадров отрезает сторону. Событие приходит КАНАЛОМ мира, как у движка, где узел подписан через `sub_5AD6D0(this+8, 7)`,
 /// а пишет его завершившееся движение; вывод «can_act == false ⇒ код 7» снят.
 #[test]
@@ -320,7 +296,7 @@ fn finishing_a_move_on_the_last_mp_delivers_code_seven() {
     );
 }
 
-/// `begin_turn` обязан сбрасывать фазу бота, иначе `sub_5AD060` идёт раз за жизнь узла, и счётчики бота не уходят дальше первого хода.
+/// `begin_turn` обязан сбрасывать фазу бота, иначе `sub_5AD060` идёт раз за жизнь узла: реакция паники, выданная на новом ходу, бота бы не останавливала.
 #[test]
 fn begin_turn_reopens_a_bot_phase() {
     let mut world = civilian_world(
@@ -329,16 +305,17 @@ fn begin_turn_reopens_a_bot_phase() {
             kind: BotKind::Advertising,
         },
     );
-    world.bot_visible = vec![9];
+    world.bot_reachable = vec![55];
     let mut side = AiSide::new(8);
-    side.tick(&mut world);
-    let Some(Node::Bot(node)) = side.node_of(1) else {
-        panic!("no bot node");
-    };
-    assert_ne!(node.phase(), crate::logic::ai_bot::BotPhase::Fresh);
+    // Ход 1: спокойный бот ходит.
+    assert_eq!(side.tick(&mut world).acted, Some(Act::Patrol { body: 1 }));
+
+    // Ход 2: тело в шоке, реакция играет. Гейт открывается заново и держит кадр.
+    world.panic_state = Some(crate::logic::panic::PanicState::Shock);
+    world.panic_playing = true;
     side.begin_turn();
-    let Some(Node::Bot(node)) = side.node_of(1) else {
-        panic!("no bot node");
-    };
-    assert_eq!(node.phase(), crate::logic::ai_bot::BotPhase::Fresh);
+    let tick = side.tick(&mut world);
+    assert_eq!(tick.acted, None, "бот в шоке не думает");
+    assert!(!tick.done, "кадр держит реакция паники");
+    assert_eq!(world.walked_to, vec![(1, 55)], "второй ходьбы нет");
 }

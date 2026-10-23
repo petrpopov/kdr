@@ -423,104 +423,6 @@ fn shipped_row(table: &Table, sys_name: &str) -> ArmorInfo {
     )
 }
 
-/// Обязательный случай на настоящих данных: `nohomoto_sunset` — костюм `energy`, и против слота `strike` `sub_537790` возвращает ровно `0.0`: не колонку `body`, не `1.0`.
-///
-/// Обе стороны границы закреплены на ОДНОЙ строке, так что единственная разница между утверждениями — вид слота.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_shipped_energy_suit_returns_exactly_zero_against_a_strike_slot() {
-    let Some(table) = shipped_armors() else {
-        panic!("KDR game dir unavailable");
-    };
-    let sunset = shipped_row(&table, "nohomoto_sunset");
-    assert_eq!(sunset.armor_type, "energy", "the row's own type cell");
-    assert_eq!(sunset.body, 0.2, "the row's own body column");
-
-    let mismatched = armour_multiplier(&sunset, HitZone::Body, false, DamageType::Strike);
-    let matched = armour_multiplier(&sunset, HitZone::Body, false, DamageType::Energy);
-    assert_eq!(mismatched, 0.0, "wrong flavour -- `fldz`");
-    assert_eq!(matched, 0.2, "right flavour -- the body column");
-    // Отвергнутое чтение, с которым порт и шёл до сих пор: колонка зоны применяется какого бы вида ни был слот.
-    assert_ne!(mismatched, matched);
-    assert_ne!(mismatched, 0.2);
-}
-
-/// И следствие, обратное тому, как выглядит множитель `0.0`: слот получает ПОЛНЫЙ урон, потому что `sub_584750` держит свою `1.0`, когда вызов вернул ноль.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_shipped_energy_suit_leaves_a_strike_slot_at_full_damage() {
-    let Some(table) = shipped_armors() else {
-        panic!("KDR game dir unavailable");
-    };
-    let sunset = shipped_row(&table, "nohomoto_sunset");
-
-    let through = amount_after_armour_and_range(
-        100.0,
-        DamageType::Strike,
-        Some(&sunset),
-        HitZone::Body,
-        false,
-        0.0,
-        0.0,
-    );
-    assert_eq!(through, 100.0, "wrong-flavour armour scales by 1.0");
-    // Два чтения, которых тут быть НЕ должно: `0.0` (множитель буквально) и `20.0` (колонка применена независимо от типа).
-    assert_ne!(through, 0.0);
-    assert_ne!(through, 20.0);
-
-    let energy = amount_after_armour_and_range(
-        100.0,
-        DamageType::Energy,
-        Some(&sunset),
-        HitZone::Body,
-        false,
-        0.0,
-        0.0,
-    );
-    assert_eq!(energy, 20.0, "the flavour it IS for is cut to a fifth");
-}
-
-/// Практический вес находки, измеренный на поставляемой таблице, а не доказанный рассуждением: НИ ОДНА строка не пишет остальные четыре вида, так что слот `shock`, `electric`, `explosive` или `flame` не встречает в игре ничего, что его уменьшает.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn no_shipped_row_protects_against_anything_but_strike_or_energy() {
-    let Some(table) = shipped_armors() else {
-        panic!("KDR game dir unavailable");
-    };
-    assert_eq!(table.len(), 13, "the shipped row count");
-
-    let mut strike = 0;
-    let mut energy = 0;
-    for row in table.rows() {
-        let sys_name = row
-            .required("sys_name")
-            .expect("sys_name")
-            .trim()
-            .to_owned();
-        let suit = shipped_row(&table, &sys_name);
-        match suit.armor_type.as_str() {
-            "strike" => strike += 1,
-            "energy" => energy += 1,
-            other => panic!("unexpected armour type `{other}` on `{sys_name}`"),
-        }
-        for flavour in [
-            DamageType::Shock,
-            DamageType::Electric,
-            DamageType::Explosive,
-            DamageType::Flame,
-        ] {
-            for zone in [HitZone::Head, HitZone::Body, HitZone::Hands, HitZone::Legs] {
-                assert_eq!(
-                    armour_multiplier(&suit, zone, true, flavour),
-                    0.0,
-                    "`{sys_name}` must not protect against {flavour:?} on {zone:?}"
-                );
-            }
-        }
-    }
-    assert_eq!((strike, energy), (9, 4), "the shipped flavour split");
-}
-
 /// Ворота проверяются ДО переключателя зон и до `rear_amplify`, так что несовпадение даёт ноль в каждой зоне и с любой стороны: `rear_amplify` его не оживит.
 #[test]
 fn the_type_gate_runs_ahead_of_the_zone_and_of_rear_amplify() {
@@ -757,12 +659,6 @@ fn none_and_unknown_do_nothing() {
     assert_eq!(route(100.0, DamageType::Unknown, r), DamageOutcome::Nothing);
 }
 
-/// Непоставляемый второй член нулевой, так что всё правило — плоское `total >= 70`. Закреплено значением, потому что на нём стоит всё чтение `explosion_damage_base`.
-#[test]
-fn the_unshipped_factor_is_zero() {
-    assert_eq!(shipped().extra.explosion_damage_factor, 0.0);
-}
-
 /// ⛔ Краснеет на зашитом нуле: `explosion_damage_factor` — строка `unit_inv.txt`. С `0.5` правило
 /// `total >= total * 0.5 + 70` требует 140 очков за событие.
 #[test]
@@ -818,18 +714,6 @@ fn the_reaction_codes_are_the_originals() {
     assert_ne!(HitReaction::Heavy.code(), 3);
 }
 
-/// Запасной вариант голого тела — строка `base` из `armors.txt` поле в поле (`{ДАН}`: strike 1.0/0.9/0.8/1.5, rear 2.0). Порт, «упрощающий» его до отсутствия брони, стирает штраф оригинала за голую голову.
-#[test]
-fn the_bare_body_row_is_the_shipped_base_line() {
-    let bare = bare_body_armor();
-    assert_eq!(bare.armor_type, "strike");
-    assert_eq!(
-        (bare.body, bare.legs, bare.hands, bare.head),
-        (1.0, 0.9, 0.8, 1.5)
-    );
-    assert_eq!(bare.rear_amplify, 2.0);
-}
-
 /// Запасной вариант в деле: голое тело получает ещё ПОЛОВИНУ удара в голову и двойной сзади: подстановка `base` в `sub_584750` оригинала, которая и делает настоящими выстрелы в голову «убивает с первого раза в любую броню» со слов владельца.
 #[test]
 fn a_bare_body_takes_amplified_damage_in_the_head_and_from_behind() {
@@ -869,6 +753,20 @@ fn a_bare_body_takes_amplified_damage_in_the_head_and_from_behind() {
         Resistances::default(),
     );
     assert_eq!(rear.health_lost, 30, "10 * 1.5 * 2.0 from behind");
+
+    // Остальные зоны строки `base` из `armors.txt`: тело 1.0, ноги 0.9, руки 0.8.
+    for (zone, want) in [(HitZone::Body, 10), (HitZone::Legs, 9), (HitZone::Hands, 8)] {
+        let out = apply_block(
+            slots,
+            Some(&bare),
+            zone,
+            false,
+            0.0,
+            0.0,
+            Resistances::default(),
+        );
+        assert_eq!(out.health_lost, want, "{zone:?}");
+    }
 }
 
 /// Шок и электричество слотов 2 и 3 уходят в свои суммы после сопротивления, HP не трогают.

@@ -167,10 +167,18 @@ fn a_shot_at_the_same_team_without_checkboxes_is_not_shown() {
         scene.debug_fire_between(shooter, target),
         "пара, найденная перебором, обязана выстрелить"
     );
+    // Наведение приходит с первым кадром (см. первый тест файла): без кадра проверка пуста.
+    one_frame(&mut scene);
     assert!(
-        flight_target(&scene).is_none(),
+        !aimed_at_target(&scene, target),
         "свой выстрел без чекбоксов обязан остаться за кадром"
     );
+}
+
+/// Камера летит к цели выстрела: точка полёта в пределах полутора единиц от точки над целью.
+fn aimed_at_target(scene: &GameScene, target: usize) -> bool {
+    let at = scene.body(target).position;
+    flight_target(scene).is_some_and(|aimed| distance(aimed, [at[0], at[1], at[2] + 1.0]) < 1.5)
 }
 
 /// На ходу ИГРОКА (маска 0, `sub_5104A0` слот конфигуратора с `0`) камера не переносится
@@ -187,8 +195,9 @@ fn during_the_player_turn_no_shot_moves_the_camera() {
     };
     scene.body_mut(shooter).current_mp = Some(500);
     assert!(scene.debug_fire_between(shooter, target));
+    one_frame(&mut scene);
     assert!(
-        flight_target(&scene).is_none(),
+        !aimed_at_target(&scene, target),
         "на ходу игрока выстрел не переносит камеру -- маска 0, слот 7 отвечает nullptr"
     );
 }

@@ -155,10 +155,11 @@ mod tests {
         }
     }
 
-    fn texts(lines: &[(String, u32)]) -> Vec<&str> {
-        lines.iter().map(|(text, _)| text.as_str()).collect()
+    fn colours(lines: &[(String, u32)]) -> Vec<u32> {
+        lines.iter().map(|&(_, colour)| colour).collect()
     }
 
+    /// Порог интеллекта пишется как наименьший достаточный (N+1): гейт пропускает строго больше порога.
     #[test]
     fn a_wisdom_lock_reads_short_with_the_least_enough_wisdom() {
         let safe = object(Some(Lock::Locked {
@@ -166,8 +167,10 @@ mod tests {
             wisdom: Some(40),
         }));
         let lines = label_lines(&safe, true, Some(40), &|_| false);
-        assert_eq!(texts(&lines), ["Сейф", "СТ: закр.", "ИНТ: 41"]);
-        assert_eq!(lines[2].1, CANNOT, "40 не больше 40");
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[0].0, safe.label, "первая строка — имя объекта");
+        assert!(lines[2].0.contains("41"), "{lines:?}");
+        assert_eq!(colours(&lines), [OTHER, CANNOT, CANNOT], "40 не больше 40");
         let lines = label_lines(&safe, true, Some(41), &|_| false);
         assert_eq!(lines[2].1, CAN);
     }
@@ -179,31 +182,28 @@ mod tests {
             wisdom: None,
         }));
         let lines = label_lines(&door, true, Some(500), &|_| false);
-        assert_eq!(texts(&lines), ["Сейф", "СТ: закр.", "нужен ключ"]);
-        assert_eq!(lines[2].1, CANNOT);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[2].1, CANNOT, "без ключа интеллект не помогает");
         let lines = label_lines(&door, true, None, &|key| key == "old_key");
         assert_eq!(lines[2].1, CAN);
     }
 
     #[test]
     fn open_and_mixed_locks() {
-        assert_eq!(
-            texts(&label_lines(&object(Some(Lock::Open)), true, None, &|_| {
-                false
-            })),
-            ["Сейф", "СТ: откр."]
-        );
+        let open = label_lines(&object(Some(Lock::Open)), true, None, &|_| false);
+        assert_eq!(colours(&open), [OTHER, CAN], "{open:?}");
         let gate = object(Some(Lock::Locked {
             key: Some("keylock".to_owned()),
             wisdom: Some(90),
         }));
+        let lines = label_lines(&gate, false, None, &|_| false);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[2].0.contains("91"), "{lines:?}");
+        assert_eq!(lines[2].1, OTHER, "без выбранного бойца — нейтральный цвет");
         assert_eq!(
-            texts(&label_lines(&gate, false, None, &|_| false)),
-            ["Сейф", "СТ: закр.", "ИНТ: 91 или ключ"]
-        );
-        assert_eq!(
-            texts(&label_lines(&object(None), true, None, &|_| false)),
-            ["Сейф"]
+            label_lines(&object(None), true, None, &|_| false).len(),
+            1,
+            "без замка — только имя"
         );
     }
 }

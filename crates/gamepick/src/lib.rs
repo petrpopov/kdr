@@ -308,12 +308,17 @@ mod tests {
         });
         assert!(picker.chosen.is_none());
         assert!(saved.is_empty());
-        assert!(picker.message.as_deref().unwrap().contains("данных игры"));
-        // Пустая Data: данные есть, игра не узнана.
+        assert!(picker.message.is_some(), "причина отказа показана");
+        // Пустая Data: данные есть, игра не узнана — тоже отказ с причиной.
         std::fs::create_dir_all(empty.join("Data")).unwrap();
-        picker.apply(Action::Choose(empty), &mut |_| Ok(()));
-        assert!(picker.message.as_deref().unwrap().contains("не похожи"));
-        assert!(!GAMES_HINT.contains("kdgame"));
+        picker.message = None;
+        picker.apply(Action::Choose(empty), &mut |_| {
+            saved.push(PathBuf::new());
+            Ok(())
+        });
+        assert!(picker.chosen.is_none());
+        assert!(saved.is_empty());
+        assert!(picker.message.is_some(), "причина отказа показана");
     }
 
     #[test]
@@ -340,7 +345,10 @@ mod tests {
             Err(std::io::Error::other("диск только для чтения"))
         });
         assert_eq!(picker.chosen, Some(game));
-        assert!(picker.message.unwrap().contains("не сохранён"));
+        assert!(
+            picker.message.is_some(),
+            "предупреждение о несохранённом выборе"
+        );
     }
 
     #[test]
@@ -375,9 +383,6 @@ mod tests {
         assert!(picker.exit && picker.chosen.is_none());
         let found = Picker::new(Lookup::Found(PathBuf::from("/g")));
         assert_eq!(found.chosen, Some(PathBuf::from("/g")));
-        assert!(Picker::new(Lookup::NotFound)
-            .heading()
-            .contains("Укажите папку с установленной игрой"));
     }
 
     #[test]

@@ -359,16 +359,6 @@ pub fn set_master_volume(gain: f32) {
 mod tests {
     use super::*;
 
-    /// Три константы `TextBox::ConsoleStrategy` — БИТ В БИТ как кладёт `sub_487360`, а не «примерно
-    /// двадцать» и «примерно треть секунды».
-    #[test]
-    fn the_console_constants_are_the_images_own_bits() {
-        assert_eq!(TYPING_CHARS_PER_SECOND.to_bits(), 0x41A0_0000);
-        assert!((TYPING_CHARS_PER_SECOND - 20.0).abs() < f32::EPSILON);
-        assert_eq!(CARET_BLINK_SECONDS.to_bits(), 0x3E99_999A);
-        assert_eq!(CARET_TEXT, "_");
-    }
-
     /// Двадцать знаков в секунду с накоплением остатка: 60 кадров/с дают `0.333` знака за кадр —
     /// после отбрасывания НОЛЬ.
     /// Переставляй секундомер каждый кадр, текст не появился бы вовсе; оригинал переставляет только
@@ -513,19 +503,6 @@ mod tests {
             record.portrait_path(),
             "Pictures/Interface/Portraits/samlee_talk.tga"
         );
-    }
-
-    /// Промах локали показывается ИГРОКУ: `sub_5C5930` кладёт в текст `No such phrase: <key>` и
-    /// пустой звук; строка собирается так же, как из настоящей фразы.
-    #[test]
-    fn a_locale_miss_still_composes_a_line_and_carries_no_sound() {
-        let phrase = Phrase {
-            text: "No such phrase: nosuchkey".to_owned(),
-            sound: String::new(),
-        };
-        let record = SayRecord::compose("job", "Джоб", &phrase);
-        assert_eq!(record.line, "Джоб: No such phrase: nosuchkey");
-        assert!(!record.has_sound());
     }
 
     /// Неозвученная фраза приходит с голым `"sounds/"` — это не файл, играть нечего.

@@ -83,57 +83,6 @@ pub enum AssaultState {
     Interrupted,
 }
 
-impl AssaultState {
-    /// Индекс таблицы, по которому диспетчеризует оригинал (у `AssaultEnemyNode` и `FixedEnemyNode` номера не общие).
-    #[must_use]
-    #[cfg(test)]
-    pub const fn index(self) -> usize {
-        match self {
-            Self::Fixed => 0,
-            Self::LookRound => 1,
-            Self::Attack => 2,
-            Self::WeaponSearch => 3,
-            Self::WeaponTake => 4,
-            Self::Pursuit => 5,
-            Self::Stopped => 6,
-            Self::WaitMove => 7,
-            Self::Interrupted => 8,
-        }
-    }
-
-    /// Адрес обработчика в `kdgame.exe` по таблице `sub_67D130`.
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub const fn handler_va(self) -> u32 {
-        match self {
-            Self::Fixed => 0x005A_6650,
-            Self::LookRound => 0x005A_6AC0,
-            Self::Attack => 0x005A_5B10,
-            Self::WeaponSearch => 0x005A_7480,
-            Self::WeaponTake => 0x005A_7860,
-            Self::Pursuit => 0x005A_6F70,
-            Self::Stopped => 0x0056_1140,
-            Self::WaitMove => 0x005A_6F40,
-            Self::Interrupted => 0x005A_7430,
-        }
-    }
-
-    /// Имя, которое движок печатает для состояния (`|A|<name>:`), или `None` для четырёх безымянных.
-    #[must_use]
-    #[cfg(test)]
-    pub const fn printed_name(self) -> Option<&'static str> {
-        match self {
-            Self::Fixed => Some("thinkFixed"),
-            Self::LookRound => Some("thinkLookRound"),
-            Self::Attack => Some("thinkAttack"),
-            Self::WeaponSearch => Some("thinkWeaponSearch"),
-            Self::WeaponTake => Some("thinkWeaponTake"),
-            Self::Pursuit => Some("thinkPursuit"),
-            Self::Stopped | Self::WaitMove | Self::Interrupted => None,
-        }
-    }
-}
-
 /// Какой из двух триггеров ввёл штурмовое тело в [`AssaultState::Pursuit`].
 ///
 /// Отдельные функции с отдельными флагами, радиусами и строками лога; у `FixedEnemyNode` их нет. `thinkFixed` и

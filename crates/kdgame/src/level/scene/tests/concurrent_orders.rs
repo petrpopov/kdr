@@ -348,18 +348,27 @@ fn send_b_live(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, pair: &Pair) {
     assert!(walking(scene, pair.a), "первый не остановлен");
 }
 
-/// Включено, живые события окна: пока первый идёт, щелчок по панели второго выбирает его, щелчок по полу отправляет.
+/// Включено, живые события окна, вне боя и в БОЮ (пошаговый режим): пока первый идёт, щелчок по панели второго выбирает его, щелчок по полу отправляет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn live_events_select_the_second_by_his_panel_and_send_him_while_the_first_walks() {
-    let (mut scene, pair) = pair(true);
-    let mut ctx = crate::testkit::ctx();
-    send_a(&mut scene, &pair);
-    let (x, y) = monitor_point_of(&mut scene, pair.b);
-    live_click(&mut scene, &mut ctx, x, y);
-    assert_eq!(scene.world.selected, Some(pair.b), "второй выбран панелью");
-    send_b_live(&mut scene, &mut ctx, &pair);
-    done();
+    for combat in [false, true] {
+        let (mut scene, pair) = pair(true);
+        if combat {
+            scene.debug_pin_combat_mode(Some(true));
+        }
+        let mut ctx = crate::testkit::ctx();
+        send_a(&mut scene, &pair);
+        let (x, y) = monitor_point_of(&mut scene, pair.b);
+        live_click(&mut scene, &mut ctx, x, y);
+        assert_eq!(
+            scene.world.selected,
+            Some(pair.b),
+            "второй выбран панелью (бой: {combat})"
+        );
+        send_b_live(&mut scene, &mut ctx, &pair);
+        done();
+    }
 }
 
 /// Включено, живые события окна: пока первый идёт, щелчок по ТЕЛУ второго на карте выбирает его, щелчок по полу отправляет.
@@ -387,21 +396,6 @@ fn live_events_select_the_second_by_his_body_and_send_him_while_the_first_walks(
         Some(pair.b),
         "второй выбран щелчком по телу"
     );
-    send_b_live(&mut scene, &mut ctx, &pair);
-    done();
-}
-
-/// Включено, живые события окна, в БОЮ (пошаговый режим): то же — панель второго выбирает его, щелчок по полу отправляет, пока первый идёт.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn live_events_send_the_second_while_the_first_walks_in_combat_too() {
-    let (mut scene, pair) = pair(true);
-    scene.debug_pin_combat_mode(Some(true));
-    let mut ctx = crate::testkit::ctx();
-    send_a(&mut scene, &pair);
-    let (x, y) = monitor_point_of(&mut scene, pair.b);
-    live_click(&mut scene, &mut ctx, x, y);
-    assert_eq!(scene.world.selected, Some(pair.b), "второй выбран панелью");
     send_b_live(&mut scene, &mut ctx, &pair);
     done();
 }

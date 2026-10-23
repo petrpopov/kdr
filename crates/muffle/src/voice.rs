@@ -295,36 +295,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn distance_attenuation_applies() {
-        let mk = |pos_x: f32| {
-            let mut v = Voice::new(
-                1,
-                None,
-                const_source(64, 1.0),
-                1.0,
-                false,
-                Some(Spatial {
-                    position: Vec3::new(0.0, -pos_x, 0.0),
-                    ..Spatial::at_origin(Some((10.0, 20.0)))
-                }),
-                None,
-                RATE,
-                0,
-            );
-            let out = render(&mut v, 32);
-            // position is off-axis (full right pan) => sum both channels' abs,
-            // not just the left-channel index (see distance_attenuation_applies).
-            out[31 * 2].abs() + out[31 * 2 + 1].abs()
-        };
-        assert!(mk(5.0) > 0.9); // inside min: full (right-panned but summed abs>0)
-                                // beyond max (20): FROZEN at the max-distance level — 10/(10+5*10)=1/6,
-                                // not silence (recon/RECON-VOLUME-UNITS.md)
-        assert!((mk(50.0) - 10.0f32 / 60.0).abs() < 1e-6);
-        let mid = mk(15.0); // between: 10/(10+5*5)=2/7 attenuated
-        assert!((mid - 10.0f32 / 35.0).abs() < 1e-6);
-    }
-
     /// Громкость реплики группы `character` (`distance 20.0 100.0`, `character.seng`) на расстоянии
     /// от глаза камеры, при голосах по умолчанию (`game.sound.voicesvol` 50 → группа 0,5). Закон
     /// оригинала: буфер = `curve(0,5)` = 10^(−693/2000) ≈ 0,4505 (`sub_10019330`), сверху DS3D

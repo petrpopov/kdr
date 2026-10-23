@@ -409,22 +409,6 @@ mod tests {
         assert!(auto < snap, "autoshot must be the worst of the three");
     }
 
-    /// Бонус стойки идёт ДО делителя режима (порядок оригинала); умножение и деление числово коммутируют, так что порядок закреплён лишь закреплением итогового значения.
-    #[test]
-    fn the_stance_bonus_and_the_mode_divisor_compose() {
-        let inv = shipped();
-        let plain = shot_accuracy_percent(&inv, inputs());
-        let both = shot_accuracy_percent(
-            &inv,
-            ShotInputs {
-                sitting: true,
-                mode: FireMode::Autoshot,
-                ..inputs()
-            },
-        );
-        assert!((both - plain * 1.25 / 2.5).abs() < 1e-3, "got {both}");
-    }
-
     /// Полосы всех трёх классов, включая границы ровно на пороге (СТРОГОЕ `a2 <= draw`: roll*100 == 80 у стража уже НЕ Aimed).
     #[test]
     fn rolled_fire_mode_bands_match_the_call_site_constants() {

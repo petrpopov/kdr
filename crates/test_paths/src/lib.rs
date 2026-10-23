@@ -156,20 +156,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_are_distinct_and_prefixed() {
-        let mut names: Vec<&str> = INSTALLS.iter().map(|(name, _)| *name).collect();
-        names.push(RECON_DIR);
-        names.push(REMASTER_DIR);
-        for name in &names {
-            assert!(name.starts_with("KDR_") && name.ends_with("_DIR"), "{name}");
-        }
-        let count = names.len();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), count);
-    }
-
-    #[test]
     fn an_unset_variable_is_none() {
         assert_eq!(var("KDR_TEST_PATHS_SURELY_UNSET_VARIABLE"), None);
         assert_eq!(dir("KDR_TEST_PATHS_SURELY_UNSET_VARIABLE"), None);

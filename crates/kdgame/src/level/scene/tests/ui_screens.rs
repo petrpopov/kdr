@@ -566,24 +566,6 @@ fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends
     );
 }
 
-/// `I` (DIK `0x17`, `sub_56B270` -> `sub_550850`) — единственный вход в инвентарь.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn key_i_is_the_only_key_that_opens_the_inventory() {
-    use crate::logic::screens::GameScreenState;
-    let mut scene = real_h_house();
-    quiet_after_load();
-    assert!(
-        scene.ui.in_game_screens.contains_key("InventoryScreen"),
-        "InventoryScreen.txt must load, or `open_screen` refuses and this measures nothing"
-    );
-    let _body = a_body_with_a_gappy_storage(&mut scene);
-    let mut ctx = crate::testkit::ctx();
-
-    scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
-    assert_eq!(scene.ui.screens.current(), GameScreenState::Inventory);
-}
-
 /// Экран инвентаря не пуст: идёт настоящим путём (клавиша `I`, [`GameScene::interface_overlay`]) и проверяет обе половины `sub_46E0B0`: подпись `hero_name` = ОТОБРАЖАЕМОЕ имя (`sub_52B5B0`, поле `+16`) и картинку `Pictures/Interface/Portraits/<sys_name>_big.tga` (`+4` плюс два указателя `0x6F25F8` / `0x6F25FC`), плюс левую колонку `sub_46D580`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -1167,16 +1149,37 @@ fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_shelf_click_works_before_the_first_drawn_frame() {
-    let mut scene = real_level("china_town");
-    scene.debug_set_frame_size(1280, 720);
-    scene.debug_pin_combat_mode(Some(false));
-    let _hacker = a_player_hacker_at_the_atm(&mut scene, 61);
-
-    assert!(scene.debug_click_object("bmachine"));
-    assert_eq!(scene.current_screen(), Some("InventoryScreen"));
+    let open_the_shelf = || {
+        let mut scene = real_level("china_town");
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let _hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        assert!(scene.debug_click_object("bmachine"));
+        assert_eq!(scene.current_screen(), Some("InventoryScreen"));
+        scene
+    };
+    // Где лежат деньги полки — по раскладке ТАКОЙ ЖЕ сцены, у которой кадр уже нарисован.
+    let (x, y) = {
+        let mut drawn = open_the_shelf();
+        let _ = drawn.debug_interface_picture_keys();
+        let layout = drawn
+            .inventory_layout()
+            .expect("после кадра раскладка есть");
+        let money = layout
+            .groups
+            .iter()
+            .flat_map(|group| group.items.iter())
+            .find(|item| item.icon.ends_with("equipment/money.tga"))
+            .expect("деньги лежат на полке");
+        (
+            (money.rect[0] + money.rect[2]) / 2,
+            (money.rect[1] + money.rect[3]) / 2,
+        )
+    };
+    let mut scene = open_the_shelf();
 
     // Намеренно ни одного кадра интерфейса: клик по «ещё не нарисованному» окну, как у игрока, чей клик пришёл между открытием и отрисовкой.
-    let _ = scene.debug_screen_click(656, 496, 1280, 720);
+    let _ = scene.debug_screen_click(x, y, 1280, 720);
     assert_eq!(
         scene.debug_money(),
         1100,
@@ -1442,103 +1445,59 @@ fn the_ground_shelf_radius_is_two_world_units_strict() {
     );
 }
 
-/// ЛКМ по деньгам на земле НЕ поднимает их: механики «клик по дропу — подобрать» в оригинале нет (`sub_56C0F0` — `ObjectUseManager::set_target` для скриптовых объектов, не подбор; курсор над дропом `Move` — `sub_567540`). Клик уходит в `Move`.
+/// ЛКМ по деньгам или вещи на земле НЕ поднимает их: механики «клик по дропу — подобрать» в оригинале нет (`sub_56C0F0` — `ObjectUseManager::set_target` для скриптовых объектов, не подбор; курсор над дропом `Move` — `sub_567540`). Клик уходит в `Move`: кошелёк прежний, дроп лежит, курсора-предмета нет.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_dropped_money_leaves_it_on_the_ground() {
-    let mut scene = real_level("china_town");
-    scene.debug_set_frame_size(1280, 720);
-    scene.debug_pin_combat_mode(Some(false));
-    let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
-    assert!(scene.debug_teleport_body(hacker, 2652));
-    scene.debug_select(hacker);
-
-    let hex = scene.body(hacker).hex;
-    let center = scene.body(hacker).position;
-    let entry =
-        scene.debug_add_world_drop(crate::logic::carried::Carried::Money(Some(500)), center);
-    // Тактический клик читает ввод только в ход игрока: прокручиваем кампанию до своего хода (`debug_pump_campaign`).
-    for _ in 0..400 {
-        if scene.player_side_has_the_turn() {
-            break;
-        }
-        scene.debug_pump_campaign(std::time::Duration::from_millis(50));
-    }
-    assert!(
-        scene.player_side_has_the_turn(),
-        "кампания дошла до хода игрока"
-    );
-    let before = scene.debug_money();
-    scene.debug_set_cursor_hex(Some(hex));
-    // Кадровая цепь перед кликом, как у рендера каждый кадр: [`Self::refresh_cursor_manager`] живёт на кадре, `handle_tactical_click` берёт уже выбранный им менеджер.
-    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
-    assert_eq!(
-        manager,
-        crate::logic::cursor_manager::CursorManager::Move,
-        "клик идёт тем менеджером, который выбрал кадр -- над дропом это Move"
-    );
-    scene.debug_tactical_click();
-
-    assert_eq!(
-        scene.debug_money(),
-        before,
-        "клик по дропу кошелёк не трогает: подбора с земли кликом в оригинале нет"
-    );
-    assert!(
-        scene.debug_world_drops().get(entry).is_some(),
-        "деньги так и лежат на земле"
-    );
-    assert!(scene.inventory.held.is_none(), "и на курсор не встают");
-}
-
-/// ЛКМ по ВЕЩИ на земле тоже ничего не поднимает: курсор `Move`, вещь лежит, курсора-предмета нет.
-#[test]
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-fn a_click_on_a_dropped_item_leaves_it_on_the_ground() {
-    let mut scene = real_level("china_town");
-    scene.debug_set_frame_size(1280, 720);
-    scene.debug_pin_combat_mode(Some(false));
-    let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
-    assert!(scene.debug_teleport_body(hacker, 2652));
-    scene.debug_select(hacker);
-
-    let hex = scene.body(hacker).hex;
-    let center = scene.body(hacker).position;
-    let entry = scene.debug_add_world_drop(
+    for item in [
+        crate::logic::carried::Carried::Money(Some(500)),
         crate::logic::carried::Carried::Ammo {
             ammo: "standart_rifle_shell".to_owned(),
             count: Some(20),
         },
-        center,
-    );
-    // Тактический клик читает ввод только в ход игрока — см. денежный тест.
-    for _ in 0..400 {
-        if scene.player_side_has_the_turn() {
-            break;
-        }
-        scene.debug_pump_campaign(std::time::Duration::from_millis(50));
-    }
-    assert!(
-        scene.player_side_has_the_turn(),
-        "кампания дошла до хода игрока"
-    );
-    scene.debug_set_cursor_hex(Some(hex));
-    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
-    assert_eq!(
-        manager,
-        crate::logic::cursor_manager::CursorManager::Move,
-        "клик идёт тем менеджером, который выбрал кадр -- над дропом это Move"
-    );
-    scene.debug_tactical_click();
+    ] {
+        let mut scene = real_level("china_town");
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        scene.debug_select(hacker);
 
-    assert!(
-        scene.inventory.held.is_none(),
-        "вещь с земли кликом не поднимается: механики подбора кликом нет"
-    );
-    assert!(
-        scene.debug_world_drops().get(entry).is_some(),
-        "поднятая запись -- а точнее НЕподнятая -- на месте"
-    );
+        let hex = scene.body(hacker).hex;
+        let center = scene.body(hacker).position;
+        let entry = scene.debug_add_world_drop(item.clone(), center);
+        // Тактический клик читает ввод только в ход игрока: прокручиваем кампанию до своего хода (`debug_pump_campaign`).
+        for _ in 0..400 {
+            if scene.player_side_has_the_turn() {
+                break;
+            }
+            scene.debug_pump_campaign(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            scene.player_side_has_the_turn(),
+            "кампания дошла до хода игрока"
+        );
+        let before = scene.debug_money();
+        scene.debug_set_cursor_hex(Some(hex));
+        // Кадровая цепь перед кликом, как у рендера каждый кадр: [`Self::refresh_cursor_manager`] живёт на кадре, `handle_tactical_click` берёт уже выбранный им менеджер.
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            crate::logic::cursor_manager::CursorManager::Move,
+            "{item:?}: клик идёт тем менеджером, который выбрал кадр -- над дропом это Move"
+        );
+        scene.debug_tactical_click();
+
+        assert_eq!(scene.debug_money(), before, "{item:?}: кошелёк не тронут");
+        assert!(
+            scene.debug_world_drops().get(entry).is_some(),
+            "{item:?}: дроп так и лежит на земле"
+        );
+        assert!(
+            scene.inventory.held.is_none(),
+            "{item:?}: на курсор не встаёт"
+        );
+    }
 }
 
 /// Ход компьютера, камера показывает действие (занавес скрытого движения опущен, мир виден): HUD, иконки и лента скрыты полностью, как у оригинала (`GameScreen` рисует ровно одного активного ребёнка — `HiddenMovementScreen`, а он при опущенном занавесе невидим). На ходе игрока HUD виден.

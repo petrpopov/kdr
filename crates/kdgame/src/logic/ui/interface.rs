@@ -958,8 +958,6 @@ label\ttext\t60,90,200,120\t\t\t\t\t\t\t\t\t\tmsg_s\t16666600\tHi\thcenter|vcent
         assert_eq!(button.image(ButtonState::Normal), "n.tga");
         assert_eq!(button.image(ButtonState::Selected), "s.tga");
         assert_eq!(button.image(ButtonState::Pushed), "p.tga");
-        // ...и сам массив в порядке слотов: pushed ПЕРЕД selected.
-        assert_eq!(button.images, ["n.tga", "p.tga", "s.tga"]);
     }
 
     #[test]

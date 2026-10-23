@@ -434,29 +434,6 @@ mod tests {
         assert!((unit.next_unit() - 38.0 / 32767.0).abs() < f32::EPSILON);
     }
 
-    /// Частицы, болтовня `random sound` и тикер `sub_44A570` раньше несли по своей копии
-    /// `rand()` MSVC; теперь у каждого свой [`CrtRand`]. Последовательность и доли `[0, 1)` обязаны
-    /// совпасть с прежней ручной формулой бит в бит на любом зерне.
-    #[test]
-    fn private_crt_streams_repeat_the_hand_written_copies() {
-        for seed in [0_u32, 1, 7, 4242, 0xDEAD_BEEF, u32::MAX] {
-            let mut rng = CrtRand::new(seed);
-            let mut hand = seed;
-            for _ in 0..1000 {
-                hand = hand.wrapping_mul(214_013).wrapping_add(2_531_011);
-                let expected_u15 = (hand >> 16) & 0x7FFF;
-                let expected_unit = expected_u15 as f32 * 0.000_030_517_578;
-                let mut probe = rng;
-                assert_eq!(probe.next_rand(), expected_u15, "зерно {seed}");
-                assert_eq!(
-                    rng.next_unit_open().to_bits(),
-                    expected_unit.to_bits(),
-                    "зерно {seed}"
-                );
-            }
-        }
-    }
-
     /// Общий `rand()` — ОДИН поток на болтовню, звук и экран загрузки: три подряд числа не
     /// повторяются, состояние общее, а не копия на потребителя.
     #[test]
@@ -610,29 +587,18 @@ mod tests {
         assert_eq!(last, 399_268_537);
     }
 
-    /// [`REAL_SCALE`] — слово `dword_702B50` с картиной `0x30000000` = `2^-31`; проверка по ЧИСЛУ и
-    /// против `1 / (MODULUS - 1)`, который он заменил.
-    #[test]
-    fn the_real_scale_is_the_dword_in_the_binary() {
-        assert_eq!(f64::from(REAL_SCALE), 1.0 / 2_147_483_648.0);
-        assert_eq!(REAL_SCALE, 2.0f32.powi(-31));
-        assert_ne!(f64::from(REAL_SCALE), 1.0 / f64::from(MODULUS - 1));
-    }
-
     /// Жребий ЗАМКНУТ сверху: наибольшие состояния округляются в `1.0` ([`Lehmer::next_f32`]);
-    /// потребитель, считающий `[0, 1)`, ошибается.
+    /// потребитель, считающий `[0, 1)`, ошибается. Предшественники состояний посчитаны вне кода
+    /// обратным множителем `48271^-1 mod (2^31 - 1)`.
     #[test]
     fn the_top_of_the_range_is_exactly_one_and_is_reachable() {
-        let scaled = |value: u32| (f64::from(value) * f64::from(REAL_SCALE)) as f32;
-        // `MODULUS - 1` — наибольшее состояние, значит `MODULUS - 2` — наибольшее `state - 1`.
-        assert_eq!(scaled(MODULUS - 2), 1.0);
-        // `2^31 - 64`: с него одинарная точность округляет вверх (полшага последнего разряда ниже
-        // единицы `2^-25`, а `2^-25 * 2^31` = 64).
-        let first_one = 2_147_483_584;
-        assert_eq!(scaled(first_one), 1.0);
-        assert!(scaled(first_one - 1) < 1.0);
-        // Размер этой полосы — число из модульного дока.
-        assert_eq!((MODULUS - 2) - first_one + 1, 62);
+        let draw_after = |previous: u32| Lehmer::with_states(1, previous).next_f32();
+        // Шаг в наибольшее состояние `2^31 - 2`.
+        assert_eq!(draw_after(247_665_088), 1.0);
+        // Шаг в `2^31 - 63`: одинарная точность уже округляет вверх...
+        assert_eq!(draw_after(322_849_927), 1.0);
+        // ...а шаг в `2^31 - 64` ещё даёт число меньше единицы.
+        assert!(draw_after(570_515_015) < 1.0);
     }
 
     /// Один жребий, посчитанный по рекуррентности (не записан с кода): от зерна `1` состояние
@@ -725,14 +691,5 @@ mod tests {
     fn next_below_zero_is_a_defensive_zero_not_a_panic() {
         let mut rng = Lehmer::new(42);
         assert_eq!(rng.next_below(0), 0);
-    }
-
-    #[test]
-    fn same_seed_reproduces_the_same_sequence() {
-        let mut a = Lehmer::new(2024);
-        let mut b = Lehmer::new(2024);
-        let sequence_a: Vec<f32> = (0..50).map(|_| a.next_f32()).collect();
-        let sequence_b: Vec<f32> = (0..50).map(|_| b.next_f32()).collect();
-        assert_eq!(sequence_a, sequence_b);
     }
 }

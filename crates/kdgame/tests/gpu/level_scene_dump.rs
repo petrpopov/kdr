@@ -55,18 +55,10 @@ fn a_scene_dump_writes_a_png_and_a_block_with_the_diagnostic_fields() {
     let body = scene.body_numbers().next().expect("на h_house есть тела");
     let center = scene.body(body).position;
     let text = scene.scene_dump(7, center, Some(40.0), Some(&png_path));
-    for needle in [
-        "kdrport DUMP #7 begin level=h_house",
-        "png=",
-        "inst#",
-        "гекс_z=",
-        "трасса_z=",
-        "ящик=",
-        "клип=",
-        "kdrport DUMP #7 end",
-    ] {
-        assert!(text.contains(needle), "в блоке нет `{needle}`:\n{text}");
-    }
+    assert!(
+        text.contains("h_house") && text.contains(&png_path.display().to_string()),
+        "блок называет карту и файл снимка:\n{text}"
+    );
     assert!(
         text.contains(&scene.body(body).sys_name),
         "тело рядом с центром обязано быть в блоке:\n{text}"

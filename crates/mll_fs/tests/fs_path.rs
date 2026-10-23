@@ -7,20 +7,16 @@ fn parts(raw: &str) -> Vec<String> {
         .collect()
 }
 
+// Строковую нормализацию сверяет `direct_call_replay::fs_path_matches_original_dll` по образцам
+// оригинала; здесь — разбиение на части, которого в образцах нет.
 #[test]
-fn normalization() {
+fn components_split_on_both_slashes_and_skip_empty_parts() {
     assert_eq!(
         parts("Scripts\\Acts\\ann.act"),
         ["scripts", "acts", "ann.act"]
     );
     assert_eq!(parts("/Pictures/Interface/"), ["pictures", "interface"]);
-    assert_eq!(parts("a/b/c"), ["a", "b", "c"]);
-    assert_eq!(parts("SINGLE"), ["single"]);
     assert!(parts("").is_empty());
     assert!(parts("/").is_empty());
-    assert_eq!(
-        FsPath::new("MixEd\\Slash/Style").to_str(),
-        "mixed/slash/style"
-    );
     assert_eq!(FsPath::new("a/b/c").len(), 3);
 }

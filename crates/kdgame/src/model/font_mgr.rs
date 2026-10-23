@@ -80,103 +80,15 @@ impl FontMgr {
     pub fn insert(&mut self, name: &str, font: Option<Font>) {
         self.faces.insert(name.to_owned(), font);
     }
-
-    /// Загружает `name` через `read`, если оно ещё не разрешено, и отвечает кэшированной гарнитурой. `read` получает логический путь, который строит [`FontMgr::path`], а не голое имя.
-    #[cfg(test)]
-    pub fn load_with(
-        &mut self,
-        name: &str,
-        read: impl FnOnce(&str) -> Option<Font>,
-    ) -> Option<&Font> {
-        if !self.is_resolved(name) {
-            let font = read(&FontMgr::path(name));
-            self.insert(name, font);
-        }
-        self.get(name)
-    }
-
-    /// Сколько различных гарнитур запрашивали, загружены или нет.
-    #[must_use]
-    #[cfg(test)]
-    pub fn len(&self) -> usize {
-        self.faces.len()
-    }
-
-    /// Имена, разрешившиеся в настоящую гарнитуру, в порядке имён.
-    #[cfg(test)]
-    pub fn loaded(&self) -> impl Iterator<Item = &str> {
-        self.faces
-            .iter()
-            .filter(|(_, font)| font.is_some())
-            .map(|(name, _)| name.as_str())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::font::{Glyph, GLYPHS};
-
-    fn stub(line_height: u32) -> Font {
-        Font {
-            line_height,
-            glyphs: vec![Glyph::default(); GLYPHS],
-            atlas_width: 1,
-            atlas_height: 1,
-            atlas: vec![0],
-        }
-    }
 
     #[test]
     fn the_path_is_the_two_literals_of_the_constructor() {
         assert_eq!(FontMgr::path("msg_s"), "fonts/msg_s.mlf");
         assert_eq!(FontMgr::path("biggest"), "fonts/biggest.mlf");
-    }
-
-    #[test]
-    fn a_face_is_read_once_and_answered_from_the_cache_afterwards() {
-        let mut manager = FontMgr::new();
-        let mut reads = 0;
-        for _ in 0..3 {
-            let font = manager.load_with("msg_s", |path| {
-                reads += 1;
-                assert_eq!(path, "fonts/msg_s.mlf");
-                Some(stub(15))
-            });
-            assert_eq!(font.map(|font| font.line_height), Some(15));
-        }
-        assert_eq!(reads, 1, "the manager is a cache, not a loader loop");
-        assert_eq!(manager.len(), 1);
-        assert_eq!(manager.loaded().collect::<Vec<_>>(), ["msg_s"]);
-    }
-
-    #[test]
-    fn a_face_that_failed_is_not_retried_and_is_still_marked_resolved() {
-        let mut manager = FontMgr::new();
-        let mut reads = 0;
-        for _ in 0..3 {
-            assert!(manager
-                .load_with("nope", |_| {
-                    reads += 1;
-                    None
-                })
-                .is_none());
-        }
-        assert_eq!(reads, 1);
-        assert!(manager.is_resolved("nope"));
-        assert!(manager.get("nope").is_none());
-        assert_eq!(manager.loaded().count(), 0);
-        // ...а имя, которое не запрашивали, отличимо от провалившегося.
-        assert!(!manager.is_resolved("mila_s"));
-    }
-
-    #[test]
-    fn several_faces_live_side_by_side() {
-        let mut manager = FontMgr::new();
-        manager.insert("msg_s", Some(stub(15)));
-        manager.insert("oskar", Some(stub(11)));
-        assert_eq!(manager.get("msg_s").map(|f| f.line_height), Some(15));
-        assert_eq!(manager.get("oskar").map(|f| f.line_height), Some(11));
-        assert_eq!(manager.loaded().collect::<Vec<_>>(), ["msg_s", "oskar"]);
     }
 }

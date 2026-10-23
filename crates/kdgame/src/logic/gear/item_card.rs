@@ -248,8 +248,19 @@ mod tests {
             tp_cost\tCost:\t-\r\ntp_caliber\tCaliber:\t-\r\ntp_bquality\tMag:\t-\r\n\
             tp_baccuracy\tAcc:\t-\r\ntp_bdmg\tDmg:\t-\r\ntp_admg\tAdd:\t-\r\n\
             tp_shootbullets\tRate:\t-\r\ntp_shootmp\tMP:\t-\r\ntp_mp2reload\tReload:\t-\r\n\
-            tp_dmg_radius\tRadius:\t-\r\ndt_st\tst\t-\r\ndt_n\tn\t-\r\ndt_fl\tfl\t-\r\n";
+            tp_dmg_radius\tRadius:\t-\r\ntp_body\tBody:\t-\r\ntp_legs\tLegs:\t-\r\n\
+            tp_head\tHead:\t-\r\ntp_hands\tHands:\t-\r\n\
+            dt_st\tst\t-\r\ndt_n\tn\t-\r\ndt_fl\tfl\t-\r\n";
         StringTable::parse("str_res.txt", text.as_bytes()).expect("таблица разбирается")
+    }
+
+    /// Значение строки карточки по подписи, а не по номеру строки.
+    fn value<'a>(card: &'a ItemCard, label: &str) -> &'a str {
+        card.rows
+            .iter()
+            .find(|(l, _)| l == label)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_else(|| panic!("в карточке нет строки {label}"))
     }
 
     fn weapon_tables() -> ItemTables {
@@ -332,8 +343,8 @@ mod tests {
             .qty_in_auto_shot = 1;
         let card = item_card(&weapon("rifle"), &tables, &strings(), &UnitInvExtra::IMAGE)
             .expect("карточка");
-        assert_eq!(card.rows[9].1, "1/1/-");
-        assert_eq!(card.rows[10].1, "90/36/-");
+        assert_eq!(value(&card, "Rate:"), "1/1/-");
+        assert_eq!(value(&card, "MP:"), "90/36/-");
     }
 
     /// Делители снапа и очереди — строки `unit_inv.txt`, а не значения образа: с делителями 4 и 3 винтовка в 90 стоит 22 снапом и 30 очередью, как в бою ([`shot::mp_cost`]). ⛔ Краснеет на зашитых 2.5/1.5.
@@ -346,7 +357,7 @@ mod tests {
         };
         let card =
             item_card(&weapon("rifle"), &weapon_tables(), &strings(), &modded).expect("карточка");
-        assert_eq!(card.rows[10].1, "90/22/30");
+        assert_eq!(value(&card, "MP:"), "90/22/30");
     }
 
     #[test]
@@ -363,9 +374,10 @@ mod tests {
                 },
                 strength: 10,
                 weight: 5.0,
+                // Все четыре зоны разные: перепутанные колонки видны по значению.
                 body: 0.8,
                 legs: 0.9,
-                hands: 0.8,
+                hands: 0.7,
                 head: 1.4,
                 armor_type: "flame".to_owned(),
                 rear_amplify: 1.7,
@@ -380,7 +392,16 @@ mod tests {
         )
         .expect("карточка");
         assert_eq!(card.rows[0], ("Str:".to_owned(), "10".to_owned()));
-        assert_eq!(card.rows[1].1, "5", "вес 5.0 печатается как 5");
+        assert_eq!(value(&card, "Weight:"), "5", "вес 5.0 печатается как 5");
+        assert_eq!(
+            [
+                value(&card, "Body:"),
+                value(&card, "Legs:"),
+                value(&card, "Hands:"),
+                value(&card, "Head:"),
+            ],
+            ["0.8", "0.9", "0.7", "1.4"]
+        );
     }
 
     #[test]

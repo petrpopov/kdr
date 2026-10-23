@@ -617,39 +617,6 @@ fn bik14_skin_matches_the_documented_control_values() {
     assert_eq!(skin.bone_names().len(), 37);
 }
 
-/// The two shipped `Vehicles/chmo.SKIN` and `.../reactor_small.SKIN` legacy-text files, read
-/// individually so a failure here points straight at one specific file rather than only showing up
-/// as a changed count in the whole-corpus test.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn the_two_shipped_legacy_text_files_are_rejected_by_path() {
-    let base = game_dir().join("Data_unpacked");
-    let candidates = [
-        base.join("datavz/Animations/Skins/Vehicles/chmo.SKIN"),
-        base.join("kdr_animations/Animations/anims/items/reactor_small.SKIN"),
-    ];
-    let mut checked = 0usize;
-    for path in candidates {
-        let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("skip: {} unavailable", path.display());
-            continue;
-        };
-        checked += 1;
-        let error = Skin::parse(&path.to_string_lossy(), &bytes)
-            .expect_err("legacy-text-magic file must not parse as SKN2");
-        match error.kind {
-            SkinErrorKind::UnrecognizedMagic { got } => assert_eq!(&got, b"Skin "),
-            other => panic!(
-                "{}: expected UnrecognizedMagic, got {other:?}",
-                path.display()
-            ),
-        }
-    }
-    if checked == 0 {
-        eprintln!("skip: neither legacy-text .SKIN file is available");
-    }
-}
-
 // Legacy бинарный `"SKIN\0"` (72 шипнутых файла; 8 `item_model` drop-скинов + `What_is`): раскладка
 // закреплена `recon/annotations/kdgame-kdr102.jsonl` ({ДИЗ 0x456280/0x456190/0x456070}, транскод
 // {ПСК 0x454B60} + {ДИЗ 0x452450..0x452CD0}) и побайтно провалидирована проходчиком по всем 72

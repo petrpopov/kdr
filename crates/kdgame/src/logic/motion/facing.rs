@@ -239,18 +239,7 @@ mod tests {
         );
     }
 
-    /// Сам инвариант: сохранённое = курс + 90 градусов, тело, идущее вдоль `+X`, хранит `pi/2`. Ловит прежнее `delta.y.atan2(delta.x)` (хранило `0`).
-    #[test]
-    fn a_step_along_plus_x_stores_ninety_degrees() {
-        let stored = facing_from_heading(Vec2::new(1.0, 0.0));
-        assert!(
-            same_angle(stored, FRAC_PI_2),
-            "walking +X must store pi/2, got {stored}"
-        );
-        assert_forward(stored.to_degrees(), Vec2::new(1.0, 0.0), "walking +X");
-    }
-
-    /// Остальные три четверти, чтобы мутация ЗНАКА сдвига (`-pi/2` вместо `+pi/2`, не совпадающая ни в одной) не прошла на одном образце.
+    /// Сам инвариант: сохранённое = курс + 90 градусов, на всех четырёх осях (тело, идущее вдоль `+X`, хранит `pi/2`), чтобы мутация ЗНАКА сдвига (`-pi/2` вместо `+pi/2`) не прошла.
     #[test]
     fn every_axis_step_stores_its_heading_plus_ninety_degrees() {
         for (delta, heading_degrees) in [

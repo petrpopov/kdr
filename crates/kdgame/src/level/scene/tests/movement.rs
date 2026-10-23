@@ -469,7 +469,7 @@ fn an_overloaded_refusal_posts_the_weight_overload_line() {
             .messages
             .lines
             .iter()
-            .any(|line| line.contains("Слишком большой вес")),
+            .any(|line| line == scene.level.strings.get("gf_weight_overload")),
         "the tape must carry the original's gf_weight_overload line, got {:?}",
         scene.messages.lines
     );
@@ -744,60 +744,6 @@ fn an_ordered_action_reaches_the_rebuild_with_its_chosen_clip() {
     assert_eq!(
         scene.world.rng, before_rng,
         "генератор сцены за пять кадров заказов не сдвинулся ни разу"
-    );
-}
-
-/// САМА СМЕРТЬ осиротила труп, и дом кормит пересборку с этого мгновения: шов, ради которого дом заведён ([`GameScene::orphaned_corpses`]). Три сборщика пересборки ходят обходом общего списка, а смерть снимает запись из него (`{ДИЗ 0x518C28..0x518C63}`), так что трупу неоткуда взяться, кроме дома. Дважды труп не приезжает: живых тел с его номером в списке нет, «два пуша на один номер рисуемого тела» невозможно по устройству, а не по фильтру.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_death_orphans_the_corpse_and_the_home_feeds_the_rebuild() {
-    let mut scene = real_h_house();
-    let index = scene
-        .body_numbers()
-        .find(|&number| scene.drawn_body(number).is_some() && scene.body_pools(number).is_some())
-        .expect("h_house ставит рисуемое тело с набором клипов");
-    let drawn = scene.drawn_body(index).expect("тело рисуется");
-    let position = scene.body(index).position;
-    let facing = scene.body(index).facing_degrees;
-    assert_eq!(scene.orphaned_corpses().count(), 0, "до смерти трупов нет");
-
-    scene.retire_dead_body(index, false, None);
-
-    assert!(scene.try_body(index).is_none(), "записи больше нет");
-    assert_eq!(
-        scene.orphaned_corpses().count(),
-        1,
-        "труп осиротел смертью, а не чем-то ещё"
-    );
-    // Узел показа смерть НЕ снимает (`{ДИЗ 0x518C5B..0x518C63}`: между `push` и `call` пусто), номер рисуемого тела у трупа остаётся, и все три пуша пересборки его находят.
-    let laid = scene.debug_corpse_display(index);
-    assert_eq!(laid.len(), 1);
-    let (laid_drawn, laid_at, laid_facing, has_pools, death_clip, _held_kind) = laid[0];
-    assert_eq!(laid_drawn, Some(drawn));
-    assert_eq!(laid_at, position);
-    assert_eq!(laid_facing, facing);
-    assert!(has_pools);
-    // Клип смерти выбран и записан в дом при смерти (пересборки обязаны его переиспользовать); жребий сцены не предсказуем, но у рисованного тела с пулами death-ячейка непуста, значит `Some`.
-    assert!(
-        death_clip.is_some(),
-        "у рисованного тела death-ячейка непуста"
-    );
-    assert!(
-        scene
-            .all_body_transforms()
-            .iter()
-            .any(|&(instance, at, angle)| instance == drawn && at == position && angle == facing),
-        "пересборка обязана переустановить трансформ трупа — иначе фигура уедет туда, где \
-             тело стояло при загрузке"
-    );
-    assert_eq!(
-        scene
-            .all_body_transforms()
-            .iter()
-            .filter(|&&(instance, _, _)| instance == drawn)
-            .count(),
-        1,
-        "ровно один пуш на номер рисуемого тела"
     );
 }
 

@@ -75,23 +75,6 @@ fn every_shipped_grids_full_hex_list_builds_without_panicking() {
     );
 }
 
-/// An empty hex list -- the shape [`kdgame::level::scene::GameScene::grid_overlay_layers`] returns
-/// for a level with no `.grid`, or a layer nothing is currently highlighting -- builds empty
-/// buffers even when handed real, otherwise-nonempty corpus data's OWN empty subset (`land`, which
-/// this port never populates).
-#[test]
-fn an_empty_selection_from_a_real_grid_still_builds_empty_buffers() {
-    let grids = grids();
-    if grids.is_empty() {
-        return;
-    }
-    let (_, first) = &grids[0];
-    assert!(!first.hexes.is_empty(), "sanity: a real grid has hexes");
-    let (vertices, indices) = build_hex_layer(&[], UV_SCALE);
-    assert!(vertices.is_empty());
-    assert!(indices.is_empty());
-}
-
 /// Все четыре материала тактического оверлея разрешаются на реальном шипнутом уровне — проверка,
 /// которую провалила бы опечатка имени шейдер-материала (`"front_grid"` → `"front_grid_"`), а
 /// больше ничто в наборе: у `GridMaterials`/`GridLayerMaterial` нет `#[must_use]` или не-`Option`

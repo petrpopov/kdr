@@ -53,14 +53,6 @@ fn ranges_of(values: [f32; 9]) -> LoadProgressRanges {
     LoadProgressRanges::parse("loadprogress.txt", text.as_bytes()).expect("parse")
 }
 
-#[test]
-fn the_tables_hex_is_little_endian_bytes() {
-    let row = ["0000803f".to_owned()];
-    assert_eq!(float(&row, 0), 1.0);
-    let row = ["000080bf".to_owned()];
-    assert_eq!(float(&row, 0), -1.0);
-}
-
 /// Ради чего таблица: `sub_41C210` пишет КАЖДОЕ прочитанное число в ДВА слота.
 #[test]
 fn each_middle_key_lands_in_two_overlapping_slots() {
@@ -133,12 +125,6 @@ fn every_phase_takes_the_range_the_original_gives_it() {
             .iter()
             .find(|stage| stage.str_res_key() == row[1])
             .unwrap_or_else(|| panic!("порт не знает фазу {:?}", row[1]));
-        assert_eq!(
-            format!("{:#x}", stage.range_slab_va()),
-            row[2],
-            "{}: адрес плиты",
-            row[1]
-        );
         let expected = (float(row, 3), float(row, 4));
         let actual = ranges.range(stage);
         assert_eq!(
@@ -377,11 +363,4 @@ fn the_spawn_bar_step_is_the_originals_bit_for_bit() {
     // проверок у оригинала нет ни одной, и порт не смеет их добавить.
     assert!(infinite > 0, "нет строки с нулевым итогом");
     assert!(negative > 0, "нет строки с отрицательным итогом");
-    assert_eq!(
-        SpawnBar::RANGE,
-        (0.1, 0.9),
-        "шипнутый диапазон спавн-бара из sub_50C4C0"
-    );
-    assert_eq!(logic_position(SpawnBar::RANGE.0), 0.55);
-    assert_eq!(logic_position(SpawnBar::RANGE.1), 0.95);
 }

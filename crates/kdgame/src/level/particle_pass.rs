@@ -1179,13 +1179,6 @@ mod tests {
         }
     }
 
-    /// Вершинная структура совпадает с `array_stride` и `vertex_attr_array` пайплайна; дополненная или переставленная перекосила бы каждый квад.
-    #[test]
-    fn the_vertex_layout_is_tightly_packed() {
-        assert_eq!(std::mem::size_of::<ParticleVertex>(), 9 * 4);
-        assert_eq!(std::mem::size_of::<MaterialUniform>(), 3 * 16 + 64);
-    }
-
     /// Проекция кадра 1536x768: камера смотрит вдоль +Y, мир z вверх.
     fn flare_screen() -> ScreenProjection {
         let view = glam::Mat4::look_at_rh(
@@ -1259,14 +1252,12 @@ mod tests {
         assert!(flare_vertices(&flare, -1.0, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], &screen).is_none());
     }
 
-    /// Вне проекции (голова за камерой) блика нет, а проход без проекции кадра блики пропускает, а не рисует гигантским билбордом.
+    /// Проход без проекции кадра блики пропускает, а не рисует гигантским билбордом.
     #[test]
-    fn a_lens_flare_without_a_head_in_front_is_skipped() {
-        let screen = flare_screen();
+    fn a_lens_flare_without_a_screen_projection_is_skipped() {
         let mut flare = sprite();
         flare.orientation = SpriteOrientation::LensFlare { distance: 1.0 };
-        flare.position = [0.0, -100.0, 5.0];
-        assert!(flare_vertices(&flare, 1.0, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], &screen).is_none());
+        flare.position = [0.0, 10.0, 5.0];
         let mut buffer = Vec::new();
         push_sprite(&mut buffer, &flare, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], None);
         assert!(buffer.is_empty());

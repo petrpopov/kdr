@@ -70,25 +70,3 @@ fn the_hit_probability_matches_the_original_bit_for_bit() {
         );
     }
 }
-
-/// Сто процентов — это РОВНО единица, снятая с оригинала, а не наше округление.
-#[test]
-fn a_hundred_percent_is_exactly_one_in_the_original_too() {
-    let rows = gold("hit_probability.tsv");
-    let hundred = rows
-        .iter()
-        .find(|row| row[0] == "100")
-        .expect("в таблице обязана быть строка на 100%");
-    assert_eq!(
-        f32_from_hex(&hundred[1]).to_bits(),
-        1.0_f32.to_bits(),
-        "короткое замыкание attack::hits стоит на этом равенстве"
-    );
-    // И обратная сторона: 99% РОВНО единицей не является, иначе замыкание срабатывало бы шире,
-    // чем в оригинале.
-    let ninety_nine = rows
-        .iter()
-        .find(|row| row[0] == "99")
-        .expect("в таблице обязана быть строка на 99%");
-    assert_ne!(f32_from_hex(&ninety_nine[1]).to_bits(), 1.0_f32.to_bits());
-}

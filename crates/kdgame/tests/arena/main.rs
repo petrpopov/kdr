@@ -8,7 +8,6 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-mod camera;
 mod duel;
 mod god;
 mod lane;
@@ -202,31 +201,4 @@ fn robots() {
         "полигон нашёл нарушения:\n{}",
         bad.join("\n")
     );
-}
-
-/// Зонд: длина самой длинной ровной полосы на нескольких картах — выбор [`DEFAULT_LEVEL`].
-#[test]
-#[ignore = "полигон: python3 tools/arena.py"]
-fn probe_lanes() {
-    let assets = Rc::new(kdgame::data::Assets::new(common::game_dir()));
-    for level in [
-        "h_house",
-        "freezone",
-        "china_town",
-        "redhot",
-        "cityhall",
-        "police_dept",
-        "science",
-        "lift",
-    ] {
-        let Ok(scene) = kdgame::level::scene::GameScene::load(Rc::clone(&assets), level) else {
-            eprintln!("{level}: не загрузился");
-            continue;
-        };
-        let lane = scene.debug_grid().and_then(lane::longest_lane);
-        eprintln!(
-            "{level}: полоса {:?}",
-            lane.map(|lane| (lane.hexes.len(), lane.length(), lane.step, lane.hexes[0]))
-        );
-    }
 }

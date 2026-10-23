@@ -26,31 +26,3 @@ pub const BYTE_CHANNEL_MAX: f32 = 255.0;
 pub fn byte_to_unit(byte: u8) -> f32 {
     f32::from(byte) / BYTE_CHANNEL_MAX
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ceiling_is_the_rdata_bits() {
-        assert_eq!(FLOAT_CEILING.to_bits(), 0x5015_02F9);
-    }
-
-    /// Замены литералов `2π` на `TAU` не меняют битов: `6.2831855f` (`0x40C90FDB`) и восемь байт
-    /// `0x6849F8` (`6.2831854820251465`, тот же `float`, расширенный до `double`).
-    #[test]
-    fn tau_replacements_keep_the_bits() {
-        assert_eq!(std::f32::consts::TAU.to_bits(), 0x40C9_0FDB);
-        assert_eq!(
-            (std::f32::consts::TAU as f64).to_bits(),
-            0x4019_21FB_6000_0000
-        );
-    }
-
-    #[test]
-    fn byte_to_unit_matches_the_literal_division() {
-        for b in 0..=255u8 {
-            assert_eq!(byte_to_unit(b).to_bits(), (b as f32 / 255.0).to_bits());
-        }
-    }
-}

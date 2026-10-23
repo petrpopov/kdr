@@ -193,10 +193,30 @@ mod tests {
     }
 
     #[test]
-    fn trace_type_option_names() {
-        assert_eq!(TraceType::Cursor.option_name(), "cursoropaque");
-        assert_eq!(TraceType::Visibility.option_name(), "visibilityopaque");
-        assert_eq!(TraceType::Physics.option_name(), "physicsopaque");
+    fn each_opaque_option_of_the_material_hides_the_piece_from_its_own_trace_only() {
+        // Ключ материала `<вид>opaque = 0` делает кусок прозрачным только для своего вида луча.
+        let all = [TraceType::Cursor, TraceType::Visibility, TraceType::Physics];
+        for (key, own) in [
+            ("cursoropaque", TraceType::Cursor),
+            ("visibilityopaque", TraceType::Visibility),
+            ("physicsopaque", TraceType::Physics),
+        ] {
+            let mut options = OptionSet::new();
+            options.entries.push((
+                key.into(),
+                OptionValue::Scalar {
+                    tag: 1,
+                    bytes: [0, 0, 0, 0],
+                },
+            ));
+            for trace_type in all {
+                assert_eq!(
+                    MeshPiece::is_opaque_to(Some(&options), trace_type),
+                    trace_type != own,
+                    "{key}=0, луч {trace_type:?}"
+                );
+            }
+        }
     }
 
     #[test]

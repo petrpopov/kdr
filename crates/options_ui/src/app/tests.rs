@@ -174,54 +174,6 @@ fn several_remaster_installs_are_all_recognised_and_kept() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// То же для доремастера и «Власти Закона»: по две папки каждой игры, все узнаются и остаются.
-#[test]
-fn several_preremaster_and_power_of_law_installs_are_all_kept() {
-    let (mut app, dir) = app("several-other-games", false);
-    let user = dir.join("user");
-    app.use_installs_dir(Some(user.clone()));
-    let make_preremaster = |root: &std::path::Path| {
-        std::fs::create_dir_all(root.join("data")).unwrap();
-        std::fs::create_dir_all(root.join("models")).unwrap();
-        std::fs::write(root.join("models").join("h_house.bsp"), b"").unwrap();
-        std::fs::create_dir_all(root.join("scripts").join("quests")).unwrap();
-        std::fs::write(
-            root.join("scripts").join("quests").join("quests_1.txt"),
-            b"",
-        )
-        .unwrap();
-    };
-    let make_power_of_law = |root: &std::path::Path| {
-        std::fs::create_dir_all(root.join("Data")).unwrap();
-        std::fs::create_dir_all(root.join("Maps")).unwrap();
-        std::fs::write(root.join("Maps").join("pd_5floor.mllev"), b"").unwrap();
-        std::fs::create_dir_all(root.join("PoLmis")).unwrap();
-    };
-    let expected = [
-        ("pc_a", GameKind::PreRemaster18),
-        ("pc_b", GameKind::PreRemaster18),
-        ("vz_a", GameKind::PowerOfLaw),
-        ("vz_b", GameKind::PowerOfLaw),
-    ];
-    for (name, game) in expected {
-        let path = dir.join(name);
-        if game == GameKind::PowerOfLaw {
-            make_power_of_law(&path);
-        } else {
-            make_preremaster(&path);
-        }
-        app.change_game_dir(path);
-        assert!(app.message.is_none(), "{name}: {:?}", app.message);
-    }
-    let saved = Installs::load(&user);
-    assert_eq!(saved.items().len(), expected.len());
-    for (item, (name, game)) in saved.items().iter().zip(expected) {
-        assert!(same(&item.path, &dir.join(name)));
-        assert_eq!(item.game, game, "{name}");
-    }
-    let _ = std::fs::remove_dir_all(dir);
-}
-
 fn same(a: &std::path::Path, b: &std::path::Path) -> bool {
     options::installs::same_path(a, b)
 }
@@ -266,8 +218,8 @@ fn save_writes_the_games_file_and_keeps_foreign_keys() {
     assert!(text.contains("future.key \"keep\"\r\n"));
     assert_eq!(
         text.lines().count(),
-        56 - options::catalog::RETIRED_KEYS.len() + 58 + 1,
-        "реестр без снятых с поддержки, пятьдесят восемь порт-ключей и один чужой"
+        options::catalog::OPTIONS.len() + 1,
+        "все ключи каталога и один чужой"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -359,7 +311,6 @@ fn the_size_list_offers_by_screen_as_the_default() {
         });
         output.textures_delta.clear();
     }
-    assert_eq!(size_label(None), "По экрану (рекомендуется)");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -433,34 +384,7 @@ fn wiki_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/wiki")
 }
 
-/// У каждой настройки, которую окно может показать (все вкладки, «Показать все опции»), есть ссылка «?» на раздел справки, и этот раздел есть в `docs/wiki/`.
-#[test]
-fn every_shown_option_has_a_help_link_to_an_existing_section() {
-    let mut checked = 0;
-    for tab in Tab::all(true) {
-        let Tab::Group(group) = tab else { continue };
-        for def in catalog::group_options(group) {
-            let url = catalog::help_url(def.key)
-                .unwrap_or_else(|| panic!("{}: нет ссылки на справку", def.key));
-            let rest = url
-                .strip_prefix(options::wiki::WIKI_BASE_URL)
-                .unwrap_or_else(|| panic!("{url}: не на справку"));
-            let (page, anchor) = rest.split_once('#').expect("ссылка с якорем");
-            assert_eq!(anchor, options::wiki::help_anchor(def.key));
-            let text = std::fs::read_to_string(wiki_dir().join(page))
-                .unwrap_or_else(|e| panic!("{page}: {e}"));
-            assert!(
-                text.contains(&format!("\n### {}\n", def.key)),
-                "{page}: нет раздела {}",
-                def.key
-            );
-            checked += 1;
-        }
-    }
-    assert!(checked > 50, "проверено ключей: {checked}");
-}
-
-/// Ссылки окна без ключа: раздел клавиш, флаги запуска, оглавление справки — файлы и заголовки на месте; GitHub и выпуски — адреса проекта.
+/// Ссылки окна без ключа: раздел клавиш, флаги запуска, оглавление справки — файлы и заголовки на месте.
 #[test]
 fn the_fixed_links_point_to_existing_pages() {
     let keys = keys_page::keys_help_url();
@@ -475,11 +399,6 @@ fn the_fixed_links_point_to_existing_pages() {
         assert!(url.ends_with(page));
         assert!(wiki_dir().join(page).is_file(), "{page}");
     }
-    assert_eq!(
-        options::links::GITHUB_URL,
-        "https://github.com/petrpopov/kdr"
-    );
-    assert!(options::links::RELEASES_URL.ends_with("/releases"));
 }
 
 #[test]

@@ -643,20 +643,6 @@ DialogScreen\twidget\t0,0,640,200\r\n";
     }
 
     #[test]
-    fn the_gate_is_the_loading_screen_and_nothing_else() {
-        let mut screens = Screens::new();
-        assert!(ScriptSceneMode::gate_open(screens));
-        // Каждый экран, который моделирует порт, — другой, и ни один не закрывает ворота.
-        for state in GameScreenState::ALL {
-            screens.show(state);
-            assert!(
-                ScriptSceneMode::gate_open(screens),
-                "{state:?} is not `LoadingScreen`"
-            );
-        }
-    }
-
-    #[test]
     fn a_resize_moves_the_curtains_with_the_window() {
         let (mut sheet, mut screens) = (hud(), Screens::new());
         let mut mode = ScriptSceneMode::new();

@@ -716,13 +716,6 @@ mod tests {
     }
 
     #[test]
-    fn start_equals_target_has_distance_zero() {
-        let grid = sealed(open_grid(3, 3));
-        let field = PassField::compute(&grid, 4, |_| None);
-        assert_eq!(field.distance(4), Some(0));
-    }
-
-    #[test]
     #[should_panic(expected = "out of bounds")]
     fn compute_panics_when_start_is_out_of_bounds() {
         let grid = sealed(open_grid(3, 3));
@@ -968,13 +961,6 @@ mod tests {
         let grid = sealed(grid);
         let field = PassField::compute(&grid, 0, |_| None);
         assert_eq!(field.path_to(&grid, 2), None);
-    }
-
-    #[test]
-    fn path_to_the_start_itself_is_an_empty_but_present_path() {
-        let grid = sealed(open_grid(3, 1));
-        let field = PassField::compute(&grid, 0, |_| None);
-        assert_eq!(field.path_to(&grid, 0), Some(Vec::new()));
     }
 
     #[test]

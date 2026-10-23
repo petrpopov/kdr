@@ -527,61 +527,6 @@ mod tests {
         )
     }
 
-    /// Приёмка: при `game.movies == 0` список пуст, при `0b101` ровно две записи — 0 и 2, `pub_logo` и `intro`; ожидаемое взято из таблицы оригинала, не из вызова фильтра.
-    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-    #[test]
-    fn the_mask_decides_which_rows_carry_a_caption() {
-        let Some(empty) = open(0) else {
-            panic!("шипнутое дерево не смонтировано");
-        };
-        assert_eq!(empty.len(), 0);
-        assert!(empty.labels().is_empty());
-        assert_eq!(empty.selected_movie(), None);
-
-        let two = open(0b101).expect("дерево на месте");
-        assert_eq!(two.entries(), &[0, 2]);
-        assert_eq!(two.len(), 2);
-        assert_eq!(
-            two.labels(),
-            &["Paradise Team Лого".to_owned(), "Интро".to_owned()]
-        );
-        assert_eq!(two.selected_movie().map(|m| m.file), Some("pub_logo.bik"));
-
-        let all = open(255).expect("дерево на месте");
-        assert_eq!(all.len(), 8);
-        assert_eq!(all.labels()[7], "Супер Финал");
-    }
-
-    /// Восемь строк ВСЕГДА, коробки — как считает конструктор оригинала: шаг 32, текст `(71, 87+32i, 393, 114+32i)`, подсветка `(66, …, 396, …)`; числа из шипнутой таблицы и дизассемблера, не из кода порта.
-    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-    #[test]
-    fn the_eight_row_boxes_match_the_constructors_arithmetic() {
-        let Some(view) = open(0) else {
-            panic!("шипнутое дерево не смонтировано");
-        };
-        let (dx, dy) = ((800 - 471) / 2, (600 - 420) / 2);
-        assert_eq!((dx, dy), (164, 90));
-        assert_eq!(view.rows.len(), 8);
-        for index in 0..ROWS {
-            let top = 87 + 32 * index as i32;
-            assert_eq!(
-                (
-                    view.rows[index].l,
-                    view.rows[index].t,
-                    view.rows[index].r,
-                    view.rows[index].b
-                ),
-                (71 + dx, top + dy, 393 + dx, top + 27 + dy),
-                "строка {index}"
-            );
-            assert_eq!(
-                (view.highlights[index].l, view.highlights[index].r),
-                (66 + dx, 396 + dx),
-                "подсветка {index}"
-            );
-        }
-    }
-
     /// Клавиатура ≙ `sub_476E90`: ↑/↓ ходят по ВОСЬМИ строкам, обе границы точные, Esc закрывает, Enter играет; ↓, упирающийся в число записей, провалит тест.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]

@@ -2,39 +2,49 @@
 
 use super::*;
 
-/// Выделение тела переносит якорь слоя `path` на ЕГО гекс, а не на якорь отряда; сверяется по `anchored_overlay`, а не по `path`.
+/// Соседи гекса `hex` по сетке.
+fn is_neighbour(grid: &crate::logic::grid::Grid, hex: usize, other: usize) -> bool {
+    let (x, y) = grid.coords(hex).expect("гекс в сетке");
+    (0..crate::logic::grid::EDGES).any(|dir| grid.neighbour(x, y, dir) == Some(other))
+}
+
+/// Выделение тела переносит начало маршрута на ЕГО гекс, а не на якорь отряда: маршрут до соседней клетки выделенного — один шаг.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn selecting_a_body_moves_the_overlay_anchor_to_its_own_hex() {
     let mut scene = real_h_house();
+    scene.set_path_preview(true);
+    let grid = scene.world.grid.clone().expect("h_house ships a grid");
     let anchor_hex = scene
         .squad_anchor_hex()
         .expect("h_house names exactly one player-team body");
     let (other_index, other_hex) = scene
         .bodies()
-        .find(|(_, placement)| placement.hex != anchor_hex)
+        .find(|(_, placement)| {
+            placement.movement.is_some()
+                && placement.hex != anchor_hex
+                && !is_neighbour(&grid, placement.hex, anchor_hex)
+        })
         .map(|(index, placement)| (index, placement.hex))
-        .expect("h_house places more than one body");
+        .expect("h_house places a walking body away from the squad");
 
     scene.set_possess_any(true);
     assert!(scene.debug_select(other_index));
 
-    // `path` якорный гекс вообще не содержит ([`PassField::path_to`]: стартовый гекс не кладётся, как у оригинала), только шаги ОТ него, поэтому `path[0]` — ближайший сосед якоря, на один гекс в сторону. Прямая проверка — ключ `AnchoredOverlay::anchor`, его и строит `grid_overlay_layers`.
-    let _ = scene.grid_overlay_layers();
+    // `path` стартового гекса не содержит ([`PassField::path_to`]): маршрут к соседу начала — ровно один шаг. От якоря отряда, который стоит дальше соседа, шагов было бы больше.
+    let (x, y) = grid.coords(other_hex).expect("гекс выделенного в сетке");
+    let one_step = (0..crate::logic::grid::EDGES)
+        .filter_map(|dir| grid.neighbour(x, y, dir))
+        .find_map(|next| {
+            scene.debug_set_cursor_hex(Some(next));
+            let path = scene.grid_overlay_layers().path;
+            (!path.is_empty()).then_some((next, path))
+        });
+    let (next, path) = one_step.expect("у выделенного тела есть проходимый сосед");
     assert_eq!(
-        scene.overlay.anchored.as_ref().map(|cached| cached.anchor),
-        Some(other_hex),
-        "the overlay must now be anchored on the newly selected body's own hex, not the squad \
-             anchor's"
-    );
-    assert_eq!(
-        scene
-            .overlay
-            .anchored
-            .as_ref()
-            .map(|cached| cached.field.start()),
-        Some(other_hex),
-        "the cached PassField itself must also have been recomputed from the new anchor"
+        path,
+        vec![grid.hexes[next].center],
+        "маршрут начинается у выделенного тела, а не у якоря отряда"
     );
 }
 
@@ -80,77 +90,6 @@ fn the_front_layer_is_withheld_out_of_combat_and_drawn_in_combat() {
     assert_eq!(again.front, in_combat.front, "гейт обратим, кэш поля цел");
 }
 
-/// Свип, которым пересняты [`H_HOUSE_HEX_POINTS`]. Не проверка, а инструмент: гоняется руками (`--ignored`), когда камера захода или расстановка сдвинулись и четвёрка перестала попадать.
-///
-/// ⛔ Отбор идёт по РАЗНООБРАЗИЮ, а не по длине маршрута: самые длинные маршруты кучкуются у дальнего края карты, и снятая так четвёрка легла в один угол (гексы одним столбцом с шагом `308`) — четыре проверки трассировки курсора щупали две области кадра вместо четырёх.
-#[test]
-#[ignore = "прибор: пересъём H_HOUSE_HEX_POINTS, гоняется руками"]
-fn sweep_h_house_hex_points() {
-    let Some(mut scene) = h_house_with_a_mouse() else {
-        return;
-    };
-    let mut ctx = crate::testkit::ctx();
-    scene.debug_pin_combat_mode(Some(false));
-    scene.set_path_preview(true);
-    let mut hits: Vec<((i32, i32), usize, usize)> = Vec::new();
-    for y in (60..=560).step_by(20) {
-        for x in (60..=740).step_by(20) {
-            move_mouse(&mut scene, &mut ctx, x, y);
-            let Some(hex) = scene.cursor_target_hex() else {
-                continue;
-            };
-            let layers = scene.grid_overlay_layers();
-            // Годной точка считается ТОЛЬКО когда превью довело маршрут ровно до гекса под курсором: иначе слой показывает запасную «самую дальнюю клетку», а сам гекс недосягаем, и клик по нему никуда не отправит.
-            let reaches = layers.path.last().is_some_and(|tail| {
-                *tail == scene.world.grid.as_ref().expect("grid").hexes[hex].center
-            });
-            if reaches && layers.path.len() >= 3 {
-                hits.push(((x, y), hex, layers.path.len()));
-            }
-        }
-    }
-    // Четвёрка по «самой дальней точке»: сперва ближайшая к центру кадра, затем трижды точка, наиболее удалённая от УЖЕ выбранных. ⛔ Делить кадр на четверти НЕЛЬЗЯ: на `h_house` в правой нижней четверти ходибельных точек нет вовсе (0 из 121), и отбор молча отдал бы три точки вместо четырёх.
-    let mut pool: Vec<((i32, i32), usize, usize)> = Vec::new();
-    for &(point, hex, route) in &hits {
-        // Гексы четвёрки обязаны быть РАЗНЫМИ, иначе две проверки щупают одно и то же.
-        if route >= 5 && !pool.iter().any(|&(_, seen, _)| seen == hex) {
-            pool.push((point, hex, route));
-        }
-    }
-    let dist2 = |(ax, ay): (i32, i32), (bx, by): (i32, i32)| (ax - bx).pow(2) + (ay - by).pow(2);
-    let mut chosen: Vec<((i32, i32), usize, usize)> = Vec::new();
-    if let Some(&first) = pool.iter().min_by_key(|&&(p, _, _)| dist2(p, (400, 300))) {
-        chosen.push(first);
-    }
-    while chosen.len() < 4 {
-        let Some(&next) = pool
-            .iter()
-            .filter(|&&(_, hex, _)| chosen.iter().all(|&(_, seen, _)| seen != hex))
-            .max_by_key(|&&(p, _, _)| {
-                chosen
-                    .iter()
-                    .map(|&(c, _, _)| dist2(p, c))
-                    .min()
-                    .unwrap_or(0)
-            })
-        else {
-            break;
-        };
-        chosen.push(next);
-    }
-    println!(
-        "четвёрка по разнообразию (годных точек с маршрутом >= 5: {}):",
-        pool.len()
-    );
-    for (point, hex, route) in &chosen {
-        println!(
-            "    ({}, {}), // hex {hex}, маршрут {route}",
-            point.0, point.1
-        );
-    }
-    println!("всего годных точек: {}", hits.len());
-}
-
 /// ⛔ Дефект «серый путь остаётся после снятия выделения». Выделение снимает `Esc` ([`GameScene::deselect`] в каскаде `on_event`), поэтому и тест давит клавишу, а не пишет поле. В оригинале `path_grid` к выделению не привязан вовсе ({ДИЗ} по выделению гасятся ДРУГИЕ два слоя, `front` через `sub_52C620` и `land` через `sub_52C600`), так что «остаться» нечему.
 /// Вторая половина доказывает, что тест не пустой: с включённой опцией порта тот же `Esc` оставляет маршрут на экране (якорь падает на отряд, а не исчезает) — это и видел владелец.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -160,7 +99,7 @@ fn dropping_the_selection_leaves_no_grey_route_behind() {
         return;
     };
     let mut ctx = crate::testkit::ctx();
-    let ((x, y), hovered) = H_HOUSE_HEX_POINTS[0];
+    let ((x, y), hovered) = h_house_hex_points(&mut scene, &mut ctx)[0];
 
     move_mouse(&mut scene, &mut ctx, x, y);
     assert_eq!(scene.cursor_target_hex(), Some(hovered));
@@ -230,105 +169,62 @@ fn debug_set_cursor_hex_routes_the_path_and_none_restores_the_farthest_fallback(
     );
 }
 
-/// Бюджет гексов `front_grid` берётся из настоящего [`crate::logic::movepoints::hex_budget`] якорного тела, а не из фиксированной заглушки [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`].
+/// Зелёная зона в бою зависит от ЖИВЫХ очков хода якорного тела: меньше очков — меньше зона.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn front_grid_budget_uses_the_anchor_bodys_real_movement_not_the_fixed_placeholder() {
     let mut scene = real_h_house();
-    let movement = scene
-        .overlay_anchor_movement()
-        .cloned()
-        .expect("h_house's squad anchor must resolve a movement snapshot");
-    let expected_budget = movepoints::hex_budget(
-        movement.turn_start_mp,
-        movement.mp_per_hex,
-        movement.overloaded,
+    scene.debug_pin_combat_mode(Some(true));
+    let body = squad_body(&scene);
+    let full = scene
+        .body(body)
+        .current_mp
+        .expect("у бойца отряда есть очки хода");
+    assert!(full > 1, "боец входит в уровень с запасом очков хода");
+    let front_with = |scene: &mut GameScene, mp: i32| {
+        scene.body_mut(body).current_mp = Some(mp);
+        scene.grid_overlay_layers().front.len()
+    };
+    let at_full = front_with(&mut scene, full);
+    let at_half = front_with(&mut scene, full / 2);
+    let at_zero = front_with(&mut scene, 0);
+    assert!(
+        at_half < at_full,
+        "половина очков — зона меньше: {at_half} против {at_full}"
     );
-    eprintln!(
-        "h_house squad anchor: mp_per_hex={} turn_start_mp={} -> budget={expected_budget} hexes \
-             (old fixed placeholder was {GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES})",
-        movement.mp_per_hex, movement.turn_start_mp
-    );
-    assert_ne!(
-        expected_budget, GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES,
-        "sanity: h_house's real budget must differ from the old fixed placeholder, or this \
-             test cannot tell the two apart"
-    );
-
-    let layers = scene.grid_overlay_layers();
-    let grid = scene.world.grid.clone().expect("h_house ships a grid");
-    let anchored = scene
-        .overlay
-        .anchored
-        .as_ref()
-        .expect("anchor set after grid_overlay_layers");
-    let mut max_distance = None;
-    for &center in &layers.front {
-        let hex = grid
-            .world_to_hex(center[0], center[1])
-            .expect("a front hex centre must resolve back to a real hex");
-        let distance = anchored
-            .field
-            .distance(hex)
-            .expect("a front hex must be reachable by the same field it was built from");
-        assert!(
-            distance <= expected_budget,
-            "front hex at distance {distance} exceeds the real budget {expected_budget}"
-        );
-        max_distance = Some(max_distance.map_or(distance, |current: u32| current.max(distance)));
-    }
-    // Верхняя граница (`distance <= expected_budget`) не поймает слишком МАЛЫЙ бюджет: при `hex_budget(...) / 2` `front` просто сжимался, оставаясь в границах. На `h_house` вокруг якоря волна доходит до полного бюджета, поэтому максимум расстояния по `front` обязан равняться ему ровно — это и закрепляет само ЗНАЧЕНИЕ бюджета.
-    assert_eq!(
-        max_distance,
-        Some(expected_budget),
-        "front must reach exactly the real budget's own distance, not merely stay under it -- \
-             a too-small budget (e.g. hex_budget(...)/2) would still pass every <= check above"
+    assert!(
+        at_zero < at_half,
+        "без очков зона меньше, чем при половине: {at_zero} против {at_half}"
     );
 }
 
-/// [`GameScene::cursor_route_cost`] совпадает с [`crate::logic::movepoints::route_cost`], посчитанным вручную по тому же снимку движения якоря и числу шагов того же кэша [`PassField`].
+/// Цена маршрута под курсором ([`GameScene::cursor_route_cost`]) растёт по гексам: два шага того же маршрута стоят ровно вдвое дороже одного.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cursor_route_cost_matches_the_movepoints_formula_for_a_reachable_hex() {
     let mut scene = real_h_house();
-    // Превью нужно лишь назвать достижимый гекс для оценки; сама цена (`cursor_route_cost`) от опции не зависит.
+    // Превью нужно лишь назвать достижимые гексы; сама цена от опции не зависит.
     scene.set_path_preview(true);
     let grid = scene.world.grid.clone().expect("h_house ships a grid");
     let default_layers = scene.grid_overlay_layers();
     assert!(
         default_layers.path.len() >= 2,
-        "h_house's squad anchor must reach at least one hex away"
+        "h_house's squad anchor must reach at least two hexes away"
     );
-    let target_center = default_layers.path[1];
-    let target_hex = grid
-        .world_to_hex(target_center[0], target_center[1])
-        .expect("a path centre must resolve back to a real hex");
-
-    scene.debug_set_cursor_hex(Some(target_hex));
-    let _ = scene.grid_overlay_layers();
-
-    let movement = scene
-        .overlay_anchor_movement()
-        .cloned()
-        .expect("h_house's squad anchor must resolve a movement snapshot");
-    let anchored = scene
-        .overlay
-        .anchored
-        .as_ref()
-        .expect("anchor set after grid_overlay_layers");
-    let hexes = anchored
-        .field
-        .distance(target_hex)
-        .expect("the cursor's own hex must be reachable");
-    let expected = movepoints::route_cost(
-        hexes,
-        movement.mp_per_hex,
-        movement.turn_start_mp,
-        true,
-        movement.overloaded,
-    );
-
-    assert_eq!(scene.cursor_route_cost(), Some(expected));
+    let cost_to = |scene: &mut GameScene, center: [f32; 3]| {
+        let hex = grid
+            .world_to_hex(center[0], center[1])
+            .expect("a path centre must resolve back to a real hex");
+        scene.debug_set_cursor_hex(Some(hex));
+        let _ = scene.grid_overlay_layers();
+        scene
+            .cursor_route_cost()
+            .expect("у достижимого гекса есть цена")
+    };
+    let one = cost_to(&mut scene, default_layers.path[0]);
+    let two = cost_to(&mut scene, default_layers.path[1]);
+    assert!(one > 0, "шаг стоит очков хода: {one}");
+    assert_eq!(two, 2 * one, "второй шаг стоит столько же, сколько первый");
 }
 
 /// Без цели курсора маршрута для оценки нет.

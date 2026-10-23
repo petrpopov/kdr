@@ -232,17 +232,4 @@ mod tests {
         assert!(ticked.turn_spent);
         assert!(node.armed());
     }
-
-    #[test]
-    fn there_is_no_state_machine_to_get_into_a_wrong_state() {
-        // Сторож против будущего «улучшения»: у класса два булева и ничего больше, что бы мир ни ответил, узел всегда в одной из четырёх конфигураций.
-        let mut node = AlarmistNode::new();
-        let mut world = Bench::default();
-        for combat in [true, false] {
-            for holds in [true, false] {
-                let _ = node.tick(&mut world, combat, holds);
-                assert!(node.armed() || node.waiting() || !node.waiting());
-            }
-        }
-    }
 }

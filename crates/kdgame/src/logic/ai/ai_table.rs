@@ -184,52 +184,23 @@ mod tests {
     }
 
     #[test]
-    fn classify_exact_none() {
-        assert_eq!(Behaviour::classify("none"), Behaviour::None);
-    }
-    #[test]
-    fn classify_exact_fixed() {
-        assert_eq!(Behaviour::classify("fixed"), Behaviour::Fixed);
-    }
-    #[test]
-    fn classify_exact_patrol() {
-        assert_eq!(Behaviour::classify("patrol"), Behaviour::Patrol);
-    }
-    #[test]
-    fn classify_exact_assault() {
-        assert_eq!(Behaviour::classify("assault"), Behaviour::Assault);
-    }
-    #[test]
-    fn classify_exact_fixedtech() {
-        assert_eq!(Behaviour::classify("fixedtech"), Behaviour::FixedTech);
-    }
-    #[test]
-    fn classify_exact_patroltech() {
-        assert_eq!(Behaviour::classify("patroltech"), Behaviour::PatrolTech);
-    }
-    #[test]
-    fn classify_exact_assaulttech() {
-        assert_eq!(Behaviour::classify("assaulttech"), Behaviour::AssaultTech);
-    }
-    #[test]
-    fn classify_exact_indifferent() {
-        assert_eq!(Behaviour::classify("indifferent"), Behaviour::Indifferent);
-    }
-    #[test]
-    fn classify_exact_alarmist() {
-        assert_eq!(Behaviour::classify("alarmist"), Behaviour::Alarmist);
-    }
-    #[test]
-    fn classify_exact_t_bot() {
-        assert_eq!(Behaviour::classify("t_bot"), Behaviour::TradingBot);
-    }
-    #[test]
-    fn classify_exact_r_bot() {
-        assert_eq!(Behaviour::classify("r_bot"), Behaviour::RepairBot);
-    }
-    #[test]
-    fn classify_exact_a_bot() {
-        assert_eq!(Behaviour::classify("a_bot"), Behaviour::AdvertisingBot);
+    fn classify_exact_names() {
+        for (cell, want) in [
+            ("none", Behaviour::None),
+            ("fixed", Behaviour::Fixed),
+            ("patrol", Behaviour::Patrol),
+            ("assault", Behaviour::Assault),
+            ("fixedtech", Behaviour::FixedTech),
+            ("patroltech", Behaviour::PatrolTech),
+            ("assaulttech", Behaviour::AssaultTech),
+            ("indifferent", Behaviour::Indifferent),
+            ("alarmist", Behaviour::Alarmist),
+            ("t_bot", Behaviour::TradingBot),
+            ("r_bot", Behaviour::RepairBot),
+            ("a_bot", Behaviour::AdvertisingBot),
+        ] {
+            assert_eq!(Behaviour::classify(cell), want, "{cell}");
+        }
     }
 
     #[test]
@@ -258,21 +229,8 @@ mod tests {
     }
 
     #[test]
-    fn classify_fixedtech_not_fixed() {
-        assert_ne!(Behaviour::classify("fixedtech"), Behaviour::Fixed);
-    }
-
-    #[test]
     fn classify_random_npc_zero() {
         assert_eq!(Behaviour::classify("randomNPC(0)"), Behaviour::RandomNpc(0));
-    }
-
-    #[test]
-    fn classify_random_npc_100() {
-        assert_eq!(
-            Behaviour::classify("randomNPC(100)"),
-            Behaviour::RandomNpc(100)
-        );
     }
 
     #[test]
@@ -302,14 +260,6 @@ mod tests {
         assert_eq!(
             Behaviour::classify("bus(train01)"),
             Behaviour::Bus("train01".to_owned())
-        );
-    }
-
-    #[test]
-    fn classify_bus_train02() {
-        assert_eq!(
-            Behaviour::classify("bus(train02)"),
-            Behaviour::Bus("train02".to_owned())
         );
     }
 
@@ -347,14 +297,6 @@ mod tests {
         let ch = table.get("china_train1").expect("china_train1 exists");
         assert_eq!(ch.behaviour, Behaviour::Bus("train01".to_owned()));
         assert_eq!(ch.subteam, "none");
-    }
-
-    #[test]
-    fn subteam_none_is_verbatim_string() {
-        let input = ai_bytes(b"some_label\tnone\tnone\r\n");
-        let table = AiTable::parse(&input).expect("parse");
-        let row = table.get("some_label").expect("exists");
-        assert_eq!(row.subteam, "none");
     }
 
     #[test]

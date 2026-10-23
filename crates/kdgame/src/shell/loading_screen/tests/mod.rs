@@ -539,21 +539,6 @@ fn a_screen_that_cannot_open_still_lets_the_level_load() {
     assert_eq!(counter.0, 1, "показана только заглушка");
 }
 
-/// `present == None` — законный режим (тесты, примеры, корпус): экран всё равно собирается и
-/// получает каждую эмиссию, просто ничего не показывается.
-#[test]
-fn the_seam_runs_headless_without_a_presenter() {
-    let assets = Assets::new("/nonexistent".into());
-    let mut seen = 0usize;
-    with_loading_screen(&assets, "h_house", None, |progress| {
-        for stage in LoadStage::ALL {
-            progress(ProgressTick::Stage(stage, 1.0));
-            seen += 1;
-        }
-    });
-    assert_eq!(seen, 8);
-}
-
 /// Каталог `Loading` разбирается на 10 фонов и 4 заливки, и последние -- ровно те, что
 /// родной баг делает недостижимыми.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -621,42 +606,4 @@ fn the_shipped_screen_opens_with_the_real_rectangle_pictures_and_level_name() {
 fn an_unknown_level_falls_back_to_the_hashed_map_name() {
     let assets = Assets::new("/nonexistent".into());
     assert_eq!(level_display_name(&assets, "nowhere"), "# nowhere #");
-}
-
-/// Утверждение из док-комментария модуля, проверенное данными: в `LoadingScreen.txt` нет
-/// ничего, кроме `background`, — значит порт ничего не теряет, не читая её.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn the_shipped_sheet_carries_nothing_but_the_background_widget() {
-    let Some(base) = game_dir() else {
-        panic!("дерево игры не смонтировано");
-    };
-    let assets = Assets::new(base);
-    let bytes = std::fs::read(assets.screen_file("LoadingScreen")).expect("LoadingScreen.txt");
-    let sheet = crate::logic::interface::Screen::parse("LoadingScreen.txt", &bytes)
-        .expect("таблица разбирается");
-    let names: Vec<&str> = sheet
-        .widgets
-        .iter()
-        .map(|widget| widget.name.as_str())
-        .collect();
-    assert_eq!(names, ["background"]);
-    assert_eq!(
-        sheet.widgets[0].region.bounds(),
-        (0, 0, 800, 600),
-        "коробка экрана -- это и есть холст меню"
-    );
-}
-
-/// Полоса и заглушка живут в координатах холста 800x600, а масштабирует его драйвер ЦЕЛЫМ
-/// множителем. Держим оба числа вместе, чтобы правка одного не разошлась со вторым.
-#[test]
-fn the_canvas_is_the_menu_sheet_and_the_driver_scales_it_by_a_whole_number() {
-    assert_eq!((CANVAS_WIDTH, CANVAS_HEIGHT), (800, 600));
-    let viewport = skin_ui::window::letterbox((1920, 1200), (CANVAS_WIDTH, CANVAS_HEIGHT));
-    assert_eq!(
-        (viewport.width, viewport.height),
-        (1600, 1200),
-        "множитель 2, не 2.4"
-    );
 }

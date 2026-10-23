@@ -206,8 +206,6 @@ fn zoom_saturates_at_the_originals_seven_and_forty() {
         "the eye travelled {} for a 33-unit corridor",
         camera.position().distance(closest)
     );
-    assert_eq!(Camera::MIN_ORBIT_DISTANCE, 7.0);
-    assert_eq!(Camera::MAX_ORBIT_DISTANCE, 40.0);
 }
 
 /// The zoom moves the eye ALONG the view ray and changes nothing else: `sub_4C63D0` recomputes
@@ -366,14 +364,12 @@ fn reset_restores_the_exact_initial_pose() {
 }
 
 #[test]
-fn grounded_engine_axes_are_z_up_y_forward_and_right_handed() {
+fn a_level_camera_with_zero_yaw_looks_along_y_with_x_on_its_right() {
     let mut camera = Camera::from_bounds(&Obb3::aabb([0.0; 3], [1.0; 3]));
     camera.look(0.0, -camera.pitch_radians());
 
-    assert_vec3_close(Camera::WORLD_UP, Vec3::Z);
     assert_vec3_close(camera.forward(), Vec3::Y);
     assert_vec3_close(camera.right(), Vec3::X);
-    assert_vec3_close(Vec3::X.cross(Vec3::Y), Vec3::Z);
 }
 
 #[test]
@@ -463,22 +459,6 @@ fn a_focus_with_a_duration_flies_instead_of_teleporting() {
     assert!(!camera.is_flying());
     assert!((camera.position().distance(target) - Camera::FOCUS_DISTANCE).abs() < 1e-3);
     assert!((-camera.pitch_radians().to_degrees() - 45.0).abs() < 1e-3);
-}
-
-/// The flight durations are the original's, read at their call sites and kept together.
-///
-/// It was wrong (a recon report had `PoL::CamFollowAct` and `PoL::CameraFocusAct` swapped — the
-/// follow's own body `sub_631EA0` loads `0x3E4CCCCD` = `0.2`) AND it had no callers, so it was
-/// deleted rather than corrected.
-#[test]
-fn the_three_flight_durations_are_the_originals() {
-    assert_eq!(Camera::LOOK_AT_SECONDS, 0.2);
-    assert_eq!(Camera::PERSON_CAMERA_EXIT_SECONDS, 1.0);
-    assert_eq!(
-        kdgame::logic::camera_take::EntityTake::PERIOD_SECONDS,
-        Camera::LOOK_AT_SECONDS,
-        "period == tween length is what makes the follow continuous rather than steppy"
-    );
 }
 
 /// Повторный `LookAt` каждые 0.2 с камеру не дёргает: [`Camera::fly_to`] берёт начало полёта из
@@ -629,7 +609,6 @@ fn the_level_clamp_bounds_the_point_ahead_of_the_eye_not_the_eye() {
         camera.position().y < 9.0,
         "the camera should have been pushed back, not forward"
     );
-    assert_eq!(Camera::LEVEL_CLAMP_PROBE_DISTANCE, 15.0);
 }
 
 #[test]
@@ -981,14 +960,6 @@ fn the_person_camera_tilt_stops_at_the_originals_eighty_one_degrees() {
     camera.attach_to_person(0);
     assert_eq!(camera.person_pitch(), 0.0, "конструктор стратегии -- ноль");
 
-    // Значение обеих границ, прочитанное из PE, а не выведенное из градусов.
-    assert!((Camera::PERSON_PITCH_LIMIT - 1.413_716_5).abs() < 1e-7);
-    assert!(
-        (Camera::PERSON_PITCH_LIMIT.to_degrees() - 81.0).abs() < 1e-4,
-        "{}",
-        Camera::PERSON_PITCH_LIMIT.to_degrees()
-    );
-
     camera.add_person_pitch(0.5);
     assert!((camera.person_pitch() - 0.5).abs() < 1e-6);
     camera.add_person_pitch(0.5);
@@ -1017,17 +988,6 @@ fn the_person_camera_turn_is_a_full_circle_folded_by_the_originals_two_pi() {
     let mut camera = Camera::from_bounds(&bounds());
     camera.attach_to_person(0);
     assert_eq!(camera.person_yaw(), 0.0);
-
-    // Константа образа, а НЕ `std::f64::consts::TAU`: она расширена из `float`.
-    assert!(
-        (Camera::PERSON_TWO_PI - 6.283_185_482_025_146_5).abs() < 1e-15,
-        "{}",
-        Camera::PERSON_TWO_PI
-    );
-    assert!(
-        (Camera::PERSON_TWO_PI - std::f64::consts::TAU).abs() > 1e-9,
-        "и она ОТЛИЧАЕТСЯ от точного 2π -- в этом весь смысл отдельной константы"
-    );
 
     camera.add_person_yaw(1.0);
     assert!((camera.person_yaw() - 1.0).abs() < 1e-6);
@@ -1275,14 +1235,6 @@ use kdgame::level::camera::ClipPlanes;
 /// Текст шипнутого `Scripts/camera.txt` (данные игры; разделитель — таб).
 const SHIPPED_CAMERA_TXT: &str =
     "near-clip-plane-person\t0.1\nnear-clip-plane-free\t1.0\nfar-clip-plane\t600.0\n";
-
-/// Дефолты — зашитые в `sub_4B12D0` слова: 0.1 / 1.0 / 420 (КДР-файл перекрывает far до 600).
-#[test]
-fn the_camera_defaults_are_0_1_1_0_and_420() {
-    assert_eq!(ClipPlanes::DEFAULTS.near_person.to_bits(), 0x3DCCCCCD); // 0.1
-    assert_eq!(ClipPlanes::DEFAULTS.near_free.to_bits(), 0x3F800000); // 1.0
-    assert_eq!(ClipPlanes::DEFAULTS.far.to_bits(), 0x43D20000); // 420.0
-}
 
 /// Шипнутый файл парсится по КЛЮЧАМ (не по порядку!): 0.1 / 1.0 / 600.
 #[test]

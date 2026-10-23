@@ -242,7 +242,10 @@ mod tests {
         let mut memory = Memory::default();
         let id = memory.register("redhot", 53, "car_01");
         memory.destroyed(id, "redhot", 53);
-        assert!(memory.cars.is_empty());
+        // Дом её больше не подавляет (дальше решает счётчик убитых), и нигде она не ждёт.
+        assert!(memory.suppressed_on("redhot").is_empty());
+        assert!(memory.parked_on("redhot").is_empty());
+        assert_eq!(memory.record_on(id, "redhot"), 0, "машины в памяти нет");
     }
 
     #[test]

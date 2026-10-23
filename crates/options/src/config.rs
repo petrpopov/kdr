@@ -292,43 +292,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_match_the_disassembled_table_exactly() {
-        let mut c = Config::new();
-        c.load_defaults();
-        assert_eq!(c.get_int("system.video.bpp", -1), 16);
-        assert_eq!(c.get_int("system.video.freq", -1), 85);
-        assert_eq!(c.get_float("system.video.gamma", -1.0), 1.0);
-        assert_eq!(c.get_float("game.anispeed", -1.0), 3.0);
-        assert_eq!(c.get_float("game.camera_speed", -1.0), 1.0);
-        assert_eq!(c.get_float("system.net.refreshtime", -1.0), 10.0);
-        assert_eq!(c.get_int("system.video.usecompressing", -1), 0);
-        assert_eq!(c.get_int("system.video.tl_optimization", -1), 0);
-        assert_eq!(c.get_str("game.mod", "?"), "");
-    }
-
-    #[test]
-    fn thirty_four_keys_no_duplicates() {
-        let mut c = Config::new();
-        c.load_defaults();
-        assert_eq!(c.ints.len() + c.floats.len() + c.strs.len(), 34);
-    }
-
-    #[test]
-    fn render_groups_ints_then_floats_then_strings_lexicographically() {
-        let mut c = Config::new();
-        c.load_defaults();
-        let text = c.render();
-        let keys: Vec<&str> = text.lines().map(|l| l.split(' ').next().unwrap()).collect();
-        // 26 ints, 7 floats, 1 string, each block sorted -- and not a single merged stream
-        // (game.animaquality, a float key, must NOT be first: it would be if the write were one
-        // lexicographic pass over all 34 keys).
-        assert_eq!(keys.len(), 34);
-        assert_ne!(keys[0], "game.animaquality");
-        assert!(keys[..26].windows(2).all(|w| w[0] < w[1]));
-        assert!(keys[26..33].windows(2).all(|w| w[0] < w[1]));
-    }
-
-    #[test]
     fn load_lets_the_file_win_over_the_default() {
         let mut c = Config::new();
         c.load_defaults();

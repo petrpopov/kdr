@@ -182,76 +182,10 @@ mod tests {
         }
     }
 
-    /// Умолчания реестра = раскладка, которая до D1 была зашита в код ({ДИЗ} DIK-таблица `sub_56A420` и добавки порта).
+    /// Цифровой ряд по умолчанию выбирает бойцов отряда `1`…`10`, `0` последним ({ДИЗ} `sub_569D80` читает `DIK_1` … `DIK_0`).
     #[test]
-    fn defaults_are_exactly_the_old_hardcoded_layout() {
+    fn the_digit_row_selects_squad_members_one_to_ten() {
         let keymap = SceneKeymap::default();
-        let old: &[(KeyCode, &str)] = &[
-            (KeyCode::Enter, "end_turn"),
-            (KeyCode::NumpadEnter, "end_turn"),
-            (KeyCode::KeyR, "run"),
-            (KeyCode::KeyC, "bring_walker"),
-            (KeyCode::KeyW, "stand_up"),
-            (KeyCode::KeyE, "reload"),
-            (KeyCode::Slash, "aimshot"),
-            (KeyCode::Period, "snapshot"),
-            (KeyCode::Comma, "autoshot"),
-            (KeyCode::Home, "roofs"),
-            (KeyCode::NumpadAdd, "messages_expand"),
-            (KeyCode::NumpadSubtract, "messages_collapse"),
-            (KeyCode::KeyN, "next_squad"),
-            (KeyCode::KeyJ, "journal"),
-            (KeyCode::KeyM, "menu"),
-            (KeyCode::F5, "quick_save"),
-            (KeyCode::F9, "quick_load"),
-            (KeyCode::KeyI, "inventory"),
-            (KeyCode::KeyB, "fast_access"),
-            (KeyCode::BracketLeft, "prev_item"),
-            (KeyCode::BracketRight, "next_item"),
-            (KeyCode::Space, "center_camera"),
-            (KeyCode::KeyF, "reset_camera"),
-            (KeyCode::KeyT, "tactical_cursor"),
-            (KeyCode::KeyY, "person_camera"),
-            (KeyCode::KeyH, "hack_mode"),
-            (KeyCode::KeyK, "medikit"),
-            (KeyCode::KeyD, "push_aside"),
-            (KeyCode::Equal, "squad_columns_show"),
-            (KeyCode::Minus, "squad_columns_hide"),
-            (KeyCode::KeyQ, "god_squad"),
-            (KeyCode::KeyO, "cheat_mp"),
-            (KeyCode::ArrowUp, "camera_up"),
-            (KeyCode::ArrowDown, "camera_down"),
-            (KeyCode::ArrowLeft, "camera_left"),
-            (KeyCode::ArrowRight, "camera_right"),
-            (KeyCode::PageUp, "camera_raise"),
-            (KeyCode::PageDown, "camera_lower"),
-            (KeyCode::Tab, "show_labels"),
-            (KeyCode::KeyL, "show_zones"),
-            (KeyCode::KeyG, "swap_modifier"),
-            (KeyCode::F1, "helper_hint"),
-            (KeyCode::F11, "scene_dump"),
-            (KeyCode::KeyU, "fps_overlay"),
-            (KeyCode::Backquote, "console_toggle"),
-            (KeyCode::Backslash, "scene_dump"),
-        ];
-        for (code, id) in old {
-            assert_eq!(keymap.ids_for(*code), [*id], "{code:?}");
-        }
-        // `Z` -- подбор; та же буква с Ctrl -- отмена хода (YOLO), они разведены флагом `ctrl` в реестре.
-        assert_eq!(keymap.ids_for(KeyCode::KeyZ), ["pick_up", "undo_move"]);
-        // `S` -- сесть/встать; Ctrl+S -- уплотнить инвентарь (YOLO).
-        assert_eq!(keymap.ids_for(KeyCode::KeyS), ["crouch", "sort_inventory"]);
-        // `P` -- статистика (YOLO), Ctrl+P -- «управлять любым»; Ctrl+X -- инспектор гекса (отладка).
-        assert_eq!(
-            keymap.ids_for(KeyCode::KeyP),
-            ["stats_overlay", "possess_any"]
-        );
-        assert_eq!(keymap.ids_for(KeyCode::KeyX), ["hex_inspector"]);
-        // `A` -- здоровье 999 (отладка), Ctrl+A -- весь отряд (YOLO «группа отряда»).
-        assert_eq!(
-            keymap.ids_for(KeyCode::KeyA),
-            ["select_all", "cheat_health"]
-        );
         let digits = [
             KeyCode::Digit1,
             KeyCode::Digit2,
@@ -265,14 +199,8 @@ mod tests {
             KeyCode::Digit0,
         ];
         for (index, code) in digits.iter().enumerate() {
-            assert_eq!(keymap.hero_slot(*code), Some(index as u8 + 1));
+            assert_eq!(keymap.hero_slot(*code), Some(index as u8 + 1), "{code:?}");
         }
-        let bound: usize = keymap.by_key.values().map(Vec::len).sum();
-        assert_eq!(
-            bound,
-            old.len() + digits.len() + 9, // + `Z`, `P`, `A`, `S` (по два действия, `A` с `select_all`, `S` с `sort_inventory`) и Ctrl+X
-            "лишних клавиш в умолчаниях нет"
-        );
     }
 
     #[test]

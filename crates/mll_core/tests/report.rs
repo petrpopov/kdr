@@ -19,9 +19,3 @@ fn sections_and_reports_render() {
     assert!(out.contains("[ERROR] bad thing"));
     assert!(out.contains("[WARNING] iffy thing"));
 }
-
-#[test]
-fn panic_hook_installs() {
-    // Smoke test: installing must not panic and returns a guard we can drop.
-    Reporter::install_panic_hook(Reporter::new());
-}

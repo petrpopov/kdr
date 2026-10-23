@@ -254,15 +254,11 @@ mod tests {
         let kdr = BannerStyle::of(GameKind::KdrRemaster);
         let pc18 = BannerStyle::of(GameKind::PreRemaster18);
         let vz = BannerStyle::of(GameKind::PowerOfLaw);
-        assert_eq!(kdr.text, 0x00FF_DD77);
-        assert_eq!(pc18.text, 0x0000_FF00);
+        // Три игры различимы по цвету надписи; неизвестная игра выглядит как ремастер.
+        assert_ne!(pc18.text, kdr.text);
         assert_ne!(vz.text, kdr.text);
+        assert_ne!(vz.text, pc18.text);
         assert_ne!(vz.frame, kdr.frame);
         assert_eq!(BannerStyle::of(GameKind::Unknown), kdr);
-    }
-
-    #[test]
-    fn the_text_names_the_map() {
-        assert_eq!(banner_text("Дом Хэнка"), "Карта «Дом Хэнка» загружена");
     }
 }

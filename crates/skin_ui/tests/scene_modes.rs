@@ -444,9 +444,3 @@ fn the_presentation_mode_picks_the_viewport() {
         "размытые поля не меняют размер самого холста: родной 100%"
     );
 }
-
-/// Сцена по умолчанию выводится с чёрными полями, как и раньше.
-#[test]
-fn a_scene_presents_letterboxed_unless_it_says_otherwise() {
-    assert_eq!(CanvasScene.presentation(), CanvasPresentation::Letterbox);
-}

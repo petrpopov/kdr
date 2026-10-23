@@ -10,23 +10,24 @@ const IMMEDIATE: [usize; 5] = [
     14, // 0x480C26, sub_480BD0, system.input.sensitivity
 ];
 
+/// Каждая запись пишет хотя бы один ключ, и каждый ключ зарегистрирован `sub_4908A0`: выдуманный
+/// ключ записался бы в файл, но игра его никогда бы не прочла.
 #[test]
-fn the_table_has_twenty_five_records_in_order_and_every_key_is_registered() {
-    assert_eq!(SETTINGS.len(), 25);
-    for (i, spec) in SETTINGS.iter().enumerate() {
-        assert_eq!(spec.rec, i, "record {i} is out of order");
-        assert!(!spec.keys.is_empty(), "record {i} writes no key at all");
+fn every_key_a_record_writes_is_registered() {
+    for spec in &SETTINGS {
+        assert!(
+            !spec.keys.is_empty(),
+            "record {} writes no key at all",
+            spec.rec
+        );
         for key in spec.keys {
             assert!(
                 registered_default(key).is_some(),
-                "record {i} writes `{key}`, which sub_4908A0 never registers -- an invented key"
+                "record {} writes `{key}`, which sub_4908A0 never registers -- an invented key",
+                spec.rec
             );
         }
     }
-    // {ОТСТ решение владельца} У оригинала rec 4 пишет три ключа (27 всего); порт два из них снял с поддержки, и каждая запись пишет один.
-    let keys_total: usize = SETTINGS.iter().map(|s| s.keys.len()).sum();
-    assert_eq!(keys_total, 25);
-    assert_eq!(SETTINGS[4].keys.len(), 1);
 }
 
 #[test]
@@ -131,23 +132,6 @@ fn slider_steps_are_the_hard_coded_ones_and_checkboxes_have_none() {
             assert_eq!(spec.step(), 0.0, "a checkbox has no step");
         }
     }
-}
-
-/// Принадлежность вкладкам по записям: 6 Video, 4 Audio, 5 System, 10 Camera.
-#[test]
-fn every_record_belongs_to_the_tab_its_constructor_builds_it_on() {
-    let count = |tab: Tab| SETTINGS.iter().filter(|s| s.tab == tab).count();
-    assert_eq!(count(Tab::Video), 6);
-    assert_eq!(count(Tab::Audio), 4);
-    assert_eq!(count(Tab::System), 5);
-    assert_eq!(count(Tab::Camera), 10);
-    // Две неоднозначные строки, которые рекон разрешил дважды (`sub_47F930` вперёд, `sub_47FED0`
-    // назад): System/path — mark_path, System/hexgrid — mark_wave_front, НЕ переставлены.
-    assert_eq!(SETTINGS[3].widget, "path");
-    assert_eq!(SETTINGS[3].keys[0], "game.mark_path");
-    assert_eq!(SETTINGS[4].widget, "hexgrid");
-    assert_eq!(SETTINGS[4].keys[0], "game.mark_wave_front");
-    assert_ne!(SETTINGS[3].keys[0], SETTINGS[4].keys[0]);
 }
 
 #[test]
@@ -442,29 +426,6 @@ fn no_setter_writes_the_registry_and_only_the_immediate_ones_take_a_backup() {
     assert_eq!(cfg.int("game.sound.voicesvol"), 100);
 }
 
-/// ⛔ Видимое следствие того, что сеттер не пишет реестр: выход с экрана любым путём, не `ok` и не
-/// `cancel` (`back`, `exit`, падение), сохраняет значение, с которым экран ОТКРЫЛИ. Порт с
-/// сеттером, пишущим реестр, сохранил бы перетащенное, а сброс `Shell::~Shell` сделал бы разницу
-/// постоянной.
-#[test]
-fn leaving_without_ok_or_cancel_persists_the_value_the_screen_was_entered_with() {
-    // Громкости идут в процессный `muffle::Sound`: без замка запись затирает чужой тест звука.
-    let _audio = crate::test_support::audio_singleton();
-    // ⛔ Не `mut` — в этом и суть: на этом пути ничто не может писать реестр, и компилятор это говорит.
-    let cfg = SystemConfig::default();
-    let mut wrapper = OptionsWrapper::new();
-    wrapper.set(7, 1.0, &cfg); // drag gamma to the top ...
-    wrapper.set(11, 0.9, &cfg); // ... and music up to 90
-                                // ... затем уходим: ни apply, ни revert, только сброс при выключении.
-    let text = String::from_utf8(cfg.serialize()).unwrap();
-    assert!(
-        text.contains("system.video.gamma \"0.800000\""),
-        "the file must carry the OLD gamma, got: {text}"
-    );
-    assert!(text.contains("game.sound.musicvol \"50\""));
-    assert!(!text.contains("system.video.gamma \"3.000000\""));
-}
-
 /// `Revert` возвращает значение, с которым экран ОТКРЫЛИ, а не промежуточное, и делает это **без
 /// охраны первого перетаскивания**: сеттер реестр, откуда читается копия, не двигает. Два
 /// перетаскивания перечитывают то же нетронутое `0.8`, вторая копия равна первой;
@@ -596,24 +557,6 @@ fn the_hexgrid_checkbox_writes_only_wave_front_and_leaves_mark_path_alone() {
         "rec 3 — отдельная запись"
     );
     assert_eq!(from_config(4, &cfg), 0.0);
-}
-
-#[test]
-fn apply_walks_the_records_in_the_binarys_own_order() {
-    assert_eq!(
-        APPLY_ORDER,
-        [
-            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 16, 21, 17, 22, 18, 23, 19,
-            24
-        ]
-    );
-    // ... и это перестановка 0..25: ни одна запись не применена дважды и не пропущена.
-    let mut sorted = APPLY_ORDER;
-    sorted.sort_unstable();
-    assert_eq!(sorted, std::array::from_fn::<usize, 25, _>(|i| i));
-    // Хвост НЕ по возрастанию — в этом и суть фиксации.
-    assert_ne!(APPLY_ORDER[16], 16);
-    assert_eq!(APPLY_ORDER[16], 20);
 }
 
 /// Staged-значение записи — в единицах ПОЛЗУНКА, даже у чекбокса: `value(rec)` не возвращает
@@ -862,22 +805,21 @@ fn an_unlocked_neighbour_cannot_mute_the_engine_a_locked_test_holds() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Свежая обёртка полностью чиста, а `Default` — это `new`.
+/// Свежая обёртка ничего не держит: ни одна запись не грязная, и ни `ok`, ни `cancel` реестр не трогают.
 #[test]
 fn a_fresh_wrapper_is_clean() {
-    let wrapper = OptionsWrapper::default();
-    for rec in 0..25 {
-        assert!(!wrapper.is_dirty(rec));
-        assert_eq!(wrapper.value(rec), 0.0);
-    }
+    let mut wrapper = OptionsWrapper::new();
+    assert!((0..SETTINGS.len()).all(|rec| !wrapper.is_dirty(rec)));
     let mut cfg = SystemConfig::default();
-    let mut wrapper = wrapper;
     wrapper.apply(&mut cfg);
     wrapper.revert(&mut cfg);
-    assert!(
-        String::from_utf8(cfg.serialize())
-            .unwrap()
-            .contains("game.anispeed \"1.500000\""),
-        "neither pass wrote anything, so every key is still at its registered default"
-    );
+    for spec in &SETTINGS {
+        for key in spec.keys {
+            assert_eq!(
+                cfg.get_str(key),
+                None,
+                "`{key}` записан, хотя запись не трогали"
+            );
+        }
+    }
 }

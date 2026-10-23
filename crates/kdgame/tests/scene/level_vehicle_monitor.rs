@@ -172,9 +172,20 @@ fn clicking_the_monitor_row_selects_and_double_click_flies_the_camera() {
     scene.debug_select(hacker);
     scene.debug_set_frame_size(640, 480);
 
-    // Панель №0: центр её листа в координатах устройства (правый верхний угол).
+    // Панель №0: центр листа `VehicleMonitor.txt` из данных. Окно — авторские 640×480 HUD, поэтому
+    // якорь `right_top` лист не сдвигает.
+    let sheet = {
+        let assets = Assets::new(game_dir());
+        let bytes = std::fs::read(assets.screen_file("VehicleMonitor"))
+            .expect("Scripts/interface/VehicleMonitor.txt читается");
+        kdgame::logic::interface::Screen::parse("VehicleMonitor.txt", &bytes)
+            .expect("парсится")
+            .sheet
+            .bounds()
+    };
+    let (x, y) = ((sheet.0 + sheet.2) / 2, (sheet.1 + sheet.3) / 2);
     let (consumed, selected) = {
-        let consumed = scene.debug_interface_click(560, 30, 640, 480);
+        let consumed = scene.debug_interface_click(x, y, 640, 480);
         (consumed, scene.selected())
     };
     assert!(consumed, "клик по панели съедается интерфейсом");
@@ -186,7 +197,7 @@ fn clicking_the_monitor_row_selects_and_double_click_flies_the_camera() {
 
     // Двойной клик — камера летит к роботу: цель полёта == позиция тела.
     let flight = {
-        assert!(scene.debug_interface_double_click(560, 30, 640, 480));
+        assert!(scene.debug_interface_double_click(x, y, 640, 480));
         scene.debug_snapshot().camera_flight_target
     };
     let robot_position = scene.body(robot).position;

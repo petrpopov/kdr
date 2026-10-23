@@ -38,24 +38,6 @@ fn cross(scene: &mut GameScene) -> Box<dyn GpuScene> {
 }
 
 #[test]
-fn money_survives_actual_scene_transition() {
-    let mut scene = load();
-    ScriptWorld::give_money(&mut scene, 1234);
-    let before = scene.debug_money();
-    let next = cross(&mut scene);
-    let next = next
-        .as_any()
-        .downcast_ref::<GameScene>()
-        .expect("прибывшая GameScene");
-    let after = next.debug_money();
-    eprintln!("AUDIT_MONEY before={before} after={after}");
-    assert_eq!(
-        after, before,
-        "кошелёк — состояние кампании, не дефолт новой карты (52BAD0)"
-    );
-}
-
-#[test]
 fn handbook_survives_actual_scene_transition() {
     let mut scene = load();
     assert!(

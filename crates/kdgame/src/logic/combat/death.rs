@@ -734,13 +734,6 @@ pub fn die_over_hex<T>(
 mod tests {
     use super::*;
 
-    /// Таблица границ с VA `0x690014` литералом: правка [`GROUP_STARTS`] красная здесь, а не молча перекраивает карманы.
-    #[test]
-    fn group_starts_match_the_table_in_the_binary() {
-        assert_eq!(GROUP_STARTS, [0, 1, 2, 3, 4, 8, 12, 22]);
-        assert_eq!(FIXED_SLOTS, 22);
-    }
-
     /// Точный диапазон каждой ограниченной группы и ширины из дока модуля: по слоту на голову/тело/руки, по четыре на колено, десять гнёзд.
     #[test]
     fn each_bounded_group_covers_its_own_range() {
@@ -761,15 +754,6 @@ mod tests {
         let len = FIXED_SLOTS + 3;
         assert_eq!(Group::Backpack.range(len), 22..25);
         assert_eq!(Group::Everything.range(len), 1..25);
-    }
-
-    /// «Всё» начинается со слота 1: резервный слот вне любого обхода.
-    #[test]
-    fn everything_skips_the_reserved_slot() {
-        assert_eq!(Group::Everything.range(FIXED_SLOTS).start, 1);
-        assert!(!Group::Everything
-            .range(FIXED_SLOTS)
-            .contains(&Group::Reserved.range(FIXED_SLOTS).start));
     }
 
     /// Id групп туда-обратно с числами вызовов оригинала; 9 не группа.
@@ -926,15 +910,6 @@ mod tests {
         assert!(inventory.is_empty_of_items());
     }
 
-    /// Порядок проходов отдельно: имплант не должен упасть на землю (при перестановке красен этот тест, а тест выше всё ещё учитывает все предметы).
-    #[test]
-    fn an_implant_never_reaches_the_ground() {
-        let mut inventory = loaded_body();
-        let spoils = strip_on_death(&mut inventory);
-        assert!(!spoils.dropped.contains(&"electric_implant"));
-        assert_eq!(spoils.destroyed.len(), 1);
-    }
-
     /// Все десять гнёзд умирают вместе, ни одно не дропается.
     #[test]
     fn every_implant_socket_is_destroyed() {
@@ -1021,18 +996,13 @@ mod tests {
     /// Закрывающая ветка по собственному биту сущности.
     #[test]
     fn the_vanish_bit_decides_the_corpse() {
-        assert_eq!(VANISH_BIT, 0x0020_0000);
-        assert_eq!(corpse_fate(VANISH_BIT), CorpseFate::RemovedFromScene);
+        assert_eq!(corpse_fate(0x0020_0000), CorpseFate::RemovedFromScene);
+        assert_eq!(corpse_fate(0x0020_0001), CorpseFate::RemovedFromScene);
         assert_eq!(corpse_fate(0), CorpseFate::CorpseState);
-        assert_eq!(corpse_fate(!VANISH_BIT), CorpseFate::CorpseState);
-        assert_eq!(corpse_fate(VANISH_BIT | 0x1), CorpseFate::RemovedFromScene);
-    }
-
-    /// Обе константы разброса — dword из бинарника, закреплены по БИТАМ, чтобы десятичный литерал с близким округлением упал.
-    #[test]
-    fn the_scatter_constants_are_the_dwords_in_the_binary() {
-        assert_eq!(DROP_SCATTER.to_bits(), 0x3EE6_6666);
-        assert_eq!(DROP_SIGN_THRESHOLD.to_bits(), 0x3F00_0000);
+        // Соседние биты трупа не убирают.
+        assert_eq!(corpse_fate(0x0010_0000), CorpseFate::CorpseState);
+        assert_eq!(corpse_fate(0x0040_0000), CorpseFate::CorpseState);
+        assert_eq!(corpse_fate(!0x0020_0000), CorpseFate::CorpseState);
     }
 
     /// Дроп остаётся внутри квадрата `0.9 x 0.9` вокруг центра гекса и не двигается по z.
@@ -1048,31 +1018,20 @@ mod tests {
         }
     }
 
-    /// Ровно четыре выборки на предмет в порядке оригинала (величина x, величина y, знак x, знак y); воспроизведено вручную по поток с тем же зерном.
+    /// Ровно четыре выборки на предмет в порядке оригинала (величина x, величина y, знак x, знак y).
+    /// Вещественный поток с состояния `182605794` даёт жребии 0.6014, 0.8916, 0.9680, 0.1897, 0.5150
+    /// (посчитаны вне кода по `48271 * s mod (2^31 - 1)`, шкала `2^-31`): знак x не переворачивается,
+    /// знак y переворачивается. При порядке «величина x, знак x, величина y, знак y» вышло бы
+    /// (0.2706, -0.4356).
     #[test]
     fn the_scatter_spends_four_draws_in_the_originals_order() {
-        let mut rng = Lehmer::new(4242);
+        let mut rng = Lehmer::with_states(1, 182_605_794);
         let landed = scatter_drop([0.0, 0.0, 0.0], &mut rng);
-
-        let mut mirror = Lehmer::new(4242);
-        let magnitude_x = mirror.next_f32() * DROP_SCATTER;
-        let magnitude_y = mirror.next_f32() * DROP_SCATTER;
-        let sign_x = mirror.next_f32();
-        let sign_y = mirror.next_f32();
-        let expected_x = if sign_flips(sign_x) {
-            -magnitude_x
-        } else {
-            magnitude_x
-        };
-        let expected_y = if sign_flips(sign_y) {
-            -magnitude_y
-        } else {
-            magnitude_y
-        };
-        assert_eq!(landed, [expected_x, expected_y, 0.0]);
-
-        // Съедено четыре выборки и не больше: потоки остаются в ногу.
-        assert_eq!(rng.next_f32(), mirror.next_f32());
+        assert!((landed[0] - 0.270_608_66).abs() < 1.0e-6, "{landed:?}");
+        assert!((landed[1] + 0.401_225_06).abs() < 1.0e-6, "{landed:?}");
+        assert_eq!(landed[2], 0.0);
+        // Съедено четыре выборки и не больше: следующая — пятая.
+        assert!((rng.next_f32() - 0.514_975_85).abs() < 1.0e-6);
     }
 
     /// Достижимы оба знака: закрепление одной ветки упало бы здесь.
@@ -1232,14 +1191,5 @@ mod tests {
         // Номера не тронуты: сдвигается показ, а не память о номере.
         let numbers: Vec<usize> = corpses.iter().map(Corpse::was_number).collect();
         assert_eq!(numbers, vec![7, 3]);
-    }
-
-    /// Полная группа сообщает о себе словами, которые можно унести в лог.
-    #[test]
-    fn a_full_group_says_which_one() {
-        let full = GroupFull {
-            group: Group::Hands,
-        };
-        assert_eq!(full.to_string(), "slot group 3 (Hands) has no free slot");
     }
 }

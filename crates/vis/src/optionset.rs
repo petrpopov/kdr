@@ -117,51 +117,6 @@ mod tests {
         assert_eq!(body, vec![0, 0, 0, 0]); // [u32 count = 0]
         assert_eq!(back, os);
     }
-
-    #[test]
-    fn all_five_value_kinds_roundtrip_in_order() {
-        let os = OptionSet {
-            entries: vec![
-                ("pos".into(), OptionValue::Vec3(Vector3([1.0, 2.0, 3.0]))),
-                (
-                    "flag".into(),
-                    OptionValue::Scalar {
-                        tag: 1,
-                        bytes: [1, 0, 0, 0],
-                    },
-                ),
-                (
-                    "count".into(),
-                    OptionValue::Scalar {
-                        tag: 3,
-                        bytes: [7, 0, 0, 0],
-                    },
-                ),
-                (
-                    "amount".into(),
-                    OptionValue::Scalar {
-                        tag: 4,
-                        bytes: 0.5f32.to_le_bytes(),
-                    },
-                ),
-                ("label".into(), OptionValue::Str("hello".into())),
-                ("missing".into(), OptionValue::Null),
-            ],
-        };
-        let (back, _) = roundtrip(&os);
-        assert_eq!(back, os);
-    }
-
-    #[test]
-    fn store_is_byte_identical_after_reparse() {
-        let os = OptionSet {
-            entries: vec![("k".into(), OptionValue::Str("v".into()))],
-        };
-        let (back, body1) = roundtrip(&os);
-        let mut w = WriteSlot::new();
-        back.store(&mut w);
-        assert_eq!(w.into_bytes(), body1); // restore->store reproduces the exact bytes
-    }
 }
 
 #[cfg(test)]

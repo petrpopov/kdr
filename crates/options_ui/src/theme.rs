@@ -84,28 +84,3 @@ pub fn apply(ctx: &egui::Context) {
         style.spacing.icon_width_inner = 11.0;
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Подсказки светлее прежнего серого и крупнее прежних размеров egui (9 pt «мелкого», 12.5 обычного).
-    #[test]
-    fn text_is_larger_and_brighter_than_egui_defaults() {
-        let luma = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());
-        let default_weak = egui::Visuals::dark().weak_text_color();
-        assert!(luma(HINT) > luma(default_weak) + 60);
-        assert!(luma(TEXT) > luma(HINT));
-        const { assert!(SIZE_BODY >= 12.5 * 1.15 && SIZE_SMALL >= 10.0 * 1.15) };
-    }
-
-    #[test]
-    fn apply_sets_the_text_styles() {
-        let ctx = egui::Context::default();
-        apply(&ctx);
-        let style = ctx.global_style();
-        assert_eq!(style.text_styles[&TextStyle::Body].size, SIZE_BODY);
-        assert_eq!(style.text_styles[&TextStyle::Small].size, SIZE_SMALL);
-        assert_eq!(style.visuals.weak_text_color(), HINT);
-    }
-}

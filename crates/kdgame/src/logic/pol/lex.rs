@@ -195,12 +195,6 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
-    #[must_use]
-    #[cfg(test)]
-    pub fn id(self) -> u16 {
-        self as u16
-    }
-
     /// Один из двух взаимозаменяемых терминаторов объявления?
     /// ⚠️ `.` и `;` — ОДИН терминатор (`0x5FE828`..`0x5FE838`): ветки `DOT` и `SEMICOLON` кладут
     /// разные номера и падают в один `match`, после слияния кода, различающего их, нет.
@@ -620,19 +614,19 @@ mod tests {
     }
 
     #[test]
-    fn the_literal_table_has_the_hundred_and_three_rows_init_literals_registers() {
-        assert_eq!(KEYWORDS.len(), 103);
+    fn every_keyword_lexes_to_its_own_token() {
         let mut seen: Vec<&str> = KEYWORDS.iter().map(|(literal, _)| *literal).collect();
         seen.sort_unstable();
         let before = seen.len();
         seen.dedup();
         assert_eq!(seen.len(), before, "a keyword is listed twice");
-        for pair in KEYWORDS.windows(2) {
-            assert!(
-                pair[0].1.id() < pair[1].1.id(),
-                "{:?} must precede {:?}",
-                pair[0],
-                pair[1]
+        for (literal, token) in KEYWORDS.iter().chain(PORT_KEYWORDS.iter()) {
+            let lexed = lex_str(literal);
+            assert!(lexed.errors.is_empty(), "{literal}: {:?}", lexed.errors);
+            assert_eq!(
+                lexed.tokens.iter().map(|t| t.kind).collect::<Vec<_>>(),
+                [*token, TokenKind::Eof],
+                "{literal}"
             );
         }
     }

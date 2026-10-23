@@ -29,28 +29,23 @@ impl From<MovementStance> for Stance {
 
 #[cfg(test)]
 mod stance_bridge_tests {
+    use super::super::{mp_per_hex, Gait};
     use super::{MovementStance, Stance};
+    use crate::testkit::shipped_unit_inv as shipped;
 
+    /// Стойка анимации доходит до цены гекса: присед — по цене приседа, акваланг и обе стоячие — по цене стоя.
     #[test]
-    fn simple_and_guard_stand_round_trip_both_ways() {
-        for stance in [Stance::SimpleStand, Stance::GuardStand] {
-            let bridged: MovementStance = stance.into();
-            let back: Stance = bridged.into();
-            assert_eq!(back, stance);
-        }
-    }
-
-    #[test]
-    fn sit_maps_to_crouch_and_back() {
-        let bridged: MovementStance = Stance::Sit.into();
-        assert_eq!(bridged, MovementStance::Crouch);
-        let back: Stance = bridged.into();
-        assert_eq!(back, Stance::Sit);
-    }
-
-    #[test]
-    fn suit_is_billed_as_standing_since_movepoints_has_no_scuba_concept() {
-        let bridged: MovementStance = Stance::Suit.into();
-        assert_eq!(bridged, MovementStance::SimpleStand);
+    fn each_animation_stance_is_billed_as_its_movement_stance() {
+        let inv = shipped();
+        let cost = |stance: MovementStance| mp_per_hex(75, stance, Gait::Walk, &inv);
+        let standing = cost(MovementStance::SimpleStand);
+        let crouching = cost(MovementStance::Crouch);
+        assert_ne!(standing, crouching, "у данных присед дороже");
+        assert_eq!(cost(Stance::Sit.into()), crouching);
+        assert_eq!(cost(Stance::Suit.into()), standing);
+        assert_eq!(cost(Stance::SimpleStand.into()), standing);
+        assert_eq!(cost(Stance::GuardStand.into()), standing);
+        // Обратно присед становится сидячей стойкой анимации.
+        assert_eq!(Stance::from(MovementStance::Crouch), Stance::Sit);
     }
 }

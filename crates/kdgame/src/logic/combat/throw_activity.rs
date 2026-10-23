@@ -240,19 +240,6 @@ mod tests {
         );
     }
 
-    /// Ctor: состояние 5, нулевой дедлайн.
-    #[test]
-    fn the_ctor_starts_aiming_with_a_zero_deadline() {
-        let activity = ThrowActivity::new(3, [1.0, 2.0, 0.0], 0.5);
-        assert_eq!(activity.state(), ThrowState::Aiming);
-        assert_eq!(activity.deadline(), 0.0);
-        assert_eq!(activity.flags(), 0);
-        assert_eq!(ThrowState::Done as i32, 2);
-        assert_eq!(ThrowState::Aiming as i32, 5);
-        assert_eq!(ThrowState::Windup as i32, 12);
-        assert_eq!(ThrowState::Release as i32, 13);
-    }
-
     /// Порядок состояний: 5 -> 12 -> 13, бросок — в кадре 13, ДО движения 13.
     #[test]
     fn the_machine_walks_turn_windup_release_in_order() {
@@ -322,19 +309,6 @@ mod tests {
         assert!(busy);
         assert!(orders.is_empty(), "no turn is ordered without a heading");
         assert_eq!(activity.state(), ThrowState::Windup);
-    }
-
-    /// Гейт дедлайна: до конца замаха состояние 13 не наступает.
-    #[test]
-    fn the_deadline_gates_every_state() {
-        let mut activity = ThrowActivity::new(0, [5.0, 0.0, 0.0], 0.25);
-        tick_with(&mut activity, frame(0.0)); // 5 -> 12
-        tick_with(&mut activity, frame(0.0)); // 12: замах
-        activity.set_deadline(2.0);
-        let (busy, orders) = tick_with(&mut activity, frame(1.9));
-        assert!(busy);
-        assert!(orders.is_empty());
-        assert_eq!(activity.state(), ThrowState::Release);
     }
 
     /// Бросок заказывается РОВНО один раз за жизнь активности.

@@ -20,6 +20,11 @@ fn description(dir: &std::path::Path, slot: SaveSlot) -> String {
         .description
 }
 
+/// Подпись шаблона до первого поля даты: её автосейв пишет как есть.
+fn template_prefix(template: &str) -> &str {
+    template.split("DD").next().unwrap_or(template)
+}
+
 fn done(dir: &std::path::Path) {
     set_test_flag(YOLO_AUTOSAVE_TURN_KEY, None);
     set_test_flag(YOLO_AUTOSAVE_LEVEL_KEY, None);
@@ -34,7 +39,9 @@ fn ending_the_turn_autosaves_into_save0() {
     set_test_flag(YOLO_AUTOSAVE_TURN_KEY, Some(true));
     scene.request_end_turn();
     assert!(
-        description(&dir, SaveSlot::Zero).starts_with("Ход "),
+        description(&dir, SaveSlot::Zero).starts_with(template_prefix(
+            crate::core::config::AUTOSAVE_TURN_NAME_DEFAULT
+        )),
         "подпись по шаблону по умолчанию"
     );
     assert!(
@@ -70,7 +77,11 @@ fn a_pending_level_autosave_waits_for_the_player_and_writes_save1_once() {
     );
     scene.world.talk_hold = false;
     scene.pump_pending_autosave();
-    assert!(description(&dir, SaveSlot::One).starts_with("Карта "));
+    assert!(
+        description(&dir, SaveSlot::One).starts_with(template_prefix(
+            crate::core::config::AUTOSAVE_LEVEL_NAME_DEFAULT
+        ))
+    );
     assert!(!scene.shell.autosave_on_quiet, "второй раз не пишется");
     done(&dir);
 }

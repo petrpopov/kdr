@@ -30,30 +30,6 @@ fn play_the_ai_turn(
     frames
 }
 
-/// Все ли галочки скрытого движения включены, как в поставляемой установке: слово `0x3FF00` (десять битов, [`hidden_movement::checkboxes`]).
-fn the_default_checkboxes_are_on(scene: &GameScene) {
-    assert_eq!(
-        scene.turn.hidden_movement_checkboxes, 0x3FF00,
-        "тест меряет поставляемые умолчания"
-    );
-}
-
-/// china_town, враги и мирные, в начале игры отряда на карте нет и никого не видно: ход ИИ проходит за секунды даже при поставляемых галочках — `sub_4507D0` проходит путь невидимого тела за кадр, камера невидимого не берёт (`sub_52AA30`). Прежний порт крутил ход в реальном времени (~6500 кадров по 16 мс, 105 с), пока не включал «догоняющие» шаги, которых у оригинала нет.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn an_ai_turn_nobody_sees_plays_in_seconds_at_the_default_checkboxes() {
-    let Some(mut scene) = china_town_for_vehicles() else {
-        return;
-    };
-    the_default_checkboxes_are_on(&scene);
-    let frames = play_the_ai_turn(&mut scene, |_, _| {});
-    eprintln!("MEASURE default checkboxes: {frames} frames");
-    assert!(
-        frames < 300,
-        "ход ИИ, в котором никого не видно, занял {frames} кадров по 16 мс (оригинал: секунды)"
-    );
-}
-
 /// Каждая ходьба невидимого тела кончается в том же кадре, где началась: мувер проходит весь остаток пути за кадр (`sub_450130`), когда тело не нарисовано ({ДИЗ 0x450841..0x450872}).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

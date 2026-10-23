@@ -1,5 +1,5 @@
 //! Resolve a hotspot action to a cross-platform side effect: open a URL or spawn a process.
-use crate::lsf::model::{ActionFlags, Exec};
+use crate::lsf::model::Exec;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -75,11 +75,6 @@ pub fn perform(r: &Resolved) -> std::io::Result<()> {
             .map(|_| ()),
         Resolved::Nothing => Ok(()),
     }
-}
-
-/// Whether the launcher should close after this action (`close` or `close|execute`).
-pub fn should_close(a: &ActionFlags) -> bool {
-    a.close
 }
 
 #[cfg(test)]
@@ -195,16 +190,5 @@ mod tests {
             resolve(&Exec::default(), Path::new("/g"), &HashMap::new()),
             Resolved::Nothing
         );
-    }
-    #[test]
-    fn close_flags() {
-        assert!(should_close(&ActionFlags {
-            execute: true,
-            close: true
-        }));
-        assert!(!should_close(&ActionFlags {
-            execute: true,
-            close: false
-        }));
     }
 }

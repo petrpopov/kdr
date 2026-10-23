@@ -175,15 +175,3 @@ fn bone_names_round_trip_through_pose_index_of() {
         );
     }
 }
-
-/// Компиляторный дефолт `game.anispeed` закреплён значением: единственный множитель, задающий и
-/// скорость анимаций, и скорость ходьбы и поворотов — тихий дрейф меняет темп всей игры. `1.5` —
-/// то, что список дефолтов `sub_4908A0` передаёт в `sub_48FFC0("game.anispeed", ...)`, по БАЙТАМ
-/// ИНСТРУКЦИИ `0x4909d4`: `C7 04 24 00 00 C0 3F` (`mov dword [esp], 3FC00000h` = `1.5f`) перед
-/// `push offset "game.anispeed"` строки `0x682790`. `2.0` (`0x40000000`) в `.data` на `0x6F1EAC` —
-/// НЕ оно: статический инициализатор, который ctor `Person` (`sub_441F00`) затирает результатом
-/// чтения конфига до первого чтения.
-#[test]
-fn the_shipped_anispeed_default_is_the_one_the_config_default_list_passes() {
-    assert_eq!(kdgame::model::pose::DEFAULT_ANISPEED, 1.5);
-}

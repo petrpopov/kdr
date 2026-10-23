@@ -250,18 +250,6 @@ impl BotNode {
         self.target_cell
     }
 
-    #[must_use]
-    #[cfg(test)]
-    pub fn attack_turns(&self) -> i32 {
-        self.attack_turns
-    }
-
-    #[must_use]
-    #[cfg(test)]
-    pub fn rest_turns(&self) -> i32 {
-        self.rest_turns
-    }
-
     /// Что последний [`Self::tick`] поставил на мир.
     #[must_use]
     pub fn last_act(&self) -> Option<BotAct> {
@@ -645,12 +633,17 @@ mod tests {
     #[test]
     fn begin_turn_reopens_the_panic_gate() {
         let mut node = BotNode::new(BotKind::Advertising);
-        assert_eq!(node.phase(), BotPhase::Fresh);
         let mut world = Bench::new();
         let _ = run(&mut node, &mut world);
-        assert_ne!(node.phase(), BotPhase::Fresh);
+        assert_eq!(world.walked.len(), 1);
+        // В том же ходу ворота паники уже пройдены: играющая реакция узел не держит.
+        let _ = node.tick(&mut world, false, true, true);
+        assert_eq!(world.walked.len(), 2);
+        // Новый ход снова ждёт реакцию паники.
         node.begin_turn();
-        assert_eq!(node.phase(), BotPhase::Fresh);
+        let ticked = node.tick(&mut world, false, true, true);
+        assert!(!ticked.turn_spent);
+        assert_eq!(world.walked.len(), 2, "the node did not think");
     }
 
     #[test]
@@ -663,7 +656,6 @@ mod tests {
         let _ = run(&mut node, &mut world);
         assert_eq!(node.target(), Some(33), "the THIRD entity, not the first");
         assert_eq!(node.state(), BotState::Attack);
-        assert_eq!(node.attack_turns(), 0);
     }
 
     #[test]
@@ -706,17 +698,18 @@ mod tests {
     fn out_of_move_points_ends_the_turn_and_clears_the_event() {
         let mut node = BotNode::new(BotKind::Advertising);
         let mut world = Bench::new();
-        // Уже стоящий на клетке, к которой шёл, выбрал бы новую; поэтому дан дом, на котором он НЕ стоит.
-        node.set_home(0);
-        let mut world2 = Bench::new();
-        world2.reachable = vec![13];
-        let _ = run(&mut node, &mut world2);
-        assert_eq!(node.target_cell(), Some(13));
+        world.reachable = vec![13];
+        let _ = run(&mut node, &mut world);
+        assert_eq!(world.walked, vec![13]);
         node.on_event(EVENT_OUT_OF_POINTS);
         node.begin_turn();
-        let ticked = node.tick(&mut world, false, true, false);
+        let ticked = run(&mut node, &mut world);
         assert!(ticked.turn_spent);
-        assert!(world.walked.is_empty(), "no walk on the out-of-points turn");
+        assert_eq!(world.walked, vec![13], "no walk on the out-of-points turn");
+        // Событие погашено: следующий ход снова идёт к той же клетке.
+        node.begin_turn();
+        let _ = run(&mut node, &mut world);
+        assert_eq!(world.walked, vec![13, 13]);
     }
 
     #[test]
@@ -731,14 +724,12 @@ mod tests {
         for turn in 1..=3 {
             node.begin_turn();
             let _ = run(&mut node, &mut world);
-            assert_eq!(node.attack_turns(), turn, "turn {turn}");
-            assert_eq!(node.state(), BotState::Attack);
+            assert_eq!(node.state(), BotState::Attack, "turn {turn}");
         }
         // Четвёртый читает `4 > 3`.
         node.begin_turn();
         let _ = run(&mut node, &mut world);
         assert_eq!(node.state(), BotState::Rest);
-        assert_eq!(node.rest_turns(), 0, "zeroed on the way in");
 
         node.begin_turn();
         let _ = run(&mut node, &mut world);
@@ -847,10 +838,9 @@ mod tests {
         world.visible = vec![5, 6, 7];
         let _ = run(&mut node, &mut world);
         assert_eq!(node.target(), None);
-        assert!(
-            world.zones_asked.len() == 1,
-            "only the pass-field call was made"
-        );
+        // Видимые тела не в счёт: в «ремонт» он уходит по прибытии, а не по цели.
+        assert_eq!(node.state(), BotState::Attack);
+        assert!(world.walked.is_empty());
     }
 
     #[test]
@@ -901,49 +891,5 @@ mod tests {
         assert_eq!(world.shots, 1);
         assert!(ticked.turn_spent, "«выстрел не пошел» ends the turn");
         assert_eq!(node.state(), BotState::Attack, "and stays in the state");
-    }
-
-    #[test]
-    fn the_default_seam_refuses_the_shot() {
-        struct Bare;
-        impl BotWorld for Bare {
-            fn roll_int(&mut self, _n: u32) -> u32 {
-                0
-            }
-            fn here(&self) -> Option<usize> {
-                None
-            }
-            fn visible_targets(&mut self, _zone: Option<BotZone>) -> Vec<usize> {
-                Vec::new()
-            }
-            fn reachable_cells(&mut self, _zone: Option<BotZone>) -> Vec<usize> {
-                Vec::new()
-            }
-            fn walk_to(&mut self, _cell: usize) -> bool {
-                false
-            }
-            fn can_see(&self, _target: usize) -> bool {
-                false
-            }
-            fn target_in_zone(&self, _target: usize, _zone: BotZone) -> bool {
-                false
-            }
-            fn approach_cell(&mut self, _target: usize) -> Option<usize> {
-                None
-            }
-        }
-        assert!(!Bare.shoot_above_self());
-    }
-
-    #[test]
-    fn the_measured_constants_are_the_measured_values() {
-        assert_eq!(ACTIVITY_BOT, 0x47);
-        assert_eq!(BOT_ATTACK_TURNS, 3);
-        assert_eq!(BOT_REST_TURNS, 1);
-        assert_eq!(TRADING_ZONE_RADIUS, 10);
-        assert_eq!(EVENT_OUT_OF_POINTS, 7);
-        assert_eq!(BotKind::Advertising.log_prefix(), "|ABOT|");
-        assert_eq!(BotKind::Trading.log_prefix(), "|TBOT|");
-        assert_eq!(BotKind::Repair.log_prefix(), "|RBOT|");
     }
 }

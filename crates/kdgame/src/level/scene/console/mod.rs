@@ -452,7 +452,10 @@ mod tests {
         for n in 0..MAX_LINES + 20 {
             console.print(format!("{n}"));
         }
+        // Держится потолок строк; уходят самые старые, последняя напечатанная остаётся.
         assert_eq!(console.lines.len(), MAX_LINES);
-        assert_eq!(console.lines.last().map(String::as_str), Some("519"));
+        let newest = (MAX_LINES + 19).to_string();
+        assert_eq!(console.lines.last(), Some(&newest));
+        assert_eq!(console.lines.first(), Some(&"20".to_owned()));
     }
 }

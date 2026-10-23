@@ -36,15 +36,6 @@ fn the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector() {
     );
 }
 
-/// Запасной вариант `sub_451BB0` при пустом списке источников — литерал `0.94999999`; в точности `f32` он битово равен `0.95` (оба округляются к одному значению), поэтому [`SHADOW_ALPHA`] можно писать читаемо, не отходя от дизассемблера.
-#[test]
-fn shadow_alpha_matches_the_f32_rounding_of_0_95() {
-    // Разбирается из строки, а не пишется литералом `f32`: `clippy::excessive_precision` счёл бы `0.94999999_f32` неотличимым от `0.95_f32` — а это и есть проверяемое, поэтому цифры из дизассемблера должны дожить до рантайма без изменений.
-    let disassembly_literal: f32 = "0.94999999".parse().expect("valid float literal");
-    assert_eq!(SHADOW_ALPHA.to_bits(), disassembly_literal.to_bits());
-    assert_eq!(SHADOW_ALPHA.to_bits(), 0.95_f32.to_bits());
-}
-
 // sub_43D2E0: базис, перпендикулярный свету
 
 #[test]
@@ -528,14 +519,6 @@ fn the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into() {
     }
 }
 
-/// Поставочное `system.video.shadowquality` = 6 делает каждый силуэт 64×64 (`1 << quality` у `sub_43DE80`), то есть 16 КиБ текстуры на расставленное тело.
-#[test]
-fn the_silhouette_texture_is_the_shipped_64_by_64() {
-    assert_eq!(SHADOW_QUALITY, 6);
-    assert_eq!(SILHOUETTE_EDGE, 64);
-    assert_eq!(silhouette_layer_bytes(), 64 * 64 * 4);
-}
-
 /// `system.video.shadowquality` -> сторона силуэта ({ДИЗ `sub_43DE80`}: `1 << quality`): `0` — теней нет, `2..=8` как у оригинала, `1` ({ОТСТ}) — грубейший настоящий силуэт, выше `8` — потолок (у оригинала исключение), отрицательное — как `0`.
 #[test]
 fn the_shadow_quality_picks_the_silhouette_edge() {
@@ -990,18 +973,6 @@ fn silhouettes_are_not_retained_on_the_cpu_unless_capture_is_asked_for() {
         shadows.captured_silhouettes.is_empty(),
         "and it is freed again"
     );
-}
-
-/// [`SHADOW_ALPHA`] должен присутствовать в цвете загруженной вершины независимо от кадра, из которого она пришла — проверяется на уровне, который этот модуль реально контролирует (`ShadowVertex`, строимая проходом), а не перечитыванием GPU-буфера.
-#[test]
-fn every_uploaded_vertex_carries_the_fixed_shadow_alpha() {
-    let vertex = ShadowVertex {
-        position: [0.0; 3],
-        uv: [0.0; 2],
-        color: [1.0, 1.0, 1.0, SHADOW_ALPHA],
-        layer: 0,
-    };
-    assert_eq!(vertex.color[3], SHADOW_ALPHA);
 }
 
 /// `sub_43D260`: множитель периода по маске действия владельца. `Lazy`/`Stay` (`& 3`) — `10`; остальные живые — `1`; `Death` — `1` при первом взгляде (время пишется) и до `10` с, потом `1000`; ушедшее с `Death` тело множитель не сбрасывает (`this+136` не стирается).

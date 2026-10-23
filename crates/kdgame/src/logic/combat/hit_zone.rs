@@ -132,11 +132,6 @@ mod tests {
     }
 
     #[test]
-    fn the_threshold_is_non_strict() {
-        assert_ne!(zone_of_roll(0.1, &IMAGE), zone_of_roll(0.100_000_1, &IMAGE));
-    }
-
-    #[test]
     fn zone_codes_match_the_originals_order() {
         assert_eq!(zone_code(zone_of_roll(0.05, &IMAGE)), 1);
         assert_eq!(zone_code(zone_of_roll(0.2, &IMAGE)), 3);

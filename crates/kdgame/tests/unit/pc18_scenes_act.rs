@@ -2,6 +2,7 @@
 //! `multi-game.md`): разбирается без пропусков, собирается в реестр без висячих ссылок и объявляет
 //! для каждого класса сцены `game.exe` (фабрика `sub_5B25E0`) проверку `pc18_guard_<класс>` и тело
 //! `pc18_scene_<класс>` — имена, на которые ссылаются триггеры переводчика (`pc18_sscenes.act`).
+use kdgame::logic::pol::ast::{ActExpr, ActVerbKind, Decl};
 use kdgame::logic::pol::parse;
 use kdgame::logic::pol::runtime::PolRuntime;
 use std::path::PathBuf;
@@ -30,12 +31,6 @@ fn scenes_file() -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../kdrport_update/pc18/Scripts/acts/pc18_scenes.act");
     std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
-}
-
-#[test]
-fn the_pc18_scene_file_parses_without_a_skipped_declaration() {
-    let script = parse(&scenes_file());
-    assert!(script.skipped.is_empty(), "{:?}", script.skipped);
 }
 
 #[test]
@@ -93,21 +88,39 @@ fn the_port_scene_verbs_parse_as_verbs() {
     let script =
         parse(b"x = kdr_face(a,b) & kdr_place(a,54,34) & kdr_surround(a,b) & kdr_runto(a,b) & kdr_vanish(a,heroes);");
     assert!(script.skipped.is_empty(), "{:?}", script.skipped);
-    let text = format!("{script:?}");
-    for verb in [
-        "KdrFace",
-        "KdrPlace",
-        "KdrSurround",
-        "KdrRunTo",
-        "KdrVanish",
-    ] {
-        assert!(text.contains(verb), "{verb} не разобран: {text}");
-    }
-    let plain = format!("{:?}", parse(b"x = face & place;"));
-    assert!(
-        !plain.contains("KdrFace") && !plain.contains("KdrPlace"),
-        "без приставки — имена: {plain}"
+    assert_eq!(
+        verbs_of(&script),
+        [
+            ActVerbKind::KdrFace,
+            ActVerbKind::KdrPlace,
+            ActVerbKind::KdrSurround,
+            ActVerbKind::KdrRunTo,
+            ActVerbKind::KdrVanish,
+        ]
     );
+    // Без приставки слово остаётся ссылкой на акт, а не глаголом.
+    assert!(verbs_of(&parse(b"x = face & place;")).is_empty());
+}
+
+/// Глаголы именованных актов скрипта в порядке записи.
+fn verbs_of(script: &kdgame::logic::pol::Script) -> Vec<ActVerbKind> {
+    fn walk(expr: &ActExpr, out: &mut Vec<ActVerbKind>) {
+        match expr {
+            ActExpr::Parallel(left, right) | ActExpr::Sequential(left, right) => {
+                walk(left, out);
+                walk(right, out);
+            }
+            ActExpr::Verb(verb) => out.push(verb.kind),
+            ActExpr::Ref(_) => {}
+        }
+    }
+    let mut out = Vec::new();
+    for decl in &script.decls {
+        if let Decl::Act(def) = decl {
+            walk(&def.action, &mut out);
+        }
+    }
+    out
 }
 
 /// Строки `sscenes/episode0.txt` так, как их пишет переводчик (`convert_pc18/scenes.rs`): все

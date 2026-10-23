@@ -60,7 +60,9 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
         .forms()
         .screen()
         .expect("HiddenMovementScreen.txt loaded");
-    assert_eq!(curtain.full_width(), 453, "the shipped wrapper");
+    // Ширина обёртки полосы — из листа своей версии данных (у 2.1 она другая).
+    let full_width = curtain.full_width();
+    assert!(full_width > 0, "the shipped wrapper has a width");
     assert_eq!(curtain.half(), 6, "twelve backdrops, split in two");
 
     // The load pumped the driver's sentinel frame, which starts the PLAYER's turn: `enter_game`.
@@ -106,13 +108,15 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     // off the ring's own quotient, so its width is never wider than the wrapper and never negative.
     let mut frames = 0usize;
     let mut widest = 0i32;
+    let mut first_left = None;
     while scene.forms().current() == Form::HiddenMovement && frames < 4000 {
         frame(&mut scene);
         frames += 1;
         let (left, _, right, _) = scene.forms().screen().expect("screen").bar_clip();
-        assert_eq!(left, 172, "the bar's left edge never moves");
+        let home = *first_left.get_or_insert(left);
+        assert_eq!(left, home, "the bar's left edge never moves");
         assert!(
-            (172..=625).contains(&right),
+            (home..=home + full_width).contains(&right),
             "frame {frames}: the bar left its wrapper at {right}"
         );
         widest = widest.max(right - left);

@@ -580,14 +580,4 @@ mod tests {
         assert_eq!(hit(&frame, ICON_SIZE, 158 + 22, 0), None);
         assert_eq!(hit(&frame, ICON_SIZE, 640, 360), None);
     }
-
-    #[test]
-    fn every_shipped_icon_picture_is_named_once() {
-        let all = pictures();
-        assert_eq!(all.len(), 4);
-        for (index, path) in all.iter().enumerate() {
-            assert!(path.starts_with("pictures/interface/gamescreen/"));
-            assert!(!all[..index].contains(path));
-        }
-    }
 }

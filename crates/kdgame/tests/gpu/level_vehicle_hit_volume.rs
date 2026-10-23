@@ -110,7 +110,9 @@ fn a_zero_accuracy_burst_from_close_range_still_lands_on_a_machine() {
             for event in scene.debug_drain_trace() {
                 if event.kind == "shot_hit" && event.target == Some(machine) {
                     arrived += 1;
-                    landed += usize::from(event.data.contains("landed=true"));
+                    landed += usize::from(
+                        crate::common::trace_field(&event.data, "landed") == Some("true"),
+                    );
                 }
             }
             if arrived >= 8 {

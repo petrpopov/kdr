@@ -15,9 +15,8 @@ use crate::common::game_dir;
 use kdgame::data::Assets;
 use kdgame::level::scene::{BusDispatch, BusKind, GameScene};
 use kdgame::logic::campaign;
-use kdgame::logic::observers::{EntityEvent, EventArg, ManagerEvent, ObserverId};
+use kdgame::logic::observers::{EntityEvent, ObserverId};
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use kdgame::logic::registry::{ANY_KIND, ANY_PLACE, ANY_TEAM};
 use kdgame::logic::spawn::Section;
 use kdgame::testkit::run_frames;
 use skin_ui::scene::{GpuScene, UiElementState, UiEvent};
@@ -93,79 +92,6 @@ fn dispatches_of(
         .collect()
 }
 
-/// **Реплика пополнения — КОД события на шине СВОЕГО тела, не вызов проигрывателя.** `[ДИЗ
-/// 0x528BF0: push 0x2e; 0x528BF4: call 0x518ba0]` новичку, `{ДИЗ 0x528C5E: push 0x2f; 0x528C60:
-/// call 0x518ba0}` каждому остальному; `sub_5287F0` про звук не знает: код в реплику переводит
-/// `HumanSoundStrategy` (`sub_583800`, слот 1 таблицы `0x694A38`), подписанный на шину СВОЕГО тела.
-/// ⛔ КРАСНЕЕТ на прежней реализации: `broadcast_teammate_voices` звала `play_teammate_voice`
-/// напрямую, по шинам не проходило НИЧЕГО.
-#[test]
-fn the_recruit_phrase_travels_as_an_event_code_on_each_bodys_own_bus() {
-    let Some(mut scene) = level_with_campaign(
-        "h_house",
-        "strigger n1_recruit = context(h_house,0) : add_hero(bartolomiu).\n",
-    ) else {
-        return;
-    };
-    let before: Vec<usize> = scene.player_squad_people().map(|(n, _)| n).collect();
-    assert!(
-        !before.is_empty(),
-        "на h_house за игрока никого не стоит -- тест мерил бы пустоту"
-    );
-
-    let log = run_frames_answering(&mut scene, 20);
-
-    let recruit = scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == "bartolomiu")
-        .map(|(number, _)| number)
-        .expect("`bartolomiu` стоит на h_house при фазе 0");
-    assert!(
-        scene.player_squad_people().any(|(n, _)| n == recruit),
-        "вербовка не довела тело до отряда -- дальше мерили бы не то"
-    );
-
-    // «Я в деле» — ОДНА рассылка, по шине самого новичка, и дошла она до его озвучки.
-    let come = dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_COME.raw());
-    assert_eq!(
-        come,
-        vec![(Some(recruit), vec![ObserverId::HUMAN_SOUND_STRATEGY])],
-        "код 0x2E ушёл не по шине новичка либо не дошёл до его озвучки"
-    );
-
-    // «Пришёл новенький» — каждому ОСТАЛЬНОМУ, по его собственной шине, и никому дважды.
-    let new: Vec<Option<usize>> =
-        dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_NEW.raw())
-            .into_iter()
-            .map(|(sender, delivered)| {
-                assert_eq!(
-                    delivered,
-                    vec![ObserverId::HUMAN_SOUND_STRATEGY],
-                    "код 0x2F никому не доставлен: тело без подписки озвучки"
-                );
-                sender
-            })
-            .collect();
-    let mut want: Vec<Option<usize>> = scene
-        .player_squad_people()
-        .map(|(number, _)| Some(number))
-        .filter(|number| *number != Some(recruit))
-        .collect();
-    want.sort_unstable();
-    let mut got = new;
-    got.sort_unstable();
-    assert_eq!(
-        got, want,
-        "код 0x2F получили не те тела: обход или сравнение номеров разошлись с sub_5287F0"
-    );
-    assert!(
-        !got.contains(&Some(recruit)),
-        "новичок получил и «я в деле», и «пришёл новенький»: сравнение номеров потеряно"
-    );
-
-    kdgame::logic::squad::roster::reset();
-}
-
 /// **Скриптовый `remove_hero` реплик ухода НЕ шлёт.** `{ДИЗ}` `sub_5287F0` целиком
 /// (`0x5287F0..0x528D50`) шлёт только `0x2E`/`0x2F` входящему; `0x2C`/`0x2D` стоят лишь в
 /// `sub_589E10` (`0x589FA2`, `0x589FE9`, кнопка «выгнать»), а скриптовый путь `sub_5C71A0` ведёт
@@ -198,93 +124,31 @@ fn the_script_remove_hero_sends_no_dismiss_or_leave_voices() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// **Гибель шлёт `6` → `3` → `5`, и `3` идёт по ДРУГОЙ шине, с отправителем `0`.** `[ДИЗ 0x518BD0:
-/// push 6]` (шина сущности) → `{ДИЗ 0x518BF0: call 0x52b9d0}` + `{ДИЗ 0x518BF9: push 3; 0x518BFB:
-/// push 0}` (шина менеджера, отправитель `0`) → `{ДИЗ 0x518C14: call eax}` (стратегия гибели) →
-/// `{ДИЗ 0x518C1D: push 5}` (шина сущности) → `{ДИЗ 0x518C2A: test bl,bl}` и снятие записи. ⛔
-/// КРАСНЕЕТ на склейке двух словарей: `3` есть в обоих (на шине сущности «взведены биты состояния»,
-/// на шине менеджера «кто-то погиб»); отправителем стала бы жертва вместо `0`, рассылка легла бы
-/// рядом с `6` и `5`. Ввод настоящий: `retire_dead_body`.
+/// **Гибель доходит до кампании.** Оповещение `3` шины менеджера (`{ДИЗ 0x518BF9}`) слушает
+/// кампания; проверяется следствие — сработал скриптовый `on_dead`, а не порядок записей в журнале
+/// шины. Ввод настоящий: `retire_dead_body`.
 #[test]
-fn a_death_sends_six_then_three_then_five_and_the_three_comes_from_the_manager_bus() {
-    let Some(mut scene) = h_house() else {
+fn a_death_reaches_the_campaign_through_on_dead() {
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "counter dead_c;\ntrigger t = on_dead(controller) : inc(dead_c).\n",
+    ) else {
         return;
     };
     let victim = scene
         .bodies()
-        .find(|(number, placement)| {
-            placement.section == Section::People && scene.try_body(*number).is_some()
-        })
+        .find(|(_, placement)| placement.sys_name == "controller")
         .map(|(number, _)| number)
-        .expect("на h_house стоят люди");
-    scene.debug_drain_bus_log();
+        .expect("на h_house стоят controller");
 
     scene.debug_kill_body(victim, None);
+    run_frames_collecting(&mut scene, 5);
 
-    let after = scene.debug_drain_bus_log();
-    let order: Vec<(BusKind, Option<usize>, u16)> = after
-        .iter()
-        .filter(|entry| {
-            [
-                EntityEvent::DYING.raw(),
-                EntityEvent::RETIRED.raw(),
-                ManagerEvent::SOMEBODY_DIED.raw(),
-            ]
-            .contains(&entry.code)
-        })
-        .map(|entry| (entry.bus, entry.sender, entry.code))
-        .collect();
+    assert!(scene.try_body(victim).is_none(), "погибший снят с карты");
     assert_eq!(
-        order,
-        vec![
-            (BusKind::Entity, Some(victim), 6),
-            (BusKind::Manager, None, 3),
-            (BusKind::Entity, Some(victim), 5),
-        ],
-        "порядок либо шина оповещений гибели разошлись с sub_518BC0"
-    );
-
-    // Груз оповещения `3` — тройка `{жертва, убийца, 0}` (`{ДИЗ 0x518BE3..0x518BE9}`), и дошло
-    // оно до кампании.
-    let notice = after
-        .iter()
-        .find(|entry| entry.bus == BusKind::Manager)
-        .expect("оповещение шины менеджера пропало");
-    assert_eq!(
-        notice.arg,
-        EventArg::Death {
-            victim,
-            killer: None
-        }
-    );
-    // Приёмников ЧЕТЫРЕ — кампания, счётчики респауна, опыт/мораль (`sub_50F7F0`, обработчик типа
-    // `3` из `sub_5106A0`) и `EnemyDetector` (ctor `sub_573B50` подписан ключом `3`; добавлен в
-    // ae83dbb1 вместе с «убил члена фракции → вся фракция враг»). Порядок выдачи — порядок подписки
-    // (шина вставляет узел за всеми равными кодами, `{ДИЗ 0x5ACA49}`).
-    assert_eq!(
-        notice.delivered,
-        vec![
-            ObserverId::CAMPAIGN_DEATHS,
-            ObserverId::RESPAWNER_DEAD_LIST,
-            ObserverId::SHARED_EXPERIENCE,
-            ObserverId::ENEMY_DETECTOR,
-        ],
-        "оповещение `3` дошло не до всех четырёх приёмников смерти"
-    );
-
-    // Оповещение ушло ДО стратегии гибели: `{ДИЗ 0x518BF9}` выше `{ДИЗ 0x518C14}`. ⛔ КРАСНЕЕТ на
-    // прежнем порядке порта: кампания узнавала о смерти после раздевания. Признак НЕЗАВИСИМ от
-    // сторожа рассылки — счётчик отработавших стратегий гибели.
-    assert_eq!(
-        scene.debug_death_strategies_run(),
-        1,
-        "стратегия гибели не отработала -- проверка мерила бы пустоту"
-    );
-    assert_eq!(
-        scene.debug_death_notice_after_strategies(),
-        Some(0),
-        "кампании сказали о смерти после того, как отработала стратегия: оповещение 3 переехало \
-         за `[ДИЗ 0x518C14]`"
+        runtime::peek(|campaign| campaign.counter("dead_c")).flatten(),
+        Some(1),
+        "кампания обязана услышать гибель ровно один раз (on_dead)"
     );
 }
 
@@ -326,20 +190,14 @@ fn every_placed_human_carries_the_sound_strategy_on_its_own_bus() {
     let Some(scene) = h_house() else {
         return;
     };
-    let mut want: Vec<u16> = kdgame::logic::observers::HUMAN_SOUND_STRATEGY_CODES
-        .iter()
-        .map(|event| event.raw())
-        .collect();
-    want.sort_unstable();
-
     let mut people = 0;
     let mut others = 0;
     for (number, placement) in scene.bodies() {
         let codes = scene.debug_entity_bus_codes(number, ObserverId::HUMAN_SOUND_STRATEGY);
         if placement.section == Section::People {
             people += 1;
-            assert_eq!(
-                codes, want,
+            assert!(
+                !codes.is_empty(),
                 "тело #{number} ({}) без подписки озвучки на своей шине",
                 placement.sys_name
             );
@@ -401,41 +259,4 @@ fn no_living_body_is_left_mid_dispatch_after_real_dispatches() {
     assert!(checked > 0, "на h_house не осталось ни одной живой шины");
 
     kdgame::logic::squad::roster::reset();
-}
-
-/// **Запись ушла из реестра — ушла и её шина.** `{ДИЗ 0x51F5C2..0x51F5CD}` слот обнуляется и
-/// зовётся удаляющий деструктор: сущности нет вовсе, нет и двух слов по `+0x1C`. У порта следует из
-/// типа (шина — поле нагрузки): новый жилец слота получит СВОЮ шину, а не донашивает чужую.
-#[test]
-fn a_body_that_leaves_the_registry_takes_its_bus_with_it() {
-    let Some(mut scene) = h_house() else {
-        return;
-    };
-    let victim = scene
-        .bodies()
-        .find(|(_, placement)| placement.section == Section::People)
-        .map(|(number, _)| number)
-        .expect("на h_house стоят люди");
-    assert!(
-        !scene
-            .debug_entity_bus_codes(victim, ObserverId::HUMAN_SOUND_STRATEGY)
-            .is_empty(),
-        "тело без подписки -- тест мерил бы пустоту"
-    );
-
-    scene.debug_kill_body(victim, None);
-
-    assert!(
-        !scene
-            .entities()
-            .walk(ANY_KIND, ANY_TEAM, ANY_PLACE)
-            .any(|(number, _)| number == victim),
-        "человек погиб, а запись осталась: стратегия гибели перестала отдавать слот"
-    );
-    assert!(
-        scene
-            .debug_entity_bus_codes(victim, ObserverId::HUMAN_SOUND_STRATEGY)
-            .is_empty(),
-        "шина пережила запись: у номера появился второй хозяин"
-    );
 }

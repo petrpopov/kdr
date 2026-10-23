@@ -77,29 +77,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn auto_keeps_one_on_a_2k_monitor_and_doubles_on_4k_and_retina() {
-        let auto = UiScaleMode::Auto;
-        assert_eq!(effective_ui_scale(auto, 1.0, (2560, 1440)), 1, "2K");
-        assert_eq!(
-            effective_ui_scale(auto, 1.0, (3840, 2160)),
-            2,
-            "4K без ОС-масштаба"
-        );
-        assert_eq!(
-            effective_ui_scale(auto, 2.0, (3840, 2160)),
-            2,
-            "4K при 200%"
-        );
-        assert_eq!(effective_ui_scale(auto, 2.0, (2560, 1600)), 2, "ретина");
-        assert_eq!(
-            effective_ui_scale(auto, 1.0, (1600, 1200)),
-            1,
-            "окно порта по умолчанию"
-        );
-        assert_eq!(effective_ui_scale(auto, 1.0, (0, 0)), 1, "окна ещё нет");
-    }
-
-    #[test]
     fn auto_never_goes_below_the_os_scale() {
         assert_eq!(effective_ui_scale(UiScaleMode::Auto, 3.0, (1280, 720)), 3);
         assert_eq!(
@@ -128,25 +105,32 @@ mod tests {
         assert_eq!(UiScaleMode::from_setting(99), UiScaleMode::Auto);
     }
 
-    /// Автомасштаб на поддерживаемых размерах окна: ×1 до 2K (как у владельца на 2560×1440), ×2 на 4K, ×4 на 8K; ультраширокие и узкие окна меряются по меньшей стороне, масштаб ОС поднимает, но не опускает.
+    /// Автомасштаб: ×1 до 2K (как у владельца на 2560×1440), ×2 на 4K, ×4 на 8K; ультраширокие и
+    /// узкие окна меряются по меньшей стороне, масштаб ОС поднимает, но не опускает.
     #[test]
-    fn the_auto_scale_follows_the_smaller_side_at_every_supported_window_size() {
-        let auto = |size, os| effective_ui_scale(UiScaleMode::Auto, os, size);
-        for (size, expected) in [
-            ((800, 600), 1),
-            ((1280, 720), 1),
-            ((1366, 768), 1),
-            ((1920, 1080), 1),
-            ((2560, 1080), 1),
-            ((2560, 1440), 1),
-            ((3440, 1440), 1),
-            ((3840, 2160), 2),
-            ((5120, 1440), 1),
-            ((7680, 4320), 4),
+    fn the_auto_scale_follows_the_smaller_side_and_the_os_scale() {
+        for (size, os, expected) in [
+            ((0, 0), 1.0, 1),
+            ((800, 600), 1.0, 1),
+            ((1280, 720), 1.0, 1),
+            ((1366, 768), 1.0, 1),
+            ((1600, 1200), 1.0, 1),
+            ((1920, 1080), 1.0, 1),
+            ((2560, 1080), 1.0, 1),
+            ((2560, 1440), 1.0, 1),
+            ((3440, 1440), 1.0, 1),
+            ((5120, 1440), 1.0, 1),
+            ((3840, 2160), 1.0, 2),
+            ((7680, 4320), 1.0, 4),
+            ((2560, 1440), 2.0, 2),
+            ((2560, 1600), 2.0, 2),
+            ((3840, 2160), 2.0, 2),
         ] {
-            assert_eq!(auto(size, 1.0), expected, "{size:?}");
+            assert_eq!(
+                effective_ui_scale(UiScaleMode::Auto, os, size),
+                expected,
+                "{size:?} при масштабе ОС {os}"
+            );
         }
-        assert_eq!(auto((2560, 1440), 2.0), 2, "ретина: масштаб ОС");
-        assert_eq!(auto((3840, 2160), 1.0), auto((3840, 2160), 1.5).min(2));
     }
 }

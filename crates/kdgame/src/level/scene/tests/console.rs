@@ -76,60 +76,6 @@ fn the_tilde_opens_the_console_and_give_hands_out_sets_and_single_names() {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn an_open_console_keeps_every_key_away_from_the_game_and_escape_only_closes_it() {
-    crate::core::dev_mode::set_thread_override(Some(true));
-    let mut scene = real_level("h_sandbox");
-    quiet_after_load();
-    let fighter = squad_body(&scene);
-    let mut ctx = crate::testkit::ctx();
-    scene.input.frame_size = (800, 600);
-    scene.debug_set_body_health(fighter, 3);
-    let health_before = scene.body(fighter).health;
-    let mp_before = scene.body(fighter).current_mp;
-
-    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
-    assert!(scene.console_open());
-    // Q (бог), A (здоровье), O (очки), I (инвентарь), J (журнал), F11/`\` (снимок): печатаются, а не исполняются.
-    for (code, ch) in [
-        (KeyCode::KeyQ, "q"),
-        (KeyCode::KeyA, "a"),
-        (KeyCode::KeyO, "o"),
-        (KeyCode::KeyI, "i"),
-        (KeyCode::KeyJ, "j"),
-        (KeyCode::Backslash, "\\"),
-    ] {
-        scene.on_event(key_event(code, true), &mut ctx);
-        scene.on_event(UiEvent::Text(ch.into()), &mut ctx);
-        scene.on_event(key_event(code, false), &mut ctx);
-    }
-    assert_eq!(
-        scene.debug.console.input, "qaoij\\",
-        "символы в строке ввода"
-    );
-    assert!(scene.debug.god_teams.is_empty(), "Q не взвела бога");
-    assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
-    assert_eq!(scene.body(fighter).current_mp, mp_before, "O не дошла");
-    assert_eq!(
-        scene.ui.screens.current().screen_name(),
-        None,
-        "I и J не открыли экраны"
-    );
-    assert!(
-        scene.debug.scene_dump_requested.is_none(),
-        "`\\` не просит снимок"
-    );
-
-    // Esc закрывает ТОЛЬКО консоль: внутриигровое меню не открывается.
-    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert!(!scene.console_open());
-    assert!(scene.shell.options.is_none(), "Esc консоли не открыл меню");
-    // После закрытия мир слышит клавиши снова.
-    scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
-    assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
-}
-
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
 fn typing_every_letter_and_digit_in_the_console_fires_no_game_binding() {
     crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");
@@ -159,6 +105,8 @@ fn typing_every_letter_and_digit_in_the_console_fires_no_game_binding() {
                 ch,
             )
         })
+        // `\` — вторая клавиша снимка сцены (вместе с F11).
+        .chain([(KeyCode::Backslash, '\\')])
         .collect();
     // Каждая клавиша зажата, пока набирается следующая (наложение при быстром наборе): проверяется и удержание, и нажатие.
     for (code, ch) in &keys {
@@ -179,7 +127,8 @@ fn typing_every_letter_and_digit_in_the_console_fires_no_game_binding() {
         scene.on_event(key_event(*code, false), &mut ctx);
     }
     assert_eq!(
-        scene.debug.console.input, "abcdefghijklmnopqrstuvwxyz0123456789",
+        scene.debug.console.input,
+        keys.iter().map(|&(_, ch)| ch).collect::<String>(),
         "все символы в строке ввода"
     );
     assert!(scene.debug.god_teams.is_empty(), "Q не взвела бога");
@@ -200,7 +149,18 @@ fn typing_every_letter_and_digit_in_the_console_fires_no_game_binding() {
         "экраны не открылись"
     );
     assert!(scene.shell.options.is_none(), "M не открыла меню");
-    assert!(scene.debug.scene_dump_requested.is_none());
+    assert!(
+        scene.debug.scene_dump_requested.is_none(),
+        "`\\` не просит снимок"
+    );
+
+    // Esc закрывает ТОЛЬКО консоль: внутриигровое меню не открывается.
+    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert!(!scene.console_open());
+    assert!(scene.shell.options.is_none(), "Esc консоли не открыл меню");
+    // После закрытия мир слышит клавиши снова.
+    scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+    assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
 }
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -227,54 +187,78 @@ fn the_console_commands_god_life_get_level_and_help_answer() {
         "life поднял здоровье бойца"
     );
 
-    scene.debug.console.lines.clear();
-    enter_line(&mut scene, &mut ctx, "level");
-    enter_line(&mut scene, &mut ctx, "get port.debug.enabled");
-    enter_line(&mut scene, &mut ctx, "get no.such.key");
-    enter_line(&mut scene, &mut ctx, "nonsense");
-    enter_line(&mut scene, &mut ctx, "help give");
-    let output = scene.debug.console.lines.join("\n");
-    assert!(output.contains("уровень h_sandbox"), "{output}");
-    assert!(output.contains("port.debug.enabled = "), "{output}");
-    assert!(output.contains("ключа «no.such.key» нет"), "{output}");
-    assert!(
-        output.contains("неизвестная команда «nonsense»"),
-        "{output}"
-    );
-    assert!(output.contains("give <набор|предмет>"), "{output}");
+    // Ответ каждой строки — после её эха; проверяется, ЧТО названо (данные), а не формулировка.
+    let mut answer = |scene: &mut GameScene, line: &str| {
+        scene.debug.console.lines.clear();
+        enter_line(scene, &mut ctx, line);
+        scene.debug.console.lines[1..].join("\n")
+    };
+    let level = answer(&mut scene, "level");
+    assert!(level.contains("h_sandbox"), "{level}");
+    let key = answer(&mut scene, "get port.debug.enabled");
+    assert!(key.contains("port.debug.enabled"), "{key}");
+    let missing = answer(&mut scene, "get no.such.key");
+    assert!(missing.contains("no.such.key"), "{missing}");
+    let unknown = answer(&mut scene, "nonsense");
+    assert!(unknown.contains("nonsense"), "{unknown}");
+    let help = answer(&mut scene, "help give");
+    let usage = scene
+        .debug
+        .console
+        .registry
+        .find("give")
+        .expect("команда give есть")
+        .usage;
+    assert!(help.contains(usage), "{help}");
 }
 
+/// Тильда открывает консоль только при режиме разработчика или при ключе `port.console.enabled` (ключ режим разработчика не включает); вторая тильда закрывает; выключили то, чем открыли, при открытой консоли — следующее событие её закрывает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_tilde_does_nothing_outside_developer_mode_and_the_console_closes_itself() {
-    let mut scene = real_level("h_sandbox");
-    quiet_after_load();
-    let mut ctx = crate::testkit::ctx();
-    scene.input.frame_size = (800, 600);
+    for by_console_key in [false, true] {
+        let mut scene = real_level("h_sandbox");
+        quiet_after_load();
+        let mut ctx = crate::testkit::ctx();
+        scene.input.frame_size = (800, 600);
+        let switch = |on: bool| {
+            if by_console_key {
+                crate::core::dev_mode::set_console_thread_override(Some(on));
+            } else {
+                crate::core::dev_mode::set_thread_override(Some(on));
+            }
+        };
 
-    // Изоляция: ключ консоли иначе читается из настоящего `system.cfg` машины (у владельца он включён).
-    crate::core::dev_mode::set_console_thread_override(Some(false));
-    crate::core::dev_mode::set_thread_override(Some(false));
-    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
-    assert!(
-        !scene.console_open(),
-        "без режима разработчика тильда молчит"
-    );
+        // Изоляция: ключ консоли иначе читается из настоящего `system.cfg` машины (у владельца он включён).
+        crate::core::dev_mode::set_console_thread_override(Some(false));
+        crate::core::dev_mode::set_thread_override(Some(false));
+        scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+        assert!(
+            !scene.console_open(),
+            "без обоих переключателей тильда молчит"
+        );
 
-    crate::core::dev_mode::set_thread_override(Some(true));
-    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
-    assert!(scene.console_open());
-    // Вторая тильда закрывает.
-    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
-    assert!(!scene.console_open());
-    // Режим выключили при открытой консоли: следующее событие её закрывает.
-    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
-    assert!(scene.console_open());
-    crate::core::dev_mode::set_thread_override(Some(false));
-    scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
-    assert!(!scene.console_open());
-    crate::core::dev_mode::set_console_thread_override(None);
-    crate::core::dev_mode::set_thread_override(None);
+        switch(true);
+        scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+        assert!(scene.console_open(), "ключ консоли: {by_console_key}");
+        if by_console_key {
+            assert!(
+                !crate::core::dev_mode::enabled(),
+                "ключ консоли режим разработчика не включает"
+            );
+        }
+        // Вторая тильда закрывает.
+        scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+        assert!(!scene.console_open());
+        // Выключили при открытой консоли: следующее событие её закрывает.
+        scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+        assert!(scene.console_open());
+        switch(false);
+        scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        assert!(!scene.console_open());
+        crate::core::dev_mode::set_console_thread_override(None);
+        crate::core::dev_mode::set_thread_override(None);
+    }
 }
 
 /// Консоль открыта ключом `port.console.enabled` без режима разработчика: читерские команды отказывают понятной строкой и ничего не меняют, безопасные работают.
@@ -292,21 +276,27 @@ fn cheat_commands_refuse_without_developer_mode_and_safe_ones_work() {
     assert!(scene.console_open());
     let backpack_before = backpack_things(&scene, fighter).len();
 
-    scene.debug.console.lines.clear();
-    for line in [
+    // Ответ строки — всё после её эха.
+    let mut answer = |scene: &mut GameScene, line: &str| {
+        scene.debug.console.lines.clear();
+        enter_line(scene, &mut ctx, line);
+        scene.debug.console.lines[1..].join("\n")
+    };
+    let refusals: Vec<String> = [
         "god on",
         "possess on",
         "give notebook",
         "set port.debug.enabled 1",
         "kill 1",
-    ] {
-        enter_line(&mut scene, &mut ctx, line);
-    }
-    let output = scene.debug.console.lines.join("\n");
-    assert_eq!(
-        output.matches("нужен режим разработчика").count(),
-        5,
-        "{output}"
+    ]
+    .into_iter()
+    .map(|line| answer(&mut scene, line))
+    .collect();
+    assert!(
+        refusals
+            .iter()
+            .all(|refusal| *refusal == refusals[0] && !refusal.is_empty()),
+        "все читерские команды отказывают одной строкой: {refusals:?}"
     );
     assert!(!scene.debug.god_teams.contains(squad::PLAYER_TEAM));
     assert!(!scene.debug.possess_any);
@@ -316,52 +306,19 @@ fn cheat_commands_refuse_without_developer_mode_and_safe_ones_work() {
         "режим разработчика не включился через set"
     );
 
-    scene.debug.console.lines.clear();
-    enter_line(&mut scene, &mut ctx, "help give");
-    enter_line(&mut scene, &mut ctx, "level");
-    enter_line(&mut scene, &mut ctx, "get port.debug.enabled");
-    let output = scene.debug.console.lines.join("\n");
-    assert!(output.contains("give <набор|предмет>"), "{output}");
-    assert!(output.contains("уровень h_sandbox"), "{output}");
-    assert!(!output.contains("нужен режим разработчика"), "{output}");
-    crate::core::dev_mode::set_console_thread_override(None);
-    crate::core::dev_mode::set_thread_override(None);
-}
-
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn the_console_key_opens_the_console_without_developer_mode() {
-    let mut scene = real_level("h_sandbox");
-    quiet_after_load();
-    let mut ctx = crate::testkit::ctx();
-    scene.input.frame_size = (800, 600);
-
-    // Ни режима разработчика, ни ключа консоли: тильда молчит.
-    crate::core::dev_mode::set_thread_override(Some(false));
-    crate::core::dev_mode::set_console_thread_override(Some(false));
-    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
-    assert!(!scene.console_open());
-
-    // port.console.enabled = 1 при выключенном режиме разработчика: консоль открывается и закрывается.
-    crate::core::dev_mode::set_console_thread_override(Some(true));
-    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
-    assert!(
-        scene.console_open(),
-        "ключ консоли открывает её без отладки"
-    );
-    assert!(
-        !crate::core::dev_mode::enabled(),
-        "режим разработчика не включился"
-    );
-    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
-    assert!(!scene.console_open());
-
-    // Ключ сняли при открытой консоли: она закрывается сама.
-    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
-    assert!(scene.console_open());
-    crate::core::dev_mode::set_console_thread_override(Some(false));
-    scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
-    assert!(!scene.console_open());
+    let usage = scene
+        .debug
+        .console
+        .registry
+        .find("give")
+        .expect("команда give есть")
+        .usage;
+    let help = answer(&mut scene, "help give");
+    assert!(help.contains(usage), "{help}");
+    let level = answer(&mut scene, "level");
+    assert!(level.contains("h_sandbox"), "{level}");
+    let key = answer(&mut scene, "get port.debug.enabled");
+    assert_ne!(key, refusals[0], "безопасная команда не отказывает");
     crate::core::dev_mode::set_console_thread_override(None);
     crate::core::dev_mode::set_thread_override(None);
 }
@@ -399,9 +356,13 @@ fn console_links_highlight_under_the_cursor_and_a_click_opens_them() {
     let inside = ((github[0] + 3) as f32, (github[1] + 3) as f32);
     scene.input.cursor_screen = Some(inside);
     let hovered = scene.interface_overlay(800, 600);
-    assert_eq!(
-        hovered.quads.len(),
-        plain.quads.len() + 1,
+    assert!(
+        hovered.quads.iter().any(|quad| {
+            !plain.quads.contains(quad)
+                && quad.dst[3] - quad.dst[1] <= 2
+                && quad.dst[0] >= github[0]
+                && quad.dst[2] <= github[2]
+        }),
         "под курсором у ссылки появляется подчёркивание"
     );
 

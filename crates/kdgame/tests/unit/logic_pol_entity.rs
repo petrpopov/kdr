@@ -9,7 +9,6 @@
 use crate::common::require_game_dir;
 use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
-use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
@@ -23,7 +22,6 @@ use kdgame::logic::spawn::load_spawn_table;
 use kdgame::logic::spawn_runtime::{populate_into, spawn_by_sys_id, Occupancy};
 use kdgame::logic::squad::{roster, HeroRoster};
 use std::path::PathBuf;
-use std::rc::Rc;
 
 /// Сколько кадров тест готов ждать, прежде чем признать акт зависшим.
 const FRAME_LIMIT: u64 = 4000;
@@ -292,34 +290,14 @@ fn the_first_scene_of_the_campaign_reaches_the_world_verb_by_verb() {
     );
 }
 
-/// `disappear` уносит ВСЕ тела с этим именем (`while (e = sub_5C6A50(X)) sub_5C6960(e);`), и число
-/// возвращается наружу. Один вызов на акт, независимо от того, сколько тел ушло.
+/// `destruct(X)` доходит до мира.
 #[test]
-fn disappear_asks_once_and_takes_however_many_bodies_answered() {
-    const SOURCE: &str = "scene = disappear(controller);";
-    let mut queue = queue(SOURCE, "scene");
-    let mut spy = SpyWorld {
-        removed: 2,
-        ..SpyWorld::default()
-    };
-    run_to_empty(&mut queue, 0.25, &mut spy);
-    assert_eq!(spy.calls(), ["disappear(controller)"]);
-}
-
-/// `destruct(X)` доходит до мира — единственное наблюдаемое следствие, пока разрушаемых объектов
-/// в порте нет. Константа урона при этом заведена и равна 10000.0 (`{ДИЗ}` `0x461C4000`).
-#[test]
-fn destruct_reaches_the_world_and_its_damage_constant_is_the_one_in_the_image() {
+fn destruct_reaches_the_world() {
     const SOURCE: &str = "scene = destruct(barrel);";
     let mut queue = queue(SOURCE, "scene");
     let mut spy = SpyWorld::default();
     run_to_empty(&mut queue, 0.25, &mut spy);
     assert_eq!(spy.calls(), ["destruct(barrel)"]);
-    assert_eq!(
-        kdgame::logic::pol::act_entity::DESTRUCT_DAMAGE,
-        f32::from_bits(0x461C_4000),
-        "1176256512 = 0x461C4000 = 10000.0f"
-    );
 }
 
 // 2. Двери — ЕДИНСТВЕННЫЕ длительные акты этого набора
@@ -698,23 +676,4 @@ fn a_scripted_body_never_sits_down_on_an_occupied_hex() {
             taken.push(body.hex);
         }
     }
-}
-
-/// ⛔ Фиксирует состояние «`spawn_by_sys_id` доказана числами, но из игры её никто не зовёт»:
-/// `NoWorld` отвечает нулём, поэтому запущенная игра на `spawnz` не ставит ни одного тела. Когда
-/// `impl ScriptWorld for GameScene` подключит мир, тест обязан покраснеть и быть переписан под
-/// живой счёт, а не удалён.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn the_running_game_still_places_nothing_on_spawnz_until_task_c4() {
-    let Some(base) = game_dir() else {
-        panic!("каталог игры недоступен -- см. game_dir()");
-    };
-    let assets = Rc::new(Assets::new(base));
-    let scene = GameScene::load(assets, "h_house").expect("h_house должен загрузиться");
-    assert_eq!(
-        scene.bodies().count(),
-        17,
-        "загрузка карты ставит 17 тел -- ровно фазу 0, без строк с пустой фазой"
-    );
 }

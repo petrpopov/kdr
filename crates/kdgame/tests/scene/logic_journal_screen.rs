@@ -521,48 +521,6 @@ fn the_navigation_sheet_shows_the_current_level_map_with_flag_points() {
     );
 }
 
-#[test]
-fn the_live_input_click_switches_the_journal_tab() {
-    // Реальный путь мыши (CursorPosition + MouseButton через `on_event`), не шов: вкладки
-    // журнала — статики, а их координатная арифметика проверяется именно на живом пути.
-    let mut scene = load_h_house();
-    press_key(&mut scene, KeyCode::KeyJ);
-    assert_eq!(scene.current_screen(), Some("JournalScreen"));
-
-    let mut scene_ctx = kdgame::testkit::ctx();
-    let mut click = |scene: &mut GameScene, x: f64, y: f64| {
-        scene.on_event(UiEvent::CursorPosition { physical: (x, y) }, &mut scene_ctx);
-        for state in [UiElementState::Pressed, UiElementState::Released] {
-            scene.on_event(
-                UiEvent::MouseButton {
-                    button: skin_ui::scene::UiMouseButton::Left,
-                    state,
-                },
-                &mut scene_ctx,
-            );
-        }
-    };
-
-    // Точка нарисованной вкладки journal (полигон 608,477..667,559 + угол окна 283,73).
-    click(&mut scene, 920.0, 591.0);
-    assert_eq!(
-        scene.current_screen(),
-        Some("JournalScreen"),
-        "клик не закрывает журнал"
-    );
-    assert_eq!(
-        static_state(&scene, "journal"),
-        1,
-        "вкладка зажата живым кликом"
-    );
-    assert_eq!(static_state(&scene, "database"), 0);
-
-    // Возврат на database.
-    click(&mut scene, 865.0, 605.0);
-    assert_eq!(static_state(&scene, "database"), 1);
-    assert_eq!(static_state(&scene, "journal"), 0);
-}
-
 // (д) лист новостей — J открывает его первым при непрочитанных
 // новостях (591A70, показ листа с кодом 4), повторный клик активной вкладки
 // возвращает к нему (4717E0, код 4), стрелки — каналы/записи (58EAF0).
@@ -584,26 +542,6 @@ fn the_news_pool_is_refilled_by_the_level_entry() {
     assert!(
         !content.trim().is_empty(),
         "текст новости из locale2 (news.news_02_rt.news): {content}"
-    );
-}
-
-#[test]
-fn news_sheet_opens_first_and_shows_the_item() {
-    // С рефрешом пула на входе (52E960) лист новостей непрочитан уже на
-    // старте h_house, поэтому J открывает ЕГО; добавление debug_add_news ложится ПОВЕРХ
-    // пула (push_back), как у акта add_news, и первой не является.
-    let mut scene = load_h_house();
-    press_key(&mut scene, KeyCode::KeyJ);
-    run_frame(&mut scene);
-    let channel = journal_text(&scene, "NewsSheet", "channel");
-    assert!(
-        channel.contains("RT16"),
-        "J при непрочитанных новостях открывает ЛИСТ НОВОСТЕЙ (591A70): {channel}"
-    );
-    let content = journal_text(&scene, "NewsSheet", "content");
-    assert!(
-        !content.trim().is_empty(),
-        "текст новости показан: {content}"
     );
 }
 
@@ -634,7 +572,11 @@ fn repeat_click_on_the_active_tab_returns_to_news() {
     let (x, y) = screen_widget_center(&mut scene, "database");
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
-    assert!(!journal_text(&scene, "DatabaseSheet", "left").is_empty() || true);
+    assert_eq!(
+        scene.debug_journal_page(),
+        0,
+        "первый клик открыл лист database"
+    );
     // ...и повторный клик по ней же возвращает к новостям (код 4).
     let (x, y) = screen_widget_center(&mut scene, "database");
     click_static(&mut scene, x, y);

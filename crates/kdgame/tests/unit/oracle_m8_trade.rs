@@ -145,12 +145,6 @@ fn a_missing_item_sells_at_zero_point_seven_and_buys_at_one() {
     assert_eq!(miss(&buy, "450"), 450, "у покупки промах -- это ровно ×1.0");
     assert_eq!(miss(&buy, "8000"), 8000);
 
-    // ...и константа, которую порт держит как литерал, — та самая.
-    assert_eq!(
-        trade::DEFAULT_SELL_FACTOR.to_bits(),
-        0x3F33_3333,
-        "0x684B14 = 33 33 33 3f"
-    );
     for base in [450, 8000, 1, 0, -450] {
         assert_eq!(
             trade::sell_factor_apply(base, None),

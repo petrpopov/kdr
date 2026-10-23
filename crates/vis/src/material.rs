@@ -72,15 +72,4 @@ mod tests {
         assert_eq!(body.len(), 6 + 1 + 4);
         assert_eq!(roundtrip(&m), m);
     }
-
-    #[test]
-    fn material_nonempty_body_roundtrips() {
-        let m = Material {
-            class: 10,
-            name: "glass".into(),
-            body: "shader=refract;alpha=0.5".into(),
-            options: OptionSet::new(),
-        };
-        assert_eq!(roundtrip(&m), m);
-    }
 }

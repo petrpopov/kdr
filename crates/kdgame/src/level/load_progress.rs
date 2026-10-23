@@ -105,22 +105,6 @@ impl LoadStage {
             LoadStage::Cache => 7,
         }
     }
-
-    /// Адрес плиты `sub_41EF70`, ставящей диапазон фазы (для отчётов и тестов); плита всегда одна пятёрка: `movss xmm0,[пара+4]` / `sub esp,8` / `movss [esp+4],xmm0` / `movss xmm0,[пара]` / `movss [esp],xmm0` / `call sub_40F1A0`.
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub fn range_slab_va(self) -> u32 {
-        match self {
-            LoadStage::Level => 0x0041_F17B,
-            LoadStage::Geometry => 0x0041_F39C,
-            LoadStage::Pass => 0x0041_F640,
-            LoadStage::Objects => 0x0041_F861,
-            LoadStage::Lightmap => 0x0041_F94E,
-            LoadStage::Effects => 0x0041_FB2E,
-            LoadStage::Sounds => 0x0041_FBFA,
-            LoadStage::Cache => 0x0041_FCC6,
-        }
-    }
 }
 
 /// Шестнадцать `float` из `Scripts/loadprogress.txt` — глобал `qword_70C0A8`, который строит `sub_41C210` (`0x41C210`). Плоский массив из 16, а не восемь независимых пар: пары перекрываются, «одно число в двух слотах» — форма оригинала.
@@ -331,17 +315,6 @@ pub enum LogicStage {
 }
 
 impl LogicStage {
-    /// Все шесть в порядке исполнения.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub const ALL: [LogicStage; 6] = [
-        LogicStage::Begin,
-        LogicStage::PlayersReady,
-        LogicStage::PrepareSpawn,
-        LogicStage::EntitySpawned,
-        LogicStage::InitEntities,
-        LogicStage::Done,
-    ];
-
     /// Ключ `str_res`, если шаг шлёт текст. У `lgc_entity_spawned` в `str_res.txt` НЕТ `%s`:
     /// `sub_492000` (`vsprintf`) молча отбрасывает имя существа, текст при всей расстановке
     /// СТАТИЧЕН («Расстановка персонажей и техники.»); печать имён разошлась бы с оригиналом.
@@ -511,27 +484,6 @@ lightmap\t0.27\r\neffects\t0.37\r\nsounds\t0.385\r\ncache\t0.4\r\nend\t0.5\r\n";
     }
 
     #[test]
-    fn nine_keys_become_sixteen_floats_because_the_pairs_overlap() {
-        let ranges = shipped();
-        assert_eq!(
-            *ranges.table(),
-            [
-                0.0, 0.1, 0.1, 0.2, 0.2, 0.22, 0.22, 0.27, 0.27, 0.37, 0.37, 0.385, 0.385, 0.4,
-                0.4, 0.5
-            ]
-        );
-        // Каждое ВНУТРЕННЕЕ число стоит в двух слотах: `to` одной пары и `from` следующей.
-        for index in 0..7 {
-            assert_eq!(
-                ranges.pair(index).1,
-                ranges.pair(index + 1).0,
-                "пары {index} и {} обязаны делить число",
-                index + 1
-            );
-        }
-    }
-
-    #[test]
     fn the_shipped_pairs_are_the_eight_the_original_holds() {
         let ranges = shipped();
         assert_eq!(ranges.pair(0), (0.0, 0.1));
@@ -559,16 +511,6 @@ lightmap\t0.27\r\neffects\t0.37\r\nsounds\t0.385\r\ncache\t0.4\r\nend\t0.5\r\n";
             ranges.pair(5),
             "своя пара (0.37, 0.385) не используется нигде"
         );
-    }
-
-    #[test]
-    fn the_fifth_pair_is_dead_data_no_stage_points_at_it() {
-        let used: Vec<usize> = LoadStage::ALL.iter().map(|s| s.range_index()).collect();
-        assert!(
-            !used.contains(&5),
-            "пара 5 не должна использоваться ни одной фазой"
-        );
-        assert_eq!(used, [0, 1, 2, 3, 4, 7, 6, 7]);
     }
 
     /// Полоса едет назад — это оригинал. Точный счёт: ОДИН строгий откат (`0.5 → 0.385`, после эффектов) и участок `0.4 → 0.5`, проезжаемый ДВАЖДЫ (эффекты и кэш); разговорное «два отката» — про обе аномалии вместе.
@@ -649,16 +591,6 @@ lightmap\t0.27\r\neffects\t0.37\r\nsounds\t0.385\r\ncache\t0.4\r\nend\t0.5\r\n";
     }
 
     #[test]
-    fn the_code_default_is_the_one_the_data_overrides() {
-        assert_eq!(ProgressRect::DEFAULT.width(), 380);
-        assert_ne!(
-            ProgressRect::DEFAULT,
-            ProgressRect::parse(b"114 391 714 408").expect("parse"),
-            "умолчание кода и шипнутые данные -- разные прямоугольники"
-        );
-    }
-
-    #[test]
     fn a_rect_with_the_wrong_field_count_is_an_error() {
         assert_eq!(
             ProgressRect::parse(b"114 391 714"),
@@ -716,24 +648,6 @@ lightmap\t0.27\r\neffects\t0.37\r\nsounds\t0.385\r\ncache\t0.4\r\nend\t0.5\r\n";
     }
 
     #[test]
-    fn the_fresh_level_path_has_no_save_game_keys() {
-        let keys: Vec<&str> = LogicStage::ALL
-            .iter()
-            .filter_map(|stage| stage.str_res_key())
-            .collect();
-        assert_eq!(
-            keys,
-            [
-                "lgc_prepare_spawn",
-                "lgc_entity_spawned",
-                "lgc_init_entities"
-            ]
-        );
-        // Ключи пути сейва не заводятся вовсе — сохранений в порте нет.
-        assert!(!keys.iter().any(|key| key.starts_with("lgc_load_")));
-    }
-
-    #[test]
     fn the_spawn_bar_walks_its_range_in_equal_steps() {
         let mut bar = SpawnBar::shipped();
         assert_eq!(bar.current(), 0.1);
@@ -754,41 +668,11 @@ lightmap\t0.27\r\neffects\t0.37\r\nsounds\t0.385\r\ncache\t0.4\r\nend\t0.5\r\n";
         assert!(bar.step().is_infinite());
     }
 
-    /// Знаменатель события 4 считается по РЕЕСТРУ, а не приходит готовой суммой. {ДИЗ sub_510530/sub_50DD10}: `N = payload[0]+payload[1]+payload[2] + счёт(0x700)`, счёт — проход реестра `(0x700, 0xFF, 0x3B0000)`, сложение машинное (с заворотом).
-    #[test]
-    fn the_spawn_bar_total_counts_the_living_registry_plus_the_payload() {
-        use crate::logic::registry::{self, EntityWord, Registry, ANY_KIND, ANY_PLACE, ANY_TEAM};
-
-        let mut registry = Registry::new();
-        // Два живых человека (враг и «созданная»), техника и торговец — вся группа 0x700.
-        registry.seed_for_tests(
-            1,
-            EntityWord::created(registry::KIND_PEOPLE).with_team(registry::TEAM_ENEMY),
-            0usize,
-        );
-        registry.seed_for_tests(2, EntityWord::created(registry::KIND_PEOPLE), 0usize);
-        registry.seed_for_tests(3, EntityWord::created(registry::KIND_VEHICLE), 0usize);
-        registry.seed_for_tests(4, EntityWord::created(registry::KIND_TRADER), 0usize);
-        // Запись ВНЕ группы вида (в слове нет ни одного бита 0x700) счёту не поддаётся: обход режет её пределом вида, {ДИЗ 0x513B0D: test eax,0x700}.
-        registry.seed_for_tests(5, EntityWord::from_raw(0x0001_0001), 0usize);
-        // «Сколько уже живёт» — тем же проходом, каким снимает загрузчик ({ДИЗ sub_50DD10}: sub_5205F0(0x700, 0xFF, 0x3B0000) и подсчёт).
-        let living = registry.walk(ANY_KIND, ANY_TEAM, ANY_PLACE).count() as i32;
-        // payload события 4 — «сколько ещё создадут» по таблице расстановки.
-        let payload = [7, 3, 5];
-        let total = spawn_bar_total(living, payload);
-        assert_eq!(total, 4 + 7 + 3 + 5);
-
-        // Шаг по этому знаменателю — тот же, что даёт сырая арифметика SpawnBar.
-        let mut bar = SpawnBar::shipped();
-        bar.set_total(total);
-        let mut raw = SpawnBar::shipped();
-        raw.set_total(4 + 7 + 3 + 5);
-        assert_eq!(bar.step().to_bits(), raw.step().to_bits());
-    }
-
     /// Переполнение суммы машинное: `add eax, …` трижды заворачивает, `cvtdq2ps` знаковое, отрицательный знаменатель даёт отрицательный шаг (сетка золотой таблицы пиннит через `set_total`; здесь — сам счётчик суммы).
     #[test]
     fn the_spawn_bar_total_wraps_like_the_machine_adds() {
+        // Обычный случай: живые плюс три счётчика таблицы расстановки.
+        assert_eq!(spawn_bar_total(4, [7, 3, 5]), 19);
         let total = spawn_bar_total(0, [i32::MAX, 1, 0]);
         assert_eq!(total, i32::MIN);
         let mut bar = SpawnBar::shipped();

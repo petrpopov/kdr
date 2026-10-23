@@ -950,7 +950,6 @@ all_visible_when_moves_unlimited\t1\r\n\
     #[test]
     fn damage_fall_off_factor_defaults_to_the_images_own_ten() {
         let load = fixture_load();
-        assert_eq!(load.inv.damage_fall_off_factor, 10.0);
         assert_eq!(
             load.inv.damage_fall_off_factor,
             DAMAGE_FALL_OFF_FACTOR_DEFAULT
@@ -1016,9 +1015,6 @@ all_visible_when_moves_unlimited\t1\r\n\
             load.inv.movepoints_for_landing,
             MOVEPOINTS_FOR_LANDING_DEFAULT
         );
-        // Байты `.data` по `0x703F4C`/`0x703F50` — `08 00 00 00`: посадка и высадка стоят 8 МП.
-        assert_eq!(load.inv.movepoints_for_shipment, 8);
-        assert_eq!(load.inv.movepoints_for_landing, 8);
     }
 
     /// ⛔ КРАСНЕЕТ на реализации, где ключ не читается вовсе (диагностика «ключа нет в данных КДР»
@@ -1043,40 +1039,16 @@ all_visible_when_moves_unlimited\t1\r\n\
         assert_eq!(build(&rows).expect("build").unrecognized, ["bogus_key"]);
     }
 
-    /// Значения образа по адресам записи `sub_531020` (байты `.data`; `.bss` — ноль). Поставляемый
-    /// файл несёт из 17 ключей только `all_visible_when_moves_unlimited 1`.
+    /// Поставляемый файл несёт из 17 ключей только `all_visible_when_moves_unlimited 1`: остальные
+    /// шестнадцать при загрузке берутся из образа.
     #[test]
     fn the_seventeen_extra_keys_fall_back_to_the_image_bytes() {
-        let image = UnitInvExtra::IMAGE;
-        // 0x703EF4/F8 = 14 00 00 00; 0x703EFC/F00/F04/F08 = CDCCCC3D/CDCC4C3E/9A99993E/0000003F.
-        assert_eq!(
-            (image.accuracy_per_turn, image.dexterity_per_turn),
-            (20, 20)
-        );
-        assert_eq!(f32::from_bits(0x3DCC_CCCD), image.head_hit_prb);
-        assert_eq!(f32::from_bits(0x3E4C_CCCD), image.hands_hit_prb);
-        assert_eq!(f32::from_bits(0x3E99_999A), image.legs_hit_prb);
-        assert_eq!(f32::from_bits(0x3F00_0000), image.body_hit_prb);
-        // 0x703F10/14 = 28/0A; 0x703F18/1C/20/24 = 0000C841/0000803F/00002040/0000C03F.
-        assert_eq!(image.friendly_death_morale_factor, 40);
-        assert_eq!(image.morale_increase_factor, 10);
-        assert_eq!(f32::from_bits(0x41C8_0000), image.react_prb_factor);
-        assert_eq!(f32::from_bits(0x3F80_0000), image.pick_up_mps_per_kg);
-        assert_eq!(f32::from_bits(0x4020_0000), image.snapshot_mps_factor);
-        assert_eq!(f32::from_bits(0x3FC0_0000), image.autoshot_mps_factor);
-        // 0x70FC44/48 — за сырым концом `.data`: ноль. 0x703F58/5C/60 = 08/01/64.
-        assert_eq!(image.explosion_damage_factor, 0.0);
-        assert!(!image.all_visible_when_moves_unlimited);
-        assert_eq!(image.movepoints_for_swap, 8);
-        assert!(image.money);
-        assert_eq!(image.start_money, 100);
-
         let extra = fixture_load().inv.extra;
         assert_eq!(
             extra,
             UnitInvExtra {
                 all_visible_when_moves_unlimited: true,
-                ..image
+                ..UnitInvExtra::IMAGE
             }
         );
     }

@@ -10,22 +10,12 @@ use skin_ui::scene::Scene;
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::rc::Rc;
 
-/// Переменная установки, игра и ожидаемая строка версии (номер у ВЗ и доремастера — из exe или
-/// ресурсов, у ремастера строки нет).
+/// Переменная установки и игра, что на ней стоит.
 const INSTALLS: &[(&str, GameKind)] = &[
     (kdr_test_paths::GAME_DIR, GameKind::KdrRemaster),
     (kdr_test_paths::STOCK_DIR, GameKind::PowerOfLaw),
     (kdr_test_paths::PC18_DIR, GameKind::PreRemaster18),
 ];
-
-fn expected(game: GameKind, root: &std::path::Path) -> Option<String> {
-    let version = options::game_version::detect_version(root, game);
-    match game {
-        GameKind::PowerOfLaw => version.map(|v| format!("Ver. {v}.000")),
-        GameKind::PreRemaster18 => version.map(|v| format!("Ver. {v} РЕМАСТЕР WWW.REALITY413.RU")),
-        _ => None,
-    }
-}
 
 #[test]
 fn each_game_draws_its_version_line_and_the_port_link() {
@@ -40,17 +30,17 @@ fn each_game_draws_its_version_line_and_the_port_link() {
         assert_eq!(assets.game(), *game, "{dir}");
         let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
         assert_eq!(menu.active_form(), "MainMenu", "{dir}");
-        let want = expected(*game, &root);
-        assert_eq!(menu.version_line_text(), want.as_deref(), "{dir}");
+        // Строки оригинала (снимки экранов): у ВЗ «Ver. 1.64.000», у доремастера «Ver. 1.0x РЕМАСТЕР
+        // …», у ремастера строки нет — номер нарисован на фоне.
+        let line = menu.version_line_text();
         match game {
-            GameKind::PowerOfLaw => assert_eq!(want.as_deref(), Some("Ver. 1.64.000"), "{dir}"),
+            GameKind::PowerOfLaw => assert_eq!(line, Some("Ver. 1.64.000"), "{dir}"),
             GameKind::PreRemaster18 => assert!(
-                want.as_deref().is_some_and(|t| t.starts_with("Ver. 1.0")),
-                "{dir}: {want:?}"
+                line.is_some_and(|t| t.starts_with("Ver. 1.0") && t.contains("РЕМАСТЕР")),
+                "{dir}: {line:?}"
             ),
-            _ => assert_eq!(want, None, "{dir}: у ремастера номер на фоне"),
+            _ => assert_eq!(line, None, "{dir}: у ремастера номер на фоне"),
         }
-
         // Строка порта жива на голой форме и меняет пиксели своего прямоугольника.
         let link = menu
             .port_link_rect(&text)
@@ -63,17 +53,5 @@ fn each_game_draws_its_version_line_and_the_port_link() {
             })),
             "{dir}: строка порта нарисована своим цветом"
         );
-        // Строка версии: в её прямоугольнике есть пиксели её цвета (точный цвет — там, где глиф покрывает пиксель полностью).
-        if want.is_some() {
-            let color = if *game == GameKind::PowerOfLaw {
-                0x004E_595A
-            } else {
-                0x0000_FF00
-            };
-            assert!(
-                (585..599).any(|y| (5..300).any(|x| frame.get(x, y) & 0x00FF_FFFF == color)),
-                "{dir}: строка версии нарисована цветом {color:06X}"
-            );
-        }
     }
 }

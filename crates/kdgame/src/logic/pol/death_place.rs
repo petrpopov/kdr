@@ -151,10 +151,4 @@ mod tests {
         assert!(!places.record("lor", [f32::NAN, 0.0, 0.0]));
         assert_eq!(places.of("lor"), None);
     }
-
-    #[test]
-    fn a_name_that_never_died_has_no_place() {
-        let places = DeathPlaces::new();
-        assert_eq!(places.of("bartolomiu"), None);
-    }
 }

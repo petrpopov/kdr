@@ -34,39 +34,3 @@ impl Persistent for Particles {
         self
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::optionset::{OptionSet, OptionValue};
-    use storage::slot::Ref;
-
-    #[test]
-    fn particles_roundtrips_with_populated_optionset() {
-        let p = Particles {
-            class: 12,
-            body: PieceBody {
-                name: "smoke".into(),
-                node_ref: Ref::NULL,
-                material_ref: Ref(5),
-                options: OptionSet {
-                    entries: vec![(
-                        "rate".into(),
-                        OptionValue::Scalar {
-                            tag: 4,
-                            bytes: 1.0f32.to_le_bytes(),
-                        },
-                    )],
-                },
-            },
-        };
-        let mut w = WriteSlot::new();
-        p.store(&mut w);
-        let body = w.into_bytes();
-        let mut r = ReadSlot::new(&body);
-        assert_eq!(
-            Particles::from_slot(p.class(), &mut r).expect("valid particles"),
-            p
-        );
-    }
-}

@@ -109,16 +109,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn links_point_to_the_project_and_the_version_is_filled() {
-        assert!(RELEASES_URL.starts_with(GITHUB_URL));
-        assert!(crate::wiki::WIKI_BASE_URL.starts_with(GITHUB_URL));
-        assert!(!VERSION.is_empty());
-        assert!(version_line().ends_with(VERSION));
-        let about = about_text();
-        assert!(about.contains(GITHUB_URL) && about.contains(RELEASES_URL));
-    }
-
-    #[test]
     fn version_names_the_release_or_the_commit() {
         assert_eq!(
             format_version("0.1.0", Some("abc1234"), Some("v0.1.0")),

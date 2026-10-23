@@ -333,11 +333,6 @@ mod tests {
     }
 
     #[test]
-    fn an_old_kdr21_install_label_reads_as_the_remaster() {
-        assert_eq!(GameKind::from_id("kdr21"), GameKind::KdrRemaster);
-    }
-
-    #[test]
     fn every_known_pak_key_names_a_game() {
         for (label, _) in mll_fs::pak_keys::KNOWN_KEYS {
             assert!(

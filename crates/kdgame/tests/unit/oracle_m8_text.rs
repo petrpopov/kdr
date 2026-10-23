@@ -119,16 +119,6 @@ fn region_construction_matches_the_original_byte_for_byte() {
 }
 
 #[test]
-fn a_two_point_region_really_becomes_four_points() {
-    // Not a stylistic detail: `sub_466190` refuses a null point array outright, so a rectangle
-    // that kept only its box would never be hit at all.
-    let table = rows("interface_region_build.tsv");
-    let rect = table.iter().find(|row| row[0] == "rect").expect("rect row");
-    assert_eq!(rect[7], "4");
-    assert_eq!(rect[2], "0,0,10,0,10,10,0,10");
-}
-
-#[test]
 fn polygon_hit_testing_matches_the_original_at_every_probe() {
     let table = rows("interface_polygon_hit.tsv");
     assert!(

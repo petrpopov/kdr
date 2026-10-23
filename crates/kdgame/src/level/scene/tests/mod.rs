@@ -650,10 +650,17 @@ fn click_interface(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32
     scene.on_event(mouse_event(false), ctx)
 }
 
-/// Экранные прямоугольники кнопок режима 1 из `OptionsScreen.txt` плюс смещение диалога `((800-471)/2, (600-420)/2) = (164, 90)`. Выписаны, а не спрашиваются у диалога: правка таблицы или центровки покажется падением, а не будет молча принята.
-const BACK_BUTTON: (i32, i32) = (164 + 163, 90 + 397);
-
-const EXIT_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
+/// Середина ВИДИМОЙ кнопки внутриигрового меню (`OptionsScreen.txt`) по имени — у самого диалога, разложенного под холст 800×600.
+fn options_button_centre(scene: &mut GameScene, name: &str) -> (i32, i32) {
+    let [l, t, r, b] = scene
+        .shell
+        .options
+        .as_mut()
+        .expect("меню открыто")
+        .visible_button_rect(name, 800, 600)
+        .unwrap_or_else(|| panic!("кнопка {name} видна"));
+    ((l + r) / 2, (t + b) / 2)
+}
 
 /// `QuestionBox.txt`: лист `0,0,313,127` по центру `(243, 236)`, `yes` `40,99,95,123`, `no` `150,99,205,123`.
 const YES_BUTTON: (i32, i32) = (243 + 67, 236 + 111);
@@ -735,16 +742,58 @@ fn prop_slots(scene: &GameScene, body: usize) -> Vec<(usize, usize)> {
 
 // `path_grid` (слой 0 оверлея гексов). ⚠️ Каждый тест ниже гоняет САМУ МЫШЬ через `on_event`, а не внутренний построитель маршрута: дважды полный `cargo test --lib` зеленел над правкой, потому что ФОРМУЛА была покрыта, а ПУТЬ К НЕЙ — нет.
 
-/// Экранные точки кадра 800×600 на `h_house`, трассируемые в гекс, ДОСТИЖИМЫЙ для выделенного бойца. Записаны, а не пересчитываются: проверка, переставшая что-либо накрывать, обязана УПАСТЬ, а не молча крутить пустой цикл.
-/// Снимает [`sweep_h_house_hex_points`] (`--ignored`, печатает строки для вставки; четвёрку отбирает «самой дальней точкой», гексы обязаны быть разными). Переснимать, когда сдвинулась камера захода или расстановка (камера наводится на выделенного бойца, он садится в клетку зоны `player` по жребию):
-/// это не поломка проверок, они и должны падать, когда вид уехал.
-const H_HOUSE_HEX_POINTS: [((i32, i32), usize); 4] = [
-    ((380, 220), 1787),
-    ((80, 560), 939),
-    ((600, 60), 2862),
-    // Переснято свипом (процедура `sweep_h_house_hex_points`): точка (120,240) после правки трассера «проскок навесов» ложится на соседний 1249, свип вернул тот же гекс 1248 свежей координатой.
-    ((160, 360), 1248),
-];
+/// Четыре экранные точки кадра над РАЗНЫМИ гексами, достижимыми для выделенного бойца за 5–10 шагов: центр гекса проецируется камерой, и точка годна, только если курсор в ней трассируется ровно в этот гекс. Ищутся на самой сцене, а не записаны: вид и расстановка меняются — точки едут вместе с ними. Меньше четырёх — падение, а не пустой цикл проверки.
+fn h_house_hex_points(scene: &mut GameScene, ctx: &mut SceneCtx<'_>) -> Vec<((i32, i32), usize)> {
+    let walker = scene.world.selected.expect("на уровне выделен боец");
+    let from = scene.body(walker).hex;
+    let floor = scene.body(walker).position[2];
+    let candidates: Vec<usize> = {
+        let sealed = scene.world.sealed_grid.as_ref().expect("сетка");
+        let occupancy = scene.occupancy_by_hex();
+        let field = crate::logic::path::PassField::compute(sealed, from, |at| {
+            occupancy.get(at).copied().flatten()
+        });
+        (0..sealed.hexes.len())
+            .filter(|&hex| {
+                field
+                    .distance(hex)
+                    .is_some_and(|hops| (5..=10).contains(&hops))
+            })
+            .collect()
+    };
+    let (width, height) = scene.input.frame_size;
+    let (width, height) = (width as i32, height as i32);
+    let mut found: Vec<((i32, i32), usize)> = Vec::new();
+    for hex in candidates {
+        if found.len() == 4 {
+            break;
+        }
+        let Some(point) = scene.hex_world_point(hex) else {
+            continue;
+        };
+        let (x, y) = screen_of(scene, Vec3::new(point[0], point[1], floor));
+        if !(40..width - 40).contains(&x) || !(40..height - 40).contains(&y) {
+            continue;
+        }
+        // Точки разнесены по кадру: четыре проверки щупают разные места, а не одно.
+        if found
+            .iter()
+            .any(|&((fx, fy), _)| (fx - x).abs() + (fy - y).abs() < 120)
+        {
+            continue;
+        }
+        move_mouse(scene, ctx, x, y);
+        if scene.cursor_target_hex() == Some(hex) {
+            found.push(((x, y), hex));
+        }
+    }
+    assert_eq!(
+        found.len(),
+        4,
+        "на экране меньше четырёх годных точек: {found:?}"
+    );
+    found
+}
 
 /// Одно физическое движение мыши, как его сообщает окно.
 fn move_mouse(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {

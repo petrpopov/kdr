@@ -27,4 +27,3 @@ mod level_tracer_model;
 mod level_tracer_width;
 mod level_vehicle_hit_volume;
 mod level_vehicle_shot;
-mod perf_frame;

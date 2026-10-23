@@ -421,7 +421,7 @@ fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back
         "off is the default, and the default is what matches the original"
     );
 
-    for ((x, y), expected_hex) in H_HOUSE_HEX_POINTS {
+    for ((x, y), expected_hex) in h_house_hex_points(&mut scene, &mut ctx) {
         move_mouse(&mut scene, &mut ctx, x, y);
         assert_eq!(
             scene.cursor_target_hex(),
@@ -438,7 +438,7 @@ fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back
 
     scene.set_path_preview(true);
     let grid = scene.world.grid.clone().expect("h_house ships a grid");
-    for ((x, y), expected_hex) in H_HOUSE_HEX_POINTS {
+    for ((x, y), expected_hex) in h_house_hex_points(&mut scene, &mut ctx) {
         move_mouse(&mut scene, &mut ctx, x, y);
         let path = scene.grid_overlay_layers().path;
         let last = path
@@ -463,7 +463,7 @@ fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
     let mut ctx = crate::testkit::ctx();
     // Вне боя маршрут идёт целиком: длина слоя = длине маршрута, бюджет ходов не режет (`MovingBody::affordable_hexes`).
     scene.debug_pin_combat_mode(Some(false));
-    let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
+    let ((x, y), target_hex) = h_house_hex_points(&mut scene, &mut ctx)[0];
 
     move_mouse(&mut scene, &mut ctx, x, y);
     assert_eq!(scene.cursor_target_hex(), Some(target_hex));
@@ -941,77 +941,10 @@ fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
     }
 }
 
-/// Свип под соседний гейт орбиты: точки, которые дают ХОДИБЕЛЬНЫЙ гекс и до орбиты, и после
-/// неё, и при этом гекс МЕНЯЕТСЯ. Инструмент, не проверка — гоняется руками (`--ignored`).
-#[test]
-#[ignore = "прибор: свип точек для гейта орбиты, гоняется руками"]
-fn sweep_orbit_click_point() {
-    for y in (60..=560).step_by(40) {
-        for x in (60..=740).step_by(40) {
-            let mut scene = real_h_house();
-            let mut ctx = crate::testkit::ctx();
-            scene.input.frame_size = (800, 600);
-            scene.input.mouse_sensitivity = 1.0;
-            let Some(anchor) = scene.squad_anchor_hex() else {
-                return;
-            };
-            assert!(scene.debug_select_by_hex(anchor));
-            scene.on_event(
-                UiEvent::CursorPosition {
-                    physical: (f64::from(x), f64::from(y)),
-                },
-                &mut ctx,
-            );
-            scene.refresh_cursor_manager(800, 600);
-            let before = scene.cursor_target_hex();
-            scene.on_event(
-                UiEvent::MouseButton {
-                    button: UiMouseButton::Right,
-                    state: UiElementState::Pressed,
-                },
-                &mut ctx,
-            );
-            for _ in 0..4 {
-                scene.on_event(
-                    UiEvent::RelativeMouseMotion { delta: (50.0, 0.0) },
-                    &mut ctx,
-                );
-                scene.tick(Duration::from_millis(16), &mut ctx);
-            }
-            scene.on_event(
-                UiEvent::MouseButton {
-                    button: UiMouseButton::Right,
-                    state: UiElementState::Released,
-                },
-                &mut ctx,
-            );
-            scene.refresh_cursor_manager(800, 600);
-            let Some(now) = scene.cursor_target_hex() else {
-                continue;
-            };
-            if Some(now) == before {
-                continue;
-            }
-            scene.on_event(mouse_event(true), &mut ctx);
-            scene.on_event(UiEvent::RelativeMouseMotion { delta: (1.0, 0.0) }, &mut ctx);
-            scene.on_event(mouse_event(false), &mut ctx);
-            let Some(walk) = scene.movement.active.first() else {
-                continue;
-            };
-            if walk.body.path().last().copied() == Some(now) {
-                println!("годная точка ({x},{y}): было {before:?}, стало {now}");
-            }
-        }
-    }
-}
-
-/// ГЕЙТ ХОДЬБЫ: игрок крутит камеру правой кнопкой, отпускает и кликает по гексу, НЕ двинув мышь. Приказ обязан уйти в гекс, который под курсором ВИДЕН сейчас, а не в доорбитный: иначе пикинг смотрел в замороженную точку, попадал в собственное тело игрока и печатал «поворот курсором ещё не подключён» (ходьба ломалась целиком). Собственный курсор порта этого сам не ломает (он не замораживается), но делает будущую заморозку возможной — поэтому гейт здесь.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
+/// Сцена `h_house` под мышью: кадр 800×600, чувствительность `1.0`, выделен боец отряда.
+fn orbit_rig() -> GameScene {
     let mut scene = real_h_house();
     quiet_after_load();
-    let mut ctx = crate::testkit::ctx();
     scene.input.frame_size = (800, 600);
     // Чувствительность `1.0`: счётчик читается пикселем, видно, куда уезжает курсор (множитель проверяет соседний тест).
     scene.input.mouse_sensitivity = 1.0;
@@ -1019,46 +952,68 @@ fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
         .squad_anchor_hex()
         .expect("h_house names exactly one player-team body");
     assert!(scene.debug_select_by_hex(anchor));
+    scene
+}
 
-    // Курсор ставится туда, где он стоит НАД гексом, настоящим событием окна. Во время орбиты курсор стоит, а гекс под ним меняется оттого, что едет камера, — `assert_ne!` ниже сторожит именно это.
-    // Точка названа явно: позицию курсора в порте задаёт `CursorPosition`, а центр экрана с камерой захода смотрит В САМОГО бойца — гекса под ним нет. Точка снята тем же свипом, что `H_HOUSE_HEX_POINTS` ([`sweep_orbit_click_point`]), и пересчитывается вместе с ним при смене генератора расстановки: нужны точки, дающие ходибельный гекс И до, И после орбиты, и гекс при этом МЕНЯЕТСЯ (иначе `assert_ne!` сторожил бы пустоту). Сейчас `(380,220)` даёт `1787` до орбиты и `1862` после (расстановка тремя проходами в порядке оригинала: техника, люди, торговцы; боец `player` на `1476`).
-    scene.on_event(
-        UiEvent::CursorPosition {
-            physical: (380.0, 220.0),
-        },
-        &mut ctx,
-    );
-    scene.refresh_cursor_manager(800, 600);
-    let before = scene.cursor_target_hex();
-
-    // Орбита правой кнопкой: кнопка ЗАЖАТА, движение копится, кадр применяет его к камере.
+/// Орбита правой кнопкой: кнопка ЗАЖАТА, движение копится, кадр применяет его к камере.
+fn orbit_right(scene: &mut GameScene, ctx: &mut SceneCtx<'_>) {
     scene.on_event(
         UiEvent::MouseButton {
             button: UiMouseButton::Right,
             state: UiElementState::Pressed,
         },
-        &mut ctx,
+        ctx,
     );
     for _ in 0..4 {
-        scene.on_event(
-            UiEvent::RelativeMouseMotion { delta: (50.0, 0.0) },
-            &mut ctx,
-        );
-        scene.tick(Duration::from_millis(16), &mut ctx);
+        scene.on_event(UiEvent::RelativeMouseMotion { delta: (50.0, 0.0) }, ctx);
+        scene.tick(Duration::from_millis(16), ctx);
     }
     scene.on_event(
         UiEvent::MouseButton {
             button: UiMouseButton::Right,
             state: UiElementState::Released,
         },
-        &mut ctx,
+        ctx,
     );
+}
+
+/// ГЕЙТ ХОДЬБЫ: игрок крутит камеру правой кнопкой, отпускает и кликает по гексу, НЕ двинув мышь. Приказ обязан уйти в гекс, который под курсором ВИДЕН сейчас, а не в доорбитный: иначе пикинг смотрел в замороженную точку, попадал в собственное тело игрока и печатал «поворот курсором ещё не подключён» (ходьба ломалась целиком). Собственный курсор порта этого сам не ломает (он не замораживается), но делает будущую заморозку возможной — поэтому гейт здесь.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
+    // Пробная сцена: после той же орбиты ищутся точки над достижимыми гексами. Орбита детерминирована, вид рабочей сцены после неё будет тем же.
+    let after_orbit = {
+        let mut probe = orbit_rig();
+        let mut ctx = crate::testkit::ctx();
+        orbit_right(&mut probe, &mut ctx);
+        h_house_hex_points(&mut probe, &mut ctx)
+    };
+
+    let mut scene = orbit_rig();
+    let mut ctx = crate::testkit::ctx();
+    // Курсор ставится настоящим событием окна туда, где гекс под ним после орбиты ДРУГОЙ, чем до неё: иначе `assert_ne!` ниже сторожил бы пустоту.
+    let mut chosen = None;
+    for ((x, y), hex) in after_orbit {
+        move_mouse(&mut scene, &mut ctx, x, y);
+        let before = scene.cursor_target_hex();
+        if before != Some(hex) {
+            chosen = Some((before, hex));
+            break;
+        }
+    }
+    let (before, expected) = chosen.expect("орбита меняет гекс хотя бы под одной точкой");
+
+    orbit_right(&mut scene, &mut ctx);
 
     // Дальше мышь НЕ двигается. Гекс под курсором берётся ЗАНОВО тем же кадровым вызовом, что в [`Self::render`] (`sub_570DA0`: выбор менеджера кадровый, клик лишь потребитель).
     scene.refresh_cursor_manager(800, 600);
     let now = scene
         .cursor_target_hex()
         .expect("после орбиты курсор обязан стоять над гексом");
+    assert_eq!(
+        now, expected,
+        "вид после орбиты тот же, что у пробной сцены"
+    );
     assert_ne!(
         Some(now),
         before,
@@ -1170,7 +1125,7 @@ fn the_move_cursor_shows_the_route_price_over_a_hex() {
     };
     let mut ctx = crate::testkit::ctx();
     scene.debug_pin_combat_mode(Some(false));
-    let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
+    let ((x, y), target_hex) = h_house_hex_points(&mut scene, &mut ctx)[0];
     move_mouse(&mut scene, &mut ctx, x, y);
     assert_eq!(scene.cursor_target_hex(), Some(target_hex));
     assert_eq!(scene.cursor.manager, CursorManager::Move);
@@ -1224,7 +1179,7 @@ fn the_move_cursor_shows_a_red_shortfall_when_the_price_exceeds_the_balance() {
         .try_body_mut(selected)
         .expect("боец на карте")
         .current_mp = Some(per_hex);
-    let ((x, y), _) = H_HOUSE_HEX_POINTS[0];
+    let ((x, y), _) = h_house_hex_points(&mut scene, &mut ctx)[0];
     move_mouse(&mut scene, &mut ctx, x, y);
     let (text, colour) = scene.cursor_hint_lines()[0]
         .clone()
@@ -1244,7 +1199,7 @@ fn the_peace_hide_move_cost_option_hides_the_price_only_out_of_combat() {
         return;
     };
     let mut ctx = crate::testkit::ctx();
-    let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
+    let ((x, y), target_hex) = h_house_hex_points(&mut scene, &mut ctx)[0];
     move_mouse(&mut scene, &mut ctx, x, y);
     assert_eq!(scene.cursor_target_hex(), Some(target_hex));
     assert_eq!(scene.cursor.manager, CursorManager::Move);
@@ -1269,13 +1224,13 @@ fn the_peace_hide_move_cost_option_hides_the_price_only_out_of_combat() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_double_click_during_a_walk_finishes_it_at_once() {
-    let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
     for double in [false, true] {
         let Some(mut scene) = h_house_with_a_mouse() else {
             return;
         };
         let mut ctx = crate::testkit::ctx();
         scene.debug_pin_combat_mode(Some(false));
+        let ((x, y), target_hex) = h_house_hex_points(&mut scene, &mut ctx)[0];
         let selected = scene.world.selected.expect("вход на карту выделяет бойца");
 
         jittery_click(&mut scene, &mut ctx, x, y);
@@ -1327,7 +1282,7 @@ fn the_tab_name_label_follows_a_walking_body() {
             .map(|(_, _, _, x, y)| (x, y))
     };
     let before = label_of(&scene).expect("подпись бойца в кадре до хода");
-    let ((x, y), _) = H_HOUSE_HEX_POINTS[0];
+    let ((x, y), _) = h_house_hex_points(&mut scene, &mut ctx)[0];
     jittery_click(&mut scene, &mut ctx, x, y);
     assert!(scene.is_moving());
     for _ in 0..30 {
@@ -1509,22 +1464,28 @@ fn the_game_cursor_hides_while_the_os_arrow_is_shown() {
     let mut scene = real_h_house();
     quiet_after_load();
     let mut ctx = crate::testkit::ctx();
-    let quads = |scene: &mut GameScene| scene.interface_overlay(800, 600).quads.len();
+    let pictures = |scene: &mut GameScene| {
+        scene
+            .debug_interface_picture_keys()
+            .into_iter()
+            .collect::<std::collections::BTreeSet<String>>()
+    };
     // Курсор игры стоит посреди кадра (его сеет первый `render`, которого у теста нет); первый кадр догружает картинку курсора, меряется второй.
     scene.input.cursor_screen = Some((400.0, 300.0));
-    let _ = quads(&mut scene);
-    let inside = quads(&mut scene);
+    let _ = pictures(&mut scene);
+    let inside = pictures(&mut scene);
     scene.on_event(UiEvent::PointerInside(false), &mut ctx);
     assert!(scene.input.os_pointer_shown);
-    let outside = quads(&mut scene);
+    let outside = pictures(&mut scene);
+    let cursor: Vec<&String> = inside.difference(&outside).collect();
     assert!(
-        outside < inside,
-        "без курсора игры квадов меньше: {outside} < {inside}"
+        !cursor.is_empty(),
+        "без курсора игры его картинка уходит из кадра"
     );
     scene.on_event(UiEvent::PointerInside(true), &mut ctx);
-    assert_eq!(
-        quads(&mut scene),
-        inside,
+    let back = pictures(&mut scene);
+    assert!(
+        cursor.iter().all(|key| back.contains(*key)),
         "указатель вернулся — курсор снова рисуется"
     );
     scene.on_event(UiEvent::Focused(false), &mut ctx);

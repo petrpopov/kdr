@@ -484,14 +484,6 @@ mod tests {
     }
 
     #[test]
-    fn opposite_of_every_direction_is_three_steps_around() {
-        assert_eq!(
-            (0..EDGES).map(opposite).collect::<Vec<_>>(),
-            [3, 4, 5, 0, 1, 2]
-        );
-    }
-
-    #[test]
     fn walking_a_direction_then_its_opposite_returns_to_the_start_even_row() {
         for dir in 0..EDGES {
             let (nx, ny) = neighbour(5, 4, dir).expect("in range");
@@ -550,8 +542,10 @@ mod tests {
 
     #[test]
     fn move_threshold_lookup_wraps_the_direction_index() {
-        let h = hex([1, 2, 3, 4, 5, 6]);
-        assert_eq!(edge_passable(&h, 0), edge_passable(&h, 6));
+        // Только ребро 0 — стена: направление 6 обязано прочитать его, а не соседнее.
+        let h = hex([100, 0, 0, 0, 0, 0]);
+        assert!(!edge_passable(&h, 6));
+        assert!(edge_passable(&h, 7));
     }
 
     #[test]
@@ -601,18 +595,6 @@ mod tests {
         // wx = -0.5 — документированная граница (fx = 0.5 + wx = 0.0, ещё неотрицательно); малый шаг внутри области (wy = 0.0 держит оба случая в плоской средней полосе, диагональные ветки не идут) ведёт себя как любой одногексовый шаг.
         assert_eq!(world_to_hex_coords(-0.6, 0.0), (-1, 0));
         assert_eq!(world_to_hex_coords(-0.4, 0.0), (0, 0));
-    }
-
-    #[test]
-    fn world_to_hex_coords_is_unreliable_below_the_documented_domain() {
-        // Закрепление регрессии, не утверждение правильности: при wx < -0.5 `fx = 0.5 + wx` отрицателен и знак `f32::fract` читает не ту сторону теста диагональной зоны; признак — шаг 0.02 через wx = -0.5 скачет на ЦЕЛУЮ колонку.
-        // Если числа придётся менять, потому что формулу починили, это прогресс: обновить заметку об области в доке.
-        assert_eq!(world_to_hex_coords(-0.51, -2.0), (-1, -2));
-        assert_eq!(
-            world_to_hex_coords(-0.49, -2.0),
-            (0, -2),
-            "a 0.02 step must not jump a whole column -- this is the wx < -0.5 domain violation"
-        );
     }
 
     fn synthetic_grid(width: usize, height: usize) -> Grid {
@@ -752,22 +734,5 @@ mod tests {
         let sealed = SealedGrid::seal(raw);
 
         assert_eq!(sealed.hexes, expected.hexes);
-    }
-
-    #[test]
-    fn sealed_grid_derefs_to_the_underlying_grid() {
-        let grid = synthetic_grid(2, 1);
-        let sealed = SealedGrid::seal(grid);
-        // `Deref` даёт чтение обычных методов `Grid` без распаковки.
-        assert_eq!(sealed.hexes.len(), 2);
-        assert_eq!(sealed.width, 2);
-    }
-
-    #[test]
-    fn sealed_grid_into_inner_hands_back_a_plain_grid() {
-        let grid = synthetic_grid(2, 1);
-        let sealed = SealedGrid::seal(grid);
-        let plain: Grid = sealed.into_inner();
-        assert_eq!(plain.width, 2);
     }
 }

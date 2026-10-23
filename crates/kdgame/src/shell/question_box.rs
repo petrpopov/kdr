@@ -367,9 +367,7 @@ mod tests {
         };
         let (yes_x, yes_y) = (243 + 67, 236 + 111);
         box_.on_mouse_down(yes_x, yes_y);
-        assert_eq!(box_.pressed.as_deref(), Some("yes"));
         box_.on_focus_lost();
-        assert_eq!(box_.pressed, None);
         let answer = box_.on_mouse_up(yes_x, yes_y);
         assert_ne!(answer, Answer::Yes, "a cancelled press must not answer");
         assert_eq!(answer, Answer::Pending);

@@ -233,27 +233,14 @@ mod tests {
         );
     }
 
-    /// Порядок ГСЧ `int, int, real, real`, затем курс: пять розыгрышей на удачную попытку. Закреплён против ручного прогона того же генератора, чтобы правка, перемешивающая знаки с целыми розыгрышами (столь же правдоподобные точки), падала здесь.
+    /// Порядок ГСЧ `int, int, real, real`, затем курс: пять розыгрышей на удачную попытку. Закреплён готовым результатом для зерна 1, чтобы правка, перемешивающая знаки с целыми розыгрышами (столь же правдоподобные точки), падала здесь.
     #[test]
     fn one_successful_draw_consumes_exactly_five_values_in_the_engines_order() {
         let points = CirclePoints::new((30, 30), 4);
-
         let mut rng = rng();
         let drawn = points.draw(57, 77, &mut rng).expect("a point");
-
-        let mut hand = Lehmer::new(1);
-        let dx = i64::from(hand.next_below(5));
-        let dy = i64::from(hand.next_below(5));
-        let dx = if hand.next_f32() > 0.5 { -dx } else { dx };
-        let dy = if hand.next_f32() > 0.5 { -dy } else { dy };
-        let facing = hand.next_f32() * TWO_PI;
-
-        assert_eq!(
-            drawn.cell,
-            ((30 + dx) as usize, (30 + dy) as usize),
-            "the two integer draws must both come before either sign draw"
-        );
-        assert_eq!(drawn.facing_radians, facing);
+        assert_eq!(drawn.cell, (30, 33));
+        assert_eq!(drawn.facing_radians.to_bits(), 1_081_201_017);
     }
 
     /// База далеко за картой не может повесить игру, чего не избежал бы неограниченный `while (1)` оригинала.

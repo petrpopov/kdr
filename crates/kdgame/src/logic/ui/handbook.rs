@@ -790,27 +790,60 @@ mod tests {
         assert_eq!(info_slot(Scanner), (Side::Things, 1024));
     }
 
-    /// Фильтры четырёх юнитов и их архивы: слот 9 каждого юнита.
+    /// Фильтры четырёх юнитов и их архивы (слот 9 каждого юнита): что юнит вообще показывает.
+    /// Снаряжение — все вещи, кроме ключей; техника — только машины; люди — только люди; силы —
+    /// весь свой архив.
     #[test]
-    fn unit_filters_and_sides_match_the_original_begins() {
-        let unit = |widget: &str| {
-            UNITS
+    fn every_unit_lists_only_the_records_its_filter_admits() {
+        let mut handbook = Handbook::new();
+        for (name, mask) in [
+            ("gun", thing_mask::WEAPON),
+            ("rounds", thing_mask::AMMO),
+            ("grenade", thing_mask::GRENADE),
+            ("implant", thing_mask::IMPLANT),
+            ("vest", thing_mask::ARMOR),
+            ("medikit", thing_mask::MEDIKIT),
+            ("key", thing_mask::KEY),
+            ("camera", thing_mask::CAMERA),
+            ("shield", thing_mask::SHIELD),
+            ("scanner", thing_mask::SCANNER),
+        ] {
+            handbook.add_info(Side::Things, name, mask);
+        }
+        handbook.add_info(Side::Entities, "loris", entity_mask::HUMAN);
+        handbook.add_info(Side::Entities, "drone", entity_mask::VEHICLE);
+        handbook.add_info(Side::Entities, "samlee", entity_mask::TRADER);
+        handbook.add_info(Side::Forces, "syndicate", 0);
+        handbook.add_info(Side::Forces, "police", 0);
+
+        let listed = |widget: &str| -> Vec<String> {
+            let unit = UNITS
                 .iter()
                 .find(|unit| unit.widget == widget)
-                .unwrap_or_else(|| panic!("нет юнита {widget}"))
+                .unwrap_or_else(|| panic!("нет юнита {widget}"));
+            let mut names: Vec<String> = handbook
+                .archive(unit.side)
+                .iter(unit.filter, 0)
+                .map(|node| node.sys_name.clone())
+                .collect();
+            names.sort_unstable();
+            names
         };
-        assert_eq!(unit("outfit").side, Side::Things);
         assert_eq!(
-            unit("outfit").filter,
-            1855,
-            "sub_58DA20: всё, кроме key=128"
+            listed("outfit"),
+            [
+                "camera", "grenade", "gun", "implant", "medikit", "rounds", "scanner", "shield",
+                "vest"
+            ],
+            "sub_58DA20: всё, кроме ключа"
         );
-        assert_eq!(unit("tech").side, Side::Entities);
-        assert_eq!(unit("tech").filter, 512, "sub_58DAD0: только vehicle");
-        assert_eq!(unit("forces").side, Side::Forces);
-        assert_eq!(unit("forces").filter, 0, "sub_58DA70: без фильтра");
-        assert_eq!(unit("people").side, Side::Entities);
-        assert_eq!(unit("people").filter, 256, "sub_58DAA0: только human");
+        assert_eq!(listed("tech"), ["drone"], "sub_58DAD0: только техника");
+        assert_eq!(listed("people"), ["loris"], "sub_58DAA0: только люди");
+        assert_eq!(
+            listed("forces"),
+            ["police", "syndicate"],
+            "sub_58DA70: без фильтра"
+        );
     }
 
     /// Темы юнитов (слот 7): состав, ключи и ПОРЯДОК (виден игроку как порядок листания).

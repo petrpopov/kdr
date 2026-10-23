@@ -142,13 +142,21 @@ mod tests {
     }
 
     #[test]
-    fn dt_loses_exactly_the_spread_drawn_after_the_previous_update() {
+    fn the_first_update_is_exact_and_the_next_ones_are_shifted_inside_the_band() {
         let mut jitter = AnimJitter::new(1.0);
         // Первый кадр: метки ещё нет, dt без поправки.
         assert_eq!(jitter.adjust(7, 0.02), 0.02);
-        let pending = jitter.bodies[&7].pending;
-        let second = jitter.adjust(7, 0.02);
-        assert!((second - (0.02 - pending).max(0.0)).abs() < 1e-9);
+        // Дальше dt сдвинут разбросом прошлого обновления, но не дальше ±1/(124·q) и не ниже нуля.
+        let band = 0.5 / 62.0 + 1e-6;
+        let later: Vec<f32> = (0..50).map(|_| jitter.adjust(7, 0.02)).collect();
+        assert!(later
+            .iter()
+            .all(|dt| (dt - 0.02).abs() <= band && *dt >= 0.0));
+        assert!(later.iter().any(|dt| (dt - 0.02).abs() > 1e-4));
+        // Кадр короче разброса не уходит в минус.
+        let mut tiny = AnimJitter::new(1.0);
+        tiny.adjust(3, 0.0);
+        assert!((0..50).all(|_| tiny.adjust(3, 0.0) >= 0.0));
     }
 
     #[test]

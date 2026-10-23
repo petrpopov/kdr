@@ -76,17 +76,3 @@ fn all_milestone_screens_parse() {
         );
     }
 }
-
-#[test]
-fn sabotage_region_does_not_match_the_real_screen() {
-    let screen = Screen::parse("name\ttype\tregion\r\n\t\t9,9,9,9\r\n").unwrap();
-    assert_ne!(
-        screen.region,
-        Region {
-            x0: 0,
-            y0: 0,
-            x1: 800,
-            y1: 600,
-        }
-    );
-}

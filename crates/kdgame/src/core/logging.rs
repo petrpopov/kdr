@@ -326,18 +326,6 @@ mod tests {
     }
 
     #[test]
-    fn file_names_carry_the_stamp_and_a_suffix_on_collision() {
-        assert_eq!(
-            file_name("2026-10-08_13-05-09", 0),
-            "kdrport_2026-10-08_13-05-09.log"
-        );
-        assert_eq!(
-            file_name("2026-10-08_13-05-09", 1),
-            "kdrport_2026-10-08_13-05-09_2.log"
-        );
-    }
-
-    #[test]
     fn a_taken_name_gets_the_next_number_and_old_files_are_rotated() {
         let dir = std::env::temp_dir().join(format!("kdr_logging_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

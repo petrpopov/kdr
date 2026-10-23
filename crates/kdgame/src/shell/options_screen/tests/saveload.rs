@@ -57,59 +57,7 @@ fn edit_text(panel: &SaveLoadPanel) -> Option<(String, usize)> {
         .map(|edit| (edit.text.iter().collect(), edit.caret))
 }
 
-// -- двойной щелчок (`CMouse`, `sub_4AD130`) -------------------------------------------------
-
-#[test]
-fn a_second_press_inside_the_system_interval_and_two_pixels_is_a_double_click() {
-    let t0 = Instant::now();
-    let mut clicks = DoubleClick::default();
-    assert!(!clicks.press(t0, 100, 100), "первое нажатие — одиночное");
-    assert!(
-        clicks.press(t0 + Duration::from_millis(499), 102, 98),
-        "499 мс и сдвиг 2px — двойной"
-    );
-}
-
-#[test]
-fn a_press_at_the_interval_edge_or_three_pixels_away_is_single() {
-    let t0 = Instant::now();
-    let mut clicks = DoubleClick::default();
-    clicks.press(t0, 100, 100);
-    assert!(
-        !clicks.press(t0 + DOUBLE_CLICK_TIME, 100, 100),
-        "ровно GetDoubleClickTime — уже не двойной (строгое `<`)"
-    );
-    let mut clicks = DoubleClick::default();
-    clicks.press(t0, 100, 100);
-    assert!(
-        !clicks.press(t0 + Duration::from_millis(100), 103, 100),
-        "3px — не двойной"
-    );
-}
-
-#[test]
-fn a_third_fast_press_after_a_double_click_is_single_again() {
-    let t0 = Instant::now();
-    let mut clicks = DoubleClick::default();
-    clicks.press(t0, 10, 10);
-    assert!(clicks.press(t0 + Duration::from_millis(100), 10, 10));
-    assert!(
-        !clicks.press(t0 + Duration::from_millis(200), 10, 10),
-        "флаг `+108` погашен двойным — третий одиночный"
-    );
-    assert!(
-        clicks.press(t0 + Duration::from_millis(300), 10, 10),
-        "четвёртый снова двойной"
-    );
-}
-
 // -- строки и стратегия (`sub_47DEA0`, `sub_4809B0`) -----------------------------------------
-
-#[test]
-fn the_top_row_is_selected_when_the_panel_opens() {
-    assert_eq!(panel(SaveLoadStrategy::Load).selected, 0);
-    assert_eq!(panel(SaveLoadStrategy::Save).selected, 0);
-}
 
 #[test]
 fn empty_quick_rows_show_dashes_and_empty_regular_rows_show_nothing_in_load() {

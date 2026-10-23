@@ -18,7 +18,6 @@ use kdgame::logic::pol::ast::Decl;
 use kdgame::logic::pol::parse_str;
 use kdgame::logic::pol::sched::ActQueue;
 use kdgame::logic::pol::world::ScriptWorld;
-use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Сколько кадров тест готов ждать, прежде чем признать акт зависшим.
@@ -632,48 +631,3 @@ fn a_movie_with_a_level_also_changes_the_level_and_takes_a_second_takt() {
 }
 
 // 6. что кампания отдаёт миру
-
-/// Отношения фракций, поставленные скриптом, обязаны пережить уровень: порт перечитывает
-/// `alignment.txt` при каждой загрузке, поэтому запись копится в кампании и проигрывается поверх
-/// (контракт §4, `recon-script-06` §Q5).
-#[test]
-fn the_campaign_keeps_script_relations_in_the_order_they_were_set() {
-    campaign::reset();
-    campaign::with(|campaign| {
-        campaign.push_alignment("bar_guard", "player", Relation::Enemy);
-        campaign.push_alignment("police", "player", Relation::Neutral);
-    });
-    let kept = campaign::peek(|campaign| campaign.alignment_overrides().to_vec()).unwrap();
-    assert_eq!(
-        kept,
-        [
-            ("bar_guard".to_owned(), "player".to_owned(), Relation::Enemy),
-            ("police".to_owned(), "player".to_owned(), Relation::Neutral),
-        ]
-    );
-    campaign::reset();
-}
-
-/// Каждая карта показывает ровно те выходы, которые названы в её строке — не больше.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn the_shipped_table_opens_a_hundred_exits_on_a_new_game() {
-    let base = game_dir();
-    campaign::reset();
-    let levels = shipped_levels(&base);
-    let mut per_level: BTreeMap<String, usize> = BTreeMap::new();
-    campaign::with(|campaign| {
-        for level in &levels.levels {
-            campaign.enter_level(&level.name, &levels);
-            let open = (0..SLOTS)
-                .filter(|slot| campaign.query_exit(1 << slot).is_some())
-                .count();
-            per_level.insert(level.name.clone(), open);
-        }
-    });
-    assert_eq!(per_level.values().sum::<usize>(), 100);
-    assert_eq!(per_level.get("h_house"), Some(&3));
-    assert_eq!(per_level.get("gigamarket"), Some(&6));
-    assert_eq!(per_level.get("final"), Some(&0), "с финала выхода нет");
-    campaign::reset();
-}

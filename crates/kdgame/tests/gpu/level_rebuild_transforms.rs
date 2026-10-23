@@ -12,7 +12,6 @@ use crate::common::gpu::test_device;
 use kdgame::testkit::gpu::{self, Target};
 use kdgame::testkit::key_down as press;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 
 use kdgame::data::Assets;
@@ -178,7 +177,7 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
         .debug_drawn_stance_pools(index)
         .expect("тело рисуется");
     assert!(
-        !Arc::ptr_eq(&standing.walk, &crouched.walk),
+        standing.walk != crouched.walk,
         "кадр после приседа обязан был отдать рендеру ДРУГУЮ строку матрицы клипов"
     );
     // Независимый якорь: то, что рендер держит, — это действительно приседной шаг тела, а не
@@ -210,7 +209,7 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
         ("shoot_recoil", &crouched.shoot_recoil, &after.shoot_recoil),
     ] {
         assert!(
-            Arc::ptr_eq(before, now),
+            before == now,
             "после пересборки пул `{name}` вернулся к слепку загрузки: тело по логике сидит \
              (HUD рисует «сидит»), а фигура играет стоячую строку"
         );
@@ -358,7 +357,7 @@ fn a_rebuild_does_not_depend_on_how_many_pushes_came_before_it() {
         .debug_drawn_stance_pools(index)
         .expect("тело рисуется");
     assert!(
-        !Arc::ptr_eq(&snapshot.walk, &once.walk),
+        snapshot.walk != once.walk,
         "пересборка откатила строку к слепку загрузки — сравнивать «один пуш против двух» \
          бессмысленно, пока не переустановлен ни один"
     );
@@ -388,7 +387,7 @@ fn a_rebuild_does_not_depend_on_how_many_pushes_came_before_it() {
         ("turn", &once.turn, &twice.turn),
     ] {
         assert!(
-            Arc::ptr_eq(one, two),
+            one == two,
             "пул `{name}` после пересборки зависит от числа пушей до неё"
         );
     }

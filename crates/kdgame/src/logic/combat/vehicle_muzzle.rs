@@ -173,10 +173,19 @@ mod tests {
         assert_eq!(cycle, MuzzleCycle(false));
     }
 
+    /// Третий вызов (гильза) есть только у настоящего `shells_effect`: без него видимая очередь бьёт
+    /// всегда из первой кости, с ним стволы чередуются.
     #[test]
     fn only_a_real_shells_effect_adds_the_third_call() {
-        assert!(!VehicleMuzzles::new("a", "b", "-").shell_call);
-        assert!(!VehicleMuzzles::new("a", "b", "").shell_call);
-        assert!(VehicleMuzzles::new("a", "b", "shell_2_4").shell_call);
+        for (effect, alternates) in [("-", false), ("", false), ("shell_2_4", true)] {
+            let row = VehicleMuzzles::new("a", "b", effect);
+            let mut cycle = MuzzleCycle::default();
+            let bullets: Vec<String> = burst(&row, &mut cycle, true, 2)
+                .into_iter()
+                .map(|(b, _)| b)
+                .collect();
+            let want: [&str; 2] = if alternates { ["a", "b"] } else { ["a", "a"] };
+            assert_eq!(bullets, want, "shells_effect {effect:?}");
+        }
     }
 }

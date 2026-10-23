@@ -12,7 +12,7 @@ use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
-use kdgame::logic::spawn_runtime::{difficulty_respawner_adjust, populate, Difficulty};
+use kdgame::logic::spawn_runtime::populate;
 use std::path::PathBuf;
 
 fn game_dir() -> Option<PathBuf> {
@@ -30,8 +30,10 @@ fn shipped_levels(assets: &Assets) -> Vec<String> {
     shipped_corpus::shipped_stems(&models, "grid")
 }
 
+/// Выбор скриптового спавна (`phase == -1`, только строки с пустой фазой) на каждой карте садит
+/// тела без неожиданных жалоб; загрузку уровня этот тест не моделирует.
 #[test]
-fn every_shipped_level_populates_at_load_phase_with_no_problems() {
+fn every_shipped_levels_script_only_rows_populate_with_no_problems() {
     let Some(base) = game_dir() else {
         panic!("no KDR_GAME_DIR set and no default game dir found -- see game_dir()");
     };
@@ -42,7 +44,6 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
 
     let mut total_placed = 0usize;
     let mut total_wanted = 0u32;
-    let mut total_after_difficulty = 0u32;
     let mut total_entries = 0usize;
     let mut phase_minus_one_entries = 0usize;
     let mut placed_by_section: std::collections::BTreeMap<&str, usize> =
@@ -70,17 +71,6 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
             .filter(|entry| entry.phase.is_empty())
             .map(|entry| entry.quantity)
             .sum::<u32>();
-        // Что `populate` реально попытается посадить: `sub_50D980` сначала масштабирует колонку
-        // каждой записи по сложности, `populate` идёт при умолчании `game.type` = 2 («Сложная»,
-        // `Difficulty::Reality`), так что корпус просит МЕНЬШЕ тел, чем суммы `quantity`
-        // (`logic::spawn_runtime::difficulty_respawner_adjust`).
-        total_after_difficulty += table
-            .entries
-            .iter()
-            .filter(|entry| entry.phase.is_empty())
-            .map(|entry| difficulty_respawner_adjust(Difficulty::Reality, 0, entry.quantity))
-            .sum::<u32>();
-
         // Seeded from the level name's own bytes so the run is reproducible across test
         // invocations without every level sharing the literal same seed value.
         let seed = level.bytes().fold(0x9E37_79B9u32, |accumulator, byte| {
@@ -106,7 +96,7 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     eprintln!(
         "spawn_runtime corpus (phase -1): {levels_len} levels, {total_entries} total entries, \
          {phase_minus_one_entries} entries with an empty phase list, {total_wanted} bodies \
-         requested by them ({total_after_difficulty} after the difficulty rule), {total_placed} \
+         requested by them, {total_placed} \
          actually placed, by section {placed_by_section:?}",
         levels_len = levels.len(),
     );
@@ -140,20 +130,19 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     // Фаза `-1` принимает ровно строки с пустой `phase`.
     assert_eq!(phase_minus_one_entries, raw.empty_phase);
     assert_eq!(total_wanted, raw.empty_phase_quantity);
-    // Правило сложности (`sub_50D980`, `game.type` = 2) только убавляет; сели не больше, чем просили.
-    assert!(total_after_difficulty <= total_wanted);
+    // Правило сложности только убавляет: сели не больше, чем просили строки таблиц.
     assert!(
-        total_placed > 0 && total_placed as u32 <= total_after_difficulty,
-        "сели {total_placed} из {total_after_difficulty}"
+        total_placed > 0 && total_placed as u32 <= total_wanted,
+        "сели {total_placed} из {total_wanted}"
     );
     // Каждое недосевшее тело — жалоба «нет места» (проверено выше), и жалоб не больше, чем
     // недосевших тел. Точные числа расстановки по версии данных сторожит снимок
     // `corpus/logic_population_snapshot.rs`.
     assert!(
-        all_problems.len() as u32 <= total_after_difficulty - total_placed as u32,
+        all_problems.len() as u32 <= total_wanted - total_placed as u32,
         "жалоб {} при {} недосевших",
         all_problems.len(),
-        total_after_difficulty - total_placed as u32
+        total_wanted - total_placed as u32
     );
 }
 

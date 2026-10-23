@@ -77,7 +77,7 @@ impl OptionsScreenView {
         at: std::time::Instant,
     ) -> OptionsOutcome {
         // ≙ `CMouse` (`sub_4AD130`): двойной щелчок различается на КАЖДОМ нажатии левой, где бы оно ни было.
-        let double = self.double_click.press(at, x, y);
+        let double = self.double_click.press(x, y, at);
         if let Some(index) = self.hit_control(x, y) {
             let rec = self.controls[index].rec;
             match SETTINGS[rec].control {

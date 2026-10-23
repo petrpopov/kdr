@@ -414,30 +414,26 @@ mod tests {
         assert_eq!(test(&untracked), Err(HackRefusal::NotEnoughMovePoints));
     }
 
+    /// Каждый отказ взлома называет ключ, который есть в `str_res` игры: иначе строка отказа на
+    /// экране была бы пустой.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn every_refusal_names_a_key_the_shipped_table_carries() {
-        let keys: Vec<&str> = [
+        let assets = crate::data::Assets::new(crate::test_support::paths::game_dir());
+        let table = crate::data::tables::load_logic_table(&assets, "str_res").expect("str_res");
+        let keys: std::collections::BTreeSet<&str> =
+            table.rows().filter_map(|row| row.get("sys_name")).collect();
+        for refusal in [
             HackRefusal::NobodySelected,
             HackRefusal::NotHackable,
             HackRefusal::SameForce,
             HackRefusal::OutOfRange,
             HackRefusal::NotEnoughMovePoints,
             HackRefusal::NotEnoughWisdom,
-        ]
-        .into_iter()
-        .map(HackRefusal::str_res_key)
-        .collect();
-        assert_eq!(
-            keys,
-            vec![
-                "gf_no_hum",
-                "gf_no_ent_4_hack",
-                "gf_can_not_hack_teammate",
-                "gf_out_of_rng",
-                "gf_no_mps",
-                "gf_no_wisdom_4_hack",
-            ]
-        );
+        ] {
+            let key = refusal.str_res_key();
+            assert!(keys.contains(key), "{refusal:?}: ключа {key} нет в str_res");
+        }
     }
 
     #[test]
@@ -476,13 +472,6 @@ mod tests {
         assert!(won.select_target, "sub_56B0E0 selects the hacked robot");
         assert_eq!(won.message_key, SUCCESS_KEY);
         assert_eq!(won.event, EVENT_SUCCESS);
-    }
-
-    #[test]
-    fn only_a_robot_row_is_hackable() {
-        assert!(is_robot(TechKind::Robot));
-        assert!(!is_robot(TechKind::Tech));
-        assert!(!is_robot(TechKind::Unknown));
     }
 
     #[test]

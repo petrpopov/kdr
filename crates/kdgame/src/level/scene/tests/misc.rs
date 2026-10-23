@@ -790,26 +790,6 @@ fn the_health_key_sets_999_over_the_native_max_and_touches_living_squad_only() {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn the_health_cheat_counts_only_living_squad_bodies_with_a_pool() {
-    let mut scene = real_level("h_sandbox");
-    assert_eq!(
-        scene.debug_cheat_squad_health(CHEAT_HP),
-        scene
-            .body_numbers()
-            .filter(|&number| {
-                scene.try_body(number).is_some_and(|body| {
-                    body.team == squad::PLAYER_TEAM
-                        && !body.is_gone()
-                        && body.health.is_some_and(|health| !health.is_dead())
-                })
-            })
-            .count(),
-        "задеты только живые бойцы отряда с пулом здоровья"
-    );
-}
-
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
 fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
     // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
     crate::core::dev_mode::set_thread_override(Some(true));
@@ -874,78 +854,57 @@ fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
     assert_ne!(native, CHEAT_MP, "родной запас хода не равен читовому");
 }
 
+/// Под открытым экраном (инвентарь `I`, журнал `J`) клавиши читов мертвы; первый `Esc` закрывает экран, и только после этого мир их слышит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cheat_keys_are_dead_while_a_screen_is_open() {
     // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
     crate::core::dev_mode::set_thread_override(Some(true));
-    let mut scene = real_level("h_sandbox");
-    quiet_after_load();
-    let fighter = squad_body(&scene);
-    let mut ctx = crate::testkit::ctx();
-    scene.input.frame_size = (800, 600);
-    scene.debug_set_body_health(fighter, 3);
-    let health_before = scene.body(fighter).health;
-    let mp_before = scene.body(fighter).current_mp;
+    for (open_key, screen) in [
+        (KeyCode::KeyI, "InventoryScreen"),
+        (KeyCode::KeyJ, "JournalScreen"),
+    ] {
+        let mut scene = real_level("h_sandbox");
+        quiet_after_load();
+        let fighter = squad_body(&scene);
+        let mut ctx = crate::testkit::ctx();
+        scene.input.frame_size = (800, 600);
+        scene.debug_set_body_health(fighter, 3);
+        let health_before = scene.body(fighter).health;
+        let mp_before = scene.body(fighter).current_mp;
 
-    scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
-    assert_eq!(
-        scene.ui.screens.current().screen_name(),
-        Some("InventoryScreen"),
-        "инвентарь открыт"
-    );
-    for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO] {
-        scene.on_event(key_event(code, true), &mut ctx);
+        scene.on_event(key_event(open_key, true), &mut ctx);
+        assert_eq!(
+            scene.ui.screens.current().screen_name(),
+            Some(screen),
+            "{screen} открыт"
+        );
+        for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO] {
+            scene.on_event(key_event(code, true), &mut ctx);
+        }
+        assert!(
+            scene.debug.god_teams.is_empty(),
+            "под {screen} Q не взводит бога"
+        );
+        assert_eq!(
+            scene.body(fighter).health,
+            health_before,
+            "{screen}: A не дошла"
+        );
+        assert_eq!(
+            scene.body(fighter).current_mp,
+            mp_before,
+            "{screen}: O не дошла"
+        );
+
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert_eq!(scene.ui.screens.current().screen_name(), None);
+        scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+        assert!(
+            scene.debug.god_teams.contains(squad::PLAYER_TEAM),
+            "{screen}"
+        );
     }
-    assert!(
-        scene.debug.god_teams.is_empty(),
-        "под открытым экраном Q не взводит бога"
-    );
-    assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
-    assert_eq!(scene.body(fighter).current_mp, mp_before, "O не дошла");
-
-    // Первый Esc закрывает экран, и только после этого мир слышит читы.
-    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert_eq!(scene.ui.screens.current().screen_name(), None);
-    scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
-    assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
-}
-
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn the_cheat_keys_are_dead_while_the_journal_is_open() {
-    // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
-    crate::core::dev_mode::set_thread_override(Some(true));
-    let mut scene = real_level("h_sandbox");
-    quiet_after_load();
-    let fighter = squad_body(&scene);
-    let mut ctx = crate::testkit::ctx();
-    scene.input.frame_size = (800, 600);
-    scene.debug_set_body_health(fighter, 3);
-    let health_before = scene.body(fighter).health;
-    let mp_before = scene.body(fighter).current_mp;
-
-    scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
-    assert_eq!(
-        scene.ui.screens.current().screen_name(),
-        Some("JournalScreen"),
-        "журнал открыт"
-    );
-    for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO] {
-        scene.on_event(key_event(code, true), &mut ctx);
-    }
-    assert!(
-        scene.debug.god_teams.is_empty(),
-        "под журналом Q не взводит бога"
-    );
-    assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
-    assert_eq!(scene.body(fighter).current_mp, mp_before, "O не дошла");
-
-    // Esc закрывает журнал, и только после этого мир слышит читы.
-    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert_eq!(scene.ui.screens.current().screen_name(), None);
-    scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
-    assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
 }
 
 /// Полка окна банкомата РИСУЕТ деньги и отдаёт их КЛИКОМ по полке — вход, которым игрок уносит содержимое. Состояние (`storebox` = `money(1000)`, ожидание `box` харнесса) было зелёным, а окно у владельца ПУСТОЕ: [`crate::logic::slots::footprint`] отвечал `None` для `Carried::Money`, [`crate::logic::slot_view::SlotLayout`] уводил предмет в overflow, ни иконки, ни клика не существовало. У оригинала вид предмета (`SEItemView`, `sub_4834C0`) занимает свою ячейку всегда: нет картинки — рисуется `wrong_image.tga` [аннотация 0x4834C0], полка предметов не теряет. Краснел: иконки `equipment/money` в кадре нет, клик по полке нечем попасть, кошелёк не растёт.

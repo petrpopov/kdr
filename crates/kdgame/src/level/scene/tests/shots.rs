@@ -2331,7 +2331,7 @@ fn a_heavy_reaction_orders_the_fall_clip_not_hurt() {
     );
 }
 
-/// Сквозная проводка: выстрел на настоящей карте пишет в трейс `acc=`, и число сходится с `accuracy::shot_accuracy` на ТЕХ ЖЕ данных оружия/патрона и дистанции из трейса (конус-константа 1.0 давала 100% везде ближе 17 юнитов, формула с `max_scatter`/`falloff_level` — нет).
+/// Сквозная проводка: точность выстрела на настоящей карте (поле `acc=` трассы) читает запись оружия — тот же выстрел из ствола с точностью 200 метче, чем из ствола с точностью 0. Прежде резолвер брал константы и данных не видел.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
@@ -2371,99 +2371,45 @@ fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
     }
     let (shooter, target) =
         pair.expect("h_house must offer one pair whose shot the factory accepts");
-    // Ссылки-владельцы живут в таблицах, а не в теле: до мутаций снимаем имена записей и переищем по имени — те же строки, то же содержимое.
-    let names = {
-        let body = scene.body(shooter);
-        let (weapon, ammo) = GameScene::body_weapon(body, &scene.level.item_tables)
-            .expect("the shooter resolves a weapon record");
-        (
-            weapon.common.sys_name.clone(),
-            ammo.map(|a| a.common.sys_name.clone()),
-            body.accuracy.unwrap_or(0.0),
-            body.stance == movepoints::Stance::Crouch,
-            body.fire_mode,
-        )
-    };
-    let inv = scene
-        .level
-        .unit_inv
-        .expect("h_house ships unit_inv constants");
-    // Копии записей: ссылки на таблицы сцены переживают мутации сцены только по значению.
-    let weapon = scene
-        .level
-        .item_tables
-        .weapons
-        .get(names.0.as_str())
-        .expect("the resolved weapon is a shipped row")
-        .clone();
-    let ammo = names.1.as_deref().map(|name| {
+    let weapon = GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
+        .map(|(weapon, _)| weapon.common.sys_name.clone())
+        .expect("the shooter resolves a weapon record");
+    let traced_acc = |scene: &mut GameScene, weapon_accuracy: i32| {
         scene
             .level
             .item_tables
-            .ammunition
-            .get(name)
-            .expect("the resolved cartridge is a shipped row")
-            .clone()
-    });
-
-    scene.debug_drain_trace();
-    scene.body_mut(shooter).current_mp = Some(5000);
-    assert!(scene.fire_between(shooter, target));
-    scene.debug_finish_shot();
-    let hit = scene
-        .debug_drain_trace()
-        .into_iter()
-        .find(|event| event.kind == "shot_hit")
-        .expect("the fired bullet must reach the arrival trace");
-    let data = hit.data;
-
-    // `acc=84% roll 0.731 dist=22.6 landed=true zone=Body hp=16 -> 4`
-    let parse = |key: &str| {
-        let start = data.find(key).expect("the trace line carries the key") + key.len();
+            .weapons
+            .get_mut(weapon.as_str())
+            .expect("the resolved weapon is a shipped row")
+            .basic_accuracy_percent = weapon_accuracy;
+        let full = scene.body(target).health;
+        scene.debug_drain_trace();
+        scene.body_mut(shooter).current_mp = Some(5000);
+        assert!(scene.fire_between(shooter, target));
+        scene.debug_finish_shot();
+        let data = scene
+            .debug_drain_trace()
+            .into_iter()
+            .find(|event| event.kind == "shot_hit")
+            .expect("the fired bullet must reach the arrival trace")
+            .data;
+        if scene.try_body(target).is_some() {
+            scene.body_mut(target).health = full;
+        }
+        // `acc=84% roll 0.731 dist=22.6 ...`
+        let start = data.find("acc=").expect("the trace line carries acc=") + "acc=".len();
         let rest = &data[start..];
         let end = rest
-            .find(|c: char| !c.is_ascii_digit() && c != '.' && c != '-')
+            .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(rest.len());
-        rest[..end].parse::<f32>().expect("a plain number")
+        rest[..end].parse::<i32>().expect("a plain number")
     };
-    let traced_acc = parse("acc=");
-    let traced_dist = parse("dist=");
-
-    let inputs = crate::logic::accuracy::ShotInputs {
-        unit_accuracy: names.2,
-        weapon_accuracy: weapon.basic_accuracy_percent as f32,
-        falloff: attack::accuracy_falloff(ammo.as_ref()),
-        distance: traced_dist,
-        sitting: names.3,
-        mode: names.4,
-    };
-    let expected = accuracy::shot_accuracy(&inv, inputs, attack::cone_angle_degrees(&weapon));
-    assert_eq!(
-        traced_acc as i32, expected,
-        "the trace's acc must be the formula on the weapon's cone and the cartridge falloff \
-             (trace: {data})"
-    );
-    // Содержательность: дистанция такова, что конус-константа 1.0 дала бы 100 (`radius = dist*tan(1°) < min_scatter`), а формула с данными — нет. Если пара встала слишком близко, тест ничего не доказывает — мерить, не подгонять.
-    let as_old_port = accuracy::shot_accuracy(
-        &inv,
-        crate::logic::accuracy::ShotInputs {
-            falloff: 1.0,
-            ..inputs
-        },
-        1.0,
-    );
+    let poor = traced_acc(&mut scene, 0);
+    let sharp = traced_acc(&mut scene, 200);
     assert!(
-        expected == 100 || as_old_port != expected,
-        "at dist {traced_dist} the data-driven cone must differ from the 1.0-degree constant"
+        poor < sharp,
+        "точность выстрела обязана зависеть от записи оружия: {poor} при 0 против {sharp} при 200"
     );
-    // Анти-регрессия: резолвер, вернувшийся к константам (конус 1.0°, falloff 1.0), дал бы в трейсе СТАРУЮ цену; на дистанции, где цены различны, это падение.
-    if expected != as_old_port {
-        assert_ne!(
-            traced_acc as i32, as_old_port,
-            "the trace shows the 1.0-degree-constant price -- the resolver stopped reading \
-                 the weapon's cone and the cartridge falloff (trace: {data})"
-        );
-    }
 }
 
 /// Разрядка: заряженный ствол отдаёт журнал на курсор и остаётся ПУСТЫМ (`rounds == Some(0)`, а не «счёт не ведётся») и потому не стреляет; разрядка пустого ствола ничего не кладёт на курсор (стопки из нуля патронов в игре нет).

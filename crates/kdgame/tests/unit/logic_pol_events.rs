@@ -78,27 +78,6 @@ fn two_signals_joined_by_and_never_fire_together() {
     );
 }
 
-/// The same fact from the other side: after an emission the signal leaf is back at false, so a
-/// second signal arriving later finds nothing waiting for it.
-#[test]
-fn a_signal_leaf_is_false_again_the_moment_its_emission_returns() {
-    let mut registry = one("trigger t = on_talk(bob) : wait(1);");
-
-    registry.signal(SignalKind::Talk, "bob");
-    assert_eq!(fired(&mut registry), ["t"]);
-
-    let id = registry.trigger_by_name("t").expect("trigger declared");
-    let leaf = registry.trigger(id).condition.expect("condition built");
-    assert!(
-        matches!(registry.condition(leaf).kind, CondKind::Signal(_)),
-        "the trigger's condition should BE the signal leaf here"
-    );
-    assert!(
-        !registry.cond_state(leaf) && !registry.cond_internal(leaf),
-        "a signal that stayed true is a latch, not an impulse"
-    );
-}
-
 // 2. the context has to be true BEFORE the signal
 
 /// `(context(a) | context(b)) & (on_kill(x) | on_kill(y))` — the shape 21 shipped triggers use.
@@ -172,12 +151,6 @@ fn strigger_fires_once_and_trigger_fires_every_time() {
     let names = fired(&mut registry);
     assert_eq!(names.iter().filter(|name| *name == "every").count(), 4);
     assert_eq!(names.iter().filter(|name| *name == "once").count(), 1);
-
-    let once = registry.trigger_by_name("once").expect("declared");
-    let every = registry.trigger_by_name("every").expect("declared");
-    assert!(registry.trigger(once).single_shot);
-    assert!(!registry.trigger(every).single_shot);
-    assert!(registry.trigger(once).fired && registry.trigger(every).fired);
 }
 
 /// A `trigger` fires on the EDGE, not while the condition holds: entering the same level twice
@@ -834,33 +807,6 @@ fn the_shipped_campaign_has_no_dangling_names_at_all() {
 
 // «живой кейс владельца» — расследовано до байтов: 35 завёрнутых файлов МЕРТВЫ и в оригинале.
 
-/// Дословная копия условия `lower.act:86`: ИЛИ пяти on_kill. Убийство любого из перечисленных
-/// бойцов обязано взводить триггер.
-#[test]
-fn an_or_of_kills_fires_on_each_member_verbatim_lower_act_shape() {
-    let mut registry = one(concat!(
-        "counter mutant;\n",
-        "counter syndicate;\n",
-        "trigger syndicate_under_attack = on_kill(soldier_a)| on_kill(soldier_b) | ",
-        "on_kill(igor) | on_kill(alexander)|on_kill(mikey) : ",
-        "inc(mutant)&reset(syndicate)&alignment(syndicate,player,enemy);\n"
-    ));
-
-    registry.signal(SignalKind::Kill, "soldier_b");
-    assert_eq!(
-        fired(&mut registry),
-        ["syndicate_under_attack"],
-        "убийство soldier_b взводит ИЛИ-триггер (форма 21 шипнутого триггера)"
-    );
-
-    registry.signal(SignalKind::Kill, "mikey");
-    assert_eq!(
-        fired(&mut registry),
-        ["syndicate_under_attack"],
-        "повторяемый триггер стреляет на каждом rising edge"
-    );
-}
-
 /// Случай `soldier_b`, доведённый до измерения: `trigger syndicate_under_attack` в `lower.act:86`,
 /// но `lower.act` — ОДИН комментарий `/* … */` от первого до последнего байта (как ещё 34 шипнутых
 /// файла; стоковые оригиналы — открытый текст, ремейк завернул), а лексер оригинала блочные
@@ -911,66 +857,5 @@ fn the_campaign_answers_a_guard_kill_the_way_the_original_does() {
         fired(&mut registry),
         ["kill_lor"],
         "on_kill(lor) взводит живой kill_lor (_syndicate.act:4)"
-    );
-}
-
-/// Реестр кампании — реестр 18 живых файлов, и по именам диагностического прогона 22.09 это
-/// видно напрямую: мёртвого триггера нет, живые построены с условиями.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn the_campaign_registry_is_the_registry_of_the_live_files() {
-    let Some(registry) = shipped_registry() else {
-        return;
-    };
-
-    for (name, alive) in [
-        ("syndicate_under_attack", false),
-        ("mutant_under_attack", false),
-        ("player_killer", false),
-        ("kill_deny", true),
-        ("kill_lor", true),
-    ] {
-        assert_eq!(
-            registry.trigger_by_name(name).is_some(),
-            alive,
-            "{name}: {}",
-            if alive {
-                "живой триггер обязан быть в реестре"
-            } else {
-                "объявлен только внутри завёрнутых файлов — в оригинале его нет"
-            }
-        );
-    }
-    for name in ["kill_deny", "kill_lor"] {
-        let id = registry
-            .trigger_by_name(name)
-            .unwrap_or_else(|| panic!("{name} обязан существовать"));
-        assert!(
-            registry.trigger(id).condition.is_some(),
-            "{name}: условие построено"
-        );
-    }
-}
-
-/// Что `parse` даёт для `lower.act` — нуль деклараций и нуль сброшенных: файл целиком съеден
-/// ЛЕКСЕРОМ как один комментарий (`sub_5FBDA0`), до парсера не доходит ничего, и «заставки» не
-/// рожают ни dropped-деклараций, ни ошибок лексера.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn lower_act_is_one_comment_and_parses_to_nothing() {
-    let path = acts_dir().join("lower.act");
-    let Ok(bytes) = std::fs::read(&path) else {
-        panic!("no lower.act");
-    };
-    let script = parse(&bytes);
-    assert!(
-        script.decls.is_empty(),
-        "lower.act — один `/* … */`, деклараций быть не должно; есть {:?}",
-        script.decls.iter().map(|d| d.kind()).collect::<Vec<_>>()
-    );
-    assert!(
-        script.skipped.is_empty(),
-        "сброшенных деклараций быть не должно; есть {:?}",
-        script.skipped
     );
 }

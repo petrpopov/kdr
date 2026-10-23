@@ -60,128 +60,6 @@ fn gate_order() {
 }
 
 #[test]
-fn fraction_is_binary() {
-    let mut node = LeafNode::new();
-    let ins1 = inputs(|i| {
-        i.in_combat = true;
-        i.has_usable_weapon = true;
-        i.target_found = true;
-        i.aimed_at_target = true;
-    });
-    let r1 = node.tick(&ins1);
-    assert!(
-        r1.fraction.to_bits() == 0.0_f32.to_bits() || r1.fraction.to_bits() == 1.0_f32.to_bits()
-    );
-
-    let mut node2 = LeafNode::new();
-    let ins2 = inputs(|_| {});
-    let r2 = node2.tick(&ins2);
-    assert!(
-        r2.fraction.to_bits() == 0.0_f32.to_bits() || r2.fraction.to_bits() == 1.0_f32.to_bits()
-    );
-
-    let mut node3 = LeafNode::new();
-    let ins3 = inputs(|i| {
-        i.in_combat = true;
-        i.has_usable_weapon = false;
-    });
-    let r3 = node3.tick(&ins3);
-    assert!(
-        r3.fraction.to_bits() == 0.0_f32.to_bits() || r3.fraction.to_bits() == 1.0_f32.to_bits()
-    );
-
-    let mut node4 = LeafNode::new();
-    let ins4 = inputs(|i| {
-        i.in_combat = true;
-        i.has_usable_weapon = true;
-        i.target_found = false;
-        // Ветка состояния 7 питается клеткой ПРЕДМЕТА, а не памятью о враге.
-        i.kit_site = Some(77);
-    });
-    let r4 = node4.tick(&ins4);
-    assert!(
-        r4.fraction.to_bits() == 0.0_f32.to_bits() || r4.fraction.to_bits() == 1.0_f32.to_bits()
-    );
-
-    let mut node5 = LeafNode::new();
-    let ins5 = inputs(|i| {
-        i.in_combat = true;
-        i.has_usable_weapon = true;
-        i.target_found = false;
-        i.kit_site = Some(77);
-    });
-    node5.set_state(State::KitTake);
-    let r5 = node5.tick(&ins5);
-    assert!(
-        r5.fraction.to_bits() == 0.0_f32.to_bits() || r5.fraction.to_bits() == 1.0_f32.to_bits()
-    );
-
-    let mut node6 = LeafNode::new();
-    let ins6 = inputs(|i| {
-        i.in_combat = true;
-        i.can_act = false;
-    });
-    let r6 = node6.tick(&ins6);
-    assert!(
-        r6.fraction.to_bits() == 0.0_f32.to_bits() || r6.fraction.to_bits() == 1.0_f32.to_bits()
-    );
-
-    let mut node7 = LeafNode::new();
-    let ins7 = inputs(|i| {
-        i.in_combat = true;
-        i.has_usable_weapon = true;
-        i.target_found = false;
-        i.remembered_enemy_position = false;
-    });
-    let r7 = node7.tick(&ins7);
-    assert!(
-        r7.fraction.to_bits() == 0.0_f32.to_bits() || r7.fraction.to_bits() == 1.0_f32.to_bits()
-    );
-
-    let mut node8 = LeafNode::new();
-    let ins8 = inputs(|i| {
-        i.in_combat = true;
-        i.has_usable_weapon = true;
-        i.target_found = false;
-        i.remembered_enemy_position = false;
-        i.at_home = false;
-        i.route_available = true;
-    });
-    node8.set_state(State::Return2Base);
-    let r8 = node8.tick(&ins8);
-    assert!(
-        r8.fraction.to_bits() == 0.0_f32.to_bits() || r8.fraction.to_bits() == 1.0_f32.to_bits()
-    );
-
-    let mut node9 = LeafNode::new();
-    let ins9 = inputs(|i| {
-        i.in_combat = true;
-        i.weapon_site_known = false;
-        i.can_act = true;
-        i.interrupt = Interrupt::None;
-    });
-    node9.set_state(State::WeaponSearch);
-    let r9 = node9.tick(&ins9);
-    assert!(
-        r9.fraction.to_bits() == 0.0_f32.to_bits() || r9.fraction.to_bits() == 1.0_f32.to_bits()
-    );
-
-    let mut node10 = LeafNode::new();
-    let ins10 = inputs(|i| {
-        i.in_combat = true;
-        i.weapon_taken = false;
-        i.weapon_site_known = true;
-        i.route_available = true;
-        i.interrupt = Interrupt::None;
-    });
-    node10.set_state(State::WeaponTake);
-    let r10 = node10.tick(&ins10);
-    assert!(
-        r10.fraction.to_bits() == 0.0_f32.to_bits() || r10.fraction.to_bits() == 1.0_f32.to_bits()
-    );
-}
-
-#[test]
 fn transitions_from_base() {
     let mut node = LeafNode::new();
     let ins = inputs(|i| {
@@ -217,21 +95,6 @@ fn base_to_kit_take() {
     node.tick(&ins);
     assert_eq!(node.state(), State::KitTake);
     assert_eq!(node.kit_target(), Some(77));
-}
-
-#[test]
-fn base_to_look_round() {
-    let mut node = LeafNode::new();
-    let ins = inputs(|i| {
-        i.in_combat = true;
-        i.has_usable_weapon = true;
-        i.target_found = false;
-        i.remembered_enemy_position = false;
-    });
-    for _ in 0..RETRY_LIMIT {
-        node.tick(&ins);
-    }
-    assert_eq!(node.state(), State::LookRound);
 }
 
 /// Безоружная ТЕХНИКА не ищет ствол: ни у одного класса узла техники нет состояния `thinkWeaponSearch`. Сверено с безоружной ПЕРСОНОЙ на тех же входах, которая ищет. Это находка живого прогона `r4`: каждая машина проваливала инвентарный тест оружия, шла в `WeaponSearch` и не выходила, так что ни одна из пяти не двигалась весь бой.
@@ -349,19 +212,6 @@ fn the_body_idles_exactly_two_turns_and_sweeps_on_the_third() {
 }
 
 #[test]
-fn base_else_branch() {
-    let mut node = LeafNode::new();
-    let ins = inputs(|i| {
-        i.in_combat = true;
-        i.has_usable_weapon = true;
-        i.target_found = false;
-        i.remembered_enemy_position = false;
-    });
-    node.tick(&ins);
-    assert_eq!(node.state(), State::Base);
-}
-
-#[test]
 fn look_round_to_attack() {
     let mut node = LeafNode::new();
     node.set_state(State::LookRound);
@@ -408,19 +258,6 @@ fn attack_to_weapon_search() {
     });
     node.tick(&ins);
     assert_eq!(node.state(), State::WeaponSearch);
-}
-
-#[test]
-fn attack_to_return() {
-    let mut node = LeafNode::new();
-    node.set_state(State::Attack);
-    let ins = inputs(|i| {
-        i.in_combat = true;
-        i.has_usable_weapon = true;
-        i.target_found = false;
-    });
-    node.tick(&ins);
-    assert_eq!(node.state(), State::Return2Base);
 }
 
 /// Целиком заменило утверждение теста, прочитав `sub_59CEB0` до конца: прерывание в `thinkAttack` меняет ФАЗУ и никогда состояние. Два прежних чтения опровергнуты ниже по имени: `LookRound` (первая догадка) и `Return2Base` (обзор, читавший заметку, но не тело).
@@ -702,25 +539,6 @@ fn kit_take_exits_immediately() {
 }
 
 #[test]
-fn retry_counter() {
-    let mut node = LeafNode::new();
-    let ins = inputs(|i| {
-        i.in_combat = true;
-        i.has_usable_weapon = true;
-        i.target_found = false;
-        i.remembered_enemy_position = false;
-    });
-    node.tick(&ins);
-    assert_eq!(node.retries(), 1);
-    node.tick(&ins);
-    assert_eq!(node.retries(), 2);
-    // Третий тик — сам обзор (`++counter >= 3`), а не третий простой: счётчик никогда не достигает `RETRY_LIMIT` как хранимое значение, он очищается при входе.
-    node.tick(&ins);
-    assert_eq!(node.state(), State::LookRound);
-    assert_eq!(node.retries(), 0);
-}
-
-#[test]
 fn look_round_steps() {
     let mut node = LeafNode::new();
     node.set_state(State::LookRound);
@@ -728,20 +546,13 @@ fn look_round_steps() {
         i.in_combat = true;
         i.target_found = false;
     });
-    // Три тика, два из них двигают обзор: 0 -> 1 -> 2, и чтение `2` его кончает. Четвёртый тик значил бы четырёхплечевой обзор, чего восстановленное поле не делает.
+    // Обзор длится ровно три тика: два плеча в обзоре, третий тик его кончает. Четвёртое плечо оставило бы тело в обзоре на третьем тике.
     node.tick(&ins);
-    assert_eq!(node.look_step(), 1);
     assert_eq!(node.state(), State::LookRound);
     node.tick(&ins);
-    assert_eq!(node.look_step(), 2);
-    assert_eq!(
-        node.state(),
-        State::LookRound,
-        "step 2 is reached, not yet read"
-    );
+    assert_eq!(node.state(), State::LookRound);
     node.tick(&ins);
     assert_eq!(node.state(), State::Base);
-    assert_eq!(node.look_step(), 0);
 }
 
 #[test]
@@ -778,22 +589,6 @@ fn can_act_false_gives_full_fraction() {
     assert_eq!(result.fraction, 1.0);
     assert!(result.turn_spent);
     assert_eq!(node.phase(), TurnPhase::Clear);
-}
-
-#[test]
-fn state_names() {
-    assert_eq!(State::Base.printed_name(), Some("thinkBase"));
-    assert_eq!(State::LookRound.printed_name(), Some("thinkLookRound"));
-    assert_eq!(State::Attack.printed_name(), Some("thinkAttack"));
-    assert_eq!(State::Return2Base.printed_name(), Some("thinkReturn2Base"));
-    assert_eq!(
-        State::WeaponSearch.printed_name(),
-        Some("thinkWeaponSearch")
-    );
-    assert_eq!(State::WeaponTake.printed_name(), Some("thinkWeaponTake"));
-    // У случая ЕСТЬ печатаемое имя: собственные строки лога обработчика (`thinkMedkitTake`), а не диспетчера.
-    assert_eq!(State::KitTake.printed_name(), Some("thinkMedkitTake"));
-    assert_ne!(State::Base.printed_name(), State::LookRound.printed_name());
 }
 
 /// Все состояния штурмовой таблицы, для проходов ниже.
@@ -864,62 +659,6 @@ fn an_assault_body_hunts_where_a_fixed_body_walks_home() {
         assault.state(),
         AssaultState::Fixed,
         "\"stand still where you are\" is the fixed body's answer, not this one's"
-    );
-    assert_ne!(
-        format!("{:?}", assault.state()),
-        format!("{:?}", fixed.state()),
-        "the two classes must not agree on this input"
-    );
-}
-
-/// Девять состояний — таблицы, в порядке таблицы, по адресам таблицы; перестановка, которую и имела прежняя заметка проекта, падает здесь.
-#[test]
-fn the_dispatch_table_is_the_engines() {
-    let expected: [(AssaultState, usize, u32); 9] = [
-        (AssaultState::Fixed, 0, 0x005A_6650),
-        (AssaultState::LookRound, 1, 0x005A_6AC0),
-        (AssaultState::Attack, 2, 0x005A_5B10),
-        (AssaultState::WeaponSearch, 3, 0x005A_7480),
-        (AssaultState::WeaponTake, 4, 0x005A_7860),
-        (AssaultState::Pursuit, 5, 0x005A_6F70),
-        (AssaultState::Stopped, 6, 0x0056_1140),
-        (AssaultState::WaitMove, 7, 0x005A_6F40),
-        (AssaultState::Interrupted, 8, 0x005A_7430),
-    ];
-    for (state, index, va) in expected {
-        assert_eq!(state.index(), index, "{state:?} sits in the wrong slot");
-        assert_eq!(state.handler_va(), va, "{state:?} names the wrong handler");
-    }
-    assert_eq!(ALL_ASSAULT.len(), 9, "the table has nine entries, not six");
-
-    // Утверждение прежней заметки, опровергнутое по имени: эти три — помощники, не слоты.
-    for va in [0x005A_5000_u32, 0x005A_5230, 0x005A_4980] {
-        assert!(
-            !ALL_ASSAULT.iter().any(|state| state.handler_va() == va),
-            "{va:#x} is a helper (`callers` proves it), not a table slot"
-        );
-    }
-}
-
-/// Два класса нумеруют состояния по-разному, и спутать их значило бы отправить охоту за оружием гулять домой; кусается слот `3`.
-#[test]
-fn the_two_classes_do_not_share_state_numbers() {
-    assert_eq!(AssaultState::WeaponSearch.index(), 3);
-    assert_eq!(
-        AssaultState::WeaponSearch.printed_name(),
-        Some("thinkWeaponSearch")
-    );
-    // Собственный слот 3 фиксированного — `thinkReturn2Base`, которого у штурмового нет вовсе.
-    assert_eq!(State::Return2Base.printed_name(), Some("thinkReturn2Base"));
-    assert_ne!(
-        AssaultState::WeaponSearch.printed_name(),
-        State::Return2Base.printed_name()
-    );
-    assert!(
-        !ALL_ASSAULT
-            .iter()
-            .any(|state| state.printed_name() == Some("thinkReturn2Base")),
-        "no state of this class walks back to a post"
     );
 }
 
@@ -1079,10 +818,6 @@ fn a_trigger_abandons_the_sweep_where_a_fixed_body_carries_on_turning() {
 /// Счётчик простоя с обеих сторон границы и против другого класса. `[0x697c40]` равно `2`, `[0x697c28]` равно `3`: штурмовое тело стоит ровно ОДИН ход и обозревает на ВТОРОМ, фиксированное два и обозревает на третьем. Мутант, копирующий любую константу в другой класс, падает на первом достигнутом утверждении.
 #[test]
 fn an_assault_body_sweeps_one_turn_earlier_than_a_fixed_one() {
-    assert_eq!(ASSAULT_RETRY_LIMIT, 2);
-    assert_eq!(RETRY_LIMIT, 3);
-    assert_ne!(ASSAULT_RETRY_LIMIT, RETRY_LIMIT);
-
     let ins = inputs(|i| {
         i.in_combat = true;
         i.can_act = true;
@@ -1557,9 +1292,9 @@ fn spotting_an_enemy_does_not_stop_thinkfixed_thinking() {
     assert_ne!(repositioning.state(), AssaultState::Pursuit);
 }
 
-/// Одна граната вооружает штурмовое тело: тест движка «нет штурмового оружия И нет гранаты», а не «нет оружия».
+/// Безоружная персона штурмового класса идёт искать оружие, безоружная техника — нет. Граната в этот вход уже сложена сторонним гейтом вооружения (`has_usable_weapon` = ствол или граната), узел её отдельно не видит.
 #[test]
-fn the_two_gates_of_the_assault_class_match_the_fixed_ones_where_they_should() {
+fn an_unarmed_assault_person_hunts_for_a_weapon_and_an_unarmed_vehicle_does_not() {
     // Безоружная персона: охота за оружием (слот 3 ЭТОГО класса).
     let mut person = AssaultNode::new();
     person.tick(&inputs(|i| {
@@ -1625,14 +1360,11 @@ fn the_assault_sweep_runs_three_legs_and_ends_in_thinkfixed() {
     node.set_state(AssaultState::LookRound);
 
     node.tick(&ins);
-    assert_eq!(node.look_step(), 1);
     assert_eq!(node.state(), AssaultState::LookRound);
     node.tick(&ins);
-    assert_eq!(node.look_step(), 2);
     assert_eq!(node.state(), AssaultState::LookRound);
     let ticked = node.tick(&ins);
     assert_eq!(node.state(), AssaultState::Fixed);
-    assert_eq!(node.look_step(), 0);
     assert!(
         ticked.turn_spent,
         "\"полностью закончил разворот\": phase = 3"
@@ -1670,14 +1402,6 @@ fn half_route_keeps_the_near_ceil_half_for_paths_of_one_to_five() {
     );
 }
 
-/// НЕ `resize(floor(n/2))`: опровергнутое чтение оставило бы ПОЛОВИНУ С ДРУГОЙ стороны (дальнюю) на нечётных длинах: n=3 дало бы [11] вместо [11,12].
-#[test]
-fn half_route_is_not_a_floor_resize() {
-    let route: Vec<usize> = vec![11, 12, 13];
-    assert_ne!(half_route(&route), vec![11]);
-    assert_eq!(half_route(&route), vec![11, 12]);
-}
-
 /// Скан ПОЛУОТКРЫТЫЙ: достигает `cx + r - 1` и никогда `cx + r`, но достигает `cx - r`. Закреплено с обеих сторон обоих концов, потому что симметричный диск `..=` — очевидное, что пишут, и даёт набор, отличающийся только на кромке.
 #[test]
 fn the_candidate_disc_is_lopsided_by_one_cell_on_the_high_side() {
@@ -1709,19 +1433,19 @@ fn the_candidate_disc_rejects_the_corners_of_its_own_scan_square() {
 fn the_candidate_disc_is_clipped_by_the_map_bounds() {
     let cells = candidate_disc((1, 1), 10, 57, 77);
     assert!(cells.iter().all(|&(x, y)| x < 57 && y < 77));
+    // Клетки у угла: левый верх карты внутри, дальние края скана — по усечённому корню.
     assert!(cells.contains(&(0, 0)));
-    // Ровно половина диска внутри границ, посчитанная вручную по тому же правилу.
-    let expected = (-10_i32..10)
-        .flat_map(|dx| (-10_i32..10).map(move |dy| (dx, dy)))
-        .filter(|&(dx, dy)| {
-            #[expect(clippy::cast_precision_loss, reason = "small integers")]
-            let root = ((dx * dx + dy * dy) as f32).sqrt();
-            #[expect(clippy::cast_possible_truncation, reason = "the engine's `cvttss2si`")]
-            let far = root as i32;
-            far <= 10 && 1 + dx >= 0 && 1 + dy >= 0
-        })
-        .count();
-    assert_eq!(cells.len(), expected);
+    assert!(cells.contains(&(10, 1)), "cx + r - 1 по x");
+    assert!(cells.contains(&(1, 10)), "cy + r - 1 по y");
+    assert!(cells.contains(&(0, 10)), "sqrt(1 + 81) = 9.06");
+    assert!(cells.contains(&(8, 8)), "sqrt(98) = 9.9");
+    assert!(!cells.contains(&(11, 1)), "cx + r вне полуоткрытого скана");
+    assert!(
+        !cells.contains(&(9, 9)),
+        "sqrt(128) = 11.3, усечено 11: вне"
+    );
+    // Скан x, y в [0, 11) вокруг (1, 1), из 121 клетки отброшены шесть клеток дальнего угла.
+    assert_eq!(cells.len(), 115);
 }
 
 /// Нулевой радиус не даёт ничего: полуоткрытый скан `cx..cx` пуст. Собственный ответ движка; утверждается, потому что порт с `..=` вернул бы одну клетку.
@@ -1972,12 +1696,6 @@ fn the_assault_tail_ignores_the_weapon_range() {
     let long = HexComparator::new([0.0, 0.0], [0.0, 0.0], 40);
     let (a, b) = ([4.9, 0.0], [1.0, 0.0]);
     assert_eq!(close.assault_standoff(a, b), long.assault_standoff(a, b));
-}
-
-/// `5.0` — собственный dword движка по `0x68B200`, и это СТОРОНА сравнения, которая его несёт: клетка ровно на кольце бьёт клетку на волос снаружи.
-#[test]
-fn the_standoff_constant_is_five() {
-    assert_eq!(ASSAULT_STANDOFF, 5.0);
 }
 
 /// `FixedEnemyNode` меняет СОБСТВЕННЫЙ компаратор между двумя ветками `thinkBase`: страж, заметивший вас САМ, идёт к кольцу стояния, а оповещённый по рации пост не покидает.

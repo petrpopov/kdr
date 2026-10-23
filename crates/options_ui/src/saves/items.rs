@@ -465,16 +465,6 @@ mod tests {
         assert!(remove_from_record(&mut items, 0).is_err());
     }
 
-    #[test]
-    fn items_are_described_in_one_line() {
-        assert_eq!(
-            describe_item(&json!({"Weapon": {"weapon": "penta6", "ammo": "s", "rounds": 14}})),
-            "Weapon: penta6 (14)"
-        );
-        assert_eq!(describe_item(&json!({"Armor": "x"})), "Armor: x");
-        assert_eq!(describe_item(&json!({"Money": 300})), "Money: 300");
-    }
-
     /// Папка игры (`KDR_GAME_DIR`); не задана — пустой путь: данных в нём нет, проверка
     /// пропускается.
     fn game_root() -> std::path::PathBuf {

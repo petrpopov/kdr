@@ -899,18 +899,6 @@ mod tests {
         );
     }
 
-    /// [`item_rect`] сам по себе — те же числа, что
-    /// `item_rect_matches_the_authored_formula_exactly` в `tests/logic_slot_view.rs` проверяет
-    /// через публичный реэкспорт; продублировано, чтобы `cargo test -p kdgame --lib slot_view` не
-    /// был пустым гейтом.
-    #[test]
-    fn item_rect_is_the_authored_formula() {
-        assert_eq!(
-            item_rect((420, 309), Placed { x: 2, y: 1 }, (4, 3)),
-            [440, 319, 480, 349]
-        );
-    }
-
     /// Контракт [`CellMemory`]: запись, чтение, гашение, `Fill`.
     /// Точные значения, обе стороны каждой границы (есть запись / нет) и отвергнутая гипотеза
     /// `assert_ne!`: ключ — ПАРА, а не слот.
@@ -1164,13 +1152,30 @@ mod tests {
         assert_eq!(interest.update(9.0, Some((1, 0))), None);
     }
 
-    /// Порядок корзин [`order_for_grid`]: огнестрел, граната, `Handheld`, остальное — по
-    /// [`kind_bucket`] стабильно сортирует, так что это весь контракт.
+    /// [`order_for_grid`]: огнестрел, граната, «одно из четырёх», затем остальное; внутри
+    /// одной корзины порядок слотов сохраняется (сортировка стабильная).
     #[test]
-    fn kind_bucket_orders_firearm_before_grenade_before_handheld_before_the_rest() {
-        assert!(kind_bucket(slots::kind::FIREARM) < kind_bucket(slots::kind::GRENADE));
-        assert!(kind_bucket(slots::kind::GRENADE) < kind_bucket(slots::kind::HANDHELD));
-        assert!(kind_bucket(slots::kind::HANDHELD) < kind_bucket(slots::kind::AMMO));
-        assert!(kind_bucket(slots::kind::HANDHELD) < kind_bucket(slots::kind::ARMOR));
+    fn order_for_grid_puts_firearm_grenade_handheld_then_the_rest_and_keeps_slot_order() {
+        let armor = Carried::Armor("vest".to_owned());
+        let ammo = shell("du_shell");
+        let key = Carried::Key("pass".to_owned());
+        let grenade = Carried::Grenade("frag".to_owned());
+        let gun = weapon("du");
+        let kit = Carried::Medikit {
+            equipment: "kit".to_owned(),
+            charge: None,
+        };
+        let other_gun = weapon("heavy");
+        let ordered = order_for_grid(vec![
+            (1, &armor),
+            (2, &ammo),
+            (3, &key),
+            (4, &grenade),
+            (5, &gun),
+            (6, &kit),
+            (7, &other_gun),
+        ]);
+        let slots: Vec<usize> = ordered.iter().map(|(slot, _)| *slot).collect();
+        assert_eq!(slots, [5, 7, 4, 3, 6, 1, 2]);
     }
 }

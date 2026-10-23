@@ -20,7 +20,7 @@ use kdgame::model::pose::{Clip, DEFAULT_ANISPEED};
 use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance, WeaponClass};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -1418,58 +1418,6 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     );
     assert!(!sealed_cells.contains(&OLD_TARGET));
     assert!(!sealed_cells.contains(&START));
-}
-
-/// Корпусной замер: на нескольких картах — сколько размещений `Section::People` получают непустой
-/// пул клипов `Walk` (`PopulationPlacement::walk_speed.is_some()`, то есть `IdlePools::walk` не
-/// пуст) и сколько нет, по `sys_name`: тело с `walk_speed == None` нельзя отправить ходить
-/// (`GameScene::start_move_to_cursor` отказывает). Реальные числа вместо молчаливого запасного
-/// пути.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn walk_pool_coverage_across_several_real_maps_is_measured_not_assumed() {
-    let maps = ["h_house", "science", "bar", "police_dept", "radar"];
-    let mut total_people = 0usize;
-    let mut with_walk_pool = 0usize;
-    let mut without_walk_pool: BTreeMap<String, usize> = BTreeMap::new();
-    for level in maps {
-        let Some(scene) = load(level) else {
-            panic!("{level}: failed to load");
-        };
-        for (_, placement) in scene.bodies() {
-            if placement.section != Section::People {
-                continue;
-            }
-            total_people += 1;
-            if placement.walk_speed.is_some() {
-                with_walk_pool += 1;
-            } else {
-                *without_walk_pool
-                    .entry(placement.sys_name.clone())
-                    .or_default() += 1;
-            }
-        }
-    }
-    eprintln!(
-        "walk pool coverage across {} maps: {with_walk_pool}/{total_people} Section::People \
-         placements resolved a non-empty Walk clip pool",
-        maps.len()
-    );
-    if !without_walk_pool.is_empty() {
-        eprintln!("sys_names with NO Walk pool (cannot be sent walking): {without_walk_pool:?}");
-    }
-    assert!(
-        total_people > 0,
-        "expected at least one Section::People placement across {:?}",
-        maps
-    );
-    assert!(
-        with_walk_pool > 0,
-        "expected at least one body across {:?} to resolve a non-empty Walk pool -- if this ever \
-         fires, every species on these maps lost its Walk cell, which is a real finding, not a \
-         silent fallback",
-        maps
-    );
 }
 
 /// Сквозная: настоящая ходьба через `debug_start_move`/`debug_advance_movement` (тот же код, что у

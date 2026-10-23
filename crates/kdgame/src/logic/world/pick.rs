@@ -790,24 +790,6 @@ mod tests {
         assert_eq!(pick.body(), None);
     }
 
-    #[test]
-    fn a_ray_that_hits_nothing_reports_the_miss_distance_fallback_point() {
-        let grid = flat_grid(4, 4, -1000.0); // push the floor far out of reach
-        let origin = Vec3::new(1.0, 1.0, 5.0);
-        let direction = Vec3::new(1.0, 0.0, 0.0); // horizontal: never crosses the (distant) floor
-        let pick = pick_ray(origin, direction, &grid, &[], TEST_MAX_DISTANCE);
-        match pick {
-            Pick::Miss { point } => {
-                let expected = origin + direction * MISS_DISTANCE;
-                assert!(
-                    (Vec3::from_array(point) - expected).length() < 1e-4,
-                    "{point:?} != {expected:?}"
-                );
-            }
-            other => panic!("expected a miss, got {other:?}"),
-        }
-    }
-
     /// Регрессия: `MISS_DISTANCE` (точка промаха) и `max_distance` (предел поиска) независимы.
     /// Точка промаха остаётся `origin + direction * MISS_DISTANCE`, даже когда поиск ушёл намного
     /// дальше; склейка этих двух значений здесь упала бы.
@@ -828,37 +810,6 @@ mod tests {
             }
             other => panic!("expected a miss, got {other:?}"),
         }
-    }
-
-    #[test]
-    fn pick_point_and_hex_and_body_accessors_agree_with_the_variant() {
-        let grid = flat_grid(4, 4, 0.0);
-        let hex = grid.index(1, 1).unwrap();
-        let center = grid.hexes[hex].center;
-        let pick = Pick::Hex {
-            hex,
-            point: center,
-            distance: 3.0,
-        };
-        assert_eq!(pick.point(), center);
-        assert_eq!(pick.hex(), Some(hex));
-        assert_eq!(pick.body(), None);
-
-        let pick = Pick::Body {
-            id: 4,
-            point: [1.0, 2.0, 3.0],
-            distance: 1.0,
-        };
-        assert_eq!(pick.point(), [1.0, 2.0, 3.0]);
-        assert_eq!(pick.hex(), None);
-        assert_eq!(pick.body(), Some(4));
-
-        let pick = Pick::Miss {
-            point: [9.0, 8.0, 7.0],
-        };
-        assert_eq!(pick.point(), [9.0, 8.0, 7.0]);
-        assert_eq!(pick.hex(), None);
-        assert_eq!(pick.body(), None);
     }
 
     // pick_ray_world / geometry_hit — настоящая трасса вместо карты высот

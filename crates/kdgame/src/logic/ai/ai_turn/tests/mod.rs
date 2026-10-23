@@ -142,8 +142,6 @@ struct FakeWorld {
     spawn_hexes: BTreeMap<usize, usize>,
     /// Победитель, которого `firing_cell` отдаёт каждому телу; отсутствие = `None` («резерв исчерпан / диск пуст»).
     firing_cells: BTreeMap<usize, usize>,
-    /// Каждый вопрос `firing_cell`.
-    firing_cells_asked: Vec<usize>,
     /// Каждый вопрос `self_heal`.
     healed: Vec<usize>,
     /// Удаётся ли `self_heal`.
@@ -308,7 +306,6 @@ impl AiWorld for FakeWorld {
         true
     }
     fn firing_cell(&mut self, body: usize, _target: usize) -> Option<usize> {
-        self.firing_cells_asked.push(body);
         self.firing_cells.get(&body).copied()
     }
     fn self_heal(&mut self, body: usize) -> bool {

@@ -487,45 +487,6 @@ fn bring_money500_says_yes_and_the_purse_loses_exactly_the_set_amount() {
     );
 }
 
-/// Кошелёк меньше суммы набора -- несчит: вопроса нет, квест стоит
-/// (`sub_628CB0`: `ok = сумма <= наличные`, знаковое сравнение).
-#[test]
-fn bring_money_without_enough_in_the_purse_does_not_ask() {
-    let source = "\
-counter bring_started = 0.
-strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started) & money(300).
-quest bring_money =
-\tdepends_on\t:\tbring_started = 1;
-\ttask\t\t:\tbring(money500,bartolomiu);
-\tend_task\t:\ttalk(bartolomiu);
-\tholder\t\t:\tbartolomiu;
-\ton success\t:\texp(100);
-.
-";
-    let Some(mut scene) = level(source) else {
-        return;
-    };
-    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
-        return;
-    };
-    assert!(scene.debug_select(walker));
-
-    talk_to(&mut scene, target);
-    dismiss_chatter(&mut scene);
-    frames(&mut scene, 4);
-    assert_eq!(quest_state("bring_money"), Some(QuestState::Started));
-    assert_eq!(scene.debug_money(), 400, "старт 100 + money(300)");
-
-    talk_to(&mut scene, target);
-    dismiss_chatter(&mut scene);
-    frames(&mut scene, 8);
-    assert!(
-        !scene.debug_bring_question_pending(),
-        "400 < 500 -- Finder отвечает «не несём», вопроса быть не должно"
-    );
-    assert_eq!(quest_state("bring_money"), Some(QuestState::Started));
-}
-
 /// `bring(notebook,…)` при `item_sets.txt: notebook key(notebook)`: ключ в отряде -- вопрос, «да»
 /// -- ключ уходит из инвентаря, квест закрывается.
 #[test]

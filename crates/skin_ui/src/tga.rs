@@ -504,17 +504,19 @@ mod tests {
     }
 
     #[test]
-    fn the_colour_key_is_green_mask_or_blue_mask_in_every_surface_format() {
-        // ≙ `or eax, dwGBitMask` над `dwBBitMask` (0x4BCABA). Проверяем три формата, в которых
-        // оригинал вообще мог оказаться, — ключ обязан выходить голубым в каждом.
-        let x8r8g8b8 = 0x0000_FF00u32 | 0x0000_00FF;
-        assert_eq!(x8r8g8b8, SOURCE_COLOR_KEY);
-        let r5g6b5 = 0x07E0u32 | 0x001F; // 0x07FF
-        assert_eq!(r5g6b5, 0x07FF);
-        let x1r5g5b5 = 0x03E0u32 | 0x001F; // 0x03FF
-        assert_eq!(x1r5g5b5, 0x03FF);
-        // И оба 16-битных значения после расширения 5->8 бит дают ровно (0, 255, 255).
-        assert_eq!(decode_pixel([0xFF, 0x03, 0, 0], 16, false), 0xFF00_FFFF);
+    fn the_colour_key_is_cyan_in_every_file_format() {
+        // ≙ `or eax, dwGBitMask` над `dwBBitMask` (0x4BCABA): ключ — полные зелёный и синий без
+        // красного. Голубой пиксель файла любой разрядности обязан узнаваться как ключ.
+        let key = |pixel: [u8; 4], bpp: u8| is_source_color_key(decode_pixel(pixel, bpp, false));
+        assert!(key([0xFF, 0x03, 0, 0], 16), "x1r5g5b5 0x03FF");
+        assert!(key([0xFF, 0xFF, 0x00, 0], 24));
+        // Альфа файла на ключ не влияет.
+        assert!(key([0xFF, 0xFF, 0x00, 0x00], 32));
+        assert!(key([0xFF, 0xFF, 0x00, 0xFF], 32));
+        // Почти голубой — уже не ключ.
+        assert!(!key([0xFF, 0xFF, 0x01, 0xFF], 32));
+        assert!(!key([0xFE, 0xFF, 0x00, 0xFF], 32));
+        assert!(!key([0xFF, 0x07, 0, 0], 16));
     }
 
     #[test]

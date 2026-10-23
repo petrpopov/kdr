@@ -29,7 +29,6 @@ struct Burst {
     sounds: Vec<f32>,
     sound_len: f32,
     spent: i32,
-    clips: Vec<(f32, String)>,
 }
 
 fn loaded_of(scene: &GameScene, shooter: usize) -> i32 {
@@ -61,7 +60,7 @@ fn record_burst(scene: &mut GameScene, shooter: usize, target: usize) -> Burst {
     scene.world.anispeed = 2.2325;
     let start = scene.world.clock_seconds;
     assert!(scene.fire_between(shooter, target));
-    let (mut bullets, mut sounds, mut clips) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut bullets, mut sounds) = (Vec::new(), Vec::new());
     let mut last_left = loaded_of(scene, shooter);
     let mut emits = scene.audio.sound.emit_requests();
     let dt = 1.0 / 60.0;
@@ -77,9 +76,8 @@ fn record_burst(scene: &mut GameScene, shooter: usize, target: usize) -> Burst {
             bullets.push(now);
         }
         last_left = left;
-        if let Some((_, action, clip)) = scene.take_shot_action() {
-            clips.push((now, format!("{action:?}#{clip:?}")));
-        }
+        // Клип отдачи забирается, как его забирает кадр рендера.
+        let _ = scene.take_shot_action();
         let now_emits = scene.audio.sound.emit_requests();
         for _ in emits..now_emits {
             sounds.push(now);
@@ -92,7 +90,6 @@ fn record_burst(scene: &mut GameScene, shooter: usize, target: usize) -> Burst {
         sounds,
         sound_len,
         spent: 100 - left,
-        clips,
     }
 }
 
@@ -137,19 +134,6 @@ fn burst_of(donor: &str) -> Burst {
         record.hold_type = donor_record.hold_type.clone();
     }
     record_burst(&mut scene, shooter, target)
-}
-
-/// Диагностика: таблица очередей по времени — пули, смена клипа отдачи, старт и длина звука, списанные патроны.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn burst_timing_table() {
-    for donor in ["mag31", "penta2", "mark8", "wolf2"] {
-        let burst = burst_of(donor);
-        eprintln!(
-            "TABLE {donor}: bullets={:.3?} sound_starts={:.3?} sound_len={:.3} spent={} clips={:.3?}",
-            burst.bullets, burst.sounds, burst.sound_len, burst.spent, burst.clips
-        );
-    }
 }
 
 /// Звук, отдача, трассеры и патроны очереди идут вместе: звук один (`SingleShotEffectPlayer`, `sub_5BA650`), патронов списано ровно столько, сколько вылетело пуль, а последняя пуля вылетает не позже конца звука очереди.

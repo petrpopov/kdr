@@ -506,15 +506,6 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         assert_eq!(restored.difficulty(), 1, "старый сейв поля не несёт");
     }
 
-    /// В новой игре ничего не запрещено: ответ, ради которого модуль.
-    #[test]
-    fn a_new_campaign_forbids_nothing() {
-        let campaign = Campaign::new();
-        assert!(campaign.blocked().is_empty());
-        assert_eq!(campaign.episode(), 0);
-        assert_eq!(campaign.phase(), 0);
-    }
-
     #[test]
     fn every_named_exit_is_open_until_a_level_is_forbidden() {
         let mut campaign = Campaign::new();

@@ -280,13 +280,6 @@ impl AiSide {
         &self.order
     }
 
-    /// Курсор: индекс текущего ребёнка в [`Self::child_order`]; `== len` — ход доигран.
-    #[must_use]
-    #[cfg(test)]
-    pub fn cursor(&self) -> usize {
-        self.cursor
-    }
-
     /// Накопленный вес завершённых детей: `this+12`, числитель полосы прогресса вместе с долей курсорного ребёнка.
     #[must_use]
     #[cfg(test)]

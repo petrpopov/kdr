@@ -45,3 +45,23 @@ mod test_flags {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::core::config::{registered_default, Setting};
+    use options::catalog::{Kind, OPTIONS};
+
+    /// Каждый YOLO-флажок окна настроек по умолчанию выключен в реестре игры: без галки игра ведёт себя как оригинал.
+    #[test]
+    fn every_yolo_switch_is_off_by_default() {
+        let switches: Vec<&str> = OPTIONS
+            .iter()
+            .filter(|def| def.key.starts_with("port.yolo.") && def.kind == Kind::Bool)
+            .map(|def| def.key)
+            .collect();
+        assert!(!switches.is_empty(), "в каталоге нет ни одного YOLO-флажка");
+        for key in switches {
+            assert_eq!(registered_default(key), Some(Setting::Int(0)), "{key}");
+        }
+    }
+}

@@ -568,47 +568,41 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
         panic!("no game data");
     };
     let mut screen = Screen::parse("GameScreen.txt", &bytes).expect("GameScreen parses");
-    // FORTY widgets, not the 41 the recon report counted.
-    assert_eq!(screen.widgets.len(), 40);
-    assert_eq!(screen.sheet.bounds(), (0, 0, 640, 480));
-    // 35 `left_bottom` + 5 `right_bottom` -- EVERY widget of the HUD is anchored, and not one to
-    // any other corner.
-    assert_eq!(screen.anchors.len(), 40);
+    // Числа листа — замер своей версии данных (2.04: 40 виджетов, лист 640x480, 48 картинок, шрифты
+    // mila_s и oskar); первый прогон на новых данных пишет снимок по KDR_BLESS_SNAPSHOT=1.
+    let measured = Measured::new("hud", &fingerprint([bytes.as_slice()]));
+    measured.check("widgets", screen.widgets.len());
+    let (_, _, authored_width, authored_height) = screen.sheet.bounds();
+    measured.check("sheet", screen.sheet.bounds());
+    // Каждый виджет HUD привязан к углу, и только к нижним.
+    assert_eq!(
+        screen.anchors.len(),
+        screen.widgets.len(),
+        "весь HUD на якорях"
+    );
+    assert!(screen
+        .anchors
+        .iter()
+        .all(|(_, link)| matches!(link, Link::LeftBottom | Link::RightBottom)));
     let right: Vec<&str> = screen
         .anchors
         .iter()
         .filter(|(_, link)| *link == Link::RightBottom)
         .map(|(name, _)| name.as_str())
         .collect();
-    assert_eq!(
-        right,
-        [
-            "metal2",
-            "message_control",
-            "message_down",
-            "message_up",
-            "journal"
-        ]
+    assert!(
+        right.contains(&"metal2"),
+        "правая рамка привязана к правому нижнему углу"
     );
 
     let referenced = screen_assets(&screen);
-    // 48 distinct `.tga` files; the 49th picture cell in the table is `binks-kdr/sign.bik`, which
-    // is a video, is the only one of the 49 that is not on disk at all, and is deliberately not
-    // offered to the texture loader.
-    assert_eq!(referenced.pictures.len(), 48);
+    // Видео-ячейка (`binks-kdr/sign.bik`) загрузчику текстур не предлагается: только `.tga` листа.
+    measured.check("pictures", referenced.pictures.len());
     assert!(referenced
         .pictures
         .iter()
         .all(|path| path.starts_with("pictures/interface/GameScreen/")));
-    // Two faces, both named by `text` rows: the shot-cost numbers and the ammo caption.
-    assert_eq!(
-        referenced
-            .fonts
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-        ["mila_s", "oskar"]
-    );
+    measured.check("fonts", &referenced.fonts);
 
     // Through the real overlay index, so this exercises the path the running game uses.
     let assets = kdgame::data::Assets::new(game_dir());
@@ -619,65 +613,62 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
             .unwrap_or_else(|error| panic!("{logical}: {error}"));
         resources.insert_picture(logical, image);
     }
-    assert_eq!(resources.picture_count(), 48);
+    assert_eq!(resources.picture_count(), referenced.pictures.len());
 
-    // A window twice the authored height and double the width: dx = 640, dy = 240.
-    apply_anchors(&mut screen, 1280, 720);
-    assert_eq!(screen.sheet.bounds(), (0, 0, 1280, 720));
+    // Окно вдвое шире и в полтора раза выше авторского листа.
+    let (width, height) = (authored_width * 2, authored_height * 3 / 2);
+    let metal_before = screen.widget("metal").expect("metal").region.bounds();
+    let metal2_before = screen.widget("metal2").expect("metal2").region.bounds();
+    apply_anchors(&mut screen, width, height);
+    assert_eq!(screen.sheet.bounds(), (0, 0, width, height));
+    let metal = screen.widget("metal").expect("metal").region.bounds();
     assert_eq!(
-        screen.widget("metal").expect("metal").region.bounds(),
-        (0, 253, 355, 720),
-        "the frame rides the BOTTOM edge, and only the bottom"
+        (metal.0, metal.2, metal.3),
+        (
+            metal_before.0,
+            metal_before.2,
+            metal_before.3 + height - authored_height
+        ),
+        "левая рамка едет только вниз, вместе с нижним краем"
     );
+    let metal2 = screen.widget("metal2").expect("metal2").region.bounds();
     assert_eq!(
-        screen.widget("metal2").expect("metal2").region.bounds(),
-        (1232, 598, 1280, 720),
-        "and the right-hand frame rides the bottom-RIGHT corner"
+        (metal2.0, metal2.3),
+        (
+            metal2_before.0 + width - authored_width,
+            metal2_before.3 + height - authored_height
+        ),
+        "правая рамка едет вместе с правым нижним углом"
     );
 
     let mut builder = UiBuilder::new(&resources);
-    builder.screen(&screen, [0, 0, 1280, 720]);
+    builder.screen(&screen, [0, 0, width, height]);
     assert!(
         builder.missing().is_empty(),
-        "every picture resolved, and no FACE was even asked for: all five `text` rows ship an \
-         empty `text_text`, so the game fills them at runtime ({:?})",
+        "every picture resolved, and no FACE was even asked for: the `text` rows ship an empty \
+         `text_text`, so the game fills them at runtime ({:?})",
         builder.missing()
     );
     let frame = builder.finish();
-    // The HUD as its constructor leaves it: the two frames plus the three widgets that DO name a
-    // state-0 picture (`reload`, `up_arrow`, `down_arrow`).
-    assert_eq!(frame.counts(), (5, 0));
-    assert_eq!(frame.textures.len(), 5);
     let drawn: Vec<&str> = frame
         .quads
         .iter()
         .map(|quad| frame.textures[quad.texture].key.as_str())
         .collect();
-    assert_eq!(
-        drawn,
-        [
-            "pictures/interface/GameScreen/metal.tga",
-            "pictures/interface/GameScreen/metal2.tga",
-            "pictures/interface/GameScreen/reload_s.tga",
-            "pictures/interface/GameScreen/inv_up_s.tga",
-            "pictures/interface/GameScreen/inv_down_s.tga",
-        ],
-        "and in TABLE ORDER: the child list draws head first, so the tail lies on top"
-    );
-    assert_eq!(frame.quads[0].dst, [0, 253, 355, 720]);
-    assert_eq!(
-        frame.quads[0].src,
-        [0, 0, 355, 467],
-        "metal.tga is 360 wide and its polygon's box is 355: CLIPPED, never squeezed"
-    );
-    assert_eq!(frame.quads[1].dst, [1232, 598, 1280, 720]);
-    assert_eq!(
-        frame.quads[1].src,
-        [0, 0, 48, 122],
-        "metal2.tga fits exactly"
-    );
+    // Состав и порядок (порядок таблицы: голова списка рисуется первой) — замер версии данных.
+    measured.check("constructor_frame", &drawn);
+    // Картинка обрезается по региону, а не сжимается: размеры источника и приёмника совпадают.
+    for quad in &frame.quads {
+        assert_eq!(
+            (quad.src[2] - quad.src[0], quad.src[3] - quad.src[1]),
+            (quad.dst[2] - quad.dst[0], quad.dst[3] - quad.dst[1]),
+            "{}: картинка обрезана, не сжата",
+            frame.textures[quad.texture].key
+        );
+    }
 
     // ...and the moment the game selects a soldier and calls `SetState`, the buttons appear.
+    let (before, _) = frame.counts();
     for (name, state) in [("run", 1), ("sit", 1), ("endturn", 1), ("menu", 1)] {
         assert!(
             set_static_state(screen.widget_mut(name).expect(name), state),
@@ -685,9 +676,9 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
         );
     }
     let mut builder = UiBuilder::new(&resources);
-    builder.screen(&screen, [0, 0, 1280, 720]);
+    builder.screen(&screen, [0, 0, width, height]);
     let frame = builder.finish();
-    assert_eq!(frame.counts(), (9, 0), "four more pictures on screen");
+    assert_eq!(frame.counts().0, before + 4, "four more pictures on screen");
 }
 
 /// Четыре шипнутых листа становятся ЖИВЫМ `GameScreen` (`sub_461C70` и каждый сеттер, что зовёт
@@ -1064,42 +1055,28 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
 #[test]
 fn screen_file_resolves_both_interface_overlays_including_the_datavz_only_ones() {
     let base = game_dir();
-    // Разрешение идёт через VFS (паки), а не через `Data_unpacked`: путь записи пака — в кэше
-    // материализации под корнем игры, имя в нижнем регистре (индекс VFS регистронезависим).
-    let assets = kdgame::data::vfs::Assets::with_mod(base.clone(), "");
-    let cache = base.join(".kdrport_cache");
+    // Разрешение идёт через VFS (паки), а не через `Data_unpacked`; где лежит файл — дело кэша,
+    // проверяется только, что это файл и в нём ровно байты записи.
+    let assets = kdgame::data::vfs::Assets::with_mod(base, "");
 
     // Имя из `kdr_scripts.pak` ...
     let game_screen = assets.screen_file("GameScreen");
-    // Кэш разложен по пакам: `<кэш>/pak-<имя>-<отпечаток>/<имя записи>`.
-    let in_cache = |path: &std::path::Path, tail: &str| {
-        path.starts_with(&cache)
-            && path.ends_with(tail)
-            && path
-                .strip_prefix(&cache)
-                .ok()
-                .and_then(|rest| rest.iter().next())
-                .is_some_and(|tag| tag.to_string_lossy().starts_with("pak-"))
-    };
-    assert!(
-        in_cache(&game_screen, "scripts/interface/gamescreen.txt"),
-        "{game_screen:?}"
-    );
     assert!(game_screen.is_file(), "{game_screen:?}");
+    assert_eq!(
+        std::fs::read(&game_screen).expect("readable"),
+        assets
+            .read_bytes("Scripts/interface/GameScreen.txt")
+            .expect("GameScreen.txt is in the VFS")
+    );
     // ... и имя, которое есть только в `datavz.pak`, разрешается так же, в любом написании.
     let panic = assets.screen_file("PanicScreen");
-    assert!(
-        in_cache(&panic, "scripts/interface/panicscreen.txt"),
-        "{panic:?}"
-    );
-    // Файл кэша — ровно байты записи пака.
+    assert!(panic.is_file(), "{panic:?}");
     assert_eq!(
         std::fs::read(&panic).expect("readable"),
         assets
             .read_bytes("Scripts/Interface/PanicScreen.txt")
             .expect("PanicScreen.txt is in the VFS")
     );
-    assert!(panic.is_file(), "{panic:?}");
 
     // It really is a screen the widget engine can read, with the one text widget the engine's own
     // `sub_550B40` overwrites before showing it.

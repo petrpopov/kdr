@@ -1155,9 +1155,9 @@ S_BAG\t0\t0\t4\t4\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
     }
 
     /// Цель (ЖЕЛАЕМАЯ ЯЧЕЙКА) считается от угла предмета, а не от курсора.
-    /// `sub_485680` кладёт дроп в сетку ПОД МЫШЬЮ для обоих grab; grab дают разные ЯЧЕЙКИ одной
-    /// сетки — `(0,0)` и спиральную `(1,0)` для вылезшего за границу угла (прежняя редакция
-    /// закрепляла «разный grab — разные ГРУППЫ» — дефектное чтение).
+    /// `sub_485680` кладёт дроп в сетку ПОД МЫШЬЮ при любом grab. Мышь стоит в ячейке `(2,0)`:
+    /// с угла в ячейке `(1,0)` предмет ложится в `(1,0)`, а угол, вылезший за левый край сетки,
+    /// уходит спиралью в ближайшую свободную `(0,0)` той же сетки.
     #[test]
     fn the_desired_cell_is_the_items_corner_but_the_group_is_the_cursors() {
         const FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
@@ -1174,11 +1174,11 @@ S_WIDE\t510\t0\t4\t4\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
             icon: String::new(),
             grab: (0, 0),
         };
-        let cursor = (512, 5); // ячейка мыши (0,0) сетки S_WIDE.
+        let cursor = (535, 5); // ячейка мыши (2,0) сетки S_WIDE.
 
         let mut exact = inventory.clone();
         let tight_grab = Held {
-            grab: (2, 0), // угол = (510, 5) = ячейка (0,0).
+            grab: (12, 0), // угол = (523, 5) = ячейка (1,0).
             ..held.clone()
         };
         let tight = drop_into(
@@ -1193,7 +1193,7 @@ S_WIDE\t510\t0\t4\t4\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
 
         let mut spilled = inventory.clone();
         let far_grab = Held {
-            grab: (12, 0), // угол = (500, 5) = ячейка (-1,0) -- вне сетки: спираль с неё.
+            grab: (37, 0), // угол = (498, 5) = ячейка (-1,0) -- вне сетки: спираль с неё.
             ..held
         };
         let far = drop_into(
@@ -1227,9 +1227,13 @@ S_WIDE\t510\t0\t4\t4\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
                     tight_slot,
                     Group::KneeLeft.range(inventory.slot_count()).start
                 );
-                assert_eq!(tight_cell, Placed { x: 0, y: 0 });
-                // Угол (-1,0) вне сетки: спираль вернулась в ближайшую свободную (0,0) — «в
-                // точности в ячейку» не требовалось.
+                assert_eq!(tight_cell, Placed { x: 1, y: 0 }, "ячейка угла предмета");
+                assert_ne!(
+                    tight_cell,
+                    Placed { x: 2, y: 0 },
+                    "ячейка под мышью -- не цель укладки"
+                );
+                // Угол (-1,0) вне сетки: спираль вернулась в ближайшую свободную (0,0).
                 assert_eq!(far_cell, Placed { x: 0, y: 0 });
             }
             other => panic!("ожидали два Placed в одной группе, получили {other:?}"),

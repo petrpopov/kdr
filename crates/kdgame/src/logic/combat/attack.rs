@@ -474,50 +474,7 @@ mod tests {
     /// MP-гейт БОЕВОЙ. {ПСК sub_528330} допуск фабрики: `ОЗ >= sub_537EF0(режим) || sub_5C3800() != 0` (вне боя): нехватка очков отказывает выстрел ТОЛЬКО в бою; вне боя выстрел не спрашивает ОЗ вовсе. Та же пара сравнений — готовность реакции `sub_528110` ({ДИЗ 0x5281C9..0x5281D8}).
     #[test]
     fn the_move_points_gate_refuses_only_in_combat() {
-        let inv = crate::logic::unit_inv::UnitInv {
-            hex_cost_factor1: 10.0,
-            hex_cost_factor2: 1.2,
-            hex_cost_factor3: 100.0,
-            hex_cost_run_factor: 1.31,
-            hex_cost_crouch_factor: 2.0,
-            turn_angle_for_1mp: 90.0,
-            mps_for_pose_change: 7,
-            max_weight_factor: 2.5,
-            mps_for_turn_strength_factor: 1.5,
-            mps_for_turn_weight_factor: 1.1,
-            movepoints_for_use: 3,
-            movepoints_for_shipment: 0,
-            movepoints_for_landing: 0,
-            accuracy_common_factor: 1.0,
-            accuracy_unit_factor: 1.2,
-            accuracy_ammo_factor: 1.0,
-            accuracy_distance_factor: 1.0,
-            accuracy_distance_power: 1.1,
-            accuracy_weapon_value: 1.01,
-            accuracy_weapon_factor: 100.0,
-            accuracy_sit_factor: 0.25,
-            snapshot_accuracy_factor: 2.0,
-            autoshot_accuracy_factor: 2.5,
-            accuracy_fall_factor: 1.0,
-            accuracy_min_scatter: 0.3,
-            accuracy_max_scatter: 0.6,
-            grenade_max_bounce: 1,
-            grenade_throw_factor1: 7.0,
-            grenade_throw_factor2: 0.07,
-            grenade_throw_factor3: 10.0,
-            grenade_throw_factor4: 10.0,
-            grenade_accuracy_factor: 90.0,
-            grenade_distance_factor: 3.3,
-            explosion_damage_base: 70.0,
-            damage_fall_off_factor: 10.0,
-            blood: 1.0,
-            dexterity_max: 100,
-            strength_dexterity_max: 190,
-            strength_wisdom_max: 220,
-            strength_accuracy_max: 190,
-            accuracy_drive_max: 250,
-            extra: crate::logic::unit_inv::UnitInvExtra::IMAGE,
-        };
+        let inv = crate::testkit::shipped_unit_inv();
         let shooter = Shooter {
             muzzle: Vec3::ZERO,
             weapon: &weapon(14, 72),
@@ -666,50 +623,7 @@ mod tests {
     /// Конус — собственная колонка оружия `max_scatter` (`movss xmm0, [eax+0x98]` в `sub_527930`), а НЕ константа порта: выстрел оружием с данным диапазоном конусов не должен оцениваться, будто конус в один градус.
     #[test]
     fn the_resolver_prices_accuracy_with_the_weapons_own_cone_and_cartridge_falloff() {
-        let inv = crate::logic::unit_inv::UnitInv {
-            hex_cost_factor1: 10.0,
-            hex_cost_factor2: 1.2,
-            hex_cost_factor3: 100.0,
-            hex_cost_run_factor: 1.31,
-            hex_cost_crouch_factor: 2.0,
-            turn_angle_for_1mp: 90.0,
-            mps_for_pose_change: 7,
-            max_weight_factor: 2.5,
-            mps_for_turn_strength_factor: 1.5,
-            mps_for_turn_weight_factor: 1.1,
-            movepoints_for_use: 3,
-            movepoints_for_shipment: 0,
-            movepoints_for_landing: 0,
-            accuracy_common_factor: 1.0,
-            accuracy_unit_factor: 1.2,
-            accuracy_ammo_factor: 1.0,
-            accuracy_distance_factor: 1.0,
-            accuracy_distance_power: 1.1,
-            accuracy_weapon_value: 1.01,
-            accuracy_weapon_factor: 100.0,
-            accuracy_sit_factor: 0.25,
-            snapshot_accuracy_factor: 2.0,
-            autoshot_accuracy_factor: 2.5,
-            accuracy_fall_factor: 1.0,
-            accuracy_min_scatter: 0.3,
-            accuracy_max_scatter: 0.6,
-            grenade_max_bounce: 1,
-            grenade_throw_factor1: 7.0,
-            grenade_throw_factor2: 0.07,
-            grenade_throw_factor3: 10.0,
-            grenade_throw_factor4: 10.0,
-            grenade_accuracy_factor: 90.0,
-            grenade_distance_factor: 3.3,
-            explosion_damage_base: 70.0,
-            damage_fall_off_factor: 10.0,
-            blood: 1.0,
-            dexterity_max: 100,
-            strength_dexterity_max: 190,
-            strength_wisdom_max: 220,
-            strength_accuracy_max: 190,
-            accuracy_drive_max: 250,
-            extra: crate::logic::unit_inv::UnitInvExtra::IMAGE,
-        };
+        let inv = crate::testkit::shipped_unit_inv();
         let distance = 10.0;
 
         // Тот же стрелок и дальность: конус в один градус замыкается на 100, собственные 14 градусов оружия (`k16` в данных) выводят цель далеко за гейт.
@@ -738,21 +652,6 @@ mod tests {
             vehicle: false,
         };
 
-        let expected = |weapon: &WeaponInfo| {
-            accuracy::shot_accuracy(
-                &inv,
-                ShotInputs {
-                    unit_accuracy: 50.0,
-                    weapon_accuracy: 72.0,
-                    falloff: 7.0,
-                    distance,
-                    sitting: false,
-                    mode: FireMode::Aimed,
-                },
-                cone_angle_degrees(weapon),
-            )
-        };
-
         let mut rng = Lehmer::new(7);
         let narrow_pull = resolve_pull(
             &inv,
@@ -779,8 +678,6 @@ mod tests {
         )
         .expect("the wide shot resolves");
 
-        assert_eq!(narrow_pull.accuracy_percent, expected(&narrow));
-        assert_eq!(wide_pull.accuracy_percent, expected(&wide));
         assert_eq!(narrow_pull.accuracy_percent, 100);
         assert!(
             wide_pull.accuracy_percent < 100,

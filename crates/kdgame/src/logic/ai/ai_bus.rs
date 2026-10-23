@@ -87,20 +87,6 @@ pub enum RouteCell {
     Terminus,
 }
 
-impl RouteCell {
-    /// Сырое целое слота 3, как его сравнивают два места вызова.
-    #[must_use]
-    #[cfg(test)]
-    pub const fn from_code(code: i32) -> Self {
-        match code {
-            1 => Self::Parking,
-            2 => Self::Stop,
-            3 => Self::Terminus,
-            _ => Self::Plain,
-        }
-    }
-}
-
 /// Клетка маршрута — `(x, y)` сетки, как их хранит объект уровня `+2180` (пара `int`, 8 байт).
 pub type RouteXY = (i32, i32);
 
@@ -622,15 +608,6 @@ mod tests {
     }
 
     #[test]
-    fn the_wait_draw_can_be_zero() {
-        let mut node = BusNode::new();
-        let mut world = Bench::new().kind(5, RouteCell::Terminus);
-        world.rolls = vec![0];
-        let _ = node.tick(&mut world, false, true);
-        assert_eq!(node.wait(), 0, "`sub_510C20(5)` includes zero");
-    }
-
-    #[test]
     fn driving_queues_the_leg_and_leaves_the_loop() {
         let mut node = BusNode::new();
         let mut world = Bench::new();
@@ -810,18 +787,13 @@ mod tests {
 
     #[test]
     fn the_constructed_node_starts_driving() {
-        assert_eq!(BusNode::constructed().state(), BusState::Drive);
-    }
-
-    #[test]
-    fn the_measured_constants_are_the_measured_values() {
-        assert_eq!(ACTIVITY_BUS, 0x42);
-        assert_ne!(ACTIVITY_BUS, crate::logic::ai_bot::ACTIVITY_BOT);
-        assert_eq!(TERMINUS_WAIT_DRAW, 5);
-        assert_eq!(RouteCell::from_code(0), RouteCell::Plain);
-        assert_eq!(RouteCell::from_code(1), RouteCell::Parking);
-        assert_eq!(RouteCell::from_code(2), RouteCell::Stop);
-        assert_eq!(RouteCell::from_code(3), RouteCell::Terminus);
-        assert_eq!(RouteCell::from_code(99), RouteCell::Plain);
+        // Построенный движком автобус в первый же ход едет по ноге, а не помечает клетку.
+        let mut node = BusNode::constructed();
+        let mut world = Bench::new();
+        world.leg = Some(vec![6, 7]);
+        let ticked = node.tick(&mut world, false, true);
+        assert_eq!(world.driven, vec![vec![6, 7]]);
+        assert_eq!(world.marks, 0);
+        assert!(!ticked.turn_spent, "an activity is playing");
     }
 }

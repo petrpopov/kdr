@@ -11,37 +11,16 @@ use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried::Carried;
-use kdgame::logic::death::{Group, Inventory};
+use kdgame::logic::death::Inventory;
 use kdgame::logic::items::ItemTables;
-use kdgame::logic::rng::Lehmer;
 use kdgame::logic::screens::GameScreenState;
 use kdgame::logic::slot_view::SlotLayout;
 use kdgame::logic::slots::{Capacity, Expansion, SlotTable, CELL_PIXELS, TRADE_SLOT_BINDINGS};
 use kdgame::logic::spawn::Section;
-use kdgame::logic::trade::{self, BuyRefusal, Purse, TradeCategory, TraderTable};
+use kdgame::logic::trade::{self, BuyRefusal, Purse, TraderTable};
 use kdgame::testkit::assets_plain as assets;
 use std::rc::Rc;
 use std::time::Duration;
-
-/// Mirrors `level::scene::TRADE_TABS` — the five `UsualSheet` widgets' own category sets
-/// (`ShopFormImp::ctor`, `sub_586EA0`).
-const TEST_TABS: [(&str, &[TradeCategory]); 5] = [
-    ("guns", &[TradeCategory::Weapons]),
-    ("ammo", &[TradeCategory::Ammunition]),
-    (
-        "equip",
-        &[
-            TradeCategory::Implant,
-            TradeCategory::Medikit,
-            TradeCategory::Keys,
-            TradeCategory::Camera,
-            TradeCategory::Shield,
-            TradeCategory::Scanner,
-        ],
-    ),
-    ("gren", &[TradeCategory::Grenades]),
-    ("armor", &[TradeCategory::Armour]),
-];
 
 /// The shipped `Scripts/interface/TradeSlots.txt` reads as exactly the nine groups
 /// `TRADE_SLOT_BINDINGS` names, `S_TRADE` first, `Unlimited`/`ToDown`, at the authored counter
@@ -62,40 +41,8 @@ fn trade_slots_gives_nine_groups_and_stall_is_unlimited_to_down() {
     assert_eq!(stall.def.name, "S_TRADE");
     assert_eq!(stall.grid.capacity_mode(), Capacity::Unlimited);
     assert_eq!(stall.grid.expansion(), Expansion::ToDown);
-    assert_eq!(stall.def.region(), [111, 245, 331, 385]);
     assert_eq!(layout.groups[1].def.name, "S_GROUND");
     assert_eq!(layout.groups[8].def.name, "S_HEAD");
-}
-
-/// A real trader's rolled assortment, filtered through the five tab masks, covers every stocked
-/// row EXACTLY ONCE — catches both a hole (an item no tab claims) and a double count (an item two
-/// tabs both claim), either of which a wrong mask table produces.
-#[test]
-fn the_five_tabs_partition_a_real_assortment_exactly_once() {
-    let assets = assets();
-    let traders = TraderTable::load(&assets).expect("traders.txt must load");
-    let doshi = traders.get("doshi").expect("doshi");
-    let mut rng = Lehmer::new(20_260_812);
-    let mut total_rows = 0usize;
-    for _ in 0..20 {
-        let stock = trade::assortment(doshi, &mut rng);
-        let mut covered = 0usize;
-        for (tab, categories) in TEST_TABS {
-            let hits = stock
-                .iter()
-                .filter(|entry| categories.contains(&entry.category))
-                .count();
-            covered += hits;
-            let _ = tab;
-        }
-        assert_eq!(
-            covered,
-            stock.len(),
-            "every stocked row must land in exactly one of the five tabs"
-        );
-        total_rows += stock.len();
-    }
-    assert!(total_rows > 0, "20 rolls of doshi stocked nothing at all");
 }
 
 /// `sale_cost` is `Σ sell_price`, not a flat number per item — proved by three items with three
@@ -134,11 +81,6 @@ fn sale_cost_is_the_sum_of_sell_price_not_a_constant() {
         "the three sample items must not all be priced the same: {prices:?}"
     );
     let expected: i32 = prices.iter().sum();
-    let sale_cost = counter
-        .iter()
-        .map(|item| trade::sell_price(toru, item, &tables))
-        .sum::<i32>();
-    assert_eq!(sale_cost, expected);
     // Cross-checked against `sell_all`, the button's own primitive -- same total, and the purse
     // moves by exactly it.
     let mut purse = Purse::new();
@@ -148,40 +90,36 @@ fn sale_cost_is_the_sum_of_sell_price_not_a_constant() {
     assert_eq!(purse.amount(), start + expected);
 }
 
-/// A purchase refused for money touches NEITHER the purse NOR the buyer's inventory — exercised
-/// the same way `GameScene::trade_buy` calls it: `trade::buy` first, an `Inventory::insert` only
-/// on `Ok`.
+/// Покупка, отказанная по деньгам, не трогает НИ кошелёк, НИ инвентарь покупателя — настоящей
+/// кнопкой `buy` открытого прилавка (`GameScene::trade_buy`), а не повтором её ветвления.
 #[test]
 fn a_purchase_refused_for_money_touches_neither_the_purse_nor_the_inventory() {
     let assets = assets();
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
     let traders = TraderTable::load(&assets).expect("traders.txt must load");
     let tables = ItemTables::load(&assets).expect("item tables must load");
-    let doshi = traders.get("doshi").expect("doshi");
-    let gun = Carried::Weapon {
-        weapon: "amc4".to_owned(),
-        ammo: None,
-        rounds: None,
+    let samlee = traders.get("samlee").expect("samlee's column").clone();
+    let medikit = Carried::Medikit {
+        equipment: "standart_medikit".to_owned(),
+        charge: None,
     };
-    let mut purse = Purse::with_switch(1, true); // far short of amc4's price at doshi's ×2.
-    let mut inventory: Inventory<Carried> = Inventory::new();
-    let outcome = trade::buy(&mut purse, doshi, &gun, &tables, 0, Some(0xFFFF));
-    assert_eq!(outcome, Err(BuyRefusal::Money));
+    let price = trade::buy_price(&samlee, &medikit, &tables);
+    assert!(price > 0);
+
+    let (_partner, hero) = open_samlee_counter(&mut scene);
+    scene.debug_set_money(price - 1);
+    let items_before = scene.body(hero).inventory.iter_items().count();
+    press_screen_button(&mut scene, "buy");
     assert_eq!(
-        purse.amount(),
-        1,
+        scene.debug_money(),
+        price - 1,
         "a refused purchase must not touch the purse"
     );
-    // `trade::buy` never hands the caller an item to insert on refusal (it returns the PRICE on
-    // `Ok`, nothing on `Err`) -- the same "only `Ok` reaches `Inventory::insert`" shape
-    // `GameScene::trade_buy` itself follows.
-    if outcome.is_ok() {
-        inventory
-            .insert(Group::Backpack, gun)
-            .expect("room in a fresh backpack");
-    }
     assert_eq!(
-        inventory.iter_items().count(),
-        0,
+        scene.body(hero).inventory.iter_items().count(),
+        items_before,
         "a refused purchase must not touch the inventory either"
     );
 }

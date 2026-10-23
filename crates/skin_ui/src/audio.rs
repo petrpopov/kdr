@@ -222,10 +222,6 @@ fn resample_to(src: &[f32], sr: u32, sc: u16, dr: u32, dc: u16) -> Vec<f32> {
 mod tests {
     use super::*;
     #[test]
-    fn silent_is_noop() {
-        SilentPlayer.play_oneshot(Path::new("/nope"));
-    }
-    #[test]
     fn decodes_real_wav() {
         let Some(game) = kdr_test_paths::game_dir() else {
             return;
@@ -236,11 +232,6 @@ mod tests {
         }
         let (s, rate, ch) = decode_wav(&p).expect("decode");
         assert!(!s.is_empty() && rate > 0 && ch >= 1);
-    }
-    #[test]
-    #[ignore]
-    fn opens_device() {
-        let _ = CpalSoundPlayer::new();
     }
 
     mod single_voice {

@@ -268,19 +268,45 @@ mod tests {
         crate::logic::destroyed_memory::reset_for_tests();
     }
 
-    /// Чужой файл (мусор вместо структуры) читается отказом и выбрасывается, синглтоны остаются нетронутыми-но-стартовавшими; отсутствующий файл — тишина.
+    /// Чужой файл (мусор вместо структуры) читается отказом: синглтоны остаются нетронутыми, а
+    /// прежнее содержимое из файла не всплывает; отсутствующий файл — тишина.
     #[test]
     fn a_foreign_or_missing_file_is_ignored() {
         crate::logic::kills::reset_for_tests();
         crate::logic::door_memory::reset_for_tests();
+        crate::logic::destroyed_memory::reset_for_tests();
         let saves_dir = scratch_dir("foreign");
         enable(saves_dir.clone());
-        restore_if_fresh(); // файла нет — ничего не случилось
+
+        // Файла нет — ничего не случилось.
+        restore_if_fresh();
+        assert!(!crate::logic::kills::is_started());
+        assert!(!crate::logic::door_memory::is_started());
+
+        // Настоящий файл с памятью двери, затем поверх него мусор.
+        crate::logic::door_memory::record_used("door05");
+        write_on_leave();
         std::fs::write(levels_dat_path(&saves_dir), b"garbage bytes").expect("scratch write");
-        restore_if_fresh(); // мусор — отказ, не паника, синглтоны не тронуты содержимым файла
+        crate::logic::kills::reset_for_tests();
+        crate::logic::door_memory::reset_for_tests();
+        crate::logic::destroyed_memory::reset_for_tests();
+
+        restore_if_fresh();
+        assert!(
+            !crate::logic::kills::is_started()
+                && !crate::logic::door_memory::is_started()
+                && !crate::logic::destroyed_memory::is_started(),
+            "мусор не применён ни к одному синглтону"
+        );
+        assert!(
+            !crate::logic::door_memory::was_used("door05"),
+            "отвергнутый файл ничего не восстановил"
+        );
+
         let _ = std::fs::remove_dir_all(saves_dir.parent().expect("scratch root"));
         disable();
         crate::logic::kills::reset_for_tests();
         crate::logic::door_memory::reset_for_tests();
+        crate::logic::destroyed_memory::reset_for_tests();
     }
 }

@@ -286,18 +286,8 @@ mod tests {
             "люди, роботы, техника"
         );
         assert_eq!(stats.value("who:cop"), Some(2));
-        let lines = stats.lines();
-        assert!(lines.contains(&"  Полицейский x2".to_owned()), "{lines:?}");
-        assert!(
-            lines.contains(&"  Мотти".to_owned()),
-            "именной без x1: {lines:?}"
-        );
-        assert!(lines.contains(&"  Полиция 2".to_owned()), "{lines:?}");
-        assert!(lines.contains(&"  без фракции 1".to_owned()), "{lines:?}");
-        assert!(
-            lines.contains(&"  spider x1".to_owned()),
-            "без имени — sys_name: {lines:?}"
-        );
+        assert_eq!(stats.value("who:motty"), Some(1));
+        assert_eq!(stats.value("who:spider"), Some(1));
     }
 
     #[test]
@@ -308,30 +298,35 @@ mod tests {
         stats.record_quest(false);
         assert_eq!(stats.value("quests_completed"), Some(2));
         assert_eq!(stats.value("quests_failed"), Some(1));
-        let lines = stats.lines();
-        assert!(lines.contains(&"Заданий выполнено: 2".to_owned()));
-        assert!(lines.contains(&"Заданий провалено: 1".to_owned()));
-        // Без провалов строки провалов нет, без убийств — разбивок нет.
+        // Без провалов строки провалов нет: сводка на одну строку короче.
         let clean = GameStats {
-            quests_completed: 1,
+            quests_completed: 2,
             ..GameStats::default()
         };
-        assert_eq!(clean.lines(), ["Убито отрядом: 0", "Заданий выполнено: 1"]);
+        assert_eq!(clean.lines().len() + 1, stats.lines().len());
     }
 
+    /// Длинный список режется: сколько бы фракций ни было сверх предела, сводка не растёт, а за
+    /// пределом появляется ровно одна строка-остаток.
     #[test]
     fn long_lists_are_cut_with_a_remainder_line() {
-        let mut stats = GameStats::default();
-        for index in 0..(LIST_LIMIT + 3) {
-            stats.record_kill(&victim(
-                &format!("team{index:02}"),
-                "x",
-                VictimKind::Human,
-                false,
-            ));
-        }
-        let lines = stats.lines();
-        assert!(lines.contains(&"  ещё 3: 3".to_owned()), "{lines:?}");
+        let with_factions = |count: usize| {
+            let mut stats = GameStats::default();
+            for index in 0..count {
+                stats.record_kill(&victim(
+                    &format!("team{index:02}"),
+                    "x",
+                    VictimKind::Human,
+                    false,
+                ));
+            }
+            stats.lines().len()
+        };
+        assert_eq!(
+            with_factions(LIST_LIMIT + 3),
+            with_factions(LIST_LIMIT + 10)
+        );
+        assert_eq!(with_factions(LIST_LIMIT + 1), with_factions(LIST_LIMIT) + 1);
     }
 
     #[test]

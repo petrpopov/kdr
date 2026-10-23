@@ -192,13 +192,6 @@ impl ActQueue {
         self.queue.front().is_some_and(|head| head.is_started())
     }
 
-    /// Заканчивает ли бегущий акт игру — слот `isGameEnding` головы.
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn head_ends_game(&self) -> bool {
-        self.queue.front().is_some_and(|head| head.is_game_ending())
-    }
-
     /// Снять префикс `[0..mark)` с головы, не запуская. Это «чужие» акты (хвост стартовой сцены,
     /// отложенный `inc(nturns)` кончившегося хода): флеш сигнала ухода не вправе их двигать.
     /// Пара с [`Self::prepend`].

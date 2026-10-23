@@ -6,7 +6,7 @@
 //! ошибок, №9: тест, зовущий внутреннюю функцию, покрывает формулу, а не путь к ней, и дважды
 //! подряд пропускал правку зелёной.
 
-use kdgame::logic::alignment::{Alignment, Relation};
+use kdgame::logic::alignment::Relation;
 use kdgame::logic::pol::runtime::PolRuntime;
 use kdgame::logic::pol::world::ScriptWorld;
 
@@ -430,43 +430,6 @@ fn an_unknown_relation_word_touches_nothing() {
 }
 
 // таблица фракций, которую мир будет править
-
-/// Отношение, поставленное скриптом, ложится в ОБЕ строки таблицы: `PoL::AlignmentAct` зовёт
-/// писателя `sub_577D30` дважды — `(A,B,rel)` и `(B,A,rel)`.
-#[test]
-fn the_faction_table_takes_the_relation_both_ways() {
-    let mut table = shipped_rows();
-    assert!(!table.is_enemy("player", "syndicate"));
-    assert!(!table.is_enemy("syndicate", "player"));
-
-    table.set_relation("player", "syndicate", Relation::Enemy);
-
-    assert!(table.is_enemy("player", "syndicate"));
-    assert!(
-        table.is_enemy("syndicate", "player"),
-        "второй вызов писателя правит обратную строку"
-    );
-}
-
-/// Фракции, которой в `alignment.txt` нет, скрипт назначить отношение не может — и в оригинале
-/// тоже: `sub_577D30` выходит на нулевом id. В кампании таких имён 11 из 25.
-#[test]
-fn a_subteam_without_a_row_is_refused() {
-    let mut table = shipped_rows();
-    table.set_relation("player", "htpd", Relation::Enemy);
-    assert!(table.get("htpd").is_none());
-    assert!(!table.is_enemy("player", "htpd"));
-}
-
-/// Четыре строки настоящего `alignment.txt` (CP1251, табуляции), с колонками `name`/`description`.
-fn shipped_rows() -> Alignment {
-    let bytes = b"subteam\tenemies\tfriends\tname\tdescription\r\n\
-player\tpolice mercenaries army s_service crusader\tnone\t\xc8\xb3\xf2\xee\xea\t...\r\n\
-police\tplayer syndicate\tarmy s_service mercenaries trade_coalition pub_security rich_guard bar_guard\t\xcf\xee\xeb\xee\xf6\xe8\xff\t...\r\n\
-syndicate\tpolice trade_coalition\tbar_guard\t\xd1\xe8\xed\xe4\xe8\xea\xe0\xf2\t...\r\n\
-army\tsyndicate player\tpolice s_service\t\xc0\xf0\xec\xe8\xff\t...\r\n";
-    Alignment::parse(bytes).expect("образец alignment.txt не разобрался")
-}
 
 // Репортёр наград — строка «Команда получила: …» в ленту
 

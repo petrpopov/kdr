@@ -180,9 +180,8 @@ mod tests {
         let mut mgr = MeshMgr::new();
         assert!(!mgr.has_mesh("bik14"));
         let m = mgr.embed_mesh("bik14", &min_masce()).unwrap();
-        assert_eq!(Rc::strong_count(&m), 2); // ours + the cache's
         assert!(mgr.has_mesh("bik14"));
-        assert!(mgr.get_mesh("bik14").is_some());
+        assert!(Rc::ptr_eq(&m, &mgr.get_mesh("bik14").unwrap()));
         assert!(mgr.remove_mesh("bik14"));
         assert!(!mgr.has_mesh("bik14"));
     }
@@ -207,9 +206,9 @@ mod tests {
         let mut mgr = AnimMgr::new();
         assert!(!mgr.has_anim("walk"));
         let a = mgr.embed_anim("walk", &min_anim()).unwrap();
-        assert_eq!(Rc::strong_count(&a), 2); // ours + the cache's
         assert!(mgr.has_anim("walk"));
-        assert!((mgr.get_anim("walk").unwrap().duration - 2.0).abs() < 1e-6);
+        assert!((a.duration - 2.0).abs() < 1e-6);
+        assert!(Rc::ptr_eq(&a, &mgr.get_anim("walk").unwrap()));
         // load via a source: first from the source, second from the cache (same Rc).
         let mut files = HashMap::new();
         files.insert("anims/walk.masce".to_string(), min_anim());

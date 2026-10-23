@@ -38,20 +38,6 @@ fn sorted(stages: &[&str]) -> Vec<String> {
     sorted
 }
 
-#[test]
-fn capture_map_and_agent_use_the_mapped_stl_thiscall_abi() {
-    let map = include_str!("../../oracle/map/LevelLoad.json");
-    assert!(map.contains("\"name\": \"stlStringCStr\""));
-    assert!(map.contains("\"args\": [\n        \"basic_string *this\"\n      ]"));
-
-    let agent = include_str!("../../oracle/capture_level.js");
-    assert!(agent.contains("['pointer'], abi(cstr.cc)"));
-    assert!(agent.contains("throw new Error(`mapped binary is not loaded: ${map.binary}`)"));
-    assert!(!agent.contains("return Process.enumerateModules()[0].base"));
-    assert!(agent.contains("base.add(parseInt(value.rva, 16)).readPointer()"));
-    assert!(!agent.contains("Memory.readPointer"));
-}
-
 fn canonical_assets() -> Option<(Rc<Assets>, Vec<u8>)> {
     let base = game_dir();
     let level = base.join("Data_unpacked/kdr_maps/Maps/h_house.mllev");

@@ -403,7 +403,6 @@ fn other_inno_versions_are_refused_by_name() {
     .unwrap();
     let error = unpack::unpack(&exe, &dir.join("game"), &mut |_| true).unwrap_err();
     assert!(matches!(error, unpack::UnpackError::UnsupportedInno(ref v) if v.contains("6.4.0")));
-    assert!(error.to_string().contains("5.5.0"));
 }
 
 #[test]

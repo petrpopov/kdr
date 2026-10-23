@@ -71,19 +71,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registers_15_classes_with_correct_parents() {
+    fn every_vis_class_is_registered_under_its_parent() {
         let mut reg = Registry::new();
         register_all(&mut reg);
-        assert_eq!(reg.len(), 15); // 2 bases + 13 concrete
-
-        let cb = reg.class_by_name("[Vis.ChannelBase]").unwrap();
-        let piece = reg.class_by_name("[Vis.Piece]").unwrap();
-        let pos = reg.class_by_name("[Vis.Channel<Position3>]").unwrap();
-        let shape = reg.class_by_name("[Vis.Shape]").unwrap();
-        let particles = reg.class_by_name("[Vis.Particles]").unwrap();
-        assert!(reg.is_a(pos, cb)); // Channel<*> : ChannelBase
-        assert!(reg.is_a(shape, piece)); // Shape : Piece
-        assert!(reg.is_a(particles, piece)); // Particles : Piece
+        let id = |name: &str| {
+            reg.class_by_name(name)
+                .unwrap_or_else(|| panic!("{name} не зарегистрирован"))
+        };
+        let cb = id("[Vis.ChannelBase]");
+        let piece = id("[Vis.Piece]");
+        for name in [
+            "[Vis.Channel<Float>]",
+            "[Vis.Channel<Index16>]",
+            "[Vis.Channel<Normal3>]",
+            "[Vis.Channel<Position3>]",
+            "[Vis.Channel<TexCoord2>]",
+            "[Vis.Channel<TexCoord3>]",
+            "[Vis.Channel<UInt>]",
+        ] {
+            assert!(reg.is_a(id(name), cb), "{name} : ChannelBase");
+            assert!(!reg.is_a(id(name), piece), "{name} не Piece");
+        }
+        for name in ["[Vis.Shape]", "[Vis.Particles]"] {
+            assert!(reg.is_a(id(name), piece), "{name} : Piece");
+            assert!(!reg.is_a(id(name), cb), "{name} не ChannelBase");
+        }
+        for name in [
+            "[Vis.AnimTrack]",
+            "[Vis.Material]",
+            "[Vis.Node]",
+            "[Vis.PolyGroup]",
+        ] {
+            assert!(
+                !reg.is_a(id(name), cb) && !reg.is_a(id(name), piece),
+                "{name} без родителя"
+            );
+        }
     }
 
     #[test]

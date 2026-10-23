@@ -252,9 +252,9 @@ mod tests {
     }
 
     #[test]
-    fn the_default_is_the_original_and_unset_config_keeps_it() {
-        assert_eq!(PathAlgo::default(), PathAlgo::Original);
-        assert_eq!(PathAlgo::configured(), PathAlgo::Original);
+    fn an_unknown_option_index_falls_back_to_the_original() {
+        assert_eq!(PathAlgo::from_index(0), PathAlgo::Original);
+        assert_eq!(PathAlgo::from_index(-1), PathAlgo::Original);
         assert_eq!(PathAlgo::from_index(1), PathAlgo::AStar);
         assert_eq!(PathAlgo::from_index(2), PathAlgo::Straight);
         assert_eq!(PathAlgo::from_index(9), PathAlgo::Original);

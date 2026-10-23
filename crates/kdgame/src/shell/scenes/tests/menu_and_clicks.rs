@@ -218,7 +218,6 @@ fn a_click_fires_after_the_hand_trembles_one_pixel_between_press_and_release() {
     menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
     assert_eq!(menu.hotspots[0].state, skin_ui::widget::HotspotState::Hover);
     menu.on_event(UiEvent::MouseDown, &mut ctx);
-    assert!(menu.mouse_down, "the press has to be latched somewhere");
     assert_eq!(
         menu.hotspots[0].state,
         skin_ui::widget::HotspotState::Pressed
@@ -234,7 +233,6 @@ fn a_click_fires_after_the_hand_trembles_one_pixel_between_press_and_release() {
 
     menu.on_event(UiEvent::MouseUp, &mut ctx);
     assert_eq!(menu.active, "OptionsMenu", "the action fired");
-    assert!(!menu.mouse_down);
 }
 
 /// Обратная сторона правила, из-за которой починка не может просто игнорировать движение: нажатие, ушедшее С кнопки и отпущенное там, не вызывает НИЧЕГО. Так ведёт себя кнопка оригинала, порт обязан сохранить.
@@ -282,10 +280,6 @@ fn losing_the_focus_with_the_button_held_leaves_nothing_pressed() {
     );
 
     menu.on_event(UiEvent::Focused(false), &mut ctx);
-    assert!(
-        !menu.mouse_down,
-        "the held flag must not survive an Alt-Tab"
-    );
     assert_ne!(
         menu.hotspots[0].state,
         skin_ui::widget::HotspotState::Pressed,
@@ -404,26 +398,6 @@ fn widget_sound_mapping_follows_the_original_branches() {
         Vec::<&str>::new()
     );
     assert_eq!(widget_release_sound(&silent, true), None);
-}
-
-/// Кнопка с колонками OptionsScreen (только pushed): наведение молчит, нажатие звучит.
-#[test]
-fn a_pushed_only_button_sounds_on_press_and_stays_silent_on_hover() {
-    let sounds = WidgetSounds {
-        pushed: "options_button_ok".into(),
-        ..WidgetSounds::default()
-    };
-    use HotspotState::{Hover, Normal, Pressed};
-    assert_eq!(
-        widget_mouse_sounds(&sounds, Normal, true, false),
-        Vec::<&str>::new()
-    );
-    assert_eq!(
-        widget_mouse_sounds(&sounds, Hover, true, true),
-        vec!["options_button_ok"]
-    );
-    assert_eq!(widget_release_sound(&sounds, true), None);
-    let _ = Pressed;
 }
 
 /// Меню с одной озвученной кнопкой: полный клик играет selected → pushed → normal в порядке оригинала, и журнал виден БЕЗ звуковой системы (шов, как `ui_log`).

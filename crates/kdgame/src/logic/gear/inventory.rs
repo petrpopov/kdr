@@ -561,6 +561,16 @@ mod tests {
             fill_object(&with_database, &sets, &tables),
             Some(ContainerContents::Filled(_))
         ));
+
+        // Оба свойства сразу: читается `storage`, `database` с неизвестным набором не спрашивается.
+        let with_both = LevelObject::from_placement(&placement(&[
+            ("storage", "items(set_medic)"),
+            ("database", "items(no_such_set)"),
+        ]));
+        assert!(matches!(
+            fill_object(&with_both, &sets, &tables),
+            Some(ContainerContents::Filled(_))
+        ));
     }
 
     fn placement(properties: &[(&str, &str)]) -> crate::data::level::document::ObjectPlacement {

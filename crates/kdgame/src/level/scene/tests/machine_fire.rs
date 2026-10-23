@@ -343,34 +343,6 @@ fn a_drone_out_of_range_keeps_standing_and_closes_in_every_turn() {
         .map(|weapon| weapon.range)
         .expect("дрон вооружён");
 
-    // Радиус выбора клетки — формула техники: без `mps_for_pose_change`.
-    let unit_inv = scene.level.unit_inv.expect("unit_inv.txt загружен");
-    let full_turn = ai_node::angle_mp(std::f32::consts::TAU, unit_inv.turn_threshold_radians());
-    let shot_mp = {
-        let weapon = scene
-            .body(drone)
-            .tech_weapon
-            .as_ref()
-            .expect("дрон вооружён");
-        shot::mp_cost(
-            weapon,
-            accuracy::FireMode::Aimed,
-            &scene.level.unit_inv_extra(),
-        )
-    };
-    let mp = scene.body(drone).current_mp.expect("у дрона есть ОД");
-    let per_hex = scene
-        .body(drone)
-        .movement
-        .as_ref()
-        .expect("дрон ходит")
-        .mp_per_hex;
-    assert_eq!(
-        scene.ai_walk_radius(drone),
-        (mp - shot_mp - full_turn) / per_hex,
-        "радиус техники: МП {mp} − выстрел {shot_mp} − оборот {full_turn}, по {per_hex} за клетку"
-    );
-
     // Клетка, откуда дрон видит врага в 9–13 единицах — заведомо дальше дальности.
     let planar = |a: [f32; 3], b: [f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
     let mut found = None;

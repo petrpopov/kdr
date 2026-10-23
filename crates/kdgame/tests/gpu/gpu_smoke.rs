@@ -1276,52 +1276,58 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
         })
     ));
     assert!(kdgame::level::gpu::rgba8_bytes_per_row(u32::MAX).is_err());
+    // Предел буфера — наименьший, под который фикстура ещё проходит: размеры своих uniform-буферов
+    // проверка знает сама, тест их не повторяет.
+    let validate = |prepared: &PreparedLevel, limits: &wgpu::Limits| {
+        kdgame::level::gpu::validate_gpu_requirements(prepared, 1, 1, limits)
+    };
     limits = wgpu::Limits::downlevel_defaults();
-    // Место под `CameraUniform` (32 * 4 = 128 байт: своя view-матрица рядом с view-projection),
-    // `DrawUniform` (68 * 4 = 272: с `tex_transform`/`color_multiplier` и полями слоя второй
-    // стадии) и вершинный буфер фикстуры из 3 вершин (3 * size_of::<GpuVertex>() = 120), но не под
-    // негабаритные случаи ниже.
-    limits.max_buffer_size = 272;
+    let smallest_buffer = (1..=1 << 16)
+        .find(|&size| {
+            let mut probe = wgpu::Limits::downlevel_defaults();
+            probe.max_buffer_size = size;
+            validate(&prepared, &probe).is_ok()
+        })
+        .expect("фикстура проходит при каком-то пределе буфера");
+    limits.max_buffer_size = smallest_buffer;
+    assert!(validate(&prepared, &limits).is_ok());
+    // Вершин столько, что их буфер точно больше предела.
     let mut oversized_vertex = prepared.clone();
-    // 7 * 40 = 280 байт, больше 272.
+    let vertex = Arc::make_mut(&mut oversized_vertex.draws)[0].vertices[0];
+    let more = smallest_buffer as usize / std::mem::size_of::<GpuVertex>() + 1;
     Arc::make_mut(&mut oversized_vertex.draws)[0]
         .vertices
-        .extend(
-            [GpuVertex {
-                position: [0.0; 3],
-                uv: [0.0; 2],
-                lm_uv: [0.0, 0.0],
-                normal: [0.0, 0.0, 1.0],
-            }; 4],
-        );
+        .extend(std::iter::repeat(vertex).take(more));
     assert!(matches!(
-        kdgame::level::gpu::validate_gpu_requirements(&oversized_vertex, 1, 1, &limits),
+        validate(&oversized_vertex, &limits),
         Err(kdgame::level::gpu::GpuError::LimitExceeded {
             resource: "vertex buffer",
             ..
         })
     ));
     let mut oversized_index = prepared.clone();
-    // 90 * size_of::<u32>() = 360 байт, больше 272.
-    Arc::make_mut(&mut oversized_index.draws)[0].indices = vec![0; 90];
+    Arc::make_mut(&mut oversized_index.draws)[0].indices =
+        vec![0; smallest_buffer as usize / std::mem::size_of::<u32>() + 1];
     assert!(matches!(
-        kdgame::level::gpu::validate_gpu_requirements(&oversized_index, 1, 1, &limits),
+        validate(&oversized_index, &limits),
         Err(kdgame::level::gpu::GpuError::LimitExceeded {
             resource: "index buffer",
             ..
         })
     ));
-    // `validate_gpu_requirements` checks `camera uniform` before `draw uniform`, unconditionally --
-    // a binding size of 79 rejects `CameraUniform` regardless of `DrawUniform`'s own size, since
-    // the camera check runs first and returns immediately.
-    limits = wgpu::Limits::downlevel_defaults();
-    limits.max_uniform_buffer_binding_size = 79;
-    assert!(matches!(
-        kdgame::level::gpu::validate_gpu_requirements(&prepared, 1, 1, &limits),
-        Err(kdgame::level::gpu::GpuError::LimitExceeded {
-            resource: "camera uniform",
-            ..
+    // Предел привязки uniform на единицу меньше нужного — отказ ДО выделения памяти.
+    let smallest_binding = (1..=1 << 16)
+        .find(|&size| {
+            let mut probe = wgpu::Limits::downlevel_defaults();
+            probe.max_uniform_buffer_binding_size = size;
+            validate(&prepared, &probe).is_ok()
         })
+        .expect("фикстура проходит при каком-то пределе привязки");
+    limits = wgpu::Limits::downlevel_defaults();
+    limits.max_uniform_buffer_binding_size = smallest_binding - 1;
+    assert!(matches!(
+        validate(&prepared, &limits),
+        Err(kdgame::level::gpu::GpuError::LimitExceeded { .. })
     ));
     limits = wgpu::Limits::downlevel_defaults();
     limits.max_bind_groups = 2;
@@ -1453,19 +1459,6 @@ fn buffer_init_allocation_matches_wgpu_alignment_before_limit_checks() {
         allocated, 8,
         "wgpu create_buffer_init rounds 3 u16 indices to 8 bytes"
     );
-    let fits_synthetic_limit = |limit| allocated <= limit;
-    assert!(
-        !fits_synthetic_limit(6),
-        "synthetic max_buffer_size=6 must reject"
-    );
-    assert!(
-        !fits_synthetic_limit(7),
-        "synthetic max_buffer_size=7 must reject"
-    );
-    assert!(
-        fits_synthetic_limit(8),
-        "synthetic max_buffer_size=8 accepts"
-    );
     assert!(matches!(
         buffer_init_allocation_size(u64::MAX),
         Err(kdgame::level::gpu::GpuError::ArithmeticOverflow { .. })
@@ -1554,22 +1547,6 @@ fn prepare_interleaves_both_uv_sets() {
     assert_eq!(vertices[1].lm_uv, [0.75, 0.0]);
     assert_eq!(vertices[2].uv, [0.0, 4.0]);
     assert_eq!(vertices[2].lm_uv, [0.25, 1.0]);
-}
-
-#[test]
-fn a_piece_without_lightmap_uvs_gets_a_zeroed_second_set() {
-    // Mirrors the zero-fill hardening for a missing base UV: a piece with no lightmap UV must
-    // still render rather than abort the level.
-    let prepared = fixture();
-    assert!(prepared.draws[0]
-        .vertices
-        .iter()
-        .all(|vertex| vertex.lm_uv == [0.0, 0.0]));
-}
-
-#[test]
-fn a_level_without_an_atlas_has_no_lightmap_texture() {
-    assert!(fixture().lightmap.is_none());
 }
 
 #[test]

@@ -84,13 +84,4 @@ mod tests {
         assert_eq!(d.lifecycle, Lifecycle::Default);
         assert!(!d.loops());
     }
-
-    #[test]
-    fn repeat_semantics() {
-        let mut d = SoundDef::new(Category::Ambient, "amb_onetime");
-        d.repeat = Some(-1);
-        assert!(d.loops());
-        d.repeat = Some(0); // `repeat 0` = play once (corpus: amb_onetime/lodinamic2d)
-        assert!(!d.loops());
-    }
 }

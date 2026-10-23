@@ -1357,8 +1357,13 @@ mod tests {
         for cut in [30, bytes.len() / 2, bytes.len() - 3] {
             let mut short = bytes[..cut].to_vec();
             short.resize(bytes.len(), 0xFF);
+            // Испорченная середина при целой длине: только без паники.
             let _ = LevelDocument::parse("t", &short);
-            let _ = LevelDocument::parse("t", &bytes[..cut]);
+            // Обрезанный файл — ошибка, а не наполовину собранный уровень.
+            assert!(
+                LevelDocument::parse("t", &bytes[..cut]).is_err(),
+                "обрезано до {cut} байт"
+            );
         }
     }
 }

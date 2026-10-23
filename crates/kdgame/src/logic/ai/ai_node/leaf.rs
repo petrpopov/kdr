@@ -52,25 +52,6 @@ pub enum State {
     Stopped,
 }
 
-impl State {
-    /// Имя, которое оригинал печатает для состояния. У [`State::KitTake`] имени уровня диспетчера нет, но собственные строки лога его обработчика печатают `thinkMedkitTake` (вариант).
-    #[must_use]
-    #[cfg(test)]
-    pub const fn printed_name(self) -> Option<&'static str> {
-        match self {
-            Self::Base => Some("thinkBase"),
-            Self::LookRound => Some("thinkLookRound"),
-            Self::Attack => Some("thinkAttack"),
-            Self::Return2Base => Some("thinkReturn2Base"),
-            Self::WeaponSearch => Some("thinkWeaponSearch"),
-            Self::WeaponTake => Some("thinkWeaponTake"),
-            // Сам случай в движке безымянный; имя `thinkMedkitTake` дают строки лога его обработчика.
-            Self::KitTake => Some("thinkMedkitTake"),
-            Self::Stopped => None,
-        }
-    }
-}
-
 /// Один лист дерева поведения.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LeafNode {

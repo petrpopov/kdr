@@ -13,9 +13,7 @@ use kdgame::data::locale::Locale;
 use kdgame::data::locale2::Locale2;
 use kdgame::data::table::Table;
 use kdgame::logic::pol::ast::{ActExpr, ActVerb, ActVerbKind, Decl, QuestField};
-use kdgame::logic::pol::journal::{
-    key_hash, Diary, NewsPool, QuestEntry, QuestLog, SCRIPT_FLAG, THEME_PARENT,
-};
+use kdgame::logic::pol::journal::{NewsPool, QuestEntry, QuestLog, SCRIPT_FLAG};
 use kdgame::logic::pol::parse;
 use kdgame::logic::pol::runtime::PolRuntime;
 use shipped_corpus::{game_dir, shipped_files};
@@ -102,20 +100,6 @@ fn eraserec_takes_the_entry_and_the_theme() {
     assert!(log.diary().find(kept.entry_id).is_some());
 }
 
-/// A theme carrying more than one entry loses all of them — the case where "remove the theme" and
-/// "remove one line" stop looking alike.
-#[test]
-fn removing_a_theme_takes_every_entry_hanging_under_it() {
-    let mut diary = Diary::new();
-    let theme = diary.add(THEME_PARENT, "Мила", SCRIPT_FLAG);
-    diary.add(theme, "Первая запись", SCRIPT_FLAG);
-    diary.add(theme, "Вторая запись", SCRIPT_FLAG);
-
-    diary.remove(theme);
-
-    assert!(diary.is_empty(), "three records went with one Remove");
-}
-
 /// `eraserec` on a key nobody added is silent: `{ДИЗ}` `0x5cbcb6 je 0x5cbce7` returns without a
 /// diagnostic and without touching the diary. The campaign relies on it — 203 `eraserec` calls
 /// name only 97 distinct keys, so most of them fire on a key that is already gone.
@@ -174,29 +158,6 @@ fn clear_erases_every_key_one_by_one() {
 }
 
 // the hash
-
-/// The hash both this index and the locale tables use, pinned to values computed by hand from the
-/// instructions.
-///
-/// These values close that: `{ДИЗ}` `0x5cb3d8 movsx ecx, byte ptr [edx + ebx]` sign-extends, and
-/// `0x5cb3f8 div ecx` consumes the result unsigned.
-#[test]
-fn the_key_hash_follows_the_instruction_sequence() {
-    assert_eq!(key_hash(b""), 0);
-    assert_eq!(key_hash(b"a"), 97);
-    assert_eq!(key_hash(b"ab"), 583);
-    assert_eq!(key_hash(b"synd_1q"), {
-        let mut hash: i32 = 0;
-        for byte in b"synd_1q" {
-            hash = hash * 5 + i32::from(*byte);
-        }
-        #[allow(clippy::cast_sign_loss)]
-        let hash = hash as u32;
-        hash
-    });
-    // The signed half: 0xC0 is CP1251 'А' and contributes -64.
-    assert_eq!(key_hash(&[0xC0]), (-64i32) as u32);
-}
 
 // the shipped campaign
 

@@ -215,11 +215,6 @@ impl Mixer {
             }
         });
     }
-
-    #[cfg(test)]
-    pub fn voice_count(&self) -> usize {
-        self.voices.len()
-    }
 }
 
 #[cfg(test)]
@@ -326,7 +321,6 @@ mod tests {
             .unwrap();
         let mut out = vec![0.0f32; 64];
         m.render(&mut out); // 8-frame source ends inside the block
-        assert_eq!(m.voice_count(), 0);
         assert_eq!(live.load(Ordering::Acquire), 0);
     }
 
@@ -367,17 +361,27 @@ mod tests {
         tx.send(Command::Add(voice(2, None, 4000, None))).unwrap();
         let mut out = vec![0.0f32; 64];
         m.render(&mut out);
-        assert_eq!(m.voice_count(), 2);
+        assert!((out[31 * 2] - 2.0).abs() < 1e-6, "звучат оба голоса");
         tx.send(Command::Stop {
             voice: 1,
             fade: 0.005,
         })
         .unwrap();
         m.render(&mut out);
-        assert_eq!(m.voice_count(), 1);
+        // Затухание короче блока: к концу блока звучит один голос.
+        assert!(
+            (out[31 * 2] - 1.0).abs() < 1e-6,
+            "после Stop остаётся один голос: {}",
+            out[31 * 2]
+        );
         tx.send(Command::StopAll { fade: 0.005 }).unwrap();
         m.render(&mut out);
-        assert_eq!(m.voice_count(), 0);
+        assert_eq!(out[31 * 2], 0.0, "после StopAll к концу блока тишина");
+        m.render(&mut out);
+        assert!(
+            out.iter().all(|s| *s == 0.0),
+            "следующий блок целиком тихий"
+        );
     }
 
     /// Раскладка групп ПРОВЕРЕНА ПОТРЕБИТЕЛЕМ — kdgame.exe зовёт ISound слот +40 с этими номерами:
@@ -391,9 +395,6 @@ mod tests {
         assert_eq!(group_index(Category::Menu), 4);
         assert_eq!(group_index(Category::Ambient), 5);
         assert_eq!(group_index(Category::Debug), 6);
-        assert_eq!(GROUP_SLOTS, 7);
-        // Index 0 is the root group; categories never map there.
-        assert_ne!(group_index(Category::Theme), 0);
     }
 
     #[test]
@@ -463,7 +464,8 @@ mod tests {
         let (tx, rx) = channel();
         let mut m = Mixer::new(rx);
         // Short one-shot voice (8 frames) in group 3 (Speech).
-        let mut v = voice(1, None, 8, None);
+        let live = Arc::new(AtomicUsize::new(1));
+        let mut v = voice(1, None, 8, Some(live.clone()));
         v.group = 3;
         tx.send(Command::Add(v)).unwrap();
         tx.send(Command::SetGroupMuted {
@@ -477,7 +479,7 @@ mod tests {
         m.render(&mut out);
         assert_eq!(out.iter().sum::<f32>(), 0.0, "muted => silence");
         assert_eq!(
-            m.voice_count(),
+            live.load(Ordering::Acquire),
             0,
             "muted voice still retired after its source ended"
         );

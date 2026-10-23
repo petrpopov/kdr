@@ -17,12 +17,6 @@ fn recorded_order() -> Vec<String> {
         .collect()
 }
 
-/// Порядок, в котором ОРИГИНАЛ обходит секции, снятый заглушками: техника, люди, торговцы.
-#[test]
-fn the_original_seats_vehicles_then_people_then_traders() {
-    assert_eq!(recorded_order(), vec!["vehicles", "people", "traders"]);
-}
-
 /// И тот же порядок в порту.
 #[test]
 fn the_port_walks_the_sections_in_the_original_order() {

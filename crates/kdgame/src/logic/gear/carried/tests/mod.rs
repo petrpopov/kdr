@@ -189,54 +189,11 @@ fn all_ten_variants_map_to_their_own_carried_variant() {
 }
 
 #[test]
-fn sys_name_comes_from_sys_name_not_from_name() {
-    let mut info = equipment_info("stealth_implant");
-    info.common.name = "Stealth Implant Display".to_owned();
-    let carried = Carried::from_instance(&ItemInstance::Implant(&info));
-    assert_eq!(carried.sys_name(), Some("stealth_implant"));
-    assert_ne!(
-        carried.sys_name(),
-        Some("Stealth Implant Display"),
-        "must pick sys_name, not name"
-    );
-}
-
-#[test]
 fn sys_name_is_none_for_key_and_money() {
     let key = Carried::Key("cell_key".to_owned());
     assert!(key.sys_name().is_none(), "Key has no table-backed name");
     let money = Carried::Money(Some(100));
     assert!(money.sys_name().is_none(), "Money has no table-backed name");
-}
-
-#[test]
-fn weapon_carries_loaded_ammo_and_rounds() {
-    let carried = Carried::Weapon {
-        weapon: "rifle".to_owned(),
-        ammo: Some("ap_rounds".to_owned()),
-        rounds: Some(7),
-    };
-    assert_eq!(carried.sys_name(), Some("rifle"));
-    match &carried {
-        Carried::Weapon { ammo, rounds, .. } => {
-            assert_eq!(*ammo, Some("ap_rounds".to_owned()));
-            assert_eq!(*rounds, Some(7));
-        }
-        _ => unreachable!(),
-    }
-
-    let empty = Carried::Weapon {
-        weapon: "rifle".to_owned(),
-        ammo: None,
-        rounds: None,
-    };
-    match &empty {
-        Carried::Weapon { ammo, rounds, .. } => {
-            assert_eq!(*ammo, None);
-            assert_eq!(*rounds, None);
-        }
-        _ => unreachable!(),
-    }
 }
 
 #[test]

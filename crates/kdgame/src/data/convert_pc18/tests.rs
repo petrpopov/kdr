@@ -52,11 +52,30 @@ fn file(output: &Output, path: &str) -> String {
     mll_core::text::decode_cp1251(bytes)
 }
 
+/// Текст акта без выравнивания: подряд идущие пробелы и табуляции — один пробел. Отступы для
+/// парсера актов не значат ничего, и сверка не должна от них зависеть.
+fn squash(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut gap = false;
+    for ch in text.chars() {
+        if ch == ' ' || ch == '\t' {
+            gap = true;
+            continue;
+        }
+        if gap {
+            out.push(' ');
+            gap = false;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 #[test]
 fn the_mainline_quest_matches_the_specification_example() {
     let files = sample_inputs();
     let output = convert(&reader(&files));
-    let act = file(&output, "Scripts/acts/pc18_quests_1.act");
+    let act = squash(&file(&output, "Scripts/acts/pc18_quests_1.act"));
     let expected = "quest mainline_00 =\r\n\
 \tdepends_on\t:\tpc18_e0_ph0123 & passed(start_game);\r\n\
 \ttask\t\t:\ttalk(moru);\r\n\
@@ -71,50 +90,56 @@ fn the_mainline_quest_matches_the_specification_example() {
 \ton complons\t:\tsay(bartolomiu,mainline_00_passed) & exp(200) & eraserec(mainline_00q);\r\n\
 \ton failons\t:\tsay(bartolomiu,mainline_00_failons) & alignment(player,syndicate,neutral) & eraserec(mainline_00q);\r\n\
 .\r\n";
-    assert!(act.contains(expected), "{act}");
+    assert!(act.contains(&squash(expected)), "{act}");
 }
 
 #[test]
 fn a_holderless_autostart_quest_speaks_through_its_talk_target() {
     let files = sample_inputs();
     let output = convert(&reader(&files));
-    let act = file(&output, "Scripts/acts/pc18_quests_1.act");
+    let act = squash(&file(&output, "Scripts/acts/pc18_quests_1.act"));
     let expected = "quest job_join =\r\n\
 \tdepends_on\t:\tpc18_e0_ph0123;\r\n\
 \ttask\t\t:\ttalk(job);\r\n\
 \ton success\t:\tsay(job,job_join_success) & add_hero(job);\r\n\
 .\r\n";
-    assert!(act.contains(expected), "{act}");
+    assert!(act.contains(&squash(expected)), "{act}");
 }
 
 #[test]
 fn a_started_dependency_and_a_start_companion_use_the_running_counter() {
     let files = sample_inputs();
     let output = convert(&reader(&files));
-    let act = file(&output, "Scripts/acts/pc18_quests_1.act");
+    let act = squash(&file(&output, "Scripts/acts/pc18_quests_1.act"));
     // `quest(1_06_quest,started)` → ровно «идёт»; имя с цифры получает q_.
-    assert!(act.contains("depends_on\t:\tpc18_e0_ph0123 & pc18_run_q_1_06_quest = 1;"));
-    assert!(act.contains("quest q_1_06_quest =\r\n\tdepends_on\t:\tpc18_e0_ph2;"));
-    assert!(act.contains("on start\t:\tinc(pc18_run_q_1_06_quest);"));
+    assert!(act.contains(&squash(
+        "depends_on\t:\tpc18_e0_ph0123 & pc18_run_q_1_06_quest = 1;"
+    )));
+    assert!(act.contains(&squash(
+        "quest q_1_06_quest =\r\n\tdepends_on\t:\tpc18_e0_ph2;"
+    )));
+    assert!(act.contains(&squash("on start\t:\tinc(pc18_run_q_1_06_quest);")));
     // Start Bonus `add_hero(moru)` — временный спутник: уходит при сдаче и провале.
-    assert!(act.contains(
+    assert!(act.contains(&squash(
         "on start\t:\tinc(pc18_run_samlee_03) & say(samlee,samlee_03_start) & add_hero(moru);"
-    ));
+    )));
     // Задание с `bring`: реплика Complete — ДО вопроса «отдать?» и изъятия (`sub_57B260`), то
     // есть в `on pre_success`; в `on success` реплики нет.
-    assert!(act.contains("on success\t:\tdec(pc18_run_samlee_03) & remove_hero(moru);"));
-    assert!(act.contains("on pre_success\t:\tsay(samlee,samlee_03_success);"));
-    assert!(act.contains("task\t\t:\tbring(money500,samlee);"));
-    let common = file(&output, "Scripts/acts/pc18_common.act");
-    assert!(common.contains("counter pc18_run_q_1_06_quest;"));
-    assert!(common.contains("counter pc18_run_samlee_03;"));
-    assert!(common.contains(
-        "strigger pc18_leave_e0_samlee_03_moru = episode(1) & pc18_run_samlee_03 = 1 : remove_hero(moru)."
+    assert!(act.contains(&squash(
+        "on success\t:\tdec(pc18_run_samlee_03) & remove_hero(moru);"
+    )));
+    assert!(act.contains(&squash("on pre_success\t:\tsay(samlee,samlee_03_success);")));
+    assert!(act.contains(&squash("task\t\t:\tbring(money500,samlee);")));
+    let common = squash(&file(&output, "Scripts/acts/pc18_common.act"));
+    assert!(common.contains(&squash("counter pc18_run_q_1_06_quest;")));
+    assert!(common.contains(&squash("counter pc18_run_samlee_03;")));
+    assert!(common.contains(&squash("strigger pc18_leave_e0_samlee_03_moru = episode(1) & pc18_run_samlee_03 = 1 : remove_hero(moru).")
     ));
-    assert!(common.contains("condition pc18_e0_ph0123 = context(h_house,0) | context(h_house,1) | context(h_house,2) | context(h_house,3) | context(china_town,0) | context(china_town,1) | context(china_town,2) | context(china_town,3);"));
-    assert!(common.contains("condition pc18_e0_ph2 = context(h_house,2) | context(china_town,2);"));
-    assert!(common.contains(
-        "strigger pc18_leave_e0 = episode(1) : eraserec(start_gameq) & eraserec(mainline_00q) & eraserec(samlee_08q)."
+    assert!(common.contains(&squash("condition pc18_e0_ph0123 = context(h_house,0) | context(h_house,1) | context(h_house,2) | context(h_house,3) | context(china_town,0) | context(china_town,1) | context(china_town,2) | context(china_town,3);")));
+    assert!(common.contains(&squash(
+        "condition pc18_e0_ph2 = context(h_house,2) | context(china_town,2);"
+    )));
+    assert!(common.contains(&squash("strigger pc18_leave_e0 = episode(1) : eraserec(start_gameq) & eraserec(mainline_00q) & eraserec(samlee_08q).")
     ));
 }
 
@@ -125,9 +150,9 @@ fn a_started_dependency_and_a_start_companion_use_the_running_counter() {
 fn a_start_companion_taken_again_by_the_reward_just_stays() {
     let files = sample_inputs();
     let output = convert(&reader(&files));
-    let act = file(&output, "Scripts/acts/pc18_quests_1.act");
+    let act = squash(&file(&output, "Scripts/acts/pc18_quests_1.act"));
     assert!(
-        act.contains("on success\t:\tdec(pc18_run_samlee_08) & say(motty,samlee_08_success) & give(antishocker) & exp(300) & eraserec(samlee_08q);"),
+        act.contains(&squash("on success\t:\tdec(pc18_run_samlee_08) & say(motty,samlee_08_success) & give(antishocker) & exp(300) & eraserec(samlee_08q);")),
         "{act}"
     );
 }

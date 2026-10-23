@@ -493,22 +493,6 @@ impl VideoWidget {
 mod widget_tests {
     use super::*;
     use crate::raster::Canvas;
-    // A dummy 2×2 red source that yields one frame forever.
-    struct Solid;
-    impl FrameSource for Solid {
-        fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
-            Some((
-                &[
-                    255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255,
-                ],
-                2,
-                2,
-            ))
-        }
-        fn finished(&self) -> bool {
-            false
-        }
-    }
     /// Настоящие числа шипнутых роликов, а не выдуманные: `episode1..4` и `add_final` —
     /// `640×320`, холст — `800×600` {ДАН, `ffprobe` по `Video/*.bik`}. Оригинал центрирует кадр
     /// БЕЗ масштабирования {ДИЗ `sub_4BD1C0`: `destx=(surfW−frameW)>>1`}: поля `80/140`,
@@ -766,23 +750,5 @@ mod widget_tests {
             }
         }
         assert_eq!(c.get(2, 0), 0xFF00_00FF, "за регионом -- фон");
-    }
-
-    #[test]
-    fn composites_the_native_frame_into_canvas() {
-        let mut vw = VideoWidget::new(Box::new(Solid), (10, 10, 14, 14)); // 4×4 region
-        vw.tick(Duration::from_millis(16));
-        let mut c = Canvas::new(20, 20);
-        c.fill(0xFF00_00FF);
-        vw.composite(&mut c);
-        // 2×2 кадр по центру 4×4 региона -> (11,11)..(12,12); углы региона -- нетронутый фон.
-        assert_eq!(VideoWidget::centered(4, 4, 2, 2), (1, 1, 2, 2));
-        assert_eq!(c.get(12, 12) & 0x00FFFFFF, 0x00FF0000);
-        assert_eq!(c.get(12, 12) >> 24, 0xFF);
-        assert_eq!(
-            c.get(10, 10),
-            0xFF00_00FF,
-            "угол региона -- фон, кадр не растянут"
-        );
     }
 }

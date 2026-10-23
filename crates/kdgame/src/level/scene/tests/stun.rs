@@ -135,7 +135,7 @@ fn an_electric_hit_drains_accuracy_not_health() {
     assert_eq!(scene.body(target).effective_accuracy(), 35.0);
 }
 
-/// 36: «%s: Повреждение %s» — для любого тела, цифры по слотам с коротким названием вида, одинаковые виды складываются.
+/// 36: строка `aiu_entity_damaged` — для любого тела, цифры по слотам с коротким названием вида, одинаковые виды складываются.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_hit_posts_the_damage_line_with_every_kind() {
@@ -164,11 +164,9 @@ fn a_hit_posts_the_damage_line_with_every_kind() {
     scene.apply_bullet_damage(target, health, &bullet);
     let lines = &scene.debug_messages()[before..];
     let short = |key: &str| scene.level.strings.get(key).to_owned();
-    let want = format!(
-        "{name}: Повреждение  5({}) 20({})",
-        short("dt_st"),
-        short("dt_sh")
-    );
+    let list = format!(" 5({}) 20({})", short("dt_st"), short("dt_sh"));
+    let want =
+        crate::data::str_res::format2(scene.level.strings.get("aiu_entity_damaged"), &name, &list);
     assert!(lines.contains(&want), "expected {want:?} among {lines:?}");
 }
 

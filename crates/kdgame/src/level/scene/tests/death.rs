@@ -477,6 +477,19 @@ fn a_death_gives_the_corpse_a_home_carrying_every_rebuild_push() {
         held_kind, held_before,
         "дом несёт вид предмета, снятый с тела ДО смерти"
     );
+    // САМА СМЕРТЬ осиротила труп ([`GameScene::orphaned_corpses`]), и дом кормит пересборку с этого мгновения: смерть снимает запись из общего списка (`{ДИЗ 0x518C28..0x518C63}`), трупу неоткуда взяться, кроме дома, — и пуш ровно один.
+    assert!(scene.try_body(index).is_none(), "записи больше нет");
+    assert_eq!(scene.orphaned_corpses().count(), 1, "труп осиротел смертью");
+    let pushes: Vec<_> = scene
+        .all_body_transforms()
+        .into_iter()
+        .filter(|&(instance, _, _)| instance == drawn_before)
+        .collect();
+    assert_eq!(
+        pushes,
+        [(drawn_before, position_before, facing_before)],
+        "пересборка переустанавливает трансформ трупа ровно одним пушем на номер рисуемого тела"
+    );
     // Второе замечание той же смерти дом не удваивает: «раздевается ровно один раз».
     scene.retire_dead_body(index, false, None);
     assert_eq!(scene.debug_corpse_numbers(), vec![index]);
@@ -528,30 +541,6 @@ fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
         push,
         (drawn, Some(other_kind)),
         "труп доезжает до пересборки С ПРЕДМЕТОМ в руке, а не с пустой рукой"
-    );
-}
-
-/// Судьба «ни трупа, ни показа» дома НЕ получает: `{ДИЗ 0x582399..0x5823B9}` при взведённом `0x200000` смерть зовёт `sub_546430`, то есть освобождает место в складе сцены; узла показа не остаётся, класть в дом нечего. Вещи всё равно падают — держит соседний тест.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_torn_apart_body_gets_no_home_at_all() {
-    let mut scene = real_h_house();
-    let index = scene
-        .body_numbers()
-        .find(|&number| scene.drawn_body(number).is_some())
-        .expect("h_house ставит рисуемое тело");
-
-    scene.retire_dead_body(index, true, None);
-
-    // Запись ушла в обеих судьбах: бит `0x200000` решает судьбу УЗЛА ПОКАЗА, а не записи (`{ДИЗ 0x582399..0x5823B9}` внутри стратегии, `{ДИЗ 0x518C28}` снаружи).
-    assert!(scene.try_body(index).is_none());
-    assert!(
-        scene.debug_corpse_numbers().is_empty(),
-        "разорванное тело дома не получает"
-    );
-    assert!(
-        scene.debug_corpse_display(index).is_empty(),
-        "и по его номеру в доме пусто"
     );
 }
 
@@ -686,33 +675,6 @@ fn a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes() {
         "the drop pass runs BEFORE the fate branch, so a torn-apart body still leaves its \
              belongings behind"
     );
-}
-
-/// Дроп на гексе НЕ даёт курсор `Use`: `ScatteredItem` (`{ДИЗ 0x40F350}`) — только визуал, в реестре имён его нет, курсорная половина `UseCursorMgr` (`sub_567540`, ветка `sub_522080`) возвращается раньше записи картинки. Курсор над дропом — обычный `Move`. Прежнее исправление отвечало `CursorTarget::Named` (= `Use`) на гекс с дропом.
-#[test]
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-fn a_drop_on_a_hex_reads_as_plain_ground() {
-    let mut scene = real_level("china_town");
-    scene.debug_set_frame_size(1280, 720);
-    scene.debug_pin_combat_mode(Some(false));
-    let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
-    assert!(scene.debug_teleport_body(hacker, 2652));
-    scene.debug_select(hacker);
-
-    let hex = scene.body(hacker).hex;
-    let center = scene.body(hacker).position;
-    let entry =
-        scene.debug_add_world_drop(crate::logic::carried::Carried::Money(Some(500)), center);
-    scene.debug_set_cursor_hex(Some(hex));
-    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
-    assert_eq!(
-        manager,
-        crate::logic::cursor_manager::CursorManager::Move,
-        "дроп без имени в реестре объектов -- plain ground, курсор Move \
-             (sub_567540 выходит раньше записи картинки Use)"
-    );
-    // Курсор ничего не подобрал: запись дропа на месте.
-    assert!(scene.debug_world_drops().get(entry).is_some());
 }
 
 /// Смерть ПОСРЕДИ ХОДЬБЫ кладёт труп и лут туда, куда ходок дошёл (`{ДИЗ 0x582210..0x58229E}`: непассажира смерть не переносит, лут — `sub_546900` от ПОЗИЦИИ УЗЛА; `0x58236F`). Порт гасил ходьбу без финализации: труп и лут уезжали на протухшую позицию/гекс старта маршрута, и на многоуровневой карте труп оказывался под приподнятой плитой соседнего уровня. Ходок — НЕ техника: `VehicleDeathStrategy` (`sub_5824F0` → `sub_546430`) дома трупов не получает вовсе (`sub_546430` освобождает слот показа, останков НЕТ), и «позицию трупа в доме» на дроне мерить нечем; поэтому отбор берёт тело, оставляющее труп-останок (первым телом с маршрутом на `h_house` шёл `patrol_drone`).

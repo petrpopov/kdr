@@ -17,11 +17,6 @@ impl Lane {
         let steps = ((distance / self.step).floor() as usize).clamp(1, self.hexes.len() - 2);
         (self.hexes[1 + steps], steps as f32 * self.step)
     }
-
-    #[must_use]
-    pub fn length(&self) -> f32 {
-        (self.hexes.len() - 1) as f32 * self.step
-    }
 }
 
 /// Самая длинная полоса сетки: соседи по X на одном `y`, высота в пределах `0.05`, все проходимы (ни одно ребро не стена).

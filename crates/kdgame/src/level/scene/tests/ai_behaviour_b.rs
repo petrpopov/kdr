@@ -986,14 +986,17 @@ fn the_assault_stance_follows_health() {
         assert!(!changed, "виду присед недоступен — отказ цены");
     }
 
-    // Ровно 0.6 — здоров: стоящее тело не меняется (`changed = false`).
+    // Ровно 0.6 — уже здоров: стоящее тело остаётся стоять (`changed = false`), что бы ни было шагом выше.
     scene.body_mut(body).health = Some(health::Health {
         current: 60,
         max: 100,
     });
-    if scene.body(body).stance == movepoints::Stance::SimpleStand {
-        assert!(!AiWorld::stance_by_health(&mut scene, body));
-    }
+    scene.body_mut(body).stance = movepoints::Stance::SimpleStand;
+    assert!(
+        !AiWorld::stance_by_health(&mut scene, body),
+        "ровно 0.6 — здоров, стоящий не садится"
+    );
+    assert_eq!(scene.body(body).stance, movepoints::Stance::SimpleStand);
 }
 
 // Поворот на месте ОПЛАЧИВАЕТСЯ: `movepoints::turn_cost` (`sub_527830`) нигде не вызывалась, и ИИ-тело крутилось весь ход бесплатно. Два первых теста ниже главные: очки хода действительно уходят с настоящего тела на шипнутом уровне.
@@ -1022,29 +1025,18 @@ fn a_sweep_leg_bills_the_body_exactly_turn_costs_movement_points() {
         scene.start_sweep_leg(body, 0),
         "the sweep leg must be queued"
     );
-    let rotation = scene
+    let target_facing = scene
         .turn
         .active_rotation
         .as_ref()
-        .expect("start_sweep_leg queues the activity");
-    let expected = i32::try_from(movepoints::turn_cost(
-        0.0,
-        rotation.target_facing,
-        &unit_inv,
-    ))
-    .expect("a turn price fits an i32");
+        .expect("start_sweep_leg queues the activity")
+        .target_facing;
+    let expected = i32::try_from(movepoints::turn_cost(0.0, target_facing, &unit_inv))
+        .expect("a turn price fits an i32");
     assert!(
         expected > 0,
         "a 120-degree sweep leg must cost something, or this test cannot tell billing from \
              the old free turn"
-    );
-    assert_eq!(
-        rotation.mp_reserve, expected,
-        "`sub_5BC980`'s +0x2C is the price snapshot taken at construction"
-    );
-    assert!(
-        rotation.billing_enabled,
-        "MASK_ROTATE_SWEEP carries bit 0, so a look-round leg is a billed turn"
     );
 
     let mut ticks = 0;

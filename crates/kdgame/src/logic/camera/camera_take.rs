@@ -137,13 +137,6 @@ impl EntityTake {
         self.owner
     }
 
-    /// Период повтора этого таймера.
-    #[must_use]
-    #[cfg(test)]
-    pub const fn period(self) -> f32 {
-        self.period
-    }
-
     /// Когда наступит следующий срок, по часам уровня (`0` — «ничего не взведено»).
     #[must_use]
     #[cfg(any(test, feature = "internals"))]
@@ -330,11 +323,9 @@ impl DamageTake {
 mod tests {
     use super::*;
 
-    /// Поставляемые числа: период 0.2 (`0x524C8D`) и подъём точки наведения на 1.0 (`0x68210C`).
+    /// Точка наведения поднята на метр над местом тела; x и y не трогаются.
     #[test]
-    fn the_camera_takes_numbers_are_the_originals() {
-        assert_eq!(EntityTake::PERIOD_SECONDS, 0.2);
-        assert_eq!(EntityTake::FOCUS_HEIGHT, 1.0);
+    fn the_focus_point_is_a_metre_above_the_body() {
         assert_eq!(
             EntityTake::focus_point([3.0, -4.0, 0.5]),
             [3.0, -4.0, 1.5],
@@ -436,19 +427,24 @@ mod tests {
         );
     }
 
-    /// Нет тела (`body == None`): ветка `running && body` не взводит и не гасит ничего.
+    /// Нет тела (`body == None`): ветка `running && body` не взводит и не гасит ничего — срок
+    /// остаётся от прошлого наведения.
     #[test]
     fn a_missing_body_is_neither_focused_nor_blanked() {
         let mut take = EntityTake::new(2, 2);
         assert!(take.update(1.0, true, Some(true)).focus);
-        let armed = take.next_at();
         let update = take.update(1.05, true, None);
-        assert!(update.alive);
         assert_eq!(
-            take.next_at(),
-            armed,
-            "ветка `running && body` не сработала"
+            update,
+            TakeUpdate {
+                focus: false,
+                curtain: None,
+                alive: true
+            }
         );
+        // Срок остался прежним: на 1.2 ещё рано, сразу после — наведение.
+        assert!(!take.update(1.2, true, Some(true)).focus);
+        assert!(take.update(1.201, true, Some(true)).focus);
     }
 
     /// Погашенный take не наводит камеру, не просит занавес и не взводит таймер (решение порта).
@@ -456,26 +452,44 @@ mod tests {
     fn a_suspended_take_never_focuses_or_re_arms() {
         let mut take = EntityTake::new(3, 3);
         take.suspend();
-        assert!(take.is_suspended());
-        let update = take.update(1.0, true, Some(true));
-        assert!(!update.focus);
-        assert_eq!(update.curtain, None);
-        assert_eq!(take.next_at(), 0.0);
+        for step in 0..10 {
+            let update = take.update(1.0 + step as f32 * 0.3, true, Some(true));
+            assert!(!update.focus);
+            assert_eq!(update.curtain, None);
+        }
+        // Конец активности: удержания нет, занавес не отпускается — он и не опускался.
+        assert_eq!(
+            take.update(5.0, false, Some(true)),
+            TakeUpdate {
+                focus: false,
+                curtain: None,
+                alive: false
+            }
+        );
         // ...но новый объект (новая активность) снова живой.
         assert!(EntityTake::new(3, 3).update(1.0, true, Some(true)).focus);
     }
 
-    /// Сломанные часы таймер не сдвигают и срока не дают.
+    /// Сломанные часы таймер не сдвигают и срока не дают; негодный период откатывается к 0,2 с.
     #[test]
     fn a_take_ignores_non_finite_clocks() {
         let mut take = EntityTake::new(1, 1);
         assert!(take.update(5.0, true, Some(true)).focus);
-        let before = take.next_at();
         assert!(!take.update(f32::NAN, true, Some(true)).focus);
-        assert_eq!(take.next_at(), before);
-        // ...и негодный период откатывается к поставляемому.
-        assert_eq!(EntityTake::with_period(1, 1, -3.0).period(), 0.2);
-        assert_eq!(EntityTake::with_period(1, 1, f32::NAN).period(), 0.2);
+        assert!(!take.update(5.2, true, Some(true)).focus);
+        assert!(
+            take.update(5.201, true, Some(true)).focus,
+            "срок не сдвинут NaN"
+        );
+        for broken in [-3.0, f32::NAN] {
+            let mut take = EntityTake::with_period(1, 1, broken);
+            assert!(take.update(1.0, true, Some(true)).focus);
+            assert!(!take.update(1.2, true, Some(true)).focus, "период {broken}");
+            assert!(
+                take.update(1.201, true, Some(true)).focus,
+                "период {broken}"
+            );
+        }
     }
 
     /// Видимая смерть цели держит активность 3 с и просит мир; невидимая — отпускает занавес сразу и ничего не держит (`sub_52FF50`).

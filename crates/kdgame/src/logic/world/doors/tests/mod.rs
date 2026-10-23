@@ -187,16 +187,12 @@ fn shutting_writes_the_wall_cost_back_on_both_ends() {
     let (nx, ny) = hex::neighbour(1, 1, 0).unwrap();
     let neighbour = grid.index(nx, ny).unwrap();
     assert_eq!(grid.hexes[neighbour].costs[hex::opposite(0)], SHUT_COST);
-    // Два значения, которые пишет оригинал, не взаимозаменяемы: `100` выше порога блокировки, `0` свободен.
-    assert_eq!((OPEN_COST, SHUT_COST), (0, 100));
-    assert_eq!(
-        (
-            SHUT_COST >= hex::MOVE_BLOCK_THRESHOLD,
-            OPEN_COST >= hex::MOVE_BLOCK_THRESHOLD
-        ),
-        (true, false),
-        "a shut edge must read as a wall and an open one must not"
-    );
+    // Закрытое ребро читается стеной с обеих сторон.
+    assert!((0..EDGES).all(|dir| !hex::edge_passable(&grid.hexes[centre], dir)));
+    assert!(!hex::edge_passable(
+        &grid.hexes[neighbour],
+        hex::opposite(0)
+    ));
 }
 
 #[test]
@@ -479,14 +475,14 @@ fn the_phase_advances_linearly_and_a_half_open_retoggle_rides_half_the_clip() {
     assert_eq!(doors.phase("door4", 10.0 + clip), Some(1.0));
     assert_eq!(doors.phase("door4", 10.0 + clip + 50.0), Some(1.0));
 
-    // Перезаезд из середины: цель 1 − round(0.5) = 0, Δ = 0.5, окно = полклипа + хвост.
+    // Перезаезд из середины: цель 1 − round(0.5) = 0, створка едет обратно полклипа и ещё хвост ждёт.
     let half_open = 10.0 + clip * 0.5;
     doors.toggle("door4", &mut grid, half_open);
-    let door = doors.get("door4").expect("door4");
-    assert!((door.move_seconds - clip * 0.5).abs() < 1e-4, "Δ = 0.5");
-    assert!((door.target - 0.0).abs() < 1e-4, "цель — закрыть");
-    assert!((door.moving_until - (half_open + clip * 0.5 + MOVE_TAIL_SECONDS)).abs() < 1e-4);
+    let quarter = doors.phase("door4", half_open + clip * 0.25).unwrap();
+    assert!(quarter > 0.0 && quarter < 0.5, "едет к закрытию: {quarter}");
     assert_eq!(doors.phase("door4", half_open + clip * 0.5), Some(0.0));
+    assert!(doors.moving("door4", half_open + clip * 0.5 + MOVE_TAIL_SECONDS * 0.5));
+    assert!(!doors.moving("door4", half_open + clip * 0.5 + MOVE_TAIL_SECONDS));
 }
 
 /// {ПСК sub_426BD0, подтверждено дизассемблером}: у двери без дорожки (клип 0) движения нет, фаза сразу в ноль, окно хвостовое.

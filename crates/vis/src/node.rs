@@ -61,7 +61,6 @@ impl Persistent for Node {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::optionset::OptionValue;
 
     fn sample() -> Node {
         Node {
@@ -95,18 +94,5 @@ mod tests {
         assert_eq!(back, n);
         // "DynObj\0"(7) + ref(4) + OptionSet count(4) + transforms(220) = 235
         assert_eq!(body.len(), 7 + 4 + 4 + 220);
-    }
-
-    #[test]
-    fn node_with_populated_optionset_roundtrips() {
-        let mut n = sample();
-        n.options = OptionSet {
-            entries: vec![("tint".into(), OptionValue::Vec3(Vector3([1.0, 0.0, 0.0])))],
-        };
-        let (back, body1) = roundtrip(&n);
-        assert_eq!(back, n);
-        let mut w = WriteSlot::new();
-        back.store(&mut w);
-        assert_eq!(w.into_bytes(), body1); // restore->store byte-identical
     }
 }

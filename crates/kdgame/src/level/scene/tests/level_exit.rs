@@ -838,11 +838,6 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
 
 // Конец игры: гейт хода (`sub_510260`) и модальное окно поражения (режим 2).
 
-/// Кнопки режима 2 — та же таблица `OptionsScreen.txt` и оффсет `(164, 90)`, что у [`BACK_BUTTON`]/[`EXIT_BUTTON`]: `ok` и `back` делят регион `118,378,209,416`, `cancel` и `exit` — `265,378,357,416`. Выписаны отдельно, чтобы правка таблицы или оффсета вспыхнула здесь, а не молча увела клик.
-const MODE2_OK_BUTTON: (i32, i32) = (164 + 163, 90 + 397);
-
-const MODE2_CANCEL_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
-
 /// ≙ `PoL::LooseGameAct` (`0x6332F0`): флаг «игра кончена» (`*(sub_5C3960()+18) = 1`), HUD спрятан, открыто модальное окно опций В РЕЖИМЕ 2 (`Screens::show(7)` + `setMode(2)`: видны только `ok`/`cancel`, панель `SaveLoad`). Тик под флагом не двигает ни часы, ни кольцо: ветка флага `sub_46B900` (`0x46bb21: test al,al; jne 0x46bb2c`) кадр уровня не зовёт.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -891,12 +886,9 @@ fn the_mode_2_cancel_tears_the_level_down_to_the_main_menu() {
     let mut ctx = crate::testkit::ctx();
     crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
 
-    let command = click_interface(
-        &mut scene,
-        &mut ctx,
-        MODE2_CANCEL_BUTTON.0,
-        MODE2_CANCEL_BUTTON.1,
-    );
+    let (bx, by) = options_button_centre(&mut scene, "cancel");
+
+    let command = click_interface(&mut scene, &mut ctx, bx, by);
     assert!(
         matches!(command, SceneCmd::Switch(_)),
         "`cancel` режима 2 обязан снести уровень уходом в главное меню, а не оставить замершую карту"
@@ -926,7 +918,8 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
     scene.set_clock_seconds(0.0);
 
     // При открытии выбрана верхняя строка ({ДИЗ} `sub_47D1A0`: `+156 = 0`) — пустая быстрая строка с дефисами: `ok` молча отказывает (`sub_47E850`), сцена не сменилась, сообщения нет.
-    let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "ok");
+    let command = click_interface(&mut scene, &mut ctx, bx, by);
     assert!(
         !matches!(command, SceneCmd::Switch(_)),
         "`ok` на пустой быстрой строке обязан отказать, а не сносить уровень"
@@ -946,7 +939,8 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
         .debug_save_slot_rect(2, 800, 600)
         .expect("строка save2");
     click_interface(&mut scene, &mut ctx, (l + r) / 2, (t + b) / 2);
-    let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "ok");
+    let command = click_interface(&mut scene, &mut ctx, bx, by);
     assert!(
         matches!(command, SceneCmd::Switch(_)),
         "`ok` режима 2 с выбранным слотом обязан снести уровень лоадом"
@@ -1253,9 +1247,6 @@ fn leaving_a_peaceful_map_does_not_heal_the_arriving_squad() {
 
 // Имя слота: игрок называет сейв сам (`SaveLoad.txt` `edit`, `edit_length 18`).
 
-/// Кнопка `save` внутриигрового меню: регион `433,323,454,400` листа `OptionsScreen.txt` плюс смещение диалога `(164, 90)`.
-const SAVE_PANEL_BUTTON: (i32, i32) = (164 + 443, 90 + 361);
-
 /// Открыть меню, панель записи и выбрать строку `row` (с дрожью мыши между нажатием и отпусканием).
 fn open_the_save_panel_on_row(
     scene: &mut GameScene,
@@ -1265,7 +1256,8 @@ fn open_the_save_panel_on_row(
 ) {
     scene.debug_set_saves_dir(saves.to_path_buf());
     scene.open_ingame_menu();
-    click_interface(scene, ctx, SAVE_PANEL_BUTTON.0, SAVE_PANEL_BUTTON.1);
+    let (bx, by) = options_button_centre(scene, "save");
+    click_interface(scene, ctx, bx, by);
     let [l, t, r, b] = scene
         .shell
         .options
@@ -1331,7 +1323,8 @@ fn the_player_names_the_slot_and_the_name_is_stored_and_listed() {
             .and_then(crate::shell::options_screen::OptionsScreenView::save_edit),
         Some((String::from("Мой слот"), 8))
     );
-    click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "ok");
+    click_interface(&mut scene, &mut ctx, bx, by);
     assert!(
         scene.shell.options.is_none(),
         "запись закрывает меню ({{ДИЗ}} `sub_47FA60`: `+160 = 2`, `controller->slot1()`)"
@@ -1362,7 +1355,8 @@ fn the_slot_name_is_capped_at_the_edit_length_and_an_empty_name_is_refused() {
     open_the_save_panel_on_row(&mut scene, &mut ctx, &saves, 2);
     let path = crate::logic::saves::slot_path(&saves, crate::logic::saves::SaveSlot::Two);
 
-    click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "ok");
+    click_interface(&mut scene, &mut ctx, bx, by);
     assert!(!path.is_file(), "пустое имя — записи нет");
     assert_eq!(
         scene
@@ -1385,7 +1379,8 @@ fn the_slot_name_is_capped_at_the_edit_length_and_an_empty_name_is_refused() {
     // Забой — по отпусканию ({ДИЗ} `sub_460BE0` читает массив отпусканий).
     scene.on_event(key_event(KeyCode::Backspace, true), &mut ctx);
     scene.on_event(key_event(KeyCode::Backspace, false), &mut ctx);
-    click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+    let (bx, by) = options_button_centre(&mut scene, "ok");
+    click_interface(&mut scene, &mut ctx, bx, by);
     let data = crate::logic::saves::load_from_file(&path).expect("сейв записан");
     assert_eq!(
         data.header.description.chars().count(),
@@ -1408,12 +1403,8 @@ fn a_save_is_made_with_the_keyboard_alone_and_closes_the_menu() {
     let saves = dir.join("saves");
     scene.debug_set_saves_dir(saves.clone());
     scene.open_ingame_menu();
-    click_interface(
-        &mut scene,
-        &mut ctx,
-        SAVE_PANEL_BUTTON.0,
-        SAVE_PANEL_BUTTON.1,
-    );
+    let (bx, by) = options_button_centre(&mut scene, "save");
+    click_interface(&mut scene, &mut ctx, bx, by);
     // Только нажатия — выбор стоит на верхней строке.
     for _ in 0..5 {
         scene.on_event(key_event(KeyCode::ArrowDown, true), &mut ctx);
@@ -1442,18 +1433,6 @@ fn a_save_is_made_with_the_keyboard_alone_and_closes_the_menu() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Кнопка `load` внутриигрового меню: регион `433,233,454,310` листа `OptionsScreen.txt` (правая сторона, над `save`) — берётся у диалога, чтобы не зашивать.
-fn ingame_button_centre(scene: &mut GameScene, name: &str) -> (i32, i32) {
-    let [l, t, r, b] = scene
-        .shell
-        .options
-        .as_mut()
-        .expect("меню открыто")
-        .visible_button_rect(name, 800, 600)
-        .unwrap_or_else(|| panic!("кнопка {name} видна"));
-    ((l + r) / 2, (t + b) / 2)
-}
-
 /// Двойной щелчок по строке в стратегии загрузки сносит уровень загрузкой; одиночный — только выбирает. Щелчки с дрожью мыши.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -1472,7 +1451,7 @@ fn a_double_click_on_a_row_loads_it_from_the_ingame_menu() {
     .expect("write save4");
     scene.debug_set_saves_dir(saves.clone());
     scene.open_ingame_menu();
-    let (x, y) = ingame_button_centre(&mut scene, "load");
+    let (x, y) = options_button_centre(&mut scene, "load");
     click_interface(&mut scene, &mut ctx, x, y);
     let [l, t, r, b] = scene
         .shell

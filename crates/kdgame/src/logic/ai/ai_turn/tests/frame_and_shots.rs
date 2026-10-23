@@ -52,7 +52,6 @@ fn one_body_acts_per_frame_and_they_go_in_order() {
     assert_eq!(first.acted, Some(Act::Fire { body: 4, target: 9 }));
     assert_eq!(world.fired, vec![(4, 9)]);
     assert!(!first.done, "a body with MP left holds the turn");
-    assert_eq!(side.cursor(), 0, "body 4 is still the cursor child");
 
     // Тело 4 исчерпало очки хода: ЕГО кадр доигрывает его, и курсор идёт дальше.
     world.sensed.entry(4).and_modify(|s| s.can_act = false);
@@ -63,8 +62,10 @@ fn one_body_acts_per_frame_and_they_go_in_order() {
         "the played-out frame fires nothing and nobody else's"
     );
     assert!(!second.done);
-    assert_eq!(side.cursor(), 1, "the cursor passed body 4");
-    assert_eq!(side.completed_weight(), 1.0, "slot4 = 1.0 landed");
+    assert_eq!(
+        second.acted, None,
+        "кадр доигрывания тела 4 не отдан телу 7"
+    );
 
     // Кадр тела 7.
     let third = side.tick(&mut world);
@@ -78,7 +79,6 @@ fn one_body_acts_per_frame_and_they_go_in_order() {
     assert!(fourth.done);
     assert_eq!(fourth.acted, None);
     assert_eq!(world.fired.len(), 2, "a played-out side fires nothing");
-    assert_eq!(side.cursor(), 2, "cursor == хвост");
     assert_eq!(side.still_holding(), vec![]);
 }
 

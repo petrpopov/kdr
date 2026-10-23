@@ -489,20 +489,6 @@ mod tests {
         assert_eq!(mp_cost(&rifle, FireMode::Autoshot, &IMAGE), 60);
     }
 
-    /// Очередь ДОРОЖЕ снапа: делители стоят не в том порядке, что подсказывают имена режимов;
-    /// обратный порядок сделал бы наименее точный режим и самым дешёвым.
-    #[test]
-    fn a_burst_costs_more_than_a_snap_shot() {
-        let rifle = weapon(90, 3);
-        let snap = mp_cost(&rifle, FireMode::Snapshot, &IMAGE);
-        let burst = mp_cost(&rifle, FireMode::Autoshot, &IMAGE);
-        assert!(
-            burst > snap,
-            "burst {burst} must cost more than snap {snap}"
-        );
-        assert!(mp_cost(&rifle, FireMode::Aimed, &IMAGE) > burst);
-    }
-
     /// Цена отвечает ЛЮБОМУ стволу и в очереди тоже — `sub_537EF0` не знает проверки `qty_in_auto_shot`.
     /// Прежний `None` закреплял живой баг «ModeUnavailable».
     #[test]

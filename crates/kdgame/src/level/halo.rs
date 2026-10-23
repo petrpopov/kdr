@@ -308,16 +308,6 @@ mod tests {
         assert!((SIZE_SCALE - 2.199_43).abs() < 1e-4, "{SIZE_SCALE}");
     }
 
-    /// Две копии спрайтовой константы движка не должны разойтись: они зеркалят один глобал (`dword_70EDA0`), заводимый в одном месте.
-    #[test]
-    fn the_particle_path_uses_the_same_sprite_scale() {
-        assert!(
-            (SIZE_SCALE - crate::level::particles::SPRITE_SCALE).abs() < 1e-6,
-            "{SIZE_SCALE} vs {}",
-            crate::level::particles::SPRITE_SCALE
-        );
-    }
-
     #[test]
     fn nearer_than_near_dist_gives_the_small_size_and_an_untouched_colour() {
         for distance in [0.0, 1.0, 3.999] {

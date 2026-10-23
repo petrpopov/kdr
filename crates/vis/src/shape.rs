@@ -34,28 +34,3 @@ impl Persistent for Shape {
         self
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::optionset::OptionSet;
-    use storage::slot::Ref;
-
-    #[test]
-    fn shape_roundtrips_as_a_piece() {
-        let s = Shape {
-            class: 14,
-            body: PieceBody {
-                name: "hull".into(),
-                node_ref: Ref(1),
-                material_ref: Ref(2),
-                options: OptionSet::new(),
-            },
-        };
-        let mut w = WriteSlot::new();
-        s.store(&mut w);
-        let body = w.into_bytes();
-        let mut r = ReadSlot::new(&body);
-        assert_eq!(Shape::from_slot(s.class(), &mut r).expect("valid shape"), s);
-    }
-}

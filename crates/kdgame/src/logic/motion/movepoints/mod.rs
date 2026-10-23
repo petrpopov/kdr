@@ -239,8 +239,7 @@ pub fn set_gait(current: Gait, requested: Gait, can_run: bool) -> GaitChange {
 /// При данных (`hex_cost_crouch_factor` = `2.0`) порядок присед/бег ненаблюдаем (умножение на
 /// степень двойки точно, проверено по `dexterity` `0..300`), но на произвольные коэффициенты это не
 /// обобщается (2 000 000 выборок дали 4 расходящиеся пары), поэтому порядок закодирован буквально:
-/// `hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observable`, поиск тройки —
-/// `tests::derive_a_crouch_run_order_divergence` (`#[ignore]`).
+/// `hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observable`.
 #[must_use]
 pub fn mp_per_hex(dexterity: i32, stance: Stance, gait: Gait, unit_inv: &UnitInv) -> i32 {
     let mut cost = (unit_inv.hex_cost_factor2 - dexterity as f32 / unit_inv.hex_cost_factor3)

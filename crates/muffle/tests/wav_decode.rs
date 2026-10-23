@@ -89,22 +89,6 @@ fn hermetic_synth_wav_matches_reference() {
     compare(&wav, "synth").unwrap();
 }
 
-#[test]
-fn hermetic_sabotage_detects_payload_flip() {
-    let wav = wav_i16(22050, 1, &[0, 1000, -1000, 32767]);
-    let mut bad = wav.clone();
-    let last = bad.len() - 1;
-    bad[last] ^= 0x40; // flip a bit inside the PCM payload
-                       // reference(original) vs symphonia(mutated) must mismatch:
-    let (rf, rs) = riff_pcm_reference(&wav).unwrap();
-    let d = decode_bytes(bad, Some("wav")).unwrap();
-    assert_eq!(d.format, rf);
-    assert!(
-        d.samples.iter().zip(&rs).any(|(a, b)| a != b),
-        "sabotage NOT detected — the comparator is broken"
-    );
-}
-
 /// Env-gated: sample-exact over the first 40 real game WAVs (sorted paths).
 #[test]
 fn real_game_wavs_sample_exact() {

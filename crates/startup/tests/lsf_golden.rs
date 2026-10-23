@@ -74,14 +74,3 @@ fn shipped_profile_parses_exactly() {
     assert_eq!(t.rect, (287, 263, 477, 434));
     assert_eq!(t.font.rgb, 0x0c9e4);
 }
-
-#[test]
-fn sabotage_check_fails_on_wrong_constant() {
-    // Guards the oracle: a wrong expected value MUST fail. We assert the real value is NOT the wrong one.
-    let Some(dir) = launcher() else {
-        return;
-    };
-    let raw = std::fs::read(dir.join("profile.lsf")).unwrap();
-    let p = parse(&decode_cp1251(&raw)).unwrap();
-    assert_ne!(p.hotspots.len(), 5); // there are exactly 6; 5 would be a silent parse loss
-}

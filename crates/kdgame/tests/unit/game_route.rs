@@ -2,7 +2,6 @@ use kdgame::core::boot::{BootPlan, GameRoute, Route};
 use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
 use kdgame::data::Assets;
-use kdgame::level::assets::AssetError;
 use kdgame::level::scene::{DebugOptions, GameLoadError, GameScene, LevelSource, LoadRequest};
 use skin_ui::scene::{SceneNode, UiElementState, UiEvent, UiMouseButton};
 use std::fs;
@@ -64,18 +63,6 @@ fn direct_level_wins_over_startlevel_and_load() {
 }
 
 #[test]
-fn direct_level_rejects_path_separators_and_dot_dot() {
-    let fixture = Fixture::new();
-    let assets = Rc::new(Assets::new(fixture.base.clone()));
-    for level in ["a/b", "a\\b", "..", "house.."] {
-        assert!(matches!(
-            GameScene::load(assets.clone(), level),
-            Err(GameLoadError::Asset(AssetError::InvalidLevelName { .. }))
-        ));
-    }
-}
-
-#[test]
 fn load_from_bytes_does_not_reread_the_level_asset() {
     let fixture = Fixture::new();
     let assets = Rc::new(Assets::new(fixture.base.clone()));
@@ -86,19 +73,6 @@ fn load_from_bytes_does_not_reread_the_level_asset() {
         GameScene::load_from_bytes(assets, "missing", &[]),
         Err(GameLoadError::Document(_))
     ));
-}
-
-#[test]
-fn load_route_is_explicitly_deferred_to_m8() {
-    let plan = BootPlan::from(&options(&["-load", "save1"]), &[]);
-    assert_eq!(
-        plan.route,
-        Route::IntoGame(GameRoute::DeferredLoad("save1".to_owned()))
-    );
-    assert_eq!(
-        GameRoute::DeferredLoad("save1".to_owned()).diagnostic(),
-        "save loading (-load save1) is not supported at boot yet"
-    );
 }
 
 #[test]

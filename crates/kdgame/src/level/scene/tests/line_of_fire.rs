@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// Строка отказа линии огня (`str_res["no_lof"]`) с именем стрелка — так её печатает лента.
+fn no_lof_line(scene: &GameScene, shooter: usize) -> String {
+    crate::data::str_res::format1(
+        scene.level.strings.get("no_lof"),
+        &scene.body(shooter).display_name,
+    )
+}
+
 /// Дать телу ствол с полным магазином: у размещённых бойцов `h_house` оружие есть не у всех, а «патрон израсходован» должен быть наблюдаем.
 fn lof_arm(scene: &mut GameScene, body: usize) {
     if GameScene::body_weapon(scene.body(body), &scene.level.item_tables).is_none() {
@@ -68,7 +76,6 @@ fn a_player_shot_through_a_wall_is_refused_with_a_line_and_costs_nothing() {
     let mag_before = r6_rounds_left(&scene, shooter);
     let mp_before = scene.body(shooter).current_mp;
     let hp_before = scene.body(target).health.as_ref().map(|h| h.current);
-    let name = scene.body(shooter).display_name.clone();
     let voices_before = scene.audio.sound.voice_log().len();
     let lines_before = scene.messages.lines.len();
 
@@ -98,7 +105,7 @@ fn a_player_shot_through_a_wall_is_refused_with_a_line_and_costs_nothing() {
     assert!(
         new_lines
             .iter()
-            .any(|line| line.contains("Помеха на линии стрельбы") && line.contains(&name)),
+            .any(|line| *line == no_lof_line(&scene, shooter)),
         "строка `no_lof` с именем стрелка обязана попасть в ленту: {new_lines:?}"
     );
     // Событие `19` ушло по шине сущности СТРЕЛКА (отправитель `sub_5B9760`: `sub_518BA0(стрелок, 0x13, 0)`). Саму реплику не меряем: её играет бросок `percent` строки банка и арбитраж приоритета — не детерминированно.
@@ -324,7 +331,7 @@ fn a_burst_stops_when_the_target_steps_behind_a_wall_mid_queue() {
     assert!(
         scene.messages.lines[lines_before..]
             .iter()
-            .any(|line| line.contains("Помеха на линии стрельбы")),
+            .any(|line| *line == no_lof_line(&scene, shooter)),
         "помеха посреди очереди так же говорит `no_lof`"
     );
     assert!(
@@ -579,7 +586,7 @@ fn a_bystander_between_a_squad_shooter_and_the_target_takes_the_bullet() {
     assert!(
         !scene.messages.lines[lines_before..]
             .iter()
-            .any(|line| line.contains("Помеха на линии стрельбы")),
+            .any(|line| *line == no_lof_line(&scene, shooter)),
         "отказа линии нет -- выстрел состоялся"
     );
 }

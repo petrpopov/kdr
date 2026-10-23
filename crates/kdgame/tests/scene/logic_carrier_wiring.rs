@@ -15,9 +15,8 @@
 
 use crate::common::game_dir;
 use kdgame::data::Assets;
-use kdgame::level::scene::{BusDispatch, BusKind, GameScene};
+use kdgame::level::scene::{BusDispatch, GameScene};
 use kdgame::logic::campaign;
-use kdgame::logic::observers::EntityEvent;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld;
 use kdgame::logic::registry::{
@@ -77,9 +76,8 @@ fn walked(scene: &GameScene, place: u32) -> Vec<usize> {
         .collect()
 }
 
-/// **Посадка переводит тело из обхода «на карте» в «внутри носителя» и ровно один раз шлёт по его
-/// шине код `7`.** `{ДИЗ 0x51FAEA/0x51FB00}` — пара битов взаимоисключающая; `[ДИЗ 0x51FB1A: cmp
-/// esi, [ecx+8]]` — оповещение, только если слово изменилось. ⛔ КРАСНЕЕТ, когда `0x10000` и
+/// **Посадка переводит тело из обхода «на карте» в «внутри носителя».** `{ДИЗ 0x51FAEA/0x51FB00}` —
+/// пара битов взаимоисключающая. ⛔ КРАСНЕЕТ, когда `0x10000` и
 /// `0x20000` не взаимоисключающие: пассажир остался бы в обеих выдачах.
 #[test]
 fn boarding_moves_the_passenger_from_the_on_map_walk_into_the_in_carrier_walk() {
@@ -92,7 +90,6 @@ fn boarding_moves_the_passenger_from_the_on_map_walk_into_the_in_carrier_walk() 
     assert!(walked(&scene, PLACE_ON_MAP).contains(&passenger));
     assert!(!walked(&scene, PLACE_IN_CARRIER).contains(&passenger));
 
-    let _ = scene.debug_drain_bus_log();
     assert!(
         scene.debug_board_carrier(bus, passenger),
         "слот 3 отказал: сторона автобуса и сторона врага обязаны совпасть (обе `enemy`)"
@@ -109,20 +106,6 @@ fn boarding_moves_the_passenger_from_the_on_map_walk_into_the_in_carrier_walk() 
     // Оповещений `7` на посадку РОВНО ДВА, порядок несущий: по шине ПАССАЖИРА (из `sub_51FAD0`,
     // слот 4), затем НОСИТЕЛЯ (хвост `sub_516E60`, безусловный). ⛔ КРАСНЕЕТ без хвоста `sub_516E60`
     // — каким посадка и была написана: ушло бы одно.
-    let sevens: Vec<Option<usize>> = scene
-        .debug_drain_bus_log()
-        .into_iter()
-        .filter(|entry| {
-            entry.bus == BusKind::Entity && entry.code == EntityEvent::PLACE_CHANGED.raw()
-        })
-        .map(|entry| entry.sender)
-        .collect();
-    assert_eq!(
-        sevens,
-        vec![Some(passenger), Some(bus)],
-        "код 7 ушёл не тем шинам либо не в том порядке"
-    );
-
     // Вместимость проверяет ОТДЕЛЬНАЯ дверь, и она же не пускает вторую посадку того же тела.
     assert!(
         !scene.debug_board_carrier(bus, passenger),

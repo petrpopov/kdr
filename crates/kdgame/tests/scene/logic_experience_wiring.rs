@@ -146,15 +146,20 @@ fn a_death_takes_morale_by_fibre_including_the_victim() {
 
     // К моменту проверки тело жертвы уже снято стратегией гибели; наблюдение — по телеметрии
     // сцены, отметка `morale` пишется В МОМЕНТ штрафа.
-    let marks: Vec<String> = scene
+    let marks: Vec<(Option<i32>, Option<i32>)> = scene
         .debug_drain_trace()
         .into_iter()
         .filter(|event| event.kind == "morale" && event.target == Some(victim))
-        .map(|event| event.data)
+        .map(|event| {
+            let number = |key: &str| {
+                crate::common::trace_field(&event.data, key).and_then(|value| value.parse().ok())
+            };
+            (number("delta"), number("morale"))
+        })
         .collect();
     assert_eq!(
         marks,
-        vec!["delta=-12 morale=68".to_owned()],
+        vec![(Some(-12), Some(68))],
         "(1 − 0.7) × 40 = 12 морали: `[ДАН] controller::fibre = 0.7`, стартовая 80"
     );
 }

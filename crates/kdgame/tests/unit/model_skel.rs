@@ -9,7 +9,7 @@
 
 use crate::common::data_unpacked_dir;
 use crate::common::shipped_corpus::find_skel_files;
-use kdgame::model::skel::{Skel, SkelErrorKind};
+use kdgame::model::skel::Skel;
 use std::path::PathBuf;
 
 /// Measured directly against the shipped corpus: `datavz/Animations/Anims` (1167) +
@@ -105,12 +105,4 @@ fn bone_counts_and_track_shapes_stay_inside_measured_corpus_bounds() {
     );
     // 0/2461 shipped files had rotCount or posCount fixed at 0 for any track.
     assert_eq!(zero_key_tracks, 0);
-}
-
-#[test]
-fn a_synthetic_bad_magic_file_is_rejected_the_same_way_a_shipped_file_would_be() {
-    // A minimal end-to-end check that the corpus gate above and the reader agree on failure
-    // shape, without needing real data available.
-    let error = Skel::parse("synthetic", b"NOPE\0\0\0\0\0\0\0\0\0").unwrap_err();
-    assert!(matches!(error.kind, SkelErrorKind::BadMagic { .. }));
 }

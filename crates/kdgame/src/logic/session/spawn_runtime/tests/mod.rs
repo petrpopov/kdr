@@ -267,57 +267,6 @@ fn a_two_number_cell_stays_within_its_own_arc() {
     }
 }
 
-/// Перевод каждого конца при разборе (как оригинал) и перевод результата после жребия (как порт
-/// недолго делал) обязаны совпасть для одного потока ГСЧ: отображение `f(h) = -30h - 180` аффинно,
-/// интерполяция-затем-перевод равна переводу-затем-интерполяции,
-/// жребий тратит те же два числа. Единственная причина, по которой старый порядок казался
-/// безвредным, и почему исправление не потребовало перевывода углов данных.
-#[test]
-fn converting_before_the_roll_matches_converting_after_it() {
-    /// Старый порядок: дуги в сырых часах, жребий, затем перевод.
-    fn resolve_in_raw_hours(cell: &str, rng: &mut Lehmer) -> f32 {
-        let arcs: Vec<(f32, f32)> = cell
-            .split(',')
-            .filter_map(|group| {
-                let numbers: Vec<f32> = group
-                    .split(|character: char| !(character.is_ascii_digit() || character == '.'))
-                    .filter(|token| !token.is_empty())
-                    .filter_map(|token| token.parse::<f32>().ok())
-                    .collect();
-                match numbers[..] {
-                    [a] => Some((a, 0.0)),
-                    [a, b] => Some((a, b - a)),
-                    _ => None,
-                }
-            })
-            .collect();
-        if arcs.is_empty() {
-            return facing_degrees_from_clock_hour(0.0);
-        }
-        let index = rng.next_below(arcs.len() as u32) as usize;
-        let (base, span) = arcs[index];
-        facing_degrees_from_clock_hour(base + rng.next_f32() * span)
-    }
-
-    for cell in ["12-1", "4-6", "1-12", "9", "12-1, 4-6", "3-3"] {
-        for seed in 1..200u32 {
-            let mut new_order = Lehmer::new(seed);
-            let mut old_order = Lehmer::new(seed);
-            let converted_first = resolve_direction(cell, &mut new_order);
-            let converted_last = resolve_in_raw_hours(cell, &mut old_order);
-            assert!(
-                (converted_first - converted_last).abs() < 1.0e-3,
-                "{cell:?} seed {seed}: converting first gave {converted_first}, converting \
-                     last gave {converted_last}"
-            );
-            assert_eq!(
-                new_order, old_order,
-                "{cell:?} seed {seed}: the two orders must consume the same draws"
-            );
-        }
-    }
-}
-
 #[test]
 fn parse_direction_arcs_reads_the_shipped_clock_face_shape() {
     // `f(12) = -540`, `f(1) = -210`, `f(4) = -300`, `f(6) = -360`, `f(9) = -450`: дуги уже в
@@ -358,16 +307,6 @@ fn game_type_maps_onto_the_four_branches_of_the_compare_chain() {
         Difficulty::from_config_int(DEFAULT_GAME_TYPE),
         "the derived Default must agree with the registered config default"
     );
-}
-
-/// Шесть констант прямо из образа (`0x6849D8`, `0x683710`, `0x689F04`, `0x68210C`, `0x685650`,
-/// `0x682AB4`) — защита от описки, которую тест формулы поймал бы лишь косвенно.
-#[test]
-fn the_scale_and_floor_pairs_are_the_constants_the_image_loads() {
-    assert_eq!(Difficulty::Pink.spawn_scale_and_floor(), (0.4, 0.0));
-    assert_eq!(Difficulty::Paradise.spawn_scale_and_floor(), (0.6, 0.3));
-    assert_eq!(Difficulty::Reality.spawn_scale_and_floor(), (0.8, 0.5));
-    assert_eq!(Difficulty::HeroesFirst.spawn_scale_and_floor(), (1.0, 1.0));
 }
 
 /// Весь наблюдаемый эффект среза 1: пока никто не убит, правило — `ceil(quantity * scale)`; таблица

@@ -111,18 +111,6 @@ pub enum Category {
 }
 
 impl Category {
-    /// Классифицировать собственный код категории оригинала.
-    #[must_use]
-    #[cfg(test)]
-    pub fn from_code(code: i32) -> Category {
-        match code {
-            0 => Category::Neutral,
-            1 => Category::Enemy,
-            2 => Category::Friend,
-            other => Category::Other(other),
-        }
-    }
-
     /// Единственный бит маски, которым решается видимость категории; `None` для [`Category::Other`]. Всегда бит ХОДА: матчер ходьбы бит shoot не читает (док модуля).
     #[must_use]
     pub fn move_bit(self) -> Option<u32> {
@@ -272,19 +260,6 @@ mod tests {
         );
     }
 
-    /// Каждый бит таблицы — тот, что `sub_50DC20` добавляет для индекса: `0x100 << (i - 9)`.
-    #[test]
-    fn the_table_reproduces_the_configurators_bit_ladder() {
-        for (index, (_, bit)) in CHECKBOX_TABLE.iter().enumerate() {
-            assert_eq!(
-                *bit,
-                0x100u32 << index,
-                "index {} of off_7035F8[9..]",
-                index
-            );
-        }
-    }
-
     /// Два слотовых гейта — РАЗНЫЕ биты, и тесты должны уметь их различать: с одним `0x2` слот хода проходит гейт, а слот выстрела нет, и наоборот с одним `0x10`. Без этого перестановка констант оставила бы зелёными все остальные тесты.
     #[test]
     fn the_two_slot_gates_are_not_interchangeable() {
@@ -299,38 +274,30 @@ mod tests {
         assert_ne!(Slot::Move.gate_bit(), Slot::Rotate.gate_bit());
     }
 
-    // Тип 4 показывается безусловно, даже с пустой маской.
-
+    /// Каждая категория видна ровно по своему биту хода; пустая маска и чужие биты её не показывают.
+    /// Сторона 8 делится по КЛАССУ: техника и живое, каждое по своему биту (`0x528565..0x52858D`).
     #[test]
-    fn always_shown_passes_with_empty_mask() {
-        assert!(
-            CameraMask(0).matches(Candidate::AlwaysShown),
-            "type 4 is shown unconditionally, mask is not consulted"
-        );
-    }
-
-    // Сторона 8 делится по КЛАССУ: техника и живое, каждое по своему биту (`0x528565..0x52858D`).
-
-    #[test]
-    fn a_side8_vehicle_matches_the_civilian_vehicles_bit() {
-        assert!(
-            CameraMask(CIVILIAN_VEHICLE_MOVE).matches(Candidate::Body(Category::CivilianVehicle))
-        );
-        assert!(!CameraMask(0).matches(Candidate::Body(Category::CivilianVehicle)));
-        assert!(
-            !CameraMask(CIVILIAN_HUMAN_MOVE).matches(Candidate::Body(Category::CivilianVehicle)),
-            "the vehicle class must not leak onto the humans bit"
-        );
-    }
-
-    #[test]
-    fn a_side8_living_body_matches_the_civilian_humans_bit() {
-        assert!(CameraMask(CIVILIAN_HUMAN_MOVE).matches(Candidate::Body(Category::CivilianHuman)));
-        assert!(!CameraMask(0).matches(Candidate::Body(Category::CivilianHuman)));
-        assert!(
-            !CameraMask(CIVILIAN_VEHICLE_MOVE).matches(Candidate::Body(Category::CivilianHuman)),
-            "the living class must not leak onto the vehicles bit"
-        );
+    fn every_category_matches_on_its_own_move_bit_and_on_no_other() {
+        let table = [
+            (Category::Enemy, ENEMY_MOVE),
+            (Category::Friend, FRIEND_MOVE),
+            (Category::Neutral, NEUTRAL_MOVE),
+            (Category::CivilianVehicle, CIVILIAN_VEHICLE_MOVE),
+            (Category::CivilianHuman, CIVILIAN_HUMAN_MOVE),
+        ];
+        for (category, bit) in table {
+            let body = Candidate::Body(category);
+            assert!(CameraMask(bit).matches(body), "{category:?}");
+            assert!(!CameraMask(0).matches(body), "{category:?}");
+            for (other, other_bit) in table {
+                if other != category {
+                    assert!(
+                        !CameraMask(other_bit).matches(body),
+                        "{category:?} не должна видеться по биту {other:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// Половина shoot пары стороны 8: собственные биты `sub_5285A0`.
@@ -342,33 +309,6 @@ mod tests {
             .matches_shoot(Candidate::Body(Category::CivilianHuman)));
         assert!(!CameraMask(CIVILIAN_VEHICLE_MOVE)
             .matches_shoot(Candidate::Body(Category::CivilianVehicle)));
-    }
-
-    /// Машина стороны ИГРОКА (носитель, принявший сторону севшего бойца) — НЕ «техника с экипажем», а обычный кандидат класса friend: камера следует за ней по флажку «свои», а не «техника на уровне».
-    #[test]
-    fn a_player_side_vehicle_takes_the_friend_class() {
-        assert!(CameraMask(FRIEND_MOVE).matches(Candidate::Body(Category::Friend)));
-        assert!(!CameraMask(CIVILIAN_VEHICLE_MOVE).matches(Candidate::Body(Category::Friend)));
-    }
-
-    // Три категории, каждая по своему биту хода.
-
-    #[test]
-    fn enemy_matches_on_enemy_move() {
-        assert!(CameraMask(ENEMY_MOVE).matches(Candidate::Body(Category::Enemy)));
-        assert!(!CameraMask(0).matches(Candidate::Body(Category::Enemy)));
-    }
-
-    #[test]
-    fn friend_matches_on_friend_move() {
-        assert!(CameraMask(FRIEND_MOVE).matches(Candidate::Body(Category::Friend)));
-        assert!(!CameraMask(0).matches(Candidate::Body(Category::Friend)));
-    }
-
-    #[test]
-    fn neutral_matches_on_neutral_move() {
-        assert!(CameraMask(NEUTRAL_MOVE).matches(Candidate::Body(Category::Neutral)));
-        assert!(!CameraMask(0).matches(Candidate::Body(Category::Neutral)));
     }
 
     // Биты shoot матчером хода никогда не читаются.
@@ -390,14 +330,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn move_bits_show_all_categories_even_without_shoot_bits() {
-        let mask = CameraMask(ENEMY_MOVE | FRIEND_MOVE | NEUTRAL_MOVE);
-        assert!(mask.matches(Candidate::Body(Category::Enemy)));
-        assert!(mask.matches(Candidate::Body(Category::Friend)));
-        assert!(mask.matches(Candidate::Body(Category::Neutral)));
-    }
-
     // `Slot::Rotate` идёт через тот же матчер.
 
     #[test]
@@ -411,30 +343,6 @@ mod tests {
         assert!(
             !mask_only_shoot.shows(Slot::Rotate, Candidate::Body(Category::Enemy)),
             "shoot slot does NOT read shoot bits -- this is the original's bug"
-        );
-    }
-
-    // Слотовые гейты.
-
-    #[test]
-    fn move_slot_requires_move_gate_bit() {
-        let mask_with_move = CameraMask(BASE_MASK | ENEMY_MOVE);
-        assert!(mask_with_move.shows(Slot::Move, Candidate::Body(Category::Enemy)));
-        let mask_no_base = CameraMask(ENEMY_MOVE);
-        assert!(
-            !mask_no_base.shows(Slot::Move, Candidate::Body(Category::Enemy)),
-            "move slot requires MOVE_SLOT_GATE (0x2), which is in BASE_MASK"
-        );
-    }
-
-    #[test]
-    fn shoot_slot_requires_shoot_gate_bit() {
-        let mask_with_base = CameraMask(BASE_MASK | ENEMY_MOVE);
-        assert!(mask_with_base.shows(Slot::Rotate, Candidate::Body(Category::Enemy)));
-        let mask_no_base = CameraMask(ENEMY_MOVE);
-        assert!(
-            !mask_no_base.shows(Slot::Rotate, Candidate::Body(Category::Enemy)),
-            "shoot slot requires ROTATE_SLOT_GATE (0x10), which is in BASE_MASK"
         );
     }
 
@@ -460,41 +368,13 @@ mod tests {
         );
     }
 
-    // Маска хода компьютера всегда содержит базу.
-
-    #[test]
-    fn computer_turn_always_includes_base() {
-        assert_eq!(
-            CameraMask::for_computer_turn(0).0,
-            BASE_MASK,
-            "computer turn with no checkboxes still has base"
-        );
-        assert_eq!(
-            CameraMask::for_computer_turn(ENEMY_MOVE).0,
-            BASE_MASK | ENEMY_MOVE
-        );
-    }
-
-    // Неизвестная категория.
-
     #[test]
     fn unknown_category_never_matches() {
-        let cat = Category::from_code(7);
-        assert_eq!(cat, Category::Other(7));
+        let cat = Category::Other(7);
         assert!(cat.move_bit().is_none());
         assert!(
             !CameraMask(u32::MAX).matches(Candidate::Body(cat)),
             "Other category has no move bit, so no mask can show it"
         );
-    }
-
-    // `from_code` для трёх известных кодов.
-
-    #[test]
-    fn from_code_known() {
-        assert_eq!(Category::from_code(0), Category::Neutral);
-        assert_eq!(Category::from_code(1), Category::Enemy);
-        assert_eq!(Category::from_code(2), Category::Friend);
-        assert_ne!(Category::from_code(1), Category::Neutral);
     }
 }

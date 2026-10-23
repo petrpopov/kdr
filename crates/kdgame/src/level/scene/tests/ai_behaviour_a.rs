@@ -123,7 +123,8 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
     };
 
     // 1. Диалог настроек.
-    scene.on_event(at(BACK_BUTTON.0, BACK_BUTTON.1), &mut ctx);
+    let (bx, by) = options_button_centre(&mut scene, "back");
+    scene.on_event(at(bx, by), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
     assert!(scene.shell.options.as_ref().expect("up").any_button_held());
     scene.on_event(UiEvent::Focused(false), &mut ctx);
@@ -139,7 +140,8 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
     );
 
     // 2. Вопрос: его нажатие — имя виджета, а не горячая точка.
-    scene.on_event(at(EXIT_BUTTON.0, EXIT_BUTTON.1), &mut ctx);
+    let (bx, by) = options_button_centre(&mut scene, "exit");
+    scene.on_event(at(bx, by), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
     scene.on_event(mouse_event(false), &mut ctx);
     assert!(scene.questions.menu.is_some(), "`exit` asks first");
@@ -1138,27 +1140,6 @@ fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
     );
 }
 
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn an_assault_grenadier_hits_group_check_sees_the_cluster() {
-    let mut scene = real_h_house();
-    let (assault, victim, witness) = seat_assault_grenadier(&mut scene);
-    assert_ne!(assault, witness);
-    // `sub_5B4310` у оригинала читает руки ПОСЛЕ `sub_5B7900`: гейт целиком, одной кнопкой.
-    assert!(
-        scene.ai_arm_grenade(assault, victim),
-        "двое вплотную — «граната зацепит ещё одного» обязано пропустить бросок"
-    );
-    assert!(
-        scene
-            .body(assault)
-            .inventory
-            .iter_group(crate::logic::death::Group::Hands)
-            .any(|(_, item)| matches!(item, carried::Carried::Grenade(_))),
-        "на true граната обязана остаться в руках — следующий fire это бросок"
-    );
-}
-
 /// Охота state `9` мирного (`sub_599EA0`, else): безоружный мирный подбирает лежащий рядом ствол СЕБЕ В РУКИ, без цены MP; предмет уходит с земли.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -1176,7 +1157,7 @@ fn an_unarmed_civilian_takes_a_reachable_ground_weapon_into_the_hands() {
         })
         .expect("h_house seats an unarmed civilian");
     let at = scene.body(civ).position;
-    scene.objects.drops.add(
+    let entry = scene.objects.drops.add(
         carried::Carried::Weapon {
             weapon: "amc4".to_owned(),
             ammo: None,
@@ -1197,14 +1178,7 @@ fn an_unarmed_civilian_takes_a_reachable_ground_weapon_into_the_hands() {
         "ствол обязан оказаться в руках"
     );
     assert!(
-        scene.objects.drops.iter().all(|(_, ground)| !ground
-            .item
-            .matches_class(carried::class::WEAPON)
-            || {
-                let dx = ground.position[0] - at[0];
-                let dy = ground.position[1] - at[1];
-                1.5 * 1.5 > dx * dx + dy * dy
-            }),
+        scene.objects.drops.get(entry).is_none(),
         "взятый предмет обязан уйти с земли"
     );
 }

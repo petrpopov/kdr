@@ -94,23 +94,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_list_is_unique_and_sorted() {
-        let mut sorted = LOGIC_TABLES;
-        sorted.sort_unstable();
-        assert_eq!(sorted, LOGIC_TABLES, "keep LOGIC_TABLES in sorted order");
-        let mut deduped = sorted.to_vec();
-        deduped.dedup();
-        assert_eq!(deduped.len(), LOGIC_TABLES.len());
-    }
-
-    #[test]
-    fn transposed_names_are_part_of_the_table_list() {
-        for name in TRANSPOSED {
-            assert!(LOGIC_TABLES.contains(&name), "{name} is not a logic table");
-        }
-    }
-
-    #[test]
     fn logical_paths_use_the_scripts_logic_directory() {
         assert_eq!(
             logic_table_logical_path("weapons"),

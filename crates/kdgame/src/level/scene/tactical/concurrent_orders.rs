@@ -331,25 +331,3 @@ impl GameScene {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::core::config::{registered_default, Setting, YOLO_CONCURRENT_ORDERS_KEY};
-
-    /// Ключ зарегистрирован выключенным: без правки `port.cfg` игра ведёт себя как оригинал.
-    #[test]
-    fn the_key_is_registered_off() {
-        assert_eq!(
-            registered_default(YOLO_CONCURRENT_ORDERS_KEY),
-            Some(Setting::Int(0))
-        );
-    }
-
-    /// Без общего выключателя YOLO своя галка не включает функцию.
-    #[test]
-    fn the_master_switch_gates_it() {
-        crate::core::yolo::set_thread_override(Some(false));
-        assert!(!crate::core::yolo::flag(YOLO_CONCURRENT_ORDERS_KEY));
-        crate::core::yolo::set_thread_override(None);
-    }
-}

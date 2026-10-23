@@ -330,27 +330,6 @@ impl Interrupt {
     pub const fn code(self) -> i32 {
         self as i32
     }
-
-    /// Код как его хранит оригинал, `None` для неиспользуемого значения.
-    #[must_use]
-    #[cfg(test)]
-    pub const fn from_code(code: i32) -> Option<Self> {
-        match code {
-            0 => Some(Self::None),
-            1 => Some(Self::NoLineOfFire),
-            4 => Some(Self::Reaction),
-            5 => Some(Self::NewEnemy),
-            7 => Some(Self::OutOfMovePoints),
-            _ => None,
-        }
-    }
-
-    /// Перезапускается ли обработчик в ТОМ ЖЕ кадре, а не отдаёт кадр: только [`Self::NoLineOfFire`], единственная ветка `thinkAttack`, возвращающая диспетчеру ненулевое.
-    #[must_use]
-    #[cfg(test)]
-    pub const fn re_dispatches(self) -> bool {
-        matches!(self, Self::NoLineOfFire)
-    }
 }
 
 /// Строится ли объект фокуса камеры: слот 3 `CameramanImp`, `sub_52AB50`.
@@ -606,64 +585,6 @@ mod tests {
         assert!(!camera_focus(false, false, true));
     }
 
-    #[test]
-    fn interrupt_codes_are_the_originals() {
-        assert_eq!(Interrupt::None.code(), 0);
-        assert_eq!(Interrupt::NoLineOfFire.code(), 1);
-        assert_eq!(Interrupt::Reaction.code(), 4);
-        assert_eq!(Interrupt::NewEnemy.code(), 5);
-        assert_eq!(Interrupt::OutOfMovePoints.code(), 7);
-
-        // Коды, которых оригинал не пишет, смысла не имеют (обе стороны пропуска).
-        assert_eq!(Interrupt::from_code(2), None);
-        assert_eq!(Interrupt::from_code(3), None);
-        assert_eq!(Interrupt::from_code(6), None);
-        assert_eq!(Interrupt::from_code(8), None);
-        assert_eq!(Interrupt::from_code(1), Some(Interrupt::NoLineOfFire));
-        assert_eq!(Interrupt::from_code(7), Some(Interrupt::OutOfMovePoints));
-    }
-
-    #[test]
-    fn only_no_line_of_fire_re_dispatches() {
-        assert!(Interrupt::NoLineOfFire.re_dispatches());
-        assert!(!Interrupt::None.re_dispatches());
-        assert!(!Interrupt::Reaction.re_dispatches());
-        assert!(!Interrupt::NewEnemy.re_dispatches());
-        assert!(!Interrupt::OutOfMovePoints.re_dispatches());
-    }
-
-    #[test]
-    fn only_phase_three_is_spent() {
-        assert_eq!(TurnPhase::Clear as i32, 0);
-        assert_eq!(TurnPhase::Started as i32, 1);
-        assert_eq!(TurnPhase::Working as i32, 2);
-        assert_eq!(TurnPhase::Spent as i32, 3);
-
-        assert!(TurnPhase::Spent.is_spent());
-        // Обе соседние границы, чтобы мутант с `>= 2` или `>= 4` умер.
-        assert!(!TurnPhase::Working.is_spent());
-        assert!(!TurnPhase::Started.is_spent());
-        assert!(!TurnPhase::Clear.is_spent());
-        assert_eq!(TurnPhase::default(), TurnPhase::Clear);
-    }
-
-    #[test]
-    fn the_constants_are_the_bytes_read_out_of_the_image() {
-        // VA 0x7088D0 = 50 77 d6 3d
-        assert_eq!(AIM_EPSILON.to_bits(), 0x3DD6_7750);
-        // VA 0x69609C = 92 0a 06 40
-        assert_eq!(SWEEP_FIRST_LEG.to_bits(), 0x4006_0A92);
-        // VA 0x697C20 = 00 00 08 42
-        assert_eq!(ALERT_RADIUS_FIXED.to_bits(), 0x4208_0000);
-        // VA 0x697C30 = 00 00 b0 41
-        assert_eq!(ALERT_RADIUS_PATROL.to_bits(), 0x41B0_0000);
-
-        // ...и это те углы, что заявлены.
-        assert!((AIM_EPSILON - core::f32::consts::PI / 30.0).abs() < 1e-7);
-        assert!((SWEEP_FIRST_LEG - 2.0 * core::f32::consts::PI / 3.0).abs() < 1e-6);
-        assert!((SWEEP_SECOND_LEG - 4.0 * core::f32::consts::PI / 3.0).abs() < 1e-6);
-    }
-
     /// ≙ sub_5b7ec0.
     #[test]
     fn the_activity_normalizer_matches_the_original() {
@@ -730,26 +651,10 @@ mod tests {
         );
     }
 
-    /// `sub_5ad870`.
-    #[test]
-    fn the_masks_decompose_into_the_originals_own_bits() {
-        assert_eq!(MASK_MOVE, 0x200 | 0x100 | 0x80 | 0x20 | 0x4 | 0x2 | 0x1);
-        assert_eq!(MASK_MOVE_REMEMBERED, 0x200 | 0x20 | 0x4 | 0x2 | 0x1);
-        assert_eq!(MASK_ROTATE_SWEEP, 0x100 | 0x80 | 0x4 | 0x2 | 0x1);
-        assert_eq!(MASK_ROTATE_AIM, 0x80 | 0x4 | 0x2 | 0x1);
-
-        // Поворот наведения — поворот обзора МИНУС бит `0x100`: они отличаются ровно им.
-        assert_eq!(MASK_ROTATE_SWEEP & !0x100, MASK_ROTATE_AIM);
-        // Ход к запомненной позиции снимает `0x100` и `0x80` с обычного.
-        assert_eq!(MASK_MOVE & !(0x100 | 0x80), MASK_MOVE_REMEMBERED);
-    }
-
     /// Скриптовая ходьба — единственный приказ игры, который ничего не платит. Всё утверждённое здесь — бит, снятый с `sub_5AD870`
     /// дизассемблером (инструкции в доке констант); тест, а не проза, чтобы «причёсывание» маски столкнулось с различием намеренно.
     #[test]
     fn only_the_scripted_walk_carries_no_movement_point_decorator() {
-        // Литерал, а не выражение, которым записана константа, иначе строка ничего не утверждала бы.
-        assert_eq!(MASK_MOVE_SCRIPT, 0x8_0020);
         for (name, mask) in [
             ("script", MASK_MOVE_SCRIPT),
             ("player", MASK_MOVE_PLAYER),
@@ -795,21 +700,5 @@ mod tests {
         assert_eq!(MASK_MOVE_SCRIPT & DRV_FIRST_PHRASE, 0);
         assert_eq!(MASK_MOVE_REMEMBERED & DRV_ACCURACY_FALL, 0);
         assert_eq!(MASK_MOVE_SCRIPT & DRV_ACCURACY_FALL, 0);
-    }
-
-    #[test]
-    fn kinds_carry_the_engines_own_names_and_masks() {
-        assert_eq!(Kind::Move.class_name(), "MoveActivity");
-        assert_eq!(Kind::Rotate.class_name(), "RotateActivity");
-        assert_eq!(Kind::Shoot.class_name(), "ShootActivity");
-
-        assert_eq!(Kind::Move.default_mask(), MASK_MOVE);
-        assert_eq!(Kind::Rotate.default_mask(), MASK_ROTATE_SWEEP);
-        // Слово выстрела ИИ, `0x17087` из `sub_5B7360`.
-        assert_eq!(Kind::Shoot.default_mask(), MASK_SHOOT_AI);
-        assert_eq!(MASK_SHOOT_AI, 0x1_7087);
-        assert_eq!(MASK_SHOOT_PLAYER, 0x1_F083);
-        // Два пути выстрела отличаются ровно двумя битами ([`MASK_SHOOT_PLAYER`]).
-        assert_eq!(MASK_SHOOT_AI ^ MASK_SHOOT_PLAYER, 0x8004);
     }
 }

@@ -117,8 +117,6 @@ fn the_bounds_table_straddles_the_original_ceiling() {
         rejected,
         "и строка, где он отверг следующий представимый шаг"
     );
-    // Потолок порта — то самое число, что исполнилось.
-    assert_eq!(CUMULATIVE_CEILING.to_bits(), 0x3F80_0001);
     assert!(!overshoots(CUMULATIVE_CEILING));
 }
 

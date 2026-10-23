@@ -567,23 +567,6 @@ mod tests {
     }
 
     #[test]
-    fn from_masce_reads_nodes_materials_and_piece_geometry() {
-        let mesh = Mesh::from_masce(&synth_mesh_bytes(IDENTITY16, &[])).unwrap();
-        assert_eq!(mesh.nodes.len(), 1);
-        assert_eq!(mesh.nodes[0].name, "root");
-        assert_eq!(mesh.nodes[0].parent, None);
-        assert_eq!(mesh.node_index("root"), Some(0));
-        assert_eq!(mesh.materials.len(), 1);
-        assert_eq!(mesh.materials[0].name, "mat");
-        assert_eq!(mesh.raw_pieces.len(), 1);
-        assert_eq!(mesh.raw_pieces[0].node_index, 0); // resolved -> node 0
-        assert_eq!(mesh.raw_pieces[0].material_index, 0); // resolved -> material 0
-        assert_eq!(mesh.raw_pieces[0].vertices.len(), 3);
-        assert_eq!(mesh.raw_pieces[0].indices, vec![0, 1, 2]);
-        assert_eq!(mesh.name, "piece0");
-    }
-
-    #[test]
     fn poly_group_membership() {
         let g = MeshPolyGroup {
             name: "head".into(),
@@ -608,23 +591,25 @@ mod tests {
 
     #[test]
     fn synthetic_masce_scene_loads_into_the_runtime_mesh() {
-        // A real-format MASCEV04 repo (Node + Material + Shape + Position3/Index16 channels + a
-        // PolyGroup), built with the vis crate and round-tripped through storage — the coverage that
-        // stands in for a real .masce (none ship; the shipped .SKIN is kdgame's — Grounded fact 5).
-        let bytes = synth_mesh_bytes(IDENTITY16, &[("torso", &[0])]);
-        let mesh = Mesh::from_masce(&bytes).unwrap();
+        // Настоящий формат MASCEV04 (Node + Material + Shape + каналы Position3/Index16 + PolyGroup),
+        // собранный крейтом vis и прогнанный через storage; заменяет настоящий .masce (их в поставке
+        // нет, .SKIN — формат kdgame).
+        let mesh = Mesh::from_masce(&synth_mesh_bytes(IDENTITY16, &[("torso", &[0])])).unwrap();
 
-        // node tree: one parentless root (the bone hierarchy from [Vis.Node]).
-        assert_eq!(mesh.nodes.len(), 1);
+        // Узел-корень без родителя, найден по имени.
+        assert_eq!(mesh.node_index("root"), Some(0));
         assert_eq!(mesh.nodes[0].parent, None);
+        assert_eq!(mesh.materials[0].name, "mat");
+        assert_eq!(mesh.name, "piece0");
 
-        // piece + geometry (vertex + triangle counts, from the Position3 + Index16 channels).
+        // Кусок: ссылки на узел и материал разрешены, геометрия — один треугольник.
         assert_eq!(mesh.raw_pieces.len(), 1);
-        assert_eq!(mesh.raw_pieces[0].vertices.len(), 3);
-        assert_eq!(mesh.raw_pieces[0].indices.len(), 3); // 1 triangle
-        assert_eq!(mesh.raw_pieces[0].node_index, 0);
+        let piece = &mesh.raw_pieces[0];
+        assert_eq!((piece.node_index, piece.material_index), (0, 0));
+        assert_eq!(piece.vertices.len(), 3);
+        assert_eq!(piece.indices, vec![0, 1, 2]);
 
-        // poly-group ownership (resolved from the PolyGroup's piece_ref -> piece 0).
+        // Группа владеет треугольником 0 куска 0 (ссылка piece_ref разрешена), чужим — нет.
         assert_eq!(mesh.poly_groups.len(), 1);
         assert_eq!(mesh.poly_groups[0].name, "torso");
         assert!(mesh.poly_groups[0].is_your_poly(0, 0));

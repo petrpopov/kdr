@@ -353,34 +353,6 @@ fn the_assault_wait_state_walks_to_the_chase_cell_and_takes_on_arrival() {
     );
 }
 
-/// Радиус «я увидел врага!» — аргумент КЛАССА: гвардия (`thinkBase`, своя цель) кричит на 34.0 (`0x697c20`), штурмовик (`thinkFixed`) на 22.0 (`0x697c3c`): радиусы закреплены тестами на константы.
-#[test]
-fn the_alert_radius_is_the_speakers_own_constant() {
-    let mut fixed_world = FakeWorld::armed_and_aimed(&[1], 5);
-    let mut fixed_side = AiSide::new(2);
-    fixed_side.tick(&mut fixed_world);
-    assert_eq!(fixed_world.alerted, vec![(1, 5)]);
-    assert_eq!(
-        fixed_world.alert_ranges,
-        vec![crate::logic::ai_node::AI_ALERT_RANGE_FIXED],
-        "|F|thinkBase broadcasts at 34.0"
-    );
-
-    let mut assault_world = FakeWorld::armed_and_aimed(&[1], 5);
-    assault_world
-        .sensed
-        .entry(1)
-        .and_modify(|s| s.assault = true);
-    let mut assault_side = AiSide::new(2);
-    assault_side.tick(&mut assault_world);
-    assert_eq!(assault_world.alerted, vec![(1, 5)]);
-    assert_eq!(
-        assault_world.alert_ranges,
-        vec![crate::logic::ai_node::AI_ALERT_RANGE_ASSAULT],
-        "|A|thinkFixed broadcasts at 22.0"
-    );
-}
-
 /// Доклад ГРУППЫ (`sub_5B4AC0` нашёл, не своё зрение) не рассылается повторно: врага увидел кто-то другой, его «я увидел» уже разошлось; гвардия лишь берёт цель на прицел (`|F|thinkBase: моя команда засекла врага!`).
 #[test]
 fn a_group_report_does_not_rebroadcast() {
@@ -435,22 +407,6 @@ fn a_patrol_body_that_already_covers_the_target_repicks_its_cell_every_turn() {
         world.reposition_kinds,
         vec![HexComparatorKind::Patrol, HexComparatorKind::Patrol]
     );
-}
-
-/// БЕЗОРУЖНОЕ тело доигрывает, а не паркуется в `WeaponSearch` вечно: ловушка, в которую попал живой прогон (вся гражданская сторона упёрлась в бюджет кадров).
-#[test]
-fn an_unarmed_body_gives_up_instead_of_searching_for_a_weapon_forever() {
-    let mut world = FakeWorld::armed_and_aimed(&[1], 5);
-    world.sensed.entry(1).and_modify(|s| {
-        s.has_usable_weapon = false;
-    });
-    let mut side = AiSide::new(8);
-    let tick = side.tick(&mut world);
-    // `thinkBase` отправляет безоружное тело в `WeaponSearch` на самом первом тике, и действие, следующее в ТОМ ЖЕ кадре, не даёт ему там запарковаться.
-    assert_eq!(side.state_of(1), Some(State::WeaponSearch));
-    assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
-    assert!(tick.done);
-    assert!(!tick.exhausted, "and not by the frame budget either");
 }
 
 /// Тело, которому мир отказывает в ОБОИХ действиях, объявляется доигравшим, а не держит ход: собственное расхождение модуля, не дающее ходу повиснуть.

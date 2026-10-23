@@ -405,35 +405,26 @@ lamp\tstatic\t0,0,10,10\t\t2\ta.tga\tb.tga\r\n";
         Screen::parse("GameScreen.txt", SHEET.as_bytes()).expect("parse")
     }
 
+    /// Код состояния читается обратно в то же состояние, чужой код — `default` у `switch`; голый HUD
+    /// файла не имеет, а каждое другое состояние называет свой, ни один не повторяется.
     #[test]
-    fn every_one_of_the_eleven_states_names_its_own_shipped_file() {
-        assert_eq!(GameScreenState::ALL.len(), 11);
-        for (code, state) in GameScreenState::ALL.into_iter().enumerate() {
-            assert_eq!(state as i32, code as i32);
-            assert_eq!(GameScreenState::from_code(code as i32), Some(state));
+    fn every_state_names_its_own_shipped_file() {
+        for state in GameScreenState::ALL {
+            assert_eq!(GameScreenState::from_code(state as i32), Some(state));
         }
-        assert_eq!(GameScreenState::None.screen_name(), None);
-        assert_eq!(
-            GameScreenState::HiddenMovement.screen_name(),
-            Some("HiddenMovementScreen")
-        );
-        assert_eq!(
-            GameScreenState::Options.screen_name(),
-            Some("OptionsScreen")
-        );
-        // Каждое ненулевое состояние называет свой файл.
-        let mut names: Vec<&str> = GameScreenState::ALL
-            .into_iter()
-            .filter_map(GameScreenState::screen_name)
-            .collect();
-        names.sort_unstable();
-        let count = names.len();
-        names.dedup();
-        assert_eq!(names.len(), count);
-        assert_eq!(count, 10);
-        // Вне диапазона — `default` у `switch`.
         assert_eq!(GameScreenState::from_code(11), None);
         assert_eq!(GameScreenState::from_code(-1), None);
+
+        assert_eq!(GameScreenState::None.screen_name(), None);
+        let mut names: Vec<&str> = GameScreenState::ALL
+            .into_iter()
+            .filter(|state| *state != GameScreenState::None)
+            .map(|state| state.screen_name().expect("у экрана есть файл"))
+            .collect();
+        let count = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), count, "два состояния называют один файл");
     }
 
     #[test]
@@ -549,11 +540,6 @@ lamp\tstatic\t0,0,10,10\t\t2\ta.tga\tb.tga\r\n";
         assert_eq!(screens.current(), GameScreenState::None);
         assert_eq!(screens.gates(), gates);
         assert!(!screens.gates().world_render);
-    }
-
-    #[test]
-    fn the_three_curtain_sound_ids_are_the_originals_own_three() {
-        assert_eq!(CURTAIN_SOUND_GROUPS, [3, 5, 2]);
     }
 
     #[test]

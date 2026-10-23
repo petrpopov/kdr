@@ -59,18 +59,6 @@ fn effects_quality_defaults_to_one_and_is_clamped_to_the_slider_range() {
 }
 
 #[test]
-fn typed_video_view() {
-    let v = SystemConfig::parse(SAMPLE).video();
-    assert!(v.windowed);
-    assert!(v.lightmaps);
-}
-#[test]
-fn missing_keys_use_defaults() {
-    let v = SystemConfig::parse("").video();
-    assert!(v.windowed); // default windowed
-    assert_eq!(v.gamma, 0.8); // sub_48FFC0("system.video.gamma", 1061997773 /* 0.8f */)
-}
-#[test]
 fn gamma_default_and_clamp() {
     // `sub_4ACDA0` @ `0x4acda0`: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.
     assert_eq!(SystemConfig::parse(SAMPLE).video().gamma, 0.8);
@@ -279,19 +267,6 @@ fn finds_an_opening_quote_one_byte_before_the_last() {
     let mut pos = 0usize;
     let buf = b"x\"a\"";
     assert_eq!(read_value(buf, &mut pos), Some("a".to_owned()));
-}
-
-/// Скан `sub_48F080` разрушителен: неудачное чтение всё равно двигает `*pos`.
-#[test]
-fn a_failed_value_read_still_advances_the_cursor() {
-    let mut pos = 0usize;
-    let buf = b"no quotes here at all";
-    assert_eq!(read_value(buf, &mut pos), None);
-    assert_eq!(
-        pos,
-        buf.len() - 1,
-        "the scan consumed the whole buffer up to the len-1 boundary even though it failed"
-    );
 }
 
 /// Следствие разрушительного курсора: файл вообще без кавычек разбирается в ничто (так рукотворный

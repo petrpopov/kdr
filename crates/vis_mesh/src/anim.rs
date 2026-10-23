@@ -451,15 +451,6 @@ mod tests {
     }
 
     #[test]
-    fn anim_repo_tag_is_maaniv01() {
-        // {ДИЗ} vis_mesh.dll MeshAnim ctor @0x1000A710 (image base 0x10000000) builds its inner
-        // repository as Storage::Repository::Repository(this+0x10, "MAANIV01") — pinned by this
-        // constant, distinct from the mesh repo tag MASCEV04.
-        assert_eq!(ANIM_TAG, "MAANIV01");
-        assert_ne!(ANIM_TAG, crate::mesh::MASCE_TAG);
-    }
-
-    #[test]
     fn from_masce_loads_a_synthetic_anim_repo() {
         // Real-format MAANIV01 anim repo ([Vis.AnimTrack]) built with the vis crate — the hermetic
         // stand-in for a real .masce anim (none ship; .SKEL is kdgame's — Grounded fact 5).

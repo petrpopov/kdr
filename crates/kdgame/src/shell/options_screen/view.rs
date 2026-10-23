@@ -71,7 +71,7 @@ impl OptionsScreenView {
             save_load_face,
             save_load_color: text_color(save_load_color),
             widget_sounds: WidgetSoundPlayer::default(),
-            double_click: DoubleClick::default(),
+            double_click: crate::shell::double_click::DoubleClick::default(),
         };
         view.resync(config);
         Some(view)

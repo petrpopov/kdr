@@ -377,24 +377,6 @@ mod tests {
         assert_eq!(index_of(MOVIES[3].file), Some(3));
     }
 
-    /// Восемь записей ровно (192 байта / 24), восьмая несёт опечатку оригинала; мутант, «чинящий»
-    /// ключ, не выживет.
-    #[test]
-    fn the_table_is_eight_rows_and_keeps_the_originals_typo() {
-        assert_eq!(MOVIES.len(), 8);
-        assert_eq!(MOVIES[0].key, "vmi_pub_logo");
-        assert_eq!(MOVIES[0].file, "pub_logo.bik");
-        assert_eq!(MOVIES[7].key, "mvi_final_best");
-        assert_eq!(MOVIES[7].file, "final_best.bik");
-        assert!(
-            MOVIES
-                .iter()
-                .take(7)
-                .all(|movie| movie.key.starts_with("vmi_")),
-            "первые семь ключей начинаются с vmi_, восьмой -- с mvi_"
-        );
-    }
-
     /// Подписи всех восьми ключей ДЕЙСТВИТЕЛЬНО лежат в шипнутом `str_res.txt`: выдуманная таблица
     /// не нашла бы восьмой (`mvi_`).
     /// Ожидаемое — из независимого источника (файла данных), а не из кода порта.

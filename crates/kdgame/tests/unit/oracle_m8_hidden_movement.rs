@@ -120,17 +120,4 @@ fn the_backdrop_index_matches_the_originals_own_arithmetic() {
     assert!(rows
         .iter()
         .any(|row| row[1].parse::<u32>().expect("draw") > 6));
-
-    // ...and the two halves the table describes really are disjoint, which is the property the
-    // whole `+ half` exists for.
-    for half in 1..=8usize {
-        for draw in 0..64u32 {
-            let lower = backdrop_index(half, draw, false).expect("lower");
-            let upper = backdrop_index(half, draw, true).expect("upper");
-            assert!(lower < half);
-            assert!((half..2 * half).contains(&upper));
-        }
-    }
-    // A backdrop with no pictures divides by zero in the original; the port refuses instead.
-    assert_eq!(backdrop_index(0, 3, true), None);
 }

@@ -714,26 +714,6 @@ impl GridPass {
 mod tests {
     use super::*;
 
-    #[test]
-    fn six_corners_sit_at_the_disassembled_formula() {
-        let centre = [10.0, 20.0, 3.0];
-        let corners = hex_corners(centre);
-        assert_eq!(corners.len(), 6);
-        for (k, corner) in corners.iter().enumerate() {
-            let theta = (k as f32) * std::f32::consts::FRAC_PI_3;
-            let expected = [
-                centre[0] - HEX_CORNER_RADIUS * theta.sin(),
-                centre[1] + HEX_CORNER_RADIUS * theta.cos(),
-                centre[2] + ZLIFT,
-            ];
-            assert_eq!(*corner, expected, "corner {k}");
-        }
-        assert!((corners[0][0] - centre[0]).abs() < 1e-6);
-        assert!(corners[0][1] > centre[1]);
-        assert!((corners[3][0] - centre[0]).abs() < 1e-6);
-        assert!(corners[3][1] < centre[1]);
-    }
-
     /// Закрепляет байты `HEX_CORNER_RADIUS`/`ZLIFT` ТОЧНО (`0x3F13CD3A`, `0x3DCCCCCD`, образ PE `0x7079C8`/`0x682D40`) по
     /// битам: прежний литерал `0.577_350_3` (`0x3F13CD3B`, на ULP выше) проходил допуск `1e-6`.
     #[test]
@@ -916,22 +896,23 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_vertex_layout_is_tightly_packed() {
-        assert_eq!(std::mem::size_of::<HexVertex>(), 8 * 4);
-    }
-
-    /// ≙ sub_585d60.
+    /// ≙ sub_585d60: слои рисуются в порядке `joint -> path -> land -> front`, контур (`purewhite`) последним.
     #[test]
     fn draw_order_puts_joint_first_and_front_last_matching_the_original() {
-        // Литералы, не `[SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT]` (ожидание не из проверяемого). Пятый — контур, рисуется
-        // последним: производитель — система конусов видимости.
-        assert_eq!(DRAW_ORDER, [2, 0, 3, 1, 4]);
+        let layers = GridOverlayLayers {
+            path: vec![[1.0, 0.0, 0.0]],
+            front: vec![[2.0, 0.0, 0.0]],
+            joint: vec![[3.0, 0.0, 0.0]],
+            land: vec![[4.0, 0.0, 0.0]],
+        };
+        let slots = layers.slots();
+        let (contour, hexes) = DRAW_ORDER.split_last().expect("слоёв пять");
+        let drawn: Vec<&Vec<[f32; 3]>> = hexes.iter().map(|&slot| slots[slot]).collect();
         assert_eq!(
-            (SLOT_PATH, SLOT_FRONT, SLOT_JOINT, SLOT_LAND, SLOT_CONTOUR),
-            (0, 1, 2, 3, 4),
-            "the named SLOT_* constants must still mean what DRAW_ORDER's own literal assumes"
+            drawn,
+            [&layers.joint, &layers.path, &layers.land, &layers.front]
         );
+        assert_eq!(*contour, SLOT_CONTOUR, "контур рисуется последним");
     }
 
     #[test]

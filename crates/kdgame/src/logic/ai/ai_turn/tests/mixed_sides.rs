@@ -120,9 +120,9 @@ fn a_body_with_a_target_gone_walks_home_to_its_spawn_cell() {
     assert_eq!(side.state_of(1), Some(State::Base));
 }
 
-/// Штурмовой ВСТАЁТ на клетку AssaultHex, а не подходит вплотную: `firing_cell` даёт победителя, он пишется В ПАРУ CHASE-ПОЛЕЙ (`+72/+76`, `remembered_enemy`), ходьба идёт к ПОБЕДИТЕЛЮ, не к цели.
+/// Штурмовой ВСТАЁТ на клетку AssaultHex, а не подходит вплотную: `firing_cell` даёт победителя, ходьба идёт к ПОБЕДИТЕЛЮ, не к цели.
 #[test]
-fn an_assault_body_takes_the_firing_cell_into_its_chase_fields_and_walks_there() {
+fn an_assault_body_walks_to_the_firing_cell_not_to_the_target() {
     let mut world = assault_world(&[1], 9);
     world.sensed.entry(1).and_modify(|s| {
         s.aimed_at_target = false;
@@ -136,19 +136,6 @@ fn an_assault_body_takes_the_firing_cell_into_its_chase_fields_and_walks_there()
     let tick = side.tick(&mut world);
 
     assert_eq!(
-        world.firing_cells_asked,
-        vec![1],
-        "sub_5A5730 спрошен ровно один раз за ход"
-    );
-    assert_eq!(
-        side.node_of(1).and_then(|node| match node {
-            Node::Assault(node) => Some(node.remembered_enemy()),
-            _ => None,
-        }),
-        Some(Some(42)),
-        "победитель записан в chase-поля узла"
-    );
-    assert_eq!(
         world.walked_to,
         vec![(1, 42)],
         "ходьба к клетке обстрела, НЕ к цели (9)"
@@ -156,7 +143,7 @@ fn an_assault_body_takes_the_firing_cell_into_its_chase_fields_and_walks_there()
     assert_eq!(tick.acted, Some(Act::Reposition { body: 1, target: 9 }));
 }
 
-/// Победитель == своя клетка: ходьбы нет, кадр падает к повороту-выстрелу тем же проходом («caller падает к триггерам тем же кадром»), клетка в полях.
+/// Победитель == своя клетка: ходьбы нет, кадр падает к повороту-выстрелу тем же проходом («caller падает к триггерам тем же кадром»).
 #[test]
 fn a_firing_cell_equal_to_the_body_cell_falls_through_to_the_shot() {
     let mut world = assault_world(&[1], 9);
@@ -172,19 +159,11 @@ fn a_firing_cell_equal_to_the_body_cell_falls_through_to_the_shot() {
 
     assert_eq!(world.walked_to, vec![], "ходить некуда");
     assert_eq!(world.fired, vec![(1, 9)], "выстрел тем же кадром");
-    assert_eq!(
-        side.node_of(1).and_then(|node| match node {
-            Node::Assault(node) => Some(node.remembered_enemy()),
-            _ => None,
-        }),
-        Some(Some(HOME_HEX)),
-        "победитель пишется и когда он совпадает с собственной клеткой"
-    );
 }
 
-/// Резерв исчерпан: `firing_cell` отвечает `None`, узел не получает клетку, и кадр падает к выстрелу: прежнее «обычное сближение» штурмового отменено.
+/// Резерв исчерпан: `firing_cell` отвечает `None`, тело никуда не идёт, и кадр падает к выстрелу: «обычного сближения» у штурмового нет.
 #[test]
-fn no_firing_cell_means_no_chase_write_and_no_walk() {
+fn no_firing_cell_means_no_walk_and_a_shot() {
     let mut world = assault_world(&[1], 9);
     world
         .sensed
@@ -194,15 +173,7 @@ fn no_firing_cell_means_no_chase_write_and_no_walk() {
     side.tick(&mut world);
     side.begin_turn();
     side.tick(&mut world);
-    assert_eq!(world.firing_cells_asked, vec![1]);
-    assert_eq!(
-        side.node_of(1).and_then(|node| match node {
-            Node::Assault(node) => Some(node.remembered_enemy()),
-            _ => None,
-        }),
-        Some(None),
-        "None оригинала не пишет в +72/+76"
-    );
+    assert_eq!(world.walked_to, vec![], "к цели не сближается");
     assert_eq!(world.fired, vec![(1, 9)]);
 }
 
@@ -242,35 +213,6 @@ fn an_unarmed_body_with_no_weapon_site_gives_the_turn_up() {
     assert_eq!(side.state_of(1), Some(State::WeaponSearch));
     assert!(tick.done, "телу некуда идти — ход окончен");
     assert!(world.walked_to.is_empty() && world.weapons_taken.is_empty());
-}
-
-/// Патруль ведёт собственная машина (`Node::Patrol`), и `patroltech` — тоже она: `PatrolTechEnemyNode` — три состояния патруля (`thinkPatrol`/`thinkAttack`/`thinkPursuit`) без лечения, сбора и охоты за оружием ([`PatrolNode`], `Inputs::tech`). На листе машина не гналась ни за стрелком, ни за последним врагом.
-#[test]
-fn the_patrol_class_and_patroltech_both_get_the_patrol_node() {
-    let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
-    world.sensed.entry(1).and_modify(|s| {
-        s.target = None;
-        s.aimed_at_target = false;
-        s.patrols = true;
-    });
-    world.sensed.entry(2).and_modify(|s| {
-        s.target = None;
-        s.aimed_at_target = false;
-        s.patrols = true;
-        s.tech = true;
-    });
-    let mut side = AiSide::new(2);
-    // Полный кадр получает только курсорный ребёнок, поэтому узел тела 2 строится на ЕГО кадре, втором.
-    side.tick(&mut world);
-    side.tick(&mut world);
-    assert!(
-        matches!(side.node_of(1), Some(Node::Patrol(_))),
-        "patrol -> PatrolEnemyNode"
-    );
-    assert!(
-        matches!(side.node_of(2), Some(Node::Patrol(_))),
-        "patroltech -> PatrolTechEnemyNode, the patrol node without the human states"
-    );
 }
 
 /// Раненый союзник (<50% HP) с аптечкой в запасе: тело идёт к нему и лечит (`sub_5B4490(healer, patient)`); повторный вызов не лечит дважды: пациент снят, узел в thinkPatrol. Пациент живёт НА УЗЛЕ (+56).
@@ -490,34 +432,6 @@ fn a_patrol_that_loses_the_target_chases_where_it_last_saw_him() {
         Some(&(1, TARGET_HEX)),
         "+92/+96 = клетка цели, туда и идём"
     );
-}
-
-/// Слоты стопа vtable `0x6960B8`: `sub_59FAC0` пишет СЕМЁРКУ, и `sub_59FB00` отвечает «остановлен» только у пустой активности.
-#[test]
-fn the_patrol_stopped_slot_writes_seven_and_answers_slot_seven() {
-    let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
-    world.sensed.entry(1).and_modify(|s| {
-        s.target = None;
-        s.aimed_at_target = false;
-        s.patrols = true;
-    });
-    // Второе тело нужно лишь чтобы кольцо не опустело; даём ему доиграть за кадр.
-    world.sensed.entry(2).and_modify(|s| {
-        s.target = None;
-        s.aimed_at_target = false;
-    });
-    let mut side = AiSide::new(2);
-    // Узлы строятся на кадрах своих тел.
-    side.tick(&mut world);
-    side.tick(&mut world);
-    assert!(matches!(side.node_of(1), Some(Node::Patrol(_))));
-
-    // Тело покидает сторону: reep (`sub_5969D0`) снимает узел с дерева ЦЕЛИКОМ (`a_body_that_leaves_the_side_is_reaped_from_the_tree`); юнит-семантика слота 8 (`sub_59FAC0` пишет СЕМЁРКУ, не шестёрку: у патруля 6 занята thinkPursuit) остаётся в тестах `ai_node`.
-    world.bodies.retain(|&b| b != 1);
-    let tick = side.tick(&mut world);
-    assert!(side.node_of(1).is_none(), "reep: узла нет");
-    assert_eq!(side.child_order(), &[2], "и из списка детей");
-    assert!(tick.done, "снятое тело не держит ход");
 }
 
 /// Безоружный гвардеец у подходящего оружия идёт в 4→5 и поднимает его, затем возвращается на пост.

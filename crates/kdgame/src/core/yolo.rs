@@ -66,10 +66,15 @@ mod tests {
         set_thread_override(None);
     }
 
+    /// Ключ, включённый в реестре (`system.video.lightmaps` = 1 по умолчанию и тестами не трогается), без общего выключателя галкой не считается.
     #[test]
     fn a_function_flag_needs_the_master_switch() {
+        const ON_IN_REGISTRY: &str = "system.video.lightmaps";
+        assert!(crate::core::config::registry_flag(ON_IN_REGISTRY));
         set_thread_override(Some(false));
-        assert!(!flag(crate::core::config::HOVER_SOUNDS_KEY));
+        assert!(!flag(ON_IN_REGISTRY));
+        set_thread_override(Some(true));
+        assert!(flag(ON_IN_REGISTRY));
         set_thread_override(None);
     }
 

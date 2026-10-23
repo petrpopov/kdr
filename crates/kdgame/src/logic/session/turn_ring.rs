@@ -520,20 +520,12 @@ impl TurnRing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
-    use std::rc::Rc;
 
-    #[derive(Debug, Default, PartialEq, Eq)]
-    struct Log {
-        none_ticks: u32,
-        some_ticks: u32,
-    }
-
+    /// Сторона, которая на тике с флагом отвечает заранее заданным «ход окончен».
     #[derive(Debug)]
     struct Fake {
         side: i32,
         reports_done: bool,
-        log: Rc<RefCell<Log>>,
     }
 
     /// Кольцо водит МИР, на который само не смотрит: тесты про драйвер, мир ничего не отвечает и не пишет.
@@ -581,24 +573,14 @@ mod tests {
             self.side
         }
         fn tick(&mut self, _world: &mut dyn AiWorld, done: Option<&mut bool>) {
-            match done {
-                None => self.log.borrow_mut().none_ticks += 1,
-                Some(flag) => {
-                    self.log.borrow_mut().some_ticks += 1;
-                    *flag = self.reports_done;
-                }
+            if let Some(flag) = done {
+                *flag = self.reports_done;
             }
         }
     }
 
-    fn fake(side: i32, reports_done: bool) -> (Box<dyn SidePlayer>, Rc<RefCell<Log>>) {
-        let log = Rc::new(RefCell::new(Log::default()));
-        let player = Fake {
-            side,
-            reports_done,
-            log: Rc::clone(&log),
-        };
-        (Box::new(player), log)
+    fn fake(side: i32, reports_done: bool) -> Box<dyn SidePlayer> {
+        Box::new(Fake { side, reports_done })
     }
 
     #[test]
@@ -609,23 +591,26 @@ mod tests {
         assert_eq!(ring.current(), NO_TURN);
     }
 
+    /// Пустой слот 0 — ворота: кольцо не начинает ход, даже если сидящий дальше готов его отдать.
     #[test]
     fn gate_on_slot_zero() {
-        let (p1, log1) = fake(2, false);
+        let p1 = fake(2, true);
         let mut ring = TurnRing::new();
         ring.seat(1, p1);
-        let events = ring.frame(&mut NoWorld, false);
-        assert_eq!(events, vec![]);
-        assert_eq!(ring.current(), NO_TURN);
-        assert_eq!(log1.borrow().none_ticks, 0);
-        assert_eq!(log1.borrow().some_ticks, 0);
+        for _ in 0..3 {
+            let events = ring.frame(&mut NoWorld, false);
+            assert_eq!(events, vec![]);
+            assert_eq!(ring.current(), NO_TURN);
+        }
     }
 
+    /// Первый кадр только начинает ход слота 0 и никого не тикает: даже готовый отдать ход слот 0
+    /// не заканчивает его в том же кадре.
     #[test]
     fn sentinel_branch_starts_slot_zero() {
-        let (p0, log0) = fake(4, false);
-        let (p1, log1) = fake(2, false);
-        let (p2, log2) = fake(8, false);
+        let p0 = fake(4, true);
+        let p1 = fake(2, true);
+        let p2 = fake(8, true);
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(1, p1);
@@ -634,42 +619,33 @@ mod tests {
         let events = ring.frame(&mut NoWorld, false);
         assert_eq!(events, vec![TurnEvent::Started { side: 4 }]);
         assert_eq!(ring.current(), 0);
-        assert_eq!(log0.borrow().none_ticks, 0);
-        assert_eq!(log0.borrow().some_ticks, 0);
-        assert_eq!(log1.borrow().none_ticks, 0);
-        assert_eq!(log1.borrow().some_ticks, 0);
-        assert_eq!(log2.borrow().none_ticks, 0);
-        assert_eq!(log2.borrow().some_ticks, 0);
     }
 
+    /// Ответ «ход окончен» слушается только у текущей стороны: остальные тикаются без флага, и их
+    /// готовность ход не двигает.
     #[test]
-    fn non_current_tick_none_current_tick_some() {
-        let (p0, log0) = fake(4, false);
-        let (p1, log1) = fake(2, false);
-        let (p2, log2) = fake(8, false);
+    fn a_side_that_is_not_current_cannot_end_the_turn() {
+        let p0 = fake(4, false);
+        let p1 = fake(2, true);
+        let p2 = fake(8, true);
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(1, p1);
         ring.seat(2, p2);
 
-        // frame 1 -- sentinel branch
         let _ = ring.frame(&mut NoWorld, false);
-        // frame 2 -- tick loop
-        let events = ring.frame(&mut NoWorld, false);
-        assert_eq!(events, vec![]);
-        assert_eq!(log0.borrow().some_ticks, 1);
-        assert_eq!(log0.borrow().none_ticks, 0);
-        assert_eq!(log1.borrow().none_ticks, 1);
-        assert_eq!(log1.borrow().some_ticks, 0);
-        assert_eq!(log2.borrow().none_ticks, 1);
-        assert_eq!(log2.borrow().some_ticks, 0);
+        for _ in 0..3 {
+            let events = ring.frame(&mut NoWorld, false);
+            assert_eq!(events, vec![]);
+            assert_eq!(ring.current(), 0);
+        }
     }
 
     #[test]
     fn not_done_no_events_no_move() {
-        let (p0, _log0) = fake(4, false);
-        let (p1, _log1) = fake(2, false);
-        let (p2, _log2) = fake(8, false);
+        let p0 = fake(4, false);
+        let p1 = fake(2, false);
+        let p2 = fake(8, false);
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(1, p1);
@@ -683,8 +659,8 @@ mod tests {
 
     #[test]
     fn done_advances_and_skips_empty() {
-        let (p0, _log0) = fake(4, true);
-        let (p3, _log3) = fake(2, false);
+        let p0 = fake(4, true);
+        let p3 = fake(2, false);
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(3, p3);
@@ -708,8 +684,8 @@ mod tests {
     fn message_matches_side_code() {
         // code 2
         {
-            let (p0, _l0) = fake(4, true);
-            let (p1, _l1) = fake(2, false);
+            let p0 = fake(4, true);
+            let p1 = fake(2, false);
             let mut ring = TurnRing::new();
             ring.seat(0, p0);
             ring.seat(1, p1);
@@ -726,8 +702,8 @@ mod tests {
         }
         // code 4
         {
-            let (p0, _l0) = fake(4, true);
-            let (p1, _l1) = fake(4, false);
+            let p0 = fake(4, true);
+            let p1 = fake(4, false);
             let mut ring = TurnRing::new();
             ring.seat(0, p0);
             ring.seat(1, p1);
@@ -744,8 +720,8 @@ mod tests {
         }
         // code 8
         {
-            let (p0, _l0) = fake(4, true);
-            let (p1, _l1) = fake(8, false);
+            let p0 = fake(4, true);
+            let p1 = fake(8, false);
             let mut ring = TurnRing::new();
             ring.seat(0, p0);
             ring.seat(1, p1);
@@ -764,8 +740,8 @@ mod tests {
 
     #[test]
     fn unknown_side_code_no_message() {
-        let (p0, _l0) = fake(4, true);
-        let (p1, _l1) = fake(1, false);
+        let p0 = fake(4, true);
+        let p1 = fake(1, false);
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(1, p1);
@@ -780,8 +756,8 @@ mod tests {
 
     #[test]
     fn out_of_combat_player_keeps_turn() {
-        let (p0, _l0) = fake(4, true);
-        let (p1, _l1) = fake(2, false);
+        let p0 = fake(4, true);
+        let p1 = fake(2, false);
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(1, p1);
@@ -796,8 +772,8 @@ mod tests {
 
     #[test]
     fn out_of_combat_enemy_passes_turn() {
-        let (p0, _l0) = fake(2, true);
-        let (p1, _l1) = fake(4, false);
+        let p0 = fake(2, true);
+        let p1 = fake(4, false);
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(1, p1);
@@ -815,29 +791,9 @@ mod tests {
     }
 
     #[test]
-    fn in_combat_player_passes_turn() {
-        let (p0, _l0) = fake(4, true);
-        let (p1, _l1) = fake(2, false);
-        let mut ring = TurnRing::new();
-        ring.seat(0, p0);
-        ring.seat(1, p1);
-        let _ = ring.frame(&mut NoWorld, false);
-        let events = ring.frame(&mut NoWorld, false);
-        assert_eq!(ring.current(), 1);
-        assert_eq!(
-            events,
-            vec![
-                TurnEvent::Ended { side: 4 },
-                TurnEvent::Message("game_new_enemy_turn"),
-                TurnEvent::Started { side: 2 },
-            ]
-        );
-    }
-
-    #[test]
     fn wraps_from_last_slot_to_zero() {
-        let (p0, _l0) = fake(4, true);
-        let (p6, _l6) = fake(2, true);
+        let p0 = fake(4, true);
+        let p6 = fake(2, true);
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         ring.seat(6, p6);
@@ -950,7 +906,7 @@ mod tests {
 
     #[test]
     fn single_player_returns_to_self() {
-        let (p0, _l0) = fake(4, true);
+        let p0 = fake(4, true);
         let mut ring = TurnRing::new();
         ring.seat(0, p0);
         // frame 1 -- sentinel

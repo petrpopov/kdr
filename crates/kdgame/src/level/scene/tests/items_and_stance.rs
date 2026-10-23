@@ -827,7 +827,7 @@ fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
     };
     let mut ctx = crate::testkit::ctx();
     scene.debug_pin_combat_mode(Some(false));
-    let ((x, y), _) = H_HOUSE_HEX_POINTS[0];
+    let ((x, y), _) = h_house_hex_points(&mut scene, &mut ctx)[0];
 
     move_mouse(&mut scene, &mut ctx, x, y);
     scene.on_event(mouse_event(true), &mut ctx);

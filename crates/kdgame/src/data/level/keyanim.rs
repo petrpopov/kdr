@@ -282,10 +282,9 @@ mod tests {
         assert_eq!(start.0[3], 0.0, "affine last column, top");
         assert_eq!(start.0[15], 1.0, "affine last column, bottom");
         let mid = tracks.sample_matrix(0.5);
-        let [w, _, _, z] = tracks.sample_rotation(0.5);
         // Slerp на полпути: 45° вокруг Z. Знаки `sub_4B0EA0`: m[1]=2xy-2wz (здесь отрицателен), m[4]=2xy+2wz (положителен).
-        let expected_c = (w * w - z * z).abs();
-        let expected_s = (2.0 * w * z).abs();
+        let half_turn = std::f32::consts::FRAC_PI_4;
+        let (expected_c, expected_s) = (half_turn.cos(), half_turn.sin());
         assert!((mid.0[0] - expected_c).abs() < 1e-4, "m[0] {}", mid.0[0]);
         assert!((mid.0[1] + expected_s).abs() < 1e-4, "m[1] {}", mid.0[1]);
         assert!((mid.0[4] - expected_s).abs() < 1e-4, "m[4] {}", mid.0[4]);

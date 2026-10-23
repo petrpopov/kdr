@@ -113,13 +113,6 @@ impl CursorManager {
         self as u8
     }
 
-    /// Обратное к [`Self::index`]; `None` за тринадцатью элементами массива.
-    #[must_use]
-    #[cfg(test)]
-    pub fn from_index(index: u8) -> Option<Self> {
-        Self::ALL.get(index as usize).copied()
-    }
-
     /// [`CursorKind`], который `test` менеджера пишет в снимок кадра, когда ПРИНИМАЕТ. Слот 2 делает двойную работу: один вызов и отвечает «можно ли действовать»,
     /// и рисует картинку с четырьмя строками подсказки. `None` — разведка не прочла определённого писателя, вызывающий оставляет умолчание снимка ([`CursorKind::Normal`]), не выдумывая.
     #[must_use]
@@ -606,18 +599,6 @@ mod tests {
         ENEMY,
         FRIEND,
     ];
-
-    #[test]
-    fn the_array_is_thirteen_managers_and_the_index_is_the_originals_own() {
-        assert_eq!(CursorManager::ALL.len(), 13);
-        for (index, manager) in CursorManager::ALL.into_iter().enumerate() {
-            assert_eq!(manager.index() as usize, index);
-            assert_eq!(CursorManager::from_index(index as u8), Some(manager));
-        }
-        assert_eq!(CursorManager::from_index(13), None);
-        // Индекс НОЛЬ, во что разрешается наведение на себя.
-        assert_eq!(CursorManager::from_index(0), Some(CursorManager::Null));
-    }
 
     #[test]
     fn over_the_ui_beats_everything_including_every_modifier() {

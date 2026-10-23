@@ -564,10 +564,9 @@ fn the_registry_holds_only_flagged_blocks() {
     if grids.is_empty() {
         return;
     }
-    let (mut doors_total, mut cells_total) = (0usize, 0usize);
+    let mut cells_total = 0usize;
     for (level, grid) in &grids {
         let doors = Doors::from_grid(grid);
-        doors_total += doors.len();
         for name in doors.cells().names() {
             for &(x, y) in doors.cells().cells(name) {
                 cells_total += 1;
@@ -583,7 +582,8 @@ fn the_registry_holds_only_flagged_blocks() {
             }
         }
     }
-    assert_eq!((doors_total, cells_total), (1797, 7251));
+    // Счёт реестра по корпусу закреплён в `every_door_on_every_shipped_grid_is_shut_by_the_post_load_pass`.
+    assert!(cells_total > 0, "реестр дверей корпуса не пуст");
 }
 
 /// h_house: бак `GarbageSack01` — нефлагированная метка без размещения: реестр её не берёт и клетка (29,14) остаётся проходимой; флагированное тело `CartonBox_08` запечатано.

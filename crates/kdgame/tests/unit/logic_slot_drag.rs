@@ -10,7 +10,7 @@ use kdgame::logic::items::{
 };
 use kdgame::logic::slot_drag::{drop_into, take, DropOutcome, Held, LoadRefusal, TakeOutcome};
 use kdgame::logic::slot_view::{SlotGroupView, SlotItem, SlotLayout};
-use kdgame::logic::slots::{self, EquipCosts, Placed, Refusal, SlotTable, Source, Taker};
+use kdgame::logic::slots::{self, Placed, Refusal, SlotTable, Taker};
 
 const SLOT_FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
 S_BAG\t0\t0\t3\t3\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n\
@@ -114,8 +114,8 @@ fn taker_ok() -> Taker {
     }
 }
 
-/// Сброс в свободную ячейку кладёт предмет в неё и списывает РОВНО `slots::mp_cost(...)` очков --
-/// число сверено отдельным вызовом, а не константой из головы.
+/// Сброс в свободную ячейку кладёт предмет в неё и списывает цену надевания импланта (`9`); вес с
+/// курсора не добавляется — предмет взят не с земли.
 #[test]
 fn dropping_into_a_free_cell_spends_exactly_mp_cost() {
     let table = table();
@@ -142,21 +142,12 @@ fn dropping_into_a_free_cell_spends_exactly_mp_cost() {
         &taker_ok(),
         false,
     );
-    let expected = slots::mp_cost(
-        Source::Held,
-        Group::Implants.code(),
-        slots::kind::IMPLANT,
-        0.0,
-        EquipCosts {
-            implant: 9,
-            ..EquipCosts::default()
-        },
-        false,
-        kdgame::logic::unit_inv::UnitInvExtra::IMAGE.pick_up_mps_per_kg,
-    );
     match outcome {
         DropOutcome::Placed { slot, mp_spent, .. } => {
-            assert_eq!(mp_spent, expected);
+            assert_eq!(
+                mp_spent, 9,
+                "надеть имплант с курсора стоит его mp_to_activate"
+            );
             assert_eq!(
                 inventory.slot(slot),
                 Some(&Carried::Implant("amp".to_owned()))

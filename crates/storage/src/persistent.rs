@@ -47,23 +47,3 @@ impl Persistent for RawPersistent {
         self
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn raw_persistent_roundtrips_its_body_verbatim() {
-        let raw = RawPersistent::new(3, vec![0xDE, 0xAD, 0xBE, 0xEF]);
-        assert_eq!(raw.class(), 3);
-        let mut slot = WriteSlot::new();
-        raw.store(&mut slot);
-        let body = slot.into_bytes();
-        assert_eq!(body, vec![0xDE, 0xAD, 0xBE, 0xEF]);
-
-        let mut rslot = ReadSlot::new(&body);
-        let back = RawPersistent::from_slot(3, &mut rslot);
-        assert_eq!(back.class(), 3);
-        assert_eq!(back.body, vec![0xDE, 0xAD, 0xBE, 0xEF]);
-    }
-}

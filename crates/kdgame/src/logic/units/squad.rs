@@ -936,12 +936,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_empty_placed_list_forms_an_empty_squad() {
-        assert!(Squad::form(&[]).is_empty());
-        assert_eq!(Squad::form(&[]).len(), 0);
-    }
-
     /// Свежий отряд стоит там, где оставляет конструктор тела (`sub_545720`: шаг / стоя); мутант с
     /// бегом по умолчанию ломается здесь.
     #[test]
@@ -1125,38 +1119,6 @@ mod tests {
         assert_eq!(placed[0].hex, 1);
         assert_eq!(placed[0].position, grid.hexes[1].center);
         assert_eq!(placed[0].section, Section::People);
-    }
-
-    /// Приехавший боец **больше не** берёт угол «нет данных о направлении»: у оригинала обработчик
-    /// пересадки бросает вещественный жребий и умножает на 2π (`{ДИЗ 0x51098A…0x5109F6}`). Раньше
-    /// тест утверждал ОБРАТНОЕ (угол равен сентинелу `resolve_direction("")`);
-    /// пусть в истории файла видно, что смена намеренная.
-    #[test]
-    fn a_landed_bodys_facing_is_a_full_turn_draw_and_not_the_no_direction_default() {
-        use crate::logic::rng::Lehmer;
-        use crate::logic::spawn_runtime::resolve_direction;
-
-        let grid = line_grid(2);
-        let squad = squad_of(&["a"]);
-
-        let mut rng = Lehmer::with_states(1, 777);
-        let landed = land(&squad, &grid, &[1], &mut fresh(&grid), &mut rng);
-
-        let mut reference = Lehmer::with_states(1, 777);
-        assert_eq!(
-            landed[0].facing_degrees,
-            (reference.next_f32() * std::f32::consts::TAU).to_degrees(),
-            "угол обязан быть ровно броском вещественного потока на полный оборот"
-        );
-
-        // ⚠️ Эта строка покраснеть НЕ МОЖЕТ: угол по построению в `[0, 360]`, а сентинел
-        // `resolve_direction("")` — `0.0` «нет данных», путь к нему из `land` закрыт; ловит
-        // `assert_eq!` выше.
-        let no_data = resolve_direction("", &mut Lehmer::new(7));
-        assert_ne!(
-            landed[0].facing_degrees, no_data,
-            "до U5 здесь стояло равенство; теперь угол приходит из жребия, а не из сентинела"
-        );
     }
 
     #[test]

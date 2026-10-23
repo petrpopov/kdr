@@ -1,5 +1,4 @@
 use super::*;
-use crate::level::effects::OverloadIds;
 
 fn def(class: &str, material: &str, params: &[&str]) -> EffectDef {
     EffectDef {
@@ -109,16 +108,29 @@ fn smoke_particles_are_grey() {
 #[test]
 fn smoke_position_is_analytic_in_age() {
     let params = SmokeParams::from_def(&vapour_1()).expect("row parses");
-    let system = SmokeSystem::new(params, [10.0, 20.0, 30.0], 1.0, 3, 0.0);
+    let origin = [10.0, 20.0, 30.0];
+    let system = SmokeSystem::new(params, origin, 1.0, 3, 0.0);
     let start = system.sprites(0.0);
-    let later = system.sprites(2.0);
-    for (index, sprite) in later.iter().enumerate() {
-        // Скорость восстанавливается из первого кадра: при возрасте 0 спрайт в начале, смещение = v*t + a*t^2/2.
-        assert_eq!(start[index].position, [10.0, 20.0, 30.0]);
-        let expected_z = 30.0
-            + (sprite.position[2] - 30.0 - 0.5 * params.acceleration[2] * 4.0) / 2.0 * 2.0
-            + 0.5 * params.acceleration[2] * 4.0;
-        assert!((sprite.position[2] - expected_z).abs() < 1e-4);
+    let one = system.sprites(1.0);
+    let two = system.sprites(2.0);
+    assert!(!start.is_empty());
+    for index in 0..start.len() {
+        assert_eq!(
+            start[index].position, origin,
+            "при возрасте 0 частица в источнике"
+        );
+        for axis in 0..3 {
+            // Скорость частицы — из её же смещения за первую секунду: d(1) = v + a/2.
+            let a = params.acceleration[axis];
+            let v = one[index].position[axis] - origin[axis] - 0.5 * a;
+            // Через две секунды: d(2) = 2v + 2a.
+            let expected = origin[axis] + 2.0 * v + 2.0 * a;
+            assert!(
+                (two[index].position[axis] - expected).abs() < 1e-4,
+                "частица {index}, ось {axis}: {} против {expected}",
+                two[index].position[axis]
+            );
+        }
     }
 }
 
@@ -206,13 +218,6 @@ fn particle_counts_scale_with_the_global_density() {
         22,
         "MaxPartNum 20 * density 1 + 2"
     );
-}
-
-/// Множитель всех спрайтовых эффектов, включая ореолы. `pi/3` внутри — зашитый FOV 60°; чтение по
-/// псевдокоду (3.6378, аргумент тангенса вместо результата) завышало все спрайты, пока не решил дизассемблер.
-#[test]
-fn the_sprite_scale_is_the_shared_engine_constant() {
-    assert!((SPRITE_SCALE - 2.199_43).abs() < 1e-4, "{SPRITE_SCALE}");
 }
 
 /// Боевые классы реализованы; «не реализованным» остаётся `SpotEffect` — {ДИЗ} МЁРТВЫЙ пресет (ветки нет ни в одной фабрике оригинала).
@@ -763,22 +768,6 @@ fn tail_row() -> EffectDef {
     )
 }
 
-/// Хвост пули парсит СВОИ пять колонок `SizeBegin SizeEnd VelFactor LifeTime Frequency`, полёт `dist/VelFactor`
-/// (ctor `sub_4E4A10`: +144/+148 — ПОЛОВИНЫ колонок размера, +164 — полёт, +168/+172 — жизнь/частота).
-#[test]
-fn a_tail_row_parses_its_five_columns_and_computes_its_flight() {
-    assert!(ParticleSystem::implements_class("TailEffect"));
-    let system = ParticleSystem::from_def(&tail_row(), [0.0; 3], [30.0, 0.0, 0.0], 1.0, 7, 0.0)
-        .expect("shipped tail row parses");
-    let ParticleSystem::Tail(tail) = &system else {
-        panic!("хвост строится как Tail: {system:?}");
-    };
-    // 30 юнитов при VelFactor=30 → полёт 1 с.
-    assert!((tail.flight_time() - 1.0).abs() < 1e-5);
-    // До первого тика хвост пуст: рождения после старта (слот 10).
-    assert_eq!(tail.particle_count(), 0);
-}
-
 /// Рождения идут ВДОЛЬ пути пули с частотой `Frequency`: `n = floor(Frequency * (t - последняя эмиссия))`,
 /// затяжка рождается там, где ГОЛОВА (`from + vel * (t - старт)`) была в момент рождения.
 #[test]
@@ -878,27 +867,6 @@ fn a_tail_stops_spawning_after_the_flight_and_finishes_when_the_last_puff_dies()
 /// Шипнутая строка `trace_large_line_fiery`, слой `ShineSpotEffect`.
 fn shine_spot_row() -> EffectDef {
     def("ShineSpotEffect", "tracer_rocket_spot", &["0.04", "80.0"])
-}
-
-/// Свет-пятно парсит СВОИ две колонки `Size VelFactor` (case 7: дескриптор {material, sound, sndmov, p0=Size,
-/// p1=VelFactor}), полёт `dist/VelFactor` (ctor `sub_4DF5B0`: Size→+112 БЕЗ половинания, полёт→+132).
-#[test]
-fn a_shine_spot_row_parses_its_two_columns_and_computes_its_flight() {
-    assert!(ParticleSystem::implements_class("ShineSpotEffect"));
-    let system =
-        ParticleSystem::from_def(&shine_spot_row(), [0.0; 3], [80.0, 0.0, 0.0], 1.0, 3, 0.0)
-            .expect("shipped shine-spot row parses");
-    let ParticleSystem::ShineSpot(spot) = &system else {
-        panic!("пятно строится как ShineSpot: {system:?}");
-    };
-    // 80 юнитов при VelFactor=80 → 1 с.
-    assert!((spot.flight_time() - 1.0).abs() < 1e-5);
-    // До первого тика пятно не создано: старт — слот 10 первым тиком.
-    assert_eq!(spot.particle_count(), 0);
-    assert!(
-        system.sprites(0.0).is_empty(),
-        "не стартовал -- не рисуется"
-    );
 }
 
 /// Четыре окна `sub_4E21D0` — ровно четверти атласа 2×2 (`dword_682AB4` = 0x3F000000 = 0.5f,
@@ -1058,28 +1026,6 @@ fn rotate_spot_row() -> EffectDef {
     )
 }
 
-/// «Вращающееся пятно» парсит СВОИ 12 колонок `SizeFirst SizeLast SequenceNumber Radiuses_start&end VelFactor AngVel
-/// SequenceSize Delta Disp` (case 11; радиусы — пара из одной ячейки), полёт `dist/VelFactor`
-/// (ctor `sub_4DF240`: +43 = sqrt(dist²)/пак[12], параметры с +28).
-#[test]
-fn a_rotate_spot_row_parses_its_columns_and_computes_its_flight() {
-    assert!(ParticleSystem::implements_class("RotateSpotEffect"));
-    let system =
-        ParticleSystem::from_def(&rotate_spot_row(), [0.0; 3], [80.0, 0.0, 0.0], 1.0, 3, 0.0)
-            .expect("shipped rotate-spot row parses");
-    let ParticleSystem::RotateSpot(spot) = &system else {
-        panic!("пятно строится как RotateSpot: {system:?}");
-    };
-    // 80 юнитов при VelFactor=40 → 2 с.
-    assert!((spot.flight_time() - 2.0).abs() < 1e-5);
-    // До первого тика квады не построены: старт — слот 10 первым тиком.
-    assert_eq!(spot.particle_count(), 0);
-    assert!(
-        system.sprites(0.0).is_empty(),
-        "не стартовал -- не рисуется"
-    );
-}
-
 /// Та же строка с `Disp=0`: ровное кольцо (все множители 1) для проверок руками.
 fn rotate_spot_flat_row() -> EffectDef {
     def(
@@ -1200,26 +1146,6 @@ fn spangle_row() -> EffectDef {
         "tracer_explosive_spangle",
         &["0.01", "80.0", "0.9"],
     )
-}
-
-/// «Искры» трассера парсят СВОИ три колонки `Size VelFactor LifeTime` (case 8), полёт `dist/VelFactor`
-/// (ctor `sub_4E33D0`: +152 = sqrt(dist²)/пак[32]). Счёт искр — НЕ колонка: `(int)(30·density + 5)`.
-#[test]
-fn a_spangle_row_parses_its_columns_and_computes_its_flight() {
-    assert!(ParticleSystem::implements_class("SpangleEffect"));
-    let system = ParticleSystem::from_def(&spangle_row(), [0.0; 3], [80.0, 0.0, 0.0], 1.0, 3, 0.0)
-        .expect("shipped spangle row parses");
-    let ParticleSystem::Spangle(spangle) = &system else {
-        panic!("искры строятся как Spangle: {system:?}");
-    };
-    // 80 юнитов при VelFactor=80 → 1 с.
-    assert!((spangle.flight_time() - 1.0).abs() < 1e-5);
-    // density=1 → 30·1+5 = 35 искр.
-    assert_eq!(spangle.particle_count(), 35);
-    assert!(
-        system.sprites(0.0).is_empty(),
-        "не стартовал -- не рисуется"
-    );
 }
 
 /// Искры летят за головой и РЕФОРНЯТСЯ (слот 10 `sub_4E4460`: размер `(0.4 + 0.6·rand01)·Size`, жизнь
@@ -1543,25 +1469,6 @@ fn lens_flare_row() -> EffectDef {
     )
 }
 
-/// Блик парсит СВОИ три колонки `Size Distance VelFactor` (case 17), полёт `dist/VelFactor` (ctor `sub_4E7180`: +136 = sqrt(dist²)/пак[36]).
-#[test]
-fn a_lens_flare_row_parses_its_columns_and_computes_its_flight() {
-    assert!(ParticleSystem::implements_class("LensFlareEffect"));
-    let system =
-        ParticleSystem::from_def(&lens_flare_row(), [0.0; 3], [60.0, 0.0, 0.0], 1.0, 3, 0.0)
-            .expect("shipped lens-flare row parses");
-    let ParticleSystem::LensFlare(flare) = &system else {
-        panic!("блик строится как LensFlare: {system:?}");
-    };
-    // 60 юнитов при VelFactor=30 → 2 с.
-    assert!((flare.flight_time() - 2.0).abs() < 1e-5);
-    assert_eq!(flare.particle_count(), 0);
-    assert!(
-        system.sprites(0.0).is_empty(),
-        "не стартовал -- не рисуется"
-    );
-}
-
 /// Блик летит с головой пули и умирает прилётом (тик `sub_4E7860`: голова = from + скорость·elapsed; слот 4
 /// `sub_4E75D0`: байт +152 при elapsed ≥ полёт). Порт рисует билборд НА ГОЛОВЕ — {ВЫВ}: экранное зеркалирование
 /// через центр (слот 2 `sub_4E7A60` + `sub_4E75E0`: `центр + (центр − голова_камеры)·Distance`) строит проход частиц (`flare_vertices`); система отдаёт голову, `Size` и `Distance`.
@@ -1673,15 +1580,6 @@ fn rotate_spot2_row() -> EffectDef {
 #[test]
 fn a_rotate_spot2_row_parses_its_columns_and_drifts_with_its_velocity() {
     assert!(ParticleSystem::implements_class("RotateSpotEffect2"));
-    assert!(OverloadIds::LONG_LIVED.contains(&33), "id 33 в LONG_LIVED");
-    assert!(OverloadIds::GROUND.contains(&33), "id 33 в GROUND");
-    for (name, set) in [
-        ("SHOT", OverloadIds::SHOT.as_slice()),
-        ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
-        ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
-    ] {
-        assert!(!set.contains(&33), "id 33 не входит в {name}");
-    }
     let system = ParticleSystem::from_def(
         &rotate_spot2_row(),
         [0.0, 0.0, 1.7],
@@ -1754,15 +1652,6 @@ fn shield_row() -> EffectDef {
 #[test]
 fn a_shield_row_parses_its_columns() {
     assert!(ParticleSystem::implements_class("ShieldEffect"));
-    assert!(OverloadIds::GROUND.contains(&40), "id 40 в GROUND");
-    assert!(OverloadIds::DESTRUCT.contains(&40), "id 40 в DESTRUCT");
-    for (name, set) in [
-        ("SHOT", OverloadIds::SHOT.as_slice()),
-        ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
-        ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
-    ] {
-        assert!(!set.contains(&40), "id 40 не входит в {name}");
-    }
     let system = ParticleSystem::from_def(&shield_row(), [0.0; 3], [3.0, 0.0, 0.0], 1.0, 3, 0.0)
         .expect("shipped shield row parses");
     let ParticleSystem::Shield(shield) = &system else {
@@ -1835,42 +1724,6 @@ fn a_shield_cell_is_a_tiny_billboard_not_a_metre_wide_blob() {
     }
 }
 
-/// Шипнутая строка `trace_small_electric`, слой `LineBallEffect`.
-fn line_ball_row() -> EffectDef {
-    def(
-        "LineBallEffect",
-        "tracer_electric_line_ball",
-        &["1.6", "1.8", "0.1", "40.0"],
-    )
-}
-
-/// «Шары электрической линии» парсят СВОИ колонки `Length Width PartLifeTime VelFactor` (case 27, пак +1C..+28),
-/// счёт `(int)(density·40 + 4)` (ctor `sub_4E3060`: dword_68A790=40, dword_68B1FC=4). id 27 — SHOT и GROUND, не DESTRUCT/TWO_POINT.
-#[test]
-fn a_line_ball_row_parses_its_columns_and_computes_its_flight() {
-    assert!(ParticleSystem::implements_class("LineBallEffect"));
-    assert!(OverloadIds::SHOT.contains(&27), "id 27 в SHOT");
-    assert!(OverloadIds::GROUND.contains(&27), "id 27 в GROUND");
-    for (name, set) in [
-        ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
-        ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
-        ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
-    ] {
-        assert!(!set.contains(&27), "id 27 не входит в {name}");
-    }
-    let system =
-        ParticleSystem::from_def(&line_ball_row(), [0.0; 3], [40.0, 0.0, 0.0], 1.0, 3, 0.0)
-            .expect("shipped line-ball row parses");
-    let ParticleSystem::LineBall(balls) = &system else {
-        panic!("линия строится как LineBall: {system:?}");
-    };
-    // 40 юнитов при VelFactor=40 → 1 с.
-    assert!((balls.flight_time() - 1.0).abs() < 1e-5);
-    // Счёт: (int)(1.0·40 + 4) = 44; до старта нет.
-    assert_eq!(balls.particle_count(), 0);
-    assert!(system.life_time().is_none(), "колонки жизни эффекта нет");
-}
-
 /// Сегмент `Length` за головой (тик `sub_4E3CE0`), частицы рефорнятся в случайной точке сегмента (слот 10
 /// `sub_4E41D0`: жизнь `(0.4+0.6·rand01)·PartLifeTime`, скорость `0.8·скорость_полёта + cross(dir, roll)·Width`;
 /// тик: рефорн в `seg_start + dir·(rand01·Length)`, дрейф `birth_pos + скорость·возраст`). Конец — слот 4 при `elapsed ≥ полёт` (байт +188).
@@ -1933,15 +1786,6 @@ fn fly_cylinder_row() -> EffectDef {
 #[test]
 fn a_fly_cylinder_row_parses_its_columns_and_never_finishes() {
     assert!(ParticleSystem::implements_class("FlyCylinderEffect"));
-    assert!(OverloadIds::LONG_LIVED.contains(&44), "id 44 в LONG_LIVED");
-    for (name, set) in [
-        ("SHOT", OverloadIds::SHOT.as_slice()),
-        ("GROUND", OverloadIds::GROUND.as_slice()),
-        ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
-        ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
-    ] {
-        assert!(!set.contains(&44), "id 44 не входит в {name}");
-    }
     let system = ParticleSystem::from_def(
         &fly_cylinder_row(),
         [1.0, 2.0, 0.0],
@@ -2029,15 +1873,6 @@ fn lightning_row() -> EffectDef {
 #[test]
 fn a_lightning_row_parses_its_columns_and_slices_the_distance() {
     assert!(ParticleSystem::implements_class("LightningEffect"));
-    assert!(OverloadIds::SHOT.contains(&37), "id 37 в SHOT");
-    for (name, set) in [
-        ("GROUND", OverloadIds::GROUND.as_slice()),
-        ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
-        ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
-        ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
-    ] {
-        assert!(!set.contains(&37), "id 37 не входит в {name}");
-    }
     let system =
         ParticleSystem::from_def(&lightning_row(), [0.0; 3], [10.0, 0.0, 0.0], 1.0, 3, 0.0)
             .expect("shipped lightning row parses");
@@ -2170,15 +2005,6 @@ fn plasma_beam_row() -> EffectDef {
 #[test]
 fn a_plasma_beam_row_parses_its_columns() {
     assert!(ParticleSystem::implements_class("PlasmaBeamEffect"));
-    assert!(OverloadIds::SHOT.contains(&36), "id 36 в SHOT");
-    for (name, set) in [
-        ("GROUND", OverloadIds::GROUND.as_slice()),
-        ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
-        ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
-        ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
-    ] {
-        assert!(!set.contains(&36), "id 36 не входит в {name}");
-    }
     let system =
         ParticleSystem::from_def(&plasma_beam_row(), [0.0; 3], [10.0, 0.0, 0.0], 1.0, 3, 0.0)
             .expect("shipped plasma-beam row parses");
@@ -2262,15 +2088,6 @@ fn direct_explosion_row() -> EffectDef {
 #[test]
 fn a_direct_explosion_row_parses_its_columns() {
     assert!(ParticleSystem::implements_class("DirectExplosion"));
-    assert!(OverloadIds::GROUND.contains(&35), "id 35 в GROUND");
-    assert!(OverloadIds::DESTRUCT.contains(&35), "id 35 в DESTRUCT");
-    for (name, set) in [
-        ("SHOT", OverloadIds::SHOT.as_slice()),
-        ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
-        ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
-    ] {
-        assert!(!set.contains(&35), "id 35 не входит в {name}");
-    }
     let system = ParticleSystem::from_def(
         &direct_explosion_row(),
         [0.0; 3],

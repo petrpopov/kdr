@@ -89,20 +89,6 @@ fn left_align_is_inverted_and_always_busy_is_a_count() {
     );
 }
 
-/// `unlimited` переопределяет `one_item`, а не наоборот.
-#[test]
-fn hands_is_one_item_and_ground_is_unlimited() {
-    let table = slots();
-    assert_eq!(
-        table.get("S_HANDS").expect("S_HANDS").capacity,
-        Capacity::OneItem
-    );
-    assert_eq!(
-        table.get("S_GROUND").expect("S_GROUND").capacity,
-        Capacity::Unlimited
-    );
-}
-
 /// У рюкзака навсегда занят прямоугольник `0,0,21,6`: свободна Г-образная зона в 164 ячейки
 /// из 290.
 #[test]
@@ -393,10 +379,27 @@ fn both_screens_bind_every_row_to_a_real_strategy() {
     for (name, id, _) in TRADE_SLOT_BINDINGS {
         assert!(strategy_for_id(id).is_some(), "{name}");
     }
-    // Руки на ОБОИХ экранах обёрнуты `UnloadingDecorator`, которого роадмап не знал.
-    assert_eq!(INVENTORY_SLOT_BINDINGS[4].2, Some(Decorator::Unloading));
-    assert_eq!(TRADE_SLOT_BINDINGS[5].2, Some(Decorator::Unloading));
-    assert_eq!(TRADE_SLOT_BINDINGS[0].2, Some(Decorator::MarketSlot));
+    // Декоратор ищется по имени слота, а не по номеру строки таблицы.
+    let decorator = |bindings: &[(&str, u8, Option<Decorator>)], slot: &str| {
+        bindings
+            .iter()
+            .find(|(name, _, _)| *name == slot)
+            .unwrap_or_else(|| panic!("{slot} не привязан"))
+            .2
+    };
+    // Руки на ОБОИХ экранах обёрнуты `UnloadingDecorator`.
+    assert_eq!(
+        decorator(&INVENTORY_SLOT_BINDINGS, "S_HANDS"),
+        Some(Decorator::Unloading)
+    );
+    assert_eq!(
+        decorator(&TRADE_SLOT_BINDINGS, "S_HANDS"),
+        Some(Decorator::Unloading)
+    );
+    assert_eq!(
+        decorator(&TRADE_SLOT_BINDINGS, "S_TRADE"),
+        Some(Decorator::MarketSlot)
+    );
 }
 
 #[test]

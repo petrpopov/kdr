@@ -12,8 +12,6 @@ mod navigation;
 pub(in crate::level::scene) use self::navigation::Navigation;
 mod event_bus;
 pub(in crate::level::scene) use self::event_bus::EventBus;
-#[cfg(test)]
-pub(in crate::level::scene) use self::event_bus::REVERSIBLE_TRACE_KINDS;
 mod grid_overlay;
 pub(in crate::level::scene) use self::grid_overlay::GridOverlay;
 mod camera_rig;

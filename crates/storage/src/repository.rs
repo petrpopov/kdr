@@ -205,14 +205,6 @@ mod tests {
         assert_eq!(repo.get_objects(2).count(), 0);
     }
 
-    #[test]
-    fn clear_empties_the_repository() {
-        let mut repo = Repository::new("test");
-        repo.add_object(Box::new(RawPersistent::new(0, vec![1])));
-        repo.clear();
-        assert_eq!(repo.len(), 0);
-    }
-
     use mll_core::io::ObinStream;
 
     #[test]

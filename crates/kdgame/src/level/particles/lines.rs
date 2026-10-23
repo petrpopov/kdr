@@ -296,13 +296,6 @@ impl TailSystem {
         system
     }
 
-    /// Полёт пули `dist/VelFactor` (ctor +164) — шов тестов; прилёт УРОНА порт считает из той же колонки в `super::effects` (`sub_49F010` case 9: `dist/VelFactor + eps`).
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub fn flight_time(&self) -> f32 {
-        self.flight_time
-    }
-
     /// Слот 4 (`sub_4A1FD0`, байт +192): список затяжек пуст И полёт окончен.
     #[must_use]
     pub fn is_exhausted(&self, now: f32) -> bool {
@@ -471,13 +464,6 @@ impl ShineSpotSystem {
             uv: SHINE_SPOT_WINDOWS[0],
             frame: 0,
         }
-    }
-
-    /// Полёт `dist/VelFactor` (ctor +132) — шов тестов; прилёт УРОНА — из той же колонки в `super::effects` (`sub_49F010` case 7: `dist/VelFactor + eps`).
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub fn flight_time(&self) -> f32 {
-        self.flight_time
     }
 
     /// Слот 4 (`sub_4A1FC0`, байт +148): взводится тиком при `elapsed ≥ полёт`.
@@ -814,13 +800,6 @@ impl RotateSpotSystem {
             dir,
             started_at: None,
         }
-    }
-
-    /// Полёт `dist/VelFactor` (ctor +172) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0xB: `dist/VelFactor + eps`).
-    #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-    pub fn flight_time(&self) -> f32 {
-        self.flight_time
     }
 
     /// Слот 4 (`sub_4E0B00`, байт +204): взводится тиком при `elapsed − SequenceSize·Delta ≥ полёт`.

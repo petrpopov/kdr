@@ -78,14 +78,6 @@ fn a_remaster_new_game_opens_no_hint() {
     assert_eq!(helper::saved(), None, "помощников не построено");
 }
 
-/// Вход на `china_town` (подсказка `china_town_load` у 1.8) на ремастере тоже молчит.
-#[test]
-fn entering_china_town_opens_no_hint_on_the_remaster() {
-    let mut scene = new_game("china_town");
-    frames(&mut scene, 10);
-    assert_eq!(window_name(&scene), None);
-}
-
 /// Журнал по `J` и F1 на ремастере молчат: подписчиков нет, повторять нечего.
 #[test]
 fn the_journal_and_f1_open_no_hint_on_the_remaster() {

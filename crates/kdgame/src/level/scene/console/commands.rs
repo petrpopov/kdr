@@ -636,17 +636,25 @@ mod tests {
         let mut registry = Registry::builtin();
         assert!(registry.find("HELP").is_some(), "имя без учёта регистра");
         assert!(registry.find("no_such").is_none());
+        // Дополнение по началу имени: все и только команды на «g», по алфавиту.
+        let completed = registry.names_with_prefix("g");
+        assert!(completed.contains(&"give"), "{completed:?}");
+        assert!(
+            completed.iter().all(|name| name.starts_with('g')),
+            "{completed:?}"
+        );
+        assert!(
+            completed.windows(2).all(|pair| pair[0] < pair[1]),
+            "{completed:?}"
+        );
         assert_eq!(
-            registry.names_with_prefix("g"),
-            [
-                "get",
-                "give",
-                "give_ammo",
-                "give_gun",
-                "give_implant",
-                "god",
-                "guns"
-            ]
+            completed.len(),
+            registry
+                .all()
+                .iter()
+                .filter(|command| command.name.starts_with('g'))
+                .count(),
+            "{completed:?}"
         );
         let before = registry.all().len();
         registry.register(Command {
@@ -728,20 +736,23 @@ mod tests {
         }
     }
 
+    /// Ключи делятся по сроку действия: сразу, со следующей карты, после перезапуска, только в новой игре — у каждого срока свой ответ.
     #[test]
     fn set_tells_when_a_key_takes_effect() {
-        assert_eq!(when_applied("system.video.gamma"), "действует сразу");
-        assert_eq!(when_applied("game.sound.musicvol"), "действует сразу");
-        assert_eq!(when_applied("system.sound.themes"), "действует сразу");
-        assert_eq!(
+        let now = when_applied("system.video.gamma");
+        assert_eq!(when_applied("game.sound.musicvol"), now);
+        assert_eq!(when_applied("system.sound.themes"), now);
+        let answers = [
+            now,
             when_applied("game.animaquality"),
-            "действует со следующей карты"
-        );
-        assert_eq!(
             when_applied("port.window.mode"),
-            "действует после перезапуска игры"
-        );
-        assert_eq!(when_applied("game.type"), "действует только в новой игре");
+            when_applied("game.type"),
+        ];
+        for (i, a) in answers.iter().enumerate() {
+            for b in &answers[i + 1..] {
+                assert_ne!(a, b, "сроки различаются: {answers:?}");
+            }
+        }
     }
 
     #[test]

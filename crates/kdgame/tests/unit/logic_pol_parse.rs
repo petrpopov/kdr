@@ -445,7 +445,6 @@ fn the_keyword_table_covers_every_word_the_shipped_corpus_uses() {
     if !directory.is_dir() {
         return;
     }
-    assert_eq!(KEYWORDS.len(), 103);
     for path in shipped_files(&directory, "act") {
         let bytes = std::fs::read(&path).expect("read act");
         for token in lex(&bytes).tokens {

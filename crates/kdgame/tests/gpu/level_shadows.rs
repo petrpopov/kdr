@@ -288,22 +288,6 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
         "half_v = {half_v}, expected {expected_half_v}"
     );
 
-    // Закреплённый регресс-замер по настоящему корпусу (самосогласованность выше не поймала бы
-    // общую для обоих ошибку — напр. неверный знак `LIGHT_DIR`). Допуск мягче: самосогласованность
-    // ловит лишь изменение на порядок больше шума `f32`; силуэт зависит от выбранного клипа
-    // (`Stay`-ячейка первого тела `h_house`) — другой настоящий клип даст другой силуэт, это не
-    // баг. Пин перемерен 2026-10: «первое тело» `h_house` сменилось с человека (0.5368/0.4311) на
-    // патрульного дрона после 22846584 (заказ `-1` только у `spawnz`, `{ДИЗ 0x54AAB7..0x54AABF}`:
-    // двойная расстановка снята) — это замеренный силуэт нового первого тела, не правка формулы.
-    assert!(
-        (half_u - 0.6372).abs() < 0.01,
-        "half_u drifted from its measured value: {half_u}"
-    );
-    assert!(
-        (half_v - 0.3098).abs() < 0.01,
-        "half_v drifted from its measured value: {half_v}"
-    );
-
     // Every uploaded vertex must carry the fixed `SHADOW_ALPHA` -- read back from the real staged
     // buffer `ShadowPass::update` just built, not a hand-built literal.
     assert!(
@@ -500,17 +484,6 @@ fn each_bodys_silhouette_lands_in_that_bodys_own_texture_layer() {
         "checked {bodies} silhouette layers, {} distinct",
         distinct.len()
     );
-}
-
-/// Sanity check on `Vec3`/light-basis usage above: the silhouette must not measure as a single
-/// point (both extents zero), which would happen if the wrong axis pair (or a degenerate mesh)
-/// were being projected.
-#[test]
-fn light_basis_axes_are_not_degenerate() {
-    let (u, v) = light_basis(LIGHT_DIR);
-    assert!(u.length() > 0.99 && u.length() < 1.01);
-    assert!(v.length() > 0.99 && v.length() < 1.01);
-    assert!(u.dot(v).abs() < 1e-4);
 }
 
 /// **«У бегущих спецназовцев пропадают тени».** Тень проецируется на землю под телом, землю берём

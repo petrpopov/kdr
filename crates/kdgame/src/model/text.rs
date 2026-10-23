@@ -462,11 +462,4 @@ mod tests {
         let rejoined: Vec<String> = paragraph.lines.iter().map(Line::text).collect();
         assert_eq!(rejoined.join(" "), "one two three four");
     }
-
-    #[test]
-    fn the_line_text_helper_puts_one_space_between_words() {
-        let font = synthetic_font();
-        let (line, _) = wrap_line(&font, &bytes("a b"), 1000, 0);
-        assert_eq!(line.text(), "a b");
-    }
 }

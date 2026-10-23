@@ -791,17 +791,3 @@ impl GameScene {
         true
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::core::config::{registered_default, Setting, YOLO_SQUAD_GROUP_KEY};
-
-    /// Ключ зарегистрирован выключенным.
-    #[test]
-    fn the_key_is_registered_off() {
-        assert_eq!(
-            registered_default(YOLO_SQUAD_GROUP_KEY),
-            Some(Setting::Int(0))
-        );
-    }
-}

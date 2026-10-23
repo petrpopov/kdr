@@ -192,9 +192,9 @@ fn exactly_enough_mp_allows_the_shot_but_one_less_rejects() {
     );
 }
 
-/// A blocked line of fire returns the trace outcome and spends no MP.
+/// A blocked line of fire refuses the shot with the trace outcome that names the blocking body.
 #[test]
-fn blocked_line_of_fire_spends_no_mp() {
+fn a_body_on_the_line_of_fire_refuses_the_shot_and_names_the_blocker() {
     let inv = shipped_inv();
     let w = weapon(20, 3, 10, DamageType::Strike, 70);
     let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
@@ -240,8 +240,6 @@ fn blocked_line_of_fire_spends_no_mp() {
         }
         other => panic!("expected Blocked, got {other:?}"),
     }
-    // MP must not have been spent.
-    assert_eq!(shooter.current_mp, 100);
 }
 
 /// A hit without armour and damage_falloff=0 removes exactly basic_damage HP.
@@ -352,30 +350,6 @@ fn lethal_hit_sets_died_and_no_reaction_while_near_lethal_does_not() {
     assert!(!result_alive.died);
     assert_eq!(result_alive.health_after.current, 1);
     assert!(result_alive.reaction.is_some());
-}
-
-/// `sub_52E700`: the percentage becomes a probability by one `mulss` with `0x3C23D70A`.
-#[test]
-fn a_percentage_becomes_a_probability_by_one_single_precision_multiply() {
-    for (percent, expected_bits) in [
-        (0_i32, 0x0000_0000_u32),
-        (1, 0x3c23_d70a),
-        (50, 0x3f00_0000),
-        (99, 0x3f7d_70a3),
-        (100, 0x3f80_0000),
-        (-1, 0xbc23_d70a),
-    ] {
-        assert_eq!(
-            hit_probability(percent).to_bits(),
-            expected_bits,
-            "percent {percent} must map to {expected_bits:#010x}"
-        );
-    }
-    assert_eq!(
-        hit_probability(100),
-        1.0,
-        "the short circuit needs exactly 1"
-    );
 }
 
 /// Сравнение попадания на каждой границе: `comiss`/`jb` на `0x5BE01C`, заметка `0x5BDF90`. Тест

@@ -237,39 +237,6 @@ fn shoot(weapon: &str, ammo: &str, tag: &str, dir: &str, effects: bool) -> Vec<F
     frames
 }
 
-#[test]
-fn shock_and_electric_shots_full_path() {
-    if !game_dir().is_dir() {
-        return;
-    }
-    let dir = std::env::var("KDR_SHOCK_SUB").unwrap_or_default();
-    for (weapon, ammo, tag) in [
-        ("mag31", "standart_police_shell", "plain_police"),
-        ("mag31", "shock_police_shell", "shock_police"),
-        ("mag31", "electric_police_shell", "electric_police"),
-        ("k16", "shock_army_shell", "shock_army"),
-        ("mag31", "electric_shell", "electric_small"),
-    ] {
-        let _ = shoot(weapon, ammo, tag, &dir, true);
-    }
-}
-
-/// Служебное: список тел карты `KDR_MAP`.
-#[test]
-#[ignore = "служебный список тел"]
-fn list_bodies() {
-    let assets = Rc::new(Assets::new(game_dir()));
-    let map = std::env::var("KDR_MAP").unwrap_or_else(|_| "h_house".into());
-    let scene = GameScene::load(assets, &map).expect("load");
-    eprintln!("selected {:?}", scene.selected());
-    for (i, p) in scene.bodies() {
-        eprintln!(
-            "body {i} {} pos {:?} hp {:?}",
-            p.sys_name, p.position, p.health
-        );
-    }
-}
-
 /// Электрический трассер — тонкая линия с искрами, а не сплошная голубая «колбаса» (шары `LineBallEffect` в оригинале — точки конвейера, а не крупные спрайты).
 #[test]
 fn the_electric_tracer_is_thin_with_sparks() {
@@ -457,17 +424,6 @@ fn save_to(path: &str, pixels: &[u8]) {
         .expect("header")
         .write_image_data(pixels)
         .expect("data");
-}
-
-/// Служебная съёмка выстрела дрона (`KDR_DRONE_DIR`, по умолчанию `/tmp/kdr_drone_shot`).
-#[test]
-#[ignore = "служебная съёмка"]
-fn drone_shot_capture() {
-    if !game_dir().is_dir() {
-        return;
-    }
-    let dir = std::env::var("KDR_DRONE_DIR").unwrap_or_else(|_| "/tmp/kdr_drone_shot".into());
-    assert!(drone_shot(&dir).is_some(), "дрон и цель в 6-10 м найдены");
 }
 
 fn dist3(a: [f32; 3], b: [f32; 3]) -> f32 {
