@@ -2,10 +2,10 @@
 //! ([`crate::catalog`]) и данных справки ([`crate::help_data`]). Тест `wiki_files_are_in_sync` не даёт файлам
 //! разойтись с кодом; обновить: `UPDATE_WIKI=1 cargo test -p options wiki_files_are_in_sync`.
 use crate::catalog::{
-    self, active_only_with, group_options, inactive_while, yolo_section, yolo_section_is_gated,
-    Def, Group, Kind, Level, OptionDef, Origin, Status, LAUNCH_FLAGS, RETIRED_KEYS, YOLO_SECTIONS,
+    self, group_options, yolo_section, yolo_section_is_gated, Def, Group, Kind, Level, OptionDef,
+    LAUNCH_FLAGS, RETIRED_KEYS, YOLO_SECTIONS,
 };
-use crate::help_data::{help, IN_GAME_WINDOW_KEYS};
+use crate::help_data::{help, Apply};
 use crate::keymap;
 use crate::paths::CONFIG_SUBDIR;
 use std::fmt::Write as _;
@@ -86,11 +86,11 @@ pub const CLI_FLAGS: &[CliFlag] = &[
     CliFlag { arg: "-config", value: "<имя>", for_players: false, text: "Принимается, но пока ничего не меняет." },
     CliFlag { arg: "-notriggers", value: "", for_players: false, text: "Заменить сюжет пустым: ни триггеров, ни квестов, ни вступительных сцен. Уровень живёт без сценария." },
     CliFlag { arg: "-debugport", value: "<порт>", for_players: false, text: "Открыть отладочный порт `127.0.0.1:<порт>`: скрипт `tools/kdr_debug.py` спрашивает состояние живой игры, ставит паузу и делает шаги. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-sandbox", value: "", for_players: false, text: "Песочница: уровень на весь сеанс вне боя, бойца можно водить и стрелять без структуры ходов. Включает режим разработчика на этот запуск." },
+    CliFlag { arg: "-sandbox", value: "", for_players: false, text: "Песочница: уровень на весь сеанс вне боя, персонажа можно водить и стрелять без структуры ходов. Включает режим разработчика на этот запуск." },
     CliFlag { arg: "-possess-any", value: "", for_players: false, text: "Курсор выбирает любое тело, а не только отряд. Переключается клавишами Ctrl+P. Включает режим разработчика на этот запуск." },
     CliFlag { arg: "-autoturn", value: "", for_players: false, text: "Ход игрока завершается автоматически: ходят только стороны ИИ. Нужен для запуска без клавиатуры. Включает режим разработчика на этот запуск." },
     CliFlag { arg: "-freelook", value: "", for_players: false, text: "Мышь захватывается и вращает камеру; клавиша T переключает режим. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-path-preview", value: "", for_players: false, text: "Рисовать маршрут до клетки под курсором ещё до приказа. Включает режим разработчика на этот запуск." },
+    CliFlag { arg: "-path-preview", value: "", for_players: false, text: "Рисовать маршрут до хекса под курсором ещё до приказа. Включает режим разработчика на этот запуск." },
     CliFlag { arg: "-pose", value: "x,y,z,курс,наклон", for_players: false, text: "Поставить камеру уровня в точную позу (пять чисел, углы в градусах). Нужен, чтобы два кадра совпали точно. Включает режим разработчика на этот запуск." },
     CliFlag { arg: "-entry", value: "<1…8>", for_players: false, text: "Направить камеру уровня на точку перехода с этим номером. Включает режим разработчика на этот запуск." },
     CliFlag { arg: "-phase", value: "<число>", for_players: false, text: "Фаза кампании, в которой стартует уровень. Включает режим разработчика на этот запуск." },
@@ -148,94 +148,26 @@ fn key_link(from_page: &str, key: &str) -> String {
     format!("[`{key}`]({target}#{})", help_anchor(key))
 }
 
-fn render_key(out: &mut String, page: &str, def: &OptionDef) {
+fn render_key(out: &mut String, def: &OptionDef) {
     let entry = help(def.key);
     let _ = writeln!(out, "### {}\n", def.key);
-    let level = if def.level == Level::Advanced {
-        " · редкая (видна при «Показать все опции»)"
-    } else {
-        ""
-    };
-    let _ = writeln!(out, "**{}**{level}\n", def.label);
-    // Подробный текст справки заменяет короткую подсказку каталога; нет его — выводится подсказка.
+    let _ = writeln!(out, "**{}**\n", def.label);
+    // Текст справки заменяет короткую подсказку каталога; нет его — выводится подсказка.
     let text = entry
         .map(|e| e.details)
         .filter(|d| !d.is_empty())
         .unwrap_or(def.hint);
-    let _ = writeln!(out, "{text}\n");
+    if !text.is_empty() {
+        let _ = writeln!(out, "{text}\n");
+    }
     let _ = writeln!(out, "- **Значения:** {}", values_text(def.kind));
     let _ = writeln!(out, "- **Умолчание:** {}", def_text(def.default, def.kind));
-    if let Some(entry) = entry {
-        let note = if entry.apply_note.is_empty() {
-            String::new()
-        } else {
-            format!(". {}", entry.apply_note)
-        };
-        let _ = writeln!(
-            out,
-            "- **Когда подействует:** {}{note}",
-            entry.apply.title()
-        );
-    }
-    let mut where_to_change = vec![if crate::port_config::is_port_key(def.key) {
-        "окно `kdrport-options` и файл `port.cfg` в папке настроек KDRPort (один на все игры)"
-            .to_owned()
-    } else {
-        format!("окно `kdrport-options` и файл `{CONFIG_SUBDIR}/system.cfg` (у каждой игры свой)")
-    }];
-    if IN_GAME_WINDOW_KEYS.contains(&def.key) {
-        where_to_change.push("внутриигровое окно настроек".to_owned());
-    }
-    if def.status != Status::Obsolete && !matches!(def.kind, Kind::Text) {
-        where_to_change
-            .push("консоль игры в режиме разработчика: `set <ключ> <значение>`".to_owned());
-    }
-    let _ = writeln!(out, "- **Где менять:** {}", where_to_change.join("; "));
-    let original = match (def.origin, def.status) {
-        (Origin::Port, _) => "нет, настройка добавлена портом",
-        (Origin::Original, Status::Applied) => "да, ключ есть в оригинале, порт его применяет",
-        (Origin::Original, Status::NotApplied) => {
-            "да, ключ есть в оригинале, порт его пока не применяет"
-        }
-        (Origin::Original, Status::NoEffect) => {
-            "да, ключ есть в оригинале, но там он ни на что не влияет"
-        }
-        (Origin::Original, Status::Obsolete) => "да, но устарел",
-    };
-    let _ = writeln!(out, "- **Есть в оригинале:** {original}");
-    let mut related: Vec<String> = Vec::new();
-    if def.group == Group::Yolo
-        && def.key != "port.yolo.enabled"
-        && yolo_section_is_gated(yolo_section(def.key))
-    {
-        related.push(format!(
-            "работает только при включённом {}",
-            key_link(page, "port.yolo.enabled")
-        ));
-    }
-    if let Some((blocker, _)) = inactive_while(def.key) {
-        related.push(format!(
-            "недоступна, пока включён {}",
-            key_link(page, blocker)
-        ));
-    }
-    if let Some((owner, _)) = active_only_with(def.key) {
-        related.push(format!(
-            "доступна, только пока включён {}",
-            key_link(page, owner)
-        ));
-    }
-    if let Some(entry) = entry {
-        for (other, how) in entry.related {
-            related.push(format!("{}: {how}", key_link(page, other)));
-        }
-    }
-    if !related.is_empty() {
-        out.push_str("- **Связи:**\n");
-        for line in related {
-            let _ = writeln!(out, "  - {line}");
-        }
-    }
+    let restart = entry.is_some_and(|e| e.apply == Apply::Restart);
+    let _ = writeln!(
+        out,
+        "- **Требует перезапуска игры:** {}",
+        if restart { "да" } else { "нет" }
+    );
     out.push('\n');
 }
 
@@ -257,12 +189,12 @@ fn render_group(group: Group) -> String {
                 );
             }
             for def in defs.iter().filter(|d| yolo_section(d.key) == section) {
-                render_key(&mut out, &page, def);
+                render_key(&mut out, def);
             }
         }
     } else {
         for def in defs {
-            render_key(&mut out, &page, def);
+            render_key(&mut out, def);
         }
     }
     if group == Group::Input {
@@ -291,7 +223,7 @@ fn group_intro(group: Group) -> &'static str {
         Group::Gameplay => "Скорость, сложность и следы на карте.",
         Group::Camera => "За кем следит камера и как быстро едет.",
         Group::Interface => "Подсветки на карте и размер интерфейса.",
-        Group::Yolo => "Всё, что порт добавил от себя: вид меню и загрузки, звук, журнал, консоль и «затеи». Затеи работают только при включённом `port.yolo.enabled`.",
+        Group::Yolo => "Вид меню и загрузки, звук, журнал, консоль, тактика и «затеи». Тактика и затеи работают только при включённом `port.yolo.enabled`.",
         Group::Legacy => "Служебные ключи: обычно их не правят руками.",
         Group::Diagnostics => "",
     }
@@ -302,26 +234,22 @@ fn render_keys_section() -> String {
     let _ = writeln!(out, "## Клавиши\n");
     let _ = writeln!(
         out,
-        "Клавиши меняются в окне `kdrport-options` на вкладке «Управление» и хранятся в файле `{}` в папке настроек KDRPort, одна раскладка на все игры. Игра перечитывает файл при загрузке карты. Не переназначаются `Esc`, Shift, Ctrl, Alt, Cmd и клавиши внутри окон игры (вопросы, ввод текста, сохранения).\n",
-        keymap::FILE_NAME
+        "Клавиши меняются на вкладке «Управление» окна `kdrport-options`. Esc, Shift, Ctrl и Alt не переназначаются.\n"
     );
-    out.push_str("| Действие | Название | Раздел | Умолчание | Откуда |\n|---|---|---|---|---|\n");
-    for def in keymap::ACTIONS.iter().filter(|d| d.live) {
+    out.push_str("| Раздел | Действие | Клавиши |\n|---|---|---|\n");
+    for def in keymap::ACTIONS.iter().filter(|d| d.live && !d.advanced) {
         let keys = def
             .default
             .iter()
-            .map(|k| format!("`{k}`"))
+            .map(|k| format!("`{}`", keymap::action_key_title(def, k, false)))
             .collect::<Vec<_>>()
             .join(" ");
         let _ = writeln!(
             out,
-            "| `{}{}` | {} | {} | {} | {} |",
-            keymap::KEY_PREFIX,
-            def.id,
-            def.label,
+            "| {} | {} | {} |",
             def.section.title(),
-            keys,
-            def.origin.title()
+            def.label,
+            keys
         );
     }
     out
@@ -329,7 +257,7 @@ fn render_keys_section() -> String {
 
 fn render_retired() -> String {
     let mut out = String::from("## Снятые с поддержки ключи оригинала\n\n");
-    out.push_str("Устаревшее железо 2000-х (DirectDraw/Direct3D 7, тройная буферизация, сжатие текстур, звуковой драйвер, сеть) и ключи, которых не читает даже оригинал. Порт их не использует: при чтении файла они игнорируются, при записи пропадают.\n\n");
+    out.push_str("Ключи устаревшего железа и ключи, которые ни на что не влияют: при чтении файла игнорируются, при записи пропадают.\n\n");
     for key in RETIRED_KEYS {
         let _ = writeln!(out, "- `{key}`");
     }
@@ -339,26 +267,15 @@ fn render_retired() -> String {
 fn render_launch_flags() -> String {
     let mut out = String::new();
     out.push_str("# Флаги запуска\n\n[К оглавлению справки](README.md)\n\n");
-    out.push_str("Флаги пишутся после имени программы: `kdrport -nointro -windowed`. Неизвестные флаги игнорируются. У оригинала флаги не работали, эти добавил порт.\n\n");
+    out.push_str("Флаги пишутся после имени программы: `kdrport -nointro -windowed`. Неизвестные флаги игнорируются.\n\n");
     out.push_str("## Окно запуска\n\n");
     let _ = writeln!(
         out,
-        "Галки вкладки «Запуск» окна `kdrport-options` добавляют флаги к «Запуск игры». Выбор хранится в файле `launcher.cfg` в папке настроек KDRPort, один на все игры. Редкие галки видны при «Показать все опции»."
+        "Галки вкладки «Запуск» окна `kdrport-options` добавляют флаги к «Запуск игры».\n"
     );
-    out.push_str("| Галка | Флаг | Что делает | Видна |\n|---|---|---|---|\n");
-    for flag in LAUNCH_FLAGS {
-        let _ = writeln!(
-            out,
-            "| {} | `{}` | {} | {} |",
-            flag.label,
-            flag.arg,
-            flag.hint,
-            if flag.level == Level::Basic {
-                "всегда"
-            } else {
-                "редкая"
-            }
-        );
+    out.push_str("| Галка | Флаг | Что делает |\n|---|---|---|\n");
+    for flag in LAUNCH_FLAGS.iter().filter(|f| f.level == Level::Basic) {
+        let _ = writeln!(out, "| {} | `{}` | {} |", flag.label, flag.arg, flag.hint);
     }
     for (title, for_players) in [
         ("Флаги для игроков", true),
@@ -376,24 +293,23 @@ fn render_launch_flags() -> String {
         }
     }
     out.push_str("\n## Режим разработчика\n\n");
-    out.push_str("Любой отладочный флаг (`-pose`, `-entry`, `-phase`, `-possess-any`, `-give`, `-sandbox`, `-seedanger`, `-autoturn`, `-freelook`, `-path-preview`, `-debugport`) включает режим разработчика на этот запуск, что бы ни стояло в ");
+    out.push_str(
+        "Любой отладочный флаг включает режим разработчика на этот запуск, что бы ни стояло в ",
+    );
     out.push_str(&key_link("launch-flags.md", "port.debug.enabled"));
-    out.push_str(". Режим открывает читы и команды консоли.\n");
+    out.push_str(".\n");
     out
 }
 
 fn render_readme() -> String {
     let mut out = String::new();
     out.push_str("# Справка по KDRPort\n\n");
-    out.push_str("Что делает каждая настройка, какие у неё значения, когда правка подействует и с чем она связана. Страницы собраны из каталога настроек порта, поэтому не расходятся с игрой. Технические подробности по всем ключам — [`docs/options-keys.md`](../options-keys.md).\n\n");
-    out.push_str("## Как устроены настройки\n\n");
+    out.push_str("Что делает каждая настройка и какие у неё значения.\n\n");
+    out.push_str("## Где хранятся\n\n");
     let _ = writeln!(
         out,
-        "- Настройки игры (`system.*`, `game.*`) — в файле `{CONFIG_SUBDIR}/system.cfg` рядом с игрой, у каждой игры свои. Настройки порта (`port.*`), клавиши (`keys.cfg`) и флаги запуска (`launcher.cfg`) — одни на все игры, в папке настроек KDRPort (файл `port.cfg`). Меняются в окне `kdrport-options`, часть — во внутриигровом окне настроек; консоль игры (`set <ключ> <значение>`) — только в режиме разработчика."
+        "- `system.*`, `game.*` — файл `{CONFIG_SUBDIR}/system.cfg` рядом с игрой, у каждой игры свой.\n- `port.*`, клавиши и флаги запуска — папка настроек KDRPort (`port.cfg`, `keys.cfg`, `launcher.cfg`), одна на все игры.\n"
     );
-    out.push_str("- Правку, сделанную при запущенной игре, игра подхватывает сама. Когда подействует каждый ключ, сказано в его разделе.\n");
-    out.push_str("- Ключи `port.*` добавил порт, остальные есть и в оригинале.\n");
-    out.push_str("- Клавиши лежат в отдельном файле и описаны на странице «Управление».\n\n");
     out.push_str("## Настройки по группам\n\n");
     for group in WIKI_GROUPS {
         let defs = group_options(group);
@@ -428,11 +344,8 @@ fn render_readme() -> String {
 }
 
 /// Раздел о файле параметров порта (`kdgame::core::tuning`): список параметров со справкой пишет сама игра (`tuning dump`).
-const TUNING_SECTION: &str = "## Параметры порта\n\n\
-- Файл `kdrport_tuning.toml` в папке настроек KDRPort (рядом с `port.cfg`) — числа самого порта, которых нет в данных игры: камера и обзор мышью, двойной щелчок, страховки хода компьютера, лимиты осколков и обломков, консоль, счётчик кадров. Константы оригинала и правила игры в нём не настраиваются.\n\
-- Файла нет — всё по умолчанию; сам он не создаётся. Команда консоли `tuning dump` записывает шаблон со всеми параметрами, справкой, умолчанием и диапазоном; если файл уже есть, рядом появляется `kdrport_tuning.default.toml` с умолчаниями.\n\
-- Формат TOML: раздел `[camera]`, строка `wheel_zoom_step = 3.0`. Перекрытие для одной игры — раздел `[game.<игра>.<раздел>]`, игра: `kdr` (ремастер), `vz` («Власть Закона»), `pc18` (доремастер).\n\
-- Файл читается при запуске и при каждой загрузке уровня; `tuning reload` в консоли перечитывает сразу, `tuning` показывает отличия от умолчаний (они же пишутся строкой в лог). Неизвестный ключ и значение вне диапазона дают предупреждение в лог и не применяются.\n";
+const TUNING_SECTION: &str = "## Файл параметров\n\n\
+`kdrport_tuning.toml` в папке настроек KDRPort: камера, двойной щелчок, лимиты осколков и прочие числа. Файла нет — всё по умолчанию. Команда консоли `tuning dump` записывает шаблон со всеми параметрами, `tuning reload` перечитывает файл.\n";
 
 /// Все файлы справки: (имя файла в `docs/wiki/`, содержимое).
 #[must_use]
@@ -452,7 +365,7 @@ pub fn render_wiki() -> Vec<(String, String)> {
 mod tests {
     use super::*;
     use crate::catalog::OPTIONS;
-    use crate::help_data::HELP;
+    use crate::help_data::{HELP, IN_GAME_WINDOW_KEYS};
 
     #[test]
     fn every_option_has_help() {
@@ -470,15 +383,6 @@ mod tests {
                 "{}: нет в каталоге",
                 entry.key
             );
-            for (other, how) in entry.related {
-                assert!(
-                    catalog::find(other).is_some(),
-                    "{}: связь с {other}",
-                    entry.key
-                );
-                assert!(!how.is_empty());
-                assert_ne!(*other, entry.key);
-            }
         }
         for key in IN_GAME_WINDOW_KEYS {
             assert!(catalog::find(key).is_some(), "{key}");

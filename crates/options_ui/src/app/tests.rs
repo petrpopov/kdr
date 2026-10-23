@@ -402,14 +402,14 @@ fn the_fixed_links_point_to_existing_pages() {
 }
 
 #[test]
-fn basic_view_hides_advanced_and_legacy_options() {
+fn basic_view_shows_real_options_and_hides_legacy() {
     let basic: Vec<_> = catalog::group_options(catalog::Group::Video)
         .into_iter()
         .filter(|def| def.level == Level::Basic)
         .map(|def| def.key)
         .collect();
     assert!(basic.contains(&"system.video.gamma"));
-    assert!(!basic.contains(&"system.video.reflection"));
+    assert!(basic.contains(&"system.video.reflection"));
     assert!(!Tab::all(false).contains(&Tab::Group(catalog::Group::Legacy)));
     assert!(Tab::all(true).contains(&Tab::Group(catalog::Group::Legacy)));
 }

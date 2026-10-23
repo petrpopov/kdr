@@ -1,8 +1,8 @@
-//! Окно `Options`: вкладки по смыслу, «Показать все опции», кнопки ОК/Применить/Отмена/Запуск игры.
+//! Окно `Options`: вкладки по смыслу, кнопки ОК/Применить/Отмена/Запуск игры.
 //!
 //! Набор опций и их границы — из каталога (`options::catalog`), UI ничего не придумывает: что
-//! попало в окно, определяет каталог (основные видны всегда, редкие и устаревшие — при
-//! «Показать все опции», с именем ключа, описанием и статусом).
+//! попало в окно, определяет каталог (видны основные; редкие и устаревшие — только с ключом
+//! запуска `--all`, с именем ключа, описанием и статусом).
 use crate::launcher::{self, LaunchPrefs};
 use crate::theme;
 use eframe::egui::{self, Color32, RichText};
@@ -35,7 +35,7 @@ impl Tab {
         }
     }
 
-    /// Вкладки в порядке показа; «Устаревшее» — только при «Показать все опции».
+    /// Вкладки в порядке показа; «Устаревшее» — только с ключом запуска `--all`.
     #[must_use]
     pub fn all(show_all: bool) -> Vec<Tab> {
         let mut tabs: Vec<Tab> = catalog::Group::TABS
@@ -405,8 +405,6 @@ impl OptionsApp {
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.show_all, "Показать все опции")
-                .on_hover_text("Редкие и служебные опции, с именами ключей.");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(RichText::new(options::links::version_line()).weak().small());
                 link(ui, "GitHub", options::links::GITHUB_URL);
@@ -708,9 +706,6 @@ impl OptionsApp {
             self.yolo_page(ui, defs);
             return;
         }
-        if defs.is_empty() {
-            ui.label("Здесь нет основных опций. Включите «Показать все опции».");
-        }
         let mut table = rows::Table::new();
         for def in defs {
             self.option_row(ui, &mut table, def);
@@ -722,8 +717,6 @@ impl OptionsApp {
 
     /// Вкладка YOLO: сверху общий выключатель, ниже настройки порта по разделам. Серыми (пока выключатель погашен) бывают разделы «Тактика» и «Затеи YOLO»; перенесённые опции всегда активны.
     fn yolo_page(&mut self, ui: &mut egui::Ui, defs: Vec<&'static OptionDef>) {
-        rows::hint(ui, "Всё, что порт добавил к настройкам оригинала.");
-        ui.add_space(6.0);
         let on = self.settings.int(YOLO_KEY) != 0;
         let (master, rest): (Vec<_>, Vec<_>) = defs.into_iter().partition(|d| d.key == YOLO_KEY);
         let mut table = rows::Table::new();
@@ -1066,7 +1059,7 @@ impl OptionsApp {
         self.folders_section(ui, &mut table);
         table.header(ui, "Параметры запуска");
         ui.horizontal(|ui| {
-            rows::hint(ui, "Добавки порта к командной строке игры.");
+            rows::hint(ui, "Флаги командной строки игры.");
             help_link(ui, &wiki_page_url("launch-flags.md"), "флаги запуска");
         });
         ui.add_space(4.0);

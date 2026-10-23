@@ -1,11 +1,11 @@
 //! Раздел «Клавиши» страницы «Управление»: действия реестра ([`options::keymap`]), переназначение захватом клавиши, предупреждение о спорах.
 //!
-//! Захват берёт ФИЗИЧЕСКУЮ клавишу (`physical_key`): игра читает положение клавиши, а не букву раскладки. egui не различает цифровую панель и основной ряд, поэтому клавиши панели (`Num +`, `Num Enter`, …) назначаются из списка.
+//! Захват берёт ФИЗИЧЕСКУЮ клавишу (`physical_key`): игра читает положение клавиши, а не букву раскладки.
 use super::rows::{self, Table};
 use super::OptionsApp;
 use crate::theme;
 use eframe::egui::{self, Key, RichText};
-use options::keymap::{self, ActionDef, Section, KEY_NAMES};
+use options::keymap::{self, ActionDef, Section};
 
 /// Физическая клавиша egui → имя реестра. `None` — клавиша не назначаемая (модификаторы, `Esc`, медиа).
 #[must_use]
@@ -122,7 +122,7 @@ pub fn captured_key(events: &[egui::Event]) -> Captured {
     Captured::Nothing
 }
 
-/// Действия раздела, видимые в окне (продвинутые и заложенные — только при «Показать все опции»).
+/// Действия раздела, видимые в окне (продвинутые и заложенные — только с ключом запуска `--all`).
 #[must_use]
 pub fn section_defs(section: Section, show_all: bool) -> Vec<&'static ActionDef> {
     keymap::ACTIONS
@@ -256,7 +256,7 @@ impl OptionsApp {
                 ui.label(
                     RichText::new(format!(
                         "{} занята ещё и действием «{other_label}»",
-                        keymap::key_title(key)
+                        keymap::action_key_title(def, key, MAC)
                     ))
                     .color(crate::theme::WARN)
                     .small(),
@@ -282,7 +282,7 @@ impl OptionsApp {
         });
     }
 
-    /// Клавиши действия и кнопки «Назначить», «+», «Из списка», «×», «↺».
+    /// Клавиши действия и кнопки «Назначить», «+», «×», «↺».
     fn key_controls(&mut self, ui: &mut egui::Ui, def: &'static ActionDef) {
         let capturing_here = self.capturing.is_some_and(|(id, _)| id == def.id);
         ui.add_enabled_ui(def.live, |ui| {
@@ -293,7 +293,7 @@ impl OptionsApp {
                 "—".to_owned()
             } else {
                 keys.iter()
-                    .map(|k| keymap::key_title(k))
+                    .map(|k| keymap::action_key_title(def, k, MAC))
                     .collect::<Vec<_>>()
                     .join(" / ")
             };
@@ -323,23 +323,6 @@ impl OptionsApp {
             {
                 self.capturing = Some((def.id, true));
             }
-            let mut picked: Option<&'static str> = None;
-            egui::ComboBox::from_id_salt(("key_list", def.id))
-                .selected_text("Из списка")
-                .width(LIST_WIDTH)
-                .show_ui(ui, |ui| {
-                    for name in KEY_NAMES {
-                        if ui
-                            .selectable_label(false, keymap::key_title(name))
-                            .clicked()
-                        {
-                            picked = Some(name);
-                        }
-                    }
-                });
-            if let Some(name) = picked {
-                self.assign(def.id, name, false);
-            }
             if self.keymap.keys(def.id).is_empty() {
                 ui.allocate_exact_size(SMALL_CELL.into(), egui::Sense::hover());
             } else if ui
@@ -363,10 +346,10 @@ impl OptionsApp {
 
 /// Маленькие кнопки строки клавиш («+», «×», «↺»).
 const SMALL_CELL: [f32; 2] = [28.0, 26.0];
-/// Ширина списка «Из списка».
-const LIST_WIDTH: f32 = 96.0;
+/// Клавиши с Ctrl на Mac подписываются Cmd: игра там принимает и Cmd.
+const MAC: bool = cfg!(target_os = "macos");
 /// Ширина кнопок строки клавиш вместе с ячейкой клавиш (без колонки действия).
-const CONTROLS_WIDTH: f32 = theme::KEY_CELL_WIDTH + 104.0 + 3.0 * SMALL_CELL[0] + LIST_WIDTH + 30.0;
+const CONTROLS_WIDTH: f32 = theme::KEY_CELL_WIDTH + 104.0 + 3.0 * SMALL_CELL[0] + 30.0;
 
 /// Раскладка таблицы клавиш под ширину страницы.
 #[derive(Clone, Copy, Debug)]

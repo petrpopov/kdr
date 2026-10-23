@@ -114,7 +114,7 @@ pub struct ActionDef {
     pub default: &'static [&'static str],
     /// Читает ли действие игра. `false` — место заложено (консоль, YOLO), в окне не переназначается.
     pub live: bool,
-    /// Только при «Показать все опции» (отладка и редкое).
+    /// Только с ключом запуска `--all` (отладка и редкое).
     pub advanced: bool,
     /// Срабатывает только вместе с Ctrl (клавиша задаёт букву; Ctrl не переназначается). С действием без Ctrl на той же клавише не конфликтует.
     pub ctrl: bool,
@@ -151,18 +151,18 @@ use Section as S;
 /// Все действия по порядку показа. Порядок решает и спор двух действий на одной клавише: раньше в списке — выигрывает.
 pub const ACTIONS: &[ActionDef] = &[
     a("end_turn", S::Squad, "Передать ход", "Работает, пока виден значок конца хода.", Press, Original, &["Enter", "NumpadEnter"]),
-    a("next_squad", S::Squad, "Следующий боец", "По кругу.", Press, Original, &["KeyN"]),
-    a("hero_slot_1", S::Squad, "Боец 1", "Цифровой ряд выбирает бойца отряда.", Press, Original, &["Digit1"]),
-    a("hero_slot_2", S::Squad, "Боец 2", "", Press, Original, &["Digit2"]),
-    a("hero_slot_3", S::Squad, "Боец 3", "", Press, Original, &["Digit3"]),
-    a("hero_slot_4", S::Squad, "Боец 4", "", Press, Original, &["Digit4"]),
-    a("hero_slot_5", S::Squad, "Боец 5", "", Press, Original, &["Digit5"]),
-    a("hero_slot_6", S::Squad, "Боец 6", "", Press, Original, &["Digit6"]),
-    a("hero_slot_7", S::Squad, "Боец 7", "", Press, Original, &["Digit7"]),
-    a("hero_slot_8", S::Squad, "Боец 8", "", Press, Original, &["Digit8"]),
+    a("next_squad", S::Squad, "Следующий персонаж", "По кругу.", Press, Original, &["KeyN"]),
+    a("hero_slot_1", S::Squad, "Персонаж 1", "Цифра выбирает персонажа отряда.", Press, Original, &["Digit1"]),
+    a("hero_slot_2", S::Squad, "Персонаж 2", "", Press, Original, &["Digit2"]),
+    a("hero_slot_3", S::Squad, "Персонаж 3", "", Press, Original, &["Digit3"]),
+    a("hero_slot_4", S::Squad, "Персонаж 4", "", Press, Original, &["Digit4"]),
+    a("hero_slot_5", S::Squad, "Персонаж 5", "", Press, Original, &["Digit5"]),
+    a("hero_slot_6", S::Squad, "Персонаж 6", "", Press, Original, &["Digit6"]),
+    a("hero_slot_7", S::Squad, "Персонаж 7", "", Press, Original, &["Digit7"]),
+    a("hero_slot_8", S::Squad, "Персонаж 8", "", Press, Original, &["Digit8"]),
     a("hero_slot_9", S::Squad, "Значки 9", "9 и 0 не выбирают персонажей: с Ctrl или Alt они работают со списками значков, как в оригинале.", Press, Original, &["Digit9"]),
     a("hero_slot_10", S::Squad, "Значки 0", "", Press, Original, &["Digit0"]),
-    a("bring_walker", S::Squad, "Довести бойца до цели", "Выбранный персонаж продолжит путь к цели (с прошлого хода)", Press, Original, &["KeyC"]),
+    a("bring_walker", S::Squad, "Довести персонажа до цели", "Выбранный персонаж продолжит путь к цели (с прошлого хода)", Press, Original, &["KeyC"]),
     a("run", S::Fire, "Бег / стойка", "Переключает бег и шаг.", Press, Original, &["KeyR"]),
     a("crouch", S::Fire, "Сесть / встать", "", Press, Original, &["KeyS"]),
     a("stand_up", S::Fire, "Встать", "", Press, Original, &["KeyW"]),
@@ -189,17 +189,16 @@ pub const ACTIONS: &[ActionDef] = &[
     a("camera_right", S::Camera, "Камера: вправо", "", Hold, Original, &["ArrowRight"]),
     a("camera_raise", S::Camera, "Камера: выше", "", Hold, Original, &["PageUp"]),
     a("camera_lower", S::Camera, "Камера: ниже", "", Hold, Original, &["PageDown"]),
-    a("center_camera", S::Camera, "Камера к выбранному бойцу", "Без выбора — к отряду.", Press, Original, &["Space"]),
+    a("center_camera", S::Camera, "Камера к выбранному персонажу", "Без выбора — к отряду.", Press, Original, &["Space"]),
     a("person_camera", S::Camera, "Вид из глаз", "", Press, Original, &["KeyY"]),
     a("roofs", S::Camera, "Крыши", "Показать или спрятать.", Press, Original, &["Home"]),
     a("show_labels", S::Camera, "Подписи над головами (удерживать)", "", Hold, Original, &["Tab"]),
     a("show_zones", S::Camera, "Зоны видимости (удерживать)", "", Hold, Original, &["KeyL"]),
     a("reset_camera", S::Port, "Сбросить камеру", "Сбросить вид камеры до состояния - посмотреть сверху на карту", Repeat, Port, &["KeyF"]),
     a("tactical_cursor", S::Port, "Свободная камера", "Свободный полет камеры, без ограничений по видимости, только при запуске с флагом -freelook.", Press, Port, &["KeyT"]),
-    a("medikit", S::Port, "Аптечка", "Лечит выбранного бойца аптечкой из рюкзака.", Press, Port, &["KeyK"]),
+    a("medikit", S::Port, "Аптечка", "Лечит выбранного персонажа аптечкой из рюкзака.", Press, Port, &["KeyK"]),
     a("squad_columns_show", S::Port, "Показать второй столбик персонажей (+)", "Только для включенной YOLO опции Отряд больше 6 человек", Press, Port, &["Equal"]),
     a("squad_columns_hide", S::Port, "Свернуть второй столбик персонажей (−)", "Только для включенной YOLO опции Отряд больше 6 человек", Press, Port, &["Minus"]),
-    a("pick_up", S::Port, "Подобрать с земли", "Убрать опцию", Press, Port, &["KeyZ"]),
     ActionDef {
         ctrl: true,
         ..a("undo_move", S::Port, "Отменить ход", "Только для включенной YOLO опции Отмена хода", Press, Port, &["KeyZ"])
@@ -217,16 +216,16 @@ pub const ACTIONS: &[ActionDef] = &[
     a("push_aside", S::Port, "Подвинуть NPC", "Подвинуть NPC если мешается (как в Fallout 2)", Hold, Port, &["KeyD"]),
     ActionDef {
         ctrl: true,
-        ..a("possess_any", S::Developer, "Управлять любым, Ctrl+ (на Mac Cmd+)", "Управлять любым персонажем.", Press, Developer, &["KeyP"])
+        ..a("possess_any", S::Developer, "Управлять любым", "Управлять любым персонажем.", Press, Developer, &["KeyP"])
     },
     a("god_squad", S::Developer, "Неуязвимость отряда", "", Press, Developer, &["KeyQ"]),
     a("cheat_health", S::Developer, "Здоровье отряда 999", "", Press, Developer, &["KeyA"]),
     a("cheat_mp", S::Developer, "Очки действия 999", "", Press, Developer, &["KeyO"]),
     ActionDef {
         ctrl: true,
-        ..a("hex_inspector", S::Developer, "Инспектор гекса, Ctrl+ (на Mac Cmd+)", "", Press, Developer, &["KeyX"])
+        ..a("hex_inspector", S::Developer, "Инспектор хекса", "", Press, Developer, &["KeyX"])
     },
-    a("scene_dump", S::Developer, "Снимок сцены", "Две клавиши: на macOS F11 занята системой. С Shift — весь уровень.", Press, Developer, &["F11", "Backslash"]),
+    a("scene_dump", S::Developer, "Снимок сцены", "С Shift — весь уровень.", Press, Developer, &["F11", "Backslash"]),
     a("console_toggle", S::Console, "Открыть консоль", "Открыть и закрыть консоль.", Press, Port, &["Backquote"]),
 ];
 
@@ -333,6 +332,19 @@ pub fn find(id: &str) -> Option<&'static ActionDef> {
 #[must_use]
 pub fn known_key(name: &str) -> Option<&'static str> {
     KEY_NAMES.iter().copied().find(|known| *known == name)
+}
+
+/// Подпись клавиши действия: у действий с Ctrl — с модификатором (`Ctrl+Z`, на Mac `Cmd+Z`).
+#[must_use]
+pub fn action_key_title(def: &ActionDef, name: &str, mac: bool) -> String {
+    let key = key_title(name);
+    if !def.ctrl {
+        key
+    } else if mac {
+        format!("Cmd+{key}")
+    } else {
+        format!("Ctrl+{key}")
+    }
 }
 
 /// Название клавиши для человека (`KeyR` → `R`, `NumpadAdd` → `Num +`).

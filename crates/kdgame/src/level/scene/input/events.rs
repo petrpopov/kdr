@@ -36,7 +36,6 @@ pub(in crate::level::scene) enum HotKey {
     PossessAny,
     PersonCamera,
     Medikit,
-    PickUp,
     /// YOLO (E4): отменить последний приказ идти выбранного ([`GameScene::undo_last_move`]).
     UndoMove,
     SelectAll,
@@ -97,7 +96,6 @@ impl HotKey {
             "person_camera" => Self::PersonCamera,
             // `hack_mode` — не горячая клавиша: `H` у оригинала только УДЕРЖИВАЕТСЯ (`byte_70DCAB`, предикат `hack()` адвайзера, защёлка в [`GameScene::latch_input`]); липкий бит `4` взводит кнопка HUD (`sub_56DEE0`, команда `2` → `sub_56B700`), а `sub_56A420` его только СНИМАЕТ по отпусканию Esc.
             "medikit" => Self::Medikit,
-            "pick_up" => Self::PickUp,
             "undo_move" => Self::UndoMove,
             "select_all" => Self::SelectAll,
             "sort_inventory" => Self::SortInventory,
@@ -503,7 +501,6 @@ impl GameScene {
             | HotKey::PossessAny
             | HotKey::PersonCamera
             | HotKey::Medikit
-            | HotKey::PickUp
             | HotKey::UndoMove
             | HotKey::SelectAll
             | HotKey::SortInventory
@@ -688,12 +685,6 @@ impl GameScene {
                             self.level.name
                         ),
                     }
-                }
-            }
-            // `Z`: подобрать предмет с земли под ногами выбранного бойца. У оригинала это перетаскивание из слота `S_GROUND` экрана инвентаря, экрана у порта пока нет; без клавиши `sub_527F80` и `sub_5275C0` в игре не исполнялись бы ни разу, и всё упавшее с убитого лежало бы на земле навсегда. Буква произвольна: мнемоничные заняты, а `U` НЕЛЬЗЯ — Alt-клик уже разрешает `CursorManager::Use`.
-            HotKey::PickUp => {
-                if let Some(index) = self.world.selected {
-                    self.pick_up_from_ground(index);
                 }
             }
             // `Backspace`: YOLO «отмена хода» (E4). Работает и посреди ходьбы: форма игрока заперта для приказов, но не для отмены.

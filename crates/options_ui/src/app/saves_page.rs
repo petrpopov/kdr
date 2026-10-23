@@ -773,7 +773,7 @@ fn element_title(pointer: &str, index: usize, value: &Value) -> String {
         .and_then(Value::as_str)
         .filter(|name| !name.is_empty());
     let kind = match hints::normalize(pointer).as_str() {
-        "squad" => "Боец",
+        "squad" => "Персонаж",
         "hero_records" => "Герой",
         _ => "Элемент",
     };
