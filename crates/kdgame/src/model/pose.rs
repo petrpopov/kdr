@@ -203,17 +203,14 @@ impl Pose {
         out.names = Arc::clone(&self.names);
         out.bones.clear();
         out.bones
-            .extend(
-                self.names
-                    .iter()
-                    .zip(&self.bones)
-                    .map(|(name, new_bone)| match previous.index_of(name) {
-                        Some(previous_index) => {
-                            blend_bone_pose(previous.bone(previous_index), new_bone, weight_of_self)
-                        }
-                        None => *new_bone,
-                    }),
-            );
+            .extend(self.names.iter().zip(&self.bones).map(|(name, new_bone)| {
+                match previous.index_of(name) {
+                    Some(previous_index) => {
+                        blend_bone_pose(previous.bone(previous_index), new_bone, weight_of_self)
+                    }
+                    None => *new_bone,
+                }
+            }));
     }
 }
 

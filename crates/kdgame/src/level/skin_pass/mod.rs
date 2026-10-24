@@ -33,7 +33,7 @@ mod setup;
 mod tests;
 
 use self::arena::*;
-use self::instance::*;
 pub use self::instance::PosedWorld;
+use self::instance::*;
 pub use self::pass::*;
 pub use self::setup::*;

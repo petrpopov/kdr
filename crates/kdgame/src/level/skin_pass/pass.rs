@@ -366,7 +366,11 @@ impl SkinPass {
         let step = |(index, instance): (usize, &mut Instance)| {
             let kind = &kinds[instance.kind];
             let held_kind = instance.held.as_ref().map(|held| &kinds[held.kind]);
-            let visible = view.draws(index, instance.position, instance.world_radius(kind, held_kind));
+            let visible = view.draws(
+                index,
+                instance.position,
+                instance.world_radius(kind, held_kind),
+            );
             instance.advance(
                 kind,
                 held_kind,

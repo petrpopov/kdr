@@ -167,33 +167,6 @@ pub(in crate::level::scene) fn scatter_miss_in(
     )
 }
 
-/// См. [`scatter_miss_in`].
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-pub(in crate::level::scene) fn scatter_hit_in(
-    entities: &registry::Registry<Body>,
-    rng: &mut Lehmer,
-    alignment: &alignment::Alignment,
-    candidates: &[BodyCandidate],
-    shooter_index: usize,
-    target_index: usize,
-    muzzle: Vec3,
-    aim: Vec3,
-    cone_deg: f32,
-) -> Vec3 {
-    scatter_hit_lazy(
-        entities,
-        rng,
-        alignment,
-        &mut |_, _| candidates.to_vec(),
-        shooter_index,
-        target_index,
-        muzzle,
-        aim,
-        cone_deg,
-    )
-}
-
 /// Общий перебор кандидатов `sub_5BDF90`; `hit` — исход броска (`var_25`), меняет только правило приёма кандидата и запасной вариант. `candidates(начало, конец)` отдаёт тела для одного широкого луча: все, кого он может задеть, в порядке реестра.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scatter_lazy(
@@ -482,7 +455,7 @@ impl GameScene {
 
     /// Каждая пуля подбирает своё отклонение направления (`sub_5BDF90`); кого она ранит, решает трасса этого направления ([`Self::fire_one_bullet`], {ДИЗ 0x5BDCA0} → `sub_5BDE90`).
     /// {ПСК sub_5BA800} запись, которой `sub_5BA230` ведёт счёт (`rec[14]`), каждый раз новая (`sub_5B9AA0` обнуляет поле), так что КАЖДАЯ пуля идёт по `sub_5BDCA0` → `sub_5BDF90`; нулевой вектор `0x711244` (никем не пишется) уходит лишь в неиспользуемую ветку.
-    /// Удачный бросок — кандидат, бьющий в цель ([`scatter_hit_in`]), неудачный — мимо неё ([`scatter_miss_in`]). `None` — направление промаха не определено (прицел вдоль оси X): пуля без трассы остаётся промахом.
+    /// Удачный бросок — кандидат, бьющий в цель ([`scatter_hit_lazy`]), неудачный — мимо неё ([`scatter_miss_in`]). `None` — направление промаха не определено (прицел вдоль оси X): пуля без трассы остаётся промахом.
     pub(super) fn pick_bullet_offset(
         &mut self,
         shot: &mut ActiveShot,
@@ -568,7 +541,7 @@ impl GameScene {
                 if self.inflight.posed_mesh_seam.contains_key(&index) {
                     return true;
                 }
-                self.bullet_loose_box(index).map_or(true, |(low, high)| {
+                self.bullet_loose_box(index).is_none_or(|(low, high)| {
                     pick::ray_vs_aabb(origin, direction, low, high).is_some()
                 })
             })

@@ -265,10 +265,11 @@ impl GpuLevel {
 
     /// Поза тела `index` для трассы пули ([`SkinPass::character_world_posed`]): мировые треугольники текущей позы (`RealEntity::trace`, {ДИЗ 0x44A9C0} → `sub_4B29D0`) и ящик по их углам, собранные один раз на кадр. `None` — нет населения, индекс за ним или поза ещё не построена.
     #[must_use]
-    pub fn character_world_posed(&self, index: usize) -> Option<&crate::level::skin_pass::PosedWorld> {
-        self.character_pass
-            .as_ref()?
-            .character_world_posed(index)
+    pub fn character_world_posed(
+        &self,
+        index: usize,
+    ) -> Option<&crate::level::skin_pass::PosedWorld> {
+        self.character_pass.as_ref()?.character_world_posed(index)
     }
 
     /// Грубый ящик тела `index` для отсева лучей ([`SkinPass::character_loose_aabb`]): содержит позу, не заставляя считать вершины тела вне кадра. `None` — тела или позы нет.

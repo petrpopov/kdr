@@ -1570,8 +1570,7 @@ fn an_undrawn_body_yields_the_same_world_vertices_on_demand() {
             Arc::new(moving_clip_of_duration(3.0, 0.7)),
         ]
     };
-    let Some((_da, queue_a, mut drawn)) = build_test_pass(clips(), [4.0, 2.0, 0.5], 33.0, 7)
-    else {
+    let Some((_da, queue_a, mut drawn)) = build_test_pass(clips(), [4.0, 2.0, 0.5], 33.0, 7) else {
         crate::testkit::skip::no_data("no wgpu adapter");
         return;
     };
@@ -1580,7 +1579,11 @@ fn an_undrawn_body_yields_the_same_world_vertices_on_demand() {
     let behind_camera = frustum_looking_at(Vec3::new(4.0, 60.0, 5.0), Vec3::new(4.0, 200.0, 5.0));
     let unseen: std::collections::HashSet<usize> = [0].into();
     let nobody = std::collections::HashSet::new();
-    let modes: [(Option<usize>, &std::collections::HashSet<usize>, Option<Mat4>); 3] = [
+    let modes: [(
+        Option<usize>,
+        &std::collections::HashSet<usize>,
+        Option<Mat4>,
+    ); 3] = [
         (Some(0), &nobody, None),
         (None, &unseen, None),
         (None, &nobody, Some(behind_camera)),
