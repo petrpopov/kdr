@@ -127,7 +127,7 @@ impl GameScene {
         }
         let masks = self.party_joint_masks();
         let mask = transitions::shared_joint_mask(masks.iter().map(|&(_, _, mask)| mask))?;
-        let table = LevelTable::load(&self.level.assets).ok()?;
+        let table = cached_level_table(&self.level.assets)?;
         transitions::slots_of_mask(mask).find_map(|slot| {
             let destination = self.exit_destination(&table, slot)?;
             let named = table
@@ -181,11 +181,12 @@ impl GameScene {
         let Some(grid) = self.world.grid.as_ref() else {
             return Vec::new();
         };
-        let Ok(table) = LevelTable::load(&self.level.assets) else {
+        let Some(table) = cached_level_table(&self.level.assets) else {
             return Vec::new();
         };
-        CrossingPoints::from_grid(grid)
-            .numbers()
+        crossing_numbers(&self.level.name, grid)
+            .iter()
+            .copied()
             .filter(|&slot| self.exit_destination(&table, slot).is_some())
             .collect()
     }
@@ -546,7 +547,7 @@ impl GameScene {
         slot: u8,
         present: Option<&mut (dyn Presenter + '_)>,
     ) -> Option<GameScene> {
-        let table = match LevelTable::load(&self.level.assets) {
+        let table = match cached_level_table_result(&self.level.assets) {
             Ok(table) => table,
             Err(error) => {
                 eprintln!(
@@ -871,9 +872,7 @@ fn table_arrival(
     level: &str,
     from: &str,
 ) -> Option<transitions::Crossing> {
-    LevelTable::load(assets)
-        .ok()
-        .and_then(|table| transitions::arrival(&table, level, from))
+    cached_level_table(assets).and_then(|table| transitions::arrival(&table, level, from))
 }
 
 /// Перешагнутая заглушка ([`super::transit_map`]) — уровень, откуда отряд «пришёл» на `destination`: ≙ слот 7 `ChangeLevel(to, from)`, который у оригинала делал её `movie(X, L)`.
@@ -883,4 +882,65 @@ fn note_arrival_from_stub(destination: &str, stub: Option<&str>) {
             campaign.change_level(destination, Some(stub));
         });
     }
+}
+
+thread_local! {
+    /// Таблица `levels.txt` + `locale2` последнего набора ресурсов: чтение с диска и разбор `locale2.txt` (186 КБ) на каждый вызов съедали кадр при движении курсора. Ключ — сам набор (`Weak`: сменился набор или он умер — читаем заново); файл в рантайме не меняется.
+    static LEVEL_TABLE: std::cell::RefCell<Option<(std::rc::Weak<Assets>, Rc<LevelTable>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// [`LevelTable::load`] один раз на набор ресурсов ([`LEVEL_TABLE`]); ошибка чтения не кэшируется.
+pub(in crate::level::scene) fn cached_level_table_result(
+    assets: &Rc<Assets>,
+) -> Result<Rc<LevelTable>, crate::data::tables::LogicError> {
+    let cached = LEVEL_TABLE.with(|slot| {
+        slot.borrow().as_ref().and_then(|(owner, table)| {
+            std::ptr::eq(owner.as_ptr(), Rc::as_ptr(assets)).then(|| Rc::clone(table))
+        })
+    });
+    if let Some(table) = cached {
+        return Ok(table);
+    }
+    let table = Rc::new(LevelTable::load(assets)?);
+    LEVEL_TABLE.with(|slot| {
+        *slot.borrow_mut() = Some((Rc::downgrade(assets), Rc::clone(&table)));
+    });
+    Ok(table)
+}
+
+/// [`cached_level_table_result`] без причины отказа.
+pub(in crate::level::scene) fn cached_level_table(assets: &Rc<Assets>) -> Option<Rc<LevelTable>> {
+    cached_level_table_result(assets).ok()
+}
+
+/// Ключ [`CROSSING_NUMBERS`]: уровень, адрес и размеры таблиц сетки. Номера точек перехода зависят только от масок `joint`; единственный писатель — [`crate::logic::crossing_widen`], а он добавляет запись в `properties` (длина меняется).
+type CrossingKey = (String, usize, usize, usize);
+
+thread_local! {
+    /// Номера точек перехода последней сетки ([`CrossingPoints::numbers`]): `open_exit_slots` зовут на каждое движение курсора, а `from_grid` обходит всю сетку.
+    static CROSSING_NUMBERS: std::cell::RefCell<Option<(CrossingKey, Rc<[u8]>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// [`CrossingPoints::numbers`] с кэшем по [`CrossingKey`].
+fn crossing_numbers(level: &str, grid: &crate::logic::grid::Grid) -> Rc<[u8]> {
+    let key = (
+        level.to_owned(),
+        grid.hexes.as_ptr() as usize,
+        grid.hexes.len(),
+        grid.properties.len(),
+    );
+    let cached = CROSSING_NUMBERS.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .filter(|(cached_key, _)| *cached_key == key)
+            .map(|(_, numbers)| Rc::clone(numbers))
+    });
+    if let Some(numbers) = cached {
+        return numbers;
+    }
+    let numbers: Rc<[u8]> = CrossingPoints::from_grid(grid).numbers().collect();
+    CROSSING_NUMBERS.with(|slot| *slot.borrow_mut() = Some((key, Rc::clone(&numbers))));
+    numbers
 }

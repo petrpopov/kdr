@@ -139,3 +139,26 @@ fn a_shot_refused_by_a_friendly_body_on_the_line_is_remembered_as_a_line_refusal
     );
     assert!(!scene.ai_can_fire(shooter, target));
 }
+
+/// Ответ «есть ли маршрут подхода» без построения маршрутов (`ai_approach_has_route`, его кормит `sense`) совпадает с полным планом у каждого тела карты.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_cheap_approach_answer_matches_the_full_plan_for_every_body() {
+    install_triggerless_campaign();
+    let scene = real_h_house();
+    let sealed = scene.world.sealed_grid.clone().expect("h_house has a grid");
+    let mut checked = 0;
+    for body in scene.body_numbers().collect::<Vec<_>>() {
+        let mover = scene.body(body);
+        let occupancy = scene.occupancy_for_mover(body);
+        let field = scene.walker_pass_field(body, &sealed, mover.hex, &occupancy);
+        let seen = scene.ai_visible_hostiles(body).unwrap_or_default();
+        assert_eq!(
+            scene.ai_approach_has_route(body, &field, seen),
+            scene.ai_approach_plan(body).has_route(),
+            "body {body}"
+        );
+        checked += 1;
+    }
+    assert!(checked > 10);
+}

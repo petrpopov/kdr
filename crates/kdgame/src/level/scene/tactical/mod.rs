@@ -29,6 +29,7 @@ mod turns;
 mod undo_move;
 mod use_approach;
 mod vision;
+pub(in crate::level::scene) use vision::part_poses;
 mod walkers;
 mod yolo_gate;
 

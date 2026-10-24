@@ -80,9 +80,11 @@ impl GameScene {
         };
         let mut hull = placement.clone();
         hull.hex = centre_hex;
+        // Карта занятости одна на вызов: раньше строилась заново на каждую клетку габарита (7–19 раз).
+        let occupancy = self.occupancy_by_hex();
         let under: Vec<usize> = Self::footprint_hexes(&grid, &hull)
             .into_iter()
-            .filter_map(|hex| self.occupancy_by_hex().get(hex).copied().flatten())
+            .filter_map(|hex| occupancy.get(hex).copied().flatten())
             .map(|occupant| occupant as usize)
             .filter(|&occupant| occupant != walker)
             .collect();
