@@ -61,12 +61,14 @@ mod types;
 mod uniforms;
 mod validate;
 
+use self::cache::CachedTexture;
 #[cfg_attr(
     not(feature = "internals"),
     expect(unused_imports, reason = "шов тестов")
 )]
-pub use self::cache::cached_texture_count;
-use self::cache::CachedTexture;
+pub use self::cache::{
+    cached_texture_count, register as register_texture_cache, texture_upload_count,
+};
 pub(in crate::level) use self::cache::{find as find_cached_texture, skin_view};
 use self::create::*;
 pub(in crate::level) use self::early::offer as offer_early_upload;

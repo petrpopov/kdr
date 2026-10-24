@@ -163,9 +163,23 @@ pub(super) struct GpuStageDraw {
     pub(super) pair_bind_group: Option<wgpu::BindGroup>,
 }
 
+/// Участок буфера: draw уровня лежат в общих буферах (вершины и индексы всех draw одной сборки — по одному буферу), а не в двух буферах на draw.
+#[derive(Clone)]
+pub(super) struct BufferRange {
+    pub(super) buffer: Arc<wgpu::Buffer>,
+    pub(super) offset: u64,
+    pub(super) size: u64,
+}
+
+impl BufferRange {
+    pub(super) fn slice(&self) -> wgpu::BufferSlice<'_> {
+        self.buffer.slice(self.offset..self.offset + self.size)
+    }
+}
+
 pub(super) struct GpuDraw {
-    pub(super) vertex: wgpu::Buffer,
-    pub(super) index: wgpu::Buffer,
+    pub(super) vertex: BufferRange,
+    pub(super) index: BufferRange,
     pub(super) indices: u32,
     /// Все стадии, которые выполняет этот draw, по порядку, над теми же вершинным/индексным буферами. Всегда хотя бы одна запись.
     pub(super) stages: Vec<GpuStageDraw>,

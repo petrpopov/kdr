@@ -550,9 +550,9 @@ impl GpuLevel {
         index: usize,
     ) -> Result<(), GpuError> {
         let draw = &self.draws[index];
-        pass.set_vertex_buffer(0, draw.vertex.slice(..));
+        pass.set_vertex_buffer(0, draw.vertex.slice());
         // Индексы u32: basis `pd_5floor` несёт 74272 вершины.
-        pass.set_index_buffer(draw.index.slice(..), wgpu::IndexFormat::Uint32);
+        pass.set_index_buffer(draw.index.slice(), wgpu::IndexFormat::Uint32);
         // Один draw-вызов на стадию по порядку над теми же буферами.
         for (stage_index, stage) in draw.stages.iter().enumerate() {
             // `KDR_DEBUG_LIGHTMAP_ONLY`: оставить только базовую стадию (текстуру которой шейдеры заменяют плоским серым) и стадии `$lightmap`, умножающие на неё; аддитивная или отражающая стадия сверху смыла бы именно локальные детали, ради которых диагностика.

@@ -28,6 +28,8 @@ impl EarlyUploader {
     /// Запускает поток заливки на устройстве `gpu`; до `finish` текстуры из [`offer`] идут в очередь.
     #[must_use]
     pub fn begin(gpu: skin_ui::scene::GpuHandle) -> Self {
+        // Кеш работает только для зарегистрированного устройства хозяина.
+        cache::register(&gpu.device);
         let (sender, receiver) = channel::<Job>();
         *sink()
             .lock()

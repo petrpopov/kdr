@@ -454,6 +454,99 @@ impl PairSources<'_> {
     }
 }
 
+/// Склеивает куски байт в ОДИН буфер (каждый кусок с выравниванием 4) и возвращает участки по порядку. Один буфер вместо сотен: создание буфера на видеокарте стоит заметно дороже копирования байт.
+fn pack_buffer(
+    device: &wgpu::Device,
+    label: &str,
+    usage: wgpu::BufferUsages,
+    parts: &[&[u8]],
+) -> Vec<BufferRange> {
+    // Каждый кусок занимает не меньше 4 байт: пустой участок wgpu не принимает, а прежний буфер пустого draw тоже был не меньше 4.
+    let align = |value: u64| value.div_ceil(4).max(1) * 4;
+    let total = parts
+        .iter()
+        .map(|part| align(part.len() as u64))
+        .sum::<u64>()
+        .max(4);
+    let buffer = Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: total,
+        usage,
+        mapped_at_creation: true,
+    }));
+    let mut ranges = Vec::with_capacity(parts.len());
+    {
+        let mut view = buffer.slice(..).get_mapped_range_mut();
+        let mut offset = 0u64;
+        for part in parts {
+            let size = part.len() as u64;
+            view[offset as usize..(offset + size) as usize].copy_from_slice(part);
+            ranges.push(BufferRange {
+                buffer: Arc::clone(&buffer),
+                offset,
+                size: align(size),
+            });
+            offset += align(size);
+        }
+    }
+    buffer.unmap();
+    ranges
+}
+
+/// Вершинные и индексные участки для `draws`: два общих буфера на всех. Предел размера буфера устройства — откат на отдельную пару буферов на draw.
+pub(super) fn create_draw_buffers(
+    device: &wgpu::Device,
+    draws: &[&PreparedDraw],
+    limits: &wgpu::Limits,
+) -> Result<Vec<(BufferRange, BufferRange)>, GpuError> {
+    for draw in draws {
+        validate_draw_for_limits(draw, limits)?;
+    }
+    let vertices: Vec<&[u8]> = draws
+        .iter()
+        .map(|draw| bytemuck::cast_slice(&draw.vertices[..]))
+        .collect();
+    let indices: Vec<&[u8]> = draws
+        .iter()
+        .map(|draw| bytemuck::cast_slice(&draw.indices[..]))
+        .collect();
+    let padded = |parts: &[&[u8]]| {
+        parts
+            .iter()
+            .map(|part| (part.len() as u64).div_ceil(4).max(1) * 4)
+            .sum::<u64>()
+    };
+    if padded(&vertices).max(padded(&indices)) > limits.max_buffer_size {
+        // Не влезает в один буфер: по паре на draw, как раньше.
+        return Ok(vertices
+            .iter()
+            .zip(&indices)
+            .map(|(vertex, index)| {
+                let vertex = pack_buffer(
+                    device,
+                    "level vertices",
+                    wgpu::BufferUsages::VERTEX,
+                    &[vertex],
+                )
+                .remove(0);
+                let index =
+                    pack_buffer(device, "level indices", wgpu::BufferUsages::INDEX, &[index])
+                        .remove(0);
+                (vertex, index)
+            })
+            .collect());
+    }
+    let vertex_ranges = pack_buffer(
+        device,
+        "level vertices",
+        wgpu::BufferUsages::VERTEX,
+        &vertices,
+    );
+    let index_ranges = pack_buffer(device, "level indices", wgpu::BufferUsages::INDEX, &indices);
+    Ok(vertex_ranges.into_iter().zip(index_ranges).collect())
+}
+
+/// Один draw с собственной парой буферов (пересборка добавляет единицы draw, общий буфер им не нужен).
 pub(super) fn create_draw(
     device: &wgpu::Device,
     draw: &PreparedDraw,
@@ -463,17 +556,22 @@ pub(super) fn create_draw(
     lightmapped: bool,
     uniforms: &mut StageUniforms,
 ) -> Result<GpuDraw, GpuError> {
-    validate_draw_for_limits(draw, limits)?;
-    let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("level vertices"),
-        contents: bytemuck::cast_slice(&draw.vertices),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("level indices"),
-        contents: bytemuck::cast_slice(&draw.indices),
-        usage: wgpu::BufferUsages::INDEX,
-    });
+    let buffers = create_draw_buffers(device, &[draw], limits)?
+        .pop()
+        .expect("один draw — одна пара участков");
+    create_draw_with_buffers(device, draw, buffers, layout, pair, lightmapped, uniforms)
+}
+
+/// [`create_draw`] с готовыми участками буферов: остаётся то, что делит общее состояние (юниформы стадий, привязки).
+pub(super) fn create_draw_with_buffers(
+    device: &wgpu::Device,
+    draw: &PreparedDraw,
+    (vertex, index): (BufferRange, BufferRange),
+    layout: &wgpu::BindGroupLayout,
+    pair: &PairSources<'_>,
+    lightmapped: bool,
+    uniforms: &mut StageUniforms,
+) -> Result<GpuDraw, GpuError> {
     let cull = effective_cull(draw.state.cull, draw.floor, draw.polarity);
     let front_face = effective_front_face(draw.floor, draw.polarity);
     let mut stages = Vec::with_capacity(draw.stages.len());

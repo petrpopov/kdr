@@ -63,10 +63,14 @@ impl GpuLevel {
             .collect::<Result<Vec<_>, _>>()?;
         let (camera_buffer, camera_bind_group) = create_camera_resources(frame.device, &layouts);
         let mut stage_uniforms = StageUniforms::new(frame.device);
+        // Вершины и индексы всех draw — в двух общих буферах.
+        let draw_refs: Vec<&PreparedDraw> = prepared.draws.iter().collect();
+        let draw_buffers = create_draw_buffers(frame.device, &draw_refs, &limits)?;
         let draws = prepared
             .draws
             .iter()
-            .map(|draw| {
+            .zip(draw_buffers)
+            .map(|(draw, buffers)| {
                 let pair = PairSources {
                     layout: &layouts.pair,
                     textures: &textures,
@@ -74,12 +78,12 @@ impl GpuLevel {
                     clamp: &samplers.clamp,
                     lightmap: lightmap_binding.as_ref(),
                 };
-                create_draw(
+                create_draw_with_buffers(
                     frame.device,
                     draw,
+                    buffers,
                     &layouts.draw,
                     &pair,
-                    &limits,
                     lightmapped,
                     &mut stage_uniforms,
                 )

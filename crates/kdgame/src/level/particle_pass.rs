@@ -6,6 +6,8 @@
 //! Вся арифметика — в [`super::particles`], не знающем про wgpu; здесь вывод лишь превращается в билборды и кладётся в буфер.
 
 use bytemuck::{Pod, Zeroable};
+use std::collections::HashMap;
+use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 use super::assets::DecodedTexture;
@@ -254,7 +256,7 @@ pub struct ParticlePassSetup<'a> {
 
 /// Всё, что нужно для рисования систем одного материала.
 struct MaterialGroup {
-    pipeline: wgpu::RenderPipeline,
+    pipeline: Arc<wgpu::RenderPipeline>,
     /// Uniform материала: перезаписывается каждый кадр, если стадия анимирована.
     uniform: wgpu::Buffer,
     alpha_test: Option<f32>,
@@ -269,6 +271,32 @@ struct MaterialGroup {
     live_vertices: usize,
     /// ...и сколько из них — от событийных эффектов, а не расставленных систем.
     event_vertices: usize,
+}
+
+/// Конвейеры прохода по ключу `(смешивание, формат цвета, формат глубины)`: материалы с одним смешиванием делят конвейер, а не строят сорок одинаковых (создание конвейера — основная цена прохода).
+struct PipelineCache {
+    pipelines:
+        HashMap<(String, wgpu::TextureFormat, wgpu::TextureFormat), Arc<wgpu::RenderPipeline>>,
+}
+
+impl PipelineCache {
+    fn new() -> Self {
+        Self {
+            pipelines: HashMap::new(),
+        }
+    }
+
+    fn get_or_create(
+        &mut self,
+        key: (String, wgpu::TextureFormat, wgpu::TextureFormat),
+        create: impl FnOnce() -> wgpu::RenderPipeline,
+    ) -> Arc<wgpu::RenderPipeline> {
+        Arc::clone(
+            self.pipelines
+                .entry(key)
+                .or_insert_with(|| Arc::new(create())),
+        )
+    }
 }
 
 /// Буфер YOLO-прохода «современных взрывов» (`port.yolo.modern_explosions`), в который рисуется материал.
@@ -465,6 +493,8 @@ impl ParticlePass {
             bind_group_layouts: &[camera_layout, &material_layout],
             push_constant_ranges: &[],
         });
+        // Конвейеры материалов отличаются только смешиванием: материалы с одинаковым делят один.
+        let mut pipeline_cache = PipelineCache::new();
         let groups = materials
             .iter()
             .enumerate()
@@ -482,6 +512,7 @@ impl ParticlePass {
                     &pipeline_layout,
                     &material_layout,
                     &sampler,
+                    &mut pipeline_cache,
                     MaterialGroupSetup {
                         material,
                         color_format,
@@ -517,6 +548,7 @@ impl ParticlePass {
             bind_group_layouts: &[setup.camera_layout, &material_layout, setup.soft_layout],
             push_constant_ranges: &[],
         });
+        let mut pipeline_cache = PipelineCache::new();
         let groups = setup
             .materials
             .iter()
@@ -535,6 +567,7 @@ impl ParticlePass {
                     &pipeline_layout,
                     &material_layout,
                     &sampler,
+                    &mut pipeline_cache,
                     MaterialGroupSetup {
                         material: &routed,
                         color_format: route.format(),
@@ -766,6 +799,7 @@ struct MaterialGroupSetup<'a> {
 }
 
 impl MaterialGroup {
+    #[allow(clippy::too_many_arguments)]
     fn create(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -773,6 +807,7 @@ impl MaterialGroup {
         pipeline_layout: &wgpu::PipelineLayout,
         material_layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
+        pipeline_cache: &mut PipelineCache,
         setup: MaterialGroupSetup<'_>,
     ) -> Self {
         let MaterialGroupSetup {
@@ -873,24 +908,29 @@ impl MaterialGroup {
                 },
             ],
         });
-        let pipeline = crate::level::gpu::overlay_pipeline(
-            device,
-            &format!("particle pipeline {}", material.name),
-            shader,
-            pipeline_layout,
-            wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<ParticleVertex>() as wgpu::BufferAddress,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![
-                    0 => Float32x3,
-                    1 => Float32x2,
-                    2 => Float32x4,
-                ],
+        let pipeline = pipeline_cache.get_or_create(
+            (format!("{:?}", material.blend), color_format, depth_format),
+            || {
+                crate::level::gpu::overlay_pipeline(
+                    device,
+                    &format!("particle pipeline {}", material.name),
+                    shader,
+                    pipeline_layout,
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<ParticleVertex>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![
+                            0 => Float32x3,
+                            1 => Float32x2,
+                            2 => Float32x4,
+                        ],
+                    },
+                    color_format,
+                    depth_format,
+                    material.blend,
+                    false,
+                )
             },
-            color_format,
-            depth_format,
-            material.blend,
-            false,
         );
         // Без нулевого `Vec` и `create_buffer_init`: wgpu сам обнуляет новый буфер, а рисуются только заполненные `update` вершины (`live_vertices`).
         let vertex = device.create_buffer(&wgpu::BufferDescriptor {
