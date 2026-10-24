@@ -318,6 +318,7 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
             None,
             crate::scene::CanvasPresentation::Letterbox,
             true,
+            None,
         );
     }
 }
@@ -399,6 +400,7 @@ pub fn run_scenes<S: SoundPlayer>(
         requested_frame: None,
         offscreen: None,
         scene_canvas: None,
+        scene_canvas_serial: None,
         video_kind: crate::frame_target::VideoKind::Windowed,
         last_video_log: None,
         redraw_ours: std::cell::Cell::new(false),
@@ -434,7 +436,14 @@ impl LivePresenter<'_> {
             (self.gfx.config.width, self.gfx.config.height),
             self.logical_canvas,
         );
-        let _ = present_canvas(Some(&mut *self.gfx), canvas, Some(viewport), mode, true);
+        let _ = present_canvas(
+            Some(&mut *self.gfx),
+            canvas,
+            Some(viewport),
+            mode,
+            true,
+            None,
+        );
     }
 }
 
@@ -546,6 +555,8 @@ struct SceneRuntime<S> {
     offscreen: Option<Offscreen>,
     /// Последний холст, который вернула сцена: сцена, ответившая `None` на [`crate::scene::Scene::render_if_changed`], не пересобирала холст, и показывается он. Пересоздаётся каждой новой сценой (первый её ответ — всегда `Some`).
     scene_canvas: Option<crate::raster::Canvas>,
+    /// [`Gfx::canvas_serial`] после последнего показа [`Self::scene_canvas`]; `None` — холст новый, ещё не показан.
+    scene_canvas_serial: Option<u64>,
     /// Как порт выводит картинку: для строки журнала.
     video_kind: crate::frame_target::VideoKind,
     /// Последняя записанная строка о видеорежиме (повторять её при каждом событии не нужно).
@@ -807,10 +818,14 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                         present: None,
                     };
                     match scene.render_if_changed(&mut ctx) {
-                        Some(canvas) => self.scene_canvas = Some(canvas),
+                        Some(canvas) => {
+                            self.scene_canvas = Some(canvas);
+                            self.scene_canvas_serial = None;
+                        }
                         // Сцена холст не пересобирала; своего сохранённого нет (не должно быть) — собираем целиком.
                         None if self.scene_canvas.is_none() => {
                             self.scene_canvas = Some(scene.render(&mut ctx));
+                            self.scene_canvas_serial = None;
                         }
                         None => {}
                     }
@@ -824,22 +839,24 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                     (gfx.config.width, gfx.config.height),
                     self.policy.logical_canvas,
                 );
-                if matches!(
-                    present_canvas(
-                        Some(gfx),
-                        frame,
-                        Some(viewport),
-                        mode,
-                        self.surface_state.drawable(),
-                    ),
-                    Some(SurfaceErrorAction::Exit)
-                ) {
+                let action = present_canvas(
+                    Some(&mut *gfx),
+                    frame,
+                    Some(viewport),
+                    mode,
+                    self.surface_state.drawable(),
+                    self.scene_canvas_serial,
+                );
+                // Холст сцены теперь на поверхности под этим номером: пока сцена его не пересоберёт, пиксели не сравниваются.
+                self.scene_canvas_serial = gfx.last_canvas.is_some().then_some(gfx.canvas_serial);
+                if matches!(action, Some(SurfaceErrorAction::Exit)) {
                     el.exit();
                 }
             }
             SceneNode::Gpu(scene) => {
                 // Поверхность теперь показывает кадр GPU-сцены, не холста.
                 gfx.last_canvas = None;
+                gfx.canvas_serial += 1;
                 self.scene_canvas = None;
                 let output = match gfx.surface.get_current_texture() {
                     Ok(output) => output,

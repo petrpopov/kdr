@@ -199,6 +199,8 @@ pub(super) struct Gfx {
     pub(super) last_canvas: Option<CanvasStamp>,
     /// Поверхность нужно перерисовать, даже если холст не менялся (размер, expose, возврат окна). Снимается показом.
     pub(super) force_present: bool,
+    /// Растёт при каждой смене [`Self::last_canvas`]: вызывающий, запомнивший номер после своего показа, по нему знает, что поверхность держит его холст, без сравнения пикселей.
+    pub(super) canvas_serial: u64,
 }
 
 /// Отпечаток показанного холста: точное содержимое и всё, от чего зависит итоговая картинка. Равный отпечаток — кадр тот же, заливку и показ можно пропустить.
@@ -334,6 +336,7 @@ pub(super) fn create_gfx(
         premultiply,
         shots,
         last_canvas: None,
+        canvas_serial: 0,
         force_present: true,
         srgb_source: tex_format.is_srgb(),
     })
@@ -579,6 +582,8 @@ pub(super) fn present_canvas(
     viewport: Option<Viewport>,
     mode: crate::scene::CanvasPresentation,
     drawable: bool,
+    // Номер [`Gfx::canvas_serial`] после прошлого показа ЭТОГО ЖЕ холста, если вызывающий знает, что холст с тех пор не менялся: тогда пиксели не сравниваются.
+    unchanged_since: Option<u64>,
 ) -> Option<SurfaceErrorAction> {
     let g = gfx?;
     let surface_size = (g.config.width, g.config.height);
@@ -587,7 +592,9 @@ pub(super) fn present_canvas(
         .last_canvas
         .as_ref()
         .is_some_and(|s| s.same_setup(frame, viewport, mode, surface_size));
-    let same_pixels = same_setup && g.last_canvas.as_ref().is_some_and(|s| s.px == frame.px);
+    let same_pixels = same_setup
+        && (unchanged_since == Some(g.canvas_serial)
+            || g.last_canvas.as_ref().is_some_and(|s| s.px == frame.px));
     let shot_due = g.shots.as_ref().is_some_and(|s| s.is_due());
     if same_pixels && !g.force_present && !shot_due {
         return None;
@@ -597,6 +604,7 @@ pub(super) fn present_canvas(
     if same_pixels {
         // Те же пиксели (expose, снимок): текстуры и размытый фон уже верны.
     } else {
+        g.canvas_serial += 1;
         match g.last_canvas.as_mut() {
             Some(stamp) => {
                 stamp.px.clear();
@@ -669,6 +677,7 @@ pub(super) fn present_canvas(
         Err(error) => {
             // Кадр не показан: в следующий раз рисуем заново.
             g.last_canvas = None;
+            g.canvas_serial += 1;
             let action = surface_error_action(error);
             match action {
                 SurfaceErrorAction::Reconfigure if drawable => {
