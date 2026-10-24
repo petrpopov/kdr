@@ -7,6 +7,9 @@
 use super::SkinVertex;
 use std::sync::{Arc, Mutex};
 
+/// Разрыв (в вершинах) между изменёнными диапазонами, который при заливке ещё склеивается в один вызов: примерно одно тело.
+const MERGE_GAP: usize = 4096;
+
 /// Начальный размер буфера в вершинах (растёт удвоением).
 const INITIAL_CAPACITY: usize = 1 << 16;
 
@@ -34,8 +37,8 @@ pub(super) struct VertexArena {
     /// Сколько вершин уже выдано подряд (дальше — из списка свободных или рост).
     bumped: usize,
     free: FreeList,
-    /// Диапазон вершин, изменённый с прошлого [`Self::flush`].
-    dirty: Option<(usize, usize)>,
+    /// Диапазоны вершин, изменённые с прошлого [`Self::flush`] (склеиваются при заливке: тела вне кадра не пишутся, и один общий отрезок от первого до последнего изменённого лил бы на видеокарту их неизменённые вершины).
+    dirty: Vec<(usize, usize)>,
     /// Буфер пересоздан и пуст: на видеокарту нужно залить всё выданное.
     full_upload: bool,
 }
@@ -56,16 +59,17 @@ impl VertexArena {
             cpu: vec![SkinVertex::default(); INITIAL_CAPACITY],
             bumped: 0,
             free: Arc::new(Mutex::new(Vec::new())),
-            dirty: None,
+            dirty: Vec::new(),
             full_upload: false,
         }
     }
 
     fn mark(&mut self, low: usize, high: usize) {
-        self.dirty = Some(match self.dirty {
-            Some((old_low, old_high)) => (old_low.min(low), old_high.max(high)),
-            None => (low, high),
-        });
+        // Подряд идущие куски одного тела склеиваются сразу.
+        match self.dirty.last_mut() {
+            Some((_, last_high)) if *last_high == low => *last_high = high,
+            _ => self.dirty.push((low, high)),
+        }
     }
 
     /// Выдаёт диапазон на `len` вершин (минимум одна), обнулённый — как раньше нулями заливался собственный буфер куска.
@@ -118,16 +122,25 @@ impl VertexArena {
         )
     }
 
-    /// Одна заливка изменённого диапазона (или всего выданного после роста буфера).
+    /// Заливка изменённого: один `write_buffer` на связный отрезок (или на всё выданное после роста буфера). Диапазоны сортируются и склеиваются, если разрыв между ними не больше [`MERGE_GAP`] вершин: лишний мелкий хвост дешевле второго вызова.
     pub(super) fn flush(&mut self, queue: &wgpu::Queue) {
-        let range = if std::mem::take(&mut self.full_upload) {
-            self.dirty = None;
-            Some((0, self.bumped))
-        } else {
-            self.dirty.take()
-        };
-        if let Some((low, high)) = range.filter(|(low, high)| high > low) {
-            let size = std::mem::size_of::<SkinVertex>() as u64;
+        let mut runs = std::mem::take(&mut self.dirty);
+        if std::mem::take(&mut self.full_upload) {
+            runs.clear();
+            runs.push((0, self.bumped));
+        }
+        runs.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(runs.len());
+        for (low, high) in runs.into_iter().filter(|(low, high)| high > low) {
+            match merged.last_mut() {
+                Some((_, last_high)) if low <= *last_high + MERGE_GAP => {
+                    *last_high = (*last_high).max(high);
+                }
+                _ => merged.push((low, high)),
+            }
+        }
+        let size = std::mem::size_of::<SkinVertex>() as u64;
+        for (low, high) in merged {
             queue.write_buffer(
                 &self.buffer,
                 low as u64 * size,

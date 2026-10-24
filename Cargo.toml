@@ -24,6 +24,8 @@ cpal = "0.15"
 winit = "0.30"
 wgpu = "22"
 glam = "0.29"
+# Параллельный обход тел населения (`level::skin_pass`).
+rayon = "1"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 fontdue = "0.9"

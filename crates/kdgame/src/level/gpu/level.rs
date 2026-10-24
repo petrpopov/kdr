@@ -263,15 +263,18 @@ impl GpuLevel {
         any.then(|| (low.to_array(), high.to_array()))
     }
 
-    /// Мировые треугольники текущей позы тела `index` ([`SkinPass::character_world_triangles`]) — то, по чему пуля ищет попадание (`RealEntity::trace`, {ДИЗ 0x44A9C0} → `sub_4B29D0`). `None` — нет населения, индекс за ним или поза ещё не построена.
+    /// Поза тела `index` для трассы пули ([`SkinPass::character_world_posed`]): мировые треугольники текущей позы (`RealEntity::trace`, {ДИЗ 0x44A9C0} → `sub_4B29D0`) и ящик по их углам, собранные один раз на кадр. `None` — нет населения, индекс за ним или поза ещё не построена.
     #[must_use]
-    pub fn character_world_triangles(&self, index: usize) -> Option<Vec<[glam::Vec3; 3]>> {
-        let pass = self
-            .character_pass
-            .as_ref()
-            .filter(|pass| index < pass.stats().0)?;
-        let triangles: Vec<_> = pass.character_world_triangles(index).collect();
-        (!triangles.is_empty()).then_some(triangles)
+    pub fn character_world_posed(&self, index: usize) -> Option<&crate::level::skin_pass::PosedWorld> {
+        self.character_pass
+            .as_ref()?
+            .character_world_posed(index)
+    }
+
+    /// Грубый ящик тела `index` для отсева лучей ([`SkinPass::character_loose_aabb`]): содержит позу, не заставляя считать вершины тела вне кадра. `None` — тела или позы нет.
+    #[must_use]
+    pub fn character_loose_aabb(&self, index: usize) -> Option<([f32; 3], [f32; 3])> {
+        self.character_pass.as_ref()?.character_loose_aabb(index)
     }
 
     /// Передаёт проходу населения живой `game.anispeed` ([`SkinPass::set_anispeed`]). Зовёт `crate::level::scene::GameScene` сразу после создания: сцена читает `system.cfg`, а этот проход обязан масштабировать время клипа тем же значением, иначе ноги бежали бы одной скоростью, а путь — другой (скорость корневого движения — `movement::walking_speed`). Без населения — no-op.

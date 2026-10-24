@@ -1,6 +1,7 @@
 //! Проход кожи `SkinPass`: создание, конвейер, обновление и рисование.
 
 use super::*;
+use glam::Vec4;
 
 /// Всё нужное, чтобы нарисовать всё население уровня.
 pub struct SkinPass {
@@ -28,6 +29,49 @@ pub struct SkinPass {
     pub(super) anispeed: f32,
     /// Тела, которым дроссель `Person::update` (`0.333` с) не действует: нарисованные И в кадре камеры (`+0x249 && +0x248`, `sub_44AF50` `0x44B035..0x44B040`: `je`/`jne` минуют сравнение времени). Ставится каждый кадр ([`Self::set_unthrottled`]), по номерам рисуемых тел.
     pub(super) unthrottled: std::collections::HashSet<usize>,
+    /// Что кадр рисует ([`Self::set_view`]): по этому `update` решает, каким телам считать вершины. До первого `set_view` рисуются все.
+    pub(super) view: ViewState,
+}
+
+/// Кого рисует кадр: спрятанное тело камеры «из глаз», тела под туманом войны и пирамида вида камеры ([`SkinPass::set_view`]).
+#[derive(Default)]
+pub(super) struct ViewState {
+    hidden: Option<usize>,
+    unseen: std::collections::HashSet<usize>,
+    /// Плоскости пирамиды вида `(нормаль, смещение)`, нормаль единичная, внутри — `dot(n, p) + d >= 0`; `None` — отсечения по кадру нет.
+    planes: Option<Vec<Vec4>>,
+}
+
+impl ViewState {
+    /// Пирамида из матрицы вид-проекция в `wgpu`-конвенции глубины `0 <= z <= w` (те же неравенства клип-пространства, что у `GameScene::point_in_camera_view`).
+    fn frustum(view_projection: Mat4) -> Vec<Vec4> {
+        let (x, y, z, w) = (
+            view_projection.row(0),
+            view_projection.row(1),
+            view_projection.row(2),
+            view_projection.row(3),
+        );
+        [w + x, w - x, w + y, w - y, z, w - z]
+            .into_iter()
+            .filter_map(|plane| {
+                let length = plane.truncate().length();
+                (length > 0.0 && length.is_finite()).then(|| plane / length)
+            })
+            .collect()
+    }
+
+    /// Рисуется ли тело `index` с центром `center` и радиусом охвата `radius`. Консервативно: сомнительное считается рисуемым.
+    fn draws(&self, index: usize, center: Vec3, radius: f32) -> bool {
+        if self.hidden == Some(index) || self.unseen.contains(&index) {
+            return false;
+        }
+        let Some(planes) = self.planes.as_ref() else {
+            return true;
+        };
+        planes
+            .iter()
+            .all(|plane| plane.truncate().dot(center) + plane.w >= -radius)
+    }
 }
 
 impl SkinPass {
@@ -167,6 +211,7 @@ impl SkinPass {
             resources,
             anispeed: DEFAULT_ANISPEED,
             unthrottled: std::collections::HashSet::new(),
+            view: ViewState::default(),
         };
         Self::assemble(device, queue, kinds, instances, empty)
     }
@@ -226,8 +271,10 @@ impl SkinPass {
                     material,
                 ));
             }
+            let reach = mesh_reach(&kind.mesh);
             gpu_kinds.push(Kind {
                 mesh: kind.mesh,
+                reach,
                 pieces,
                 rest: None,
             });
@@ -266,6 +313,7 @@ impl SkinPass {
             resources,
             anispeed: DEFAULT_ANISPEED,
             unthrottled: std::collections::HashSet::new(),
+            view: ViewState::default(),
         }
     }
 
@@ -294,21 +342,51 @@ impl SkinPass {
             .collect()
     }
 
+    /// Кого рисует этот кадр: спрятанное тело камеры «из глаз» (`hidden`), тела под туманом войны (`unseen`, [`Self::draw_with_hidden`]) и пирамида вида `view_projection` (`None` — отсечения по кадру нет). Телам, которых кадр не рисует, [`Self::update`] не деформирует вершины и не заливает их: тени, выбор курсором и пули получают те же вершины по требованию ([`Self::character_world_triangles`]). Ставится каждый кадр до `update`.
+    pub fn set_view(
+        &mut self,
+        hidden: Option<usize>,
+        unseen: &std::collections::HashSet<usize>,
+        view_projection: Option<Mat4>,
+    ) {
+        self.view.hidden = hidden;
+        self.view.unseen.clone_from(unseen);
+        self.view.planes = view_projection.map(ViewState::frustum);
+    }
+
     /// Продвигает состояние смены клипа/перекрёстного затухания каждого тела до `clock_seconds`, заново деформирует его и загружает результат.
+    ///
+    /// Два прохода. Первый ведёт каждое тело само по себе (клипы, свой rng, поза, вершины рисуемых тел): состояния тел не пересекаются, а общие виды читаются без записи, поэтому он идёт параллельно, и порядок потоков не виден в результате. Второй, по порядку тел, заливает вершины в общий буфер. Тело, которого кадр не рисует ([`Self::set_view`]), состояние продвигает так же, но вершин не считает.
     pub fn update(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {
-        let arena = &mut self.arena;
-        for (index, instance) in self.instances.iter_mut().enumerate() {
-            let kind = &self.kinds[instance.kind];
-            let held_kind = instance.held.as_ref().map(|held| &self.kinds[held.kind]);
-            let unthrottled = self.unthrottled.contains(&index);
-            instance.update(
-                arena,
+        use rayon::prelude::*;
+        let kinds = &self.kinds;
+        let view = &self.view;
+        let unthrottled = &self.unthrottled;
+        let anispeed = self.anispeed;
+        let step = |(index, instance): (usize, &mut Instance)| {
+            let kind = &kinds[instance.kind];
+            let held_kind = instance.held.as_ref().map(|held| &kinds[held.kind]);
+            let visible = view.draws(index, instance.position, instance.world_radius(kind, held_kind));
+            instance.advance(
                 kind,
                 held_kind,
                 clock_seconds,
-                self.anispeed,
-                unthrottled,
+                anispeed,
+                unthrottled.contains(&index),
+                visible,
             );
+        };
+        if self.instances.len() < PARALLEL_MIN_BODIES {
+            self.instances.iter_mut().enumerate().for_each(step);
+        } else {
+            self.instances
+                .par_iter_mut()
+                .enumerate()
+                .with_min_len(PARALLEL_CHUNK)
+                .for_each(step);
+        }
+        for instance in &self.instances {
+            instance.upload(&mut self.arena);
         }
         // Одна заливка вершин всего населения за кадр.
         self.arena.flush(queue);
@@ -395,6 +473,27 @@ pub(super) fn staging_pieces(
             }
         })
         .collect()
+}
+
+/// Меньше стольких тел параллельный обход не окупает раздачу работы.
+const PARALLEL_MIN_BODIES: usize = 16;
+/// Тел на кусок работы потока: деформация одного тела — десятки микросекунд.
+const PARALLEL_CHUNK: usize = 4;
+
+/// [`Kind::reach`]: наибольшая по вершинам сумма `вес * |смещение|` (так далеко вершина уходит от своих костей при любой позе).
+pub(super) fn mesh_reach(mesh: &SkinMesh) -> f32 {
+    let mut reach = 0.0f32;
+    for (piece_index, piece) in mesh.pieces().iter().enumerate() {
+        for vertex in 0..piece.uvs.len() {
+            let sum: f32 = mesh
+                .influences(piece_index, vertex)
+                .iter()
+                .map(|influence| influence.weight.abs() * influence.offset.length())
+                .sum();
+            reach = reach.max(sum);
+        }
+    }
+    reach
 }
 
 /// Бес-позные вершины одного вида в пространстве кости, по кускам — содержимое [`Kind::rest`].

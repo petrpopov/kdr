@@ -110,7 +110,7 @@ pub(super) fn box_mesh(low: Vec3, high: Vec3) -> std::sync::Arc<[[Vec3; 3]]> {
     triangles.into()
 }
 
-/// Поза тела задаётся швом ([`GameScene::bullet_hit_mesh`]): безоконный прогон своей позы не знает.
+/// Поза тела задаётся швом ([`GameScene::bullet_body`]): безоконный прогон своей позы не знает.
 fn pose_as_box(scene: &mut GameScene, body: usize, low: Vec3, high: Vec3) {
     scene
         .inflight

@@ -278,13 +278,8 @@ impl GameScene {
         origin: Vec3,
         direction: Vec3,
     ) -> Option<BodyCandidate> {
-        let posed = self.drawn_body(number).and_then(|drawn| {
-            self.world
-                .gpu
-                .as_ref()
-                .and_then(|gpu| gpu.character_world_aabb(drawn))
-        });
-        if let Some((low, high)) = posed {
+        // Грубый ящик содержит точный ящик вершин (у тела, которого кадр не рисовал, это куб вокруг места: вершины ради отсева не считаются); пропущенное им тело проверяет точный ящик и треугольники в `body_ray_distance`, так что исход выбора тот же.
+        if let Some((low, high)) = self.bullet_loose_box(number) {
             if !self.inflight.posed_mesh_seam.contains_key(&number) {
                 pick::ray_vs_aabb(origin, direction, low, high)?;
             }

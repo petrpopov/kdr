@@ -325,6 +325,12 @@ impl GpuLevel {
         // Население идёт на тех же уровневых часах: капчур с зафиксированными часами даёт те же позы каждый запуск (как ореолы и частицы).
         if let Some(characters) = self.character_pass.as_mut() {
             characters.set_unthrottled(&self.unthrottled_characters);
+            // Кого кадр рисует, решает, каким телам `update` считает вершины (остальным — по требованию, для теней, курсора и пуль). Пирамида — по ТОЙ ЖЕ матрице, что ушла в uniform камеры.
+            characters.set_view(
+                self.hidden_character,
+                &self.unseen_characters,
+                Some(camera.view_projection_matrix(frame.width as f32 / frame.height as f32)),
+            );
             characters.update(frame.queue, clock_seconds);
         }
         // Тени читают ТОЛЬКО ЧТО обновлённые деформированные вершины населения (`ShadowPass::update`), поэтому идут после обновления населения на тех же часах. `shadow_pass` существует только вместе с `character_pass` (`Self::create`), так что этот паттерн защитный. Сет невидимых (туман войны) приходит теням ЗДЕСЬ, до их `update`: вырожденные квады строятся в нём же, отдельного места «применить» у теней нет.

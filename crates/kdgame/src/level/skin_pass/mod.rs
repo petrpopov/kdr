@@ -34,5 +34,6 @@ mod tests;
 
 use self::arena::*;
 use self::instance::*;
+pub use self::instance::PosedWorld;
 pub use self::pass::*;
 pub use self::setup::*;

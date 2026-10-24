@@ -124,6 +124,7 @@ impl SkinPass {
             mesh: Arc::clone(&kind.mesh),
             pieces,
             rest: None,
+            reach: 0.0,
         };
         built.rest = Some(rest_vertices(&built.mesh));
         built

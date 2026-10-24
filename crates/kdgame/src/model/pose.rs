@@ -161,7 +161,7 @@ fn bone_matrix(position: Vec3, rotation: Quat) -> Mat4 {
 }
 
 /// Полная поза скелета: [`BonePose`] на кость в порядке костей [`Clip`]; корневой трек не включает (корневое движение в модуле).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Pose {
     /// Делится с [`Clip`], породившим позу (и смешанными из неё), чтобы сэмплирование и смешивание не клонировали имена каждый кадр.
     names: Arc<[String]>,
@@ -193,21 +193,27 @@ impl Pose {
     /// позиция LERP). Кости, которых нет в `previous` (по имени без учёта регистра), смешиваются с полным весом к `self`.
     #[must_use]
     pub fn blend_from(&self, previous: &Pose, weight_of_self: f32) -> Pose {
-        let bones = self
-            .names
-            .iter()
-            .zip(&self.bones)
-            .map(|(name, new_bone)| match previous.index_of(name) {
-                Some(previous_index) => {
-                    blend_bone_pose(previous.bone(previous_index), new_bone, weight_of_self)
-                }
-                None => *new_bone,
-            })
-            .collect();
-        Pose {
-            names: Arc::clone(&self.names),
-            bones,
-        }
+        let mut out = Pose::default();
+        self.blend_from_into(previous, weight_of_self, &mut out);
+        out
+    }
+
+    /// [`Self::blend_from`] в готовый `out`: буфер костей переиспользуется (покадровый путь тел не выделяет память); результат тот же.
+    pub fn blend_from_into(&self, previous: &Pose, weight_of_self: f32, out: &mut Pose) {
+        out.names = Arc::clone(&self.names);
+        out.bones.clear();
+        out.bones
+            .extend(
+                self.names
+                    .iter()
+                    .zip(&self.bones)
+                    .map(|(name, new_bone)| match previous.index_of(name) {
+                        Some(previous_index) => {
+                            blend_bone_pose(previous.bone(previous_index), new_bone, weight_of_self)
+                        }
+                        None => *new_bone,
+                    }),
+            );
     }
 }
 
@@ -226,6 +232,8 @@ pub struct Clip {
     duration: f32,
     /// Имя на запись `skel.bones` в том же порядке; делится в каждую [`Pose`], чтобы смешивание не лезло в `Clip`.
     names: Arc<[String]>,
+    /// Наибольшая длина вектора положения кости по всем ключам: поза любой кости лежит в шаре этого радиуса вокруг начала тела (смешивание и интерполяция выпуклые). Граница охвата для отсечения тел вне кадра ([`Self::bone_reach`]).
+    bone_reach: f32,
 }
 
 impl Clip {
@@ -237,11 +245,24 @@ impl Clip {
             duration = duration.max(track_max_time(&bone.track));
         }
         let names = skel.bones.iter().map(|bone| bone.name.clone()).collect();
+        let bone_reach = skel
+            .bones
+            .iter()
+            .flat_map(|bone| bone.track.position.iter())
+            .map(|key| vec3_from_disk(key).length())
+            .fold(0.0_f32, f32::max);
         Self {
             skel,
             duration,
             names,
+            bone_reach,
         }
+    }
+
+    /// Дальше этого от начала тела кость в позе этого клипа (и любой смеси с ним) не уходит: наибольшая длина вектора положения по всем ключам. Верхняя граница, а не измеренный габарит.
+    #[must_use]
+    pub const fn bone_reach(&self) -> f32 {
+        self.bone_reach
     }
 
     /// Максимум времени последнего ключа по всем трекам (с корнем); домен как у аргумента [`Self::sample`] («Скорость воспроизведения» в модуле).
@@ -258,20 +279,20 @@ impl Clip {
     /// Сэмплирует трек каждой именованной кости в `time_seconds` (уже масштабированном на `anispeed`). Корневой трек НЕ включает — [`Self::root_offset`].
     #[must_use]
     pub fn sample(&self, time_seconds: f32) -> Pose {
-        let bones = self
-            .skel
-            .bones
-            .iter()
-            .map(|bone| {
-                let position = sample_position(&bone.track.position, time_seconds);
-                let rotation = sample_rotation(&bone.track.rotation, time_seconds);
-                BonePose::new(position, rotation)
-            })
-            .collect();
-        Pose {
-            names: Arc::clone(&self.names),
-            bones,
-        }
+        let mut out = Pose::default();
+        self.sample_into(time_seconds, &mut out);
+        out
+    }
+
+    /// [`Self::sample`] в готовый `out`: буфер костей переиспользуется, результат тот же.
+    pub fn sample_into(&self, time_seconds: f32, out: &mut Pose) {
+        out.names = Arc::clone(&self.names);
+        out.bones.clear();
+        out.bones.extend(self.skel.bones.iter().map(|bone| {
+            let position = sample_position(&bone.track.position, time_seconds);
+            let rotation = sample_rotation(&bone.track.rotation, time_seconds);
+            BonePose::new(position, rotation)
+        }));
     }
 
     /// Срезает запрошенную длительность смешивания до `0.9 * self.duration()` (`sub_4566E0`, «Смешивание» в модуле); не превышающее предел (и обычное `0.0` «мгновенный разрез») возвращается как есть.
