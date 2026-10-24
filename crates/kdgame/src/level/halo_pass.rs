@@ -241,7 +241,11 @@ fn upload_sprite_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &DecodedTexture,
-) -> (wgpu::Texture, wgpu::TextureView) {
+) -> (Option<wgpu::Texture>, wgpu::TextureView) {
+    // Спрайт уже на видеокарте (предзагрузка, прошлая карта) — вид нулевого уровня той же текстуры; иначе заливаем сами.
+    if let Some(shared) = crate::level::gpu::find_cached_texture(device, texture, false) {
+        return (None, crate::level::gpu::skin_view(&shared.texture));
+    }
     let gpu_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("halo sprite"),
         size: wgpu::Extent3d {
@@ -277,7 +281,7 @@ fn upload_sprite_texture(
         },
     );
     let view = gpu_texture.create_view(&wgpu::TextureViewDescriptor::default());
-    (gpu_texture, view)
+    (Some(gpu_texture), view)
 }
 
 /// Конвейер ореолов: аддитивная смесь, глубина тестируется, но не пишется.

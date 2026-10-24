@@ -218,7 +218,9 @@ impl GpuLevel {
             ) {
             halo_pass
         } else {
-            create_halo_pass(frame, prepared, &layouts.camera)
+            create_halo_pass(frame, prepared, &layouts.camera, || {
+                occlusion_geometry(prepared)
+            })
         };
         let particle_pass = if Arc::ptr_eq(&prepared_particles, &prepared.particles)
             && Arc::ptr_eq(&prepared_particle_materials, &prepared.particle_materials)

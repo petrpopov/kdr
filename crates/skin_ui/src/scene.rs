@@ -137,6 +137,10 @@ pub enum SceneNode {
 /// [`Scene::tick`]/[`Scene::on_event`] (и GPU-близнецы); в `render` он `None` намеренно:
 /// презентовать изнутри отрисовки — войти в презентацию повторно, пока драйвер держит кадр.
 pub trait Presenter {
+    /// Устройство и очередь живой поверхности (общие владельцы): загрузка уровня заливает в видеопамять текстуры в фоновом потоке, пока читает карту. `None` там, где видеокарты нет (тесты, примеры). По умолчанию — `None`.
+    fn gpu(&self) -> Option<GpuHandle> {
+        None
+    }
     /// Загрузить холст в презентационную текстуру и показать его. Холст обязан быть логического
     /// размера окна (`WindowPolicy::logical_canvas`) — текстура создаётся ровно под него.
     fn present(&mut self, canvas: &Canvas);
@@ -148,6 +152,13 @@ pub trait Presenter {
     fn present_native(&mut self, canvas: &Canvas) {
         self.present(canvas);
     }
+}
+
+/// Общие владельцы устройства и очереди wgpu: можно отдать фоновому потоку.
+#[derive(Clone)]
+pub struct GpuHandle {
+    pub device: std::sync::Arc<wgpu::Device>,
+    pub queue: std::sync::Arc<wgpu::Queue>,
 }
 
 /// Per-call context handed to scenes (side-effect capabilities without owning them).

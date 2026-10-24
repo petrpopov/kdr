@@ -441,6 +441,11 @@ pub fn with_loading_screen_held<T>(
     load: impl FnOnce(LoadProgressSink<'_>) -> T,
 ) -> (T, Canvas) {
     let stand_by = stand_by_frame(assets);
+    // Пока читается карта, фоновый поток заливает её текстуры на видеокарту; к первому кадру уровня пул уже там.
+    let early = present
+        .as_deref()
+        .and_then(|presenter| presenter.gpu())
+        .map(crate::level::gpu::EarlyUploader::begin);
     if let Some(presenter) = present.as_deref_mut() {
         present_loading(presenter, &stand_by);
     }
@@ -475,6 +480,10 @@ pub fn with_loading_screen_held<T>(
         };
         load(&mut sink)
     };
+    // Остаток очереди заливки дожидается здесь: первый кадр не должен лить те же текстуры второй раз.
+    if let Some(early) = early {
+        early.finish();
+    }
     let Some(screen) = screen.as_mut() else {
         return (result, stand_by);
     };

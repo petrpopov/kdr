@@ -168,8 +168,8 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 pub(super) struct Gfx {
     pub(super) window: Arc<Window>,
     pub(super) surface: wgpu::Surface<'static>,
-    pub(super) device: wgpu::Device,
-    pub(super) queue: wgpu::Queue,
+    pub(super) device: Arc<wgpu::Device>,
+    pub(super) queue: Arc<wgpu::Queue>,
     pub(super) config: wgpu::SurfaceConfiguration,
     pub(super) pipeline: wgpu::RenderPipeline,
     pub(super) bind_group: wgpu::BindGroup,
@@ -208,8 +208,8 @@ pub(super) struct BackdropGpu {
 pub(super) struct GpuContext {
     pub(super) surface: wgpu::Surface<'static>,
     pub(super) adapter: wgpu::Adapter,
-    pub(super) device: wgpu::Device,
-    pub(super) queue: wgpu::Queue,
+    pub(super) device: Arc<wgpu::Device>,
+    pub(super) queue: Arc<wgpu::Queue>,
 }
 
 /// Build all persistent wgpu state for a window whose presentation texture is `tex_w × tex_h`.
@@ -346,8 +346,8 @@ pub(super) fn init_wgpu(window: &Arc<Window>) -> Result<GpuContext, WindowError>
     Ok(GpuContext {
         surface,
         adapter,
-        device,
-        queue,
+        device: Arc::new(device),
+        queue: Arc::new(queue),
     })
 }
 

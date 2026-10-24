@@ -169,19 +169,15 @@ pub(super) fn bounded_mip_level_count(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn create_texture(
+/// Заливает текстуру на видеокарту: проверка размеров, базовый уровень и mip-цепочка. Возвращает текстуру и оценку её байт (для бюджета кеша).
+pub(super) fn upload_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     key: &str,
     decoded: &DecodedTexture,
     no_mipmap: bool,
-    sampler: &wgpu::Sampler,
-    clamp_sampler: &wgpu::Sampler,
-    layout: &wgpu::BindGroupLayout,
     limits: &wgpu::Limits,
-    lightmap: Option<&LightmapBinding<'_>>,
-) -> Result<GpuTexture, GpuError> {
+) -> Result<(wgpu::Texture, usize), GpuError> {
     validate_texture_for_limits("GPU texture", decoded, limits)?;
     let mut extra_levels = mip_upload_levels(decoded, no_mipmap);
     let (mip_level_count, truncation_diagnostic) =
@@ -252,8 +248,26 @@ pub(super) fn create_texture(
             },
         );
     }
+    let bytes = decoded.rgba.len()
+        + extra_levels
+            .iter()
+            .map(|level| level.rgba.len())
+            .sum::<usize>();
+    Ok((texture, bytes))
+}
+
+/// Связывает залитую текстуру с сэмплерами и (если есть) атласом лайтмапа: две bind group, wrap и clamp.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn bind_texture(
+    device: &wgpu::Device,
+    cached: Arc<CachedTexture>,
+    sampler: &wgpu::Sampler,
+    clamp_sampler: &wgpu::Sampler,
+    layout: &wgpu::BindGroupLayout,
+    lightmap: Option<&LightmapBinding<'_>>,
+) -> GpuTexture {
     // Дескриптор view по умолчанию покрывает каждый загруженный mip-уровень (`base_mip_level: 0`, `mip_level_count: None` = «все оставшиеся»), поэтому трилинейные сэмплеры выше действительно могут сэмплировать по ним.
-    let view = texture.create_view(&Default::default());
+    let view = cached.texture.create_view(&Default::default());
     let build_bind_group = |label: &str, base_sampler: &wgpu::Sampler| {
         let mut entries = vec![
             wgpu::BindGroupEntry {
@@ -283,12 +297,62 @@ pub(super) fn create_texture(
     };
     let wrap_bind_group = build_bind_group("level texture (wrap)", sampler);
     let clamp_bind_group = build_bind_group("level texture (clamp)", clamp_sampler);
-    Ok(GpuTexture {
-        view: texture.create_view(&Default::default()),
-        _texture: texture,
+    GpuTexture {
+        view,
+        _texture: cached,
         wrap_bind_group,
         clamp_bind_group,
-    })
+    }
+}
+
+/// Текстура пула уровня: из кеша запуска, если эта же декодированная текстура уже залита (прошлая карта, тела, частицы), иначе заливается и запоминается. `shared` — владелец `decoded`: без него запись в кеше невозможна (адрес не защищён), текстура заливается как раньше.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn create_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    key: &str,
+    decoded: &DecodedTexture,
+    shared: Option<&Arc<DecodedTexture>>,
+    no_mipmap: bool,
+    sampler: &wgpu::Sampler,
+    clamp_sampler: &wgpu::Sampler,
+    layout: &wgpu::BindGroupLayout,
+    limits: &wgpu::Limits,
+    lightmap: Option<&LightmapBinding<'_>>,
+) -> Result<GpuTexture, GpuError> {
+    let make = || upload_texture(device, queue, key, decoded, no_mipmap, limits);
+    let cached = match shared {
+        Some(source) => cache::texture(device, source, no_mipmap, make)?,
+        None => {
+            let (texture, bytes) = make()?;
+            CachedTexture::uncached(texture, bytes)
+        }
+    };
+    Ok(bind_texture(
+        device,
+        cached,
+        sampler,
+        clamp_sampler,
+        layout,
+        lightmap,
+    ))
+}
+
+/// Для тел и частиц, у которых нет своей записи пула: заливает и запоминает текстуру заранее, чтобы проход нашёл её в кеше ([`cache::find`]) вместо второй заливки того же массива. Одноуровневый вариант (`nomipmap`) для тел, вариант с mip-уровнями для частиц. Ошибка заливки не фатальна: проход зальёт сам, как раньше.
+pub(in crate::level) fn preload_shared_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    key: &str,
+    source: &Arc<DecodedTexture>,
+    want_mips: bool,
+) {
+    if cache::find(device, source, want_mips).is_some() {
+        return;
+    }
+    let limits = device.limits();
+    let _ = cache::texture(device, source, !want_mips, || {
+        upload_texture(device, queue, key, source, !want_mips, &limits)
+    });
 }
 
 /// Загружает декодированную текстуру без собственной bind group; атлас упомянут в каждой bind group базовой текстуры.

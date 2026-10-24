@@ -671,6 +671,13 @@ fn build_skin_kind(assets: &Assets, units_shader: &ShaderFile, skin_logical: &st
         })
         .collect();
     let decoded = decode_textures(assets, bases.iter().flatten().map(|base| &base.texture));
+    // Текстуры тел одним уровнем — на видеокарту фоновым потоком ([`crate::level::gpu::EarlyUploader`]).
+    crate::level::gpu::offer_early_upload(
+        decoded.iter().filter_map(|(key, texture)| {
+            texture.as_ref().ok().map(|texture| (key.as_str(), texture))
+        }),
+        true,
+    );
     let checkerboard = Arc::new(DecodedTexture::checkerboard());
     let mut materials = Vec::with_capacity(mesh.pieces().len());
     for (piece, base) in mesh.pieces().iter().zip(bases) {

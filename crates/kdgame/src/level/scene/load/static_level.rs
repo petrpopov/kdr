@@ -643,6 +643,13 @@ where
                 }),
         );
     let decoded = decode_textures(assets, wanted);
+    // Пул уровня уйдёт на видеокарту фоновым потоком, пока грузится остальное ([`crate::level::gpu::EarlyUploader`]).
+    crate::level::gpu::offer_early_upload(
+        decoded.iter().filter_map(|(key, texture)| {
+            texture.as_ref().ok().map(|texture| (key.as_str(), texture))
+        }),
+        false,
+    );
     let checkerboard = Arc::new(DecodedTexture::checkerboard());
     // Фаза 3: в прежнем порядке кусков — счётчики и диагностика, как при декодировании по месту.
     let resolve = |name: &str, tally: &mut AssemblyTally| -> (String, Arc<DecodedTexture>) {

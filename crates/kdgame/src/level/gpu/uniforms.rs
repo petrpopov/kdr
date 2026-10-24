@@ -177,7 +177,7 @@ pub(super) struct GpuDraw {
 
 /// Два варианта GPU-bind group декодированной текстуры: одинаковые view текстуры и (когда у уровня есть атлас) одинаковые view/сэмплер атласа, различающиеся только сэмплером базовой текстуры — repeat (`map`) или clamp-to-edge (`clampmap`). Оба строятся заранее, чтобы выбор сэмплера на стадию не давал перестановки конвейера.
 pub(super) struct GpuTexture {
-    pub(super) _texture: wgpu::Texture,
+    pub(super) _texture: Arc<CachedTexture>,
     /// View всех mip-уровней — для групп прохода двух текстур, которые собираются по паре текстур.
     pub(super) view: wgpu::TextureView,
     pub(super) wrap_bind_group: wgpu::BindGroup,

@@ -1971,7 +1971,7 @@ fn fixture_with_fire(alpha_test: Option<f32>) -> PreparedLevel {
             }],
             vec![ParticleMaterial {
                 name: "fire".into(),
-                texture: sprite,
+                texture: sprite.into(),
                 // `blendfunc src_alpha one`, as `Shaders.sys/effects.shader` spells it.
                 blend: BlendMode::Blend {
                     source: BlendFactor::SrcAlpha,

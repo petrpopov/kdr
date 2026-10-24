@@ -66,6 +66,8 @@ pub(in crate::level::scene) fn load_effects(
                 if let Some((texture, state)) =
                     resolve_effect_material(assets, &shader, &material_name, diagnostics)
                 {
+                    // Спрайт ореола — на видеокарту фоновым потоком (одним уровнем, как его читает проход ореолов).
+                    crate::level::gpu::offer_early_upload([("halo sprite", &texture)], true);
                     loaded.halos = std::mem::take(&mut collection.instances);
                     loaded.halo_material = Some(HaloMaterial {
                         texture,
@@ -177,6 +179,13 @@ pub(in crate::level::scene) fn resolve_event_particle_materials(
             })
         })
         .collect();
+    // Спрайты событийных эффектов одинаковы на любой карте: фоновая заливка кладёт их в видеокеш один раз на запуск.
+    crate::level::gpu::offer_early_upload(
+        resolved
+            .iter()
+            .map(|material| (material.name.as_str(), &material.texture)),
+        false,
+    );
     if resolved.len() != names.len() {
         for line in &own {
             eprintln!("kdrport effects: {line}");
@@ -206,6 +215,10 @@ pub(in crate::level::scene) fn resolve_particle_materials(
             None => {
                 let index = resolve_effect_material(assets, shader, &material_name, diagnostics)
                     .map(|(texture, state)| {
+                        crate::level::gpu::offer_early_upload(
+                            [(material_name.as_str(), &texture)],
+                            false,
+                        );
                         loaded.particle_materials.push(ParticleMaterial {
                             name: material_name.clone(),
                             texture,
@@ -286,7 +299,7 @@ pub(in crate::level::scene) fn resolve_effect_material(
     shader: &ShaderFile,
     material_name: &str,
     diagnostics: &mut BTreeSet<String>,
-) -> Option<(DecodedTexture, MaterialState)> {
+) -> Option<(Arc<DecodedTexture>, MaterialState)> {
     let Some(definition) = shader.definition(material_name) else {
         diagnostics.insert(format!(
             "effect material {material_name:?} missing from {EFFECT_SHADER_PATH}"
@@ -299,9 +312,9 @@ pub(in crate::level::scene) fn resolve_effect_material(
         ));
         return None;
     };
-    // Спрайт из кеша запуска: декодирование дороже копии пикселей.
+    // Спрайт из кеша запуска, без копии пикселей: общий `Arc` служит и ключом видеокеша между картами.
     match crate::level::assets::texture_shared(assets, &base.texture) {
-        Ok(texture) => Some((DecodedTexture::clone(&texture), definition.material_state())),
+        Ok(texture) => Some((texture, definition.material_state())),
         Err(error) => {
             diagnostics.insert(format!("effect sprite {:?}: {error}", base.texture));
             None
@@ -370,7 +383,7 @@ pub(in crate::level::scene) fn resolve_grid_layer_material(
 ) -> Option<GridLayerMaterial> {
     resolve_effect_material(assets, shader, material_name, diagnostics).map(|(texture, state)| {
         GridLayerMaterial {
-            texture,
+            texture: DecodedTexture::clone(&texture),
             blend: state.blend,
         }
     })

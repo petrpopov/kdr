@@ -434,6 +434,12 @@ impl LivePresenter<'_> {
 }
 
 impl crate::scene::Presenter for LivePresenter<'_> {
+    fn gpu(&self) -> Option<crate::scene::GpuHandle> {
+        Some(crate::scene::GpuHandle {
+            device: Arc::clone(&self.gfx.device),
+            queue: Arc::clone(&self.gfx.queue),
+        })
+    }
     fn present(&mut self, canvas: &crate::raster::Canvas) {
         self.present_as(canvas, self.mode);
     }

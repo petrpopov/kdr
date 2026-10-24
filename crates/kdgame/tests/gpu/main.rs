@@ -23,6 +23,7 @@ mod level_shadows;
 mod level_shock_shot_harness;
 mod level_tank_burst;
 mod level_tank_rocket_broken_block;
+mod level_texture_cache;
 mod level_tracer_model;
 mod level_tracer_width;
 mod level_vehicle_hit_volume;

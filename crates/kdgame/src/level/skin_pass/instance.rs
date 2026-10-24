@@ -166,40 +166,46 @@ impl KindPiece {
         material: &SkinMaterialSetup<'_>,
     ) -> Self {
         let texture = material.texture;
-        let gpu_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(&format!("skin piece {}", material.name)),
-            size: wgpu::Extent3d {
-                width: texture.width,
-                height: texture.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        queue.write_texture(
-            wgpu::ImageCopyTexture {
-                texture: &gpu_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &texture.rgba,
-            wgpu::ImageDataLayout {
-                offset: 0,
-                bytes_per_row: Some(texture.width * 4),
-                rows_per_image: Some(texture.height),
-            },
-            wgpu::Extent3d {
-                width: texture.width,
-                height: texture.height,
-                depth_or_array_layers: 1,
-            },
-        );
-        let view = gpu_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        // Та же текстура уже на видеокарте (пул уровня, другой вид, прошлая карта): берём её, вид режется до нулевого mip-уровня, как у одноуровневой. Нет в кеше — заливаем сами, как раньше.
+        let view = match crate::level::gpu::find_cached_texture(device, texture, false) {
+            Some(shared) => crate::level::gpu::skin_view(&shared.texture),
+            None => {
+                let gpu_texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(&format!("skin piece {}", material.name)),
+                    size: wgpu::Extent3d {
+                        width: texture.width,
+                        height: texture.height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
+                queue.write_texture(
+                    wgpu::ImageCopyTexture {
+                        texture: &gpu_texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &texture.rgba,
+                    wgpu::ImageDataLayout {
+                        offset: 0,
+                        bytes_per_row: Some(texture.width * 4),
+                        rows_per_image: Some(texture.height),
+                    },
+                    wgpu::Extent3d {
+                        width: texture.width,
+                        height: texture.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                gpu_texture.create_view(&wgpu::TextureViewDescriptor::default())
+            }
+        };
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&format!("skin material {}", material.name)),
             contents: bytemuck::bytes_of(&MaterialUniform {

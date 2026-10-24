@@ -5,7 +5,7 @@ use super::*;
 /// Шипнутый материал `halo`, сведённый к нужному проходу ореолов.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HaloMaterial {
-    pub texture: DecodedTexture,
+    pub texture: Arc<DecodedTexture>,
     pub blend: BlendMode,
 }
 
@@ -78,7 +78,7 @@ pub struct PlacedParticles {
 pub struct ParticleMaterial {
     /// Имя материала в файле шейдеров — чтобы рендерер ключевал пайплайны чем-то стабильным, а диагностика называла материал.
     pub name: String,
-    pub texture: DecodedTexture,
+    pub texture: Arc<DecodedTexture>,
     pub blend: BlendMode,
     /// Порог отбрасывания `alphaFunc` в той же форме «оставить при `alpha > threshold`», что [`MaterialState::alpha_test`]; шипнут только у `smoke`.
     pub alpha_test: Option<f32>,

@@ -231,7 +231,7 @@ fn merge_carries_particles_and_validate_rejects_a_dangling_material() {
             }],
             vec![ParticleMaterial {
                 name: "fire".to_owned(),
-                texture: DecodedTexture::checkerboard(),
+                texture: DecodedTexture::checkerboard().into(),
                 blend: BlendMode::Opaque,
                 alpha_test: None,
                 stage: ParticleStage::default(),

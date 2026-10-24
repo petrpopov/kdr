@@ -40,7 +40,9 @@ use vis_mesh::geometry::Obb3;
 use vis_mesh::RenderPiece;
 use wgpu::util::DeviceExt;
 
+mod cache;
 mod create;
+mod early;
 mod error;
 mod geometry;
 mod level;
@@ -59,7 +61,16 @@ mod types;
 mod uniforms;
 mod validate;
 
+#[cfg_attr(
+    not(feature = "internals"),
+    expect(unused_imports, reason = "шов тестов")
+)]
+pub use self::cache::cached_texture_count;
+use self::cache::CachedTexture;
+pub(in crate::level) use self::cache::{find as find_cached_texture, skin_view};
 use self::create::*;
+pub(in crate::level) use self::early::offer as offer_early_upload;
+pub use self::early::EarlyUploader;
 pub use self::error::*;
 pub use self::geometry::*;
 pub use self::level::*;
@@ -71,8 +82,8 @@ use self::pipelines::*;
     expect(unused_imports, reason = "публичный путь для тестов и harness")
 )]
 pub use self::render::*;
-pub(in crate::level) use self::resources::texture_extra_mips;
 use self::resources::*;
+pub(in crate::level) use self::resources::{preload_shared_texture, texture_extra_mips};
 use self::stage_uniforms::*;
 pub use self::state::*;
 pub use self::types::*;

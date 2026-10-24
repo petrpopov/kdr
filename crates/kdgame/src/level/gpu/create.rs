@@ -4,6 +4,26 @@ use super::*;
 
 impl GpuLevel {
     pub fn create(frame: &GpuFrame<'_>, prepared: &PreparedLevel) -> Result<Self, GpuError> {
+        // Трасса затенения ореолов считается рядом с остальной сборкой: обход всех треугольников карты долог и никак не связан с вызовами видеокарты.
+        std::thread::scope(|scope| {
+            let needs_occlusion = !prepared.halos.is_empty() && prepared.halo_material.is_some();
+            let occlusion =
+                scope.spawn(move || needs_occlusion.then(|| occlusion_geometry(prepared)));
+            Self::build(frame, prepared, move || {
+                occlusion
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                    .unwrap_or_default()
+            })
+        })
+    }
+
+    fn build(
+        frame: &GpuFrame<'_>,
+        prepared: &PreparedLevel,
+        occlusion: impl FnOnce() -> WorldTrace,
+    ) -> Result<Self, GpuError> {
+        cache::begin_build(frame.device);
         let limits = frame.device.limits();
         validate_gpu_requirements(prepared, frame.width, frame.height, &limits)?;
         let lightmapped = prepared.lightmap.is_some();
@@ -82,7 +102,7 @@ impl GpuLevel {
             uniform: blit_uniform,
             bind_group: blit_bind_group,
         } = create_blit_resources(frame, &color, &samplers.color);
-        let halo_pass = create_halo_pass(frame, prepared, &layouts.camera);
+        let halo_pass = create_halo_pass(frame, prepared, &layouts.camera, occlusion);
         let particle_pass = create_particle_pass(frame, prepared, &layouts.camera);
         let event_particle_pass = create_event_particle_pass(frame, prepared, &layouts.camera);
         // Имя материала -> индекс его группы в проходе выше. Менеджер эффектов знает про материал только его имя из колонки 4 `3DEffects.txt`, а проход адресуется индексом.
@@ -95,6 +115,7 @@ impl GpuLevel {
         let character_pass = create_character_pass(frame, prepared, &layouts.camera, None);
         let shadow_pass = create_shadow_pass(frame, prepared, &layouts.camera);
         let grid_pass = create_grid_pass(frame, prepared, &layouts.camera);
+        cache::finish_build(frame.device);
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
@@ -392,6 +413,7 @@ pub(super) fn create_slot_texture(
         frame.queue,
         key,
         texture,
+        slot.source.as_ref(),
         slot.no_mipmap,
         &samplers.repeat,
         &samplers.clamp,
@@ -471,21 +493,31 @@ pub(super) fn create_halo_pass(
     frame: &GpuFrame<'_>,
     prepared: &PreparedLevel,
     camera_layout: &wgpu::BindGroupLayout,
+    occlusion: impl FnOnce() -> WorldTrace,
 ) -> Option<HaloPass> {
     match (prepared.halos.is_empty(), prepared.halo_material.as_ref()) {
-        (false, Some(material)) => Some(HaloPass::create(
-            frame.device,
-            frame.queue,
-            HaloPassSetup {
-                camera_layout,
-                color_format: LEVEL_COLOR_FORMAT,
-                depth_format: wgpu::TextureFormat::Depth32Float,
-                texture: &material.texture,
-                blend: blend_state(pipeline_blend(material.blend)),
-            },
-            prepared.halos.to_vec(),
-            occlusion_geometry(prepared),
-        )),
+        (false, Some(material)) => {
+            preload_shared_texture(
+                frame.device,
+                frame.queue,
+                "halo sprite",
+                &material.texture,
+                false,
+            );
+            Some(HaloPass::create(
+                frame.device,
+                frame.queue,
+                HaloPassSetup {
+                    camera_layout,
+                    color_format: LEVEL_COLOR_FORMAT,
+                    depth_format: wgpu::TextureFormat::Depth32Float,
+                    texture: &material.texture,
+                    blend: blend_state(pipeline_blend(material.blend)),
+                },
+                prepared.halos.to_vec(),
+                occlusion(),
+            ))
+        }
         _ => None,
     }
 }
@@ -498,6 +530,15 @@ pub(super) fn create_particle_pass(
     camera_layout: &wgpu::BindGroupLayout,
 ) -> Option<ParticlePass> {
     (!prepared.particles.is_empty()).then(|| {
+        for material in prepared.particle_materials.iter() {
+            preload_shared_texture(
+                frame.device,
+                frame.queue,
+                &material.name,
+                &material.texture,
+                true,
+            );
+        }
         let materials: Vec<ParticleMaterialSetup<'_>> = prepared
             .particle_materials
             .iter()
@@ -540,6 +581,15 @@ pub(super) fn create_event_particle_pass(
     camera_layout: &wgpu::BindGroupLayout,
 ) -> Option<ParticlePass> {
     (!prepared.event_particle_materials.is_empty()).then(|| {
+        for material in prepared.event_particle_materials.iter() {
+            preload_shared_texture(
+                frame.device,
+                frame.queue,
+                &material.name,
+                &material.texture,
+                true,
+            );
+        }
         let materials: Vec<ParticleMaterialSetup<'_>> = prepared
             .event_particle_materials
             .iter()
@@ -575,6 +625,22 @@ pub(super) fn create_character_pass(
     previous: Option<SkinPass>,
 ) -> Option<SkinPass> {
     (!prepared.characters.is_empty()).then(|| {
+        // Текстуры тел: уже залитые пулом уровня берутся из кеша, остальные заливаются здесь ОДИН раз на текстуру (общие для видов и карт), а не по разу на пару `(вид, кусок)`;
+        let wanted: std::collections::BTreeSet<usize> = prepared
+            .character_kinds
+            .iter()
+            .flat_map(|kind| kind.materials.iter().map(|material| material.texture))
+            .collect();
+        // Серийно: заливка из нескольких потоков упирается в замки wgpu и выходит медленнее (замер).
+        for index in wanted {
+            preload_shared_texture(
+                frame.device,
+                frame.queue,
+                &prepared.texture_keys[index],
+                &prepared.textures[index],
+                false,
+            );
+        }
         let kinds: Vec<SkinKindSetup<'_>> = prepared
             .character_kinds
             .iter()
