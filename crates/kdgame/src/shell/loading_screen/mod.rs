@@ -392,6 +392,9 @@ pub fn loading_presentation(
     }
 }
 
+/// Не чаще одного Present за это время: поверхность с vsync всё равно показывает кадр раз в ~16 мс, остальные тики полосы стоили только ожидания.
+const PRESENT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
+
 /// Кадр загрузки на экран способом [`loading_viewport_mode`].
 fn present_loading(presenter: &mut (dyn Presenter + '_), canvas: &Canvas) {
     presenter.present_in(canvas, loading_viewport_mode());
@@ -411,7 +414,10 @@ fn present_loading(presenter: &mut (dyn Presenter + '_), canvas: &Canvas) {
 /// Загрузка НЕ режется на кадры (спека §1.9: цикла нет, каждый `setProgress`/`setText` сам делает
 /// `Clear` → `sub_46B3B0` → `sub_4931C0`). Путь 1 из §2.D — ручной Present через [`Presenter`];
 /// путь 2 (сцена тикает загрузчик по кускам) переписал бы поведение ради формы драйвера; путь 3
-/// (фоновый поток) запрещён (в загрузчике нет `std::thread` вне тестов). `present == None` —
+/// (фоновый поток) допустим, но здесь не нужен: загрузчик и так однопоточен (состояние `thread_local`
+/// и генератор случайных чисел живут в главном потоке), а дорог не расчёт кадра, а ожидание Present.
+/// Поэтому полоса и текст обновляются на КАЖДОМ шаге, а Present идёт не чаще раза за
+/// [`PRESENT_INTERVAL`] (первый и последний кадры — всегда). `present == None` —
 /// законный режим (тесты и примеры без поверхности): экран получает каждую эмиссию, ничего не
 /// показывается.
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -447,6 +453,8 @@ pub fn with_loading_screen_held<T>(
         }
     };
     let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
+    // Когда показан последний кадр; `None` — ещё ни одного (первый тик показывается всегда).
+    let mut last_present: Option<std::time::Instant> = None;
     let result = {
         let mut sink = |tick: ProgressTick| {
             let Some(screen) = screen.as_mut() else {
@@ -457,8 +465,12 @@ pub fn with_loading_screen_held<T>(
                 ProgressTick::Logic(stage, local) => screen.on_logic_progress(stage, local),
             }
             if let Some(presenter) = present.as_deref_mut() {
-                screen.render_into(&mut canvas);
-                present_loading(&mut *presenter, &canvas);
+                let now = std::time::Instant::now();
+                if last_present.is_none_or(|t| now.duration_since(t) >= PRESENT_INTERVAL) {
+                    screen.render_into(&mut canvas);
+                    present_loading(&mut *presenter, &canvas);
+                    last_present = Some(now);
+                }
             }
         };
         load(&mut sink)

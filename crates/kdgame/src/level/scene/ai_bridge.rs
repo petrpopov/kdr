@@ -17,9 +17,19 @@ pub(in crate::level::scene) enum ApproachPlan {
     Disc(Vec<Vec<usize>>),
 }
 
+/// Куда ведёт подход, до построения маршрутов ([`GameScene::approach_goal`]).
+enum ApproachGoal {
+    Nowhere,
+    /// Клетка, откуда волна упёрлась во врага.
+    Enemy(usize),
+    /// Достигнутые клетки диска вокруг тела.
+    Disc(Vec<usize>),
+}
+
 impl ApproachPlan {
-    /// Найдёт ли подход непустой маршрут хоть при каком жребии.
+    /// Найдёт ли подход непустой маршрут хоть при каком жребии. Рантайм спрашивает [`GameScene::ai_approach_has_route`] без построения маршрутов; этот метод — эталон для теста на их согласие.
     #[must_use]
+    #[cfg_attr(not(test), expect(dead_code, reason = "эталон для теста"))]
     pub(in crate::level::scene) fn has_route(&self) -> bool {
         match self {
             Self::Nowhere => false,
@@ -36,9 +46,25 @@ impl GameScene {
     /// а подкоманда либо чужая (`"police"`), либо стёрта дверью (`{ДИЗ 0x528979}`); поэтому полиция целилась в бывшего дрона лишь через групповое зрение ([`Self::group_visible_hostiles`]), где предикат был правильным.
     #[must_use]
     pub(in crate::level::scene) fn ai_target_for(&self, body: usize) -> Option<usize> {
+        let visible = self.ai_visible_hostiles(body)?;
+        self.ai_nearest_of(body, visible)
+    }
+
+    /// Видимые телом `body` враги в порядке обхода тел (`None` — нет сетки/тела/позы). Один запрос видимости: дорогая трасса окклюзии; `sense` зовёт его раз на тело и кормит им и цель, и «подойдем поближе».
+    #[must_use]
+    pub(in crate::level::scene) fn ai_visible_hostiles(&self, body: usize) -> Option<Vec<usize>> {
+        self.try_body(body)?;
+        self.visible_bodies_matching(body, |other| self.hostile_between(body, other))
+    }
+
+    /// Ближайший к `body` из `visible` ([`Self::ai_target_for`]); при равенстве — первый в порядке `visible`.
+    #[must_use]
+    pub(in crate::level::scene) fn ai_nearest_of(
+        &self,
+        body: usize,
+        visible: Vec<usize>,
+    ) -> Option<usize> {
         let observer = self.try_body(body)?;
-        let visible =
-            self.visible_bodies_matching(body, |other| self.hostile_between(body, other))?;
         visible.into_iter().min_by(|&a, &b| {
             let distance = |index: usize| {
                 self.try_body(index).map_or(f32::MAX, |p| {
@@ -214,9 +240,56 @@ impl GameScene {
         };
         let occupancy = self.occupancy_for_mover(body);
         let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
-        let mut seen = self
-            .visible_bodies_matching(body, |other| self.hostile_between(body, other))
-            .unwrap_or_default();
+        let seen = self.ai_visible_hostiles(body).unwrap_or_default();
+        match self.approach_goal(body, &field, seen) {
+            ApproachGoal::Nowhere => ApproachPlan::Nowhere,
+            ApproachGoal::Enemy(cell) => {
+                let path = field.path_to(sealed, cell).unwrap_or_default();
+                ApproachPlan::Enemy(ai_node::half_route(&path))
+            }
+            ApproachGoal::Disc(cells) => ApproachPlan::Disc(
+                cells
+                    .iter()
+                    .map(|&cell| field.path_to(sealed, cell).unwrap_or_default())
+                    .collect(),
+            ),
+        }
+    }
+
+    /// То же, что `ai_approach_plan(body).has_route()`, но по готовой волне и набору `seen` и без маршрутов к каждой клетке диска: для ответа «есть ли непустой маршрут» хватает первого достигнутого (в нём спуск по полю всегда непуст, пока расстояние > 0). Генератор случайных чисел не трогает.
+    #[must_use]
+    pub(in crate::level::scene) fn ai_approach_has_route(
+        &self,
+        body: usize,
+        field: &PassField,
+        seen: Vec<usize>,
+    ) -> bool {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
+            return false;
+        };
+        match self.approach_goal(body, field, seen) {
+            ApproachGoal::Nowhere => false,
+            ApproachGoal::Enemy(cell) => {
+                let path = field.path_to(sealed, cell).unwrap_or_default();
+                !ai_node::half_route(&path).is_empty()
+            }
+            // `any` ленивый: строится маршрут только до первого непустого.
+            ApproachGoal::Disc(cells) => cells.iter().any(|&cell| {
+                field
+                    .path_to(sealed, cell)
+                    .is_some_and(|path| !path.is_empty())
+            }),
+        }
+    }
+
+    /// Выбор цели подхода (шаги 2–3 [`Self::ai_approach_plan`]) по готовой волне `field` и видимым врагам `seen` (порядок любой, внутри сортируется).
+    fn approach_goal(&self, body: usize, field: &PassField, mut seen: Vec<usize>) -> ApproachGoal {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
+            return ApproachGoal::Nowhere;
+        };
+        let Some(mover) = self.try_body(body) else {
+            return ApproachGoal::Nowhere;
+        };
         seen.sort_unstable();
         let reached = seen.into_iter().find_map(|enemy| {
             u32::try_from(enemy)
@@ -225,11 +298,10 @@ impl GameScene {
                 .map(|blocker| blocker.from)
         });
         if let Some(cell) = reached {
-            let path = field.path_to(sealed, cell).unwrap_or_default();
-            return ApproachPlan::Enemy(ai_node::half_route(&path));
+            return ApproachGoal::Enemy(cell);
         }
         let Some((x, y)) = sealed.coords(mover.hex) else {
-            return ApproachPlan::Nowhere;
+            return ApproachGoal::Nowhere;
         };
         #[expect(
             clippy::cast_possible_wrap,
@@ -253,11 +325,7 @@ impl GameScene {
         .into_iter()
         .filter_map(|(x, y)| sealed.index(x, y))
         .collect();
-        let routes = cells
-            .iter()
-            .map(|&cell| field.path_to(sealed, cell).unwrap_or_default())
-            .collect();
-        ApproachPlan::Disc(routes)
+        ApproachGoal::Disc(cells)
     }
 
     /// `|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,

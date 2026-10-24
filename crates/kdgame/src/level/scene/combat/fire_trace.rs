@@ -1,5 +1,6 @@
 //! Трасса ЛИНИИ ОГНЯ и ПУЛИ: статика без объектов плюс объектный проход по живым матрицам.
 
+use crate::level::scene::tactical::part_poses;
 use crate::level::scene::*;
 use crate::logic::world_trace::{Hit, RayCast};
 
@@ -96,19 +97,14 @@ impl RayCast for FireTrace<'_> {
         let mut best = self.statics.cast(origin, direction, max_distance);
         let origin_world = glam::Vec3::from(origin);
         let direction_world = glam::Vec3::from(direction);
-        for (part, traces) in self.parts.iter().zip(self.door_traces.iter()) {
+        for (index, (part, traces)) in self.parts.iter().zip(self.door_traces.iter()).enumerate() {
             if self.skips(part) {
                 continue;
             }
-            let phase = match self.doors.get(&part.name) {
-                Some(door) if door.forced => continue,
-                Some(door) => door.phase_at(self.clock_seconds),
-                None => 0.0,
+            let Some(poses) = part_poses(self.doors, self.parts, index, self.clock_seconds) else {
+                continue;
             };
-            let sampled = part.tracks.sample_matrix(phase * part.tracks.duration());
-            for (trace, (_, local)) in traces.iter().zip(&part.draws) {
-                let world = engine_matrix3_to_glam(mat_mul(&sampled, local));
-                let inverse = world.inverse();
+            for (trace, &(_, inverse)) in traces.iter().zip(poses.iter()) {
                 let local_origin = inverse.transform_point3(origin_world);
                 let local_direction = inverse.transform_vector3(direction_world);
                 // Параметр луча в единицах `direction` вызывающего сохраняется при ЛЮБОЙ аффинной матрице: направление переводится как вектор, не нормируется.

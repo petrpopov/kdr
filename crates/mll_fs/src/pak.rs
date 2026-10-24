@@ -264,45 +264,41 @@ impl PakReader {
                 name: name.to_string(),
             });
         }
-        let src = self.bytes_at(data_off, data_len)?;
+        let mut src = self.bytes_at(data_off, data_len)?;
 
         // Decrypt if needed: the first 12 bytes are the encryption header; its last byte
-        // must equal the password-check byte.
-        let plain_storage;
-        let comp: &[u8] = if e.encrypted() {
+        // must equal the password-check byte. Расшифровка идёт прямо в `src` (без второго буфера).
+        let body_start = if e.encrypted() {
             if data_len < ENC_HEADER {
                 return Err(FsError::PakEncryptedTooShort {
                     name: name.to_string(),
                 });
             }
             let mut zc = ZipCrypto::from_keys(self.keys);
-            let mut hdr = [0u8; ENC_HEADER];
-            for (i, h) in hdr.iter_mut().enumerate() {
-                *h = zc.decrypt_byte(src[i]);
-            }
+            let (head, body) = src.split_at_mut(ENC_HEADER);
+            zc.decrypt_in_place(head);
             let check = if e.has_data_descriptor() {
                 (e.dos_time >> 8) as u8
             } else {
                 (e.crc32 >> 24) as u8
             };
-            if hdr[ENC_HEADER - 1] != check {
+            if head[ENC_HEADER - 1] != check {
                 return Err(FsError::PakWrongPassword {
                     name: name.to_string(),
                 });
             }
-            let mut out = Vec::with_capacity(data_len - ENC_HEADER);
-            for &b in &src[ENC_HEADER..] {
-                out.push(zc.decrypt_byte(b));
-            }
-            plain_storage = out;
-            &plain_storage
+            zc.decrypt_in_place(body);
+            ENC_HEADER
         } else {
-            &src
+            0
         };
 
         let out = match e.method {
-            0 => comp.to_vec(),
-            8 => inflate_raw(comp, e.uncomp_size as usize)?,
+            0 => {
+                src.drain(..body_start);
+                src
+            }
+            8 => inflate_raw(&src[body_start..], e.uncomp_size as usize)?,
             method => {
                 return Err(FsError::PakUnknownMethod {
                     method,

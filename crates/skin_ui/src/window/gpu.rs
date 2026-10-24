@@ -555,7 +555,10 @@ pub(super) fn present_canvas(
     );
     // Canvas.px is 0xAARRGGBB little-endian == B,G,R,A bytes in memory, matching the
     // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
-    let bytes: Vec<u8> = frame.px.iter().flat_map(|p| p.to_le_bytes()).collect();
+    let mut bytes: Vec<u8> = Vec::with_capacity(frame.px.len() * 4);
+    for p in &frame.px {
+        bytes.extend_from_slice(&p.to_le_bytes());
+    }
     g.queue.write_texture(
         wgpu::ImageCopyTexture {
             texture: &g.texture,

@@ -45,24 +45,25 @@ impl GameScene {
         max_distance: f32,
     ) -> Option<f32> {
         let mut best: Option<f32> = None;
-        for (part, traces) in self
+        for (index, (part, traces)) in self
             .objects
             .anim_parts
             .iter()
             .zip(self.level.door_vision.iter())
+            .enumerate()
         {
             if !part.name.eq_ignore_ascii_case(name) {
                 continue;
             }
-            let phase = match self.objects.doors.get(&part.name) {
-                Some(door) if door.forced => continue,
-                Some(door) => door.phase_at(self.world.clock_seconds),
-                None => 0.0,
+            let Some(poses) = part_poses(
+                &self.objects.doors,
+                &self.objects.anim_parts,
+                index,
+                self.world.clock_seconds,
+            ) else {
+                continue;
             };
-            let sampled = part.tracks.sample_matrix(phase * part.tracks.duration());
-            for (trace, (_, local)) in traces.iter().zip(&part.draws) {
-                let world = engine_matrix3_to_glam(mat_mul(&sampled, local));
-                let inverse = world.inverse();
+            for (trace, &(_, inverse)) in traces.iter().zip(poses.iter()) {
                 let local_origin = inverse.transform_point3(glam::Vec3::from(origin));
                 let local_direction = inverse.transform_vector3(glam::Vec3::from(direction));
                 // Параметр луча сохраняется при аффинной матрице: направление переводится как вектор, не нормируется.
@@ -80,24 +81,25 @@ impl GameScene {
 
     /// Общее тело [`Self::door_vision_occluded`] и [`Self::door_mesh_crossed`]: детали (все или одного имени) в живой фазе, отрезок переводится обратной матрицей.
     fn door_parts_cross(&self, only: Option<&str>, from: [f32; 3], to: [f32; 3]) -> bool {
-        for (part, traces) in self
+        for (index, (part, traces)) in self
             .objects
             .anim_parts
             .iter()
             .zip(self.level.door_vision.iter())
+            .enumerate()
         {
             if only.is_some_and(|name| !part.name.eq_ignore_ascii_case(name)) {
                 continue;
             }
-            let phase = match self.objects.doors.get(&part.name) {
-                Some(door) if door.forced => continue,
-                Some(door) => door.phase_at(self.world.clock_seconds),
-                None => 0.0,
+            let Some(poses) = part_poses(
+                &self.objects.doors,
+                &self.objects.anim_parts,
+                index,
+                self.world.clock_seconds,
+            ) else {
+                continue;
             };
-            let sampled = part.tracks.sample_matrix(phase * part.tracks.duration());
-            for (trace, (_, local)) in traces.iter().zip(&part.draws) {
-                let world = engine_matrix3_to_glam(mat_mul(&sampled, local));
-                let inverse = world.inverse();
+            for (trace, &(_, inverse)) in traces.iter().zip(poses.iter()) {
                 let local_from = inverse.transform_point3(glam::Vec3::from(from));
                 let local_to = inverse.transform_point3(glam::Vec3::from(to));
                 if trace.occluded(local_from.to_array(), local_to.to_array()) {
@@ -572,4 +574,29 @@ pub(in crate::level::scene) struct LivePose {
     pub(in crate::level::scene) position: [f32; 3],
     pub(in crate::level::scene) hex: usize,
     pub(in crate::level::scene) facing_degrees: f32,
+}
+
+/// Живые матрицы кусков детали `index` из `parts`: мировая (выборка дорожки в фазе двери × локальная матрица куска, ≙ `+595`) и обратная (≙ `+611`). `None` — дверь выбита ({ДИЗ sub_427D40 @ 0x427D6A}), деталь обходится. Деталь вне реестра дверей стоит в фазе 0. Общая для лучей видимости, огня и курсора: матрицы кешируются по фазе ([`doors::Doors::cached_poses`]), на луч остаются только два преобразования точек.
+pub(in crate::level::scene) fn part_poses(
+    doors: &doors::Doors,
+    parts: &[AnimatedPart],
+    index: usize,
+    clock_seconds: f32,
+) -> Option<std::rc::Rc<[doors::PartPose]>> {
+    let part = parts.get(index)?;
+    let phase = match doors.get(&part.name) {
+        Some(door) if door.forced => return None,
+        Some(door) => door.phase_at(clock_seconds),
+        None => 0.0,
+    };
+    Some(doors.cached_poses(index, parts.len(), phase, || {
+        let sampled = part.tracks.sample_matrix(phase * part.tracks.duration());
+        part.draws
+            .iter()
+            .map(|(_, local)| {
+                let world = engine_matrix3_to_glam(mat_mul(&sampled, local));
+                (world, world.inverse())
+            })
+            .collect()
+    }))
 }

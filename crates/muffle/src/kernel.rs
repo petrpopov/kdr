@@ -16,6 +16,10 @@ use std::sync::{Arc, Mutex};
 /// Production = the game VFS via mll_fs; tests = a plain directory.
 pub trait FileSource: Send + Sync {
     fn read(&self, vfs_path: &str) -> Option<Vec<u8>>;
+    /// Есть ли файл (без чтения). По умолчанию «есть»: тогда о пропаже скажет сам `read`.
+    fn exists(&self, _vfs_path: &str) -> bool {
+        true
+    }
 }
 
 /// Reads VFS paths under a root directory (Data_unpacked layout, tests).
@@ -32,6 +36,9 @@ impl DirSource {
 impl FileSource for DirSource {
     fn read(&self, vfs_path: &str) -> Option<Vec<u8>> {
         std::fs::read(self.root.join(vfs_path)).ok()
+    }
+    fn exists(&self, vfs_path: &str) -> bool {
+        self.root.join(vfs_path).is_file()
     }
 }
 
@@ -56,6 +63,12 @@ impl FileSource for MllFsSource {
             .expect("mutex poisoned: a holder panicked")
             .read(&path)
             .ok()
+    }
+    fn exists(&self, vfs_path: &str) -> bool {
+        self.system
+            .lock()
+            .expect("mutex poisoned: a holder panicked")
+            .file_exists(&mll_fs::FsPath::new(vfs_path))
     }
 }
 
@@ -234,10 +247,12 @@ impl Kernel {
         use crate::pcm::{ChunkSource, Resampler};
         use std::sync::atomic::{AtomicBool, Ordering};
 
-        let mut bytes = self.files.read(file).or_else(|| {
+        // Пропажу файла видно сразу (как и раньше: `None` без голоса), а само чтение, расшифровка пака и распаковка (десятки мегабайт у темы) идут в потоке декодера: звук начинается тогда же, когда раньше, но загрузка уровня не ждёт.
+        if !self.files.exists(file) {
             eprintln!("muffle: theme file not found: {file}");
-            None
-        })?;
+            return None;
+        }
+        let files = self.files.clone();
         let ext = file.rsplit('.').next().map(|s| s.to_string());
         let dst_rate = self.device.rate;
         let stop = Arc::new(AtomicBool::new(false));
@@ -246,67 +261,73 @@ impl Kernel {
         let label = file.to_string();
         std::thread::Builder::new()
             .name("muffle-stream".into())
-            .spawn(move || loop {
-                // Однократный поток отдаёт байты декодеру без копии: дорожка ролика `.bik`
-                // приходит целым файлом ролика (до 120 МБ у ВЗ).
-                let pass = if looped {
-                    bytes.clone()
-                } else {
-                    std::mem::take(&mut bytes)
+            .spawn(move || {
+                let Some(mut bytes) = files.read(&label) else {
+                    eprintln!("muffle: theme file not found: {label}");
+                    return;
                 };
-                let mut pd = match PacketDecoder::new(pass, ext.as_deref()) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        eprintln!("muffle: stream decode failed for {label}: {e}");
-                        return;
-                    }
-                };
-                let mut rs: Option<Resampler> = None;
-                const CHUNK: usize = 0x3000 * 2; // frames -> stereo samples
-                let mut acc: Vec<f32> = Vec::with_capacity(CHUNK);
-                let mut produced = 0usize;
                 loop {
-                    if stop_t.load(Ordering::Acquire) {
-                        return;
-                    }
-                    match pd.next_chunk() {
-                        Ok(Some(raw)) => {
-                            let r = rs.get_or_insert_with(|| {
-                                Resampler::new(
-                                    pd.format()
-                                        .expect("format is known once a chunk was decoded"),
-                                    dst_rate,
-                                )
-                            });
-                            acc.extend(r.process(&raw));
-                            produced += raw.len();
-                            while acc.len() >= CHUNK {
-                                let rest = acc.split_off(CHUNK);
-                                if tx.send(std::mem::replace(&mut acc, rest)).is_err() {
-                                    return; // receiver (voice) is gone
-                                }
-                            }
-                        }
-                        Ok(None) => {
-                            if let Some(r) = rs.as_mut() {
-                                acc.extend(r.finish());
-                            }
-                            if !acc.is_empty() && tx.send(std::mem::take(&mut acc)).is_err() {
-                                return;
-                            }
-                            break; // EOF of one pass
-                        }
+                    // Однократный поток отдаёт байты декодеру без копии: дорожка ролика `.bik`
+                    // приходит целым файлом ролика (до 120 МБ у ВЗ).
+                    let pass = if looped {
+                        bytes.clone()
+                    } else {
+                        std::mem::take(&mut bytes)
+                    };
+                    let mut pd = match PacketDecoder::new(pass, ext.as_deref()) {
+                        Ok(p) => p,
                         Err(e) => {
-                            eprintln!("muffle: stream error in {label}: {e}");
+                            eprintln!("muffle: stream decode failed for {label}: {e}");
                             return;
                         }
+                    };
+                    let mut rs: Option<Resampler> = None;
+                    const CHUNK: usize = 0x3000 * 2; // frames -> stereo samples
+                    let mut acc: Vec<f32> = Vec::with_capacity(CHUNK);
+                    let mut produced = 0usize;
+                    loop {
+                        if stop_t.load(Ordering::Acquire) {
+                            return;
+                        }
+                        match pd.next_chunk() {
+                            Ok(Some(raw)) => {
+                                let r = rs.get_or_insert_with(|| {
+                                    Resampler::new(
+                                        pd.format()
+                                            .expect("format is known once a chunk was decoded"),
+                                        dst_rate,
+                                    )
+                                });
+                                acc.extend(r.process(&raw));
+                                produced += raw.len();
+                                while acc.len() >= CHUNK {
+                                    let rest = acc.split_off(CHUNK);
+                                    if tx.send(std::mem::replace(&mut acc, rest)).is_err() {
+                                        return; // receiver (voice) is gone
+                                    }
+                                }
+                            }
+                            Ok(None) => {
+                                if let Some(r) = rs.as_mut() {
+                                    acc.extend(r.finish());
+                                }
+                                if !acc.is_empty() && tx.send(std::mem::take(&mut acc)).is_err() {
+                                    return;
+                                }
+                                break; // EOF of one pass
+                            }
+                            Err(e) => {
+                                eprintln!("muffle: stream error in {label}: {e}");
+                                return;
+                            }
+                        }
                     }
-                }
-                if !looped || produced == 0 {
-                    if produced == 0 {
-                        eprintln!("muffle: stream {label} produced no audio; stopping");
+                    if !looped || produced == 0 {
+                        if produced == 0 {
+                            eprintln!("muffle: stream {label} produced no audio; stopping");
+                        }
+                        return; // channel drops => ChunkSource::ended()
                     }
-                    return; // channel drops => ChunkSource::ended()
                 }
             })
             .ok()?;

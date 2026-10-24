@@ -149,8 +149,7 @@ impl GameScene {
     /// Имя текущей карты для игрока: `LevelName` из `levels.txt` (с `locale2`), как на экране загрузки; нет строки — служебное имя.
     #[must_use]
     pub(in crate::level::scene) fn map_title(&self) -> String {
-        crate::logic::levels::LevelTable::load(&self.level.assets)
-            .ok()
+        super::super::level_exit::cached_level_table(&self.level.assets)
             .and_then(|table| {
                 table
                     .get(&self.level.name)

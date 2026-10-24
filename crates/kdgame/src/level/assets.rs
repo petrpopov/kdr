@@ -5,6 +5,7 @@ use crate::level::dds;
 use skin_ui::raster::Canvas;
 use std::fmt;
 use std::io;
+use std::sync::Arc;
 
 #[derive(Debug)]
 pub enum AssetError {
@@ -133,6 +134,31 @@ impl DecodedTexture {
     }
 }
 
+/// Результат разового декодирования набора текстур: по нормализованному логическому пути (см. [`decode_textures`]).
+pub type DecodedTextures =
+    std::collections::HashMap<String, Result<Arc<DecodedTexture>, AssetError>>;
+
+/// Декодирует КАЖДУЮ уникальную текстуру из `names` ровно один раз, параллельно (rayon), и раздаёт через `Arc`. Ключ результата — [`normalize_logical`] от запрошенного пути (так же нормализует сам [`LevelAssets::texture_rgba`]). Диагностика отсутствующих/подменённых текстур копится в [`Assets`] под замком и отдаётся отсортированной, поэтому порядок потоков на неё не влияет. Вызывать из главного потока: состояние потока (кампания, подмены) рабочие потоки не трогают.
+pub fn decode_textures<I, S>(assets: &Assets, names: I) -> DecodedTextures
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    use rayon::prelude::*;
+    let unique: std::collections::BTreeSet<String> = names
+        .into_iter()
+        .map(|name| normalize_logical(name.as_ref()))
+        .collect();
+    let unique: Vec<String> = unique.into_iter().collect();
+    unique
+        .into_par_iter()
+        .map(|name| {
+            let texture = assets.texture_rgba(&name).map(Arc::new);
+            (name, texture)
+        })
+        .collect()
+}
+
 /// Проверка длины байтов RGBA8, общая для [`DecodedTexture::new`] и построения [`MipLevel`] (путь цепочки mip-уровней DDS в `Assets::texture_rgba`).
 fn validate_rgba_dimensions(width: u32, height: u32, rgba_len: usize) -> Result<(), AssetError> {
     let expected = usize::try_from(u64::from(width) * u64::from(height))
@@ -150,10 +176,11 @@ fn validate_rgba_dimensions(width: u32, height: u32, rgba_len: usize) -> Result<
 
 /// Пиксели [`Canvas`] движка `0xAARRGGBB`, переупакованные в плотные байты RGBA8 по строкам сверху вниз — то же преобразование, что всегда применял [`DecodedTexture::from_canvas`], вынесенное, чтобы поставочные mip-уровни DDS могли его переиспользовать без целой второй [`DecodedTexture`].
 fn canvas_to_rgba(canvas: &Canvas) -> Vec<u8> {
-    let mut rgba = Vec::with_capacity(canvas.px.len().saturating_mul(4));
-    for &pixel in &canvas.px {
-        let [b, g, r, a] = pixel.to_le_bytes();
-        rgba.extend_from_slice(&[r, g, b, a]);
+    // Один проход без роста буфера: `0xAARRGGBB` → байты R, G, B, A (перестановка слова целиком).
+    let mut rgba = vec![0u8; canvas.px.len().saturating_mul(4)];
+    for (out, &pixel) in rgba.chunks_exact_mut(4).zip(&canvas.px) {
+        let abgr = (pixel & 0xFF00_FF00) | (pixel & 0xFF) << 16 | (pixel >> 16 & 0xFF);
+        out.copy_from_slice(&abgr.to_le_bytes());
     }
     rgba
 }
