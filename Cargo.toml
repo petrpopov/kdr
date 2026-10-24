@@ -40,7 +40,7 @@ serde_json = "1"
 toml = "1"
 thiserror = "2"
 # Уведомления системы об изменении файлов (FSEvents / inotify / ReadDirectoryChangesW): `system.cfg` без опроса.
-# Параллельное декодирование текстур при загрузке уровня (`level::scene::load`).
+# Параллельное декодирование текстур при загрузке уровня (`level::scene::load`) и обход тел населения (`level::skin_pass`).
 rayon = "1"
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 # macOS Dock icon (best-effort): pinned to the SAME objc2 stack winit 0.30.13 already pulls

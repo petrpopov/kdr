@@ -34,11 +34,6 @@ impl GameScene {
             return;
         }
         let camera = self.rig.camera.position();
-        let bodies: Vec<_> = self
-            .bodies_on_map()
-            .filter(|&(index, _)| !self.fog_hides_body(index))
-            .map(|(index, placement)| self.bullet_body(index, placement.position))
-            .collect();
         let visible: Vec<bool> = probes
             .iter()
             .map(|&point| {
@@ -49,6 +44,12 @@ impl GameScene {
                     return true;
                 }
                 let end = camera + offset.normalize() * length;
+                // Тела, у которых показана фигура, и только те, чей ящик позы луч может задеть (остальным треугольники не собираются, исход тот же).
+                let bodies: Vec<_> = self
+                    .bullet_bodies_on_ray(&[], camera, end)
+                    .into_iter()
+                    .filter(|body| !self.fog_hides_body(body.id as usize))
+                    .collect();
                 shot::line_of_fire(camera, end, Some(&self.level.world_trace), &bodies).is_clear()
             })
             .collect();

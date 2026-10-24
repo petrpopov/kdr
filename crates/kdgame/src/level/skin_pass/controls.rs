@@ -221,8 +221,8 @@ impl SkinPass {
         let mut low = Vec3::splat(f32::INFINITY);
         let mut high = Vec3::splat(f32::NEG_INFINITY);
         let mut any = false;
-        for piece in &instance.pieces {
-            for vertex in &piece.vertices {
+        for piece in instance.world_pieces(&self.kinds[instance.kind]) {
+            for vertex in piece {
                 let point = Vec3::from(vertex.position);
                 low = low.min(point);
                 high = high.max(point);
@@ -247,12 +247,11 @@ impl SkinPass {
     }
 
     pub fn character_world_vertices(&self, index: usize) -> impl Iterator<Item = Vec3> + '_ {
-        self.instances[index].pieces.iter().flat_map(|piece| {
-            piece
-                .vertices
-                .iter()
-                .map(|vertex| Vec3::from(vertex.position))
-        })
+        let instance = &self.instances[index];
+        instance
+            .world_pieces(&self.kinds[instance.kind])
+            .into_iter()
+            .flat_map(|piece| piece.iter().map(|vertex| Vec3::from(vertex.position)))
     }
 
     /// Мировые ТРЕУГОЛЬНИКИ текущей позы тела `index`: те же позиции, что
@@ -269,23 +268,45 @@ impl SkinPass {
         let mesh = &self.kinds[instance.kind].mesh;
         // `Kind::pieces` (а значит `Instance::pieces`) строится сшиванием `mesh.pieces()` со списком материалов вида, то есть это ПРЕФИКС `mesh.pieces()`; повторное сшивание здесь восстанавливает то же сопоставление без допущения равных длин.
         instance
-            .pieces
-            .iter()
+            .world_pieces(&self.kinds[instance.kind])
+            .into_iter()
             .zip(mesh.pieces())
-            .flat_map(|(piece, mesh_piece)| {
+            .flat_map(|(vertices, mesh_piece)| {
                 mesh_piece
                     .indices
                     .chunks_exact(3)
                     .filter_map(move |triangle| {
                         let vertex = |slot: usize| {
-                            piece
-                                .vertices
+                            vertices
                                 .get(triangle[slot] as usize)
                                 .map(|vertex| Vec3::from(vertex.position))
                         };
                         Some([vertex(0)?, vertex(1)?, vertex(2)?])
                     })
             })
+    }
+
+    /// Поза тела `index` для трассы: мировые треугольники и ящик по их углам, собранные один раз на кадр и общие для всех вопросов этого кадра (пуля, курсор, взрыв). `None` — нет тела или треугольников (тело ещё не позировано).
+    #[must_use]
+    pub fn character_world_posed(&self, index: usize) -> Option<&PosedWorld> {
+        let instance = self.instances.get(index)?;
+        instance.posed(&self.kinds[instance.kind])
+    }
+
+    /// Грубый ящик тела `index` для отсева лучей: ящик всех вершин позы (точный, ПОКАДРОВЫЙ кэш); у тела, которого кадр не рисовал (не деформировано), — куб вокруг места с радиусом [`Instance::world_radius`], заведомо содержащий позу, так что отсев по нему никого не теряет и не заставляет считать вершины. Отсеянное по грубому ящику не может быть задето; не отсеянное проверяют точно.
+    #[must_use]
+    pub fn character_loose_aabb(&self, index: usize) -> Option<([f32; 3], [f32; 3])> {
+        let instance = self.instances.get(index)?;
+        let kind = &self.kinds[instance.kind];
+        if instance.lazy.is_none() {
+            return instance.vertex_bounds(kind);
+        }
+        let held_kind = instance.held.as_ref().map(|held| &self.kinds[held.kind]);
+        let radius = Vec3::splat(instance.world_radius(kind, held_kind));
+        Some((
+            (instance.position - radius).to_array(),
+            (instance.position + radius).to_array(),
+        ))
     }
 
     /// Сколько тел несут проп в руке и суммарное число вершин по всем кускам этих пропов («Held item» в модуле). Считается АЛЛОКАЦИЯ, а не видимость этого кадра: тело, чей текущий клип без `Bip01 R Hand`, всё равно владеет staging-буферами пропа и стоит столько, сколько отчёт показывает. Сумма вершин — по ТЕЛУ, а не по виду: это размер покадрового staging, который стоит этой возможности и стоит отчёта, потому что меши, текстуры и индексные буферы пропов делятся по виду и по телу ничего не стоят.
@@ -342,8 +363,13 @@ impl Instance {
     ) {
         // `time_seconds = 0.0`: привязке важны лишь имена костей, как в `Instance::create`.
         let pose = self.pool_for(self.current_action)[self.current_clip].sample(0.0);
-        self.binding = kind.mesh.bind_to(&pose);
+        self.binding = Arc::new(kind.mesh.bind_to(&pose));
         self.deformed = DeformedMesh::for_mesh(&kind.mesh);
+        // Кэши позы и ленивый пересчёт относились к прежнему мешу.
+        self.lazy = None;
+        self.lazy_cache = std::sync::OnceLock::new();
+        self.posed_cache = std::sync::OnceLock::new();
+        self.bounds_cache = std::sync::OnceLock::new();
         // Старые диапазоны освобождаются ДО выдачи новых: смена облика на меш того же размера берёт то же место.
         self.pieces.clear();
         self.pieces = staging_pieces(device, arena, &kind.mesh);

@@ -630,8 +630,9 @@ impl GameScene {
             trace_reach,
         );
         let reach = geometry.as_ref().map_or(trace_reach, |hit| hit.distance);
-        let bodies = self.bullet_bodies(&[shooter]);
-        match shot::line_of_fire(muzzle, muzzle + direction * reach, None, &bodies) {
+        let end = muzzle + direction * reach;
+        let bodies = self.bullet_bodies_on_ray(&[shooter], muzzle, end);
+        match shot::line_of_fire(muzzle, end, None, &bodies) {
             shot::LineOfFire::BlockedByBody {
                 id,
                 point,
@@ -730,7 +731,7 @@ impl GameScene {
                 health: placement.health.unwrap_or(health::Health::full(0)),
                 vehicle: placement.is_vehicle,
                 // Ящик позы — тот же, что ловит пулю ([`Self::bullet_body`]); без позы — цилиндр наведения.
-                volume: self.bullet_body(index, placement.position).posed,
+                volume: self.bullet_posed_box(index),
             })
             .collect();
         let mut hits = blast::deliver(&blast, inv, &targets);

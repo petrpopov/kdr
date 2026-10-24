@@ -1545,3 +1545,187 @@ fn a_corpse_updated_after_a_long_pause_holds_its_last_death_pose() {
         "труп обязан лежать в конце клипа смерти (x≈101), а не начинать падение заново: {vertex:?}"
     );
 }
+
+/// Пирамида вида из камеры в `eye`, смотрящей в `target` (правая система, `Z` вверх), как её строит рендер.
+fn frustum_looking_at(eye: Vec3, target: Vec3) -> Mat4 {
+    Mat4::perspective_rh(0.7, 16.0 / 9.0, 0.5, 200.0) * Mat4::look_at_rh(eye, target, Vec3::Z)
+}
+
+/// Что наружу видно про тело: вершины, треугольники, сводка (клип, время, габарит).
+fn observable(pass: &SkinPass, index: usize, clock: f32) -> (Vec<Vec3>, Vec<[Vec3; 3]>, String) {
+    let snapshot = pass.character_snapshot(index, clock).expect("тело есть");
+    (
+        pass.character_world_vertices(index).collect(),
+        pass.character_world_triangles(index).collect(),
+        format!("{snapshot:?}"),
+    )
+}
+
+/// Тело, которого кадр не рисует (спрятанное, под туманом, вне пирамиды), не деформируется в `update`, но читатели (тени, курсор, пуля) получают ровно те же вершины, треугольники и сводку, что у рисуемого, на каждом кадре и после возвращения в кадр.
+#[test]
+fn an_undrawn_body_yields_the_same_world_vertices_on_demand() {
+    let clips = || {
+        vec![
+            Arc::new(moving_clip_of_duration(8.0, 0.4)),
+            Arc::new(moving_clip_of_duration(3.0, 0.7)),
+        ]
+    };
+    let Some((_da, queue_a, mut drawn)) = build_test_pass(clips(), [4.0, 2.0, 0.5], 33.0, 7) else {
+        crate::testkit::skip::no_data("no wgpu adapter");
+        return;
+    };
+    let (_db, queue_b, mut undrawn) =
+        build_test_pass(clips(), [4.0, 2.0, 0.5], 33.0, 7).expect("адаптер уже нашёлся");
+    let behind_camera = frustum_looking_at(Vec3::new(4.0, 60.0, 5.0), Vec3::new(4.0, 200.0, 5.0));
+    let unseen: std::collections::HashSet<usize> = [0].into();
+    let nobody = std::collections::HashSet::new();
+    let modes: [(
+        Option<usize>,
+        &std::collections::HashSet<usize>,
+        Option<Mat4>,
+    ); 3] = [
+        (Some(0), &nobody, None),
+        (None, &unseen, None),
+        (None, &nobody, Some(behind_camera)),
+    ];
+    for (hidden, unseen_set, frustum) in modes {
+        let mut clock = 0.0;
+        for step in 0..40 {
+            clock += 0.11;
+            undrawn.set_view(hidden, unseen_set, frustum);
+            drawn.update(&queue_a, clock);
+            undrawn.update(&queue_b, clock);
+            assert!(
+                undrawn.instances[0].lazy.is_some(),
+                "тело не рисуется, деформации быть не должно (кадр {step})"
+            );
+            assert_eq!(
+                observable(&drawn, 0, clock),
+                observable(&undrawn, 0, clock),
+                "кадр {step}: вершины по требованию обязаны совпасть с залитыми"
+            );
+        }
+        // Вернулось в кадр: снова считается в `update`, и всё по-прежнему совпадает.
+        undrawn.set_view(None, &nobody, None);
+        clock += 0.11;
+        drawn.update(&queue_a, clock);
+        undrawn.update(&queue_b, clock);
+        assert!(undrawn.instances[0].lazy.is_none());
+        assert_eq!(observable(&drawn, 0, clock), observable(&undrawn, 0, clock));
+    }
+}
+
+/// Тело в пирамиде вида рисуется (не отсекается): отсекающий шар консервативен.
+#[test]
+fn a_body_inside_the_view_frustum_is_still_deformed() {
+    let Some((_device, queue, mut pass)) =
+        build_test_pass(vec![Arc::new(moving_clip())], [4.0, 2.0, 0.5], 0.0, 1)
+    else {
+        crate::testkit::skip::no_data("no wgpu adapter");
+        return;
+    };
+    let view = frustum_looking_at(Vec3::new(4.0, -20.0, 10.0), Vec3::new(4.0, 2.0, 0.5));
+    pass.set_view(None, &Default::default(), Some(view));
+    pass.update(&queue, 0.5);
+    assert!(pass.instances[0].lazy.is_none());
+}
+
+/// Параллельный обход тел не смешивает их состояния: у каждого из 20 тел (больше порога раздачи работы) своя последовательность клипов и вершин, ровно такая же, как у того же тела в одиночном проходе. Часть тел при этом не рисуется.
+#[test]
+fn parallel_update_matches_each_body_run_alone() {
+    const COUNT: usize = 20;
+    let pool = || {
+        vec![
+            Arc::new(finishing_clip(1.0, 0.3)),
+            Arc::new(moving_clip_of_duration(5.0, 0.5)),
+            Arc::new(finishing_clip(-2.0, 0.9)),
+        ]
+    };
+    let lazy = || vec![Arc::new(moving_clip_of_duration(9.0, 0.6))];
+    let place = |i: usize| [i as f32 * 3.0, (i % 3) as f32, 0.0];
+    let facing = |i: usize| i as f32 * 17.0;
+    let Some((device, queue)) = test_device() else {
+        crate::testkit::skip::no_data("no wgpu adapter");
+        return;
+    };
+    let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("test camera layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    });
+    let mesh = Arc::new(one_bone_one_vertex_mesh());
+    let texture = DecodedTexture::checkerboard();
+    let kinds = vec![SkinKindSetup {
+        mesh: Arc::clone(&mesh),
+        materials: vec![SkinMaterialSetup {
+            name: "test_material",
+            texture: &texture,
+            blend: BlendMode::Opaque,
+            alpha_test: None,
+        }],
+    }];
+    let instances = (0..COUNT)
+        .map(|i| IdleInstanceSetup {
+            base: SkinInstanceSetup {
+                kind: 0,
+                clip_pool: Arc::from(pool()),
+                position: place(i),
+                facing_degrees: facing(i),
+                rng_seed: 100 + i as u32,
+            },
+            lazy_pool: Arc::from(lazy()),
+            walk_pool: Arc::from(Vec::new()),
+            run_pool: Arc::from(Vec::new()),
+            turn_pool: Arc::from(Vec::new()),
+            shoot_pool: Arc::from(Vec::new()),
+            shoot_recoil_pool: Arc::from(Vec::new()),
+            hurt_pool: Arc::from(Vec::new()),
+            fall_pool: Arc::from(Vec::new()),
+            death_pool: Arc::from(Vec::new()),
+            held_kind: None,
+        })
+        .collect();
+    let mut many = SkinPass::create_with_idle_pools(
+        &device,
+        &queue,
+        SkinPassSetup {
+            camera_layout: &camera_layout,
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            depth_format: wgpu::TextureFormat::Depth32Float,
+        },
+        kinds,
+        instances,
+    );
+    let mut alone: Vec<SkinPass> = (0..COUNT)
+        .map(|i| {
+            build_test_pass_with_lazy(pool(), lazy(), place(i), facing(i), 100 + i as u32)
+                .expect("адаптер уже нашёлся")
+                .2
+        })
+        .collect();
+    let unseen: std::collections::HashSet<usize> = (0..COUNT).step_by(3).collect();
+    many.set_view(None, &unseen, None);
+    let mut clock = 0.0;
+    for _ in 0..60 {
+        clock += 0.13;
+        many.update(&queue, clock);
+        for pass in &mut alone {
+            pass.update(&queue, clock);
+        }
+        for (i, pass) in alone.iter().enumerate() {
+            assert_eq!(
+                observable(&many, i, clock),
+                observable(pass, 0, clock),
+                "тело {i}, часы {clock}"
+            );
+        }
+    }
+}

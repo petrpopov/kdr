@@ -48,6 +48,18 @@ pub(super) struct Kind {
     pub(super) pieces: Vec<KindPiece>,
     /// Непозированные локальные вершины кости (позиция + uv по кускам), строятся один раз и общие для всех тел, ДЕРЖАЩИХ этот вид как предмет («Held item» в модуле); `None`, если вид никто не держит.
     pub(super) rest: Option<Vec<Vec<SkinVertex>>>,
+    /// Верхняя граница `Σ вес·|смещение|` по вершинам меша: насколько вершина может уйти от своей кости. Вместе с запасом на положение кости ([`BONE_REACH_MARGIN`]) даёт радиус шара, вне кадра которого тело не деформируется ([`SkinPass::set_view`]).
+    pub(super) reach: f32,
+}
+
+/// Запас (м) к границе охвата тела ([`Instance::world_radius`]) на погрешность float и ненормированные кватернионы быстрого пути `slerp`.
+pub(super) const REACH_SLACK: f32 = 0.5;
+
+/// Что нужно, чтобы по требованию получить мировые вершины тела, которое в последнем `update` не заливалось ([`Instance::lazy`]): привязка, место и поворот ТОГО update (поза — `Instance::last_pose`). Деформация детерминирована, поэтому результат побитно равен тому, что дал бы `update` для видимого тела.
+pub(super) struct LazyWorld {
+    binding: Arc<BoneBinding>,
+    position: Vec3,
+    rotation: Quat,
 }
 
 /// Вершины куска ПО ТЕЛУ — единственное, что не делится между телами вида: деформируются независимо. На видеокарте это диапазон общего [`VertexArena`] прохода.
@@ -101,7 +113,8 @@ pub(super) struct Instance {
     /// Тело перешло `Stay -> Lazy` с прошлого [`SkinPass::take_lazy_entries`]: драйвер состояния `sub_448B40` на этом переходе играет строку `lazy` ключа банка `2` ({ПСК sub_448B40} бит `1`), а переход живёт здесь, в рендер-инстансе.
     pub(super) entered_lazy: bool,
     /// Разрешено против `pool_for(current_action)[current_clip]`, пересобирается при смене `current_clip`/`current_action` (привязка верна только для клипа, против которого разрешена).
-    pub(super) binding: BoneBinding,
+    /// `Arc`: отложенный пересчёт мировых вершин ([`LazyWorld`]) держит привязку ТОГО кадра, в котором тело не заливалось, дёшево и без копирования.
+    pub(super) binding: Arc<BoneBinding>,
     pub(super) deformed: DeformedMesh,
     /// Поза уходящего клипа, замороженная в момент последнего переключения и смешиваемая со свежесэмплированной позой нового. `None` только у тела на самом первом клипе. НЕ сбрасывается в `None` по окончании кросс-фейда: защита `update` (`raw_time < self.blend_duration`) не даёт его читать, а поле перезаписывается при следующем переключении.
     pub(super) previous_pose: Option<Pose>,
@@ -116,6 +129,24 @@ pub(super) struct Instance {
     pub(super) held: Option<HeldProp>,
     /// Поза, которой последний [`Self::update`] деформировал (кросс-фейд уже применён); `None` до первого update. Читает [`SkinPass::character_bone_world`] для камеры «из глаз бойца»; перевыбирать клип ради своей копии нельзя.
     pub(super) last_pose: Option<Pose>,
+    /// Буфер сэмпла клипа до смешивания: переиспользуется между кадрами ([`Pose::default`] — пустой).
+    pub(super) pose_scratch: Pose,
+    /// `Some`: последний `update` НЕ деформировал тело (оно не рисуется: туман, камера в нём, вне кадра), `pieces[].vertices` устарели, а мировые вершины считаются по требованию из `last_pose` ([`Self::world_pieces`]).
+    pub(super) lazy: Option<LazyWorld>,
+    /// Результат отложенного пересчёта на этот кадр; сбрасывается каждым `update`, `Sync` — читают с `&self`.
+    pub(super) lazy_cache: std::sync::OnceLock<Vec<Vec<SkinVertex>>>,
+    /// Треугольники и ящик позы этого кадра, собранные один раз для всех читателей (пули, курсор, взрывы); сбрасывается каждым `update`.
+    pub(super) posed_cache: std::sync::OnceLock<Option<PosedWorld>>,
+    /// Осевой ящик ВСЕХ мировых вершин этого кадра (грубый отсев курсора и пуль); сбрасывается каждым `update`.
+    pub(super) bounds_cache: std::sync::OnceLock<Option<([f32; 3], [f32; 3])>>,
+}
+
+/// Поза тела в мире для трассы пули и курсора: мировые треугольники и осевой ящик по их углам (то же, что строили читатели из `character_world_triangles` на каждый вопрос).
+#[derive(Debug)]
+pub struct PosedWorld {
+    pub triangles: Arc<[[Vec3; 3]]>,
+    pub low: [f32; 3],
+    pub high: [f32; 3],
 }
 
 /// Максимум переключений клипа тела за один [`SkinPass::update`], после чего оно сдаётся и рисует, как есть: защита от вырожденного (модового, в поставке нет) клипа нулевой длительности, превращающего update в бесконечный цикл; все шипнутые клипы идут больше секунды.
@@ -310,7 +341,7 @@ impl Instance {
         );
         // Привязка верна только для клипа, против которого разрешена (как у перепривязки автодиспетчеризации `Self::update`).
         let rebind_pose = next_pool[self.current_clip].sample(0.0);
-        self.binding = kind.mesh.bind_to(&rebind_pose);
+        self.binding = Arc::new(kind.mesh.bind_to(&rebind_pose));
     }
 
     /// Ставит тело на движение, которое оно УЖЕ играет, начатое `since_clock`: восстановление
@@ -348,7 +379,7 @@ impl Instance {
         self.previous_pose = None;
         self.blend_duration = 0.0;
         let rebind_pose = pool[self.current_clip].sample(0.0);
-        self.binding = kind.mesh.bind_to(&rebind_pose);
+        self.binding = Arc::new(kind.mesh.bind_to(&rebind_pose));
     }
 
     /// `sub_449800`: меняет всю СТРОКУ матрицы клипов тела (блок стойки) и перевыбирает играемое
@@ -420,7 +451,7 @@ impl Instance {
         );
         // Привязка верна только для клипа, против которого разрешена.
         let rebind_pose = next_pool[self.current_clip].sample(0.0);
-        self.binding = kind.mesh.bind_to(&rebind_pose);
+        self.binding = Arc::new(kind.mesh.bind_to(&rebind_pose));
     }
 
     /// Выбирает самый первый клип тела (равномерно из своего потока с зерном) всегда из [`Action::Stay`] (действие покоя по умолчанию) и выделяет покусковые вершинные буферы. Первый клип не смешивается: смешивать не с чем (`blend_duration: 0.0`, `previous_pose: None`).
@@ -449,7 +480,7 @@ impl Instance {
         let current_clip = rng.next_below(clip_count) as usize;
         // `time_seconds = 0.0`: для привязки важны лишь ИМЕНА костей, любая поза клипа даёт ту же привязку.
         let initial_pose = base.clip_pool[current_clip].sample(0.0);
-        let binding = kind.mesh.bind_to(&initial_pose);
+        let binding = Arc::new(kind.mesh.bind_to(&initial_pose));
         let deformed = DeformedMesh::for_mesh(&kind.mesh);
 
         let pieces = staging_pieces(device, arena, &kind.mesh);
@@ -491,18 +522,25 @@ impl Instance {
             pieces,
             held,
             last_pose: None,
+            pose_scratch: Pose::default(),
+            lazy: None,
+            lazy_cache: std::sync::OnceLock::new(),
+            posed_cache: std::sync::OnceLock::new(),
+            bounds_cache: std::sync::OnceLock::new(),
         }
     }
 
     /// Продвигает состояние переключения клипов/кросс-фейда тела до `clock_seconds`, затем заново деформирует и загружает. Две половины («Idle dispatch» в модуле): дросселируемая решает, кончился ли текущий клип и что играть дальше (не чаще [`idle::UPDATE_THROTTLE_SECONDS`], с джиттером на тело); недросселируемая сэмплирует/смешивает/загружает ТЕКУЩУЮ позу на каждом вызове, чтобы играющий клип анимировался плавно между проверками.
-    pub(super) fn update(
+    ///
+    /// `visible = false`: тело в кадре не рисуется. Вершины не деформируются и не готовятся к заливке, а всё состояние игры (автомат клипов, rng, поза) продвигается как у рисуемого. Заливку делает [`Self::upload`] отдельно: эта половина трогает только состояние тела и годна для параллельного обхода.
+    pub(super) fn advance(
         &mut self,
-        arena: &mut VertexArena,
         kind: &Kind,
         held_kind: Option<&Kind>,
         clock_seconds: f32,
         anispeed: f32,
         unthrottled: bool,
+        visible: bool,
     ) {
         // {ДИЗ sub_44AF50/sub_443880} оригинал зовёт диспетчер ОДИН раз за проверку и ставит клип «от сейчас», долга времени у него нет. Пропущенное время (пересборка уровня рождает инстанс с началом клипа `0` посреди хода, зависание кадра) нельзя догонять жребиями: каждый пропущенный конец клипа бросал бы `Stay -> Lazy`, и всё население разом говорило бы `lazy`.
         let current = &self.pool_for(self.current_action)[self.current_clip];
@@ -559,25 +597,127 @@ impl Instance {
                     real_blend_seconds(&next_pool[self.current_clip], blend_seconds, anispeed);
                 // Привязка верна только для клипа, против которого разрешена: новый клип может не делить список/порядок костей уходящего.
                 let rebind_pose = next_pool[self.current_clip].sample(0.0);
-                self.binding = kind.mesh.bind_to(&rebind_pose);
+                self.binding = Arc::new(kind.mesh.bind_to(&rebind_pose));
             }
         }
+        // Буферы поз переиспользуются: кадр не выделяет память под позу.
+        let mut pose = std::mem::take(&mut self.pose_scratch);
+        let mut final_pose = self.last_pose.take().unwrap_or_default();
         let pool = self.pool_for(self.current_action);
         let duration = pool[self.current_clip].duration();
         let raw_time = (clock_seconds - self.clip_start_clock) * anispeed;
         let real_elapsed = (clock_seconds - self.clip_start_clock).max(0.0);
         let time = raw_time.clamp(0.0, duration.max(0.0));
-        let pose = pool[self.current_clip].sample(time);
-        let final_pose = match &self.previous_pose {
+        pool[self.current_clip].sample_into(time, &mut pose);
+        match &self.previous_pose {
             // {ПСК sub_455510} вес = РЕАЛЬНОЕ время с начала клипа / длина смешивания (`v11 = i - rec[0]`, без `anispeed`); `anispeed` умножает только время сэмпла ключей.
             Some(previous) if self.blend_duration > 0.0 && real_elapsed < self.blend_duration => {
                 let weight = (real_elapsed / self.blend_duration).clamp(0.0, 1.0);
-                pose.blend_from(previous, weight)
+                pose.blend_from_into(previous, weight, &mut final_pose);
             }
-            _ => pose,
-        };
-        kind.mesh
-            .deform(&final_pose, &self.binding, &mut self.deformed);
+            _ => std::mem::swap(&mut pose, &mut final_pose),
+        }
+        self.pose_scratch = pose;
+        if visible {
+            self.lazy = None;
+            self.deform_world(kind, &final_pose);
+        } else {
+            // Тело не рисуется: деформацию и заливку пропускаем, мировые вершины — по требованию из этой же позы ([`Self::world_pieces`]).
+            self.lazy = Some(LazyWorld {
+                binding: Arc::clone(&self.binding),
+                position: self.position,
+                rotation: self.rotation,
+            });
+        }
+        self.lazy_cache = std::sync::OnceLock::new();
+        self.posed_cache = std::sync::OnceLock::new();
+        self.bounds_cache = std::sync::OnceLock::new();
+        self.pose_held(held_kind, &final_pose, visible);
+        // ТА ЖЕ смешанная поза, которой деформированы вершины, сохраняется для [`SkinPass::character_bone_world`]: камера «из глаз бойца» (`PersonBoneCameraStrategy`) едет на кости живой позы тела, пересэмплирование клипа увело бы её на кросс-фейд от головы, внутри которой она должна быть (по той же причине `pose_held` берёт позу аргументом).
+        self.last_pose = Some(final_pose);
+    }
+
+    /// Радиус шара вокруг [`Self::position`], в котором лежат ВСЕ мировые вершины тела и его предмета при любой позе любого из его клипов: вершина `= Σ вес · (R · смещение + положение кости)`, значит `|вершина| <= охват смещений вида + положение кости`; положение кости не больше [`Clip::bone_reach`] ни у одного клипа ни одного пула (смесь клипов выпукла), поворот вокруг `Z` длину не меняет. Верхняя граница по построению, а не измеренный габарит: по ней тело вне кадра можно не деформировать.
+    pub(super) fn world_radius(&self, kind: &Kind, held_kind: Option<&Kind>) -> f32 {
+        let pools = [
+            &self.stay_pool,
+            &self.lazy_pool,
+            &self.walk_pool,
+            &self.run_pool,
+            &self.turn_pool,
+            &self.shoot_pool,
+            &self.shoot_recoil_pool,
+            &self.hurt_pool,
+            &self.fall_pool,
+            &self.death_pool,
+        ];
+        let bones = pools
+            .iter()
+            .flat_map(|pool| pool.iter())
+            .map(|clip| clip.bone_reach())
+            .fold(0.0_f32, f32::max);
+        let offsets = held_kind.map_or(kind.reach, |held| kind.reach.max(held.reach));
+        bones + offsets + REACH_SLACK
+    }
+
+    /// Мировые треугольники позы и ящик по их углам, собранные ОДИН раз на кадр ([`Self::posed_cache`]); `None` — треугольников нет (тело ещё не позировано). Порядок и состав те же, что у `SkinPass::character_world_triangles`: куски по порядку, индексы тройками, тройка с вершиной за пределом куска пропускается.
+    pub(super) fn posed(&self, kind: &Kind) -> Option<&PosedWorld> {
+        self.posed_cache
+            .get_or_init(|| {
+                let pieces = self.world_pieces(kind);
+                let capacity = pieces
+                    .iter()
+                    .zip(kind.mesh.pieces())
+                    .map(|(_, piece)| piece.indices.len() / 3)
+                    .sum();
+                let mut triangles: Vec<[Vec3; 3]> = Vec::with_capacity(capacity);
+                for (vertices, piece) in pieces.into_iter().zip(kind.mesh.pieces()) {
+                    for triangle in piece.indices.chunks_exact(3) {
+                        let corner = |slot: usize| {
+                            vertices
+                                .get(triangle[slot] as usize)
+                                .map(|vertex| Vec3::from(vertex.position))
+                        };
+                        if let (Some(a), Some(b), Some(c)) = (corner(0), corner(1), corner(2)) {
+                            triangles.push([a, b, c]);
+                        }
+                    }
+                }
+                let mut points = triangles.iter().flatten();
+                let first = *points.next()?;
+                let (low, high) = points.fold((first, first), |(low, high), &point| {
+                    (low.min(point), high.max(point))
+                });
+                Some(PosedWorld {
+                    triangles: Arc::from(triangles),
+                    low: low.to_array(),
+                    high: high.to_array(),
+                })
+            })
+            .as_ref()
+    }
+
+    /// Осевой ящик всех мировых вершин позы, собранный один раз на кадр ([`Self::bounds_cache`]); `None` — вершин нет.
+    pub(super) fn vertex_bounds(&self, kind: &Kind) -> Option<([f32; 3], [f32; 3])> {
+        *self.bounds_cache.get_or_init(|| {
+            let mut low = Vec3::splat(f32::INFINITY);
+            let mut high = Vec3::splat(f32::NEG_INFINITY);
+            let mut any = false;
+            for piece in self.world_pieces(kind) {
+                for vertex in piece {
+                    let point = Vec3::from(vertex.position);
+                    low = low.min(point);
+                    high = high.max(point);
+                    any = true;
+                }
+            }
+            any.then(|| (low.to_array(), high.to_array()))
+        })
+    }
+
+    /// Деформирует меш позой `pose` и кладёт мировые вершины в `pieces[].vertices` (`world = rotation * deformed + position`). Чистая работа над СВОИМ состоянием тела и общим только-для-чтения видом: годна для параллельного прохода.
+    fn deform_world(&mut self, kind: &Kind, pose: &Pose) {
+        kind.mesh.deform(pose, &self.binding, &mut self.deformed);
         for (piece_index, (kind_piece, instance_piece)) in
             kind.pieces.iter().zip(self.pieces.iter_mut()).enumerate()
         {
@@ -591,21 +731,61 @@ impl Instance {
                     uv: *uv,
                 });
             }
-            arena.store(&instance_piece.range, &instance_piece.vertices);
             debug_assert_eq!(kind_piece.vertex_count, instance_piece.vertices.len());
         }
-        self.update_held(arena, held_kind, &final_pose);
-        // ТА ЖЕ смешанная поза, которой деформированы вершины, сохраняется для [`SkinPass::character_bone_world`]: камера «из глаз бойца» (`PersonBoneCameraStrategy`) едет на кости живой позы тела, пересэмплирование клипа увело бы её на кросс-фейд от головы, внутри которой она должна быть (по той же причине `update_held` берёт позу аргументом).
-        self.last_pose = Some(final_pose);
+    }
+
+    /// Заливает в общий буфер то, что [`Self::advance`] насчитал для РИСУЕМОГО тела: куски тела, затем предмета в руке. Зовётся в порядке тел, после параллельной части.
+    pub(super) fn upload(&self, arena: &mut VertexArena) {
+        if self.lazy.is_some() {
+            return;
+        }
+        for piece in &self.pieces {
+            arena.store(&piece.range, &piece.vertices);
+        }
+        if let Some(held) = self.held.as_ref().filter(|held| held.visible) {
+            for piece in &held.pieces {
+                arena.store(&piece.range, &piece.vertices);
+            }
+        }
+    }
+
+    /// Мировые вершины текущей позы по кускам тела: либо залитые `update`, либо (тело не рисовалось) посчитанные по требованию из `last_pose` ровно той же формулой и кэшированные до следующего `update`. До первого `update` — пустые куски, как раньше.
+    pub(super) fn world_pieces<'a>(&'a self, kind: &Kind) -> Vec<&'a [SkinVertex]> {
+        let (Some(lazy), Some(pose)) = (self.lazy.as_ref(), self.last_pose.as_ref()) else {
+            return self
+                .pieces
+                .iter()
+                .map(|piece| piece.vertices.as_slice())
+                .collect();
+        };
+        let computed = self.lazy_cache.get_or_init(|| {
+            let mut deformed = DeformedMesh::for_mesh(&kind.mesh);
+            kind.mesh.deform(pose, &lazy.binding, &mut deformed);
+            kind.pieces
+                .iter()
+                .enumerate()
+                .map(|(piece_index, _)| {
+                    let uvs = &kind.mesh.pieces()[piece_index].uvs;
+                    deformed
+                        .piece(piece_index)
+                        .iter()
+                        .zip(uvs)
+                        .map(|(position, uv)| SkinVertex {
+                            position: (lazy.rotation * *position + lazy.position).to_array(),
+                            uv: *uv,
+                        })
+                        .collect()
+                })
+                .collect()
+        });
+        computed.iter().map(Vec::as_slice).collect()
     }
 
     /// Ставит удерживаемый предмет тела в кадр, для которого `update` его только что позировал («Held item» в модуле): `world = objWorld ∘ boneMatrix ∘ localPoint` из `sub_444CB0`, матрица кости — из ТОЙ ЖЕ смешанной позы, которой деформированы вершины тела. `pose` приходит аргументом, а не пересэмплируется: предмет по второй независимой позе отставал бы от руки или опережал её на кросс-фейд.
-    pub(super) fn update_held(
-        &mut self,
-        arena: &mut VertexArena,
-        held_kind: Option<&Kind>,
-        pose: &Pose,
-    ) {
+    ///
+    /// `fill = false` (тело не рисуется): только решает `visible`, вершины предмета не пишутся и не заливаются.
+    pub(super) fn pose_held(&mut self, held_kind: Option<&Kind>, pose: &Pose, fill: bool) {
         let (Some(held), Some(prop)) = (self.held.as_mut(), held_kind) else {
             return;
         };
@@ -618,6 +798,9 @@ impl Instance {
             return;
         };
         held.visible = true;
+        if !fill {
+            return;
+        }
         for (piece, local) in held.pieces.iter_mut().zip(rest) {
             piece.vertices.clear();
             for vertex in local {
@@ -628,7 +811,6 @@ impl Instance {
                     uv: vertex.uv,
                 });
             }
-            arena.store(&piece.range, &piece.vertices);
         }
     }
 }
