@@ -309,6 +309,9 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
 
     fn present(&mut self) {
         let frame = self.win.render(&self.text);
+        if let Some(g) = self.gfx.as_mut() {
+            g.force_present = true;
+        }
         let _ = present_canvas(
             self.gfx.as_mut(),
             &frame,
@@ -397,6 +400,7 @@ pub fn run_scenes<S: SoundPlayer>(
         offscreen: None,
         video_kind: crate::frame_target::VideoKind::Windowed,
         last_video_log: None,
+        redraw_ours: std::cell::Cell::new(false),
     };
     event_loop.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
@@ -543,14 +547,24 @@ struct SceneRuntime<S> {
     video_kind: crate::frame_target::VideoKind,
     /// Последняя записанная строка о видеорежиме (повторять её при каждом событии не нужно).
     last_video_log: Option<String>,
+    /// Перерисовку запросили мы сами (тик, событие сцены): `RedrawRequested` без этой метки пришёл от системы (окно открылось из-под другого, expose), и поверхность надо показать, даже если холст не менялся.
+    redraw_ours: std::cell::Cell<bool>,
 }
 
 impl<S: SoundPlayer> SceneRuntime<S> {
     fn request_redraw(&self) {
         if self.surface_state.drawable() {
             if let Some(g) = &self.gfx {
+                self.redraw_ours.set(true);
                 g.window.request_redraw();
             }
+        }
+    }
+
+    /// Поверхность нужно показать заново, даже если холст не менялся (размер, масштаб, возврат окна, expose).
+    fn force_present(&mut self) {
+        if let Some(g) = self.gfx.as_mut() {
+            g.force_present = true;
         }
     }
 
@@ -743,6 +757,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
     }
 
     fn sync_surface_size(&mut self, physical_size: (u32, u32)) {
+        self.force_present();
         self.surface_state.resize(physical_size);
         if !self.surface_state.drawable() {
             return;
@@ -810,6 +825,8 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                 }
             }
             SceneNode::Gpu(scene) => {
+                // Поверхность теперь показывает кадр GPU-сцены, не холста.
+                gfx.last_canvas = None;
                 let output = match gfx.surface.get_current_texture() {
                     Ok(output) => output,
                     Err(error) => match surface_error_action(error) {
@@ -1151,7 +1168,12 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 self.dispatch(event, el);
                 self.request_redraw();
             }
+            // Окно снова видно (развёрнуто из Dock, вышло из-под другого): поверхность могла потерять содержимое.
+            WindowEvent::Occluded(false) => self.force_present(),
             WindowEvent::Focused(focused) => {
+                if focused {
+                    self.force_present();
+                }
                 let event = self.input.focus(focused);
                 self.dispatch(event, el);
                 if focused {
@@ -1213,7 +1235,12 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 let translated = self.input.text(text);
                 self.dispatch(translated, el);
             }
-            WindowEvent::RedrawRequested => self.present(el),
+            WindowEvent::RedrawRequested => {
+                if !self.redraw_ours.replace(false) {
+                    self.force_present();
+                }
+                self.present(el);
+            }
             _ => {}
         }
     }

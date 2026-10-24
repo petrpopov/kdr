@@ -195,6 +195,37 @@ pub(super) struct Gfx {
     pub(super) srgb_source: bool,
     /// Снимки показанных кадров для разработчика (`KDR_FRAME_SHOTS`, [`crate::frame_shots`]).
     pub(super) shots: Option<crate::frame_shots::FrameShots>,
+    /// Что показывает поверхность после последнего показа холста; `None` — неизвестно (первый кадр, показ GPU-сцены, ошибка поверхности).
+    pub(super) last_canvas: Option<CanvasStamp>,
+    /// Поверхность нужно перерисовать, даже если холст не менялся (размер, expose, возврат окна). Снимается показом.
+    pub(super) force_present: bool,
+}
+
+/// Отпечаток показанного холста: точное содержимое и всё, от чего зависит итоговая картинка. Равный отпечаток — кадр тот же, заливку и показ можно пропустить.
+pub(super) struct CanvasStamp {
+    px: Vec<u32>,
+    size: (u32, u32),
+    viewport: Option<Viewport>,
+    mode: crate::scene::CanvasPresentation,
+    surface: (u32, u32),
+    gamma_bits: u32,
+}
+
+impl CanvasStamp {
+    /// Совпадает ли всё, кроме содержимого холста.
+    fn same_setup(
+        &self,
+        frame: &crate::raster::Canvas,
+        viewport: Option<Viewport>,
+        mode: crate::scene::CanvasPresentation,
+        surface: (u32, u32),
+    ) -> bool {
+        self.size == (frame.w, frame.h)
+            && self.viewport == viewport
+            && self.mode == mode
+            && self.surface == surface
+            && self.gamma_bits == present_gamma().to_bits()
+    }
 }
 
 /// Текстура размытого фона и её привязки; размер — [`crate::backdrop::backdrop_size`] окна.
@@ -302,6 +333,8 @@ pub(super) fn create_gfx(
         uniform_buffer,
         premultiply,
         shots,
+        last_canvas: None,
+        force_present: true,
         srgb_source: tex_format.is_srgb(),
     })
 }
@@ -546,6 +579,44 @@ pub(super) fn present_canvas(
     drawable: bool,
 ) -> Option<SurfaceErrorAction> {
     let g = gfx?;
+    let surface_size = (g.config.width, g.config.height);
+    // Холст не менялся (содержимое, окно, режим, гамма), никто не требует перерисовки и снимок не пора делать: поверхность уже держит этот кадр, ни заливка, ни размытие, ни показ не нужны.
+    let same_setup = g
+        .last_canvas
+        .as_ref()
+        .is_some_and(|s| s.same_setup(frame, viewport, mode, surface_size));
+    let same_pixels = same_setup && g.last_canvas.as_ref().is_some_and(|s| s.px == frame.px);
+    let shot_due = g.shots.as_ref().is_some_and(|s| s.is_due());
+    if same_pixels && !g.force_present && !shot_due {
+        return None;
+    }
+    g.force_present = false;
+    // Пока кадр не показан целиком, считаем, что поверхность его не держит.
+    if same_pixels {
+        // Те же пиксели (expose, снимок): текстуры и размытый фон уже верны.
+    } else {
+        match g.last_canvas.as_mut() {
+            Some(stamp) => {
+                stamp.px.clear();
+                stamp.px.extend_from_slice(&frame.px);
+                stamp.size = (frame.w, frame.h);
+                stamp.viewport = viewport;
+                stamp.mode = mode;
+                stamp.surface = surface_size;
+                stamp.gamma_bits = present_gamma().to_bits();
+            }
+            None => {
+                g.last_canvas = Some(CanvasStamp {
+                    px: frame.px.clone(),
+                    size: (frame.w, frame.h),
+                    viewport,
+                    mode,
+                    surface: surface_size,
+                    gamma_bits: present_gamma().to_bits(),
+                });
+            }
+        }
+    }
     // The tone curve can have moved since the last frame (the player is dragging the gamma slider),
     // so the uniform is refreshed here rather than only at setup.
     g.queue.write_buffer(
@@ -555,43 +626,47 @@ pub(super) fn present_canvas(
     );
     // Canvas.px is 0xAARRGGBB little-endian == B,G,R,A bytes in memory, matching the
     // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
-    let mut bytes: Vec<u8> = Vec::with_capacity(frame.px.len() * 4);
-    for p in &frame.px {
-        bytes.extend_from_slice(&p.to_le_bytes());
+    if !same_pixels {
+        let mut bytes: Vec<u8> = Vec::with_capacity(frame.px.len() * 4);
+        for p in &frame.px {
+            bytes.extend_from_slice(&p.to_le_bytes());
+        }
+        g.queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &g.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &bytes,
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(frame.w * 4),
+                rows_per_image: Some(frame.h),
+            },
+            wgpu::Extent3d {
+                width: frame.w,
+                height: frame.h,
+                depth_or_array_layers: 1,
+            },
+        );
     }
-    g.queue.write_texture(
-        wgpu::ImageCopyTexture {
-            texture: &g.texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &bytes,
-        wgpu::ImageDataLayout {
-            offset: 0,
-            bytes_per_row: Some(frame.w * 4),
-            rows_per_image: Some(frame.h),
-        },
-        wgpu::Extent3d {
-            width: frame.w,
-            height: frame.h,
-            depth_or_array_layers: 1,
-        },
-    );
 
     // Размытый фон нужен, только когда у холста меню есть поля: на кратном холсту окне (1600×1200) он не строится вовсе.
-    let surface_size = (g.config.width, g.config.height);
     let backdrop_percent = mode.backdrop_percent();
     let wants_backdrop = backdrop_percent.is_some()
         && viewport.is_some_and(|v| {
             v.width != 0 && v.height != 0 && (v.width < surface_size.0 || v.height < surface_size.1)
         });
-    if wants_backdrop {
+    // Размытие — самое дорогое: строим заново, только когда холст или окно изменились (или фона ещё нет).
+    if wants_backdrop && (!same_pixels || g.backdrop.is_none()) {
         upload_backdrop(g, frame, surface_size, backdrop_percent.unwrap_or(100));
     }
     let output = match g.surface.get_current_texture() {
         Ok(o) => o,
         Err(error) => {
+            // Кадр не показан: в следующий раз рисуем заново.
+            g.last_canvas = None;
             let action = surface_error_action(error);
             match action {
                 SurfaceErrorAction::Reconfigure if drawable => {
@@ -867,5 +942,34 @@ mod shader_tests {
         )
         .validate(&module)
         .expect("WGSL окна проходит проверку");
+    }
+}
+
+#[cfg(test)]
+mod canvas_stamp_tests {
+    use super::CanvasStamp;
+    use crate::scene::CanvasPresentation::{Letterbox, Native};
+
+    fn stamp(frame: &crate::raster::Canvas) -> CanvasStamp {
+        CanvasStamp {
+            px: frame.px.clone(),
+            size: (frame.w, frame.h),
+            viewport: None,
+            mode: Letterbox,
+            surface: (800, 600),
+            gamma_bits: super::present_gamma().to_bits(),
+        }
+    }
+
+    /// Отпечаток равен только при тех же размере холста, режиме и окне: иначе кадр показывают заново.
+    #[test]
+    fn the_stamp_matches_only_an_identical_setup() {
+        let frame = crate::raster::Canvas::new(4, 3);
+        let stamp = stamp(&frame);
+        assert!(stamp.same_setup(&frame, None, Letterbox, (800, 600)));
+        assert!(!stamp.same_setup(&frame, None, Native, (800, 600)));
+        assert!(!stamp.same_setup(&frame, None, Letterbox, (801, 600)));
+        let other = crate::raster::Canvas::new(5, 3);
+        assert!(!stamp.same_setup(&other, None, Letterbox, (800, 600)));
     }
 }

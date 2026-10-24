@@ -40,6 +40,12 @@ impl FrameShots {
         })
     }
 
+    /// Пора ли снимать: проверка без смены расписания (кадр, который иначе пропустили бы, нужно показать).
+    #[must_use]
+    pub fn is_due(&self) -> bool {
+        Instant::now() >= self.next_at
+    }
+
     /// Пора ли снимать этот кадр; если да — отдаёт путь файла и переводит расписание.
     pub fn due(&mut self) -> Option<PathBuf> {
         let now = Instant::now();
