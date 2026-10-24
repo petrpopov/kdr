@@ -398,6 +398,7 @@ pub fn run_scenes<S: SoundPlayer>(
         error: None,
         requested_frame: None,
         offscreen: None,
+        scene_canvas: None,
         video_kind: crate::frame_target::VideoKind::Windowed,
         last_video_log: None,
         redraw_ours: std::cell::Cell::new(false),
@@ -543,6 +544,8 @@ struct SceneRuntime<S> {
     requested_frame: Option<(u32, u32)>,
     /// Внеэкранная цель кадра GPU-сцены и растягивание её на поверхность; живёт, пока `requested_frame` даёт размер, отличный от поверхности.
     offscreen: Option<Offscreen>,
+    /// Последний холст, который вернула сцена: сцена, ответившая `None` на [`crate::scene::Scene::render_if_changed`], не пересобирала холст, и показывается он. Пересоздаётся каждой новой сценой (первый её ответ — всегда `Some`).
+    scene_canvas: Option<crate::raster::Canvas>,
     /// Как порт выводит картинку: для строки журнала.
     video_kind: crate::frame_target::VideoKind,
     /// Последняя записанная строка о видеорежиме (повторять её при каждом событии не нужно).
@@ -797,13 +800,23 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         let offscreen = self.offscreen.as_ref();
         match self.driver.scene_mut() {
             SceneNode::Canvas(scene) => {
-                let frame = {
+                {
                     let mut ctx = SceneCtx {
                         sound: &self.sound,
                         text: &self.text,
                         present: None,
                     };
-                    scene.render(&mut ctx)
+                    match scene.render_if_changed(&mut ctx) {
+                        Some(canvas) => self.scene_canvas = Some(canvas),
+                        // Сцена холст не пересобирала; своего сохранённого нет (не должно быть) — собираем целиком.
+                        None if self.scene_canvas.is_none() => {
+                            self.scene_canvas = Some(scene.render(&mut ctx));
+                        }
+                        None => {}
+                    }
+                }
+                let Some(frame) = self.scene_canvas.as_ref() else {
+                    return;
                 };
                 let mode = scene.presentation();
                 let viewport = canvas_viewport(
@@ -814,7 +827,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                 if matches!(
                     present_canvas(
                         Some(gfx),
-                        &frame,
+                        frame,
                         Some(viewport),
                         mode,
                         self.surface_state.drawable(),
@@ -827,6 +840,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             SceneNode::Gpu(scene) => {
                 // Поверхность теперь показывает кадр GPU-сцены, не холста.
                 gfx.last_canvas = None;
+                self.scene_canvas = None;
                 let output = match gfx.surface.get_current_texture() {
                     Ok(output) => output,
                     Err(error) => match surface_error_action(error) {

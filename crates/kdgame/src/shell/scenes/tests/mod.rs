@@ -4,6 +4,7 @@ use skin_ui::scene::{FrameSource, Scene, SceneCmd, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::time::Duration;
 
+mod dirty_skip;
 mod film_list_and_credits;
 mod film_scene_and_ambient;
 mod menu_and_clicks;
