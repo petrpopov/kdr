@@ -231,6 +231,7 @@ impl Parser {
         Ok(ShaderFile {
             definitions,
             diagnostics: std::mem::take(&mut self.diagnostics),
+            index: NameIndex::default(),
         })
     }
 

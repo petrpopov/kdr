@@ -12,6 +12,7 @@ use landing::*;
 mod placement_build;
 use placement_build::*;
 mod body_drawing;
+pub(in crate::level::scene) use body_drawing::prewarm_level_bodies;
 use body_drawing::*;
 
 /// Результат [`load_population`]: наборы скин+материал, расставленные тела, строка отчёта загрузки и отряд, с которым кончается эта загрузка (как он решается — в доке поля `squad` у [`GameScene`]).

@@ -471,3 +471,23 @@ pub(in crate::level::scene) fn load_skybox(
 
 /// Где живут материалы кусков `.SKIN` (`hacker_body_shad` и братья). Содержимое движка в целом, не `.shader` уровня: имена материалов персонажа от уровня, на котором он стоит, не меняются (то же рассуждение, что у [`EFFECT_SHADER_PATH`]).
 pub(in crate::level::scene) const UNITS_SHADER_PATH: &str = "shaders.sys/units.shader";
+
+/// Фоновый прогрев кеша запуска для стадии эффектов: общий шейдер эффектов и спрайты всех событийных материалов. Зовётся из рабочего потока параллельно с главным; пишет только в [`Assets::memo`], диагностики не печатает.
+pub(in crate::level::scene) fn prewarm_effects(assets: &Assets) {
+    let Ok(text) = assets.effects_table_text() else {
+        return;
+    };
+    let table = EffectTable::parse(&text);
+    let Ok(shader) = shared_shader(assets, EFFECT_SHADER_PATH) else {
+        return;
+    };
+    let _ = crate::level::assets::decode_textures(
+        assets,
+        table.particle_materials().iter().filter_map(|name| {
+            shader
+                .definition(name)
+                .and_then(ShaderDef::base_material)
+                .map(|base| base.texture)
+        }),
+    );
+}

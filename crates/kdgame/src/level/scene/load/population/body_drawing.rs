@@ -637,3 +637,52 @@ impl<'a> BodyDrawing<'a> {
         summary
     }
 }
+
+/// Фоновый прогрев кеша запуска на время загрузки карты: таблицы заселения и облики людей, торговцев и техники из спавн-таблицы `level_name` (по всем фазам: лишнее — холостой разбор в фоне). Зовётся из рабочего потока параллельно с главным; пишет только в [`Assets::memo`] и кеши текстур, поэтому порядок диагностики и ход генератора не затрагивает. Предметы в руках здесь не угадываются — их прогревает [`BodyDrawing::prewarm`], когда тела уже расставлены.
+pub(in crate::level::scene) fn prewarm_level_bodies(assets: &Assets, level_name: &str) {
+    let shared = shared_population(assets);
+    let (Ok(people), Ok(units_shader)) = (&shared.people, &shared.units_shader) else {
+        return;
+    };
+    let Ok(table) = load_spawn_table(assets, level_name) else {
+        return;
+    };
+    let mut skins: BTreeSet<String> = BTreeSet::new();
+    for entry in &table.entries {
+        match entry.section {
+            Section::People => {
+                if let Some(person) = people.people.get(&entry.people) {
+                    for row in [
+                        &person.skin,
+                        &person.suits[0],
+                        &person.suits[1],
+                        &person.suits[2],
+                        &person.suits[3],
+                        person.scuba.as_deref().unwrap_or(""),
+                    ] {
+                        if !row.is_empty() {
+                            skins.insert(skin_logical_path(row));
+                        }
+                    }
+                }
+            }
+            Section::Traders => {
+                if let Some(info) = people.traders.get(&entry.people) {
+                    if !info.skin.is_empty() {
+                        skins.insert(skin_logical_path(&info.skin));
+                    }
+                }
+            }
+            Section::Vehicles => {
+                if let Some(vehicle) = people
+                    .tech
+                    .get(&entry.people)
+                    .and_then(|tech| people.vehicle_of(tech))
+                {
+                    skins.insert(vehicle_skin_logical_path(&vehicle.skin));
+                }
+            }
+        }
+    }
+    prewarm_character_kinds(assets, units_shader, skins);
+}

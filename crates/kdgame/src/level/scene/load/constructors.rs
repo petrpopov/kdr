@@ -58,6 +58,44 @@ impl GameScene {
         progress: LoadProgressSink<'_>,
         restore: Option<super::population::RestorePlan<'_>>,
     ) -> Result<Self, GameLoadError> {
+        // Пока главный поток читает документ и собирает геометрию, фоновый поток прогревает кеш запуска тем, что понадобится позже (таблицы и облики населения, спрайты эффектов). Он пишет только в кеш `Assets`: шаги полосы, диагностика и броски генератора остаются целиком за главным потоком, в прежнем порядке.
+        // Сцена потоков ждёт фон при выходе: недогретое просто дочитывается главным потоком, результат тот же.
+        let background_assets = Rc::clone(&assets);
+        std::thread::scope(|threads| {
+            let warm: &Assets = &background_assets;
+            threads.spawn(move || {
+                // Один поток: каждая из задач сама раскидывает работу по rayon.
+                prewarm_effects(warm);
+                prewarm_level_bodies(warm, level_name);
+            });
+            Self::load_stages(
+                assets,
+                level_name,
+                level_bytes,
+                load_trace,
+                phase,
+                incoming,
+                give,
+                system_config,
+                progress,
+                restore,
+            )
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn load_stages(
+        assets: Rc<Assets>,
+        level_name: &str,
+        level_bytes: &[u8],
+        load_trace: &mut LevelTrace,
+        phase: Option<u32>,
+        incoming: Option<Incoming>,
+        give: Option<&str>,
+        system_config: &SystemConfig,
+        progress: LoadProgressSink<'_>,
+        restore: Option<super::population::RestorePlan<'_>>,
+    ) -> Result<Self, GameLoadError> {
         // Параметры порта перечитываются на каждой загрузке уровня (только в настоящем запуске).
         crate::core::tuning::reload_if_enabled();
         load_trace

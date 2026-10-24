@@ -53,11 +53,11 @@ pub(super) type SeatedBodies = (
 );
 
 /// Таблицы заселения, не зависящие от уровня, — разобраны ОДИН раз на запуск ([`Assets::memo`]) и параллельно. Каждый шаг хранит и свою диагностику: [`PopulationTables::load`] проигрывает её в прежнем порядке при каждой загрузке, как если бы читал сам, а на ошибке, обрывавшей прежнее чтение, останавливается там же.
-struct SharedPopulation {
-    people: Result<PeopleTables, String>,
+pub(super) struct SharedPopulation {
+    pub(super) people: Result<PeopleTables, String>,
     level_thresholds: (crate::logic::experience::LevelThresholds, Option<String>),
     locale2: crate::data::locale2::Locale2,
-    units_shader: Result<Arc<ShaderFile>, String>,
+    pub(super) units_shader: Result<Arc<ShaderFile>, String>,
     item_tables: (ItemTables, Option<String>),
     item_sets: (ItemSets, Option<String>),
     unit_inv: (Option<unit_inv::UnitInv>, Option<String>),
@@ -70,7 +70,7 @@ struct SharedPopulation {
 }
 
 /// Файлы заселения, общие всем уровням, из кеша запуска либо разобранные параллельно (rayon). Читает только `assets`: состояния потока (кампания, подмены) не трогает.
-fn shared_population(assets: &Assets) -> Arc<SharedPopulation> {
+pub(super) fn shared_population(assets: &Assets) -> Arc<SharedPopulation> {
     assets.memo().get_or_make("population-shared", || {
         let mut people = None;
         let mut level_thresholds = None;

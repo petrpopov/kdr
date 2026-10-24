@@ -15,9 +15,25 @@ impl ShaderFile {
 
     /// Возвращает первое подходящее определение в порядке источника. Дубликаты не отбрасываются; осмотреть все — [`Self::definitions_named`].
     pub fn definition(&self, name: &str) -> Option<&ShaderDef> {
-        self.definitions
-            .iter()
-            .find(|definition| definition.name.eq_ignore_ascii_case(name))
+        let (built_for, index) = self.index.0.get_or_init(|| {
+            let mut index = std::collections::HashMap::with_capacity(self.definitions.len());
+            for (position, definition) in self.definitions.iter().enumerate() {
+                // `entry().or_insert` — ПЕРВОЕ вхождение, как у перебора.
+                index
+                    .entry(definition.name.to_ascii_lowercase())
+                    .or_insert(position);
+            }
+            (self.definitions.len(), index)
+        });
+        if *built_for != self.definitions.len() {
+            return self
+                .definitions
+                .iter()
+                .find(|definition| definition.name.eq_ignore_ascii_case(name));
+        }
+        index
+            .get(&name.to_ascii_lowercase())
+            .and_then(|&position| self.definitions.get(position))
     }
 
     /// Возвращает каждое определение с этим именем без учёта регистра ASCII, в порядке источника. Дубликаты определений становятся явными, а не затираются при разборе.

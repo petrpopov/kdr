@@ -105,9 +105,14 @@ impl Locale2 {
     /// ≙ `sub_5C31A0` (0x5C31A0): текст по целому ключу или **пустая строка** при промахе.
     #[must_use]
     pub fn get(&self, key: &str) -> &str {
-        self.rows
-            .get(&key.to_ascii_lowercase())
-            .map_or("", String::as_str)
+        // Ключ в нижнем регистре (почти всегда) ищется без копии.
+        if key.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            return self
+                .rows
+                .get(&key.to_ascii_lowercase())
+                .map_or("", String::as_str);
+        }
+        self.rows.get(key).map_or("", String::as_str)
     }
 
     /// Ячейка оверлея для одной колонки одной строки таблицы: строит `<table>.<sys_name>.<column>` так, как строят `sub_58A6B0`/`sub_518FB0`/`sub_524CC0`, и зовёт [`Self::get`].
@@ -115,7 +120,15 @@ impl Locale2 {
     /// Нижний регистр и делает так, что `field("levels", "h_house", "LevelName")` находит поставляемый ключ `levels.h_house.LevelName`: образ просит `.levelname`, а загрузчик привёл хранимый ключ к нему.
     #[must_use]
     pub fn field(&self, table: &str, sys_name: &str, column: &str) -> &str {
-        self.get(&format!("{table}.{sys_name}.{column}"))
+        // Ключ собирается сразу в нижнем регистре: одна строка вместо `format!` и второй копии в `get`.
+        let mut key = String::with_capacity(table.len() + sys_name.len() + column.len() + 2);
+        key.push_str(table);
+        key.push('.');
+        key.push_str(sys_name);
+        key.push('.');
+        key.push_str(column);
+        key.make_ascii_lowercase();
+        self.get(&key)
     }
 
     /// [`Self::field`] владеемой `String`, для читателей, хранящих показываемый текст.

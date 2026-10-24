@@ -20,6 +20,33 @@ pub struct ShaderFile {
     pub definitions: Vec<ShaderDef>,
     /// Нефатальные детерминированные исправления битых данных источника.
     pub diagnostics: Vec<ShaderDiagnostic>,
+    /// Ленивый поиск первого определения по имени ([`ShaderFile::definition`]); в сравнении и копиях не участвует.
+    pub(super) index: NameIndex,
+}
+
+/// Хеш-индекс «имя в нижнем регистре ASCII → номер ПЕРВОГО определения» плюс число определений на момент построения: поле `definitions` публично, и если вектор после построения вырос или усох, индекс не используется (поиск откатывается на перебор).
+#[derive(Default)]
+pub(super) struct NameIndex(
+    pub(super) std::sync::OnceLock<(usize, std::collections::HashMap<String, usize>)>,
+);
+
+impl Clone for NameIndex {
+    /// Копия файла строит индекс заново: определения могут разойтись.
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for NameIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NameIndex")
+    }
+}
+
+impl PartialEq for NameIndex {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// Одно именованное определение материала шейдера.
