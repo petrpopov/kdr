@@ -2,7 +2,10 @@
 
 use super::*;
 
-pub(super) fn create_shader_module(device: &wgpu::Device, file_name: &str) -> wgpu::ShaderModule {
+pub(super) fn create_shader_module(
+    device: &wgpu::Device,
+    file_name: &str,
+) -> Arc<wgpu::ShaderModule> {
     let source = match file_name {
         "base_texture.wgsl" => include_str!("../base_texture.wgsl"),
         "lightmap.wgsl" => include_str!("../lightmap.wgsl"),
@@ -11,44 +14,55 @@ pub(super) fn create_shader_module(device: &wgpu::Device, file_name: &str) -> wg
         "folded_pair.wgsl" => include_str!("../folded_pair.wgsl"),
         other => unreachable!("no such level shader module: {other}"),
     };
-    device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(file_name),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
+    shared(device, &format!("level:shader:{file_name}"), || {
+        device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(file_name),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        })
     })
 }
 
 pub(super) fn create_pipeline_layout(
     device: &wgpu::Device,
     layouts: &Layouts,
-) -> wgpu::PipelineLayout {
-    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("level base texture"),
-        bind_group_layouts: &[&layouts.camera, &layouts.texture, &layouts.draw],
-        push_constant_ranges: &[],
-    })
+    lightmapped: bool,
+) -> Arc<wgpu::PipelineLayout> {
+    shared(
+        device,
+        &format!("level:pipeline_layout:base:{lightmapped}"),
+        || {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("level base texture"),
+                bind_group_layouts: &[&layouts.camera, &layouts.texture, &layouts.draw],
+                push_constant_ranges: &[],
+            })
+        },
+    )
 }
 
 /// Раскладка конвейера прохода двух текстур ([`ShaderKind::FoldedPair`]): та же, что у остальных, но группа текстур — [`Layouts::pair`].
 pub(super) fn create_pair_pipeline_layout(
     device: &wgpu::Device,
     layouts: &Layouts,
-) -> wgpu::PipelineLayout {
-    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("level texture pair"),
-        bind_group_layouts: &[&layouts.camera, &layouts.pair, &layouts.draw],
-        push_constant_ranges: &[],
+) -> Arc<wgpu::PipelineLayout> {
+    shared(device, "level:pipeline_layout:pair", || {
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("level texture pair"),
+            bind_group_layouts: &[&layouts.camera, &layouts.pair, &layouts.draw],
+            push_constant_ranges: &[],
+        })
     })
 }
 
 /// Скомпилированные модули, которые может выбрать [`PipelineKey::shader`].
 pub(super) struct Shaders<'a> {
-    pub(super) texture: &'a wgpu::ShaderModule,
-    pub(super) folded_lightmap: Option<&'a wgpu::ShaderModule>,
-    pub(super) stage_lightmap: Option<&'a wgpu::ShaderModule>,
+    pub(super) texture: &'a Arc<wgpu::ShaderModule>,
+    pub(super) folded_lightmap: Option<&'a Arc<wgpu::ShaderModule>>,
+    pub(super) stage_lightmap: Option<&'a Arc<wgpu::ShaderModule>>,
     /// Компилируется безусловно (в отличие от двух выше): материал `tcGen reflection` не зависит от наличия у уровня атласа лайтмапа.
-    pub(super) reflection: &'a wgpu::ShaderModule,
+    pub(super) reflection: &'a Arc<wgpu::ShaderModule>,
     /// Проход двух текстур; компилируется безусловно (слой бывает и текстурой, и атласом).
-    pub(super) folded_pair: &'a wgpu::ShaderModule,
+    pub(super) folded_pair: &'a Arc<wgpu::ShaderModule>,
 }
 
 /// Строит по одному конвейеру на каждый различный ключ из `keys`, с дедупликацией. Зовётся один раз в [`GpuLevel::create`]: основные конвейеры потом перестраивать не нужно, потому что их целевой формат ([`LEVEL_COLOR_FORMAT`]) постоянен (решение о пространстве смешивания).
@@ -57,8 +71,9 @@ pub(super) fn build_pipelines(
     pipeline_layout: &wgpu::PipelineLayout,
     pair_pipeline_layout: &wgpu::PipelineLayout,
     shaders: &Shaders<'_>,
+    lightmapped: bool,
     keys: impl IntoIterator<Item = PipelineKey>,
-) -> HashMap<PipelineKey, wgpu::RenderPipeline> {
+) -> HashMap<PipelineKey, Arc<wgpu::RenderPipeline>> {
     let mut pipelines = HashMap::new();
     for key in keys {
         let layout = if key.shader == ShaderKind::FoldedPair {
@@ -66,9 +81,14 @@ pub(super) fn build_pipelines(
         } else {
             pipeline_layout
         };
-        pipelines
-            .entry(key)
-            .or_insert_with(|| create_pipeline_variant(device, shaders, layout, key));
+        // Конвейер живёт на устройство: ключ описывает всё, от чего он зависит (раскладка текстурной группы зависит от `lightmapped`, остальное лежит в `PipelineKey`, формат цели постоянен).
+        pipelines.entry(key).or_insert_with(|| {
+            shared(
+                device,
+                &format!("level:pipeline:{lightmapped}:{key:?}"),
+                || create_pipeline_variant(device, shaders, layout, key),
+            )
+        });
     }
     pipelines
 }
@@ -144,7 +164,7 @@ pub(super) fn create_pipeline_variant(
         }),
         multisample: Default::default(),
         multiview: None,
-        cache: None,
+        cache: pipeline_cache(device).as_deref(),
     })
 }
 
@@ -168,31 +188,34 @@ pub(super) fn create_blit_pipeline(
     format: wgpu::TextureFormat,
     shader: &wgpu::ShaderModule,
     pipeline_layout: &wgpu::PipelineLayout,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("level present blit"),
-        layout: Some(pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: "vs_main",
-            buffers: &[],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: "fs_main",
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview: None,
-        cache: None,
+) -> Arc<wgpu::RenderPipeline> {
+    // Конвейер показа зависит только от формата поверхности: он и есть ключ.
+    shared(device, &format!("level:pipeline:blit:{format:?}"), || {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("level present blit"),
+            layout: Some(pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: "vs_main",
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview: None,
+            cache: pipeline_cache(device).as_deref(),
+        })
     })
 }
 
@@ -235,40 +258,48 @@ pub(in crate::level) fn overlay_pipeline(
     depth_format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
     depth_write: bool,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: "vs_main",
-            buffers: &[vertex],
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: "fs_main",
-            targets: &[Some(wgpu::ColorTargetState {
-                format: color_format,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: depth_format,
-            depth_write_enabled: depth_write,
-            depth_compare: wgpu::CompareFunction::LessEqual,
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState::default(),
-        multiview: None,
-        cache: None,
+) -> Arc<wgpu::RenderPipeline> {
+    // Ключ — всё описание; шейдер и раскладку задают их номера (модули и раскладки сами живут в кеше устройства, номера стабильны).
+    let key = format!(
+        "overlay:{label}:{:?}:{:?}:{color_format:?}:{depth_format:?}:{blend:?}:{depth_write}:{vertex:?}",
+        shader.global_id(),
+        pipeline_layout.global_id()
+    );
+    shared(device, &key, || {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: "vs_main",
+                buffers: &[vertex],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: depth_write,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: pipeline_cache(device).as_deref(),
+        })
     })
 }

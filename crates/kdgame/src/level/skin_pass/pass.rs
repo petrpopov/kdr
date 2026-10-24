@@ -1,6 +1,7 @@
 //! Проход кожи `SkinPass`: создание, конвейер, обновление и рисование.
 
 use super::*;
+use crate::level::gpu::shared;
 use glam::Vec4;
 
 /// Всё нужное, чтобы нарисовать всё население уровня.
@@ -8,7 +9,7 @@ pub struct SkinPass {
     /// Общий вершинный буфер всех тел, их предметов в руках и лежащих предметов ([`VertexArena`]): за кадр одна заливка вместо `write_buffer` на кусок.
     pub(super) arena: VertexArena,
     /// Один [`wgpu::RenderPipeline`] на каждый различный [`BlendMode`], к которому свёлся любой кусок любого вида (раздел дока модуля об общих на вид ресурсах). Не пуст, когда не пуст `instances`: у каждого куска есть материал, у каждого материала — `BlendMode`.
-    pub(super) pipelines: HashMap<BlendMode, wgpu::RenderPipeline>,
+    pub(super) pipelines: HashMap<BlendMode, Arc<wgpu::RenderPipeline>>,
     /// Параллельно срезу `kinds`, переданному в [`Self::create`].
     pub(super) kinds: Vec<Kind>,
     /// Параллельно срезу `instances`, переданному в [`Self::create`].
@@ -140,56 +141,64 @@ impl SkinPass {
         }) {
             return Self::assemble(device, queue, kinds, instances, previous);
         }
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("skin shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../skin.wgsl").into()),
+        let shader = shared(device, "skin:shader", || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("skin shader"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("../skin.wgsl").into()),
+            })
         });
-        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("skin material layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
+        let material_layout = shared(device, "skin:layout:material", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("skin material layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
                     },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
                     },
-                    count: None,
-                },
-            ],
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
+            })
         });
         // Адресация repeat, как у конвенции базовой текстуры уровня (сэмплер `base_texture.wgsl`): кусок `.SKIN` сэмплирует всю свою текстуру, а не заплатку общего атласа, так что риска перетекания между заплатками, требующего clamp, нет (в отличие от атласов спрайтов частиц/ореолов, которые clamp'ятся именно из-за этого). Строится ОДИН раз на проход (док модуля), а не на вид или тело.
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("skin sampler"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            address_mode_w: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
+        let sampler = shared(device, "skin:sampler", || {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("skin sampler"),
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                address_mode_w: wgpu::AddressMode::Repeat,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::FilterMode::Nearest,
+                ..Default::default()
+            })
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("skin pipeline layout"),
-            bind_group_layouts: &[camera_layout, &material_layout],
-            push_constant_ranges: &[],
+        let pipeline_layout = shared(device, "skin:pipeline_layout", || {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("skin pipeline layout"),
+                bind_group_layouts: &[camera_layout, &material_layout],
+                push_constant_ranges: &[],
+            })
         });
 
         let resources = SkinResources {
@@ -530,7 +539,7 @@ pub(super) fn build_pipeline(
     color_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
-) -> wgpu::RenderPipeline {
+) -> Arc<wgpu::RenderPipeline> {
     crate::level::gpu::overlay_pipeline(
         device,
         "skin pipeline",

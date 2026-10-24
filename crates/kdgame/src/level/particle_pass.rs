@@ -5,6 +5,7 @@
 //!
 //! Вся арифметика — в [`super::particles`], не знающем про wgpu; здесь вывод лишь превращается в билборды и кладётся в буфер.
 
+use crate::level::gpu::shared;
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -289,13 +290,9 @@ impl PipelineCache {
     fn get_or_create(
         &mut self,
         key: (String, wgpu::TextureFormat, wgpu::TextureFormat),
-        create: impl FnOnce() -> wgpu::RenderPipeline,
+        create: impl FnOnce() -> Arc<wgpu::RenderPipeline>,
     ) -> Arc<wgpu::RenderPipeline> {
-        Arc::clone(
-            self.pipelines
-                .entry(key)
-                .or_insert_with(|| Arc::new(create())),
-        )
+        Arc::clone(self.pipelines.entry(key).or_insert_with(create))
     }
 }
 
@@ -482,16 +479,20 @@ impl ParticlePass {
             materials,
             dynamic_reserve,
         } = setup;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("particle shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("particles.wgsl").into()),
+        let shader = shared(device, "particle:shader", || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("particle shader"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("particles.wgsl").into()),
+            })
         });
         let material_layout = material_layout(device);
         let sampler = particle_sampler(device);
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("particle pipeline layout"),
-            bind_group_layouts: &[camera_layout, &material_layout],
-            push_constant_ranges: &[],
+        let pipeline_layout = shared(device, "particle:pipeline_layout", || {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("particle pipeline layout"),
+                bind_group_layouts: &[camera_layout, &material_layout],
+                push_constant_ranges: &[],
+            })
         });
         // Конвейеры материалов отличаются только смешиванием: материалы с одинаковым делят один.
         let mut pipeline_cache = PipelineCache::new();
@@ -537,16 +538,20 @@ impl ParticlePass {
         queue: &wgpu::Queue,
         setup: ModernParticleSetup<'_>,
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("modern particle shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("particles_modern.wgsl").into()),
+        let shader = shared(device, "particle:shader:modern", || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("modern particle shader"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("particles_modern.wgsl").into()),
+            })
         });
         let material_layout = material_layout(device);
         let sampler = particle_sampler(device);
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("modern particle pipeline layout"),
-            bind_group_layouts: &[setup.camera_layout, &material_layout, setup.soft_layout],
-            push_constant_ranges: &[],
+        let pipeline_layout = shared(device, "particle:pipeline_layout:modern", || {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("modern particle pipeline layout"),
+                bind_group_layouts: &[setup.camera_layout, &material_layout, setup.soft_layout],
+                push_constant_ranges: &[],
+            })
         });
         let mut pipeline_cache = PipelineCache::new();
         let groups = setup
@@ -740,53 +745,57 @@ impl ParticlePass {
 }
 
 /// Раскладка группы материала: текстура, сэмплер, uniform стадии.
-fn material_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("particle material layout"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
+fn material_layout(device: &wgpu::Device) -> Arc<wgpu::BindGroupLayout> {
+    shared(device, "particle:layout:material", || {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("particle material layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
                 },
-                count: None,
-            },
-        ],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        })
     })
 }
 
 /// Сэмплер спрайтов.
-fn particle_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+fn particle_sampler(device: &wgpu::Device) -> Arc<wgpu::Sampler> {
     // `clampmap`, не `map`: все материалы частиц адресуют текстуру с зажимом, и здесь это существенно: текстуры спрайтов — атласы 2x2, частица сэмплирует один квадрант, а повтор подмешал бы противоположный квадрант в краевые тексели квада.
-    device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("particle sampler"),
-        address_mode_u: wgpu::AddressMode::ClampToEdge,
-        address_mode_v: wgpu::AddressMode::ClampToEdge,
-        address_mode_w: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        // Трилинейный: стадия 0 оригинала ставит MIPFILTER = LINEAR ({ПСК sub_402790}).
-        mipmap_filter: wgpu::FilterMode::Linear,
-        ..Default::default()
+    shared(device, "particle:sampler", || {
+        device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("particle sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            // Трилинейный: стадия 0 оригинала ставит MIPFILTER = LINEAR ({ПСК sub_402790}).
+            mipmap_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        })
     })
 }
 
@@ -913,7 +922,7 @@ impl MaterialGroup {
             || {
                 crate::level::gpu::overlay_pipeline(
                     device,
-                    &format!("particle pipeline {}", material.name),
+                    "particle pipeline",
                     shader,
                     pipeline_layout,
                     wgpu::VertexBufferLayout {

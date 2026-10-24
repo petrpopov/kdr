@@ -30,6 +30,11 @@ impl EarlyUploader {
     pub fn begin(gpu: skin_ui::scene::GpuHandle) -> Self {
         // Кеш работает только для зарегистрированного устройства хозяина.
         cache::register(&gpu.device);
+        // Прогрев конвейеров идёт рядом с чтением карты; поток отпущен (результат — в кеше устройства), ждать его незачем.
+        let warm_device = Arc::clone(&gpu.device);
+        let _ = std::thread::Builder::new()
+            .name("gpu-pipeline-warm".to_owned())
+            .spawn(move || super::warm::warm_level_pipelines(&warm_device));
         let (sender, receiver) = channel::<Job>();
         *sink()
             .lock()

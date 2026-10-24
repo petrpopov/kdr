@@ -2,8 +2,10 @@
 //! Порядок рисования не обсуждается, поэтому квады никогда не сортируются: оригинал обходит детей `Widget` с ГОЛОВЫ двусвязного списка, так что ПОСЛЕДНЯЯ строка `Scripts/interface/<Screen>.txt` лежит сверху («raise», слот 5 `sub_4BA6F0` — перенос в ХВОСТ). Группировка по текстуре нарушила бы порядок; вместо этого список квадов обходится по порядку и новый draw начинается при смене текстуры: HUD стоит горсть draw'ов, а абзац любой длины — ровно один, потому что все глифы делят атлас шрифта.
 //! Намеренно `FilterMode::Nearest`: оригинал блитит `RECT` в `RECT` 1:1, шрифты — битмапы (`smallest.mlf` высотой 11 пикселей), а цветовой ключ в `ui.wgsl` требует, чтобы тексель приходил бит в бит.
 
+use crate::level::gpu::shared;
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
+use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 use super::assets::DecodedTexture;
@@ -44,9 +46,9 @@ struct Run {
 
 /// Всё нужное, чтобы нарисовать интерфейс поверх готового кадра.
 pub struct UiPass {
-    pipeline: wgpu::RenderPipeline,
-    texture_layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
+    pipeline: Arc<wgpu::RenderPipeline>,
+    texture_layout: Arc<wgpu::BindGroupLayout>,
+    sampler: Arc<wgpu::Sampler>,
     uniform: wgpu::Buffer,
     viewport_bind_group: wgpu::BindGroup,
     /// Bind group'ы текстур по слотам; `slots` отображает ключ кадра в слот.
@@ -82,44 +84,50 @@ pub struct UiPass {
 impl UiPass {
     /// Строит конвейер. Текстур пока нет — они приходят с первым [`Self::set_frame`] и дальше кэшируются по ключу, как `SurfaceMgr` кэширует загруженный `.tga` по имени файла (`sub_4BCAF0`).
     pub fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> UiPass {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("ui shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("ui.wgsl").into()),
+        let shader = shared(device, "ui:shader", || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("ui shader"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("ui.wgsl").into()),
+            })
         });
-        let viewport_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("ui viewport layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                // И FRAGMENT тоже: флаг sRGB в `scale.z` читает фрагментная стадия (`UiPass::srgb_target`).
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("ui texture layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
+        let viewport_layout = shared(device, "ui:layout:viewport", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("ui viewport layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
+                    // И FRAGMENT тоже: флаг sRGB в `scale.z` читает фрагментная стадия (`UiPass::srgb_target`).
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
                     },
                     count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
-                    count: None,
-                },
-            ],
+                }],
+            })
+        });
+        let texture_layout = shared(device, "ui:layout:texture", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("ui texture layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                        count: None,
+                    },
+                ],
+            })
         });
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ui viewport"),
@@ -136,60 +144,66 @@ impl UiPass {
                 resource: uniform.as_entire_binding(),
             }],
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("ui sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            // См. док модуля: блит 1:1 и точный цветовой ключ требуют именно этого.
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("ui pipeline layout"),
-            bind_group_layouts: &[&viewport_layout, &texture_layout],
-            push_constant_ranges: &[],
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("ui pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: "vs_main",
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<UiVertex>() as wgpu::BufferAddress,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x2,
-                        1 => Float32x2,
-                        2 => Float32x4,
-                        3 => Uint32,
-                    ],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: "fs_main",
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
+        let sampler = shared(device, "ui:sampler", || {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("ui sampler"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                // См. док модуля: блит 1:1 и точный цветовой ключ требуют именно этого.
+                mag_filter: wgpu::FilterMode::Nearest,
+                min_filter: wgpu::FilterMode::Nearest,
+                mipmap_filter: wgpu::FilterMode::Nearest,
                 ..Default::default()
-            },
-            // Глубины нет: проход идёт после того, как уровень уже блитнут в кадр.
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
+            })
+        });
+        let pipeline_layout = shared(device, "ui:pipeline_layout", || {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("ui pipeline layout"),
+                bind_group_layouts: &[&viewport_layout, &texture_layout],
+                push_constant_ranges: &[],
+            })
+        });
+        let pipeline = shared(device, &format!("ui:pipeline:{color_format:?}"), || {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("ui pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: "vs_main",
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<UiVertex>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![
+                            0 => Float32x2,
+                            1 => Float32x2,
+                            2 => Float32x4,
+                            3 => Uint32,
+                        ],
+                    }],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: "fs_main",
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                // Глубины нет: проход идёт после того, как уровень уже блитнут в кадр.
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: crate::level::gpu::pipeline_cache(device).as_deref(),
+            })
         });
         let srgb_target = color_format.is_srgb();
         let capacity = 512 * VERTICES_PER_QUAD;

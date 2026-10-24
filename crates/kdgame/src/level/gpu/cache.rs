@@ -47,6 +47,35 @@ struct DeviceCache {
     /// Сколько заливок прошло через кеш (для проверок).
     uploads: usize,
     textures: HashMap<(usize, bool), Slot>,
+    /// Шейдер-модули, раскладки, сэмплеры и конвейеры по строковому ключу ([`shared`]).
+    objects: HashMap<String, Arc<dyn std::any::Any + Send + Sync>>,
+    /// Сколько объектов реально создано (для проверок).
+    object_builds: usize,
+    /// Кеш конвейеров драйвера (`wgpu::PipelineCache`): только там, где устройство его поддерживает (Vulkan), иначе `None`.
+    pipeline_cache: Option<PipelineDisk>,
+    /// Прогрев конвейеров уже запущен для этого устройства.
+    warmed: bool,
+}
+
+/// Кеш конвейеров драйвера и файл, где он хранится между запусками.
+struct PipelineDisk {
+    cache: Arc<wgpu::PipelineCache>,
+    path: std::path::PathBuf,
+    /// Сколько объектов было создано к последней записи файла: пока не выросло, писать нечего.
+    saved_at_builds: usize,
+}
+
+/// Открывает кеш конвейеров драйвера из каталога кеша порта (`<папка порта>/cache/<ключ адаптера>`). Нет признака устройства, окна (описание адаптера) или папки порта — `None`, всё идёт без кеша драйвера. Повреждённый или чужой файл wgpu заменяет пустым кешем (`fallback`).
+fn open_pipeline_disk(device: &wgpu::Device) -> Option<PipelineDisk> {
+    let key = wgpu::util::pipeline_cache_key(skin_ui::scene::adapter_info()?)?;
+    let path = options::game_dir::user_dir()?.join("cache").join(key);
+    let data = std::fs::read(&path).ok();
+    let cache = skin_ui::scene::open_pipeline_cache(device, data.as_deref())?;
+    Some(PipelineDisk {
+        cache: Arc::new(cache),
+        path,
+        saved_at_builds: 0,
+    })
 }
 
 fn caches() -> &'static Mutex<Vec<DeviceCache>> {
@@ -70,6 +99,10 @@ pub fn register(device: &Arc<wgpu::Device>) {
         generation: 0,
         uploads: 0,
         textures: HashMap::new(),
+        objects: HashMap::new(),
+        object_builds: 0,
+        pipeline_cache: open_pipeline_disk(device),
+        warmed: false,
     });
 }
 
@@ -90,6 +123,7 @@ pub(super) fn begin_build(device: &wgpu::Device) {
 
 /// Конец полной сборки уровня: выбросить записи старше предыдущей сборки и держать бюджет.
 pub(super) fn finish_build(device: &wgpu::Device) {
+    save_pipeline_cache(device);
     with_cache(device, |cache| {
         let current = cache.generation;
         cache.textures.retain(|_, slot| {
@@ -211,4 +245,81 @@ pub fn cached_texture_count(device: &wgpu::Device) -> usize {
 #[must_use]
 pub fn texture_upload_count(device: &wgpu::Device) -> usize {
     with_cache(device, |cache| cache.uploads).unwrap_or(0)
+}
+
+/// Объект видеокарты (шейдер-модуль, раскладка, сэмплер, конвейер) на время жизни зарегистрированного устройства: создаётся один раз по ключу `key` и переиспользуется на следующих картах и проходах. Ключ обязан описывать объект ПОЛНОСТЬЮ (шейдер, форматы, смешивание, глубину и т.п.): два разных описания под одним ключом дали бы чужой объект. Устройство не зарегистрировано — как раньше, объект новый на каждый вызов. Создание идёт без замка (оно долгое); при гонке двух потоков побеждает первый записанный.
+pub(in crate::level) fn shared<T: Send + Sync + 'static>(
+    device: &wgpu::Device,
+    key: &str,
+    make: impl FnOnce() -> T,
+) -> Arc<T> {
+    let lookup = with_cache(device, |cache| cache.objects.get(key).cloned());
+    let Some(found) = lookup else {
+        return Arc::new(make());
+    };
+    if let Some(hit) = found.and_then(|object| object.downcast::<T>().ok()) {
+        return hit;
+    }
+    let made = Arc::new(make());
+    with_cache(device, |cache| {
+        cache.object_builds += 1;
+        let stored = cache
+            .objects
+            .entry(key.to_owned())
+            .or_insert_with(|| Arc::clone(&made) as Arc<dyn std::any::Any + Send + Sync>);
+        Arc::clone(stored)
+            .downcast::<T>()
+            .unwrap_or_else(|_| Arc::clone(&made))
+    })
+    .unwrap_or(made)
+}
+
+/// Сколько объектов (модулей, раскладок, сэмплеров, конвейеров) создал кеш зарегистрированного устройства: шов тестов, повторный заход не должен его растить.
+#[must_use]
+pub fn shared_object_build_count(device: &wgpu::Device) -> usize {
+    with_cache(device, |cache| cache.object_builds).unwrap_or(0)
+}
+
+/// Кеш конвейеров драйвера зарегистрированного устройства (для `RenderPipelineDescriptor::cache`); `None` — не поддержан или устройство не зарегистрировано.
+#[must_use]
+pub(in crate::level) fn pipeline_cache(device: &wgpu::Device) -> Option<Arc<wgpu::PipelineCache>> {
+    with_cache(device, |cache| {
+        cache
+            .pipeline_cache
+            .as_ref()
+            .map(|disk| Arc::clone(&disk.cache))
+    })
+    .flatten()
+}
+
+/// Записывает кеш конвейеров драйвера в файл, если с прошлой записи появились новые объекты. Ошибки записи не мешают игре: кеш всего лишь ускоряет следующий запуск.
+pub(in crate::level) fn save_pipeline_cache(device: &wgpu::Device) {
+    let job = with_cache(device, |cache| {
+        let builds = cache.object_builds;
+        cache.pipeline_cache.as_mut().and_then(|disk| {
+            (disk.saved_at_builds != builds).then(|| {
+                disk.saved_at_builds = builds;
+                (Arc::clone(&disk.cache), disk.path.clone())
+            })
+        })
+    })
+    .flatten();
+    let Some((cache, path)) = job else {
+        return;
+    };
+    let Some(data) = cache.get_data() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let temporary = path.with_extension("tmp");
+    if std::fs::write(&temporary, data).is_ok() {
+        let _ = std::fs::rename(&temporary, &path);
+    }
+}
+
+/// Занимает прогрев конвейеров устройства: `true` — вызывающий единственный, кто его делает (прогрев один на устройство). Незарегистрированное устройство — `false`.
+pub(super) fn claim_warm(device: &wgpu::Device) -> bool {
+    with_cache(device, |cache| !std::mem::replace(&mut cache.warmed, true)).unwrap_or(false)
 }

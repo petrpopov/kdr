@@ -3,43 +3,55 @@
 use super::*;
 
 pub(super) struct Layouts {
-    pub(super) camera: wgpu::BindGroupLayout,
-    pub(super) texture: wgpu::BindGroupLayout,
+    pub(super) camera: Arc<wgpu::BindGroupLayout>,
+    pub(super) texture: Arc<wgpu::BindGroupLayout>,
     /// Группа прохода двух текстур ([`ShaderKind::FoldedPair`]): база 0/1 и слой второй стадии 2/3 — всегда четыре привязки, есть атлас у уровня или нет.
-    pub(super) pair: wgpu::BindGroupLayout,
-    pub(super) draw: wgpu::BindGroupLayout,
+    pub(super) pair: Arc<wgpu::BindGroupLayout>,
+    pub(super) draw: Arc<wgpu::BindGroupLayout>,
 }
 
 impl Layouts {
     /// `lightmapped` добавляет атлас-текстуру и сэмплер в группу на базовую текстуру, чтобы шейдер умножения достигал обеих карт без четвёртой bind group.
     pub(super) fn new(device: &wgpu::Device, lightmapped: bool) -> Self {
-        let camera = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("level camera layout"),
-            // Виден и фрагментному: диагностика `KDR_DEBUG_LIGHTMAP_ONLY` ([`LightmapDebug`]) едет в этом uniform и читается во фрагментной стадии.
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+        let camera = shared(device, "level:layout:camera", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("level camera layout"),
+                // Виден и фрагментному: диагностика `KDR_DEBUG_LIGHTMAP_ONLY` ([`LightmapDebug`]) едет в этом uniform и читается во фрагментной стадии.
+                entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+            })
         });
         let mut texture_entries = vec![texture_entry(0), sampler_entry(1)];
         if lightmapped {
             texture_entries.push(texture_entry(2));
             texture_entries.push(sampler_entry(3));
         }
-        let texture = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("level texture layout"),
-            entries: &texture_entries,
-        });
-        let pair = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("level texture pair layout"),
-            entries: &[
-                texture_entry(0),
-                sampler_entry(1),
-                texture_entry(2),
-                sampler_entry(3),
-            ],
+        let texture = shared(
+            device,
+            &format!("level:layout:texture:{lightmapped}"),
+            || {
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("level texture layout"),
+                    entries: &texture_entries,
+                })
+            },
+        );
+        let pair = shared(device, "level:layout:pair", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("level texture pair layout"),
+                entries: &[
+                    texture_entry(0),
+                    sampler_entry(1),
+                    texture_entry(2),
+                    sampler_entry(3),
+                ],
+            })
         });
         // Фрагментный шейдер теперь читает ещё `draw.alpha_ref`/`draw.lightmap_enable`.
-        let draw = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("level draw layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+        let draw = shared(device, "level:layout:draw", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("level draw layout"),
+                entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+            })
         });
         Self {
             camera,

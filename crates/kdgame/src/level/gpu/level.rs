@@ -33,7 +33,7 @@ pub struct GpuLevel {
     /// Следующая пересборка обязана построить население заново, даже если слепок тел не изменился ([`Self::mark_population_stale`]).
     pub(super) population_stale: bool,
     /// Пайплайны по состоянию рендера стадии: строятся один раз в `create()` (форматы цели и глубины константны), модули шейдеров и layout не хранятся.
-    pub(super) pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
+    pub(super) pipelines: HashMap<PipelineKey, Arc<wgpu::RenderPipeline>>,
     /// Есть ли у уровня атлас лайтмапов; пересоздание при смене формата должно его сохранить.
     pub(super) lightmapped: bool,
     pub(super) _lightmap: Option<wgpu::Texture>,
@@ -46,10 +46,10 @@ pub struct GpuLevel {
     /// Наименьший [`Floor::Numbered`] уровня; его оставляет [`FloorVisibility::GroundOnly`], считается один раз (набор draw и теги этажей не меняются).
     pub(super) ground_floor: Option<u32>,
     /// Финальный полноэкранный перенос [`Self::color`] в `frame.color` вызывающего; пересобирается только при смене `format`.
-    pub(super) blit_shader: wgpu::ShaderModule,
-    pub(super) blit_bind_group_layout: wgpu::BindGroupLayout,
-    pub(super) blit_pipeline_layout: wgpu::PipelineLayout,
-    pub(super) blit_pipeline: wgpu::RenderPipeline,
+    pub(super) blit_shader: Arc<wgpu::ShaderModule>,
+    pub(super) blit_bind_group_layout: Arc<wgpu::BindGroupLayout>,
+    pub(super) blit_pipeline_layout: Arc<wgpu::PipelineLayout>,
+    pub(super) blit_pipeline: Arc<wgpu::RenderPipeline>,
     pub(super) blit_uniform: wgpu::Buffer,
     pub(super) blit_bind_group: wgpu::BindGroup,
     pub(super) stats: GpuStats,
