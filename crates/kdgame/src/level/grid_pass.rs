@@ -61,7 +61,9 @@
 //! диффуз-слот (`+24` 44-байтовой вершины) оригинал оставляет мусором стека: [`HexVertex`] цвета не
 //! несёт.
 
+use crate::level::gpu::shared;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 
@@ -311,7 +313,7 @@ fn build_contour_layer_into(
 /// [`Self::update`]: число гексов слоя зависит от живого состояния игры (запас хода, позиция бойца).
 /// `vertex`/`index` — `None` до первого [`Self::update`] с содержимым.
 struct GridLayer {
-    pipeline: wgpu::RenderPipeline,
+    pipeline: Arc<wgpu::RenderPipeline>,
     bind_group: wgpu::BindGroup,
     uv_scale: f32,
     vertex: Option<wgpu::Buffer>,
@@ -389,51 +391,60 @@ impl GridLayer {
                 },
             ],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(&format!("grid layer pipeline {}", setup.name)),
-            layout: Some(pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: "vs_main",
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<HexVertex>() as wgpu::BufferAddress,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3,
-                        1 => Float32x3,
-                        2 => Float32x2,
-                    ],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+        let pipeline = shared(
+            device,
+            &format!(
+                "grid:pipeline:{topology:?}:{:?}:{color_format:?}:{depth_format:?}",
+                setup.blend
+            ),
+            || {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(&format!("grid layer pipeline {}", setup.name)),
+                    layout: Some(pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: shader,
+                        entry_point: "vs_main",
+                        buffers: &[wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<HexVertex>() as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![
+                                0 => Float32x3,
+                                1 => Float32x3,
+                                2 => Float32x2,
+                            ],
+                        }],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: shader,
+                        entry_point: "fs_main",
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: color_format,
+                            blend: setup.blend,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology,
+                        // Обход recon не задаёт (ни у одного из четырёх `.shader` нет `cull`): рисуем обе стороны, не гадая.
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: depth_format,
+                        // Тест глубины без записи, как у всех смешиваемых декалей; `ZLIFT` — собственная замена depth bias оригинала.
+                        depth_write_enabled: false,
+                        depth_compare: wgpu::CompareFunction::LessEqual,
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview: None,
+                    cache: crate::level::gpu::pipeline_cache(device).as_deref(),
+                })
             },
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: "fs_main",
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: setup.blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology,
-                // Обход recon не задаёт (ни у одного из четырёх `.shader` нет `cull`): рисуем обе стороны, не гадая.
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                // Тест глубины без записи, как у всех смешиваемых декалей; `ZLIFT` — собственная замена depth bias оригинала.
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::LessEqual,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+        );
         Self {
             pipeline,
             bind_group,
@@ -564,46 +575,54 @@ impl GridPass {
             depth_format,
             layers,
         } = setup;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("grid overlay shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("grid.wgsl").into()),
+        let shader = shared(device, "grid:shader", || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("grid overlay shader"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("grid.wgsl").into()),
+            })
         });
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("grid overlay texture layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
+        let texture_layout = shared(device, "grid:layout:texture", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("grid overlay texture layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
                     },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            })
         });
         // `Repeat`, не `ClampToEdge`: UV — мировая планарная проекция, тайлящая декаль по всему уровню (остальные спрайтовые проходы рисуют один квад).
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("grid overlay sampler"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            address_mode_w: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
+        let sampler = shared(device, "grid:sampler", || {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("grid overlay sampler"),
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                address_mode_w: wgpu::AddressMode::Repeat,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::FilterMode::Nearest,
+                ..Default::default()
+            })
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("grid overlay pipeline layout"),
-            bind_group_layouts: &[camera_layout, &texture_layout],
-            push_constant_ranges: &[],
+        let pipeline_layout = shared(device, "grid:pipeline_layout", || {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("grid overlay pipeline layout"),
+                bind_group_layouts: &[camera_layout, &texture_layout],
+                push_constant_ranges: &[],
+            })
         });
         let mut slot_index = 0;
         let built = layers.map(|slot| {

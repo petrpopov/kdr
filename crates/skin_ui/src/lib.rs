@@ -3,7 +3,8 @@
 //! block in `window` sets the Dock icon via AppKit (`objc2`). Everything else — the compositor,
 //! widgets, the winit + wgpu presentation — uses only safe APIs. (`unsafe` is permitted only because
 //! the default `cpal-audio` build lifts the `forbid(unsafe_code)` below.)
-#![cfg_attr(not(feature = "cpal-audio"), forbid(unsafe_code))]
+// `deny`, а не `forbid`: единственное разрешённое место — `scene::open_pipeline_cache` (вызов wgpu, помеченный `unsafe` из-за чтения чужих данных кеша).
+#![cfg_attr(not(feature = "cpal-audio"), deny(unsafe_code))]
 
 pub mod app;
 #[cfg(feature = "cpal-audio")]

@@ -3,7 +3,9 @@
 use crate::common::game_dir;
 use crate::common::gpu::test_device;
 use kdgame::data::Assets;
-use kdgame::level::gpu::{cached_texture_count, register_texture_cache, texture_upload_count};
+use kdgame::level::gpu::{
+    cached_texture_count, register_texture_cache, shared_object_build_count, texture_upload_count,
+};
 use kdgame::level::scene::GameScene;
 use kdgame::testkit::gpu::{self, Target};
 use std::rc::Rc;
@@ -49,7 +51,13 @@ fn a_second_visit_reuses_cached_textures_and_draws_the_same_frame() {
         cached_texture_count(&device) > 0,
         "первая сборка ничего не положила в кеш"
     );
+    let builds_before = shared_object_build_count(&device);
     let (second, second_time, second_uploads) = first_frame("china_town", &assets, &device, &queue);
+    assert_eq!(
+        shared_object_build_count(&device),
+        builds_before,
+        "повторный заход на ту же карту создал шейдеры, раскладки или конвейеры заново"
+    );
     eprintln!(
         "china_town: первый кадр {first_time:?} ({first_uploads} заливок), повторный заход {second_time:?} ({second_uploads})"
     );

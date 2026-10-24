@@ -93,10 +93,12 @@
 //! (`ShadowState::last_update`), позиция и базис света не обновляются.
 
 use super::skin_pass::SkinPass;
+use crate::level::gpu::shared;
 use crate::logic::shadow_cast;
 use crate::model::species::Action;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
+use std::sync::Arc;
 
 #[cfg(test)]
 mod tests;
@@ -501,7 +503,7 @@ pub struct ShadowPassSetup<'a> {
 
 /// Всё для рисования теней всего населения уровня.
 pub struct ShadowPass {
-    pipeline: wgpu::RenderPipeline,
+    pipeline: Arc<wgpu::RenderPipeline>,
     /// По группе привязки на кусок массива силуэтов ([`Self::silhouettes`]).
     texture_bind_groups: Vec<wgpu::BindGroup>,
     vertex: wgpu::Buffer,
@@ -592,30 +594,34 @@ impl ShadowPass {
             depth_format,
             blend,
         } = setup;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("shadow shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shadow.wgsl").into()),
+        let shader = shared(device, "shadow:shader", || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("shadow shader"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("../shadow.wgsl").into()),
+            })
         });
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("shadow texture layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
+        let texture_layout = shared(device, "shadow:layout:texture", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("shadow texture layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2Array,
+                            multisampled: false,
+                        },
+                        count: None,
                     },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            })
         });
         // Слой на персонажа, но не ноль: `wgpu` отвергает нулевую текстуру; пустой проход не рисуется (`Self::draw`).
         let layers = ground_positions.len().max(1) as u32;
@@ -642,10 +648,12 @@ impl ShadowPass {
             }));
             silhouettes.push(gpu_texture);
         }
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("shadow pipeline layout"),
-            bind_group_layouts: &[camera_layout, &texture_layout],
-            push_constant_ranges: &[],
+        let pipeline_layout = shared(device, "shadow:pipeline_layout", || {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("shadow pipeline layout"),
+                bind_group_layouts: &[camera_layout, &texture_layout],
+                push_constant_ranges: &[],
+            })
         });
         let pipeline = create_shadow_pipeline(
             device,
@@ -1124,22 +1132,24 @@ fn create_silhouette_texture(
 }
 
 /// Сэмплер силуэтов.
-fn create_silhouette_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+fn create_silhouette_sampler(device: &wgpu::Device) -> Arc<wgpu::Sampler> {
     // Адресация `clampmap`, как у [`super::halo_pass::HaloPass`]: силуэт занимает весь слой,
     // заворачивание подмешало бы противоположный край. ОТСТУПЛЕНИЕ: `Linear` — выбор порта
     // (сэмплер D3D7 для `ComplexShadow` не восстановлен, в стадии нет директивы фильтра): альфа
     // силуэта жёсткая (`0x00` или `SILHOUETTE_ALPHA`), линейная выборка на контуре даёт
     // промежуточные альфы, `alphafunc gt0` (`shadow.wgsl`) пропускает: мягкий край ~1/64
     // четырёхугольника.
-    device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("shadow sampler"),
-        address_mode_u: wgpu::AddressMode::ClampToEdge,
-        address_mode_v: wgpu::AddressMode::ClampToEdge,
-        address_mode_w: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::FilterMode::Nearest,
-        ..Default::default()
+    shared(device, "shadow:sampler", || {
+        device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("shadow sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        })
     })
 }
 
@@ -1151,7 +1161,7 @@ fn create_shadow_pipeline(
     color_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
-) -> wgpu::RenderPipeline {
+) -> Arc<wgpu::RenderPipeline> {
     crate::level::gpu::overlay_pipeline(
         device,
         "shadow pipeline",

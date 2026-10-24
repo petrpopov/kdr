@@ -7,6 +7,7 @@
 //! В YOLO-проход идут только билборды и ленты (`Billboard`, `Segment`); плоские пятна, кольца и декали на земле мягкий край стёр бы — они остаются в обычном проходе, как и материалы с альфа-смешиванием. Выключенная галка не строит ничего из этого модуля.
 
 use super::*;
+use crate::level::gpu::shared;
 use crate::level::particle_pass::{FxRoute, ModernParticleSetup};
 use crate::level::particles::SpriteOrientation;
 
@@ -35,11 +36,11 @@ pub(super) struct ModernFx {
     pass: ParticlePass,
     /// Имя событийного материала → группа [`Self::pass`].
     index: BTreeMap<String, usize>,
-    soft_layout: wgpu::BindGroupLayout,
+    soft_layout: Arc<wgpu::BindGroupLayout>,
     soft_uniform: wgpu::Buffer,
-    composite_layout: wgpu::BindGroupLayout,
-    fire_pipeline: wgpu::RenderPipeline,
-    smoke_pipeline: wgpu::RenderPipeline,
+    composite_layout: Arc<wgpu::BindGroupLayout>,
+    fire_pipeline: Arc<wgpu::RenderPipeline>,
+    smoke_pipeline: Arc<wgpu::RenderPipeline>,
     targets: Option<FxTargets>,
 }
 
@@ -82,30 +83,32 @@ impl ModernFx {
             .enumerate()
             .map(|(group, (material, _))| (material.name.to_owned(), group))
             .collect();
-        let soft_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("modern fx soft layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
+        let soft_layout = shared(device, "modern_fx:layout:soft", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("modern fx soft layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Depth,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
                     },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
                     },
-                    count: None,
-                },
-            ],
+                ],
+            })
         });
         let pass = ParticlePass::create_modern(
             device,
@@ -134,18 +137,24 @@ impl ModernFx {
             },
             count: None,
         };
-        let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("modern fx composite layout"),
-            entries: &[buffer_entry(0), buffer_entry(1)],
+        let composite_layout = shared(device, "modern_fx:layout:composite", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("modern fx composite layout"),
+                entries: &[buffer_entry(0), buffer_entry(1)],
+            })
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("modern fx composite"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../fx_composite.wgsl").into()),
+        let shader = shared(device, "modern_fx:shader", || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("modern fx composite"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("../fx_composite.wgsl").into()),
+            })
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("modern fx composite pipeline layout"),
-            bind_group_layouts: &[&composite_layout],
-            push_constant_ranges: &[],
+        let layout = shared(device, "modern_fx:pipeline_layout", || {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("modern fx composite pipeline layout"),
+                bind_group_layouts: &[&composite_layout],
+                push_constant_ranges: &[],
+            })
         });
         let composite = |entry: &str, src: wgpu::BlendFactor| {
             let component = wgpu::BlendComponent {
@@ -153,38 +162,44 @@ impl ModernFx {
                 dst_factor: wgpu::BlendFactor::One,
                 operation: wgpu::BlendOperation::Add,
             };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: "vs_main",
-                    buffers: &[],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: entry,
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: LEVEL_COLOR_FORMAT,
-                        blend: Some(wgpu::BlendState {
-                            color: component,
-                            alpha: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::Zero,
-                                dst_factor: wgpu::BlendFactor::One,
-                                operation: wgpu::BlendOperation::Add,
-                            },
+            shared(
+                device,
+                &format!("modern_fx:pipeline:{entry}:{src:?}"),
+                || {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(entry),
+                        layout: Some(&layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: "vs_main",
+                            buffers: &[],
+                            compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        },
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: entry,
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: LEVEL_COLOR_FORMAT,
+                                blend: Some(wgpu::BlendState {
+                                    color: component,
+                                    alpha: wgpu::BlendComponent {
+                                        src_factor: wgpu::BlendFactor::Zero,
+                                        dst_factor: wgpu::BlendFactor::One,
+                                        operation: wgpu::BlendOperation::Add,
+                                    },
+                                }),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                            compilation_options: wgpu::PipelineCompilationOptions::default(),
                         }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview: None,
-                cache: None,
-            })
+                        primitive: wgpu::PrimitiveState::default(),
+                        depth_stencil: None,
+                        multisample: wgpu::MultisampleState::default(),
+                        multiview: None,
+                        cache: pipeline_cache(device).as_deref(),
+                    })
+                },
+            )
         };
         // Оба — сумма к кадру: огонь после сжатия яркости, дым — после мягкого потолка.
         let fire_pipeline = composite("fs_fire", wgpu::BlendFactor::One);

@@ -2,8 +2,10 @@
 //!
 //! Намеренно отделена от `gpu.rs`, а не свёрнута в его машинерию по материалам. Ореолы — единственная геометрия этого рендерера, которая **перестраивается каждый кадр**: их квады повёрнуты к камере, а размер и цвет следуют расстоянию до камеры и затуханию по окклюзии, — тогда как пакеты draw'ов `gpu.rs` — неизменные снимки, загружаемые один раз при создании. Динамический случай в собственном модуле оставляет этот инвариант нетронутым. Вся математика — в [`super::halo`], который о wgpu не знает; этот модуль лишь переносит её выход в буфер.
 
+use crate::level::gpu::shared;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
+use std::sync::Arc;
 
 use super::assets::DecodedTexture;
 use super::halo::{quad_corners, HaloInstance, HaloVisibility, QUAD_UVS};
@@ -23,7 +25,7 @@ pub struct HaloVertex {
 
 /// Всё нужное, чтобы нарисовать ореолы одного уровня.
 pub struct HaloPass {
-    pipeline: wgpu::RenderPipeline,
+    pipeline: Arc<wgpu::RenderPipeline>,
     texture_bind_group: wgpu::BindGroup,
     vertex: wgpu::Buffer,
     /// Промежуточное хранилище на CPU, переиспользуемое между кадрами, чтобы кадр ничего не аллоцировал.
@@ -65,42 +67,48 @@ impl HaloPass {
             texture,
             blend,
         } = setup;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("halo shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("halo.wgsl").into()),
+        let shader = shared(device, "halo:shader", || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("halo shader"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("halo.wgsl").into()),
+            })
         });
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("halo texture layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
+        let texture_layout = shared(device, "halo:layout:texture", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("halo texture layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
                     },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            })
         });
         let (_gpu_texture, view) = upload_sprite_texture(device, queue, texture);
         // `clampmap`, а не `map`: спрайт — радиальный градиент, и повтор завернул бы противоположный край в углы квада.
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("halo sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
+        let sampler = shared(device, "halo:sampler", || {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("halo sampler"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::FilterMode::Nearest,
+                ..Default::default()
+            })
         });
         let texture_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("halo texture"),
@@ -116,10 +124,12 @@ impl HaloPass {
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("halo pipeline layout"),
-            bind_group_layouts: &[camera_layout, &texture_layout],
-            push_constant_ranges: &[],
+        let pipeline_layout = shared(device, "halo:pipeline_layout", || {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("halo pipeline layout"),
+                bind_group_layouts: &[camera_layout, &texture_layout],
+                push_constant_ranges: &[],
+            })
         });
         let pipeline = create_halo_pipeline(
             device,
@@ -292,7 +302,7 @@ fn create_halo_pipeline(
     color_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
-) -> wgpu::RenderPipeline {
+) -> Arc<wgpu::RenderPipeline> {
     crate::level::gpu::overlay_pipeline(
         device,
         "halo pipeline",

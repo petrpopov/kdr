@@ -154,6 +154,39 @@ pub trait Presenter {
     }
 }
 
+static ADAPTER_INFO: std::sync::OnceLock<wgpu::AdapterInfo> = std::sync::OnceLock::new();
+
+/// Запоминает описание адаптера окна: по нему хозяин кеша конвейеров строит ключ файла кеша (устройство само описания адаптера не отдаёт). Вызывает только создание устройства окна.
+pub(crate) fn publish_adapter_info(info: wgpu::AdapterInfo) {
+    let _ = ADAPTER_INFO.set(info);
+}
+
+/// Описание адаптера, на котором создано устройство окна; `None` — окна ещё не было (тесты, примеры).
+#[must_use]
+pub fn adapter_info() -> Option<&'static wgpu::AdapterInfo> {
+    ADAPTER_INFO.get()
+}
+
+/// Кеш конвейеров драйвера из сохранённых данных `data` (вывод прошлого [`wgpu::PipelineCache::get_data`]); чужие или битые данные wgpu заменяет пустым кешем. Устройство без `Features::PIPELINE_CACHE` — `None`.
+#[must_use]
+#[allow(unsafe_code)]
+pub fn open_pipeline_cache(
+    device: &wgpu::Device,
+    data: Option<&[u8]>,
+) -> Option<wgpu::PipelineCache> {
+    if !device.features().contains(wgpu::Features::PIPELINE_CACHE) {
+        return None;
+    }
+    // SAFETY: контракт wgpu требует, чтобы `data` были выводом `PipelineCache::get_data`; вызывающий читает только файл, который пишет сам из этого вывода, а при несовпадении драйвера или порче `fallback: true` отбрасывает данные.
+    Some(unsafe {
+        device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
+            label: Some("kdr pipelines"),
+            data,
+            fallback: true,
+        })
+    })
+}
+
 /// Общие владельцы устройства и очереди wgpu: можно отдать фоновому потоку.
 #[derive(Clone)]
 pub struct GpuHandle {

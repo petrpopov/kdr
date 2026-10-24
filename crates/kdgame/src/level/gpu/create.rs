@@ -207,7 +207,7 @@ fn create_level_pipelines(
     prepared: &PreparedLevel,
     layouts: &Layouts,
     lightmapped: bool,
-) -> HashMap<PipelineKey, wgpu::RenderPipeline> {
+) -> HashMap<PipelineKey, Arc<wgpu::RenderPipeline>> {
     compile_level_pipelines(
         device,
         layouts,
@@ -244,7 +244,7 @@ pub(super) fn compile_level_pipelines(
     layouts: &Layouts,
     lightmapped: bool,
     keys: Vec<PipelineKey>,
-) -> HashMap<PipelineKey, wgpu::RenderPipeline> {
+) -> HashMap<PipelineKey, Arc<wgpu::RenderPipeline>> {
     let texture_shader = create_shader_module(device, "base_texture.wgsl");
     let folded_lightmap_shader = lightmapped.then(|| create_shader_module(device, "lightmap.wgsl"));
     let stage_lightmap_shader =
@@ -252,7 +252,7 @@ pub(super) fn compile_level_pipelines(
     // Компилируется безусловно: материал `tcGen reflection` не зависит от наличия у уровня атласа лайтмапа.
     let reflection_shader = create_shader_module(device, "reflection.wgsl");
     let folded_pair_shader = create_shader_module(device, "folded_pair.wgsl");
-    let pipeline_layout = create_pipeline_layout(device, layouts);
+    let pipeline_layout = create_pipeline_layout(device, layouts, lightmapped);
     let pair_pipeline_layout = create_pair_pipeline_layout(device, layouts);
     let shaders = Shaders {
         texture: &texture_shader,
@@ -266,6 +266,7 @@ pub(super) fn compile_level_pipelines(
         &pipeline_layout,
         &pair_pipeline_layout,
         &shaders,
+        lightmapped,
         keys,
     )
 }
@@ -293,51 +294,59 @@ fn create_camera_resources(
 
 /// Сэмплеры уровня.
 pub(super) struct LevelSamplers {
-    pub(super) color: wgpu::Sampler,
-    pub(super) repeat: wgpu::Sampler,
-    pub(super) clamp: wgpu::Sampler,
-    pub(super) lightmap: wgpu::Sampler,
+    pub(super) color: Arc<wgpu::Sampler>,
+    pub(super) repeat: Arc<wgpu::Sampler>,
+    pub(super) clamp: Arc<wgpu::Sampler>,
+    pub(super) lightmap: Arc<wgpu::Sampler>,
 }
 
 fn create_level_samplers(device: &wgpu::Device) -> LevelSamplers {
-    let color = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("level present sampler"),
-        mag_filter: wgpu::FilterMode::Nearest,
-        min_filter: wgpu::FilterMode::Nearest,
-        ..Default::default()
+    let color = shared(device, "level:sampler:color", || {
+        device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("level present sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        })
     });
     // Трилинейный (linear mag/min, linear между mip-уровнями) — в отличие от прежнего точечного умолчания, теперь это важно, раз базовая текстура может нести больше одного mip-уровня. Ничто здесь не зависит от того, получили ли текстуры ИМЕННО ЭТОГО уровня больше одного уровня: одноуровневая текстура (`nomipmap` или база без mip-уровней) сэмплирует свой единственный уровень одинаково при любом `mipmap_filter`, так что одна пара сэмплеров покрывает оба случая.
-    let repeat = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("level repeat sampler"),
-        address_mode_u: wgpu::AddressMode::Repeat,
-        address_mode_v: wgpu::AddressMode::Repeat,
-        address_mode_w: wgpu::AddressMode::Repeat,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::FilterMode::Linear,
-        ..Default::default()
+    let repeat = shared(device, "level:sampler:repeat", || {
+        device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("level repeat sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        })
     });
     // Та же текстура, адресуемая сэмплером clamp-to-edge вместо repeat для стадий `clampmap` — выбор bind group, а не перестановка конвейера.
-    let clamp = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("level clamp sampler"),
-        address_mode_u: wgpu::AddressMode::ClampToEdge,
-        address_mode_v: wgpu::AddressMode::ClampToEdge,
-        address_mode_w: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::FilterMode::Linear,
-        ..Default::default()
+    let clamp = shared(device, "level:sampler:clamp", || {
+        device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("level clamp sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        })
     });
     // Атлас — один упакованный лист заплаток по поверхностям, поэтому он обязан clamp'ить, а не повторяться (завёрнутый сэмпл затёк бы в чужую заплатку), и фильтроваться линейно, так как его тексели на экране намного крупнее текселей базовой текстуры.
-    let lightmap = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("level lightmap sampler"),
-        address_mode_u: wgpu::AddressMode::ClampToEdge,
-        address_mode_v: wgpu::AddressMode::ClampToEdge,
-        address_mode_w: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::FilterMode::Nearest,
-        ..Default::default()
+    let lightmap = shared(device, "level:sampler:lightmap", || {
+        device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("level lightmap sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        })
     });
     LevelSamplers {
         color,
@@ -429,10 +438,10 @@ pub(super) fn create_slot_texture(
 
 /// Всё, что нужно финальному проходу показа цветовой цели.
 struct BlitResources {
-    shader: wgpu::ShaderModule,
-    bind_group_layout: wgpu::BindGroupLayout,
-    pipeline_layout: wgpu::PipelineLayout,
-    pipeline: wgpu::RenderPipeline,
+    shader: Arc<wgpu::ShaderModule>,
+    bind_group_layout: Arc<wgpu::BindGroupLayout>,
+    pipeline_layout: Arc<wgpu::PipelineLayout>,
+    pipeline: Arc<wgpu::RenderPipeline>,
     uniform: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
 }
@@ -442,13 +451,15 @@ fn create_blit_resources(
     color: &ColorTarget,
     color_sampler: &wgpu::Sampler,
 ) -> BlitResources {
-    let shader = frame
-        .device
-        .create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("level present blit"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../present_blit.wgsl").into()),
-        });
-    let bind_group_layout =
+    let shader = shared(frame.device, "level:shader:present_blit", || {
+        frame
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("level present blit"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("../present_blit.wgsl").into()),
+            })
+    });
+    let bind_group_layout = shared(frame.device, "level:layout:blit", || {
         frame
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -458,14 +469,17 @@ fn create_blit_resources(
                     sampler_entry(1),
                     uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
                 ],
-            });
-    let pipeline_layout = frame
-        .device
-        .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("level present blit"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
-        });
+            })
+    });
+    let pipeline_layout = shared(frame.device, "level:pipeline_layout:blit", || {
+        frame
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("level present blit"),
+                bind_group_layouts: &[&bind_group_layout],
+                push_constant_ranges: &[],
+            })
+    });
     let pipeline = create_blit_pipeline(frame.device, frame.format, &shader, &pipeline_layout);
     let uniform = frame
         .device

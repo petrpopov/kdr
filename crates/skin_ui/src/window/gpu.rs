@@ -325,11 +325,13 @@ pub(super) fn init_wgpu(window: &Arc<Window>) -> Result<GpuContext, WindowError>
             "kdrport: GPU adapter: {} ({:?}, {:?}), driver \"{}\" {}",
             info.name, info.backend, info.device_type, info.driver, info.driver_info
         );
+        crate::scene::publish_adapter_info(info.clone());
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
                     label: Some("skin_ui"),
-                    required_features: wgpu::Features::empty(),
+                    // Кеш конвейеров драйвера (Vulkan; на Metal признака нет и ничего не запрашивается).
+                    required_features: adapter.features() & wgpu::Features::PIPELINE_CACHE,
                     // Нижний downlevel-пол ради переносимости, но реальный потолок размера текстуры
                     // адаптера: поверхность — текстура, а downlevel-лимит 2048 меньше обычного окна
                     // рабочего стола на HiDPI и ронял валидацию `Surface::configure` (процесс падал
