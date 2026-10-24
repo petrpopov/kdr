@@ -280,6 +280,12 @@ pub trait Scene {
         SceneCmd::Continue
     }
     fn render(&mut self, ctx: &mut SceneCtx) -> Canvas;
+    /// Пересобрать холст, только если с прошлого вызова изменилось что-то видимое; `None` — «кадр тот же, что вернул предыдущий вызов этого метода» (драйвер показывает свой сохранённый холст, растеризация не нужна).
+    ///
+    /// По умолчанию — всегда `Some(self.render(..))`: сцена, которая не умеет уверенно отслеживать изменения, остаётся «всегда грязной». Контракт для переопределяющих: первый вызов обязан вернуть `Some`; `None` допустим, только если побайтно тот же холст получился бы и из [`Self::render`].
+    fn render_if_changed(&mut self, ctx: &mut SceneCtx) -> Option<Canvas> {
+        Some(self.render(ctx))
+    }
     /// Как драйвер выводит холст сцены в окно: см. [`CanvasPresentation`]. По умолчанию — целый множитель с чёрными полями (как было).
     fn presentation(&self) -> CanvasPresentation {
         CanvasPresentation::Letterbox

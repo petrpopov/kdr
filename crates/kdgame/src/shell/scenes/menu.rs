@@ -61,6 +61,10 @@ pub struct MenuScene {
     pub(super) port_link: super::port_link::PortLink,
     /// Строка версии оригинала «Ver. …» в левом нижнем углу ≙ виджет `version` `MenuMgr` (`sub_477CF0`, [`super::version_line`]); у ремастера и без номера — `None`.
     pub(super) version_line: Option<super::version_line::VersionLine>,
+    /// С прошлой пересборки холста изменилось что-то видимое ([`Scene::render_if_changed`]). Начальное состояние — «грязно». Ставится любым событием (мышь, клавиша, текст, фокус...), кадром ролика-декорации и каждым тиком, пока на экране что-то анимируется по времени (титры, плёнка, вопрос выхода). Звук холст не меняет и флаг не трогает.
+    pub(super) dirty: bool,
+    /// Принудительная пересборка на каждом вызове [`Scene::render_if_changed`] (как до пропуска): режим сверки тестов и страховка.
+    pub(super) always_rebuild: bool,
 }
 
 /// Диагностика нечитаемой формы: `eprintln!` и заметка в `MenuScene::screen_notes`.
@@ -136,6 +140,9 @@ impl MenuScene {
             ambient: MenuAmbient::silent(),
             port_link: Default::default(),
             version_line: None,
+            dirty: true,
+            // Страховка/диагностика: `KDR_MENU_REBUILD_ALWAYS=1` возвращает пересборку холста на каждом кадре.
+            always_rebuild: std::env::var_os("KDR_MENU_REBUILD_ALWAYS").is_some(),
         };
         scene.version_line = super::version_line::VersionLine::load(&scene.assets);
         // ≙ два `sub_478110` из ctor'а оболочки (`sub_477860`): noise.txt, затем thunder.txt {ДИЗ 0x477893..0x4778b9}. Нечитаемый файл — пустой пул (тишина). Сид — время: CRT `rand()` оригинала глобален и засеян при старте {ВЫВ}, порт сводит РАСПРЕДЕЛЕНИЕ, не поток.
@@ -155,7 +162,14 @@ impl MenuScene {
         scene
     }
 
+    /// Включить/выключить принудительную пересборку холста на каждом кадре ([`Self::always_rebuild`]).
+    pub fn set_always_rebuild(&mut self, always: bool) {
+        self.always_rebuild = always;
+        self.dirty = true;
+    }
+
     pub(super) fn load_active(&mut self) {
+        self.dirty = true;
         // `previous_active` ещё держит форму ДО переключения — «откуда уходим» для стопа темы титров (`play_theme`/`stop_theme` ниже).
         let leaving_credits = self.previous_active == "CreditsMenu";
         let name = self.active.clone();
@@ -365,6 +379,8 @@ impl MenuScene {
     }
 
     pub(super) fn act(&mut self, action: MenuAction) -> SceneCmd {
+        // Действие кнопки меняет форму/диалоги; зовут и швы тестов мимо `on_event`.
+        self.dirty = true;
         // ≙ `sub_4799F0`: `exit` сначала спрашивает — строка `mm_quit` уходит в `sub_47A9C0` (QuestionBox), и только ненулевой ответ доходит до флага завершения. Перехват ДО `next_menu`, а не `Transition::Quit`: сам переход срабатывает только по согласию (`Self::pump_exit_question`).
         if action == MenuAction::Exit {
             self.open_exit_question();
@@ -508,10 +524,18 @@ impl Scene for MenuScene {
             if film.is_done() {
                 self.film = None;
             }
+            self.dirty = true;
             return SceneCmd::Redraw;
         }
+        // Новый кадр декорации-ролика меняет холст; тик без нового кадра (клип ~15 к/с при ~100 тиках/с) — нет.
         for video in &mut self.videos {
-            video.tick(dt);
+            if video.tick(dt) {
+                self.dirty = true;
+            }
+        }
+        // Титры и вопрос выхода анимируются/зависят от времени: для них холст «всегда грязный».
+        if self.credits.is_some() || self.question.is_some() {
+            self.dirty = true;
         }
         // ≙ слот 2 `External` (`sub_47A7A0`): амбиент noise/thunder тикает тем же кадром, что форма (под плёнкой меню замерло — как под вложенным циклом `sub_46BCE0`).
         self.ambient.tick(dt, &mut self.widget_sounds);
@@ -523,6 +547,8 @@ impl Scene for MenuScene {
     }
 
     fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd {
+        // Любое событие могло изменить видимое (подсветка, нажатие, текст, диалог, смена формы): пересобрать холст в ближайшем кадре. Грубо, зато без потерь: события редки по сравнению с тиками.
+        self.dirty = true;
         // Ввод во время ролика читает ТОЛЬКО проигрыватель (Space/Esc/мышь, как у загрузочных роликов); защёлки кнопок мыши ниже не запускаются — вложенный цикл оригинала управление меню не выпускает.
         if let Some(film) = self.film.as_mut() {
             return film.on_event(event, ctx);
@@ -683,7 +709,16 @@ impl Scene for MenuScene {
         }
     }
 
+    fn render_if_changed(&mut self, ctx: &mut SceneCtx) -> Option<Canvas> {
+        if !self.dirty && !self.always_rebuild {
+            return None;
+        }
+        Some(self.render(ctx))
+    }
+
     fn render(&mut self, ctx: &mut SceneCtx) -> Canvas {
+        // Холст пересобирается целиком: чистое — до следующего изменения.
+        self.dirty = false;
         let mut canvas = Canvas::new(
             crate::core::consts::CANVAS_WIDTH,
             crate::core::consts::CANVAS_HEIGHT,
