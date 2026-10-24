@@ -166,6 +166,23 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
+    decode_textures_noting(assets, names, true)
+}
+
+/// [`decode_textures`] для фонового прогрева: в диагностику ничего не пишет — прогрев не знает, понадобится ли текстура уровню; отметит настоящее использование ([`Assets::note_texture_use`]).
+pub fn decode_textures_quiet<I, S>(assets: &Assets, names: I) -> DecodedTextures
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    decode_textures_noting(assets, names, false)
+}
+
+fn decode_textures_noting<I, S>(assets: &Assets, names: I, note: bool) -> DecodedTextures
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
     use rayon::prelude::*;
     let unique: std::collections::BTreeSet<String> = names
         .into_iter()
@@ -175,7 +192,7 @@ where
     unique
         .into_par_iter()
         .map(|name| {
-            let texture = cached_texture(assets, &name);
+            let texture = cached_texture(assets, &name, note);
             (name, texture)
         })
         .collect()
@@ -183,7 +200,7 @@ where
 
 /// Текстура из кеша запуска ([`Assets::memo`]): декодируется один раз на запуск и раздаётся через `Arc` (потолок кеша — в [`crate::data::memo`]). `logical` нормализуется здесь. Зовётся и из рабочих потоков.
 pub fn texture_shared(assets: &Assets, logical: &str) -> Result<Arc<DecodedTexture>, AssetError> {
-    cached_texture(assets, &normalize_logical(logical))
+    cached_texture(assets, &normalize_logical(logical), true)
 }
 
 /// Декодированная текстура с отметкой отката расширения: что запомнить в кеше запуска.
@@ -194,18 +211,22 @@ struct CachedTexture {
 }
 
 /// Текстура из кеша запуска ([`Assets::memo`]) либо декодированная и запомненная. `name` нормализован. Ошибки не кешируются (редкий путь, диагностика отсутствия ставится при каждом промахе).
-fn cached_texture(assets: &Assets, name: &str) -> Result<Arc<DecodedTexture>, AssetError> {
+fn cached_texture(
+    assets: &Assets,
+    name: &str,
+    note: bool,
+) -> Result<Arc<DecodedTexture>, AssetError> {
     if let Some(hit) = assets.memo().get_heavy::<CachedTexture>(name) {
-        if let Some((from, to)) = &hit.fallback {
+        if let (true, Some((from, to))) = (note, &hit.fallback) {
             assets.note_texture_fallback(from.clone(), to.clone());
         }
         return Ok(Arc::clone(&hit.texture));
     }
     let fallback = assets
-        .resolve_texture_path(name)
+        .resolve_texture_path_quiet(name)
         .and_then(|(_, resolved)| resolved)
         .map(|resolved| (name.to_owned(), resolved));
-    let texture = Arc::new(assets.texture_rgba(name)?);
+    let texture = Arc::new(decode_texture_file(assets, name, note)?);
     // Собственная цепочка mip-уровней строится здесь же: `decode_textures` зовёт это из рабочих потоков, поэтому к `GpuLevel::create` она уже готова и повторный заход на карту её не пересчитывает.
     let generated_weight: usize = texture
         .generated_mips()
@@ -395,9 +416,27 @@ impl LevelAssets for Assets {
     }
 
     fn texture_rgba(&self, logical: &str) -> Result<DecodedTexture, AssetError> {
+        decode_texture_file(self, logical, true)
+    }
+}
+
+/// Тело [`LevelAssets::texture_rgba`]. `note == false` — молчаливый прогрев кеша: откат расширения и отсутствие в диагностику не пишутся (их отметит настоящее использование, [`Assets::note_texture_use`]).
+fn decode_texture_file(
+    assets: &Assets,
+    logical: &str,
+    note: bool,
+) -> Result<DecodedTexture, AssetError> {
+    {
         let logical = normalize_logical(logical);
-        let Some((path, resolved)) = self.resolve_texture_path(&logical) else {
-            self.note_missing_texture(logical.clone());
+        let found = if note {
+            assets.resolve_texture_path(&logical)
+        } else {
+            assets.resolve_texture_path_quiet(&logical)
+        };
+        let Some((path, resolved)) = found else {
+            if note {
+                assets.note_missing_texture(logical.clone());
+            }
             return Err(AssetError::Missing { logical });
         };
         // Декодируем по расширению, реально найденному на диске (попадание отката может его изменить, например ссылка `.tga`, разрешившаяся в поставочного соседа `.dds`).

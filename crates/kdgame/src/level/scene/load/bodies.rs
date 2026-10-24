@@ -1,7 +1,7 @@
 //! Загрузка уровня: посадка тел, выбор клипов и пулов анимаций для людей и техники.
 
 use crate::data::normalize_logical;
-use crate::level::assets::{decode_textures, LevelAssets};
+use crate::level::assets::{decode_textures_quiet, LevelAssets};
 use crate::level::scene::*;
 use crate::logic::placement::PopulationPlacement;
 
@@ -585,6 +585,10 @@ pub(in crate::level::scene) fn resolve_character_kind(
     let data = skin_kind_data(assets, units_shader, skin_logical, &cache_key);
     // Диагностика проигрывается при КАЖДОМ первом разрешении вида за загрузку, как и при настоящем разборе.
     diagnostics.extend(data.diagnostics.iter().cloned());
+    // Вид мог собрать молчаливый прогрев: текстуры отмечаются использованными здесь, когда уровень вид действительно взял.
+    for texture in &data.textures {
+        assets.note_texture_use(texture);
+    }
     let built = data.built.as_ref()?;
     let index = kind_base + kinds.len();
     kinds.push(CharacterKindInput {
@@ -601,6 +605,8 @@ struct SkinKindData {
     built: Option<BuiltKind>,
     /// Строки диагностики в порядке появления, их повторяет каждая загрузка, разрешающая вид.
     diagnostics: Vec<String>,
+    /// Нормализованные пути текстур материалов вида: [`resolve_character_kind`] отмечает их использованными.
+    textures: Vec<String>,
 }
 
 struct BuiltKind {
@@ -630,6 +636,7 @@ fn build_skin_kind(assets: &Assets, units_shader: &ShaderFile, skin_logical: &st
         SkinKindData {
             built: None,
             diagnostics,
+            textures: Vec::new(),
         }
     };
     let skin_bytes = match assets.asset_bytes(skin_logical) {
@@ -670,7 +677,14 @@ fn build_skin_kind(assets: &Assets, units_shader: &ShaderFile, skin_logical: &st
                 .and_then(ShaderDef::base_material)
         })
         .collect();
-    let decoded = decode_textures(assets, bases.iter().flatten().map(|base| &base.texture));
+    let decoded = decode_textures_quiet(assets, bases.iter().flatten().map(|base| &base.texture));
+    let textures: Vec<String> = bases
+        .iter()
+        .flatten()
+        .map(|base| normalize_logical(&base.texture))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     // Текстуры тел одним уровнем — на видеокарту фоновым потоком ([`crate::level::gpu::EarlyUploader`]).
     crate::level::gpu::offer_early_upload(
         decoded.iter().filter_map(|(key, texture)| {
@@ -716,6 +730,7 @@ fn build_skin_kind(assets: &Assets, units_shader: &ShaderFile, skin_logical: &st
             materials,
         }),
         diagnostics,
+        textures,
     }
 }
 

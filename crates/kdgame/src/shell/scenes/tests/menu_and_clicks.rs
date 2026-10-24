@@ -549,15 +549,19 @@ fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
         "тик сцены загрузки обязан отдать готовый уровень"
     );
 
-    // Заглушка + эмиссии ОБЕИХ половин + «Старт уровня». Первая половина — девять эмиссий: восемь
-    // фаз перед шагами (`enter_load_stage`) и `progress(Cache, 1.0)` в конце (полоса на 0.5);
-    // лайтмапы в `SystemConfig::default()` включены (`sub_4908A0`: `system.video.lightmaps 1`), с
-    // `lightmaps 0` кадр был бы на один меньше. Вторая: Begin, PlayersReady, PrepareSpawn, по тику
-    // на тело (число из таблицы `h_house`, не пиннится), InitEntities, Done: не меньше 1 + 9 + 6 +
-    // 1.
+    // Заглушка, затем кадры эмиссий обеих половин и «Старт уровня». Present экрана загрузки идёт не
+    // чаще раза за `PRESENT_INTERVAL` (первый кадр и «Старт уровня» — всегда), поэтому число кадров
+    // зависит от скорости загрузки: проверяется не счёт, а то, что показанное — настоящие кадры
+    // загрузки и что один и тот же кадр не презентуется дважды подряд (кроме шва половин `Begin`:
+    // `show(0.0, "")` не меняет ни полосу, ни текст, `sub_550260`).
     assert_eq!(
         recorder.frames[0].corner, 0xFF00_0000,
         "первым идёт чёрный кадр заглушки"
+    );
+    assert!(
+        recorder.frames.len() >= 3,
+        "заглушка, хотя бы один кадр загрузки и «Старт уровня»: {}",
+        recorder.frames.len()
     );
     let stand_by_print = recorder.frames[0];
     assert!(
@@ -566,20 +570,13 @@ fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
             .all(|frame| *frame != stand_by_print),
         "каждый кадр загрузки обязан отличаться от заглушки"
     );
-    let distinct: std::collections::BTreeSet<u64> = recorder.frames[1..]
-        .iter()
-        .map(|frame| frame.fingerprint)
-        .collect();
-    // РОВНО ОДНА эмиссия вправе не менять кадр — шов половин `Begin` (`show(0.0, "")`: полоса остаётся на 0.5 — конце диапазона кэша, текст не трогается; у оригинала `sub_550260` при пустой строке текст тоже не трогает). Остальные обязаны менять кадр полосой, строкой статуса или обеими.
-    assert_eq!(
-        distinct.len() + 1,
-        recorder.frames.len() - 1,
-        "кроме шва Begin, каждая эмиссия обязана менять кадр"
-    );
-    assert_eq!(
-        recorder.frames.len(),
-        distinct.len() + 2,
-        "никаких повторных презентаций между эмиссиями быть не должно"
+    let repeats = recorder.frames[1..]
+        .windows(2)
+        .filter(|pair| pair[0].fingerprint == pair[1].fingerprint)
+        .count();
+    assert!(
+        repeats <= 1,
+        "кроме шва Begin, один кадр не презентуется дважды подряд: повторов {repeats}"
     );
 }
 

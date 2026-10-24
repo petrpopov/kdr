@@ -494,7 +494,7 @@ pub(in crate::level::scene) fn prewarm_effects(assets: &Assets) {
     let Ok(shader) = shared_shader(assets, EFFECT_SHADER_PATH) else {
         return;
     };
-    let _ = crate::level::assets::decode_textures(
+    let _ = crate::level::assets::decode_textures_quiet(
         assets,
         table.particle_materials().iter().filter_map(|name| {
             shader

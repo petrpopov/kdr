@@ -422,6 +422,18 @@ impl Assets {
     /// держат исходный путь для диагностики); возвращает путь и, если сработал откат, логический
     /// путь подмены.
     pub(crate) fn resolve_texture_path(&self, logical: &str) -> Option<(PathBuf, Option<String>)> {
+        let found = self.resolve_texture_path_quiet(logical);
+        if let Some((_, Some(candidate))) = &found {
+            self.note_texture_fallback(logical.to_owned(), candidate.clone());
+        }
+        found
+    }
+
+    /// [`Self::resolve_texture_path`] без отметки отката: для фонового прогрева кеша, который ещё не знает, понадобится ли текстура уровню.
+    pub(crate) fn resolve_texture_path_quiet(
+        &self,
+        logical: &str,
+    ) -> Option<(PathBuf, Option<String>)> {
         if let Some(path) = self.indexed_path(logical) {
             return Some((path, None));
         }
@@ -432,7 +444,6 @@ impl Assets {
             }
             let candidate = format!("{stem}.{extension}");
             if let Some(path) = self.indexed_path(&candidate) {
-                self.note_texture_fallback(logical.to_owned(), candidate.clone());
                 return Some((path, Some(candidate)));
             }
         }
@@ -465,6 +476,13 @@ impl Assets {
         match self.texture_fallback_diagnostics.lock() {
             Ok(diagnostics) => diagnostics.clone().into_iter().collect(),
             Err(poisoned) => poisoned.into_inner().clone().into_iter().collect(),
+        }
+    }
+
+    /// Отметить текстуру как использованную уровнем: откат расширения или отсутствие попадают в диагностику так же, как при её настоящем чтении. Для того, что декодировал молчаливый прогрев. `logical` нормализован.
+    pub(crate) fn note_texture_use(&self, logical: &str) {
+        if self.resolve_texture_path(logical).is_none() {
+            self.note_missing_texture(logical.to_owned());
         }
     }
 
