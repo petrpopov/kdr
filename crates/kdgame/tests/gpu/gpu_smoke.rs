@@ -850,6 +850,7 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
         height: 0,
         rgba: vec![],
         shipped_mips: vec![],
+        generated_cache: Default::default(),
     };
     assert!(PreparedLevel::from_pieces(
         [(

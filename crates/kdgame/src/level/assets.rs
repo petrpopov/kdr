@@ -89,6 +89,9 @@ pub struct DecodedTexture {
     pub rgba: Vec<u8>,
     /// Собственные поставочные mip-уровни этой текстуры сверх уровня 0, по порядку, декодированные как есть из встроенной цепочки исходного DDS — порт их НИКОГДА не пересэмплирует (поставочные mip-уровни предпочтительнее сгенерированных там, где они есть). Всегда пусто для текстуры из TGA, шахматного отката и DDS с единственным уровнем; загрузка текстуры в `gpu.rs` генерирует собственную цепочку вручную только когда это поле пусто (и материал не говорит `nomipmap`).
     pub shipped_mips: Vec<MipLevel>,
+    /// Цепочка, которую порт строит сам, когда поставочных уровней нет ([`Self::generated_mips`]): считается один раз (при декодировании, параллельно) и живёт вместе с текстурой в кеше запуска, поэтому повторный заход на карту её не пересчитывает.
+    #[doc(hidden)]
+    pub generated_cache: std::sync::OnceLock<Vec<MipLevel>>,
 }
 
 /// Один поставочный mip-уровень DDS сверх уровня 0 у [`DecodedTexture`]. См. [`DecodedTexture::shipped_mips`].
@@ -107,7 +110,25 @@ impl DecodedTexture {
             height,
             rgba,
             shipped_mips: Vec::new(),
+            generated_cache: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Mip-уровни ПОСЛЕ нулевого, сгенерированные портом по формуле оригинала ([`crate::level::mipmap`]) и сведённые к тому, что принимает wgpu (обрыв на первом расхождении размера). Пусто, когда у текстуры есть поставочные уровни DDS (они предпочтительнее). Считается лениво один раз; `rgba` после первого вызова менять нельзя.
+    #[must_use]
+    pub fn generated_mips(&self) -> &[MipLevel] {
+        self.generated_cache.get_or_init(|| {
+            if self.shipped_mips.is_empty() {
+                crate::level::mipmap::wgpu_mip_chain(self.width, self.height, &self.rgba)
+            } else {
+                Vec::new()
+            }
+        })
+    }
+
+    /// Сбросить посчитанную цепочку после правки `rgba` (ключ прозрачности интерфейса).
+    pub fn reset_generated_mips(&mut self) {
+        self.generated_cache = std::sync::OnceLock::new();
     }
 
     /// Прикрепляет собственные поставочные mip-уровни DDS этой текстуры, заменяя всё, что было (раньше ничего не было: каждый конструктор стартует с пустым [`Self::shipped_mips`]).
@@ -126,6 +147,7 @@ impl DecodedTexture {
                 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255,
             ],
             shipped_mips: Vec::new(),
+            generated_cache: std::sync::OnceLock::new(),
         }
     }
 
@@ -184,7 +206,14 @@ fn cached_texture(assets: &Assets, name: &str) -> Result<Arc<DecodedTexture>, As
         .and_then(|(_, resolved)| resolved)
         .map(|resolved| (name.to_owned(), resolved));
     let texture = Arc::new(assets.texture_rgba(name)?);
-    let weight = texture.rgba.len()
+    // Собственная цепочка mip-уровней строится здесь же: `decode_textures` зовёт это из рабочих потоков, поэтому к `GpuLevel::create` она уже готова и повторный заход на карту её не пересчитывает.
+    let generated_weight: usize = texture
+        .generated_mips()
+        .iter()
+        .map(|mip| mip.rgba.len())
+        .sum();
+    let weight = generated_weight
+        + texture.rgba.len()
         + texture
             .shipped_mips
             .iter()

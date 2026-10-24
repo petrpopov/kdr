@@ -94,48 +94,38 @@ pub(super) struct LightmapBinding<'a> {
     pub(super) sampler: &'a wgpu::Sampler,
 }
 
-/// Один дополнительный mip-уровень, готовый к загрузке: размеры плюс плотно упакованные байты RGBA8, независимо от того, из поставочной цепочки DDS он или из собственной сгенерированной (после [`mip_upload_levels`] два источника отсюда неотличимы).
-pub(super) struct MipUploadLevel {
+/// Один дополнительный mip-уровень, готовый к загрузке: размеры плюс плотно упакованные байты RGBA8, независимо от того, из поставочной цепочки DDS он или из собственной сгенерированной (после [`mip_upload_levels`] два источника отсюда неотличимы). Байты заимствованы у текстуры: цепочка не копируется.
+pub(super) struct MipUploadLevel<'a> {
     pub(super) width: u32,
     pub(super) height: u32,
-    pub(super) rgba: Vec<u8>,
+    pub(super) rgba: &'a [u8],
 }
 
-/// Разрешает mip-цепочку уровня 0: `nomipmap` грузит один уровень; иначе предпочитает собственные поставочные mip-уровни DDS из `decoded` сгенерированной цепочке, где они есть (оригинал грузил именно их); вручную цепочку генерирует, только когда поставочных нет. Возвращает уровни ПОСЛЕ уровня 0 — `decoded.rgba`/`width`/`height` остаются самим уровнем 0, его вызывающий грузит отдельно.
-pub(super) fn mip_upload_levels(decoded: &DecodedTexture, no_mipmap: bool) -> Vec<MipUploadLevel> {
+/// Разрешает mip-цепочку уровня 0: `nomipmap` грузит один уровень; иначе предпочитает собственные поставочные mip-уровни DDS из `decoded` сгенерированной цепочке, где они есть (оригинал грузил именно их); вручную цепочку генерирует, только когда поставочных нет ([`DecodedTexture::generated_mips`]: считается один раз и лежит в самой текстуре, обрыв на первом расхождении с размерами wgpu — в [`crate::level::mipmap::wgpu_mip_chain`]). Возвращает уровни ПОСЛЕ уровня 0 — `decoded.rgba`/`width`/`height` остаются самим уровнем 0, его вызывающий грузит отдельно.
+pub(super) fn mip_upload_levels(
+    decoded: &DecodedTexture,
+    no_mipmap: bool,
+) -> Vec<MipUploadLevel<'_>> {
     if no_mipmap {
         return Vec::new();
     }
-    if !decoded.shipped_mips.is_empty() {
-        return decoded
-            .shipped_mips
-            .iter()
-            .map(|mip| MipUploadLevel {
-                width: mip.width,
-                height: mip.height,
-                rgba: mip.rgba.clone(),
-            })
-            .collect();
-    }
-    crate::level::mipmap::generate_mip_chain(decoded.width, decoded.height, &decoded.rgba)
-        .into_iter()
-        .enumerate()
-        // Сгенерированная цепочка делит с округлением ВВЕРХ — так делает собственный генератор оригинала (`sub_4F5870` @ `0x4F5870`); wgpu, как любое современное API, определяет mip-уровень N как `max(1, base >> N)` — округление ВНИЗ — и отвергает `write_texture` с несовпадающим размером. Для любой текстуры со степенью двойки (только такие и могло сэмплировать D3D7-железо оригинала) они сходятся, а для остальных расходятся с первого нечётного размера. Пересэмплировать уровни оригинала под размеры wgpu значило бы грузить данные, которых оригинал не порождал, поэтому цепочка обрывается на первом расхождении: базовый уровень грузится всегда, а текстура не-степени двойки просто получает здесь более короткую цепочку.
-        .take_while(|(index, mip)| {
-            let shift = u32::try_from(*index + 1).unwrap_or(u32::BITS);
-            let expected = |size: u32| size.checked_shr(shift).unwrap_or(0).max(1);
-            mip.width == expected(decoded.width) && mip.height == expected(decoded.height)
-        })
-        .map(|(_, mip)| MipUploadLevel {
+    let levels = if decoded.shipped_mips.is_empty() {
+        decoded.generated_mips()
+    } else {
+        decoded.shipped_mips.as_slice()
+    };
+    levels
+        .iter()
+        .map(|mip| MipUploadLevel {
             width: mip.width,
             height: mip.height,
-            rgba: mip.rgba,
+            rgba: &mip.rgba,
         })
         .collect()
 }
 
-/// Уровни mip ПОСЛЕ нулевого для прохода вне `gpu` (частицы): та же цепочка и то же ограничение, что у текстур уровня, как кортежи `(ширина, высота, RGBA8)`. Оригинал строит цепочку для любой текстуры (`system.video.mipmap` = -1, {ПСК sub_4B4560}), а фильтры стадии 0 — трилинейные ({ПСК sub_402790}).
-pub(in crate::level) fn texture_extra_mips(decoded: &DecodedTexture) -> Vec<(u32, u32, Vec<u8>)> {
+/// Уровни mip ПОСЛЕ нулевого для прохода вне `gpu` (частицы): та же цепочка и то же ограничение, что у текстур уровня, как кортежи `(ширина, высота, RGBA8)` с заимствованными байтами. Оригинал строит цепочку для любой текстуры (`system.video.mipmap` = -1, {ПСК sub_4B4560}), а фильтры стадии 0 — трилинейные ({ПСК sub_402790}).
+pub(in crate::level) fn texture_extra_mips(decoded: &DecodedTexture) -> Vec<(u32, u32, &[u8])> {
     let mut levels = mip_upload_levels(decoded, false);
     let keep = bounded_mip_level_count(decoded.width, decoded.height, levels.len())
         .map_or(1, |(count, _)| count);
@@ -249,7 +239,7 @@ pub(super) fn create_texture(
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &level.rgba,
+            level.rgba,
             wgpu::ImageDataLayout {
                 offset: 0,
                 bytes_per_row: Some(level_bytes_per_row),

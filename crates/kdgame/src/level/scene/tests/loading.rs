@@ -141,6 +141,7 @@ fn dark_atlas() -> DecodedTexture {
         height: 1,
         rgba: vec![21, 24, 40, 255],
         shipped_mips: Vec::new(),
+        generated_cache: Default::default(),
     }
 }
 

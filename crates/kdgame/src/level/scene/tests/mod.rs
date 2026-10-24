@@ -59,6 +59,7 @@ mod line_of_fire;
 mod loading;
 mod machine_fire;
 mod map_banner;
+mod mip_chain;
 mod misc;
 mod movement;
 mod patrol_tech;

@@ -33,23 +33,41 @@ pub(crate) struct GeneratedMip {
 /// `min(w, h) <= 1` — mip-уровней нет (счётчик `0`, `DDSD_MIPMAPCOUNT`/`DDSCAPS_MIPMAP` не
 /// ставятся). `rgba.len() == width * height * 4`.
 pub(crate) fn generate_mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<GeneratedMip> {
-    let mut levels = Vec::new();
+    let mut levels: Vec<GeneratedMip> = Vec::new();
     let mut current_width = width;
     let mut current_height = height;
-    let mut current_rgba: Vec<u8> = rgba.to_vec();
     while current_width.min(current_height) > 2 {
+        // Источник — прошлый уровень цепочки или база: копий нет, каждый уровень пишется один раз.
+        let source: &[u8] = levels.last().map_or(rgba, |level| level.rgba.as_slice());
         let (next_width, next_height, next_rgba) =
-            downsample_rgba8(current_width, current_height, &current_rgba);
+            downsample_rgba8(current_width, current_height, source);
         current_width = next_width;
         current_height = next_height;
-        current_rgba = next_rgba;
         levels.push(GeneratedMip {
             width: current_width,
             height: current_height,
-            rgba: current_rgba.clone(),
+            rgba: next_rgba,
         });
     }
     levels
+}
+
+/// Сгенерированная цепочка в виде, который принимает wgpu: поколенная формула оригинала делит с округлением ВВЕРХ ([`downsample_rgba8`], `sub_4F5870`), а wgpu определяет mip-уровень N как `max(1, base >> N)` (округление ВНИЗ) и отвергает `write_texture` с несовпадающим размером. Для степени двойки (только такие и могло сэмплировать D3D7-железо оригинала) размеры сходятся; для остальных цепочка обрывается на первом расхождении (база грузится всегда). Пересэмплировать уровни под размеры wgpu значило бы грузить данные, которых оригинал не порождал.
+pub(crate) fn wgpu_mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<super::assets::MipLevel> {
+    generate_mip_chain(width, height, rgba)
+        .into_iter()
+        .enumerate()
+        .take_while(|(index, mip)| {
+            let shift = u32::try_from(*index + 1).unwrap_or(u32::BITS);
+            let expected = |size: u32| size.checked_shr(shift).unwrap_or(0).max(1);
+            mip.width == expected(width) && mip.height == expected(height)
+        })
+        .map(|(_, mip)| super::assets::MipLevel {
+            width: mip.width,
+            height: mip.height,
+            rgba: mip.rgba,
+        })
+        .collect()
 }
 
 /// Один шаг даунсэмплинга, в точности `sub_4F59E0` @ `0x4F59E0` (32-битный путь).
@@ -57,41 +75,138 @@ pub(crate) fn generate_mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<Ge
 /// - Размер приёмника — `(w + 1) >> 1` на `(h + 1) >> 1`: деление ОКРУГЛЯЕТ ВВЕРХ (`sub_4F5870` @ `0x4F5870`: `test al, 1` / `inc` / `sar 1`).
 /// - Каждый выходной тексель усредняет ровно ЧЕТЫРЕ выборки: `row0[x]`, `row1[x]`, `row0[x+1]`, `row1[x+1]`; окно не расширяется. При нечётной ширине/высоте хвостовой столбец/строка идут тем же кодом с обнулённым шагом (`0x004f5c58` обнуляет шаг пикселя, `0x004f5ca4` возвращает вторую строку на первую), так что краевой тексель усредняется САМ С СОБОЙ.
 /// - Деление — `shr acc, 2` (`0x004f5be4` и соседи): целое УСЕЧЕНИЕ без добавки `+2`. Все четыре канала, включая альфу, идут по одному коду.
+///
+/// Четыре канала разом, строки как срезы; результат побайтно равен прежнему поканальному ([`reference_downsample_rgba8`] в тестах).
 pub(crate) fn downsample_rgba8(width: u32, height: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
     debug_assert_eq!(rgba.len(), (width as usize) * (height as usize) * 4);
     let next_width = width.div_ceil(2).max(1);
     let next_height = height.div_ceil(2).max(1);
-    let mut next = vec![0u8; (next_width as usize) * (next_height as usize) * 4];
-    for out_y in 0..next_height {
-        let (y0, y1) = source_pair(out_y, height);
-        for out_x in 0..next_width {
-            let (x0, x1) = source_pair(out_x, width);
-            let out_index = (((out_y * next_width) + out_x) * 4) as usize;
-            for channel in 0..4u32 {
-                let sum = u32::from(texel(rgba, width, x0, y0, channel))
-                    + u32::from(texel(rgba, width, x1, y0, channel))
-                    + u32::from(texel(rgba, width, x0, y1, channel))
-                    + u32::from(texel(rgba, width, x1, y1, channel));
-                next[out_index + channel as usize] = (sum >> 2) as u8;
+    let source_width = width as usize;
+    let out_width = next_width as usize;
+    let mut next = vec![0u8; out_width * (next_height as usize) * 4];
+    if rgba.is_empty() {
+        return (next_width, next_height, next);
+    }
+    let row = |y: usize| &rgba[y * source_width * 4..(y + 1) * source_width * 4];
+    let last_row = (height as usize).saturating_sub(1);
+    let last_col = source_width - 1;
+    for (out_y, out_row) in next.chunks_exact_mut(out_width * 4).enumerate() {
+        let row0 = row(out_y * 2);
+        let row1 = row((out_y * 2 + 1).min(last_row));
+        for (out_x, out_pixel) in out_row.chunks_exact_mut(4).enumerate() {
+            let x0 = out_x * 2 * 4;
+            let x1 = (out_x * 2 + 1).min(last_col) * 4;
+            for channel in 0..4 {
+                let sum = u32::from(row0[x0 + channel])
+                    + u32::from(row0[x1 + channel])
+                    + u32::from(row1[x0 + channel])
+                    + u32::from(row1[x1 + channel]);
+                out_pixel[channel] = (sum >> 2) as u8;
             }
         }
     }
     (next_width, next_height, next)
 }
 
-/// Два индекса источника, которые выходной индекс `out` читает по одной оси: `2*out` и `2*out + 1`, кроме хвостового индекса нечётного `source_size`, где второй зажимается обратно на первый — обнулённый шаг оригинала (`0x004f5c58` / `0x004f5ca4`): краевой тексель усредняется с собой, окно не расширяется. Всегда `out < ceil(source_size / 2)`, поэтому `2*out` в диапазоне.
-fn source_pair(out: u32, source_size: u32) -> (u32, u32) {
-    let first = out * 2;
-    (first, (first + 1).min(source_size.saturating_sub(1)))
-}
-
-fn texel(rgba: &[u8], width: u32, x: u32, y: u32, channel: u32) -> u8 {
-    rgba[(((y * width) + x) * 4 + channel) as usize]
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Два индекса источника, которые выходной индекс `out` читает по одной оси: `2*out` и `2*out + 1`, кроме хвостового индекса нечётного `source_size`, где второй зажимается обратно на первый — обнулённый шаг оригинала (`0x004f5c58` / `0x004f5ca4`): краевой тексель усредняется с собой, окно не расширяется. Всегда `out < ceil(source_size / 2)`, поэтому `2*out` в диапазоне.
+    pub(super) fn source_pair(out: u32, source_size: u32) -> (u32, u32) {
+        let first = out * 2;
+        (first, (first + 1).min(source_size.saturating_sub(1)))
+    }
+
+    pub(super) fn texel(rgba: &[u8], width: u32, x: u32, y: u32, channel: u32) -> u8 {
+        rgba[(((y * width) + x) * 4 + channel) as usize]
+    }
+
+    /// Прежняя поканальная реализация: эталон для проверки «новое == старое».
+    pub(super) fn reference_downsample_rgba8(
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> (u32, u32, Vec<u8>) {
+        let next_width = width.div_ceil(2).max(1);
+        let next_height = height.div_ceil(2).max(1);
+        let mut next = vec![0u8; (next_width as usize) * (next_height as usize) * 4];
+        for out_y in 0..next_height {
+            let (y0, y1) = source_pair(out_y, height);
+            for out_x in 0..next_width {
+                let (x0, x1) = source_pair(out_x, width);
+                let out_index = (((out_y * next_width) + out_x) * 4) as usize;
+                for channel in 0..4u32 {
+                    let sum = u32::from(texel(rgba, width, x0, y0, channel))
+                        + u32::from(texel(rgba, width, x1, y0, channel))
+                        + u32::from(texel(rgba, width, x0, y1, channel))
+                        + u32::from(texel(rgba, width, x1, y1, channel));
+                    next[out_index + channel as usize] = (sum >> 2) as u8;
+                }
+            }
+        }
+        (next_width, next_height, next)
+    }
+
+    /// Эталонная цепочка прежней реализации (поканальные шаги), для проверки «новое == старое».
+    pub(crate) fn reference_mip_chain(
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Vec<(u32, u32, Vec<u8>)> {
+        let mut levels = Vec::new();
+        let (mut w, mut h) = (width, height);
+        let mut current = rgba.to_vec();
+        while w.min(h) > 2 {
+            let (nw, nh, next) = reference_downsample_rgba8(w, h, &current);
+            w = nw;
+            h = nh;
+            current = next;
+            levels.push((w, h, current.clone()));
+        }
+        levels
+    }
+
+    /// Псевдослучайная картинка (детерминированная), чтобы усечение и края проверялись на разных значениях.
+    fn noise(width: u32, height: u32, seed: u32) -> Vec<u8> {
+        let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
+        (0..width * height * 4)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (state >> 24) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn new_chain_equals_reference_on_noise_of_many_sizes() {
+        for (width, height) in [
+            (2, 2),
+            (4, 4),
+            (3, 5),
+            (9, 9),
+            (16, 4),
+            (7, 64),
+            (64, 64),
+            (100, 37),
+            (256, 128),
+            (255, 255),
+            (1, 9),
+        ] {
+            let rgba = noise(width, height, width * 31 + height);
+            let new: Vec<_> = generate_mip_chain(width, height, &rgba)
+                .into_iter()
+                .map(|level| (level.width, level.height, level.rgba))
+                .collect();
+            assert_eq!(
+                new,
+                reference_mip_chain(width, height, &rgba),
+                "{width}x{height}"
+            );
+            let one = downsample_rgba8(width, height, &rgba);
+            assert_eq!(one, reference_downsample_rgba8(width, height, &rgba));
+        }
+    }
 
     #[test]
     fn averages_a_flat_2x2_block_into_one_texel() {

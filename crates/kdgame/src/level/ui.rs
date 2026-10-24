@@ -323,6 +323,7 @@ pub use skin_ui::tga::SOURCE_COLOR_KEY;
 /// ОТСТУПЛЕНИЕ: однотонная полностью прозрачная картинка не трогается. Ни один шипнутый файл такой не даёт (у всех 75 интерфейсных картинок с нулевой альфой минимум два цвета), зато её строит порт — заглушка `1×1` вместо непрогрузившейся (`scene.rs`, `DecodedTexture::new(1, 1, vec![0; 4])`); правило «нулевой альфа-слой считай отсутствующим» сделало бы её чёрной точкой.
 pub fn apply_picture_color_key(image: &mut DecodedTexture) {
     key_rgba(&mut image.rgba);
+    image.reset_generated_mips();
     for mip in &mut image.shipped_mips {
         key_rgba(&mut mip.rgba);
     }
@@ -389,6 +390,7 @@ pub fn tint_icon_variant(source: &DecodedTexture, fill: [u8; 3]) -> DecodedTextu
         rgba,
         // Мип-цепочка источника не переносится: она описывает ДРУГИЕ пиксели, пересчёт шахматкой — выдуманная фильтрация. Загрузка текстуры строит цепочку сама (`gpu.rs`).
         shipped_mips: Vec::new(),
+        generated_cache: Default::default(),
     }
 }
 
@@ -420,6 +422,7 @@ pub fn diagonal_half(on: &DecodedTexture, off: Option<&DecodedTexture>) -> Decod
         rgba,
         // Мип-цепочка источника описывает другие пиксели; загрузка текстуры строит цепочку сама.
         shipped_mips: Vec::new(),
+        generated_cache: Default::default(),
     }
 }
 
