@@ -539,6 +539,11 @@ pub trait EventEffect {
 
     fn sprites(&self, now: f32) -> Vec<ParticleSprite>;
 
+    /// [`Self::sprites`], дописанные в `out`; порядок и значения те же. Эффект, который умеет без своего вектора, переопределяет.
+    fn sprites_into(&self, now: f32, out: &mut Vec<ParticleSprite>) {
+        out.extend(self.sprites(now));
+    }
+
     /// Имя материала из колонки 4 `3DEffects.txt`; по нему рендер выбирает пайплайн.
     fn material(&self) -> &str;
 
@@ -675,16 +680,22 @@ impl EventEffect for ParticleEffect {
     }
 
     fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let mut sprites = Vec::new();
+        self.sprites_into(now, &mut sprites);
+        sprites
+    }
+
+    fn sprites_into(&self, now: f32, out: &mut Vec<ParticleSprite>) {
         let factor = self.fade_factor(now);
-        let mut sprites = self.system.sprites(now);
+        let first = out.len();
+        self.system.sprites_into(now, out);
         if factor < 1.0 {
-            for sprite in &mut sprites {
+            for sprite in &mut out[first..] {
                 for channel in &mut sprite.color {
                     *channel *= factor;
                 }
             }
         }
-        sprites
     }
 
     fn material(&self) -> &str {
@@ -1260,26 +1271,23 @@ impl EffectManager {
     /// Спрайты кадра по имени материала — вход рендера (`GpuLevel::set_event_effect_sprites`), в порядке порождения.
     #[must_use]
     pub fn sprites_by_material(&self, now: f32) -> Vec<(String, Vec<ParticleSprite>)> {
-        let mut order: Vec<&str> = Vec::new();
-        let mut groups: BTreeMap<&str, Vec<ParticleSprite>> = BTreeMap::new();
+        // Группы идут в порядке ПЕРВОГО непустого появления материала; материалов на кадре единицы, поиск линейный, без дерева и лишних векторов.
+        let mut groups: Vec<(&str, Vec<ParticleSprite>)> = Vec::new();
         for live in &self.live {
             let material = live.effect.material();
-            let sprites = live.effect.sprites(now);
-            if sprites.is_empty() {
+            if let Some((_, sprites)) = groups.iter_mut().find(|(name, _)| *name == material) {
+                live.effect.sprites_into(now, sprites);
                 continue;
             }
-            if !groups.contains_key(material) {
-                order.push(material);
+            let mut sprites = Vec::new();
+            live.effect.sprites_into(now, &mut sprites);
+            if !sprites.is_empty() {
+                groups.push((material, sprites));
             }
-            groups.entry(material).or_default().extend(sprites);
         }
-        order
+        groups
             .into_iter()
-            .filter_map(|material| {
-                groups
-                    .remove(material)
-                    .map(|sprites| (material.to_owned(), sprites))
-            })
+            .map(|(material, sprites)| (material.to_owned(), sprites))
             .collect()
     }
 

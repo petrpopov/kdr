@@ -366,6 +366,8 @@ pub struct ParticlePass {
     systems: Vec<ParticleSimulation>,
     /// Спрайты СОБЫТИЙНЫХ эффектов этого кадра по индексу материала: ставит снаружи [`Self::set_event_sprites`], расходует [`Self::update`]. Не заливается сразу: тип видит `queue` только внутри `update` (контракт «вызывающий кладёт, рендер заливает» всех изменяемых проходов).
     pending_events: Vec<(usize, Vec<ParticleSprite>)>,
+    /// Спрайты одной системы на время сборки её вершин: один буфер на все системы и все кадры вместо вектора на систему на кадр.
+    scratch: Vec<ParticleSprite>,
     /// Проекция и размер кадра для бликов ([`SpriteOrientation::LensFlare`]); ставит [`Self::set_screen`]. `None` — блики пропускаются: без размера кадра их положение не определено.
     screen: Option<ScreenProjection>,
 }
@@ -528,6 +530,7 @@ impl ParticlePass {
             routes: Vec::new(),
             systems,
             pending_events: Vec::new(),
+            scratch: Vec::new(),
             screen: None,
         }
     }
@@ -587,6 +590,7 @@ impl ParticlePass {
             routes: setup.materials.iter().map(|(_, route)| *route).collect(),
             systems: Vec::new(),
             pending_events: Vec::new(),
+            scratch: Vec::new(),
             screen: None,
         }
     }
@@ -677,17 +681,13 @@ impl ParticlePass {
                 // Недостижимо для проверенного уровня (`PreparedLevel::validate` отвергает индекс материала вне диапазона); пропускаем, а не паникуем: крейт на путях данных без паник.
                 continue;
             };
-            for sprite in simulation.system.sprites(now) {
+            self.scratch.clear();
+            simulation.system.sprites_into(now, &mut self.scratch);
+            for sprite in &self.scratch {
                 if group.vertices.len() + VERTICES_PER_SPRITE > group.capacity {
                     break;
                 }
-                push_sprite(
-                    &mut group.vertices,
-                    &sprite,
-                    right,
-                    up,
-                    self.screen.as_ref(),
-                );
+                push_sprite(&mut group.vertices, sprite, right, up, self.screen.as_ref());
             }
         }
         for group in &mut self.groups {

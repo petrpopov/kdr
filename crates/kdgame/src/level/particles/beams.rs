@@ -55,7 +55,7 @@ pub struct FlyCylinderSystem {
     pub(super) origin: [f32; 3],
     pub(super) emitters: Vec<FlyEmitter>,
     /// Живая точка каждого хвоста (кольцевой буфер последних позиций).
-    pub(super) trails: Vec<Vec<[f32; 3]>>,
+    pub(super) trails: Vec<std::collections::VecDeque<[f32; 3]>>,
     /// Старт — слот 10 ПЕРВЫМ тиком: до него ни эмиттеров, ни хвостов не видно.
     pub(super) started: bool,
     pub(super) rng: Rng,
@@ -127,7 +127,7 @@ impl FlyCylinderSystem {
             color: [color[0], color[1], color[2], 1.0],
             origin,
             emitters,
-            trails: vec![Vec::new(); count],
+            trails: vec![std::collections::VecDeque::new(); count],
             started: false,
             rng,
         }
@@ -147,7 +147,7 @@ impl FlyCylinderSystem {
             if emitter.last_sample.is_nan() {
                 emitter.last_sample = now;
                 trail.clear();
-                trail.push(emitter.position);
+                trail.push_back(emitter.position);
                 continue;
             }
             let dt = now - emitter.last_sample;
@@ -173,9 +173,9 @@ impl FlyCylinderSystem {
             while since >= self.part_deltat {
                 since -= self.part_deltat;
                 emitter.last_sample += self.part_deltat;
-                trail.push(emitter.position);
+                trail.push_back(emitter.position);
                 if trail.len() > self.tail {
-                    trail.remove(0);
+                    trail.pop_front();
                 }
             }
             let _ = &mut self.rng;

@@ -145,6 +145,16 @@ impl ParticleSystem {
         }
     }
 
+    /// [`Self::sprites`], дописанные в `out`: для самых частых систем уровня (огонь, дым, светлячки) без своего вектора на кадр, остальные — через [`Self::sprites`].
+    pub fn sprites_into(&self, now: f32, out: &mut Vec<ParticleSprite>) {
+        match self {
+            Self::Fire(system) => system.sprites_into(now, out),
+            Self::Smoke(system) => system.sprites_into(now, out),
+            Self::Fly(system) => system.sprites_into(out),
+            _ => out.extend(self.sprites(now)),
+        }
+    }
+
     /// Летящая модель-трассер на кадр (`TracerLineModel`/`TracerParabolaModel`, слот 2 `sub_4DEE10`/`sub_4E6C60`); прочие классы моделей не рисуют.
     #[must_use]
     pub fn model_draw(&self, now: f32) -> Option<ModelTracerDraw> {

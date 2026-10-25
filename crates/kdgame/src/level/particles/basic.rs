@@ -189,33 +189,37 @@ impl FireSystem {
     /// Спрайты для рисования в порядке буфера: оригинал не сортирует, а его аддитивное смешивание делает порядок безразличным.
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        self.particles
-            .iter()
-            .map(|particle| {
-                let age = (now - particle.birth).max(0.0);
-                // Позиция: origin + v*age. Ускорения у огня нет вовсе.
-                let position = [
-                    particle.velocity[0].mul_add(age, self.origin[0]),
-                    particle.velocity[1].mul_add(age, self.origin[1]),
-                    particle.velocity[2].mul_add(age, self.origin[2]),
-                ];
-                // Яркость линейно падает от полной до нуля за собственную жизнь частицы.
-                let fade = if particle.life > 0.0 {
-                    ((particle.life - age) / particle.life).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                ParticleSprite {
-                    position,
-                    // Обновление переписывает размер из полей эффекта каждый кадр, так что случайный размер при рождении живёт лишь один кадр — воспроизведено, не исправлено.
-                    size: self.params.size_range.mul_add(age, self.params.size_begin),
-                    // Единственный тёплый цвет: R = a, G = 0.7a, B = 0.5a, alpha = a. Материал `src_alpha one`, так что гаснет дважды и читается как горячее ядро.
-                    color: [fade, fade * FIRE_GREEN_SHARE, fade * FIRE_BLUE_SHARE, fade],
-                    uv: particle.uv,
-                    orientation: SpriteOrientation::Billboard,
-                }
-            })
-            .collect()
+        let mut out = Vec::new();
+        self.sprites_into(now, &mut out);
+        out
+    }
+
+    /// Дописывает спрайты в `out`, не заводя свой вектор (проход частиц гоняет один буфер на все системы).
+    pub fn sprites_into(&self, now: f32, out: &mut Vec<ParticleSprite>) {
+        out.extend(self.particles.iter().map(|particle| {
+            let age = (now - particle.birth).max(0.0);
+            // Позиция: origin + v*age. Ускорения у огня нет вовсе.
+            let position = [
+                particle.velocity[0].mul_add(age, self.origin[0]),
+                particle.velocity[1].mul_add(age, self.origin[1]),
+                particle.velocity[2].mul_add(age, self.origin[2]),
+            ];
+            // Яркость линейно падает от полной до нуля за собственную жизнь частицы.
+            let fade = if particle.life > 0.0 {
+                ((particle.life - age) / particle.life).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            ParticleSprite {
+                position,
+                // Обновление переписывает размер из полей эффекта каждый кадр, так что случайный размер при рождении живёт лишь один кадр — воспроизведено, не исправлено.
+                size: self.params.size_range.mul_add(age, self.params.size_begin),
+                // Единственный тёплый цвет: R = a, G = 0.7a, B = 0.5a, alpha = a. Материал `src_alpha one`, так что гаснет дважды и читается как горячее ядро.
+                color: [fade, fade * FIRE_GREEN_SHARE, fade * FIRE_BLUE_SHARE, fade],
+                uv: particle.uv,
+                orientation: SpriteOrientation::Billboard,
+            }
+        }));
     }
 
     #[must_use]
@@ -291,49 +295,53 @@ impl SmokeSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        self.particles
-            .iter()
-            .map(|particle| {
-                let age = (now - particle.birth).max(0.0);
-                let half_square = 0.5 * age * age;
-                // Аналитическая баллистика: p0 + v*t + a*t^2/2, считается от НАЧАЛА каждый кадр, поэтому разброс при рождении не виден.
-                let position = [
-                    self.params.acceleration[0].mul_add(
-                        half_square,
-                        particle.velocity[0].mul_add(age, self.origin[0]),
-                    ),
-                    self.params.acceleration[1].mul_add(
-                        half_square,
-                        particle.velocity[1].mul_add(age, self.origin[1]),
-                    ),
-                    self.params.acceleration[2].mul_add(
-                        half_square,
-                        particle.velocity[2].mul_add(age, self.origin[2]),
-                    ),
-                ];
-                let fade = if particle.life > 0.0 {
-                    ((particle.life - age) / particle.life).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                let growth = if self.params.cubic_growth {
-                    age * age * age
-                } else {
-                    age
-                };
-                ParticleSprite {
-                    position,
-                    size: self
-                        .params
-                        .size_range
-                        .mul_add(growth, self.params.size_begin),
-                    // Ровный серый: каждый канал и альфа несут одно значение.
-                    color: [fade, fade, fade, fade],
-                    uv: particle.uv,
-                    orientation: SpriteOrientation::Billboard,
-                }
-            })
-            .collect()
+        let mut out = Vec::new();
+        self.sprites_into(now, &mut out);
+        out
+    }
+
+    /// Дописывает спрайты в `out`, не заводя свой вектор (проход частиц гоняет один буфер на все системы).
+    pub fn sprites_into(&self, now: f32, out: &mut Vec<ParticleSprite>) {
+        out.extend(self.particles.iter().map(|particle| {
+            let age = (now - particle.birth).max(0.0);
+            let half_square = 0.5 * age * age;
+            // Аналитическая баллистика: p0 + v*t + a*t^2/2, считается от НАЧАЛА каждый кадр, поэтому разброс при рождении не виден.
+            let position = [
+                self.params.acceleration[0].mul_add(
+                    half_square,
+                    particle.velocity[0].mul_add(age, self.origin[0]),
+                ),
+                self.params.acceleration[1].mul_add(
+                    half_square,
+                    particle.velocity[1].mul_add(age, self.origin[1]),
+                ),
+                self.params.acceleration[2].mul_add(
+                    half_square,
+                    particle.velocity[2].mul_add(age, self.origin[2]),
+                ),
+            ];
+            let fade = if particle.life > 0.0 {
+                ((particle.life - age) / particle.life).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let growth = if self.params.cubic_growth {
+                age * age * age
+            } else {
+                age
+            };
+            ParticleSprite {
+                position,
+                size: self
+                    .params
+                    .size_range
+                    .mul_add(growth, self.params.size_begin),
+                // Ровный серый: каждый канал и альфа несут одно значение.
+                color: [fade, fade, fade, fade],
+                uv: particle.uv,
+                orientation: SpriteOrientation::Billboard,
+            }
+        }));
     }
 
     #[must_use]
@@ -417,24 +425,28 @@ impl FlySystem {
     /// Рой. Радиус — `R * sin(az)`, он ЗНАКОВЫЙ: проходит через ноль и уходит в минус, так что светлячок пересекает центр, а не облетает его. Вместе с аддитивным материалом это и есть всё «мерцание»: цвет оригинал не меняет никогда.
     #[must_use]
     pub fn sprites(&self) -> Vec<ParticleSprite> {
-        self.flies
-            .iter()
-            .map(|fly| {
-                let radius = fly.radius * fly.angles[2].sin();
-                ParticleSprite {
-                    position: [
-                        radius.mul_add(fly.angles[1].cos(), self.origin[0]),
-                        radius.mul_add(fly.angles[1].sin(), self.origin[1]),
-                        radius.mul_add(fly.angles[0].sin(), self.origin[2]),
-                    ],
-                    size: fly.size,
-                    color: [1.0, 1.0, 1.0, 1.0],
-                    // Светлячки используют всю текстуру, а не квадрант атласа.
-                    uv: [0.0, 0.0, 1.0, 1.0],
-                    orientation: SpriteOrientation::Billboard,
-                }
-            })
-            .collect()
+        let mut out = Vec::new();
+        self.sprites_into(&mut out);
+        out
+    }
+
+    /// Дописывает спрайты в `out`, не заводя свой вектор (проход частиц гоняет один буфер на все системы).
+    pub fn sprites_into(&self, out: &mut Vec<ParticleSprite>) {
+        out.extend(self.flies.iter().map(|fly| {
+            let radius = fly.radius * fly.angles[2].sin();
+            ParticleSprite {
+                position: [
+                    radius.mul_add(fly.angles[1].cos(), self.origin[0]),
+                    radius.mul_add(fly.angles[1].sin(), self.origin[1]),
+                    radius.mul_add(fly.angles[0].sin(), self.origin[2]),
+                ],
+                size: fly.size,
+                color: [1.0, 1.0, 1.0, 1.0],
+                // Светлячки используют всю текстуру, а не квадрант атласа.
+                uv: [0.0, 0.0, 1.0, 1.0],
+                orientation: SpriteOrientation::Billboard,
+            }
+        }));
     }
 
     #[must_use]
