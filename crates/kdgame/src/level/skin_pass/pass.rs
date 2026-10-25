@@ -449,6 +449,18 @@ impl SkinPass {
     ///
     /// Два прохода. Первый ведёт каждое тело само по себе (клипы, свой rng, поза, вершины рисуемых тел): состояния тел не пересекаются, а общие виды читаются без записи, поэтому он идёт параллельно, и порядок потоков не виден в результате. Второй, по порядку тел, заливает вершины в общий буфер. Тело, которого кадр не рисует ([`Self::set_view`]), состояние продвигает так же, но вершин не считает.
     pub fn update(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {
+        let started = update_timing::enabled().then(std::time::Instant::now);
+        self.update_bodies(queue, clock_seconds);
+        if let Some(started) = started {
+            update_timing::record(
+                started.elapsed(),
+                self.skinning_on_gpu,
+                self.instances.len(),
+            );
+        }
+    }
+
+    fn update_bodies(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {
         use rayon::prelude::*;
         let kinds = &self.kinds;
         let view = &self.view;
@@ -685,4 +697,48 @@ pub(super) fn build_pipeline(
         blend,
         true,
     )
+}
+
+/// Замер времени [`SkinPass::update`] для разработчика: при `KDR_LOOP_STATS` раз в секунду строка в stderr (среднее и наибольшее время вызова, режим скиннинга, число тел).
+mod update_timing {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    pub(super) fn enabled() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("KDR_LOOP_STATS").is_some())
+    }
+
+    struct Window {
+        started: Instant,
+        calls: u64,
+        total: Duration,
+        worst: Duration,
+    }
+
+    pub(super) fn record(elapsed: Duration, gpu: bool, bodies: usize) {
+        static WINDOW: Mutex<Option<Window>> = Mutex::new(None);
+        let Ok(mut guard) = WINDOW.lock() else {
+            return;
+        };
+        let window = guard.get_or_insert_with(|| Window {
+            started: Instant::now(),
+            calls: 0,
+            total: Duration::ZERO,
+            worst: Duration::ZERO,
+        });
+        window.calls += 1;
+        window.total += elapsed;
+        window.worst = window.worst.max(elapsed);
+        if window.started.elapsed() >= Duration::from_secs(1) {
+            eprintln!(
+                "kdrport skin: update тел {bodies} ({}): вызовов/с {}, среднее {:.0} мкс, наибольшее {:.0} мкс",
+                if gpu { "видеокарта" } else { "процессор" },
+                window.calls,
+                window.total.as_secs_f64() * 1e6 / window.calls as f64,
+                window.worst.as_secs_f64() * 1e6
+            );
+            *guard = None;
+        }
+    }
 }

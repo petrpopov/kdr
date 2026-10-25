@@ -258,11 +258,13 @@ impl KindPiece {
 impl SkinPass {
     /// Рисует ли проход тела скиннингом на видеокарте (иначе вершины тел считает процессор).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn gpu_skinning(&self) -> bool {
         self.skinning_on_gpu
     }
 
     /// Переключает скиннинг тел; `true` включится, только если проход собран с ресурсами видеокарты (без `KDR_CPU_SKIN=1` при сборке). Возвращает действующий режим. Вступает в силу со следующего [`Self::update`]: кадр до него рисует то, что насчитал прежний.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn set_gpu_skinning(&mut self, on: bool) -> bool {
         self.skinning_on_gpu = on && self.resources.gpu.is_some();
         self.skinning_on_gpu

@@ -297,6 +297,7 @@ impl GpuLevel {
     }
 
     /// Скиннинг тел на видеокарте или на процессоре ([`SkinPass::set_gpu_skinning`]); возвращает действующий режим (`false` и без прохода тел). Картинка от режима не зависит, до округления float.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn set_gpu_skinning(&mut self, on: bool) -> bool {
         self.character_pass
             .as_mut()
