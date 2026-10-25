@@ -6,11 +6,32 @@ use crate::zip_archive::{parse_central_directory, parse_central_directory_slice,
 use crate::zipcrypto::ZipCrypto;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::Mutex;
 
 const LOCAL_SIG: u32 = 0x0403_4b50;
 const EOCD_SIG: u32 = 0x0605_4b50;
 const ENC_HEADER: usize = 12;
+
+/// Чтение `buf.len()` байтов с позиции `offset`, не двигая общий указатель файла.
+fn read_exact_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.read_exact_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        let mut done = 0;
+        while done < buf.len() {
+            let n = file.seek_read(&mut buf[done..], offset + done as u64)?;
+            if n == 0 {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
+            done += n;
+        }
+        Ok(())
+    }
+}
 
 fn rd16(b: &[u8], p: usize) -> u16 {
     u16::from_le_bytes([b[p], b[p + 1]])
@@ -25,10 +46,7 @@ fn rd32(b: &[u8], p: usize) -> u32 {
 /// Both backings produce byte-identical entry reads (the CRC-32 check re-verifies every read).
 enum Backing {
     Image(Vec<u8>),
-    File {
-        file: Mutex<std::fs::File>,
-        len: u64,
-    },
+    File { file: std::fs::File, len: u64 },
 }
 
 pub struct PakReader {
@@ -136,10 +154,7 @@ impl PakReader {
             .map(|(i, e)| (e.name.to_ascii_lowercase(), i))
             .collect();
         Ok(PakReader {
-            backing: Backing::File {
-                file: Mutex::new(file),
-                len,
-            },
+            backing: Backing::File { file, len },
             keys: ZipCrypto::new(password.as_bytes()).keys(),
             source: path.to_string(),
             entries,
@@ -207,11 +222,9 @@ impl PakReader {
                 if end > *flen as usize {
                     return Err(FsError::PakBytesOutOfBounds);
                 }
-                let mut file = file.lock().map_err(|_| FsError::PakLockPoisoned)?;
-                file.seek(SeekFrom::Start(offset as u64))
-                    .map_err(FsError::PakSeekFailed)?;
+                // Позиционное чтение без замка: потоки читают разные записи одного пака одновременно (на медленном внешнем диске это очередь запросов глубже одного); расшифровка и распаковка и так идут вне любого замка.
                 let mut out = vec![0u8; len];
-                file.read_exact(&mut out).map_err(FsError::PakReadFailed)?;
+                read_exact_at(file, &mut out, offset as u64).map_err(FsError::PakReadFailed)?;
                 Ok(out)
             }
         }
