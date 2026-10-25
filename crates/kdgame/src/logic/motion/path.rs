@@ -156,6 +156,17 @@ struct Candidate {
     y: usize,
 }
 
+/// До какой глубины [`PassField::compute_hull_bounded`] ведёт волну.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bound {
+    /// Вся карта — обычная заливка.
+    Whole,
+    /// Только гексы в пределах `limit` прыжков: обещан набор [`PassField::reachable`] с тем же лимитом (и меньшим), больше ничего.
+    Depth(u32),
+    /// Пока `target` не получит расстояние: обещан [`PassField::path_to`] к нему (спуск оригинала), больше ничего.
+    Target(usize),
+}
+
 /// Волновое поле расстояний от одного гекса `start` плюс таблица блокировщиков заливки — полный
 /// выход `PassFieldCalcer` (`sub_55A080`) и вход запросов [`PassField::path_to`] /
 /// [`PassField::border`] / [`PassField::accessible`]. НЕ заимствует [`SealedGrid`]: сетка живёт у
@@ -256,6 +267,37 @@ impl PassField {
         rings: usize,
         occupant: impl Fn(usize) -> Option<u32>,
     ) -> Self {
+        Self::compute_hull_impl(grid, start, rings, Bound::Whole, occupant)
+    }
+
+    /// [`PassField::compute_hull`], оборванный по `bound` ([`Bound`]): ровно те же расстояния там, где поле обещано, остальное недостигнуто. Для ИИ, которому нужен либо набор в пределах лимита хода, либо путь к одной клетке, а не вся карта (десятки тысяч гексов на каждое тело).
+    /// Обрыв допустим только для спуска оригинала: другие способы маршрута ([`PathAlgo`]) читают весь граф волны, и на них обрыв молча сменил бы выбор пути, поэтому при них считается целое поле.
+    #[must_use]
+    pub fn compute_hull_bounded(
+        grid: &SealedGrid,
+        start: usize,
+        rings: usize,
+        bound: Bound,
+        occupant: impl Fn(usize) -> Option<u32>,
+    ) -> Self {
+        let algo = PathAlgo::configured();
+        let bound = if algo == PathAlgo::Original {
+            bound
+        } else {
+            Bound::Whole
+        };
+        let mut field = Self::compute_hull_impl(grid, start, rings, bound, occupant);
+        field.algo = algo;
+        field
+    }
+
+    fn compute_hull_impl(
+        grid: &SealedGrid,
+        start: usize,
+        rings: usize,
+        bound: Bound,
+        occupant: impl Fn(usize) -> Option<u32>,
+    ) -> Self {
         assert!(
             start < grid.hexes.len(),
             "start hex {start} is out of bounds for a {}-hex grid",
@@ -266,7 +308,18 @@ impl PassField {
         let mut blockers: HashMap<u32, Blocker> = HashMap::new();
         let mut current = vec![start];
         let mut next = Vec::new();
+        let mut level = 0u32;
         while !current.is_empty() {
+            match bound {
+                Bound::Whole => {}
+                // Фронт на лимите: дальше только `dist > limit`, а их спрашивают одним `reachable(limit)`.
+                Bound::Depth(limit) if level >= limit => break,
+                Bound::Depth(_) => {}
+                // Цель уже получила расстояние на прошлом уровне; спуск читает только `dist <= dist[target]`.
+                Bound::Target(target) if dist.get(target).is_some_and(|&d| d != -1) => break,
+                Bound::Target(_) => {}
+            }
+            level += 1;
             for &p in &current {
                 let (x, y) = grid
                     .coords(p)
@@ -306,15 +359,16 @@ impl PassField {
                         }
                         continue;
                     }
+                    // Дешёвое ребро центра — первым: стена отсекает шаг до арифметики координат (порядок отказов на результат не влияет, все они `continue`).
+                    if !hex::edge_passable(&grid.hexes[p], dir) {
+                        continue;
+                    }
                     let Some((nx, ny)) = hex::neighbour(x, y, dir) else {
                         continue;
                     };
                     let Some(q) = grid.index(nx, ny) else {
                         continue;
                     };
-                    if !hex::edge_passable(&grid.hexes[p], dir) {
-                        continue;
-                    }
                     if q != start {
                         if let Some(id) = occupant(q) {
                             // `nd` = `dist[p] + 1` при `dist[p] >= 0` (сюда доходят только гексы
@@ -704,6 +758,61 @@ mod tests {
             previous = step;
         }
         impassable
+    }
+
+    /// Сетка 12×12 с редкими стенами и занятыми клетками: обрыв волны не меняет то, что она обещает.
+    fn lumpy_grid() -> (SealedGrid, impl Fn(usize) -> Option<u32>) {
+        let mut grid = open_grid(12, 12);
+        for index in (0..grid.hexes.len()).filter(|index| index % 7 == 3) {
+            grid.hexes[index].costs = [100; EDGES];
+        }
+        (SealedGrid::seal(grid), |hex: usize| {
+            (hex % 11 == 5).then_some(hex as u32)
+        })
+    }
+
+    #[test]
+    fn a_depth_bound_keeps_the_exact_reachable_set_within_the_limit() {
+        let (grid, occupant) = lumpy_grid();
+        for rings in 0..3 {
+            let whole = PassField::compute_original_hull(&grid, 0, rings, &occupant);
+            for limit in [0, 1, 3, 8, u32::MAX] {
+                let cut = PassField::compute_hull_bounded(
+                    &grid,
+                    0,
+                    rings,
+                    Bound::Depth(limit),
+                    &occupant,
+                );
+                assert_eq!(
+                    cut.reachable(limit).collect::<Vec<_>>(),
+                    whole.reachable(limit).collect::<Vec<_>>(),
+                    "rings {rings}, limit {limit}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_target_bound_keeps_the_exact_descent_path_to_every_reached_hex() {
+        let (grid, occupant) = lumpy_grid();
+        for rings in 0..3 {
+            let whole = PassField::compute_original_hull(&grid, 0, rings, &occupant);
+            for target in 0..grid.hexes.len() {
+                let cut = PassField::compute_hull_bounded(
+                    &grid,
+                    0,
+                    rings,
+                    Bound::Target(target),
+                    &occupant,
+                );
+                assert_eq!(
+                    cut.path_to(&grid, target),
+                    whole.path_to(&grid, target),
+                    "rings {rings}, target {target}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -227,6 +227,8 @@ impl GameScene {
             last_spawnz: (String::new(), Vec::new()),
             script_kill_queue: Vec::new(),
             script_eliminate_queue: Vec::new(),
+            patrol_field: None,
+            wave_cache: std::sync::Mutex::default(),
             // Тот же генератор, что отработал расстановку: один поток на весь запуск, не второй объект со своим зерном.
             rng: engine_rng,
             combat: CombatMode {

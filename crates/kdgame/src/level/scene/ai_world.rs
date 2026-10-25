@@ -54,11 +54,7 @@ impl AiWorld for GameScene {
             && placement.movement.is_some()
             && placement.current_mp.unwrap_or(0) > 0;
         let wave = needs_field
-            .then(|| {
-                let sealed = self.world.sealed_grid.as_ref()?;
-                let occupancy = self.occupancy_for_mover(body);
-                Some(self.walker_pass_field(body, sealed, placement.hex, &occupancy))
-            })
+            .then(|| self.mover_wave(body, placement.hex))
             .flatten();
         ai_turn::Sensed {
             // busy — ПЕР-ТЕЛЬНЫЙ вопрос: `sub_5B8750` читает слот `+0x10` КОНКРЕТНОГО узла (BUSY-кадр у узла, чья активность играет, а не у всей стороны). Глобальный ответ (`activity_in_flight()`) морозил решения ВСЕХ тел из-за ходьбы одного; ходьба тела A держит курсор на A
@@ -482,7 +478,7 @@ impl AiWorld for GameScene {
     }
 
     fn patrol_draw(&mut self, body: usize) -> Option<usize> {
-        self.ai_patrol_draw(body)
+        self.ai_patrol_draw_keeping_field(body)
     }
 
     // Швы `CivilianNode`.
@@ -578,7 +574,7 @@ impl AiWorld for GameScene {
     }
 
     fn patrol_walk(&mut self, body: usize, target: usize) -> bool {
-        let Some(path) = self.ai_patrol_path(body, target) else {
+        let Some(path) = self.ai_patrol_path_after_draw(body, target) else {
             return false;
         };
         self.start_ai_move(body, &path)
@@ -623,11 +619,9 @@ impl AiWorld for GameScene {
         if budget == 0 {
             return Vec::new();
         }
-        let Some(sealed) = self.world.sealed_grid.as_ref() else {
+        let Some(field) = self.mover_wave(body, here) else {
             return Vec::new();
         };
-        let occupancy = self.occupancy_for_mover(body);
-        let field = self.walker_pass_field(body, sealed, here, &occupancy);
         let reachable: Vec<usize> = field.reachable(budget).filter(|&hex| hex != here).collect();
         let Some(zone) = zone else {
             return reachable;
@@ -659,10 +653,8 @@ impl AiWorld for GameScene {
             return None;
         }
         let here = self.body_hex(body)?;
-        let sealed = self.world.sealed_grid.as_ref()?;
         // Волна погони (`sub_55A080`, mode 5): занятые клетки блокируют и ПИШУТСЯ в таблицу подходов. Хвост «давить врагов» `sub_55C3F0` не при чём — он ветки ТЕХНИКИ, а боты пешие ([`Self::walker_occupancy`] остаётся при своих вызывающих).
-        let occupancy = self.occupancy_for_mover(body);
-        let field = self.walker_pass_field(body, sealed, here, &occupancy);
+        let field = self.mover_wave(body, here)?;
         let id = u32::try_from(target).ok()?;
         field.blocker(id).map(|blocker| blocker.from)
     }

@@ -68,7 +68,7 @@ use crate::logic::movepoints;
 use crate::logic::objects;
 use crate::logic::observers::{self, EntityEvent, EventArg, ManagerEvent, ObserverId};
 use crate::logic::panic;
-use crate::logic::path::PassField;
+use crate::logic::path::{Bound, PassField};
 use crate::logic::people::{PeopleTables, TechDamage, TechInfo};
 use crate::logic::pick::{self, BodyCandidate, Pick};
 use crate::logic::registry;

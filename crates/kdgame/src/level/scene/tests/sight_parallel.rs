@@ -121,21 +121,41 @@ fn ai_turn_timing() {
         return;
     };
     let assets = Rc::new(crate::data::vfs::Assets::new(base));
+    let only = std::env::var("KDR_BENCH_MAP").ok();
     for name in ["to_mars01", "m_ship"] {
+        if only.as_deref().is_some_and(|only| only != name) {
+            continue;
+        }
         let Ok(mut scene) = GameScene::load(Rc::clone(&assets), name) else {
             continue;
         };
         crate::testkit::quiet_after_load();
         scene.turn.autoturn = true;
-        let frames = 1500;
-        let mut worst = std::time::Duration::ZERO;
+        let frames: usize = std::env::var("KDR_BENCH_FRAMES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1500);
+        let mut times = Vec::with_capacity(frames);
+        let mut spikes: Vec<(std::time::Duration, usize)> = Vec::new();
         let start = Instant::now();
         for _ in 0..frames {
             let t = Instant::now();
             crate::testkit::tick(&mut scene, crate::testkit::DT);
-            worst = worst.max(t.elapsed());
+            times.push(t.elapsed());
+            spikes.push((t.elapsed(), times.len() - 1));
         }
+        spikes.sort_unstable_by(|a, b| b.cmp(a));
+        println!(
+            "{name}: пики (время, кадр): {:?}",
+            &spikes[..spikes.len().min(8)]
+        );
         let total = start.elapsed();
-        eprintln!("{name}: {frames} кадров хода ИИ: всего {total:?}, худший кадр {worst:?}");
+        let mean = total / u32::try_from(frames.max(1)).unwrap_or(1);
+        times.sort_unstable();
+        let worst = times.last().copied().unwrap_or_default();
+        let p99 = times.get(frames * 99 / 100).copied().unwrap_or_default();
+        println!(
+            "{name}: {frames} кадров хода ИИ: всего {total:?}, средний {mean:?}, p99 {p99:?}, худший кадр {worst:?}"
+        );
     }
 }

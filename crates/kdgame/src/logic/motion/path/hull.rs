@@ -33,7 +33,8 @@ pub(super) fn strip_step(
     start: usize,
     occupant: impl Fn(usize) -> Option<u32>,
 ) -> StripStep {
-    for cell in hex::hull_strip(x, y, dir, rings) {
+    let (cells, len) = hex::hull_strip_cells(x, y, dir, rings);
+    for cell in cells.into_iter().take(len) {
         let Some((cx, cy)) = cell else {
             return StripStep::Blocked;
         };

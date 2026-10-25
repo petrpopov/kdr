@@ -78,14 +78,12 @@ impl GameScene {
     /// Честная достижимость клетки — PassField от тела, как у `sub_5B54F0` (`+12 != -1` = «клетка в волне, которую тело только что залило»). Зовётся из `sense` только для тел с целью и живым бюджетом: один флуд на тело-кадр, не на весь мир.
     #[must_use]
     pub(super) fn ai_hex_reachable(&self, body: usize, hex: usize) -> bool {
-        let Some(sealed) = self.world.sealed_grid.as_ref() else {
-            return false;
-        };
         let Some(mover) = self.try_body(body) else {
             return false;
         };
-        let occupancy = self.occupancy_for_mover(body);
-        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
+        let Some(field) = self.mover_wave(body, mover.hex) else {
+            return false;
+        };
         field.distance(hex).is_some()
     }
 
@@ -542,8 +540,9 @@ impl GameScene {
             sealed.width,
             sealed.height,
         );
-        let occupancy = self.occupancy_for_mover(body);
-        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
+        let Some(field) = self.mover_wave(body, mover.hex) else {
+            return cell;
+        };
         let reachable = ai_node::keep_reachable(
             &raw,
             |(x, y)| {
@@ -632,8 +631,7 @@ impl GameScene {
             sealed.width,
             sealed.height,
         );
-        let occupancy = self.occupancy_for_mover(body);
-        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
+        let field = self.mover_wave(body, mover.hex)?;
         let reachable = ai_node::keep_reachable(
             &raw,
             |(x, y)| {

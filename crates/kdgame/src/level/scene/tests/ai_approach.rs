@@ -162,3 +162,62 @@ fn the_cheap_approach_answer_matches_the_full_plan_for_every_body() {
     }
     assert!(checked > 10);
 }
+
+/// Кеш волн ([`WaveCache`]) отдаёт ровно ту волну, что дала бы свежая заливка, и не отдаёт устаревшую: после шага любого тела и после правки рёбер сетки поле считается заново.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_wave_cache_matches_a_fresh_flood_and_forgets_after_the_world_changes() {
+    install_triggerless_campaign();
+    let mut scene = real_h_house();
+    let bodies: Vec<usize> = scene.body_numbers().collect();
+    let fresh = |scene: &GameScene, body: usize| {
+        let sealed = scene.world.sealed_grid.clone().expect("h_house has a grid");
+        let occupancy = scene.occupancy_for_mover(body);
+        scene.walker_pass_field(body, &sealed, scene.body(body).hex, &occupancy)
+    };
+    let mover = bodies[0];
+    let first = scene
+        .mover_wave(mover, scene.body(mover).hex)
+        .expect("grid");
+    let again = scene
+        .mover_wave(mover, scene.body(mover).hex)
+        .expect("grid");
+    assert!(
+        std::sync::Arc::ptr_eq(&first, &again),
+        "the same world is a hit"
+    );
+    assert_eq!(*first, fresh(&scene, mover));
+
+    // Шаг другого тела меняет занятость: поле пересчитано и совпадает со свежим.
+    let other = bodies[1];
+    let reach = fresh(&scene, mover);
+    let occupancy = scene.occupancy_by_hex();
+    let free = (0..occupancy.len())
+        .find(|&hex| occupancy[hex].is_none() && reach.distance(hex).is_some_and(|d| d > 2))
+        .expect("a free reachable hex");
+    assert!(scene.debug_teleport_body(other, free));
+    let moved = scene
+        .mover_wave(mover, scene.body(mover).hex)
+        .expect("grid");
+    assert!(!std::sync::Arc::ptr_eq(&first, &moved));
+    assert_eq!(*moved, fresh(&scene, mover));
+
+    // Правка рёбер (дверь) обязана сбросить кеш, даже когда тела стоят на месте.
+    let before = scene
+        .mover_wave(mover, scene.body(mover).hex)
+        .expect("grid");
+    let wall = free;
+    scene
+        .world
+        .sealed_grid
+        .as_mut()
+        .expect("grid")
+        .door_edges_mut()
+        .hexes[wall]
+        .costs = [100; crate::logic::grid::EDGES];
+    let after = scene
+        .mover_wave(mover, scene.body(mover).hex)
+        .expect("grid");
+    assert!(!std::sync::Arc::ptr_eq(&before, &after));
+    assert_eq!(*after, fresh(&scene, mover));
+}

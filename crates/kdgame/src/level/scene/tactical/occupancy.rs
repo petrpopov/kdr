@@ -38,6 +38,68 @@ impl GameScene {
         PassField::compute_hull(sealed, start, rings, occupant_lookup(occupancy))
     }
 
+    /// Ключ кеша волн для тела `body` со стартом `start`; `None` — у уровня нет сетки.
+    fn wave_key(&self, body: usize, start: usize) -> Option<WaveKey> {
+        let sealed = self.world.sealed_grid.as_ref()?;
+        Some(WaveKey {
+            body,
+            start,
+            rings: self
+                .try_body(body)
+                .map_or(0, |placement| placement.footprint_rings),
+            algo: crate::logic::path::PathAlgo::configured(),
+            revision: sealed.revision(),
+            cells: self.world.occupancy_cells(),
+        })
+    }
+
+    /// Целая волна тела ИИ `body` от `start` — [`Self::occupancy_for_mover`] + [`Self::walker_pass_field`] через кеш ([`WaveCache`]): тот же мир, то же тело и та же клетка дают то же поле, второй раз его не заливают. `None` — у уровня нет сетки.
+    pub(in crate::level::scene) fn mover_wave(
+        &self,
+        body: usize,
+        start: usize,
+    ) -> Option<std::sync::Arc<PassField>> {
+        let key = self.wave_key(body, start)?;
+        let sealed = self.world.sealed_grid.as_ref()?;
+        if let Some(found) = self.cached_wave(&key) {
+            return Some(found);
+        }
+        let occupancy = self.occupancy_for_mover(body);
+        let field = std::sync::Arc::new(self.walker_pass_field(body, sealed, start, &occupancy));
+        if let Ok(mut cache) = self.world.wave_cache.lock() {
+            cache.insert(key, std::sync::Arc::clone(&field));
+        }
+        Some(field)
+    }
+
+    /// Волна из кеша, если она там уже есть; считать не берётся.
+    pub(in crate::level::scene) fn cached_mover_wave(
+        &self,
+        body: usize,
+        start: usize,
+    ) -> Option<std::sync::Arc<PassField>> {
+        self.cached_wave(&self.wave_key(body, start)?)
+    }
+
+    fn cached_wave(&self, key: &WaveKey) -> Option<std::sync::Arc<PassField>> {
+        self.world.wave_cache.lock().ok()?.get(key)
+    }
+
+    /// [`Self::walker_pass_field`], оборванная по `bound` ([`PassField::compute_hull_bounded`]): ИИ нужен набор в пределах лимита хода или путь к одной клетке, а не вся карта.
+    pub(in crate::level::scene) fn walker_pass_field_bounded(
+        &self,
+        walker: usize,
+        sealed: &hex::SealedGrid,
+        start: usize,
+        bound: Bound,
+        occupancy: &[Option<u32>],
+    ) -> PassField {
+        let rings = self
+            .try_body(walker)
+            .map_or(0, |placement| placement.footprint_rings);
+        PassField::compute_hull_bounded(sealed, start, rings, bound, occupant_lookup(occupancy))
+    }
+
     /// Клетки ПОЛОСЫ корпуса для перехода `from →dir` (без проверки занятости) — геометрия `sub_55C860`/`sub_55C8F0` ([`hex::hull_strip`]); у пешего пусто.
     pub(in crate::level::scene) fn hull_strip_hexes(
         &self,
