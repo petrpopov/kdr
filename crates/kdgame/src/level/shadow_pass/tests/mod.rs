@@ -579,7 +579,11 @@ fn a_pass_made_with_a_smaller_edge_keeps_smaller_layers() {
         0.1,
         16,
     );
-    assert_eq!(shadows.silhouette_layer.len(), 16 * 16 * 4);
+    assert_eq!(layer_bytes_for(16), 16 * 16 * 4);
+    assert!(
+        shadows.jobs.is_empty(),
+        "слои живут только у созревших тел, до кадра их нет"
+    );
     shadows.capture_silhouettes(true);
     assert_eq!(shadows.captured_silhouettes.len(), 3 * 16 * 16 * 4);
 }
@@ -901,24 +905,25 @@ fn an_unchanged_layer_is_not_sent_to_the_gpu_a_second_time() {
         0.1,
     );
     let layer = silhouette_layer_bytes() as u64;
-    shadows.silhouette_layer[17] = SILHOUETTE_ALPHA;
+    let mut texels = vec![0u8; silhouette_layer_bytes()];
+    texels[17] = SILHOUETTE_ALPHA;
 
-    shadows.upload_layer(&queue, 0);
+    shadows.upload_layer(&queue, 0, &texels, layer_digest(&texels));
     assert_eq!(shadows.silhouette_uploads(), (1, layer, 0), "first time");
-    shadows.upload_layer(&queue, 0);
+    shadows.upload_layer(&queue, 0, &texels, layer_digest(&texels));
     assert_eq!(
         shadows.silhouette_uploads(),
         (1, layer, 1),
         "the same silhouette must not be sent twice"
     );
-    shadows.upload_layer(&queue, 1);
+    shadows.upload_layer(&queue, 1, &texels, layer_digest(&texels));
     assert_eq!(
         shadows.silhouette_uploads(),
         (2, 2 * layer, 1),
         "another body's layer holds different bytes, whatever this body just sent"
     );
-    shadows.silhouette_layer[17] = 0;
-    shadows.upload_layer(&queue, 0);
+    texels[17] = 0;
+    shadows.upload_layer(&queue, 0, &texels, layer_digest(&texels));
     assert_eq!(
         shadows.silhouette_uploads(),
         (3, 3 * layer, 1),
@@ -958,7 +963,10 @@ fn silhouettes_are_not_retained_on_the_cpu_unless_capture_is_asked_for() {
         vec![[0.0, 0.0, 0.0]; 4],
         0.1,
     );
-    assert_eq!(shadows.silhouette_layer.len(), silhouette_layer_bytes());
+    assert!(
+        shadows.jobs.is_empty(),
+        "слои живут только у созревших тел, до кадра их нет"
+    );
     assert!(
         shadows.captured_silhouettes.is_empty(),
         "a rendering frame never reads a body's texels back, so nothing is retained"
@@ -973,6 +981,23 @@ fn silhouettes_are_not_retained_on_the_cpu_unless_capture_is_asked_for() {
         shadows.captured_silhouettes.is_empty(),
         "and it is freed again"
     );
+}
+
+/// Отпечаток слоя: одно изменённое слово или байт хвоста даёт другой отпечаток, одинаковые байты — одинаковый.
+#[test]
+fn the_layer_digest_notices_any_single_changed_byte() {
+    let base = vec![0u8; 16 * 16 * 4 + 3];
+    let digest = layer_digest(&base);
+    assert_eq!(digest, layer_digest(&base.clone()));
+    for position in (0..base.len()).step_by(7).chain([base.len() - 1]) {
+        let mut changed = base.clone();
+        changed[position] = SILHOUETTE_ALPHA;
+        assert_ne!(
+            digest,
+            layer_digest(&changed),
+            "байт {position} не повлиял на отпечаток"
+        );
+    }
 }
 
 /// `sub_43D260`: множитель периода по маске действия владельца. `Lazy`/`Stay` (`& 3`) — `10`; остальные живые — `1`; `Death` — `1` при первом взгляде (время пишется) и до `10` с, потом `1000`; ушедшее с `Death` тело множитель не сбрасывает (`this+136` не стирается).

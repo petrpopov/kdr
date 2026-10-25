@@ -119,6 +119,10 @@ pub struct GpuLevel {
     pub(super) pending_draw_model_overrides: Vec<(usize, [f32; 16])>,
     /// Приживлённые оверрайды матриц дроу (из [`Self::pending_draw_model_overrides`]); живут до пересоздания [`GpuLevel`], сцена пушит анимируемые детали КАЖДЫЙ кадр, так что после пересборки карта восстанавливается сама.
     pub(super) draw_model_overrides: BTreeMap<usize, [f32; 16]>,
+    /// Отсекать ли draw'ы целиком вне пирамиды видимости (картинка та же; выключатель — для проверки «с отсечением == без»).
+    pub(super) view_culling: bool,
+    /// Счётчики последнего основного прохода ([`DrawCounters`]); `Cell`, потому что проход кодируется по `&self`.
+    pub(super) draw_counters: std::cell::Cell<DrawCounters>,
     /// `set_scattered_items` положил, [`Self::render`] зальёт в [`SkinPass`]. Виды — `Arc`'ами (ресурсы строит только [`SkinPass`]), список — КАЖДЫЙ кадр: `[GameScene::world_drops]` — живое состояние, слепок загрузки его не видит.
     pub(super) pending_scattered_items:
         Option<(Vec<Arc<ScatteredItemKind>>, Vec<ScatteredItemDraw>)>,
@@ -292,6 +296,17 @@ impl GpuLevel {
         self.character_pass.as_ref()?.character_loose_aabb(index)
     }
 
+    /// Включает или выключает отсечение draw'ов по пирамиде видимости (по умолчанию включено; картинка от него не зависит).
+    pub fn set_view_culling(&mut self, enabled: bool) {
+        self.view_culling = enabled;
+    }
+
+    /// Счётчики последнего основного прохода: сколько draw'ов отброшено и сколько вызовов/смен состояния ушло.
+    #[must_use]
+    pub fn draw_counters(&self) -> DrawCounters {
+        self.draw_counters.get()
+    }
+
     /// Доля разрешения кадра для мира, в процентах ([`RENDER_SCALE_MIN`]`..=100`, зажимается). Цель мира пересоздаётся на ближайшем `render`; показ растягивает её на весь кадр, интерфейс остаётся в полном разрешении. Камера, выбор под курсором и позиции эффектов от масштаба не зависят: проекция берёт пропорции кадра, а не цели.
     pub fn set_render_scale(&mut self, percent: u32) {
         self.render_scale = percent.clamp(RENDER_SCALE_MIN, 100);
@@ -317,6 +332,21 @@ impl GpuLevel {
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn character_position(&self, index: usize) -> Option<glam::Vec3> {
         self.character_pass.as_ref()?.character_position(index)
+    }
+
+    /// Параллельное ли перестроение теней ([`ShadowPass::set_parallel`]); результат от него не зависит. Без прохода теней — no-op.
+    pub fn set_shadow_parallel(&mut self, enabled: bool) {
+        if let Some(shadows) = self.shadow_pass.as_mut() {
+            shadows.set_parallel(enabled);
+        }
+    }
+
+    /// `(загрузок слоёв, байт, пропущенных перестроений)` теней с создания ([`ShadowPass::silhouette_uploads`]); `None` без прохода теней.
+    #[must_use]
+    pub fn shadow_uploads(&self) -> Option<(u64, u64, u64)> {
+        self.shadow_pass
+            .as_ref()
+            .map(ShadowPass::silhouette_uploads)
     }
 
     /// Сколько персонажей с нарисованной тенью (всё население — `ShadowPass` никого не гасит); `None` без прохода теней.

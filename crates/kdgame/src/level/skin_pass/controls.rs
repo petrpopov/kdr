@@ -286,6 +286,22 @@ impl SkinPass {
             })
     }
 
+    /// Куски текущей позы тела `index` для растеризатора силуэта: мировые вершины и индексный список куска (тройки — треугольники). Те же данные, что [`Self::character_world_vertices`] и [`Self::character_world_triangles`], но без итераторов на каждую вершину: тень проецирует вершину куска один раз, а не по разу на каждый её треугольник. Для тела без [`Self::update`] куски пусты.
+    ///
+    /// # Panics
+    /// При `index >= self.character_count()`.
+    #[must_use]
+    pub fn character_world_pieces(&self, index: usize) -> Vec<(&[SkinVertex], &[u16])> {
+        let instance = &self.instances[index];
+        let mesh = &self.kinds[instance.kind].mesh;
+        instance
+            .world_pieces(&self.kinds[instance.kind])
+            .into_iter()
+            .zip(mesh.pieces())
+            .map(|(vertices, mesh_piece)| (vertices, mesh_piece.indices.as_slice()))
+            .collect()
+    }
+
     /// Поза тела `index` для трассы: мировые треугольники и ящик по их углам, собранные один раз на кадр и общие для всех вопросов этого кадра (пуля, курсор, взрыв). `None` — нет тела или треугольников (тело ещё не позировано).
     #[must_use]
     pub fn character_world_posed(&self, index: usize) -> Option<&PosedWorld> {

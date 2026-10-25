@@ -638,7 +638,26 @@ pub(super) fn create_draw_with_buffers(
         transparent: draw_is_transparent(&draw.state, &draw.stages),
         floor: draw.floor,
         stages,
+        local_box: local_box(draw),
     })
+}
+
+/// Ящик локальных вершин draw'а для отсечения; `None`, если отсекать нельзя: небо ездит за камерой, пустая геометрия или нечисловая вершина.
+fn local_box(draw: &PreparedDraw) -> Option<(Vec3, Vec3)> {
+    if draw.floor == Floor::Sky || draw.vertices.is_empty() {
+        return None;
+    }
+    let mut low = Vec3::splat(f32::INFINITY);
+    let mut high = Vec3::splat(f32::NEG_INFINITY);
+    for vertex in &draw.vertices {
+        let position = Vec3::from_array(vertex.position);
+        if !position.is_finite() {
+            return None;
+        }
+        low = low.min(position);
+        high = high.max(position);
+    }
+    Some((low, high))
 }
 
 pub(super) fn create_depth(

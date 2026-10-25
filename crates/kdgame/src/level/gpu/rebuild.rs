@@ -95,6 +95,7 @@ impl GpuLevel {
             unseen_characters,
             unthrottled_characters,
             draw_model_overrides: old_overrides,
+            view_culling,
             ..
         } = self;
 
@@ -346,6 +347,8 @@ impl GpuLevel {
             pending_draw_model_overrides: Vec::new(),
             pending_scattered_items: None,
             draw_model_overrides: BTreeMap::new(),
+            view_culling,
+            draw_counters: std::cell::Cell::new(DrawCounters::default()),
             pending_character_action_overrides: kept_or_empty(
                 kept,
                 pending_character_action_overrides,

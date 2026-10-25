@@ -284,6 +284,23 @@ pub(super) fn wgpu_blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
     }
 }
 
+/// Что последний кадр основного прохода отправил в мир: считается для замеров и тестов отсечения.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DrawCounters {
+    /// draw'ы, прошедшие фильтр этажей (до отсечения по пирамиде).
+    pub floor_visible: usize,
+    /// Из них отброшенные целиком вне пирамиды видимости.
+    pub culled: usize,
+    /// Отправленные draw'ы (после отсечения).
+    pub submitted: usize,
+    /// Вызовы `draw_indexed` геометрии уровня.
+    pub draw_calls: usize,
+    /// Реальные `set_pipeline` геометрии уровня (повторы того же конвейера не считаются).
+    pub pipeline_sets: usize,
+    /// Реальные `set_bind_group` геометрии уровня (группы 1 и 2).
+    pub bind_group_sets: usize,
+}
+
 /// Наблюдаемые идентификаторы для герметичного дымового теста пересоздания.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GpuStats {
