@@ -121,6 +121,8 @@ fn ai_turn_timing() {
         return;
     };
     let assets = Rc::new(crate::data::vfs::Assets::new(base));
+    // Шрифт тестового контекста разбирается при первом кадре процесса (~15 мс): к ходу ИИ не относится, в замер не идёт.
+    let _ = crate::testkit::text();
     let only = std::env::var("KDR_BENCH_MAP").ok();
     for name in ["to_mars01", "m_ship"] {
         if only.as_deref().is_some_and(|only| only != name) {
@@ -150,6 +152,12 @@ fn ai_turn_timing() {
             &spikes[..spikes.len().min(8)]
         );
         let total = start.elapsed();
+        if let Ok(cache) = scene.world.wave_cache.lock() {
+            println!(
+                "{name}: кеш волн: попаданий {}, промахов {}",
+                cache.hits, cache.misses
+            );
+        }
         let mean = total / u32::try_from(frames.max(1)).unwrap_or(1);
         times.sort_unstable();
         let worst = times.last().copied().unwrap_or_default();
