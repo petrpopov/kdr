@@ -381,7 +381,9 @@ pub fn run_scenes<S: SoundPlayer>(
     policy: WindowPolicy,
     on_shutdown: impl FnOnce() + 'static,
 ) -> Result<(), WindowError> {
+    crate::boot::mark("  run_scenes");
     let event_loop = EventLoop::new()?;
+    crate::boot::mark("  event loop created");
     let occlusion_override = occlusion_override_from_env();
     let mut app = SceneRuntime {
         driver: SceneDriver::new(initial),
@@ -1230,6 +1232,7 @@ fn note_window_state(window: &Window) {
 
 impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
+        crate::boot::mark("  window: resumed");
         if self.policy.fit_screen {
             self.fit_policy_to_screen(el);
         }
@@ -1268,6 +1271,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 self.policy.logical_canvas.0.min(w),
                 self.policy.logical_canvas.1.min(h),
             ));
+        crate::boot::mark("  window: attributes ready");
         let window = match el.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -1276,6 +1280,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 return;
             }
         };
+        crate::boot::mark("  window created");
         // macOS: иконка окна у winit не действует, Dock задаётся через AppKit.
         #[cfg(target_os = "macos")]
         if let Some(png) = self.policy.icon_png {
@@ -1317,6 +1322,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             Instant::now(),
             refresh_hz,
         ));
+        crate::boot::mark("  window: graphics ready");
         el.set_control_flow(winit::event_loop::ControlFlow::Poll);
     }
 

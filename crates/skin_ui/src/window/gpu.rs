@@ -262,6 +262,7 @@ pub(super) fn create_gfx(
     } = init_wgpu(&window)?;
     let (config, premultiply) =
         configure_surface(&window, &surface, &adapter, &device, transparent)?;
+    crate::boot::mark("  gpu: surface configured");
 
     // ---- Skin texture (w×h), sampler, uniform, bind group, pipeline ----
     let tex_format = if config.format.is_srgb() {
@@ -317,6 +318,7 @@ pub(super) fn create_gfx(
         &uniform_buffer,
     );
 
+    crate::boot::mark("  gpu: blit pipeline");
     let shots = crate::frame_shots::FrameShots::from_env()
         .filter(|_| config.usage.contains(wgpu::TextureUsages::COPY_SRC));
     Ok(Gfx {
@@ -345,7 +347,9 @@ pub(super) fn create_gfx(
 /// wgpu init (block on the async adapter/device requests).
 pub(super) fn init_wgpu(window: &Arc<Window>) -> Result<GpuContext, WindowError> {
     let instance = wgpu::Instance::default();
+    crate::boot::mark("  gpu: instance");
     let surface = instance.create_surface(window.clone())?;
+    crate::boot::mark("  gpu: surface");
     let (adapter, device, queue) = pollster::block_on(async {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -362,6 +366,7 @@ pub(super) fn init_wgpu(window: &Arc<Window>) -> Result<GpuContext, WindowError>
             info.name, info.backend, info.device_type, info.driver, info.driver_info
         );
         crate::scene::publish_adapter_info(info.clone());
+        crate::boot::mark("  gpu: adapter");
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
@@ -381,6 +386,7 @@ pub(super) fn init_wgpu(window: &Arc<Window>) -> Result<GpuContext, WindowError>
             .await?;
         Ok::<_, WindowError>((adapter, device, queue))
     })?;
+    crate::boot::mark("  gpu: device");
     Ok(GpuContext {
         surface,
         adapter,

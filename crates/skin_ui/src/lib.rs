@@ -10,6 +10,7 @@ pub mod app;
 #[cfg(feature = "cpal-audio")]
 pub mod audio;
 pub mod backdrop;
+pub mod boot;
 pub mod frame_limiter;
 pub mod frame_shots;
 pub mod frame_target;

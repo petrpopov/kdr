@@ -237,6 +237,7 @@ pub(crate) fn boot_film_scene(
 
 pub fn run() -> i32 {
     crate::core::boot_clock::start();
+    skin_ui::boot::set_mark_sink(crate::core::boot_clock::mark);
     let options = LaunchOptions::from_env();
     // Отладочный шов порта (`-rngseed N`): задаёт переменную окружения, которую читает `Lehmer::at_wall_clock`, ДО первой загрузки уровня; флаг сильнее уже выставленной переменной. У движка повторить запуск нечем — он сеет генератор часами. Без флага игра просит ЧАСЫ: умолчание библиотеки — закреплённое зерно (`rng::DEFAULT_PINNED_SEED`), чтобы проверки не зависели от секунды запуска, и часы читает только эта строка. Убери её — раскладка станет вечно одинаковой.
     match options.rng_seed {
