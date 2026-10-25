@@ -137,12 +137,16 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn group_visible_hostiles(&self, name: &str) -> Vec<usize> {
         let mut spotted: Vec<usize> = Vec::new();
-        for member in self.subteam_walk(name) {
-            let Some(targets) =
-                self.visible_targets(member, |other| self.hostile_between(member, other))
-            else {
-                continue;
-            };
+        let members: Vec<usize> = self.subteam_walk(name);
+        for targets in self
+            .visible_bodies_batch(
+                &members,
+                |member, other| self.hostile_between(member, other),
+                SightMode::Auto,
+            )
+            .into_iter()
+            .flatten()
+        {
             spotted.extend(targets);
         }
         spotted.sort_unstable();
