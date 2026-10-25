@@ -87,6 +87,69 @@ pub(in crate::level::scene) struct World {
     /// Спавны и уничтожения тел от скриптовых актов (`spawnz`, `disappear`) для задач `eliminate`: акт идёт внутри `runtime::with`, словарь задач живёт там же,
     /// поэтому события копятся здесь в порядке появления и уходят в кампанию в [`GameScene::pump_campaign`] после прогона очереди ([`GameScene::flush_script_eliminate_events`]).
     pub(in crate::level::scene) script_eliminate_queue: Vec<EliminateEvent>,
+    /// Поле проходимости, посчитанное выбором точки патруля ([`AiWorld::patrol_draw`](crate::logic::ai::ai_turn::world::AiWorld::patrol_draw)) для следующей за ним ходьбы к ней ([`AiWorld::patrol_walk`](crate::logic::ai::ai_turn::world::AiWorld::patrol_walk)): между вызовами ничто не двигается и не занимает клеток, так что вторая заливка той же волны дала бы то же поле. Ходьба забирает запись всегда (и берёт, только если тело и стартовая клетка те же), так что устаревшей записи не бывает.
+    pub(in crate::level::scene) patrol_field: Option<PatrolField>,
+    /// Недавние волны проходимости тел ИИ ([`WaveCache`]): `sense` просит волну у каждого тела с целью на КАЖДОМ кадре его хода, а мир между кадрами чаще всего тот же.
+    pub(in crate::level::scene) wave_cache: std::sync::Mutex<WaveCache>,
+}
+
+/// Ключ волны: всё, от чего она зависит, — тело (его занятость вычищена из карты) и стартовая клетка, габарит, способ маршрута, правки рёбер сетки ([`crate::logic::hex::SealedGrid::revision`]) и занятость мира списком пар «гекс — тело».
+#[derive(PartialEq, Eq)]
+pub(in crate::level::scene) struct WaveKey {
+    pub(in crate::level::scene) body: usize,
+    pub(in crate::level::scene) start: usize,
+    pub(in crate::level::scene) rings: usize,
+    pub(in crate::level::scene) algo: crate::logic::path::PathAlgo,
+    pub(in crate::level::scene) revision: u64,
+    pub(in crate::level::scene) cells: Vec<(u32, u32)>,
+}
+
+/// Последние [`WaveCache::CAPACITY`] целых волн с ключами; вытесняется самая старая. Волна — чистая функция ключа, так что попадание отдаёт то же поле, что дала бы свежая заливка.
+#[derive(Default)]
+pub(in crate::level::scene) struct WaveCache {
+    entries: std::collections::VecDeque<(WaveKey, std::sync::Arc<crate::logic::path::PassField>)>,
+    /// Только для замера: попадания и промахи.
+    pub(in crate::level::scene) hits: u64,
+    pub(in crate::level::scene) misses: u64,
+}
+
+impl WaveCache {
+    const CAPACITY: usize = 12;
+
+    pub(in crate::level::scene) fn get(
+        &mut self,
+        key: &WaveKey,
+    ) -> Option<std::sync::Arc<crate::logic::path::PassField>> {
+        let found = self
+            .entries
+            .iter()
+            .find(|(candidate, _)| candidate == key)
+            .map(|(_, field)| std::sync::Arc::clone(field));
+        if found.is_some() {
+            self.hits += 1;
+        } else {
+            self.misses += 1;
+        }
+        found
+    }
+
+    pub(in crate::level::scene) fn insert(
+        &mut self,
+        key: WaveKey,
+        field: std::sync::Arc<crate::logic::path::PassField>,
+    ) {
+        if self.entries.len() >= Self::CAPACITY {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((key, field));
+    }
+}
+
+/// Поле проходимости тела `body` от клетки `start` — см. [`World::patrol_field`].
+pub(in crate::level::scene) struct PatrolField {
+    pub(in crate::level::scene) body: usize,
+    pub(in crate::level::scene) start: usize,
+    pub(in crate::level::scene) field: std::sync::Arc<crate::logic::path::PassField>,
 }
 
 /// Событие словаря TaskDatabase для `eliminate` ≙ спавн (`62CEA0`) и деструкция (сигнал 14, `62CC60`) сущности.

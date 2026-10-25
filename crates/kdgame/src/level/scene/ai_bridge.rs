@@ -238,8 +238,9 @@ impl GameScene {
         let Some(mover) = self.try_body(body) else {
             return ApproachPlan::Nowhere;
         };
-        let occupancy = self.occupancy_for_mover(body);
-        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
+        let Some(field) = self.mover_wave(body, mover.hex) else {
+            return ApproachPlan::Nowhere;
+        };
         let seen = self.ai_visible_hostiles(body).unwrap_or_default();
         match self.approach_goal(body, &field, seen) {
             ApproachGoal::Nowhere => ApproachPlan::Nowhere,
@@ -378,8 +379,7 @@ impl GameScene {
             sealed.width,
             sealed.height,
         );
-        let occupancy = self.occupancy_for_mover(body);
-        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
+        let field = self.mover_wave(body, mover.hex)?;
         let reachable = ai_node::keep_reachable(
             &raw,
             |(x, y)| {
@@ -576,23 +576,56 @@ impl GameScene {
     /// карту за три хода при том же бюджете. Не `PATROL_RADIUS` — это дальность ТРЕВОГИ (`sub_596A40`,
     /// `22.0`/`34.0`), `reachable(u32::MAX)` давал точку через всю карту. `None` — «мне некуда ходить!!!».
     #[must_use]
+    #[cfg_attr(not(test), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn ai_patrol_draw(&mut self, body: usize) -> Option<usize> {
+        self.patrol_draw_inner(body, false)
+    }
+
+    /// [`Self::ai_patrol_draw`], оставляющий поле волны для ходьбы к выбранной точке ([`World::patrol_field`]): `thinkPatrol` идёт к точке в том же проходе, и вторая заливка той же волны по тому же состоянию лишняя.
+    #[must_use]
+    pub(in crate::level::scene) fn ai_patrol_draw_keeping_field(
+        &mut self,
+        body: usize,
+    ) -> Option<usize> {
+        self.patrol_draw_inner(body, true)
+    }
+
+    fn patrol_draw_inner(&mut self, body: usize, keep_field: bool) -> Option<usize> {
+        self.world.patrol_field = None;
         let budget = self.body_budget_hexes(body);
         if budget == 0 {
             return None;
         }
         let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
-        let occupancy = self.occupancy_for_mover(body);
-        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
+        let start = mover.hex;
+        // Целая волна идёт через кеш ([`WaveCache`]): та же, что `sense` залил этому телу в этом мире. В бою нужны только гексы в пределах лимита, и без готовой целой волны заливка дальше лимита не идёт. Выбранная точка лежит в пределах лимита, так что поле, оставленное ходьбе, ей хватает: спуск читает расстояния не дальше цели.
+        let field = if budget == u32::MAX {
+            self.mover_wave(body, start)?
+        } else if let Some(whole) = self.cached_mover_wave(body, start) {
+            whole
+        } else {
+            let occupancy = self.occupancy_for_mover(body);
+            std::sync::Arc::new(self.walker_pass_field_bounded(
+                body,
+                sealed,
+                start,
+                Bound::Depth(budget),
+                &occupancy,
+            ))
+        };
         let candidates: Vec<usize> = field
             .reachable(budget)
-            .filter(|&hex| hex != mover.hex)
+            .filter(|&hex| hex != start)
             .collect();
         if candidates.is_empty() {
             return None;
         }
-        Some(candidates[self.world.rng.next_below(candidates.len() as u32) as usize])
+        let drawn = candidates[self.world.rng.next_below(candidates.len() as u32) as usize];
+        if keep_field {
+            self.world.patrol_field = Some(PatrolField { body, start, field });
+        }
+        Some(drawn)
     }
 
     /// Клетки зоны торгового бота — `sub_5B47D0(this + 32, 10, this + 40)`. `sub_598390` раскрывает её ОДИН раз при чтении узла, и бот не покидает результат до конца уровня; [`crate::logic::ai_node::candidate_disc`] — эта функция (уже портирована для диска поста `fixed`: полуоткрытый скан, настоящий `sqrt`), так что здесь вызов, а не вторая реализация.
@@ -811,19 +844,57 @@ impl GameScene {
 
     /// Маршрут к уже выбранной точке патруля — `thinkPatrol`: «идем в заданную точку». `None` — случай пустого маршрута оригинала (`sub_55C2E0` ничего не вернул): тогда сохранённая точка кладётся туда, где стоит тело, а ход не кончается.
     #[must_use]
+    #[cfg_attr(not(test), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn ai_patrol_path(
         &mut self,
         body: usize,
         target: usize,
+    ) -> Option<Vec<usize>> {
+        self.world.patrol_field = None;
+        self.patrol_path_with(body, target, None)
+    }
+
+    /// [`Self::ai_patrol_path`] для ходьбы, идущей сразу за выбором точки: забирает поле, оставленное [`Self::ai_patrol_draw_keeping_field`], если оно считано для этого тела с этой клетки.
+    #[must_use]
+    pub(in crate::level::scene) fn ai_patrol_path_after_draw(
+        &mut self,
+        body: usize,
+        target: usize,
+    ) -> Option<Vec<usize>> {
+        let kept = self.world.patrol_field.take().filter(|kept| {
+            kept.body == body
+                && self
+                    .try_body(body)
+                    .is_some_and(|mover| mover.hex == kept.start)
+        });
+        self.patrol_path_with(body, target, kept.map(|kept| kept.field))
+    }
+
+    fn patrol_path_with(
+        &mut self,
+        body: usize,
+        target: usize,
+        kept: Option<std::sync::Arc<PassField>>,
     ) -> Option<Vec<usize>> {
         let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
         if mover.hex == target {
             return None;
         }
-        let occupancy = self.occupancy_for_mover(body);
-        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
-        let sealed = self.world.sealed_grid.as_ref()?;
+        let field = match kept.or_else(|| self.cached_mover_wave(body, mover.hex)) {
+            Some(field) => field,
+            None => {
+                let occupancy = self.occupancy_for_mover(body);
+                // Спуск читает только расстояния до цели: дальше неё волна не нужна.
+                std::sync::Arc::new(self.walker_pass_field_bounded(
+                    body,
+                    sealed,
+                    mover.hex,
+                    Bound::Target(target),
+                    &occupancy,
+                ))
+            }
+        };
         let path = field.path_to(sealed, target)?;
         if path.is_empty() {
             return None;
@@ -872,8 +943,7 @@ impl GameScene {
         let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
         let anchor = Vec3::from_array(self.try_body(other)?.position);
-        let occupancy = self.occupancy_for_mover(body);
-        let field = self.walker_pass_field(body, sealed, mover.hex, &occupancy);
+        let field = self.mover_wave(body, mover.hex)?;
         let distance =
             |hex: usize| Vec3::from_array(sealed.hexes[hex].center).distance_squared(anchor);
         // Все гексы, которых поле вообще достигает. Лимит ОД применяет `MovingBody::start` позже, как для клика игрока: маршрут может быть длиннее очков хода и проходится, сколько хватит.

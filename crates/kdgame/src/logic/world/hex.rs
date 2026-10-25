@@ -208,31 +208,53 @@ pub fn size_shell(x: usize, y: usize, rings: usize) -> Vec<(usize, usize)> {
 /// Порядок — порядок проверки в `sub_55AD30` (цепочка `&&`, первая отказавшая клетка обрывает проверку).
 #[must_use]
 pub fn hull_strip(x: usize, y: usize, dir: usize, rings: usize) -> Vec<Option<(usize, usize)>> {
+    let (cells, len) = hull_strip_cells(x, y, dir, rings);
+    cells[..len].to_vec()
+}
+
+/// [`hull_strip`] без выделения памяти: клетки в массиве и их число (1, 3 или 5). Волна проходимости зовёт это на каждый шаг каждого гекса — `Vec` на шаг был заметной долей хода ИИ машин.
+#[must_use]
+pub fn hull_strip_cells(
+    x: usize,
+    y: usize,
+    dir: usize,
+    rings: usize,
+) -> ([Option<(usize, usize)>; 5], usize) {
     let offset = |dx: i32, dy: i32| {
         let nx = x as i64 + i64::from(dx);
         let ny = y as i64 + i64::from(dy);
         (nx >= 0 && ny >= 0).then_some((nx as usize, ny as usize))
     };
     let dir = dir % EDGES;
+    let mut cells = [None; 5];
     match rings {
-        0 => vec![Some((x, y))],
-        1 => [(dir + EDGES - 1) % EDGES, dir, (dir + 1) % EDGES]
-            .iter()
-            .map(|&d| {
+        0 => {
+            cells[0] = Some((x, y));
+            (cells, 1)
+        }
+        1 => {
+            for (cell, d) in
+                cells
+                    .iter_mut()
+                    .zip([(dir + EDGES - 1) % EDGES, dir, (dir + 1) % EDGES])
+            {
                 let (dx, dy) = NEIGHBOUR_OFFSETS[y & 1][d];
-                offset(dx, dy)
-            })
-            .collect(),
+                *cell = offset(dx, dy);
+            }
+            (cells, 3)
+        }
         _ => {
             let slot = |index: i32| ((index + 12) % 12) as usize;
             let dir2 = 2 * dir as i32;
-            [dir2 - 2, dir2 - 1, dir2, dir2 + 1, dir2 + 2]
-                .iter()
-                .map(|&index| {
-                    let (dx, dy) = SECOND_RING_OFFSETS[y & 1][slot(index)];
-                    offset(dx, dy)
-                })
-                .collect()
+            for (cell, index) in
+                cells
+                    .iter_mut()
+                    .zip([dir2 - 2, dir2 - 1, dir2, dir2 + 1, dir2 + 2])
+            {
+                let (dx, dy) = SECOND_RING_OFFSETS[y & 1][slot(index)];
+                *cell = offset(dx, dy);
+            }
+            (cells, 5)
         }
     }
 }
@@ -333,15 +355,23 @@ pub fn seal_solid_hexes(grid: &mut Grid) {
 /// путём сквозь стену (оба ревьюера отметили неоднозначность сырой/запечатанной как главный остаточный риск).
 ///
 /// Только `Deref` (без `DerefMut`): сквозь него запечатанные цены не изменить, так что запечатка не может быть молча сломана; исходную [`Grid`] правят ДО запечатки. [`Grid::parse`] по-прежнему возвращает голую сетку (парсер привязан к файлу для своих тестов и оракула).
-#[derive(Debug, Clone, PartialEq)]
-pub struct SealedGrid(Grid);
+///
+/// Вторым полем — счётчик правок цен ([`SealedGrid::revision`]): кеш волн ИИ узнаёт по нему, что рёбра менялись. В сравнение не входит (равны сетки с равными клетками).
+#[derive(Debug, Clone)]
+pub struct SealedGrid(Grid, u64);
+
+impl PartialEq for SealedGrid {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
 
 impl SealedGrid {
     /// Применяет [`seal_solid_hexes`] к `grid` и возвращает ручку, чей ТИП записывает, что проход шёл.
     #[must_use]
     pub fn seal(mut grid: Grid) -> Self {
         seal_solid_hexes(&mut grid);
-        SealedGrid(grid)
+        SealedGrid(grid, 0)
     }
 
     /// Снимает различие запечатанной/сырой и отдаёт обычную [`Grid`]: для вызывающего, которому надо хранить обе формы или отдать запечатанные данные коду старше этого типа.
@@ -354,7 +384,14 @@ impl SealedGrid {
     /// Доступ на запись для ЕДИНСТВЕННОЙ мутации, которую оригинал делает над уже запечатанными данными клеток: `sub_437170` (`0x437170`) переписывает шесть цен рёбер гекса при каждой смене состояния двери или лифта, давно после запечатки загрузчика
     /// (запечатка — загрузочный проход, не инвариант движка). Именованный метод, а не `DerefMut`: это путь двери ([`crate::logic::doors::write_edges`]), а не общий доступ, который молча сломал бы запечатку.
     pub fn door_edges_mut(&mut self) -> &mut Grid {
+        self.1 += 1;
         &mut self.0
+    }
+
+    /// Сколько раз брали [`Self::door_edges_mut`]: единственный путь, которым цены рёбер меняются после запечатки. Равенство счётчиков двух чтений одной сетки значит «рёбра те же».
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.1
     }
 }
 

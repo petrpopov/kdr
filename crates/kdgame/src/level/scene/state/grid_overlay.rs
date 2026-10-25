@@ -368,6 +368,35 @@ impl World {
             return Vec::new();
         };
         let mut occupancy = vec![None; grid.hexes.len()];
+        self.for_each_occupied_hex(|hex, index| {
+            let Some(slot) = occupancy.get_mut(hex) else {
+                return;
+            };
+            // Первый писатель побеждает на гексе, который как-то делят два тела (инвариант корпуса «не бывает», но паниковать нельзя): любой оккупант всё равно блокирует гекс, а это единственное свойство, которое читает залив `compute`. Два больших транспорта в трёх клетках друг от друга делят кольца клеток — случай обычный, и `sub_55B580` оригинала разрешает его так же, перезаписью.
+            if slot.is_none() {
+                *slot = Some(index);
+            }
+        });
+        occupancy
+    }
+
+    /// Занятые клетки списком пар `(гекс, номер тела)` в порядке обхода — то, из чего [`Self::occupancy_by_hex`] строит карту (первый писатель на гексе побеждает). Короткая (сотни пар на карту в десятки тысяч гексов): кеш волн ИИ сверяет по ней занятость, не строя плотную карту.
+    #[must_use]
+    pub(in crate::level::scene) fn occupancy_cells(&self) -> Vec<(u32, u32)> {
+        let mut cells = Vec::new();
+        self.for_each_occupied_hex(|hex, index| {
+            if let Ok(hex) = u32::try_from(hex) {
+                cells.push((hex, index));
+            }
+        });
+        cells
+    }
+
+    /// Обход ВСЕХ пар «клетка — тело», в порядке реестра и габарита; общее для [`Self::occupancy_by_hex`] и [`Self::occupancy_cells`], чтобы карта и сигнатура не разошлись.
+    fn for_each_occupied_hex(&self, mut visit: impl FnMut(usize, u32)) {
+        let Some(grid) = self.grid.as_ref() else {
+            return;
+        };
         // Обход УЗКИЙ — только тела, стоящие на карте сами. `[ДИЗ 0x517367: test byte ptr [esi+0xa], 1]`: покадровая синхронизация (`sub_50FC80` → `sub_517360`) пишет тело в клетку сетки (`sub_547930`) только при бите `0x10000` (`registry::PLACE_ON_MAP`; байт `+0xA` — третий байт слова `+8`, бит 0 = бит 16 слова). Пассажир внутри носителя несёт `0x20000` и клетку НЕ занимает — раньше занимал, потому что обход был широким. Широкий [`GameScene::bodies`] (`ANY_PLACE`) вернул чей-то рефакторинг, и севший в машину боец снова держал прежнюю клетку (`a_passenger_inside_a_carrier_stops_holding_its_own_cell`). Узкий обход — [`GameScene::bodies_on_map`].
         for (index, placement) in self
             .entities
@@ -384,15 +413,8 @@ impl World {
                 continue;
             }
             for hex in GameScene::footprint_hexes(grid, placement) {
-                let Some(slot) = occupancy.get_mut(hex) else {
-                    continue;
-                };
-                // Первый писатель побеждает на гексе, который как-то делят два тела (инвариант корпуса «не бывает», но паниковать нельзя): любой оккупант всё равно блокирует гекс, а это единственное свойство, которое читает залив `compute`. Два больших транспорта в трёх клетках друг от друга делят кольца клеток — случай обычный, и `sub_55B580` оригинала разрешает его так же, перезаписью.
-                if slot.is_none() {
-                    *slot = Some(index as u32);
-                }
+                visit(hex, index as u32);
             }
         }
-        occupancy
     }
 }

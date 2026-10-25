@@ -37,7 +37,8 @@ pub(in crate::level::scene) use self::input::{
 };
 mod world;
 pub(in crate::level::scene) use self::world::{
-    CharacterOutbox, ClipOrder, EliminateEvent, MovementState, World, WorldObjects,
+    CharacterOutbox, ClipOrder, EliminateEvent, MovementState, PatrolField, WaveKey, World,
+    WorldObjects,
 };
 mod voices;
 pub(in crate::level::scene) use self::voices::{AudioOut, Voices};
