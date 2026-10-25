@@ -1717,3 +1717,39 @@ fn the_held_loading_frame_gets_a_blurred_backdrop_only_when_the_key_is_on() {
     let frame = gpu_scene::loading_frame_ui_in(blurred, &canvas, 800, 600, 1);
     assert_eq!(frame.quads.len(), 1);
 }
+
+/// Кадр ролика как интерфейсный слой: байты RGBA те же, что давала перекладка по пикселю; тот же кадр подряд отдаёт ТОТ ЖЕ `Arc` картинки (проход не заливает его заново), другой — новый.
+#[test]
+fn the_movie_frame_layer_keeps_its_bytes_and_reuses_an_unchanged_picture() {
+    let mut canvas = Canvas::new(5, 3);
+    for (index, pixel) in canvas.px.iter_mut().enumerate() {
+        let i = index as u32;
+        *pixel = (i * 17 % 256) << 24 | (i * 29 % 256) << 16 | (i * 53 % 256) << 8 | (i * 97 % 256);
+    }
+    let mut cache = None;
+    let first = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600);
+    let expected: Vec<u8> = canvas
+        .px
+        .iter()
+        .flat_map(|&argb| {
+            [
+                (argb >> 16) as u8,
+                (argb >> 8) as u8,
+                argb as u8,
+                (argb >> 24) as u8,
+            ]
+        })
+        .collect();
+    assert_eq!(first.textures[0].image.rgba, expected);
+    let again = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600);
+    assert!(std::sync::Arc::ptr_eq(
+        &first.textures[0].image,
+        &again.textures[0].image
+    ));
+    canvas.px[7] ^= 0x0001_0000;
+    let changed = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600);
+    assert!(!std::sync::Arc::ptr_eq(
+        &first.textures[0].image,
+        &changed.textures[0].image
+    ));
+}

@@ -234,6 +234,8 @@ pub(in crate::level::scene) struct ShellState {
     /// Это оверлей, а не [`SceneCmd::Switch`]: пересборка сбросила бы живое состояние (трупы, двери, спавн),
     /// а поднимается он изнутри [`GameScene::pump_campaign`], где сцена себя заменить не может.
     pub(in crate::level::scene) movie: Option<FilmScene>,
+    /// Последний собранный интерфейсный кадр ролика ([`super::super::gpu_scene::movie_frame_ui`]).
+    pub(in crate::level::scene) movie_ui_cache: Option<super::super::gpu_scene::MovieUiCache>,
     /// Уход на карту-заглушку, отложенный до конца её ролика ([`crate::level::scene::transit_map`]): ролик играет над ЭТОЙ картой, уход — в кадре, где он кончился.
     pub(in crate::level::scene) transit_departure:
         Option<super::super::transit_map::TransitDeparture>,

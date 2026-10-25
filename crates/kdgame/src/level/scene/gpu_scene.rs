@@ -613,7 +613,9 @@ impl GameScene {
         // Собирается здесь по той же причине заимствования: `&mut self.world.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
         let interface_overlay = match (film_frame, self.shell.loading_hold.as_ref()) {
             // HiDPI: оба слоя в логическом холсте; умножение квадов — в ui_pass.
-            (Some(canvas), _) => movie_frame_ui(&canvas, ui_w, ui_h),
+            (Some(canvas), _) => {
+                movie_frame_ui(&mut self.shell.movie_ui_cache, &canvas, ui_w, ui_h)
+            }
             // Экран загрузки ещё в списке форм: он и есть весь интерфейс кадра, лёг туда же, куда его показывал экран загрузки.
             (None, Some(hold)) => loading_frame_ui(hold.canvas(), ui_w, ui_h, self.input.ui_scale),
             (None, None) => self.interface_overlay(ui_w, ui_h),
@@ -874,16 +876,36 @@ impl Scene for DiagnosticScene {
 /// Текстура ЭФЕМЕРНАЯ (`super::ui_pass::EPHEMERAL_KEY_PREFIX`): контент свой каждый кадр, слот кеша один — иначе плеер застрял бы на первом кадре.
 /// Не общий путь «CPU-канвас на GPU-сцену»: такой слой у уровня один — плёнка в [`ShellState::movie`].
 pub(in crate::level::scene) fn movie_frame_ui(
+    cache: &mut Option<MovieUiCache>,
     canvas: &Canvas,
     width: u32,
     height: u32,
 ) -> crate::level::ui::UiFrame {
     let (x, y, w, h) = skin_ui::scene::VideoWidget::fit(true, width, height, canvas.w, canvas.h);
-    canvas_quad_ui(
-        canvas,
-        "movie-frame",
-        [x as i32, y as i32, (x + w) as i32, (y + h) as i32],
-    )
+    let dst = [x as i32, y as i32, (x + w) as i32, (y + h) as i32];
+    // Ролик идёт 25 кадров в секунду, а интерфейс собирается чаще: тот же кадр не перекладывается и не заливается заново (`UiPass::set_frame` узнаёт тот же `Arc` картинки).
+    if let Some(held) = cache
+        .as_ref()
+        .filter(|held| held.dst == dst && held.size == (canvas.w, canvas.h) && held.px == canvas.px)
+    {
+        return held.frame.clone();
+    }
+    let frame = canvas_quad_ui(canvas, "movie-frame", dst);
+    *cache = Some(MovieUiCache {
+        px: canvas.px.clone(),
+        size: (canvas.w, canvas.h),
+        dst,
+        frame: frame.clone(),
+    });
+    frame
+}
+
+/// Последний собранный кадр ролика с тем, из чего он собран ([`movie_frame_ui`]).
+pub(in crate::level::scene) struct MovieUiCache {
+    px: Vec<u32>,
+    size: (u32, u32),
+    dst: [i32; 4],
+    frame: crate::level::ui::UiFrame,
 }
 
 /// Последний кадр экрана загрузки ([`crate::shell::loading_screen::LoadingHold`]) как интерфейсный слой — ТЕМ ЖЕ вьюпортом, каким его показывал презентер (родной размер или целый множитель, [`crate::shell::loading_screen::loading_viewport_mode`]): иначе снятие экрана двинуло бы картинку на кадр.
@@ -948,14 +970,11 @@ pub(in crate::level::scene) fn loading_frame_ui_in(
 
 /// Один непрозрачный quad с CPU-холстом в прямоугольнике `dst` логического холста; текстура эфемерная (ключ с [`crate::level::ui_pass::EPHEMERAL_KEY_PREFIX`]).
 fn canvas_quad_ui(canvas: &Canvas, name: &str, dst: [i32; 4]) -> crate::level::ui::UiFrame {
-    let mut rgba = Vec::with_capacity(canvas.px.len() * 4);
-    for &argb in &canvas.px {
-        rgba.extend_from_slice(&[
-            (argb >> 16) as u8,
-            (argb >> 8) as u8,
-            argb as u8,
-            (argb >> 24) as u8,
-        ]);
+    // ARGB (`0xAARRGGBB`) -> байты R, G, B, A: два канала меняются местами, остальные остаются; без ветвлений, цикл векторизуется.
+    let mut rgba = vec![0u8; canvas.px.len() * 4];
+    for (out, &argb) in rgba.chunks_exact_mut(4).zip(&canvas.px) {
+        let swapped = (argb & 0xFF00_FF00) | ((argb >> 16) & 0xFF) | ((argb & 0xFF) << 16);
+        out.copy_from_slice(&swapped.to_le_bytes());
     }
     let Ok(image) = DecodedTexture::new(canvas.w, canvas.h, rgba) else {
         return crate::level::ui::UiFrame::default();

@@ -431,6 +431,8 @@ pub struct UiBuilder<'a> {
     resources: &'a UiResources,
     frame: UiFrame,
     slots: BTreeMap<String, usize>,
+    /// Слот атласа гарнитуры по её имени: на попадании ни строки `font:<face>`, ни аллокации (строка кадра зовёт это на каждый абзац и глиф).
+    font_slots: BTreeMap<String, usize>,
     /// Картинки и гарнитуры, которых виджет просил, а в кэше не было — чтобы вызывающий сообщил один раз, а не рисовал молча ничего.
     missing: BTreeSet<String>,
 }
@@ -442,6 +444,7 @@ impl<'a> UiBuilder<'a> {
             resources,
             frame: UiFrame::default(),
             slots: BTreeMap::new(),
+            font_slots: BTreeMap::new(),
             missing: BTreeSet::new(),
         }
     }
@@ -468,6 +471,16 @@ impl<'a> UiBuilder<'a> {
             image: Arc::clone(image),
         });
         self.slots.insert(key.to_owned(), index);
+        index
+    }
+
+    /// Слот атласа гарнитуры `face` ([`font_key`]), с кэшем по имени: повторный вызов за кадр не аллоцирует.
+    fn font_slot(&mut self, face: &str, atlas: &Arc<DecodedTexture>) -> usize {
+        if let Some(index) = self.font_slots.get(face) {
+            return *index;
+        }
+        let index = self.slot(&font_key(face), atlas);
+        self.font_slots.insert(face.to_owned(), index);
         index
     }
 
@@ -597,8 +610,7 @@ impl<'a> UiBuilder<'a> {
             return None;
         };
         let font = Arc::clone(font);
-        let key = font_key(face);
-        let texture = self.slot(&key, &font.atlas);
+        let texture = self.font_slot(face, &font.atlas);
         let line_height = font.font.line_height as i32;
         let mut y = paragraph.y_offset;
         // ≙ `esi` в `sub_4BE3E0`: сколько знаков пройдено, считая пробелы между словами.
@@ -738,8 +750,7 @@ impl<'a> UiBuilder<'a> {
             return;
         };
         let font = Arc::clone(font);
-        let key = font_key(face);
-        let texture = self.slot(&key, &font.atlas);
+        let texture = self.font_slot(face, &font.atlas);
         for placed in font.font.layout_line(text, x, y) {
             let glyph = placed.glyph;
             let dst = [
@@ -973,7 +984,7 @@ impl<'a> UiBuilder<'a> {
             return;
         };
         let font = Arc::clone(font);
-        let texture = self.slot(&font_key(face), &font.atlas);
+        let texture = self.font_slot(face, &font.atlas);
         self.glyph(&font, texture, byte, box_x, box_y, pen, y, color, clip);
     }
 }

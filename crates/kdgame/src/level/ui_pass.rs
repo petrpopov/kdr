@@ -9,7 +9,7 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 use super::assets::DecodedTexture;
-use super::ui::{UiBlend, UiFrame};
+use super::ui::{UiBlend, UiFrame, UiQuad};
 
 /// Вершин на квад: два треугольника без индексов, как у любого другого квада этого рендерера.
 const VERTICES_PER_QUAD: usize = 6;
@@ -44,6 +44,24 @@ struct Run {
     vertices: u32,
 }
 
+/// Текстура слота кэша.
+struct SlotTexture {
+    texture: wgpu::Texture,
+    size: (u32, u32),
+    /// Только у эфемерных слотов ([`EPHEMERAL_KEY_PREFIX`]): чьё содержимое сейчас в `texture`. `Arc` держится, а не сравнивается по адресу, чтобы освобождённый и занятый заново адрес не выдал чужую картинку за прежнюю.
+    source: Option<Arc<DecodedTexture>>,
+}
+
+/// Входы, из которых собраны `vertices` и `runs`.
+#[derive(Default)]
+struct BuiltKey {
+    quads: Vec<UiQuad>,
+    mapping: Vec<usize>,
+    ui_scale: u32,
+    /// Пусто, пока ничего не собрано: первый кадр обязан собраться, даже если он пустой.
+    valid: bool,
+}
+
 /// Всё нужное, чтобы нарисовать интерфейс поверх готового кадра.
 pub struct UiPass {
     pipeline: Arc<wgpu::RenderPipeline>,
@@ -53,7 +71,13 @@ pub struct UiPass {
     viewport_bind_group: wgpu::BindGroup,
     /// Bind group'ы текстур по слотам; `slots` отображает ключ кадра в слот.
     bind_groups: Vec<wgpu::BindGroup>,
+    /// Текстура и источник каждого слота (параллельно `bind_groups`): эфемерному слоту нужно знать, что в нём лежит, чтобы не заливать то же самое снова.
+    slot_textures: Vec<SlotTexture>,
     slots: HashMap<String, usize>,
+    /// Индекс текстуры кадра -> слот; буфер живёт между кадрами, чтобы не аллоцировать каждый раз.
+    mapping: Vec<usize>,
+    /// Что лежит в `vertices`: по этому сравнивается следующий кадр, и совпавший не пересобирается и не заливается.
+    built: BuiltKey,
     vertex: wgpu::Buffer,
     capacity: usize,
     vertices: Vec<UiVertex>,
@@ -219,7 +243,10 @@ impl UiPass {
             uniform,
             viewport_bind_group,
             bind_groups: Vec::new(),
+            slot_textures: Vec::new(),
             slots: HashMap::new(),
+            mapping: Vec::new(),
+            built: BuiltKey::default(),
             vertex,
             capacity,
             vertices: Vec::with_capacity(capacity),
@@ -280,26 +307,50 @@ impl UiPass {
         ui_scale: u32,
     ) {
         // Индекс текстуры кадра -> слот кэша.
-        let mut mapping: Vec<usize> = Vec::with_capacity(frame.textures.len());
+        let mut mapping = std::mem::take(&mut self.mapping);
+        mapping.clear();
+        // Эфемерная текстура сменила содержимое: UV зависят от размера атласа, поэтому кадр надо собрать заново.
+        let mut refreshed = false;
         for texture in &frame.textures {
             let ephemeral = texture.key.starts_with(EPHEMERAL_KEY_PREFIX);
             let slot = match self.slots.get(&texture.key) {
                 Some(slot) if !ephemeral => *slot,
                 Some(slot) => {
-                    self.bind_groups[*slot] = upload(
-                        device,
-                        queue,
-                        &self.texture_layout,
-                        &self.sampler,
-                        &texture.key,
-                        &texture.image,
-                        self.srgb_target,
-                    );
+                    let held = &mut self.slot_textures[*slot];
+                    let same = held
+                        .source
+                        .as_ref()
+                        .is_some_and(|source| Arc::ptr_eq(source, &texture.image));
+                    if !same {
+                        refreshed = true;
+                        let size = (texture.image.width.max(1), texture.image.height.max(1));
+                        if held.size == size {
+                            // Тот же размер (кадр ролика): перезаливаем в готовую текстуру, bind group остаётся.
+                            write_image(queue, &held.texture, &texture.image);
+                            held.source = Some(Arc::clone(&texture.image));
+                        } else {
+                            let (new_texture, bind_group) = upload(
+                                device,
+                                queue,
+                                &self.texture_layout,
+                                &self.sampler,
+                                &texture.key,
+                                &texture.image,
+                                self.srgb_target,
+                            );
+                            *held = SlotTexture {
+                                texture: new_texture,
+                                size,
+                                source: Some(Arc::clone(&texture.image)),
+                            };
+                            self.bind_groups[*slot] = bind_group;
+                        }
+                    }
                     *slot
                 }
                 None => {
                     let slot = self.bind_groups.len();
-                    let bind_group = upload(
+                    let (new_texture, bind_group) = upload(
                         device,
                         queue,
                         &self.texture_layout,
@@ -309,12 +360,35 @@ impl UiPass {
                         self.srgb_target,
                     );
                     self.bind_groups.push(bind_group);
+                    self.slot_textures.push(SlotTexture {
+                        texture: new_texture,
+                        size: (texture.image.width.max(1), texture.image.height.max(1)),
+                        source: ephemeral.then(|| Arc::clone(&texture.image)),
+                    });
                     self.slots.insert(texture.key.clone(), slot);
+                    refreshed |= ephemeral;
                     slot
                 }
             };
             mapping.push(slot);
         }
+
+        // Те же квады на тех же слотах при том же множителе: вершины и `runs` уже верны, сборку и заливку пропускаем (меню и HUD стоят неподвижно большую часть времени).
+        let unchanged = self.built.valid
+            && !refreshed
+            && self.built.ui_scale == ui_scale
+            && self.built.mapping == mapping
+            && self.built.quads == frame.quads;
+        if unchanged {
+            self.mapping = mapping;
+            self.set_viewport(queue, width, height);
+            return;
+        }
+        self.built.quads.clear();
+        self.built.quads.extend_from_slice(&frame.quads);
+        self.built.mapping.clone_from(&mapping);
+        self.built.ui_scale = ui_scale;
+        self.built.valid = true;
 
         self.vertices.clear();
         self.runs.clear();
@@ -384,6 +458,12 @@ impl UiPass {
         if !self.vertices.is_empty() {
             queue.write_buffer(&self.vertex, 0, bytemuck::cast_slice(&self.vertices));
         }
+        self.mapping = mapping;
+        self.set_viewport(queue, width, height);
+    }
+
+    /// Единый вьюпорт интерфейса в uniform; пишется только при смене размера кадра.
+    fn set_viewport(&mut self, queue: &wgpu::Queue, width: u32, height: u32) {
         if self.viewport != (width, height) {
             self.viewport = (width, height);
             queue.write_buffer(
@@ -430,7 +510,7 @@ fn upload(
     key: &str,
     image: &DecodedTexture,
     srgb_target: bool,
-) -> wgpu::BindGroup {
+) -> (wgpu::Texture, wgpu::BindGroup) {
     let size = wgpu::Extent3d {
         width: image.width.max(1),
         height: image.height.max(1),
@@ -453,25 +533,9 @@ fn upload(
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    if !image.rgba.is_empty() {
-        queue.write_texture(
-            wgpu::ImageCopyTexture {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &image.rgba,
-            wgpu::ImageDataLayout {
-                offset: 0,
-                bytes_per_row: Some(image.width.max(1) * 4),
-                rows_per_image: Some(image.height.max(1)),
-            },
-            size,
-        );
-    }
+    write_image(queue, &texture, image);
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(key),
         layout,
         entries: &[
@@ -484,5 +548,33 @@ fn upload(
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
         ],
-    })
+    });
+    (texture, bind_group)
+}
+
+/// Заливает пиксели картинки в готовую текстуру такого же размера.
+fn write_image(queue: &wgpu::Queue, texture: &wgpu::Texture, image: &DecodedTexture) {
+    if image.rgba.is_empty() {
+        return;
+    }
+    let size = wgpu::Extent3d {
+        width: image.width.max(1),
+        height: image.height.max(1),
+        depth_or_array_layers: 1,
+    };
+    queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &image.rgba,
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(image.width.max(1) * 4),
+            rows_per_image: Some(image.height.max(1)),
+        },
+        size,
+    );
 }

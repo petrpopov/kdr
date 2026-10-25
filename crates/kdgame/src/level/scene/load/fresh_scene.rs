@@ -283,6 +283,7 @@ impl GameScene {
             pending_level_change: None,
             // Уровень не открывается с поднятым сюжетным роликом; поднимает `movie()`.
             movie: None,
+            movie_ui_cache: None,
             // Ролик перед заглушкой поднимает только переход ([`GameScene::defer_behind_transit_film`]).
             transit_departure: None,
             // Ролик заглушки ещё не показывали.
