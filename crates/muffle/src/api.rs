@@ -429,7 +429,10 @@ mod tests {
             .expect("audio engine starts");
             assert!(Sound::with(|_| ()).is_some(), "в самом подъёме звук виден");
         });
-        assert!(Sound::is_initialized(), "обращение обязано дождаться подъёма");
+        assert!(
+            Sound::is_initialized(),
+            "обращение обязано дождаться подъёма"
+        );
         assert!(Sound::with(|_| ()).is_some());
         Sound::shutdown();
         assert!(!Sound::is_initialized());

@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// Куда под корнем игры материализуются записи паков: точечный каталог рядом с `kdrport_logs/`/`saves/` движка — не индексируется и не перечисляется.
+mod prefetch;
+
 const CACHE_DIR_NAME: &str = ".kdrport_cache";
 
 /// Девелоперская распаковка паков ремастера. Не источник VFS оригинала (в стоковой установке её нет) и здесь тоже намеренно не источник.
@@ -116,9 +118,7 @@ impl Assets {
             let results: Vec<_> = jobs
                 .into_par_iter()
                 .map(|(at, path)| {
-                    let reader = path
-                        .to_str()
-                        .map(mll_fs::PakReader::open_lazy_known);
+                    let reader = path.to_str().map(mll_fs::PakReader::open_lazy_known);
                     (at, path, reader)
                 })
                 .collect();
@@ -279,36 +279,7 @@ impl Assets {
     ///
     /// Кэш раскладывается по пакам (`<кэш>/<метка пака>/<имя>`): одно логическое имя из разных паков (Data и мод) — разные файлы, и включение/выключение мода не подсовывает чужую копию.
     fn materialize(&self, normalized: &str, tag: &str) -> Option<PathBuf> {
-        let target = self.cache_dir.join(tag).join(normalized);
-        if target.is_file() {
-            return Some(target);
-        }
-        let bytes = self.system.read(&mll_fs::FsPath::new(normalized)).ok()?;
-        let parent = target.parent()?;
-        fs::create_dir_all(parent).ok()?;
-        // Имя черновика уникально на ВЫЗОВ, а не на процесс: потоки одного процесса (тесты,
-        // загрузка) извлекают тот же файл одновременно, и общий черновик один поток переименовывал,
-        // пока другой его ещё писал, — читатель получал обрезанный файл (первый прогон тестов на
-        // свежей распаковке 2.05: `gigamarket.grid` «не разбирается»).
-        static NEXT_STAGING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let staging = target.with_file_name(format!(
-            "{}.part-{}-{}",
-            target.file_name()?.to_string_lossy(),
-            std::process::id(),
-            NEXT_STAGING.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        if fs::write(&staging, &bytes).is_err() {
-            let _ = fs::remove_file(&staging);
-            return None;
-        }
-        // Конкурентный извлекатель мог выиграть гонку; в любом случае цель теперь существует.
-        if fs::rename(&staging, &target).is_err() {
-            let _ = fs::remove_file(&staging);
-            if !target.is_file() {
-                return None;
-            }
-        }
-        Some(target)
+        materialize_in(&self.system, &self.cache_dir, normalized, tag).map(|(path, _)| path)
     }
 
     /// Определение экрана `scripts/interface/<Name>.txt` — путь, который `sub_48A730` строит из собственного префикса `"scripts/interface/"` фабрики и суффикса `".txt"`. Разрешается через VFS-индекс, а не прямым соединением каталога: десять экранов движка шипятся ТОЛЬКО в паке `datavz` (среди них `PanicScreen.txt`, к тому же в `Scripts/Interface/` с заглавной `I`), прямое соединение их не видит. Из-за этого `FormMgr::enter_panic` считался заблокированным на «`PanicScreen.txt` нет в паках КДР» — он есть, это соединение и создавало видимость отсутствия.
@@ -413,14 +384,16 @@ impl Assets {
 
     /// Все скрипты звука `.seng` из VFS как `(логический путь, текст)` по порядку путей. Оригинал скрипты звука по имени не называет: `sub_4F21C0` обходит список каталога и берёт каждую запись с расширением `".seng"`. Здесь — по индексу (список каталога порта), ограниченному `Scripts/Sound/`: без префикса дисковый оверлей (сам рабочий каталог) выдал бы каждый скрипт ВТОРОЙ раз под написанием своего подкаталога, а движок сканирует один каталог, не дерево.
     #[must_use]
-    #[cfg_attr(not(any(test, feature = "internals")), expect(dead_code, reason = "для тестов"))]
+    #[cfg_attr(
+        not(any(test, feature = "internals")),
+        expect(dead_code, reason = "для тестов")
+    )]
     pub fn sound_scripts(&self) -> Vec<(String, String)> {
         self.sound_scripts_reader()()
     }
 
     /// То же, что [`Self::sound_scripts`], но чтение отложено в `Send`-замыкание: список путей и
     /// источник файлов снимаются сразу, сами файлы читает тот, кто позовёт замыкание (фоновый подъём звука).
-    #[must_use]
     pub fn sound_scripts_reader(&self) -> impl FnOnce() -> Vec<(String, String)> + Send {
         let mut logical: Vec<String> = self
             .index
@@ -794,8 +767,54 @@ fn drop_legacy_flat_cache(cache: &Path) {
     }
 }
 
+/// Тело [`Assets::materialize`] без `Assets`: так же его зовёт фоновое упреждающее чтение ([`Prefetch`]). Второй элемент — извлекали ли файл сейчас (`false`: он уже лежал в кэше).
+fn materialize_in(
+    system: &mll_fs::System,
+    cache_dir: &Path,
+    normalized: &str,
+    tag: &str,
+) -> Option<(PathBuf, bool)> {
+    let target = cache_dir.join(tag).join(normalized);
+    if target.is_file() {
+        return Some((target, false));
+    }
+    let bytes = system.read(&mll_fs::FsPath::new(normalized)).ok()?;
+    let parent = target.parent()?;
+    fs::create_dir_all(parent).ok()?;
+    // Имя черновика уникально на ВЫЗОВ, а не на процесс: потоки одного процесса (тесты,
+    // загрузка) извлекают тот же файл одновременно, и общий черновик один поток переименовывал,
+    // пока другой его ещё писал, — читатель получал обрезанный файл (первый прогон тестов на
+    // свежей распаковке 2.05: `gigamarket.grid` «не разбирается»).
+    static NEXT_STAGING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let staging = target.with_file_name(format!(
+        "{}.part-{}-{}",
+        target.file_name()?.to_string_lossy(),
+        std::process::id(),
+        NEXT_STAGING.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    if fs::write(&staging, &bytes).is_err() {
+        let _ = fs::remove_file(&staging);
+        return None;
+    }
+    // Конкурентный извлекатель мог выиграть гонку; в любом случае цель теперь существует.
+    if fs::rename(&staging, &target).is_err() {
+        let _ = fs::remove_file(&staging);
+        if !target.is_file() {
+            return None;
+        }
+    }
+    Some((target, true))
+}
+
 /// Корень кэша материализации: `<base>/.kdrport_cache`, когда корень игры доступен для записи, иначе временный каталог машины (установка только для чтения всё равно получает работающий VFS).
 fn cache_root_for(base: &Path) -> PathBuf {
+    // `KDR_CACHE_DIR` — отдельный каталог кэша (замеры первой распаковки на чистом кэше, не трогая настоящий); пусто или недоступно — обычный порядок.
+    if let Some(custom) = std::env::var_os("KDR_CACHE_DIR").filter(|v| !v.is_empty()) {
+        let custom = PathBuf::from(custom);
+        if fs::create_dir_all(&custom).is_ok() {
+            return custom;
+        }
+    }
     let preferred = base.join(CACHE_DIR_NAME);
     if fs::create_dir_all(&preferred).is_ok() {
         drop_legacy_flat_cache(&preferred);

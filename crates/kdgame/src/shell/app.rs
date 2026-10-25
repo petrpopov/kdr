@@ -170,7 +170,12 @@ fn no_audio_device() -> bool {
 /// Собственно подъём аудио — отдельно от [`start_audio`], чтобы тест мог поднять тот же путь на `CaptureBackend` (без устройства вывода) и увидеть применение громкостей.
 #[cfg(test)]
 fn bring_audio_up(backend: Box<dyn muffle::Backend>, assets: &Assets, config: &SystemConfig) {
-    bring_audio_up_with(backend, assets.file_source(), assets.sound_scripts(), config);
+    bring_audio_up_with(
+        backend,
+        assets.file_source(),
+        assets.sound_scripts(),
+        config,
+    );
 }
 
 /// [`bring_audio_up`] по готовым частям (файловый источник и тексты скриптов) — их можно снять в одном потоке, а поднять в другом.
@@ -297,6 +302,8 @@ pub fn run() -> i32 {
     crate::core::config::enable_writes();
     let assets = Rc::new(Assets::new(base));
     crate::core::boot_clock::mark("assets (vfs) ready");
+    // Таблицы, шрифты, экраны и их картинки (и файлы `-level`) читаются заранее в фоне, пока идут разбор кампании, подъём звука и окно ([`Assets::prefetch_startup`]).
+    assets.prefetch_startup(options.level.as_deref());
     // Игра определяется по данным один раз (при построении VFS) и становится игрой запуска.
     eprintln!("kdrport: {}", assets.game_detection().describe());
     crate::core::game_dir::set_game_kind(assets.game());
