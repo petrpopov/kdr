@@ -389,10 +389,8 @@ pub fn run_scenes<S: SoundPlayer>(
         sound,
         policy,
         gfx: None,
-        last: Instant::now(),
-        limiter: crate::frame_limiter::FrameLimiter::new(),
-        epoch: Instant::now(),
-        logic_stamp: None,
+        clock: None,
+        show_pending: std::cell::Cell::new(false),
         input: InputRouter::new(policy.initial_size, policy.logical_canvas),
         surface_state: SurfaceState::new(policy.initial_size),
         on_shutdown: Some(Box::new(on_shutdown)),
@@ -539,13 +537,10 @@ struct SceneRuntime<S> {
     sound: S,
     policy: WindowPolicy,
     gfx: Option<Gfx>,
-    last: Instant,
-    /// Ограничитель кадров оригинала (`sub_4AF4A0`): спит в конце кадра, если частота выше 100 кадров/с.
-    limiter: crate::frame_limiter::FrameLimiter,
-    /// Начало отсчёта часов логики для `limiter`.
-    epoch: Instant,
-    /// Часы начала логики прошлого кадра (секунды от `epoch`); `None` до первого кадра.
-    logic_stamp: Option<f64>,
+    /// Часы тиков: логика идёт фиксированным шагом ограничителя оригинала (100/с), показ — не чаще экрана. Создаются вместе с окном (частота экрана известна только ему).
+    clock: Option<crate::tick_clock::TickClock>,
+    /// Кадр GPU-сцены нужно показать на ближайшем тике вне очереди (размер, возврат окна, событие сцены): отдельной перерисовки для GPU-сцены нет, иначе она продвинула бы состояние тел лишний раз.
+    show_pending: std::cell::Cell<bool>,
     input: InputRouter,
     surface_state: SurfaceState,
     /// Taken (and run) exactly once from [`ApplicationHandler::exiting`]. See [`run_scenes`].
@@ -602,6 +597,15 @@ struct UnseenTarget {
 
 impl<S: SoundPlayer> SceneRuntime<S> {
     fn request_redraw(&self) {
+        if matches!(self.driver.scene(), SceneNode::Gpu(_)) {
+            self.show_pending.set(true);
+            return;
+        }
+        self.redraw_now();
+    }
+
+    /// Перерисовка сразу (холст: событие; любая сцена: показ по расписанию тиков).
+    fn redraw_now(&self) {
         if self.surface_state.drawable() && !self.occluded {
             if let Some(g) = &self.gfx {
                 self.redraw_ours.set(true);
@@ -617,7 +621,8 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         }
     }
 
-    fn apply(&mut self, cmd: SceneCmd, el: &ActiveEventLoop) {
+    /// `from_tick` — команда пришла от тика: перерисовку решает расписание ([`crate::tick_clock::TickClock`]), а не каждый тик; смена сцены просит показ на ближайшем тике. Команда от события: холст перерисовывается сразу (меню отзывчиво), GPU-сцена ждёт расписания (отдельный кадр продвинул бы состояние тел лишний раз).
+    fn apply(&mut self, cmd: SceneCmd, el: &ActiveEventLoop, from_tick: bool) {
         if matches!(cmd, SceneCmd::Quit) {
             el.exit();
             return;
@@ -627,7 +632,13 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             if switched {
                 self.input.on_scene_switch();
             }
-            self.request_redraw();
+            if from_tick {
+                if switched {
+                    self.show_pending.set(true);
+                }
+            } else if matches!(self.driver.scene(), SceneNode::Canvas(_)) {
+                self.redraw_now();
+            }
         }
         self.apply_cursor();
     }
@@ -795,7 +806,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             SceneNode::Canvas(scene) => scene.on_event(event, ctx),
             SceneNode::Gpu(scene) => scene.on_event(event, ctx),
         });
-        self.apply(cmd, el);
+        self.apply(cmd, el, false);
     }
 
     fn tick(&mut self, dt: Duration, el: &ActiveEventLoop) {
@@ -803,7 +814,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             SceneNode::Canvas(scene) => scene.tick(dt, ctx),
             SceneNode::Gpu(scene) => scene.tick(dt, ctx),
         });
-        self.apply(cmd, el);
+        self.apply(cmd, el, true);
     }
 
     fn input_target(&self) -> InputTarget {
@@ -1186,6 +1197,21 @@ pub fn last_window_state() -> Option<WindowState> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Потолок показа, Гц: `KDR_PRESENT_HZ` (для замеров), иначе частота текущего монитора, иначе 60.
+fn present_rate_hz(window: Option<&Window>) -> f64 {
+    if let Some(hz) = std::env::var("KDR_PRESENT_HZ")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|hz| *hz >= 1.0)
+    {
+        return hz;
+    }
+    window
+        .and_then(Window::current_monitor)
+        .and_then(|m| m.refresh_rate_millihertz())
+        .map_or(60.0, |mhz| f64::from(mhz) / 1000.0)
+}
+
 fn note_window_state(window: &Window) {
     let state = if window.fullscreen().is_some() {
         None
@@ -1282,6 +1308,15 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
         self.log_video();
         self.cursor_applied = None;
         self.apply_cursor();
+        let refresh_hz = present_rate_hz(self.gfx.as_ref().map(|g| &*g.window));
+        eprintln!(
+            "kdrport loop: тик {}/с, потолок показа {refresh_hz:.1} Гц",
+            crate::tick_clock::TICK_RATE
+        );
+        self.clock = Some(crate::tick_clock::TickClock::new(
+            Instant::now(),
+            refresh_hz,
+        ));
         el.set_control_flow(winit::event_loop::ControlFlow::Poll);
     }
 
@@ -1395,6 +1430,11 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             WindowEvent::RedrawRequested => {
                 if !self.redraw_ours.replace(false) {
                     self.force_present();
+                    // GPU-сцене системная перерисовка (expose) кадр не строит: показ на ближайшем тике.
+                    if matches!(self.driver.scene(), SceneNode::Gpu(_)) {
+                        self.show_pending.set(true);
+                        return;
+                    }
                 }
                 self.present(el);
             }
@@ -1417,28 +1457,36 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        // Конец прошлого кадра оригинала: отрисовка уже была, теперь `Sleep` ограничителя (`sub_4AF4A0`, {ДИЗ 0x4AF4F0..0x4AF57C}).
-        // Под занавесом хода компьютера кадр пуст, и без него ход (считаемый кадрами) пролетал бы за доли секунды.
-        if let Some(stamp) = self.logic_stamp {
-            let sleep = self.limiter.end_frame(stamp);
-            if !sleep.is_zero() {
-                std::thread::sleep(sleep);
+        // Расписание тиков: фиксированный шаг ограничителя оригинала (`sub_4AF4A0`, порог 100/с), не зависящий от монитора и стоимости кадра.
+        // Под занавесом хода компьютера кадр пуст, и без ровного шага ход (считаемый кадрами) шёл бы с частотой экрана.
+        let Some(clock) = self.clock.as_mut() else {
+            return;
+        };
+        let plan = clock.poll(Instant::now());
+        if plan.ticks == 0 {
+            el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(clock.next_tick()));
+            return;
+        }
+        let show = plan.show | self.show_pending.replace(false);
+        for index in 0..plan.ticks {
+            if let Some(hook) = FRAME_HOOK.get() {
+                hook();
+            }
+            self.tick(crate::tick_clock::tick_period(), el);
+            if let Some(stats) = self.stats.as_mut() {
+                stats.tick();
+            }
+            let last = index + 1 == plan.ticks;
+            if last && show && !self.occluded {
+                // Кадр последнего тика показывается: сцена строит его в `RedrawRequested`.
+                self.redraw_now();
+            } else {
+                // Тик без показа — тот же расчёт кадра, но без проходов и поверхности.
+                self.advance_unseen();
             }
         }
-        let dt = self.last.elapsed();
-        self.last = Instant::now();
-        self.logic_stamp = Some(self.epoch.elapsed().as_secs_f64());
-        if let Some(hook) = FRAME_HOOK.get() {
-            hook();
-        }
-        self.tick(dt, el);
-        if let Some(stats) = self.stats.as_mut() {
-            stats.tick();
-        }
-        if self.occluded {
-            self.advance_unseen();
-        } else {
-            self.request_redraw();
+        if let Some(clock) = self.clock.as_ref() {
+            el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(clock.next_tick()));
         }
     }
 

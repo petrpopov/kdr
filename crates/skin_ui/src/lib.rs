@@ -19,5 +19,6 @@ pub mod scene;
 pub mod shape;
 pub mod text;
 pub mod tga;
+pub mod tick_clock;
 pub mod widget;
 pub mod window;
