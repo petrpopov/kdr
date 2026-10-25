@@ -404,6 +404,7 @@ pub fn run_scenes<S: SoundPlayer>(
         video_kind: crate::frame_target::VideoKind::Windowed,
         last_video_log: None,
         redraw_ours: std::cell::Cell::new(false),
+        stats: crate::loop_stats::LoopStats::from_env(),
     };
     event_loop.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
@@ -563,6 +564,8 @@ struct SceneRuntime<S> {
     last_video_log: Option<String>,
     /// Перерисовку запросили мы сами (тик, событие сцены): `RedrawRequested` без этой метки пришёл от системы (окно открылось из-под другого, expose), и поверхность надо показать, даже если холст не менялся.
     redraw_ours: std::cell::Cell<bool>,
+    /// Счётчики тиков и показов для разработчика (`KDR_LOOP_STATS`).
+    stats: Option<crate::loop_stats::LoopStats>,
 }
 
 impl<S: SoundPlayer> SceneRuntime<S> {
@@ -788,6 +791,9 @@ impl<S: SoundPlayer> SceneRuntime<S> {
     fn present(&mut self, el: &ActiveEventLoop) {
         if !self.surface_state.drawable() {
             return;
+        }
+        if let Some(stats) = self.stats.as_mut() {
+            stats.present();
         }
         let frame_size = if matches!(self.driver.scene(), SceneNode::Gpu(_)) {
             self.offscreen_frame_size()
@@ -1306,6 +1312,9 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             hook();
         }
         self.tick(dt, el);
+        if let Some(stats) = self.stats.as_mut() {
+            stats.tick();
+        }
         self.request_redraw();
     }
 
