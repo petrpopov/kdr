@@ -33,6 +33,36 @@ impl GpuLevel {
         clock_seconds: f32,
         gamma: f32,
     ) -> Result<(), GpuError> {
+        self.render_frame(frame, prepared, camera, floors, clock_seconds, gamma, true)
+    }
+
+    /// Кадр, который никто не увидит: всё продвижение состояния [`Self::render`] (очереди пушей, позы и жребии тел, частицы, сетка, загрузка интерфейса), но без кодирования проходов отрисовки. `frame.color` не трогается.
+    pub fn render_unseen(
+        &mut self,
+        frame: &mut GpuFrame<'_>,
+        prepared: &PreparedLevel,
+        camera: &Camera,
+        floors: FloorVisibility,
+        clock_seconds: f32,
+        gamma: f32,
+    ) -> Result<(), GpuError> {
+        self.render_frame(frame, prepared, camera, floors, clock_seconds, gamma, false)
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "общий хвост двух публичных входов"
+    )]
+    fn render_frame(
+        &mut self,
+        frame: &mut GpuFrame<'_>,
+        prepared: &PreparedLevel,
+        camera: &Camera,
+        floors: FloorVisibility,
+        clock_seconds: f32,
+        gamma: f32,
+        draw: bool,
+    ) -> Result<(), GpuError> {
         let limits = frame.device.limits();
         // Покадровое тождество без коллизий и за O(1): неизменяемые снимки `Arc` обязаны быть теми же аллокациями, а bounds — малое точное значение; полная проверка пакетов — при создании.
         validate_target_limits(frame.width, frame.height, &limits)?;
@@ -45,20 +75,24 @@ impl GpuLevel {
         if !self.pending_curtain {
             self.route_modern_fx(frame, prepared);
             self.update_world_passes(frame, camera, clock_seconds);
-            self.encode_main_pass(frame, prepared, camera, floors)?;
-            if let Some(modern) = self.modern_fx.as_mut() {
-                modern.encode(
-                    frame,
-                    camera,
-                    &self.camera_bind_group,
-                    &self.color.view,
-                    &self.depth.view,
-                    self.stats.depth_generation,
-                );
+            if draw {
+                self.encode_main_pass(frame, prepared, camera, floors)?;
+                if let Some(modern) = self.modern_fx.as_mut() {
+                    modern.encode(
+                        frame,
+                        camera,
+                        &self.camera_bind_group,
+                        &self.color.view,
+                        &self.depth.view,
+                        self.stats.depth_generation,
+                    );
+                }
             }
         }
-        self.encode_present_pass(frame);
-        self.draw_interface(frame);
+        if draw {
+            self.encode_present_pass(frame);
+        }
+        self.draw_interface(frame, draw);
         Ok(())
     }
 
@@ -472,7 +506,7 @@ impl GpuLevel {
     }
 
     /// Интерфейс последним, поверх готового кадра.
-    fn draw_interface(&mut self, frame: &mut GpuFrame<'_>) {
+    fn draw_interface(&mut self, frame: &mut GpuFrame<'_>, draw: bool) {
         // Интерфейс последним, поверх готового кадра: отдельный проход с `LoadOp::Load`, а не ещё один draw внутри blit-прохода выше — blit ОЧИЩАЕТ вложение, и нарисованное до него стёрлось бы, а оверлею нужно альфа-смешивание с тем, что blit только что записал.
         {
             let ui = self.ui_pass.get_or_insert_with(|| {
@@ -489,7 +523,7 @@ impl GpuLevel {
             );
         }
         if let Some(ui) = self.ui_pass.as_ref() {
-            if ui.quads_drawn() > 0 {
+            if draw && ui.quads_drawn() > 0 {
                 let mut pass = frame
                     .encoder
                     .begin_render_pass(&wgpu::RenderPassDescriptor {

@@ -612,7 +612,7 @@ impl GameScene {
                 height: frame.height,
                 scale_factor: frame.scale_factor,
             };
-            self.encode_passes(&mut offscreen, inputs);
+            self.encode_passes(&mut offscreen, inputs, true);
         }
         let png_note = match capture.finish(frame.device, frame.queue, encoder, &path) {
             Ok(()) => Some(path.clone()),

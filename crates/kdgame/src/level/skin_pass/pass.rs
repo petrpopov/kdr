@@ -389,14 +389,18 @@ impl SkinPass {
                 visible,
             );
         };
-        if self.instances.len() < PARALLEL_MIN_BODIES {
-            self.instances.iter_mut().enumerate().for_each(step);
-        } else {
-            self.instances
-                .par_iter_mut()
-                .enumerate()
-                .with_min_len(PARALLEL_CHUNK)
-                .for_each(step);
+        match body_pool() {
+            Some(pool) if self.instances.len() >= PARALLEL_MIN_BODIES => {
+                // Свой малый пул, а не общий: общий раскидывает работу в десятки микросекунд на все ядра, и раздача с ожиданием стоила больше самой работы (процессор окна: 54% против 17% на карте to_mars01).
+                pool.install(|| {
+                    self.instances
+                        .par_iter_mut()
+                        .enumerate()
+                        .with_min_len(PARALLEL_CHUNK)
+                        .for_each(step);
+                });
+            }
+            _ => self.instances.iter_mut().enumerate().for_each(step),
         }
         for instance in &self.instances {
             instance.upload(&mut self.arena);
@@ -486,6 +490,26 @@ pub(super) fn staging_pieces(
             }
         })
         .collect()
+}
+
+/// Потоков пула обхода тел ([`body_pool`]).
+const BODY_POOL_THREADS: usize = 2;
+
+/// Малый пул потоков для [`SkinPass::update`]; `None` — ядер мало или пул не поднялся, обход идёт в вызывающем потоке. Результат от числа потоков не зависит: состояния тел не пересекаются.
+fn body_pool() -> Option<&'static rayon::ThreadPool> {
+    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        if cores <= BODY_POOL_THREADS {
+            return None;
+        }
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(BODY_POOL_THREADS)
+            .thread_name(|index| format!("kdr-bodies-{index}"))
+            .build()
+            .ok()
+    })
+    .as_ref()
 }
 
 /// Меньше стольких тел параллельный обход не окупает раздачу работы.
