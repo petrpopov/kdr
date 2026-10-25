@@ -182,6 +182,8 @@ impl GpuLevel {
             pending_draw_model_overrides: Vec::new(),
             pending_scattered_items: None,
             draw_model_overrides: BTreeMap::new(),
+            view_culling: true,
+            draw_counters: std::cell::Cell::new(DrawCounters::default()),
             pending_character_action_overrides: Vec::new(),
             pending_character_action_clip_overrides: Vec::new(),
             pending_character_action_restores: Vec::new(),

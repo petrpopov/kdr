@@ -430,13 +430,27 @@ impl GpuLevel {
         // Сначала непрозрачные draw'ы в порядке по материалам, затем прозрачная корзина от дальнего к ближнему по расстоянию от камеры до мирового центроида draw'а (считается каждый кадр: камера движется); обе корзины сперва фильтруются по `floors`. Население рисуется МЕЖДУ корзинами, а не после обеих: это обычная непрозрачная геометрия с записью глубины (текстура и ничего больше, `skin_pass.rs`), стадии прозрачной корзины глубину не пишут, и тело за прозрачной поверхностью (стеклом) обязано быть в буфере глубины до того, как её фрагментный шейдер решает, что просвечивает.
         //
         // Цикл ведёт [`SUBMISSION_ORDER`], а не три блока: перенос группы населения после прозрачной — правка одного литерала массива, которую ловит дешёвый тест без GPU (`tests::submission_order_draws_the_population_and_the_grid_before_the_transparent_bucket`), а не живой снимок пикселей, которого тесты не гоняли.
-        let (opaque, transparent) = self.draw_order(prepared, camera, floors);
+        let aspect = frame.width as f32 / frame.height as f32;
+        let (opaque, transparent, culled) = self.draw_order_culled(
+            prepared,
+            camera,
+            floors,
+            self.view_culling
+                .then(|| view_planes(camera.view_projection_matrix(aspect))),
+        );
+        let mut counters = DrawCounters {
+            floor_visible: opaque.len() + transparent.len() + culled,
+            culled,
+            ..DrawCounters::default()
+        };
         for group in SUBMISSION_ORDER {
             match group {
                 SubmissionGroup::Opaque => {
+                    let mut state = DrawState::default();
                     for &index in &opaque {
-                        self.draw_one(&mut pass, prepared, index)?;
+                        self.draw_one(&mut pass, prepared, index, &mut state)?;
                     }
+                    counters.add(&state);
                 }
                 SubmissionGroup::Population => {
                     if let Some(characters) = self.character_pass.as_ref() {
@@ -454,9 +468,11 @@ impl GpuLevel {
                     }
                 }
                 SubmissionGroup::Transparent => {
+                    let mut state = DrawState::default();
                     for &index in &transparent {
-                        self.draw_one(&mut pass, prepared, index)?;
+                        self.draw_one(&mut pass, prepared, index, &mut state)?;
                     }
+                    counters.add(&state);
                 }
                 SubmissionGroup::GridOverlay => {
                     // `sub_585D60`: слои рисуются сразу (`sub_4969D0` → `sub_496860`), материалы `*_grid` — смешиваемые, глубину не пишут (`sub_4B36B0`: запись только у нулевой стадии непрозрачного материала). Тест глубины оставляет накладку за твёрдой геометрией, стекло из прозрачной корзины ложится на неё поверх.
@@ -466,6 +482,7 @@ impl GpuLevel {
                 }
             }
         }
+        self.draw_counters.set(counters);
         // Ореолы последними: аддитивные, с тестом глубины без записи, обязаны видеть готовый буфер глубины всего твёрдого перед ними; их вершины перестроены выше, до прохода.
         if let Some(halos) = self.halo_pass.as_ref() {
             halos.draw(&mut pass, &self.camera_bind_group);
@@ -553,22 +570,48 @@ impl GpuLevel {
     }
 
     /// Индексы непрозрачных draw'ов в прежнем порядке по материалам и отдельно индексы прозрачной корзины от дальнего к ближнему (после фильтра обеих по `floors`). Два списка, а не один склеенный, чтобы `render` отправлял вызовы населения МЕЖДУ ними. `prepared.draws` индекс-параллелен `self.draws` по проверке тождества `Arc::ptr_eq` выше в `render`.
+    #[cfg(test)]
     pub(super) fn draw_order(
         &self,
         prepared: &PreparedLevel,
         camera: &Camera,
         floors: FloorVisibility,
     ) -> (Vec<usize>, Vec<usize>) {
+        let (opaque, transparent, _) = self.draw_order_culled(prepared, camera, floors, None);
+        (opaque, transparent)
+    }
+
+    /// [`Self::draw_order`] плюс отсечение: при `planes` draw, чей ящик (с текущей матрицей, у переопределённых дверей и лифтов — с переопределённой) целиком вне пирамиды видимости, в списки не попадает, а считается в третьем значении. Небо и draw без ящика не отсекаются никогда.
+    pub(super) fn draw_order_culled(
+        &self,
+        prepared: &PreparedLevel,
+        camera: &Camera,
+        floors: FloorVisibility,
+        planes: Option<[glam::Vec4; 6]>,
+    ) -> (Vec<usize>, Vec<usize>, usize) {
         let mut opaque = Vec::with_capacity(self.draws.len());
         let mut transparent: Vec<(usize, f32)> = Vec::new();
+        let mut culled = 0;
         let camera_position = camera.position();
         for (index, draw) in self.draws.iter().enumerate() {
             if !self.floor_visible(draw.floor, floors) {
                 continue;
             }
+            let prepared_draw = &prepared.draws[index];
+            if let (Some(planes), Some((low, high))) = (planes.as_ref(), draw.local_box) {
+                let model = match self.draw_model_overrides.get(&index) {
+                    Some(model) => Mat4::from_cols_array(model),
+                    None => Mat4::from_cols_array(&prepared_draw.model),
+                };
+                if box_outside_planes(planes, &model, low, high) {
+                    culled += 1;
+                    continue;
+                }
+            }
             if draw.transparent {
-                let model = Mat4::from_cols_array(&prepared.draws[index].model);
-                let centroid = Vec3::from_array(prepared.draws[index].centroid);
+                // Центроид — по матрице из `prepared` (как до отсечения): порядок прозрачных от переопределения не зависит.
+                let model = Mat4::from_cols_array(&prepared_draw.model);
+                let centroid = Vec3::from_array(prepared_draw.centroid);
                 let world_centroid = model.transform_point3(centroid);
                 transparent.push((index, world_centroid.distance_squared(camera_position)));
             } else {
@@ -580,20 +623,44 @@ impl GpuLevel {
         (
             opaque,
             transparent.into_iter().map(|(index, _)| index).collect(),
+            culled,
         )
     }
 
-    /// Отправляет все стадии одного draw'а (индекс в `self.draws` и `prepared.draws`), общий для непрозрачного и прозрачного циклов `render`: вынесено, чтобы население рисовалось между ними без дублирования привязки пайплайна/текстуры по стадиям.
+    /// Отправляет все стадии одного draw'а (индекс в `self.draws` и `prepared.draws`), общий для непрозрачного и прозрачного циклов `render`: вынесено, чтобы население рисовалось между ними без дублирования привязки пайплайна/текстуры по стадиям. `state` помнит, что уже привязано в этом проходе: совпавший конвейер, группу текстур и буферы повторно не ставит (результат тот же, меньше вызовов).
     pub(super) fn draw_one(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         prepared: &PreparedLevel,
         index: usize,
+        state: &mut DrawState,
     ) -> Result<(), GpuError> {
         let draw = &self.draws[index];
-        pass.set_vertex_buffer(0, draw.vertex.slice());
-        // Индексы u32: basis `pd_5floor` несёт 74272 вершины.
-        pass.set_index_buffer(draw.index.slice(), wgpu::IndexFormat::Uint32);
+        // Общий буфер привязывается целиком один раз, а положение draw'а в нём задают `base_vertex`/`first_index` — вместо двух привязок срезов на каждый draw. Срез не на границе вершины/индекса (пустой draw) — прежний путь.
+        let vertex_size = std::mem::size_of::<GpuVertex>() as u64;
+        let (first_index, base_vertex) = if draw.vertex.offset.is_multiple_of(vertex_size)
+            && draw.index.offset.is_multiple_of(4)
+        {
+            let key = (
+                Arc::as_ptr(&draw.vertex.buffer),
+                Arc::as_ptr(&draw.index.buffer),
+            );
+            if state.buffers != Some(key) {
+                pass.set_vertex_buffer(0, draw.vertex.buffer.slice(..));
+                // Индексы u32: basis `pd_5floor` несёт 74272 вершины.
+                pass.set_index_buffer(draw.index.buffer.slice(..), wgpu::IndexFormat::Uint32);
+                state.buffers = Some(key);
+            }
+            (
+                (draw.index.offset / 4) as u32,
+                (draw.vertex.offset / vertex_size) as i32,
+            )
+        } else {
+            pass.set_vertex_buffer(0, draw.vertex.slice());
+            pass.set_index_buffer(draw.index.slice(), wgpu::IndexFormat::Uint32);
+            state.buffers = None;
+            (0, 0)
+        };
         // Один draw-вызов на стадию по порядку над теми же буферами.
         for (stage_index, stage) in draw.stages.iter().enumerate() {
             // `KDR_DEBUG_LIGHTMAP_ONLY`: оставить только базовую стадию (текстуру которой шейдеры заменяют плоским серым) и стадии `$lightmap`, умножающие на неё; аддитивная или отражающая стадия сверху смыла бы именно локальные детали, ради которых диагностика.
@@ -603,12 +670,6 @@ impl GpuLevel {
             {
                 continue;
             }
-            // Инвариант: пайплайн построен для ключа каждой стадии при `create` (`keys` в `create` — ровно `self.draws.iter().flat_map(|draw| draw.stages...)`). Сегодня держится; возвращается `GpuError`, а не паника/`expect`: крейт на путях данных без паник.
-            let Some(pipeline) = self.pipelines.get(&stage.pipeline_key) else {
-                return Err(GpuError::MissingPipeline {
-                    draw: prepared.draws[index].name.clone(),
-                });
-            };
             let texture = &self.textures[stage.texture];
             let texture_bind_group = if stage.pipeline_key.shader == ShaderKind::FoldedPair {
                 // Группы пары нет только у слоя-атласа без атласа — план куска такого не складывает.
@@ -621,11 +682,30 @@ impl GpuLevel {
             } else {
                 &texture.wrap_bind_group
             };
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(1, texture_bind_group, &[]);
+            if state.pipeline != Some(stage.pipeline_key) {
+                // Инвариант: пайплайн построен для ключа каждой стадии при `create` (`keys` в `create` — ровно `self.draws.iter().flat_map(|draw| draw.stages...)`). Сегодня держится; возвращается `GpuError`, а не паника/`expect`: крейт на путях данных без паник.
+                let Some(pipeline) = self.pipelines.get(&stage.pipeline_key) else {
+                    return Err(GpuError::MissingPipeline {
+                        draw: prepared.draws[index].name.clone(),
+                    });
+                };
+                pass.set_pipeline(pipeline);
+                state.pipeline = Some(stage.pipeline_key);
+                state.pipeline_sets += 1;
+            }
+            let texture_ptr: *const wgpu::BindGroup = texture_bind_group;
+            if state.texture != Some(texture_ptr) {
+                pass.set_bind_group(1, texture_bind_group, &[]);
+                state.texture = Some(texture_ptr);
+                state.bind_group_sets += 1;
+            }
+            // Uniform стадии у каждой стадии свой.
             pass.set_bind_group(2, &stage.bind_group, &[]);
-            pass.draw_indexed(0..draw.indices, 0, 0..1);
+            state.bind_group_sets += 1;
+            pass.draw_indexed(first_index..first_index + draw.indices, base_vertex, 0..1);
+            state.draw_calls += 1;
         }
+        state.draws += 1;
         Ok(())
     }
 
@@ -638,6 +718,82 @@ impl GpuLevel {
             }
         }
     }
+}
+
+/// Что уже привязано в проходе геометрии уровня и сколько вызовов ушло ([`GpuLevel::draw_one`]).
+#[derive(Default)]
+pub(super) struct DrawState {
+    pipeline: Option<PipelineKey>,
+    texture: Option<*const wgpu::BindGroup>,
+    buffers: Option<(*const wgpu::Buffer, *const wgpu::Buffer)>,
+    draws: usize,
+    draw_calls: usize,
+    pipeline_sets: usize,
+    bind_group_sets: usize,
+}
+
+impl DrawCounters {
+    fn add(&mut self, state: &DrawState) {
+        self.submitted += state.draws;
+        self.draw_calls += state.draw_calls;
+        self.pipeline_sets += state.pipeline_sets;
+        self.bind_group_sets += state.bind_group_sets;
+    }
+}
+
+/// Шесть плоскостей пирамиды видимости из матрицы вида-проекции (глубина wgpu `0 <= z <= w`): лево, право, низ, верх, ближняя, дальняя; нормали направлены внутрь, не нормированы.
+pub(super) fn view_planes(clip: Mat4) -> [glam::Vec4; 6] {
+    let (x, y, z, w) = (clip.row(0), clip.row(1), clip.row(2), clip.row(3));
+    [w + x, w - x, w + y, w - y, z, w - z]
+}
+
+/// Лежит ли ящик `low..high` (локальный, до `model`) ЦЕЛИКОМ вне пирамиды. Консервативно: сомнительное — «не вне». Мировой ящик — охват образа локального (точно для сдвигов и поворотов, шире для косых), расширенный на запас в округление. Матрица не аффинная — не отсекаем.
+pub(super) fn box_outside_planes(
+    planes: &[glam::Vec4; 6],
+    model: &Mat4,
+    low: Vec3,
+    high: Vec3,
+) -> bool {
+    if model.x_axis.w != 0.0
+        || model.y_axis.w != 0.0
+        || model.z_axis.w != 0.0
+        || model.w_axis.w != 1.0
+        || !model.is_finite()
+    {
+        return false;
+    }
+    let center = (low + high) * 0.5;
+    let half = (high - low) * 0.5;
+    let world_center = model.transform_point3(center);
+    let world_half = model.x_axis.truncate().abs() * half.x
+        + model.y_axis.truncate().abs() * half.y
+        + model.z_axis.truncate().abs() * half.z;
+    // Запас на округление: у границы кадра пиксели решает растеризатор, а не наши f32.
+    let pad = 0.05 + 1.0e-5 * (world_center.abs().max_element() + world_half.max_element());
+    let (world_low, world_high) = (
+        world_center - world_half - pad,
+        world_center + world_half + pad,
+    );
+    planes.iter().any(|plane| {
+        let farthest = Vec3::new(
+            if plane.x >= 0.0 {
+                world_high.x
+            } else {
+                world_low.x
+            },
+            if plane.y >= 0.0 {
+                world_high.y
+            } else {
+                world_low.y
+            },
+            if plane.z >= 0.0 {
+                world_high.z
+            } else {
+                world_low.z
+            },
+        );
+        plane.truncate().dot(farthest) + plane.w < 0.0
+    })
 }
 
 /// Измерительная сторона пакетирования/отсечения: что отправил бы один вызов [`GpuLevel::render`] для данной позы камеры и [`FloorVisibility`] — сколько `draw_indexed`, и сколько раз последовательные вызовы в порядке отправки `render` (непрозрачная корзина по материалам, затем прозрачная от дальнего) перепривязывают другой `PipelineKey` или другую bind group базовой текстуры. Зеркалит корзины/сортировку `draw_order` и ключ/текстуру по стадиям `create_draw`/`pipeline_key_for_stage`, но требует только [`PreparedLevel`] — без `wgpu::Device` и [`GpuLevel`], чтобы идти в CPU-тесте по настоящему корпусу 32 карт, а не только по нескольким картам GPU-капчуров.
