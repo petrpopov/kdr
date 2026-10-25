@@ -84,7 +84,7 @@ impl GpuLevel {
                         &self.camera_bind_group,
                         &self.color.view,
                         &self.depth.view,
-                        self.stats.depth_generation,
+                        (self.depth_size, self.stats.depth_generation),
                     );
                 }
             }
@@ -149,17 +149,24 @@ impl GpuLevel {
         frame: &GpuFrame<'_>,
         limits: &wgpu::Limits,
     ) -> Result<(), GpuError> {
-        if self.depth_size != (frame.width, frame.height) {
-            self.depth = create_depth(frame.device, frame.width, frame.height, limits)?;
-            self.color = create_color_target(frame.device, frame.width, frame.height, limits)?;
+        let target = scaled_target_size((frame.width, frame.height), self.render_scale);
+        if self.depth_size != target {
+            self.depth = create_depth(frame.device, target.0, target.1, limits)?;
+            self.color = create_color_target(frame.device, target.0, target.1, limits)?;
+            // 1:1 — точечно, как всегда; растягивание уменьшенной цели — билинейно.
+            let sampler = if target == (frame.width, frame.height) {
+                &self.samplers.color
+            } else {
+                &self.samplers.color_smooth
+            };
             self.blit_bind_group = create_blit_bind_group(
                 frame.device,
                 &self.color.view,
-                &self.samplers.color,
+                sampler,
                 &self.blit_uniform,
                 &self.blit_bind_group_layout,
             );
-            self.depth_size = (frame.width, frame.height);
+            self.depth_size = target;
             self.stats.depth_generation = self.stats.depth_generation.saturating_add(1);
         }
         if self.format != frame.format {

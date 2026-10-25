@@ -257,8 +257,13 @@ impl ModernFx {
         self.pass.update(queue, right, up, now);
     }
 
-    fn ensure_targets(&mut self, frame: &GpuFrame<'_>, depth: &wgpu::TextureView, generation: u64) {
-        let size = (frame.width, frame.height);
+    fn ensure_targets(
+        &mut self,
+        frame: &GpuFrame<'_>,
+        depth: &wgpu::TextureView,
+        size: (u32, u32),
+        generation: u64,
+    ) {
         if self
             .targets
             .as_ref()
@@ -334,14 +339,14 @@ impl ModernFx {
         camera_bind_group: &wgpu::BindGroup,
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
-        depth_generation: u64,
+        (size, depth_generation): ((u32, u32), u64),
     ) {
         let fire = self.pass.has_route(FxRoute::Fire);
         let smoke = self.pass.has_route(FxRoute::Smoke);
         if !fire && !smoke {
             return;
         }
-        self.ensure_targets(frame, depth, depth_generation);
+        self.ensure_targets(frame, depth, size, depth_generation);
         frame.queue.write_buffer(
             &self.soft_uniform,
             0,

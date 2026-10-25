@@ -67,9 +67,23 @@ fn drive(shown: bool) -> GpuLevel {
                 scale_factor: 1.0,
             };
             let result = if shown {
-                gpu.render(&mut frame, prepared, camera, FloorVisibility::All, clock, 1.0)
+                gpu.render(
+                    &mut frame,
+                    prepared,
+                    camera,
+                    FloorVisibility::All,
+                    clock,
+                    1.0,
+                )
             } else {
-                gpu.render_unseen(&mut frame, prepared, camera, FloorVisibility::All, clock, 1.0)
+                gpu.render_unseen(
+                    &mut frame,
+                    prepared,
+                    camera,
+                    FloorVisibility::All,
+                    clock,
+                    1.0,
+                )
             };
             result.expect("render");
         }

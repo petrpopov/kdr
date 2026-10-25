@@ -335,6 +335,11 @@ impl GameScene {
         if shown {
             self.run_scene_dump(ctx, frame, (ui_w, ui_h));
         }
+        // Масштаб 3D (`port.video.scale3d`) читается каждый кадр: консоль и окно настроек действуют сразу. После снимка: он сам рисует в полном разрешении.
+        let render_scale = crate::core::config::render_scale_percent();
+        if let Some(gpu) = self.world.gpu.as_mut() {
+            gpu.set_render_scale(render_scale);
+        }
         let inputs = self.prepare_frame(ctx, ui_w, ui_h);
         self.encode_passes(frame, inputs, shown);
     }

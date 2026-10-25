@@ -21,6 +21,7 @@
 - [`system.video.shadowquality`](video.md#systemvideoshadowquality) — Качество теней
 - [`system.video.effectsquality`](video.md#systemvideoeffectsquality) — Качество эффектов
 - [`game.animaquality`](video.md#gameanimaquality) — Качество анимации
+- [`port.video.scale3d`](video.md#portvideoscale3d) — Масштаб 3D
 - [`port.window.maximized`](video.md#portwindowmaximized) — Открывать окно развёрнутым
 - [`port.window.remember_size`](video.md#portwindowremember_size) — Запоминать размер окна
 - [`system.video.reflection`](video.md#systemvideoreflection) — Отражения

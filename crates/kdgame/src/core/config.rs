@@ -160,6 +160,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// Ключи ПОРТА: оригинал их не знает и не регистрирует ({ОТСТ} решение владельца). Лежат в том же `system.cfg`, пишутся тем же потоком в лексикографическом порядке вместе с [`DEFAULTS`]; файл без них читается с этими умолчаниями. Оригинальный `kdgame.exe` чужие ключи при записи теряет, но порт-файл он и не читает.
 ///
 /// * [`UI_SCALE_KEY`] — масштаб интерфейса УРОВНЯ: `0` авто (по размеру окна и масштабу ОС), `1`..`4` ровно ×1..×4, `5` как у ОС ([`crate::logic::ui_scale`]);
+/// * [`RENDER_SCALE_KEY`] — масштаб 3D: доля разрешения кадра, в которой рисуется мир уровня, в процентах (`100`: по размеру кадра); интерфейс всегда в полном разрешении;
 /// * [`MENU_BLUR_KEY`] — размытый фон по краям меню (`1`), иначе чёрные поля;
 /// * [`MENU_NATIVE_KEY`] — главное меню в родном размере 100% по центру окна (`1`), иначе целым множителем на всё окно (`0`, как раньше);
 /// * [`LOADING_BLUR_KEY`] — поля вокруг экрана загрузки (родной размер) заполняет размытая копия картинки (`1`), иначе чёрные (`0`);
@@ -192,6 +193,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`LOADING_NATIVE_KEY`] — экран загрузки в родном размере по центру (`1`), иначе целым множителем, как до коммита `bad0311b`.
 pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (UI_SCALE_KEY, Setting::Int(0)),
+    (RENDER_SCALE_KEY, Setting::Int(RENDER_SCALE_MAX as i64)),
     (
         WINDOW_WIDTH_KEY,
         Setting::Int(options::port_config::BY_SCREEN),
@@ -311,6 +313,18 @@ pub const WINDOW_MAX_SIZE: (u32, u32) = (7680, 4320);
 
 /// Ключ порта: режим масштаба интерфейса уровня, см. [`PORT_DEFAULTS`].
 pub const UI_SCALE_KEY: &str = "port.ui.scale";
+/// Ключ порта: масштаб 3D, процентов (`RENDER_SCALE_MIN..=RENDER_SCALE_MAX`), см. [`PORT_DEFAULTS`].
+pub const RENDER_SCALE_KEY: &str = "port.video.scale3d";
+/// Нижняя граница масштаба 3D: ниже мир уже не узнать.
+pub const RENDER_SCALE_MIN: u32 = 50;
+/// Верхняя граница и умолчание масштаба 3D: мир в полном разрешении кадра.
+pub const RENDER_SCALE_MAX: u32 = 100;
+/// Масштаб 3D из реестра процесса, зажатый в допустимые пределы (рукой из файла можно вписать что угодно).
+#[must_use]
+pub fn render_scale_percent() -> u32 {
+    registry_int(RENDER_SCALE_KEY).clamp(i64::from(RENDER_SCALE_MIN), i64::from(RENDER_SCALE_MAX))
+        as u32
+}
 /// Ключ порта: размытый фон меню, см. [`PORT_DEFAULTS`].
 pub const MENU_BLUR_KEY: &str = "port.menu.blur_background";
 /// Ключ порта: главное меню в родном размере (100%), см. [`PORT_DEFAULTS`]. Поля вокруг заполняет размытый фон при [`MENU_BLUR_KEY`], иначе чёрные.

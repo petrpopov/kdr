@@ -18,6 +18,7 @@ mod level_muzzle;
 mod level_person_camera;
 mod level_rebuild_cost;
 mod level_rebuild_transforms;
+mod level_render_scale;
 mod level_scene_dump;
 mod level_shadows;
 mod level_shock_shot_harness;
