@@ -12,9 +12,41 @@ use crate::script::ParseError;
 use crate::theme::ThemeManager;
 use crate::voice::Voice;
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 static INSTANCE: Mutex<Option<Sound>> = Mutex::new(None);
+
+/// Идёт ли подъём звука в фоне ([`Sound::init_in_background`]); пока `true`, все входы синглтона
+/// ждут: первое обращение игры к звуку встаёт за готовым движком, а не видит «звука нет».
+static BOOTING: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+thread_local! {
+    /// Этот поток и есть фоновый подъём: ему ждать самого себя нельзя.
+    static IS_BOOTER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Ждёт конца фонового подъёма (если он идёт и вызывает не сам он).
+fn wait_ready() {
+    if IS_BOOTER.with(std::cell::Cell::get) {
+        return;
+    }
+    let (flag, ready) = &BOOTING;
+    let mut booting = flag.lock().unwrap_or_else(|e| e.into_inner());
+    while *booting {
+        booting = ready.wait(booting).unwrap_or_else(|e| e.into_inner());
+    }
+}
+
+/// Снимает флаг подъёма и будит ждущих — и при панике задания.
+struct BootDone;
+
+impl Drop for BootDone {
+    fn drop(&mut self) {
+        let (flag, ready) = &BOOTING;
+        *flag.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        ready.notify_all();
+    }
+}
 
 pub struct Sound {
     kernel: Kernel,
@@ -27,12 +59,50 @@ pub struct Sound {
 }
 
 impl Sound {
+    /// Запускает `job` (открытие устройства, [`Sound::init`], загрузка скриптов) в фоновом потоке.
+    /// Флаг подъёма ставится ДО возврата, поэтому любой последующий `with`/`is_initialized`/
+    /// `init`/`shutdown` из другого потока дожидается конца `job`; внутри `job` синглтон доступен
+    /// как обычно. Поток не создался — `job` идёт здесь же, синхронно.
+    pub fn init_in_background(job: impl FnOnce() + Send + 'static) {
+        {
+            let mut booting = BOOTING.0.lock().unwrap_or_else(|e| e.into_inner());
+            if *booting {
+                drop(booting);
+                wait_ready();
+                booting = BOOTING.0.lock().unwrap_or_else(|e| e.into_inner());
+            }
+            *booting = true;
+        }
+        let job = Arc::new(Mutex::new(Some(job)));
+        let worker = Arc::clone(&job);
+        let spawned = std::thread::Builder::new()
+            .name("muffle-boot".into())
+            .spawn(move || {
+                let _done = BootDone;
+                IS_BOOTER.with(|flag| flag.set(true));
+                let taken = worker.lock().unwrap_or_else(|e| e.into_inner()).take();
+                if let Some(job) = taken {
+                    job();
+                }
+            });
+        if spawned.is_err() {
+            let taken = job.lock().unwrap_or_else(|e| e.into_inner()).take();
+            IS_BOOTER.with(|flag| flag.set(true));
+            let _done = BootDone;
+            if let Some(job) = taken {
+                job();
+            }
+            IS_BOOTER.with(|flag| flag.set(false));
+        }
+    }
+
     /// ≙ ISound::initInstance(SndServices*). Errors if already initialized
     /// or the backend can't start.
     pub fn init(
         mut backend: Box<dyn Backend>,
         files: Arc<dyn FileSource>,
     ) -> Result<(), BackendError> {
+        wait_ready();
         let mut g = INSTANCE.lock().expect("mutex poisoned: a holder panicked");
         if g.is_some() {
             return Err(BackendError("muffle already initialized".into()));
@@ -53,6 +123,7 @@ impl Sound {
 
     /// ≙ ISound::isInitialized().
     pub fn is_initialized() -> bool {
+        wait_ready();
         INSTANCE
             .lock()
             .expect("mutex poisoned: a holder panicked")
@@ -61,6 +132,7 @@ impl Sound {
 
     /// ≙ ISound::shutInstance().
     pub fn shutdown() {
+        wait_ready();
         if let Some(mut s) = INSTANCE
             .lock()
             .expect("mutex poisoned: a holder panicked")
@@ -75,6 +147,7 @@ impl Sound {
     /// (A `&'static` accessor can't be borrowed out of a Mutex — idiomatic
     /// replacement, noted in portmap.json.)
     pub fn with<R>(f: impl FnOnce(&mut Sound) -> R) -> Option<R> {
+        wait_ready();
         INSTANCE
             .lock()
             .expect("mutex poisoned: a holder panicked")
@@ -336,6 +409,30 @@ mod tests {
 
         Sound::shutdown();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Фоновый подъём: первое обращение из главного потока дожидается готового движка, а не
+    /// видит «звука нет»; сам фоновый поток пользуется синглтоном без самоблокировки.
+    #[test]
+    fn background_init_is_awaited_by_the_first_use() {
+        let _audio = audio_singleton();
+        Sound::init_in_background(|| {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            let (backend, _capture) = CaptureBackend::new(AudioFormat {
+                rate: 44100,
+                channels: 2,
+            });
+            Sound::init(
+                Box::new(backend),
+                Arc::new(crate::DirSource::new(std::env::temp_dir())),
+            )
+            .expect("audio engine starts");
+            assert!(Sound::with(|_| ()).is_some(), "в самом подъёме звук виден");
+        });
+        assert!(Sound::is_initialized(), "обращение обязано дождаться подъёма");
+        assert!(Sound::with(|_| ()).is_some());
+        Sound::shutdown();
+        assert!(!Sound::is_initialized());
     }
 
     /// Отсутствующий файл — `None`, а не паника: ролик без дорожки немой.

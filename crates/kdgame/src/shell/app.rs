@@ -137,23 +137,29 @@ pub fn deferred_load_node_from(
 ///
 /// Громкости из реестра применяются ЗДЕСЬ, при старте процесса, ≙ хвост `sub_402650`, который Shell-ctor `sub_4AE070` зовёт ДО меню. Иначе меню звучало бы с громкостью 1.0 вместо 0.5. Уровень и экран настроек переприменяют то же своими путями; повтор — безвредная перезапись.
 fn start_audio(assets: &Assets, config: &SystemConfig) {
-    if no_audio_device() {
-        let format = muffle::pcm::AudioFormat {
-            rate: 48_000,
-            channels: 2,
+    // Открытие устройства (CoreAudio ~65 мс), движок и разбор `.seng` идут в фоне, пока главный поток строит меню и окно: первое обращение игры к звуку (`Sound::with`) дождётся готовности ([`muffle::Sound::init_in_background`]). Порядок и содержимое звуков те же, диагностика — теми же строками.
+    let files = assets.file_source();
+    let read_scripts = assets.sound_scripts_reader();
+    let config = config.clone();
+    muffle::Sound::init_in_background(move || {
+        let backend: Box<dyn muffle::Backend> = if no_audio_device() {
+            let format = muffle::pcm::AudioFormat {
+                rate: 48_000,
+                channels: 2,
+            };
+            Box::new(muffle::NullBackend::new(format))
+        } else {
+            match muffle::CpalBackend::default_output() {
+                Ok(backend) => Box::new(backend),
+                Err(error) => {
+                    eprintln!("kdrport: no audio output ({error}); the game runs silent");
+                    return;
+                }
+            }
         };
-        bring_audio_up(Box::new(muffle::NullBackend::new(format)), assets, config);
-        return;
-    }
-    let backend = match muffle::CpalBackend::default_output() {
-        Ok(backend) => backend,
-        Err(error) => {
-            eprintln!("kdrport: no audio output ({error}); the game runs silent");
-            return;
-        }
-    };
-    crate::core::boot_clock::mark("  cpal default_output");
-    bring_audio_up(Box::new(backend), assets, config);
+        crate::core::boot_clock::mark("  cpal default_output");
+        bring_audio_up_with(backend, files, read_scripts(), &config);
+    });
 }
 
 /// `KDR_NO_AUDIO=1` — не открывать устройство вывода звука вовсе (звуковой движок работает вхолостую). Для прогонов разработчика и агентов рядом с живым пользователем: открытое устройство мешает звуку других приложений. Добавка порта.
@@ -162,15 +168,24 @@ fn no_audio_device() -> bool {
 }
 
 /// Собственно подъём аудио — отдельно от [`start_audio`], чтобы тест мог поднять тот же путь на `CaptureBackend` (без устройства вывода) и увидеть применение громкостей.
+#[cfg(test)]
 fn bring_audio_up(backend: Box<dyn muffle::Backend>, assets: &Assets, config: &SystemConfig) {
-    if let Err(error) = muffle::Sound::init(backend, assets.file_source()) {
+    bring_audio_up_with(backend, assets.file_source(), assets.sound_scripts(), config);
+}
+
+/// [`bring_audio_up`] по готовым частям (файловый источник и тексты скриптов) — их можно снять в одном потоке, а поднять в другом.
+fn bring_audio_up_with(
+    backend: Box<dyn muffle::Backend>,
+    files: std::sync::Arc<dyn muffle::FileSource>,
+    scripts: Vec<(String, String)>,
+    config: &SystemConfig,
+) {
+    if let Err(error) = muffle::Sound::init(backend, files) {
         eprintln!("kdrport: audio engine refused to start ({error}); the game runs silent");
         return;
     }
     crate::core::boot_clock::mark("  Sound::init");
     let mut blocks = 0usize;
-    let scripts = assets.sound_scripts();
-    crate::core::boot_clock::mark("  sound_scripts read");
     for (logical, text) in &scripts {
         match muffle::Sound::with(|sound| sound.load_script(text)) {
             Some(Ok(count)) => blocks += count,

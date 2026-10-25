@@ -144,6 +144,35 @@ pub struct ScriptData {
     pub news: Option<Table>,
 }
 
+impl ScriptData {
+    /// Читает три словаря из каталога игры. Нет файла — не фатально, как у оригинала: без `locale.txt` записи журнала читаются как промахи, без `locale2.txt` локализованные имена пусты (`sub_5C31A0`), без `news.txt` каждый `add_news` — промах. Ничего не пишет в среду, поэтому зовётся из любого потока.
+    #[must_use]
+    pub fn read(assets: &Assets) -> Self {
+        let locale = match Locale::load(assets) {
+            Ok(locale) => locale,
+            Err(error) => {
+                eprintln!("kdrport pol: no Scripts/pol/locale.txt, journal entries will read as misses: {error}");
+                Locale::default()
+            }
+        };
+        let locale2 = Locale2::load_or_empty(assets);
+        let news = match load_logic_table(assets, NEWS_TABLE) {
+            Ok(table) => Some(table),
+            Err(error) => {
+                eprintln!(
+                    "kdrport pol: no Scripts/Logic/news.txt, add_news will find no profile: {error}"
+                );
+                None
+            }
+        };
+        Self {
+            locale,
+            locale2,
+            news,
+        }
+    }
+}
+
 /// Кампания плюс очередь, исполняющая то, что она запускает. ≙ пара синглтонов `dword_711328`
 /// (сервер квестов, владелец всех `PoL::`-объектов) и `dword_7112C0` (очередь актов): один объект,
 /// потому что насос «триггер сработал → в очередь его акт» должен быть в одном месте. Журнал и пул

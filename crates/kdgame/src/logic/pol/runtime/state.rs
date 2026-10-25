@@ -1,6 +1,8 @@
 //! Среда сценариев `PolRuntime`: загрузка, чтения состояния, журнал и новости.
 
 use super::*;
+use crate::logic::pol::Script;
+use rayon::prelude::*;
 
 /// Имя добавочного файла правок КДР. Сортируется ПОСЛЕ всех файлов кампании (`z_update_01.act` —
 /// последний в поставке): узлы его триггеров встают в хвост реестра, поиндексные куски старых
@@ -12,45 +14,71 @@ impl PolRuntime {
     #[must_use]
     pub fn load(assets: &Assets) -> PolRuntime {
         let listing = assets.list_directory(ACTS_DIRECTORY);
-        let mut sources = Vec::new();
-        let mut files_found = 0;
+        let mut paths = Vec::new();
         for logical in listing {
             if !logical.ends_with(ACT_EXTENSION) {
                 continue;
             }
-            files_found += 1;
             let path = assets.asset(&logical);
-            match std::fs::read(&path) {
-                Ok(bytes) => {
-                    let name = file_name(&logical);
-                    sources.push((name, bytes));
-                }
+            paths.push((logical, path));
+        }
+        let files_found = paths.len();
+        // Файлы кампании читаются параллельно (первый запуск достаёт их из паков, холодный диск отдаёт быстрее при нескольких запросах сразу); порядок результата прежний — по списку каталога, сообщения об ошибках тоже по нему.
+        let read: Vec<(String, std::io::Result<Vec<u8>>)> = paths
+            .into_par_iter()
+            .map(|(logical, path)| (logical, std::fs::read(&path)))
+            .collect();
+        let mut sources = Vec::new();
+        for (logical, result) in read {
+            match result {
+                Ok(bytes) => sources.push((file_name(&logical), bytes)),
                 Err(error) => eprintln!("kdrport pol: {logical} could not be read ({error})"),
             }
         }
+        let mut files_found = files_found;
         // Исправления данных КДР лежат во внешних файлах слоя `kdrport_update/kdr/Scripts/acts/` (полная
         // замена `__sys.act` и добавочный `zzz_kdr_patches.act`, `docs/data-priority.md`). Добавочный
         // файл сортируется последним: его узлы — хвост реестра. Форма реестра БЕЗ него запоминается,
         // чтобы сейв, записанный до правки, ложился на прежние номера ([`PolRuntime::apply_save`]).
-        crate::core::boot_clock::mark("  pol: files read");
         let has_appended = sources.iter().any(|(name, _)| name == APPENDED_FILE);
-        let base_shape = (!sources.is_empty()).then(|| {
-            let base = PolRuntime::from_sources(
-                sources
-                    .iter()
-                    .filter(|(name, _)| name != APPENDED_FILE)
-                    .cloned()
-                    .collect(),
-            );
+        // Разбор текста — в потоках, по файлу на задачу; каждый файл разбирается ОДИН раз и идёт и в «базовую» форму, и в полную.
+        let scripts: Vec<(String, Script)> = sources
+            .into_par_iter()
+            .map(|(name, bytes)| {
+                let script = parse(&bytes);
+                (name, script)
+            })
+            .collect();
+        let non_empty = !scripts.is_empty();
+        let base_scripts: Vec<(String, Script)> = if non_empty {
+            scripts
+                .iter()
+                .filter(|(name, _)| name != APPENDED_FILE)
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        // Базовая форма, полная форма и словари независимы: считаются одновременно. Установка в `thread_local` — у вызывающего (главный поток).
+        let (base_shape, mut runtime, data) = std::thread::scope(|scope| {
+            let base = scope.spawn(move || {
+                non_empty.then(|| {
+                    let base = PolRuntime::from_scripts(base_scripts);
+                    (
+                        base.registry.condition_count(),
+                        base.registry.quest_count(),
+                        base.registry.task_node_count(),
+                    )
+                })
+            });
+            let data = scope.spawn(|| ScriptData::read(assets));
+            let runtime = PolRuntime::from_scripts(scripts);
             (
-                base.registry.condition_count(),
-                base.registry.quest_count(),
-                base.registry.task_node_count(),
+                base.join().expect("сборка базовой формы не паникует"),
+                runtime,
+                data.join().expect("чтение словарей не паникует"),
             )
         });
-        crate::core::boot_clock::mark("  pol: base built");
-        let mut runtime = PolRuntime::from_sources(sources);
-        crate::core::boot_clock::mark("  pol: full built");
         runtime.base_shape = base_shape;
         // Счёт файлов — про поставку: добавочный файл правок в нём не участвует.
         if has_appended {
@@ -58,7 +86,7 @@ impl PolRuntime {
             files_found -= 1;
         }
         runtime.stats.files_found = files_found;
-        runtime.load_data(assets);
+        runtime.data = data;
         runtime
     }
 
@@ -69,34 +97,30 @@ impl PolRuntime {
     /// Отсутствие файла не фатально, как у оригинала: без `locale2.txt` локализованные имена пусты
     /// (`sub_5C31A0`).
     pub fn load_data(&mut self, assets: &Assets) {
-        self.data.locale = match Locale::load(assets) {
-            Ok(locale) => locale,
-            Err(error) => {
-                eprintln!("kdrport pol: no Scripts/pol/locale.txt, journal entries will read as misses: {error}");
-                Locale::default()
-            }
-        };
-        self.data.locale2 = Locale2::load_or_empty(assets);
-        self.data.news = match load_logic_table(assets, NEWS_TABLE) {
-            Ok(table) => Some(table),
-            Err(error) => {
-                eprintln!(
-                    "kdrport pol: no Scripts/Logic/news.txt, add_news will find no profile: {error}"
-                );
-                None
-            }
-        };
+        self.data = ScriptData::read(assets);
     }
 
     /// То же по источникам в памяти (`name` — имя файла для сортировки и отчёта, `bytes` — файл как
     /// есть, CP1251).
     #[must_use]
     pub fn from_sources(sources: Vec<(String, Vec<u8>)>) -> PolRuntime {
+        let scripts = sources
+            .into_par_iter()
+            .map(|(name, bytes)| {
+                let script = parse(&bytes);
+                (name, script)
+            })
+            .collect();
+        Self::from_scripts(scripts)
+    }
+
+    /// То же по уже разобранным файлам (порядок — как у источников).
+    #[must_use]
+    pub fn from_scripts(scripts: Vec<(String, Script)>) -> PolRuntime {
         let mut builder = RegistryBuilder::new();
         let mut files_parsed = 0;
         let mut declarations_skipped = 0;
-        for (name, bytes) in sources {
-            let script = parse(&bytes);
+        for (name, script) in scripts {
             declarations_skipped += script.skipped.len();
             files_parsed += 1;
             builder.add_file(name, script);

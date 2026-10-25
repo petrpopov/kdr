@@ -11,6 +11,7 @@
 //! * прежний путевой API ([`Assets::asset`], [`Assets::screen_file`], …) при первом обращении материализует запись пака в каталог кэша под корнем игры и отдаёт этот путь, чтобы сотни путевых читателей порта работали как были, а байты шли из паков. Кэш контентно-стабилен (извлечь, если нет); это артефакт порта.
 use mll_fs::SubFs as _;
 use options::paths::remove_tree_tolerant;
+use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -89,26 +90,61 @@ impl Assets {
     /// [`Assets::with_mod`] плюс дополнительные корни `kdrport_update` (рядом с исполняемым файлом, корень репозитория при `cargo run`): они НИЖЕ `<игра>/kdrport_update` и выше обычных файлов каталога игры. Из каждого корня подключаются `common/` и каталог игры ([`update_layers`]).
     #[must_use]
     pub fn with_update_dirs(base: PathBuf, game_mod: &str, extra_update: &[PathBuf]) -> Self {
-        let detection = options::game_kind::detect(&base);
+        // Обход рабочего каталога (ему не нужна игра) идёт в потоке, пока главный определяет игру и открывает паки; вставляется в индекс ПОСЛЕ паков, как раньше: обычный файл рабочего каталога бьёт `Data`/`polmis`. Симлинки исключены, чтобы распаковавшаяся фикстура не вышла за корень.
+        let walk_base = || {
+            let mut walked = HashMap::new();
+            walk_disk_root(&base, &base, &mut walked);
+            walked
+        };
+        let (detection, walked, dirs, mut opened) = std::thread::scope(|scope| {
+            let walker = scope.spawn(walk_base);
+            let detection = options::game_kind::detect(&base);
+            // Порядок ВОЗРАСТАНИЯ приоритета (поздние вставки в индекс и монтирования побеждают):
+            // `Data` < `polmis` < файлы рабочего каталога < `kdrport_update/` < мод (паки, затем его файлы на диске).
+            // Решение владельца 2026-10-10, `docs/data-priority.md`.
+            let dirs = pack_dirs(&base, game_mod);
+            // Паки всех каталогов открываются параллельно (открытие читает оглавление и подбирает ключ — на внешнем диске это ожидание ввода-вывода); монтируются потом по порядку приоритета.
+            let jobs: Vec<(usize, PathBuf)> = dirs
+                .iter()
+                .enumerate()
+                .flat_map(|(at, dir)| {
+                    paks_in(dir, detection.kind, dirs.first().is_some_and(|d| d == dir))
+                        .into_iter()
+                        .map(move |path| (at, path))
+                })
+                .collect();
+            let results: Vec<_> = jobs
+                .into_par_iter()
+                .map(|(at, path)| {
+                    let reader = path
+                        .to_str()
+                        .map(mll_fs::PakReader::open_lazy_known);
+                    (at, path, reader)
+                })
+                .collect();
+            let mut opened: Vec<Vec<_>> = dirs.iter().map(|_| Vec::new()).collect();
+            for (at, path, reader) in results {
+                opened[at].push((path, reader));
+            }
+            let walked = walker.join().expect("обход каталога не паникует");
+            (detection, walked, dirs, opened)
+        });
         let mut system = mll_fs::System::new();
         let mut index = HashMap::new();
-        // Порядок ВОЗРАСТАНИЯ приоритета (поздние вставки в индекс и монтирования побеждают):
-        // `Data` < `polmis` < файлы рабочего каталога < `kdrport_update/` < мод (паки, затем его файлы на диске).
-        // Решение владельца 2026-10-10, `docs/data-priority.md`.
-        let dirs = pack_dirs(&base, game_mod);
         let is_mod_dir = |dir: &Path| {
             dir.parent()
                 .and_then(Path::file_name)
                 .is_some_and(|parent| parent.eq_ignore_ascii_case("mods"))
         };
-        let mount_dir = |dir: &Path,
-                         system: &mut mll_fs::System,
-                         index: &mut HashMap<String, Source>| {
-            for pak_path in paks_in(dir, detection.kind, dirs.first().is_some_and(|d| d == dir)) {
-                let Some(pak_path_str) = pak_path.to_str() else {
+        let mut mount_dir = |at: usize,
+                             system: &mut mll_fs::System,
+                             index: &mut HashMap<String, Source>| {
+            for (pak_path, reader) in std::mem::take(&mut opened[at]) {
+                // Путь не в UTF-8 — пака не открывали и не открываем (как раньше, молча).
+                let Some(reader) = reader else {
                     continue;
                 };
-                match mll_fs::PakReader::open_lazy_known(pak_path_str) {
+                match reader {
                     Ok(pak) => {
                         let tag: Arc<str> = pak_cache_tag(&pak_path).into();
                         for entry in pak.entries() {
@@ -129,11 +165,13 @@ impl Assets {
                 }
             }
         };
-        for dir in dirs.iter().filter(|dir| !is_mod_dir(dir)) {
-            mount_dir(dir, &mut system, &mut index);
+        for (at, dir) in dirs.iter().enumerate() {
+            if !is_mod_dir(dir) {
+                mount_dir(at, &mut system, &mut index);
+            }
         }
-        // Обычный файл рабочего каталога бьёт `Data`/`polmis`. Симлинки исключены, чтобы распакованная фикстура не вышла за корень.
-        walk_disk_root(&base, &base, &mut index);
+        // Обычный файл рабочего каталога бьёт `Data`/`polmis`.
+        index.extend(walked);
         if let Some(base_str) = base.to_str() {
             system.mount(Arc::new(NonEmptyDisk(mll_fs::HddSubFs::new(base_str))));
         }
@@ -145,8 +183,8 @@ impl Assets {
             walk_disk_root(&dir, &dir, &mut upper);
         }
         // Мод: паки, затем его файлы на диске (`Mods/<мод>/...`, пути относительно каталога мода).
-        for dir in dirs.iter().filter(|dir| is_mod_dir(dir)) {
-            mount_dir(dir, &mut system, &mut upper);
+        for (at, dir) in dirs.iter().enumerate().filter(|(_, dir)| is_mod_dir(dir)) {
+            mount_dir(at, &mut system, &mut upper);
             walk_disk_root(dir, dir, &mut upper);
         }
         let above: HashSet<String> = upper.keys().cloned().collect();
@@ -375,20 +413,32 @@ impl Assets {
 
     /// Все скрипты звука `.seng` из VFS как `(логический путь, текст)` по порядку путей. Оригинал скрипты звука по имени не называет: `sub_4F21C0` обходит список каталога и берёт каждую запись с расширением `".seng"`. Здесь — по индексу (список каталога порта), ограниченному `Scripts/Sound/`: без префикса дисковый оверлей (сам рабочий каталог) выдал бы каждый скрипт ВТОРОЙ раз под написанием своего подкаталога, а движок сканирует один каталог, не дерево.
     #[must_use]
+    #[cfg_attr(not(any(test, feature = "internals")), expect(dead_code, reason = "для тестов"))]
     pub fn sound_scripts(&self) -> Vec<(String, String)> {
-        let mut logical: Vec<&String> = self
+        self.sound_scripts_reader()()
+    }
+
+    /// То же, что [`Self::sound_scripts`], но чтение отложено в `Send`-замыкание: список путей и
+    /// источник файлов снимаются сразу, сами файлы читает тот, кто позовёт замыкание (фоновый подъём звука).
+    #[must_use]
+    pub fn sound_scripts_reader(&self) -> impl FnOnce() -> Vec<(String, String)> + Send {
+        let mut logical: Vec<String> = self
             .index
             .keys()
             .filter(|path| path.starts_with("scripts/sound/") && path.ends_with(".seng"))
+            .cloned()
             .collect();
         logical.sort_unstable();
-        logical
-            .into_iter()
-            .filter_map(|path| {
-                let bytes = self.read_bytes(path)?;
-                Some((path.clone(), String::from_utf8_lossy(&bytes).into_owned()))
-            })
-            .collect()
+        let files = self.file_source();
+        move || {
+            logical
+                .into_iter()
+                .filter_map(|path| {
+                    let bytes = files.read(&path)?;
+                    Some((path, String::from_utf8_lossy(&bytes).into_owned()))
+                })
+                .collect()
+        }
     }
 
     /// ≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не разворачиваются: движок читает один уровень).
