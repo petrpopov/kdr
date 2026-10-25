@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod boot;
+pub mod boot_clock;
 pub mod browser;
 pub mod cli;
 pub mod config;

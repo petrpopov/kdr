@@ -32,6 +32,7 @@ impl PolRuntime {
         // замена `__sys.act` и добавочный `zzz_kdr_patches.act`, `docs/data-priority.md`). Добавочный
         // файл сортируется последним: его узлы — хвост реестра. Форма реестра БЕЗ него запоминается,
         // чтобы сейв, записанный до правки, ложился на прежние номера ([`PolRuntime::apply_save`]).
+        crate::core::boot_clock::mark("  pol: files read");
         let has_appended = sources.iter().any(|(name, _)| name == APPENDED_FILE);
         let base_shape = (!sources.is_empty()).then(|| {
             let base = PolRuntime::from_sources(
@@ -47,7 +48,9 @@ impl PolRuntime {
                 base.registry.task_node_count(),
             )
         });
+        crate::core::boot_clock::mark("  pol: base built");
         let mut runtime = PolRuntime::from_sources(sources);
+        crate::core::boot_clock::mark("  pol: full built");
         runtime.base_shape = base_shape;
         // Счёт файлов — про поставку: добавочный файл правок в нём не участвует.
         if has_appended {

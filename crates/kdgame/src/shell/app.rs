@@ -144,6 +144,7 @@ fn start_audio(assets: &Assets, config: &SystemConfig) {
             return;
         }
     };
+    crate::core::boot_clock::mark("  cpal default_output");
     bring_audio_up(Box::new(backend), assets, config);
 }
 
@@ -153,8 +154,10 @@ fn bring_audio_up(backend: Box<dyn muffle::Backend>, assets: &Assets, config: &S
         eprintln!("kdrport: audio engine refused to start ({error}); the game runs silent");
         return;
     }
+    crate::core::boot_clock::mark("  Sound::init");
     let mut blocks = 0usize;
     let scripts = assets.sound_scripts();
+    crate::core::boot_clock::mark("  sound_scripts read");
     for (logical, text) in &scripts {
         match muffle::Sound::with(|sound| sound.load_script(text)) {
             Some(Ok(count)) => blocks += count,
@@ -162,6 +165,7 @@ fn bring_audio_up(backend: Box<dyn muffle::Backend>, assets: &Assets, config: &S
             None => return,
         }
     }
+    crate::core::boot_clock::mark("  load_script done");
     // ДО меню, сразу за загрузкой скриптов, тем же хвостом, что `sub_402650`.
     crate::logic::sound::apply_registry_volumes(config);
     eprintln!(
@@ -199,6 +203,7 @@ pub(crate) fn boot_film_scene(
 }
 
 pub fn run() -> i32 {
+    crate::core::boot_clock::start();
     let options = LaunchOptions::from_env();
     // Отладочный шов порта (`-rngseed N`): задаёт переменную окружения, которую читает `Lehmer::at_wall_clock`, ДО первой загрузки уровня; флаг сильнее уже выставленной переменной. У движка повторить запуск нечем — он сеет генератор часами. Без флага игра просит ЧАСЫ: умолчание библиотеки — закреплённое зерно (`rng::DEFAULT_PINNED_SEED`), чтобы проверки не зависели от секунды запуска, и часы читает только эта строка. Убери её — раскладка станет вечно одинаковой.
     match options.rng_seed {
@@ -263,6 +268,7 @@ pub fn run() -> i32 {
     // Настоящий запуск — единственный, кому можно писать `system.cfg` на диск (тесты и стенд — нет).
     crate::core::config::enable_writes();
     let assets = Rc::new(Assets::new(base));
+    crate::core::boot_clock::mark("assets (vfs) ready");
     // Игра определяется по данным один раз (при построении VFS) и становится игрой запуска.
     eprintln!("kdrport: {}", assets.game_detection().describe());
     crate::core::game_dir::set_game_kind(assets.game());
@@ -285,7 +291,9 @@ pub fn run() -> i32 {
     crate::core::config::init_registry(config.clone());
     // «Помощник» показывает окна только в запущенной игре (не в тестах и стендах).
     crate::logic::helper::shell_started();
+    crate::core::boot_clock::mark("pol scripts + config ready");
     start_audio(&assets, &config);
+    crate::core::boot_clock::mark("audio up");
     // ≙ собственный вызов гаммы `sub_4AE070`: Shell-ctor читает `system.video.gamma` и отдаёт в `sub_4ACDA0` БЕЗ масштабирования (в отличие от двух мест экрана настроек, умножающих ползунок `0..1` на `3.0`), то есть сохранённое значение уже в единицах движка. Дальше картинку ведёт ячейка движка, а не реестр; почему это не одно значение — `core::config::ENGINE_GAMMA`.
     crate::core::config::install_gamma_sink(skin_ui::window::set_present_gamma);
     crate::core::config::set_engine_gamma(config.video().gamma);
@@ -336,6 +344,7 @@ pub fn run() -> i32 {
         boot_film_scene(clips, assets, &plan, &options, &config)
     };
 
+    crate::core::boot_clock::mark("initial scene built");
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     // `Shell::~Shell` (`sub_4AE740`) безусловно переписывает `system.cfg` при выходе; замыкание это повторяет и служит `on_shutdown` у `run_scenes`. Оно зовётся из `ApplicationHandler::exiting`, а не после возврата `run_scenes`: на macOS `Cmd+Q` завершает процесс через AppKit, не возвращая управление (замерено: `exiting()` срабатывает, `run_scenes` не возвращается). Файл переписывается каждым сеансом, даже без экрана настроек (см. `SystemConfig::save`).
     //
@@ -354,7 +363,9 @@ pub fn run() -> i32 {
             eprintln!("kdrport: could not write system.cfg on exit ({error})");
         }
     };
-    let result = match skin_ui::audio::CpalSoundPlayer::new() {
+    let player = skin_ui::audio::CpalSoundPlayer::new();
+    crate::core::boot_clock::mark("CpalSoundPlayer::new");
+    let result = match player {
         Some(sound) => skin_ui::window::run_scenes(initial, text, sound, policy, on_shutdown),
         None => skin_ui::window::run_scenes(
             initial,

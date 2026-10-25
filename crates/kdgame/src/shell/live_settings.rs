@@ -68,6 +68,8 @@ static WATCH: std::sync::Mutex<Option<Watch>> = std::sync::Mutex::new(None);
 
 /// Хук кадра оболочки ([`skin_ui::window::install_frame_hook`]).
 pub fn on_frame() {
+    static FIRST: std::sync::Once = std::sync::Once::new();
+    FIRST.call_once(|| crate::core::boot_clock::mark("first frame hook"));
     let changed_keys = crate::core::config_sync::poll_registry();
     if !changed_keys.is_empty() {
         eprintln!(
