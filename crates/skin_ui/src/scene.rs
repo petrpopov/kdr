@@ -303,6 +303,8 @@ pub trait GpuScene {
     fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd;
     fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd;
     fn render(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>);
+    /// Кадр, который никто не увидит (окно свёрнуто или закрыто другими окнами): сцена делает всё, что сделал бы [`Self::render`] со своим состоянием (клипы тел, частицы, очереди), но не кодирует проходы отрисовки. `frame.color` — заглушка, писать в неё нельзя; командный буфер кадра не отправляется. По умолчанию ничего не делает.
+    fn render_unseen(&mut self, _ctx: &mut SceneCtx, _frame: &mut GpuFrame<'_>) {}
     fn cursor_mode(&self) -> CursorMode;
     /// Даункаст-шов для хостов без окна — см. [`Scene::as_any`].
     fn as_any(&self) -> &dyn std::any::Any;

@@ -254,31 +254,12 @@ impl GpuScene for GameScene {
     }
 
     fn render(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
-        self.count_frame_for_fps();
-        let (ui_w, ui_h) = self.sync_frame_geometry(frame);
-        // Дальше по кадру (`UiPass::set_frame`, сцена-дамп) интерфейс умножается тем же числом, что считает раскладка и курсор: итог режима [`crate::logic::ui_scale`], а не голый масштаб ОС. Целое представимо в `f32` точно, [`GpuFrame::ui_scale`] вернёт его же.
-        frame.scale_factor = self.input.ui_scale as f32;
-        if self.world.gpu_error.is_some() {
-            clear_error_frame(frame);
-            return;
-        }
-        if !self.ensure_gpu(frame) {
-            return;
-        }
-        // Скорость анимации доезжает до рендера СРАЗУ, не с пересборкой: иначе ползунок
-        // ([`Self::set_anispeed`], [`Self::refresh_live_settings`]) менял половину — тело шагало
-        // быстрее, а ноги перебирали по-старому. Сообщение КАЖДЫЙ КАДР ближе к оригиналу:
-        // `anispeed` — два глобала (`dword_70C378`, `dword_6F1EAC`), их перечитывает каждый
-        // `Person`/`Vehicle` (`0x441FE4`, `0x4423B0`) и выборка клипа (`0x455933 mulss xmm0,
-        // [0x6f1eac]`); см. строки таблицы [`PlayingAction`], пункты 6–9.
-        let anispeed = self.world.anispeed;
-        if let Some(gpu) = self.world.gpu.as_mut() {
-            gpu.set_anispeed(anispeed);
-        }
-        // Снимок сцены (`F11`) — до обычного кадра: рисует внеэкранно и пишет блок в журнал.
-        self.run_scene_dump(ctx, frame, (ui_w, ui_h));
-        let inputs = self.prepare_frame(ctx, ui_w, ui_h);
-        self.encode_passes(frame, inputs);
+        self.render_frame(ctx, frame, true);
+    }
+
+    /// Кадр без зрителя: то же продвижение состояния, что у [`Self::render`], без кодирования проходов.
+    fn render_unseen(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
+        self.render_frame(ctx, frame, false);
     }
 
     /// Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры
@@ -323,6 +304,46 @@ impl GpuScene for GameScene {
 }
 
 impl GameScene {
+    /// Кадр уровня. `shown = false` — окна не видно: всё состояние (позы и жребии тел, частицы, очереди пушей, звук реплик) продвигается так же, как у показанного кадра, но проходы не кодируются, кадр FPS не засчитывается, снимок сцены ждёт видимого кадра.
+    fn render_frame(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>, shown: bool) {
+        if shown {
+            self.count_frame_for_fps();
+        }
+        let (ui_w, ui_h) = self.sync_frame_geometry(frame);
+        // Дальше по кадру (`UiPass::set_frame`, сцена-дамп) интерфейс умножается тем же числом, что считает раскладка и курсор: итог режима [`crate::logic::ui_scale`], а не голый масштаб ОС. Целое представимо в `f32` точно, [`GpuFrame::ui_scale`] вернёт его же.
+        frame.scale_factor = self.input.ui_scale as f32;
+        if self.world.gpu_error.is_some() {
+            if shown {
+                clear_error_frame(frame);
+            }
+            return;
+        }
+        if !self.ensure_gpu(frame) {
+            return;
+        }
+        // Скорость анимации доезжает до рендера СРАЗУ, не с пересборкой: иначе ползунок
+        // ([`Self::set_anispeed`], [`Self::refresh_live_settings`]) менял половину — тело шагало
+        // быстрее, а ноги перебирали по-старому. Сообщение КАЖДЫЙ КАДР ближе к оригиналу:
+        // `anispeed` — два глобала (`dword_70C378`, `dword_6F1EAC`), их перечитывает каждый
+        // `Person`/`Vehicle` (`0x441FE4`, `0x4423B0`) и выборка клипа (`0x455933 mulss xmm0,
+        // [0x6f1eac]`); см. строки таблицы [`PlayingAction`], пункты 6–9.
+        let anispeed = self.world.anispeed;
+        if let Some(gpu) = self.world.gpu.as_mut() {
+            gpu.set_anispeed(anispeed);
+        }
+        // Снимок сцены (`F11`) — до обычного кадра: рисует внеэкранно и пишет блок в журнал. Невидимому кадру не нужен: запрос остаётся до первого видимого.
+        if shown {
+            self.run_scene_dump(ctx, frame, (ui_w, ui_h));
+        }
+        // Масштаб 3D (`port.video.scale3d`) читается каждый кадр: консоль и окно настроек действуют сразу. После снимка: он сам рисует в полном разрешении.
+        let render_scale = crate::core::config::render_scale_percent();
+        if let Some(gpu) = self.world.gpu.as_mut() {
+            gpu.set_render_scale(render_scale);
+        }
+        let inputs = self.prepare_frame(ctx, ui_w, ui_h);
+        self.encode_passes(frame, inputs, shown);
+    }
+
     /// Видна ли сейчас стрелка ОС вместо курсора игры ([`InputState::os_pointer_shown`]); смена пишется в журнал — по нему видно, откуда взялся второй курсор.
     fn note_os_pointer(&mut self, shown: bool, why: &str) {
         if self.input.os_pointer_shown != shown {
@@ -645,6 +666,7 @@ impl GameScene {
         &mut self,
         frame: &mut GpuFrame<'_>,
         inputs: FrameInputs,
+        shown: bool,
     ) {
         let FrameInputs {
             character_pushes,
@@ -717,14 +739,26 @@ impl GameScene {
             gpu.set_ui(interface_overlay);
             // `sub_474CC0` делает `Clear(dwColor = 0)`: при поднятом занавесе нарисованный миром кадр выбрасывается, фон чёрный.
             gpu.set_curtain(curtain);
-            if let Err(error) = gpu.render(
-                frame,
-                &self.world.prepared,
-                &self.rig.camera,
-                self.world.floor_visibility,
-                self.world.clock_seconds,
-                self.world.gamma,
-            ) {
+            let rendered = if shown {
+                gpu.render(
+                    frame,
+                    &self.world.prepared,
+                    &self.rig.camera,
+                    self.world.floor_visibility,
+                    self.world.clock_seconds,
+                    self.world.gamma,
+                )
+            } else {
+                gpu.render_unseen(
+                    frame,
+                    &self.world.prepared,
+                    &self.rig.camera,
+                    self.world.floor_visibility,
+                    self.world.clock_seconds,
+                    self.world.gamma,
+                )
+            };
+            if let Err(error) = rendered {
                 self.gpu_failure(error, frame);
             }
         }

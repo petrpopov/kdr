@@ -65,6 +65,7 @@
 | Ключ | Читатель | Вердикт |
 |---|---|---|
 | `port.ui.scale` | `logic/ui/ui_scale.rs` (масштаб интерфейса уровня, курсор `input/cursor.rs`) | OK (по коммиту `bcb89a90` и его тестам) |
+| `port.video.scale3d` | `core/config.rs` (`render_scale_percent`) → `level/scene/gpu_scene.rs` (`render_frame`) → `level/gpu/render.rs` (`refresh_targets`) | OK (GPU-тесты `level_render_scale`) |
 | `port.menu.blur_background` | `shell/scenes/menu.rs` | OK |
 | `port.menu.native_size` | `shell/scenes/menu.rs` (`menu_presentation`) | OK (тест `the_menu_view_follows_the_port_keys_of_system_cfg`) |
 | `port.menu.blur_brightness` | `shell/scenes/menu.rs` (`menu_presentation` → `config::blur_brightness`) | OK (тест `the_blur_brightness_slider_reaches_the_menu_view`) |

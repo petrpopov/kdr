@@ -123,6 +123,7 @@ impl GpuLevel {
         Ok(Self {
             format: frame.format,
             depth_size: (frame.width, frame.height),
+            render_scale: 100,
             depth,
             color,
             samplers,
@@ -295,6 +296,8 @@ fn create_camera_resources(
 /// Сэмплеры уровня.
 pub(super) struct LevelSamplers {
     pub(super) color: Arc<wgpu::Sampler>,
+    /// Показ мира, нарисованного в уменьшенной цели ([`GpuLevel::set_render_scale`]): билинейно, иначе увеличение даёт квадратные ступени.
+    pub(super) color_smooth: Arc<wgpu::Sampler>,
     pub(super) repeat: Arc<wgpu::Sampler>,
     pub(super) clamp: Arc<wgpu::Sampler>,
     pub(super) lightmap: Arc<wgpu::Sampler>,
@@ -306,6 +309,14 @@ fn create_level_samplers(device: &wgpu::Device) -> LevelSamplers {
             label: Some("level present sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        })
+    });
+    let color_smooth = shared(device, "level:sampler:color_smooth", || {
+        device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("level present smooth sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         })
     });
@@ -350,6 +361,7 @@ fn create_level_samplers(device: &wgpu::Device) -> LevelSamplers {
     });
     LevelSamplers {
         color,
+        color_smooth,
         repeat,
         clamp,
         lightmap,

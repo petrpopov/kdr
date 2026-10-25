@@ -179,6 +179,11 @@ pub const HELP: &[Help] = &[
     h("port.sound.hover_fallback", Now, ""),
     h("port.ui.scale", Now, ""),
     h(
+        "port.video.scale3d",
+        Now,
+        "100 — полное разрешение, 50 — вдвое меньше по каждой стороне (в четыре раза меньше работы видеокарты).",
+    ),
+    h(
         "port.window.height",
         Restart,
         "0 — по экрану. Меньше — быстрее.",

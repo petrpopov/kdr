@@ -38,6 +38,7 @@ impl GpuLevel {
         let Self {
             format,
             depth_size,
+            render_scale,
             depth,
             color,
             samplers,
@@ -285,6 +286,7 @@ impl GpuLevel {
         Ok(Self {
             format,
             depth_size,
+            render_scale,
             depth,
             color,
             samplers,

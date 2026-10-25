@@ -382,6 +382,7 @@ pub fn run_scenes<S: SoundPlayer>(
     on_shutdown: impl FnOnce() + 'static,
 ) -> Result<(), WindowError> {
     let event_loop = EventLoop::new()?;
+    let occlusion_override = occlusion_override_from_env();
     let mut app = SceneRuntime {
         driver: SceneDriver::new(initial),
         text,
@@ -404,6 +405,11 @@ pub fn run_scenes<S: SoundPlayer>(
         video_kind: crate::frame_target::VideoKind::Windowed,
         last_video_log: None,
         redraw_ours: std::cell::Cell::new(false),
+        stats: crate::loop_stats::LoopStats::from_env(),
+        occluded: occlusion_override == Some(true),
+        occlusion_override,
+        cursor_applied: None,
+        unseen_target: None,
     };
     event_loop.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
@@ -563,11 +569,40 @@ struct SceneRuntime<S> {
     last_video_log: Option<String>,
     /// Перерисовку запросили мы сами (тик, событие сцены): `RedrawRequested` без этой метки пришёл от системы (окно открылось из-под другого, expose), и поверхность надо показать, даже если холст не менялся.
     redraw_ours: std::cell::Cell<bool>,
+    /// Счётчики тиков и показов для разработчика (`KDR_LOOP_STATS`).
+    stats: Option<crate::loop_stats::LoopStats>,
+    /// Окно целиком закрыто другими окнами, свёрнуто или на неактивном рабочем столе (`WindowEvent::Occluded`): кадр не готовится и не показывается, тики идут как всегда.
+    occluded: bool,
+    /// Разработчик зафиксировал видимость на весь запуск ([`OCCLUSION_VAR`]): `Some(true)` — окно всегда закрыто, `Some(false)` — всегда видно; события `Occluded` ничего не меняют.
+    occlusion_override: Option<bool>,
+    /// Что [`Self::apply_cursor`] выставил ОС в последний раз: (захвачен, виден). Совпавшее состояние ОС не повторяют: `set_cursor_grab` на macOS — обмен сообщениями с оконным сервером на каждый тик. Сбрасывается там, где ОС могла сама сменить состояние (фокус, вход и выход указателя, возврат окна).
+    cursor_applied: Option<(bool, bool)>,
+    /// Заглушка цели для кадров без зрителя ([`Self::advance_unseen`]): сцена получает `GpuFrame`, но писать в него нельзя.
+    unseen_target: Option<UnseenTarget>,
+}
+
+/// `KDR_OCCLUSION=hidden|visible` — для замеров и отладки: окно считается закрытым (кадры не готовятся) или видимым (кадры готовятся, что бы ни говорила ОС) весь запуск. Без переменной видимость ведут события `Occluded`.
+pub const OCCLUSION_VAR: &str = "KDR_OCCLUSION";
+
+/// Значение [`OCCLUSION_VAR`]: `Some(true)` — закрыто, `Some(false)` — видно.
+fn occlusion_override_from_env() -> Option<bool> {
+    match std::env::var(OCCLUSION_VAR).ok()?.as_str() {
+        "hidden" => Some(true),
+        "visible" => Some(false),
+        _ => None,
+    }
+}
+
+/// Крошечная цель-заглушка кадра без зрителя.
+struct UnseenTarget {
+    format: wgpu::TextureFormat,
+    view: wgpu::TextureView,
+    _texture: wgpu::Texture,
 }
 
 impl<S: SoundPlayer> SceneRuntime<S> {
     fn request_redraw(&self) {
-        if self.surface_state.drawable() {
+        if self.surface_state.drawable() && !self.occluded {
             if let Some(g) = &self.gfx {
                 self.redraw_ours.set(true);
                 g.window.request_redraw();
@@ -607,10 +642,19 @@ impl<S: SoundPlayer> SceneRuntime<S> {
     }
 
     fn apply_cursor(&mut self) {
-        let Some(gfx) = &self.gfx else { return };
+        if self.gfx.is_none() {
+            return;
+        }
         let mode = self.driver.cursor_mode();
         let focused = self.input.focused();
         let captured = focused && mode == CursorMode::Captured;
+        let visible = !captured && !(focused && mode == CursorMode::Hidden);
+        let wanted = (captured, visible);
+        if self.cursor_applied == Some(wanted) {
+            return;
+        }
+        self.cursor_applied = Some(wanted);
+        let Some(gfx) = &self.gfx else { return };
         if captured {
             // Locked is best for FPS controls; some Wayland/X11 backends only offer Confined.
             // (winit 0.30: macOS/Wayland/X11 implement `Locked`, Windows only `Confined`.)
@@ -629,8 +673,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             let _ = gfx.window.set_cursor_grab(CursorGrabMode::None);
             // [`CursorMode::Hidden`] hides the OS arrow WITHOUT grabbing, so a scene that blits its
             // own cursor picture is not drawn on top of the system one.
-            gfx.window
-                .set_cursor_visible(!(focused && mode == CursorMode::Hidden));
+            gfx.window.set_cursor_visible(visible);
         }
     }
 
@@ -785,9 +828,79 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         self.log_video();
     }
 
-    fn present(&mut self, el: &ActiveEventLoop) {
-        if !self.surface_state.drawable() {
+    /// Кадр GPU-сцены, пока окна не видно: сцена продвигает своё состояние (клипы и жребии тел, частицы, очереди) ровно как при показе, но проходы не кодируются, поверхность не берётся и ничего не показывается. Холст-сцены (меню) состояния в отрисовке не держат: для них кадра нет вовсе.
+    fn advance_unseen(&mut self) {
+        if !matches!(self.driver.scene(), SceneNode::Gpu(_)) || !self.surface_state.drawable() {
             return;
+        }
+        let frame_size = self.offscreen_frame_size();
+        let Some(gfx) = self.gfx.as_ref() else { return };
+        if self
+            .unseen_target
+            .as_ref()
+            .is_none_or(|target| target.format != gfx.config.format)
+        {
+            let texture = gfx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("kdrport unseen frame"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: gfx.config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            self.unseen_target = Some(UnseenTarget {
+                format: gfx.config.format,
+                view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                _texture: texture,
+            });
+        }
+        let Some(target) = self.unseen_target.as_ref() else {
+            return;
+        };
+        let (width, height) = frame_size.unwrap_or((gfx.config.width, gfx.config.height));
+        let mut encoder = gfx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("skin_ui gpu scene unseen"),
+            });
+        if let SceneNode::Gpu(scene) = self.driver.scene_mut() {
+            let mut ctx = SceneCtx {
+                sound: &self.sound,
+                text: &self.text,
+                present: None,
+            };
+            let mut frame = GpuFrame {
+                device: &gfx.device,
+                queue: &gfx.queue,
+                encoder: &mut encoder,
+                color: &target.view,
+                format: gfx.config.format,
+                width,
+                height,
+                scale_factor: if frame_size.is_some() {
+                    1.0
+                } else {
+                    gfx.window.scale_factor() as f32
+                },
+            };
+            scene.render_unseen(&mut ctx, &mut frame);
+        }
+        // Отправка (пусть пустая) сливает записи в буферы за этот кадр: иначе они копились бы в очереди все часы, что окно закрыто.
+        gfx.queue.submit(std::iter::once(encoder.finish()));
+    }
+
+    fn present(&mut self, el: &ActiveEventLoop) {
+        if !self.surface_state.drawable() || self.occluded {
+            return;
+        }
+        if let Some(stats) = self.stats.as_mut() {
+            stats.present();
         }
         let frame_size = if matches!(self.driver.scene(), SceneNode::Gpu(_)) {
             self.offscreen_frame_size()
@@ -1167,6 +1280,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             self.input.resize(physical_size);
         }
         self.log_video();
+        self.cursor_applied = None;
         self.apply_cursor();
         el.set_control_flow(winit::event_loop::ControlFlow::Poll);
     }
@@ -1200,8 +1314,18 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 self.request_redraw();
             }
             // Окно снова видно (развёрнуто из Dock, вышло из-под другого): поверхность могла потерять содержимое.
-            WindowEvent::Occluded(false) => self.force_present(),
+            WindowEvent::Occluded(false) => {
+                self.occluded = self.occlusion_override == Some(true);
+                self.cursor_applied = None;
+                self.force_present();
+                self.request_redraw();
+            }
+            // Окна не видно: кадр не готовится, пока оно не вернётся ([`Self::advance_unseen`]).
+            WindowEvent::Occluded(true) => {
+                self.occluded = self.occlusion_override.unwrap_or(true);
+            }
             WindowEvent::Focused(focused) => {
+                self.cursor_applied = None;
                 if focused {
                     self.force_present();
                 }
@@ -1214,9 +1338,11 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             }
             // Указатель ушёл из окна (выехала строка меню или Dock полноэкранного окна, второй монитор) и вернулся: сцена со своим курсором его не рисует, пока ОС показывает стрелку.
             WindowEvent::CursorLeft { .. } => {
+                self.cursor_applied = None;
                 self.dispatch(UiEvent::PointerInside(false), el);
             }
             WindowEvent::CursorEntered { .. } => {
+                self.cursor_applied = None;
                 self.dispatch(UiEvent::PointerInside(true), el);
                 self.reassert_hidden_cursor();
                 self.apply_cursor();
@@ -1306,7 +1432,14 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             hook();
         }
         self.tick(dt, el);
-        self.request_redraw();
+        if let Some(stats) = self.stats.as_mut() {
+            stats.tick();
+        }
+        if self.occluded {
+            self.advance_unseen();
+        } else {
+            self.request_redraw();
+        }
     }
 
     /// Fires for every way the loop stops, including OS-initiated termination (`Cmd+Q` on
