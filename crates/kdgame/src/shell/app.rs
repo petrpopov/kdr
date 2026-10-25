@@ -137,6 +137,14 @@ pub fn deferred_load_node_from(
 ///
 /// Громкости из реестра применяются ЗДЕСЬ, при старте процесса, ≙ хвост `sub_402650`, который Shell-ctor `sub_4AE070` зовёт ДО меню. Иначе меню звучало бы с громкостью 1.0 вместо 0.5. Уровень и экран настроек переприменяют то же своими путями; повтор — безвредная перезапись.
 fn start_audio(assets: &Assets, config: &SystemConfig) {
+    if no_audio_device() {
+        let format = muffle::pcm::AudioFormat {
+            rate: 48_000,
+            channels: 2,
+        };
+        bring_audio_up(Box::new(muffle::NullBackend::new(format)), assets, config);
+        return;
+    }
     let backend = match muffle::CpalBackend::default_output() {
         Ok(backend) => backend,
         Err(error) => {
@@ -145,6 +153,11 @@ fn start_audio(assets: &Assets, config: &SystemConfig) {
         }
     };
     bring_audio_up(Box::new(backend), assets, config);
+}
+
+/// `KDR_NO_AUDIO=1` — не открывать устройство вывода звука вовсе (звуковой движок работает вхолостую). Для прогонов разработчика и агентов рядом с живым пользователем: открытое устройство мешает звуку других приложений. Добавка порта.
+fn no_audio_device() -> bool {
+    std::env::var_os("KDR_NO_AUDIO").is_some_and(|value| !value.is_empty() && value != "0")
 }
 
 /// Собственно подъём аудио — отдельно от [`start_audio`], чтобы тест мог поднять тот же путь на `CaptureBackend` (без устройства вывода) и увидеть применение громкостей.
@@ -354,7 +367,12 @@ pub fn run() -> i32 {
             eprintln!("kdrport: could not write system.cfg on exit ({error})");
         }
     };
-    let result = match skin_ui::audio::CpalSoundPlayer::new() {
+    let player = if no_audio_device() {
+        None
+    } else {
+        skin_ui::audio::CpalSoundPlayer::new()
+    };
+    let result = match player {
         Some(sound) => skin_ui::window::run_scenes(initial, text, sound, policy, on_shutdown),
         None => skin_ui::window::run_scenes(
             initial,
