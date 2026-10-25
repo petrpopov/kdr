@@ -62,15 +62,21 @@ impl GameScene {
         // Фильтр враждебности уходит ВНУТРЬ, а не применяется к ответу ([`Self::visible_targets`]): трассировка треугольниками дороже всего на этом пути, просеивать после неё значит платить за каждого мирного на карте.
         let mut seen_by_squad: HashSet<usize> = HashSet::new();
         if !hostile.is_empty() {
-            for (index, _) in self
+            let members: Vec<usize> = self
                 .bodies()
                 .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+                .map(|(index, _)| index)
+                .collect();
+            for targets in self
+                .visible_bodies_batch(
+                    &members,
+                    |_, other| hostile.contains(&other),
+                    SightMode::Auto,
+                )
+                .into_iter()
+                .flatten()
             {
-                if let Some(targets) =
-                    self.visible_bodies_matching(index, |other| hostile.contains(&other))
-                {
-                    seen_by_squad.extend(targets);
-                }
+                seen_by_squad.extend(targets);
             }
         }
         let seen_by_selected: HashSet<usize> = self

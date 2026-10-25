@@ -205,11 +205,17 @@ impl GameScene {
             .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
             .map(|(index, _)| index)
             .collect();
-        for index in player_bodies {
-            if let Some(all) = self.visible_bodies_matching(index, |other| {
+        // Лучи всех бойцов — одним пакетом (параллельно, когда их много); результат применяется ниже по порядку бойцов.
+        let seen_by_member = self.visible_bodies_batch(
+            &player_bodies,
+            |_, other| {
                 self.try_body(other)
                     .is_some_and(|placement| placement.team != squad::PLAYER_TEAM)
-            }) {
+            },
+            SightMode::Auto,
+        );
+        for (index, seen) in player_bodies.into_iter().zip(seen_by_member) {
+            if let Some(all) = seen {
                 seen_all.extend(all.iter().copied());
                 let targets: Vec<usize> = all
                     .into_iter()
@@ -432,7 +438,10 @@ impl GameScene {
         index: usize,
         keep: impl Fn(usize) -> bool,
     ) -> Option<Vec<usize>> {
-        Some(self.visible_targets(index, keep)?.collect())
+        // Тот же ответ, что у ленивого [`Self::visible_targets`], но трассы пары считаются пакетом (параллельно, когда их много).
+        self.visible_bodies_batch(&[index], |_, other| keep(other), SightMode::Auto)
+            .pop()
+            .flatten()
     }
 
     /// Вопрос [`Self::visible_bodies_matching`] до «да/нет», вычисляемый ЛЕНИВО: останавливается на первой подошедшей цели, не трассируя остальные (сбор всего списка ради `!is_empty()` платил полной трассой по каждому телу после первого видимого). Больше не обслуживает [`Self::recompute_combat_mode`]: боевой предикат оригинала слагаемого видимости не содержит. `false` (не `None`), когда нет сетки или [`Self::spectator_of`] для `index`: тело, которое не может смотреть, никого не видит.
@@ -446,13 +455,11 @@ impl GameScene {
             .is_some_and(|mut targets| targets.next().is_some())
     }
 
-    /// Общее тело двух методов выше: каждое другое размещение, которое принимает `keep` и которое тело `index` видит сейчас, ЛЕНИВЫМ итератором — трассируется только то, что вытянули. `keep` идёт ДО трассы — вся суть метода: `vision::body_visible` кончается трассой окклюзии по [`LevelData::world_trace`], на порядок самой дорогой частью пути, поэтому вызывающий, которому нужна часть тел (`Self::ai_target_for`: только враждебные), обязан сказать это здесь, а не фильтровать ответ потом (так платили полной трассой за каждое дружественное и гражданское тело карты, чтобы выбросить результат).
-    #[must_use]
-    pub(in crate::level::scene) fn visible_targets<'a>(
-        &'a self,
+    /// Всё, что запрос видимости берёт у наблюдателя `index` ОДИН раз: сетка, живая поза, конус, глаз по живой стойке, режим сканера доремастера. `None` — нет сетки/тела/позы/зрения. Общее начало ленивого [`Self::visible_targets`] и пакетного [`Self::visible_bodies_batch`].
+    pub(in crate::level::scene) fn sight_observer(
+        &self,
         index: usize,
-        keep: impl Fn(usize) -> bool + 'a,
-    ) -> Option<impl Iterator<Item = usize> + 'a> {
+    ) -> Option<SightObserver<'_>> {
         let grid = self.world.sealed_grid.as_ref()?;
         let observer = self.try_body(index)?;
         // ЖИВАЯ поза наблюдателя: идущий боец смотрит из своего текущего места, а не из точки старта маршрута ([`Self::live_pose`]).
@@ -470,6 +477,29 @@ impl GameScene {
         let scanner_xray = crate::core::scanner_mode::scanner_mode(self.level.assets.game())
             == crate::core::scanner_mode::ScannerMode::PreRemaster
             && Self::active_item_slot_of(observer, carried::class::SCANNER).is_some();
+        Some(SightObserver {
+            grid,
+            spectator,
+            observer_eye,
+            from_hex,
+            scanner_xray,
+        })
+    }
+
+    /// Общее тело двух методов выше: каждое другое размещение, которое принимает `keep` и которое тело `index` видит сейчас, ЛЕНИВЫМ итератором — трассируется только то, что вытянули. `keep` идёт ДО трассы — вся суть метода: `vision::body_visible` кончается трассой окклюзии по [`LevelData::world_trace`], на порядок самой дорогой частью пути, поэтому вызывающий, которому нужна часть тел (`Self::ai_target_for`: только враждебные), обязан сказать это здесь, а не фильтровать ответ потом (так платили полной трассой за каждое дружественное и гражданское тело карты, чтобы выбросить результат).
+    #[must_use]
+    pub(in crate::level::scene) fn visible_targets<'a>(
+        &'a self,
+        index: usize,
+        keep: impl Fn(usize) -> bool + 'a,
+    ) -> Option<impl Iterator<Item = usize> + 'a> {
+        let SightObserver {
+            grid,
+            spectator,
+            observer_eye,
+            from_hex,
+            scanner_xray,
+        } = self.sight_observer(index)?;
         Some(
             self.bodies()
                 .filter(move |&(other_index, _)| other_index != index && keep(other_index))
