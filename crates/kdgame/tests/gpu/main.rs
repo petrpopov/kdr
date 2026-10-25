@@ -12,6 +12,7 @@ mod level_cursor_body_mesh;
 mod level_decals;
 mod level_effect_sprites;
 mod level_effect_textures;
+mod level_gpu_skinning;
 mod level_grenade_trails;
 mod level_grid_overlay;
 mod level_muzzle;

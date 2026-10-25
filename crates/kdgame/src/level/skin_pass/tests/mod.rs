@@ -1576,6 +1576,9 @@ fn an_undrawn_body_yields_the_same_world_vertices_on_demand() {
     };
     let (_db, queue_b, mut undrawn) =
         build_test_pass(clips(), [4.0, 2.0, 0.5], 33.0, 7).expect("адаптер уже нашёлся");
+    // Сравнение «залитых» вершин с вершинами по требованию имеет смысл только при скиннинге на процессоре: у видеокарты залитых вершин на процессоре нет.
+    drawn.set_gpu_skinning(false);
+    undrawn.set_gpu_skinning(false);
     let behind_camera = frustum_looking_at(Vec3::new(4.0, 60.0, 5.0), Vec3::new(4.0, 200.0, 5.0));
     let unseen: std::collections::HashSet<usize> = [0].into();
     let nobody = std::collections::HashSet::new();
@@ -1615,6 +1618,45 @@ fn an_undrawn_body_yields_the_same_world_vertices_on_demand() {
     }
 }
 
+/// Вершины по требованию (тени, курсор, пуля) побитно те же, считает ли тело видеокарта или процессор: ленивый путь от режима не зависит, а строки кадра появляются только у видеокарты.
+#[test]
+fn on_demand_vertices_are_bitwise_the_same_in_both_skinning_modes() {
+    let clips = || {
+        vec![
+            Arc::new(moving_clip_of_duration(8.0, 0.4)),
+            Arc::new(moving_clip_of_duration(3.0, 0.7)),
+        ]
+    };
+    let Some((_da, queue_a, mut on_gpu)) = build_test_pass(clips(), [4.0, 2.0, 0.5], 33.0, 7)
+    else {
+        crate::testkit::skip::no_data("no wgpu adapter");
+        return;
+    };
+    let (_db, queue_b, mut on_cpu) =
+        build_test_pass(clips(), [4.0, 2.0, 0.5], 33.0, 7).expect("адаптер уже нашёлся");
+    if !on_gpu.set_gpu_skinning(true) {
+        crate::testkit::skip::no_data("проход собран без скиннинга на видеокарте");
+        return;
+    }
+    assert!(!on_cpu.set_gpu_skinning(false));
+    let mut clock = 0.0;
+    for step in 0..40 {
+        clock += 0.11;
+        on_gpu.update(&queue_a, clock);
+        on_cpu.update(&queue_b, clock);
+        assert!(
+            on_gpu.instances[0].gpu_base.is_some(),
+            "кадр {step}: тело не получило строк кадра"
+        );
+        assert!(on_cpu.instances[0].gpu_base.is_none());
+        assert_eq!(
+            observable(&on_gpu, 0, clock),
+            observable(&on_cpu, 0, clock),
+            "кадр {step}: вершины по требованию разошлись"
+        );
+    }
+}
+
 /// Тело в пирамиде вида рисуется (не отсекается): отсекающий шар консервативен.
 #[test]
 fn a_body_inside_the_view_frustum_is_still_deformed() {
@@ -1625,9 +1667,19 @@ fn a_body_inside_the_view_frustum_is_still_deformed() {
         return;
     };
     let view = frustum_looking_at(Vec3::new(4.0, -20.0, 10.0), Vec3::new(4.0, 2.0, 0.5));
+    pass.set_gpu_skinning(false);
     pass.set_view(None, &Default::default(), Some(view));
     pass.update(&queue, 0.5);
     assert!(pass.instances[0].lazy.is_none());
+    // Тот же кадр на видеокарте: тело рисуется (получило данные в буфере кадра), вершины на процессоре — по требованию.
+    if pass.set_gpu_skinning(true) {
+        pass.update(&queue, 0.5);
+        assert!(pass.instances[0].gpu_base.is_some());
+        let behind = frustum_looking_at(Vec3::new(4.0, 60.0, 5.0), Vec3::new(4.0, 200.0, 5.0));
+        pass.set_view(None, &Default::default(), Some(behind));
+        pass.update(&queue, 0.5);
+        assert!(pass.instances[0].gpu_base.is_none());
+    }
 }
 
 /// Параллельный обход тел не смешивает их состояния: у каждого из 20 тел (больше порога раздачи работы) своя последовательность клипов и вершин, ровно такая же, как у того же тела в одиночном проходе. Часть тел при этом не рисуется.

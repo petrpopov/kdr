@@ -92,6 +92,7 @@ impl SkinPass {
             sampler,
             color_format,
             depth_format,
+            gpu: _,
         } = &self.resources;
         let mut pieces = Vec::with_capacity(kind.materials.len());
         for (piece, material) in kind.mesh.pieces().iter().zip(kind.materials.iter()) {

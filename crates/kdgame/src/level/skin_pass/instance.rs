@@ -18,6 +18,8 @@ pub(super) struct KindPiece {
     /// Адрес декодированной текстуры, из которой залит кусок, и порог альфа-теста: по ним пересборка прохода ([`super::SkinPass::create_with_idle_pools_reusing`]) узнаёт, что кусок уже на видеокарте. Адрес сравнивается, только пока жив прежний снимок уровня, держащий ту же текстуру, поэтому совпасть с чужой текстурой он не может.
     pub(super) texture_identity: usize,
     pub(super) alpha_test: Option<f32>,
+    /// Статические вершины куска для скиннинга на видеокарте ([`GpuSkinVertex`]); `None` — проход собран без ресурсов видеокарты и у лежащих предметов.
+    pub(super) skin_vertices: Option<wgpu::Buffer>,
 }
 
 impl KindPiece {
@@ -76,6 +78,12 @@ pub(super) struct HeldProp {
     pub(super) pieces: Vec<InstancePiece>,
     /// Нашёл ли последний [`Instance::update`] `Bip01 R Hand` в текущей позе тела; `false` оставляет буферы нетронутыми и пропускает рисование (не рисует устаревший или схлопнутый в origin предмет) — случай `mor_*`.
     pub(super) visible: bool,
+    /// Мировая матрица предмета последнего `update` (`objWorld ∘ boneMatrix`); верна, пока `visible`.
+    pub(super) world: Mat4,
+    /// Строки кадра предмета для скиннинга на видеокарте ([`HeldProp::fill_gpu_rows`]); пусты, если предмет не рисуется.
+    pub(super) gpu_rows: Vec<[f32; 4]>,
+    /// Начало данных предмета в буфере кадра последнего `update`.
+    pub(super) gpu_base: Option<u32>,
 }
 
 /// Состояние одного размещённого анимированного тела: какой клип играет, свой поток RNG для кросс-фейда/перевыбора, буферы вершин по кускам («Per-body clip re-pick and cross-fade» и «Idle dispatch» в модуле).
@@ -125,6 +133,10 @@ pub(super) struct Instance {
     /// `this+404` из `sub_444CB0` для этого тела: то же размещение, что `position`/`rotation` на вершину, одной матрицей — предмет и держащая рука не разойдутся из-за двух записей одного трансформа. Строится [`crate::model::attachment::object_world`] из тех же `rotation`/`position`; равенство держит `tests/model_attachment.rs::object_world_matches_the_skin_pass_placement_formula`.
     pub(super) object_world: Mat4,
     pub(super) pieces: Vec<InstancePiece>,
+    /// Строки кадра тела для скиннинга на видеокарте ([`Instance::fill_gpu_rows`]); пусты, если тело в последнем `update` не рисовалось (или считает процессор).
+    pub(super) gpu_rows: Vec<[f32; 4]>,
+    /// Начало данных тела в буфере кадра последнего `update`; `None` — тело видеокартой не рисуется.
+    pub(super) gpu_base: Option<u32>,
     /// Что тело держит в правой руке («Held item» в модуле).
     pub(super) held: Option<HeldProp>,
     /// Поза, которой последний [`Self::update`] деформировал (кросс-фейд уже применён); `None` до первого update. Читает [`SkinPass::character_bone_world`] для камеры «из глаз бойца»; перевыбирать клип ради своей копии нельзя.
@@ -250,6 +262,7 @@ impl KindPiece {
             vertex_count,
             texture_identity: std::ptr::from_ref(material.texture) as usize,
             alpha_test: material.alpha_test,
+            skin_vertices: None,
         }
     }
 }
@@ -497,6 +510,9 @@ impl Instance {
                 kind: index,
                 pieces: staging_pieces(device, arena, &prop.mesh),
                 visible: false,
+                world: Mat4::IDENTITY,
+                gpu_rows: Vec::new(),
+                gpu_base: None,
             })
         });
 
@@ -526,6 +542,8 @@ impl Instance {
             rotation: Quat::from_rotation_z(base.facing_degrees.to_radians()),
             object_world: attachment::object_world(Vec3::from(base.position), base.facing_degrees),
             pieces,
+            gpu_rows: Vec::new(),
+            gpu_base: None,
             held,
             last_pose: None,
             pose_scratch: Pose::default(),
@@ -547,6 +565,7 @@ impl Instance {
         anispeed: f32,
         unthrottled: bool,
         visible: bool,
+        gpu_skinning: bool,
     ) {
         // {ДИЗ sub_44AF50/sub_443880} оригинал зовёт диспетчер ОДИН раз за проверку и ставит клип «от сейчас», долга времени у него нет. Пропущенное время (пересборка уровня рождает инстанс с началом клипа `0` посреди хода, зависание кадра) нельзя догонять жребиями: каждый пропущенный конец клипа бросал бы `Stay -> Lazy`, и всё население разом говорило бы `lazy`.
         let current = &self.pool_for(self.current_action)[self.current_clip];
@@ -624,21 +643,28 @@ impl Instance {
             _ => std::mem::swap(&mut pose, &mut final_pose),
         }
         self.pose_scratch = pose;
-        if visible {
+        if visible && !gpu_skinning {
             self.lazy = None;
             self.deform_world(kind, &final_pose);
+            self.gpu_rows.clear();
         } else {
-            // Тело не рисуется: деформацию и заливку пропускаем, мировые вершины — по требованию из этой же позы ([`Self::world_pieces`]).
+            // Тело не рисуется (или его скинит видеокарта): деформацию и заливку пропускаем, мировые вершины — по требованию из этой же позы ([`Self::world_pieces`]).
             self.lazy = Some(LazyWorld {
                 binding: Arc::clone(&self.binding),
                 position: self.position,
                 rotation: self.rotation,
             });
+            if visible {
+                // Видеокарта: на неё уходят только матрицы этой же позы.
+                self.fill_gpu_rows(kind, &final_pose);
+            } else {
+                self.gpu_rows.clear();
+            }
         }
         self.lazy_cache = std::sync::OnceLock::new();
         self.posed_cache = std::sync::OnceLock::new();
         self.bounds_cache = std::sync::OnceLock::new();
-        self.pose_held(held_kind, &final_pose, visible);
+        self.pose_held(held_kind, &final_pose, visible, gpu_skinning);
         // ТА ЖЕ смешанная поза, которой деформированы вершины, сохраняется для [`SkinPass::character_bone_world`]: камера «из глаз бойца» (`PersonBoneCameraStrategy`) едет на кости живой позы тела, пересэмплирование клипа увело бы её на кросс-фейд от головы, внутри которой она должна быть (по той же причине `pose_held` берёт позу аргументом).
         self.last_pose = Some(final_pose);
     }
@@ -790,21 +816,33 @@ impl Instance {
 
     /// Ставит удерживаемый предмет тела в кадр, для которого `update` его только что позировал («Held item» в модуле): `world = objWorld ∘ boneMatrix ∘ localPoint` из `sub_444CB0`, матрица кости — из ТОЙ ЖЕ смешанной позы, которой деформированы вершины тела. `pose` приходит аргументом, а не пересэмплируется: предмет по второй независимой позе отставал бы от руки или опережал её на кросс-фейд.
     ///
-    /// `fill = false` (тело не рисуется): только решает `visible`, вершины предмета не пишутся и не заливаются.
-    pub(super) fn pose_held(&mut self, held_kind: Option<&Kind>, pose: &Pose, fill: bool) {
+    /// `fill = false` (тело не рисуется): только решает `visible`, вершины предмета не пишутся и не заливаются. `gpu_skinning`: вместо вершин на процессоре готовятся строки кадра для видеокарты ([`HeldProp::fill_gpu_rows`]).
+    pub(super) fn pose_held(
+        &mut self,
+        held_kind: Option<&Kind>,
+        pose: &Pose,
+        fill: bool,
+        gpu_skinning: bool,
+    ) {
         let (Some(held), Some(prop)) = (self.held.as_mut(), held_kind) else {
             return;
         };
         let Some(rest) = prop.rest.as_ref() else {
             return;
         };
+        held.gpu_rows.clear();
         // `None` — у текущего клипа тела нет трека `Bip01 R Hand` (случай `mor_*`): в этом кадре ничего не рисуем, а не сваливаем предмет в origin.
         let Some(world) = attachment::held_item_world(self.object_world, pose) else {
             held.visible = false;
             return;
         };
         held.visible = true;
+        held.world = world;
         if !fill {
+            return;
+        }
+        if gpu_skinning {
+            held.fill_gpu_rows(&world, prop.mesh.bone_count());
             return;
         }
         for (piece, local) in held.pieces.iter_mut().zip(rest) {

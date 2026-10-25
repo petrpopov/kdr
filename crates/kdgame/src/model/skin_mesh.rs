@@ -321,9 +321,14 @@ impl SkinMesh {
         self.pieces[piece].uvs.len()
     }
 
+    /// Сколько различных костей у меша (длина [`Self::bone_names`]): столько матриц на тело в палитре скиннинга видеокарты.
+    #[must_use]
+    pub fn bone_count(&self) -> usize {
+        self.bone_names.len()
+    }
+
     /// Влияния одной вершины куска; пусто, если ни одна запись её не затронула (допустимые данные).
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn influences(&self, piece: usize, vertex: usize) -> &[Influence] {
         let flat_vertex = self.piece_vertex_offset[piece] as usize + vertex;
         let (start, len) = self.vertex_ranges[flat_vertex];
@@ -469,6 +474,14 @@ impl SkinMesh {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoneBinding {
     pose_index: Vec<Option<usize>>,
+}
+
+impl BoneBinding {
+    /// Кость позы на кость меша (в порядке [`Influence::bone`]); `None` — в позе кости нет, деформация берёт для неё тождество.
+    #[must_use]
+    pub fn pose_index(&self) -> &[Option<usize>] {
+        &self.pose_index
+    }
 }
 
 /// Выход [`SkinMesh::deform`]: позиция вершины в модельном пространстве, куски в порядке [`SkinMesh::pieces`];

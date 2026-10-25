@@ -10,6 +10,12 @@ pub struct SkinPass {
     pub(super) arena: VertexArena,
     /// Один [`wgpu::RenderPipeline`] на каждый различный [`BlendMode`], к которому свёлся любой кусок любого вида (раздел дока модуля об общих на вид ресурсах). Не пуст, когда не пуст `instances`: у каждого куска есть материал, у каждого материала — `BlendMode`.
     pub(super) pipelines: HashMap<BlendMode, Arc<wgpu::RenderPipeline>>,
+    /// То же для тел со скиннингом на видеокарте ([`gpu_skin`]); пусто, если проход собран без неё.
+    pub(super) gpu_pipelines: HashMap<BlendMode, Arc<wgpu::RenderPipeline>>,
+    /// Рисуются ли тела скиннингом на видеокарте сейчас ([`Self::set_gpu_skinning`]).
+    pub(super) skinning_on_gpu: bool,
+    /// Общий буфер матриц кадра; `None`, если проход собран без ресурсов видеокарты.
+    pub(super) frame: Option<FrameBuffer>,
     /// Параллельно срезу `kinds`, переданному в [`Self::create`].
     pub(super) kinds: Vec<Kind>,
     /// Параллельно срезу `instances`, переданному в [`Self::create`].
@@ -138,6 +144,7 @@ impl SkinPass {
         if let Some(previous) = previous.filter(|previous| {
             previous.resources.color_format == color_format
                 && previous.resources.depth_format == depth_format
+                && previous.resources.gpu.is_some() == gpu_skinning_requested()
         }) {
             return Self::assemble(device, queue, kinds, instances, previous);
         }
@@ -201,7 +208,47 @@ impl SkinPass {
             })
         });
 
+        let gpu = gpu_skinning_requested().then(|| {
+            let gpu_shader = shared(device, "skin:gpu_shader", || {
+                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("skin gpu shader"),
+                    source: wgpu::ShaderSource::Wgsl(include_str!("../skin_gpu.wgsl").into()),
+                })
+            });
+            let frame_layout = shared(device, "skin:layout:frame", || {
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("skin frame layout"),
+                    entries: &[wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    }],
+                })
+            });
+            let gpu_pipeline_layout = shared(device, "skin:gpu_pipeline_layout", || {
+                device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("skin gpu pipeline layout"),
+                    bind_group_layouts: &[camera_layout, &material_layout, &frame_layout],
+                    push_constant_ranges: &[],
+                })
+            });
+            GpuSkinResources {
+                shader: gpu_shader,
+                frame_layout,
+                pipeline_layout: gpu_pipeline_layout,
+            }
+        });
+        let frame = gpu
+            .as_ref()
+            .map(|gpu| FrameBuffer::new(device, &gpu.frame_layout));
+        let skinning_on_gpu = gpu.is_some();
         let resources = SkinResources {
+            gpu,
             shader,
             pipeline_layout,
             material_layout,
@@ -212,6 +259,9 @@ impl SkinPass {
         let empty = Self {
             arena: VertexArena::new(device),
             pipelines: HashMap::new(),
+            gpu_pipelines: HashMap::new(),
+            skinning_on_gpu,
+            frame,
             kinds: Vec::new(),
             instances: Vec::new(),
             scatter_kinds: HashMap::new(),
@@ -236,6 +286,7 @@ impl SkinPass {
         let Self {
             mut arena,
             mut pipelines,
+            mut gpu_pipelines,
             kinds: previous_kinds,
             instances: previous_instances,
             scatter_kinds,
@@ -259,7 +310,13 @@ impl SkinPass {
                 }
             }
             let mut pieces = Vec::with_capacity(kind.materials.len());
-            for (piece, material) in kind.mesh.pieces().iter().zip(kind.materials.iter()) {
+            for (piece_index, (piece, material)) in kind
+                .mesh
+                .pieces()
+                .iter()
+                .zip(kind.materials.iter())
+                .enumerate()
+            {
                 pipelines.entry(material.blend).or_insert_with(|| {
                     build_pipeline(
                         device,
@@ -270,7 +327,18 @@ impl SkinPass {
                         blend_state(pipeline_blend(material.blend)),
                     )
                 });
-                pieces.push(KindPiece::create(
+                if let Some(gpu) = resources.gpu.as_ref() {
+                    gpu_pipelines.entry(material.blend).or_insert_with(|| {
+                        build_gpu_pipeline(
+                            device,
+                            gpu,
+                            resources.color_format,
+                            resources.depth_format,
+                            blend_state(pipeline_blend(material.blend)),
+                        )
+                    });
+                }
+                let mut kind_piece = KindPiece::create(
                     device,
                     queue,
                     &resources.material_layout,
@@ -278,7 +346,11 @@ impl SkinPass {
                     piece.indices.clone(),
                     piece.uvs.len(),
                     material,
-                ));
+                );
+                if resources.gpu.is_some() {
+                    kind_piece.attach_skin_vertices(device, &kind.mesh, piece_index);
+                }
+                pieces.push(kind_piece);
             }
             let reach = mesh_reach(&kind.mesh);
             gpu_kinds.push(Kind {
@@ -311,9 +383,17 @@ impl SkinPass {
             })
             .collect();
 
-        Self {
+        let frame = resources
+            .gpu
+            .as_ref()
+            .map(|gpu| FrameBuffer::new(device, &gpu.frame_layout));
+        let skinning_on_gpu = resources.gpu.is_some();
+        let mut pass = Self {
             arena,
             pipelines,
+            gpu_pipelines,
+            skinning_on_gpu,
+            frame,
             kinds: gpu_kinds,
             instances: gpu_instances,
             scatter_kinds,
@@ -323,7 +403,9 @@ impl SkinPass {
             anispeed: DEFAULT_ANISPEED,
             unthrottled: std::collections::HashSet::new(),
             view: ViewState::default(),
-        }
+        };
+        pass.reserve_frame(device);
+        pass
     }
 
     /// Задаёт живой `game.anispeed`, на который масштабируется время каждого клипа в проходе (`Self::anispeed`: почему одно значение покрывает всё население).
@@ -372,6 +454,7 @@ impl SkinPass {
         let view = &self.view;
         let unthrottled = &self.unthrottled;
         let anispeed = self.anispeed;
+        let gpu_skinning = self.skinning_on_gpu;
         let step = |(index, instance): (usize, &mut Instance)| {
             let kind = &kinds[instance.kind];
             let held_kind = instance.held.as_ref().map(|held| &kinds[held.kind]);
@@ -387,6 +470,7 @@ impl SkinPass {
                 anispeed,
                 unthrottled.contains(&index),
                 visible,
+                gpu_skinning,
             );
         };
         match body_pool() {
@@ -401,6 +485,17 @@ impl SkinPass {
                 });
             }
             _ => self.instances.iter_mut().enumerate().for_each(step),
+        }
+        if gpu_skinning {
+            // Видеокарта: в общий буфер уходят матрицы рисуемых тел, вершины на процессоре не нужны.
+            if let Some(frame) = self.frame.as_mut() {
+                frame.data.clear();
+                for instance in &mut self.instances {
+                    instance.append_gpu_rows(&mut frame.data, &self.kinds);
+                }
+                frame.flush(queue);
+            }
+            return;
         }
         for instance in &self.instances {
             instance.upload(&mut self.arena);
@@ -432,6 +527,10 @@ impl SkinPass {
         hidden: Option<usize>,
         unseen: &std::collections::HashSet<usize>,
     ) {
+        if self.skinning_on_gpu && self.frame.is_some() {
+            self.draw_skinned(pass, camera_bind_group, hidden, unseen);
+            return;
+        }
         pass.set_bind_group(0, camera_bind_group, &[]);
         for (index, instance) in self.instances.iter().enumerate() {
             if hidden == Some(index) || unseen.contains(&index) {
@@ -444,7 +543,11 @@ impl SkinPass {
                 self.draw_pieces(pass, &self.kinds[held.kind], &held.pieces);
             }
         }
-        // Модели лежащих предметов — после всех тел, в том же проходе и теми же конвейерами (у оригинала скин ScatteredItem грузится тем же `sub_43BF40`, что и проп). Обычная непрозрачная геометрия с записью глубины: порядок относительно тел значения не имеет, глубина всё разрулит.
+        self.draw_scattered(pass);
+    }
+
+    /// Модели лежащих предметов — после всех тел, в том же проходе и теми же конвейерами (у оригинала скин ScatteredItem грузится тем же `sub_43BF40`, что и проп). Обычная непрозрачная геометрия с записью глубины: порядок относительно тел значения не имеет, глубина всё разрулит.
+    pub(super) fn draw_scattered<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>) {
         for scatter in &self.scatter_items {
             let Some((_, kind)) = self.scatter_kinds.get(&scatter.kind_key) else {
                 continue;

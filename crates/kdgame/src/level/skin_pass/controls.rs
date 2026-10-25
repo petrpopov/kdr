@@ -119,8 +119,12 @@ impl SkinPass {
                 pieces,
                 // Решит следующий `update`: `false`, пока поза с `Bip01 R Hand` его не поставит — как `Instance::create` оставляет свежепостроенный проп.
                 visible: false,
+                world: Mat4::IDENTITY,
+                gpu_rows: Vec::new(),
+                gpu_base: None,
             });
         }
+        self.reserve_frame(device);
     }
 
     /// Живая смена ОБЛИКА тела `index` на вид `kind` (индекс тех же `kinds`, что у [`SkinInstanceSetup::kind`]): тело остаётся тем же, меняются меш и текстуры. ≙ `sub_449430` {ПСК}: `this+93` (модель) подменяется, графический узел пересобирается; скелет у видов одного человека общий, поэтому клип, поза и кросс-фейд идут дальше, а привязка костей пересчитывается заново под новый меш. Тот же вид, индекс тела или вида вне диапазона — молчаливый no-op (как [`Self::set_held_kind`]); GPU трогает только настоящая смена.
@@ -133,6 +137,7 @@ impl SkinPass {
                 instance.replace_kind(device, &mut self.arena, new_kind, kind);
             }
         }
+        self.reserve_frame(device);
     }
 
     /// Какой вид тела тело `index` рисует сейчас; шов проверки [`Self::set_character_kind`] без кадрового буфера.
@@ -358,12 +363,11 @@ impl SkinPass {
             .filter(|held| held.visible)
             .into_iter()
             .flat_map(|held| {
-                held.pieces.iter().flat_map(|piece| {
-                    piece
-                        .vertices
-                        .iter()
-                        .map(|vertex| Vec3::from(vertex.position))
-                })
+                // Вершины предмета считаются из его вида и мировой матрицы руки: так же, как их кладёт `pose_held` на процессоре, и одинаково в обоих режимах скиннинга.
+                let rest = self.kinds[held.kind].rest.as_deref().unwrap_or_default();
+                rest.iter()
+                    .flatten()
+                    .map(|vertex| held.world.transform_point3(Vec3::from(vertex.position)))
             })
     }
 }

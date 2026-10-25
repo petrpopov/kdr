@@ -296,6 +296,13 @@ impl GpuLevel {
         self.character_pass.as_ref()?.character_loose_aabb(index)
     }
 
+    /// Скиннинг тел на видеокарте или на процессоре ([`SkinPass::set_gpu_skinning`]); возвращает действующий режим (`false` и без прохода тел). Картинка от режима не зависит, до округления float.
+    pub fn set_gpu_skinning(&mut self, on: bool) -> bool {
+        self.character_pass
+            .as_mut()
+            .is_some_and(|pass| pass.set_gpu_skinning(on))
+    }
+
     /// Включает или выключает отсечение draw'ов по пирамиде видимости (по умолчанию включено; картинка от него не зависит).
     pub fn set_view_culling(&mut self, enabled: bool) {
         self.view_culling = enabled;

@@ -132,6 +132,8 @@ pub struct SkinPassSetup<'a> {
 
 /// Всё нужное для постройки НОВОГО вида лежащего предмета уже ПОСЛЕ `create`. Скины предметов заводятся лениво, во время игры (дроп с трупа рождает `ScatteredItem`, `{ДИЗ 0x40F350}` — там скин грузится при создании), поэтому конвейер обязан пережить собственный конструктор.
 pub(super) struct SkinResources {
+    /// Ресурсы скиннинга на видеокарте; `None` при `KDR_CPU_SKIN=1` на сборке.
+    pub(super) gpu: Option<GpuSkinResources>,
     pub(super) shader: Arc<wgpu::ShaderModule>,
     pub(super) pipeline_layout: Arc<wgpu::PipelineLayout>,
     pub(super) material_layout: Arc<wgpu::BindGroupLayout>,

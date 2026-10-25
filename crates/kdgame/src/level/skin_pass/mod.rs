@@ -25,6 +25,7 @@ use wgpu::util::DeviceExt;
 
 mod arena;
 mod controls;
+mod gpu_skin;
 mod instance;
 mod pass;
 mod scatter;
@@ -33,6 +34,7 @@ mod setup;
 mod tests;
 
 use self::arena::*;
+use self::gpu_skin::*;
 pub use self::instance::PosedWorld;
 use self::instance::*;
 pub use self::pass::*;
