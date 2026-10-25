@@ -520,9 +520,14 @@ pub struct ShadowPass {
     chunk_layers: u32,
     /// Начало вершин каждого куска в [`Self::vertices`] (заполняет [`Self::update`]: тела идут по порядку, куски — подряд).
     chunk_starts: Vec<u32>,
-    /// CPU-буфер ОДНОГО слоя (16 КиБ), общий для всех перестроений: тексели заливаются в слой массива сразу
-    /// после растеризации ([`Self::update`]).
-    silhouette_layer: Vec<u8>,
+    /// Задания перестроения: пул переиспользуется между кадрами (слой на тело, вершины тени), растёт до наибольшего числа тел, созревших в один кадр ([`Self::update`]). Первые `due_jobs` — задания этого кадра.
+    jobs: Vec<RebuildJob>,
+    /// Сколько заданий [`Self::jobs`] занято в текущем кадре.
+    due_jobs: usize,
+    /// Рабочая память потоков перестроения: растеризатор и список кандидатов на поток; не больше потоков пула тел плюс один.
+    scratches: Vec<RebuildScratch>,
+    /// Растить ли перестроения тел параллельно (пул тел). Результат от этого не зависит ([`Self::set_parallel`]).
+    parallel: bool,
     /// Только диагностика/тесты ([`Self::capture_silhouettes`]): копия последнего слоя каждого тела,
     /// `character_count * edge * edge * 4` байт. ПУСТА, пока не попросят: это второй полный экземпляр массива GPU в памяти хоста.
     captured_silhouettes: Vec<u8>,
@@ -533,8 +538,6 @@ pub struct ShadowPass {
     uploaded_layers: u64,
     uploaded_bytes: u64,
     skipped_layers: u64,
-    /// Буфер покрытия, общий для перестроений всех персонажей.
-    raster: SilhouetteRaster,
     /// По записи на персонажа, параллельно [`super::gpu::PreparedLevel::characters`]/списку [`SkinPass`].
     /// Слепок земли (`x, y`, высота гекса `z`) на момент [`Self::create`]. В проекции больше не участвует:
     /// запасной вариант для тела, которого в проходе анимации ещё нет ([`Self::rebuild`] спрашивает живое
@@ -685,14 +688,17 @@ impl ShadowPass {
             silhouettes,
             chunk_layers,
             chunk_starts: Vec::new(),
-            // Массив GPU стартует нулевым (все слои прозрачны): тень видна лишь после первой перестройки.
-            silhouette_layer: vec![0; layer_bytes_for(edge)],
+            jobs: Vec::new(),
+            due_jobs: 0,
+            scratches: (0..rebuild_workers())
+                .map(|_| RebuildScratch::new(edge))
+                .collect(),
+            parallel: true,
             captured_silhouettes: Vec::new(),
             uploaded_hashes: vec![None; layers as usize],
             uploaded_layers: 0,
             uploaded_bytes: 0,
             skipped_layers: 0,
-            raster: SilhouetteRaster::new(edge),
             edge,
             ground_positions,
             states,
@@ -769,7 +775,6 @@ impl ShadowPass {
     /// `(однослойных загрузок, байт, перестроений с неизменным силуэтом)` с создания прохода — шов для
     /// контракта «на GPU едут только изменившиеся слои» ([`Self::update`]).
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn silhouette_uploads(&self) -> (u64, u64, u64) {
         (
             self.uploaded_layers,
@@ -793,6 +798,27 @@ impl ShadowPass {
     pub fn update(&mut self, queue: &wgpu::Queue, characters: &SkinPass, now: f32) {
         self.vertices.clear();
         self.chunk_starts.clear();
+        // Сначала решаем, кого пора перестроить (по порядку, как раньше), потом перестраиваем всех созревших разом: их работа друг от друга не зависит и идёт по потокам.
+        self.due_jobs = 0;
+        for index in 0..self.states.len() {
+            // Невидимому (туман войны) силуэт не пересобираем: увидели — ближайший срок (`shadow_rate`) вернёт всё.
+            if self.unseen.contains(&index) {
+                continue;
+            }
+            // `sub_4522E0`: `now - last > множитель * rate` (строго) либо ещё не строилась.
+            let multiplier = rebuild_multiplier(
+                characters.character_action(index).map(|(action, _)| action),
+                &mut self.states[index].death_seen_at,
+                now,
+            );
+            let due = self.states[index]
+                .last_update
+                .is_none_or(|last| now - last > multiplier * self.shadow_rate);
+            if due {
+                self.schedule_rebuild(characters, index, now);
+            }
+        }
+        self.run_rebuilds(queue, characters);
         for index in 0..self.states.len() {
             let (_, layer) = self.slot(index);
             if layer == 0 {
@@ -818,18 +844,6 @@ impl ShadowPass {
                     });
                 }
                 continue;
-            }
-            // `sub_4522E0`: `now - last > множитель * rate` (строго) либо ещё не строилась.
-            let multiplier = rebuild_multiplier(
-                characters.character_action(index).map(|(action, _)| action),
-                &mut self.states[index].death_seen_at,
-                now,
-            );
-            let due = self.states[index]
-                .last_update
-                .is_none_or(|last| now - last > multiplier * self.shadow_rate);
-            if due {
-                self.rebuild(queue, characters, index, now);
             }
             if let Some(projected) = &self.states[index].projected {
                 // Тень, лёгшая на геометрию: меш под телом ({ДИЗ vt[17]}); пустой — под ним ничего нет.
@@ -909,99 +923,92 @@ impl ShadowPass {
         self.unseen.clone_from(unseen);
     }
 
-    /// Перестроение одного созревшего персонажа (`sub_43F230`): измерить габарит, растеризовать силуэт в
-    /// общий слой, загрузить ЭТОТ слой, перепроецировать четырёхугольник.
-    fn rebuild(&mut self, queue: &wgpu::Queue, characters: &SkinPass, index: usize, now: f32) {
-        // Копия до вызовов, которые заимствуют `self.raster` как изменяемый.
-        let (light_u, light_v, edge) = (self.light_u, self.light_v, self.raster.edge);
+    /// Включает или выключает параллельное перестроение (по умолчанию включено); картинка и байты слоёв от этого не зависят (проверяется тестом).
+    pub fn set_parallel(&mut self, enabled: bool) {
+        self.parallel = enabled;
+    }
+
+    /// Ставит тело `index` в очередь перестроения этого кадра (`sub_43F230`): отмечает срок и берёт задание из пула. Земля под телом — из ЖИВОГО положения инстанса, не слепка расстановки
+    /// ([`Self::ground_positions`] — запасной вариант). `{ДИЗ}` Так же в оригинале: `sub_43F230`
+    /// на каждой пересборке спрашивает высоту ландшафта под ТЕКУЩЕЙ точкой владельца
+    /// (`sub_40E580`). Иначе тень на ступенях уезжала бы из-под ног (~1.4 горизонтали на единицу
+    /// подъёма, `LIGHT_DIR.z`).
+    fn schedule_rebuild(&mut self, characters: &SkinPass, index: usize, now: f32) {
         self.states[index].last_update = Some(now);
-        // Земля под телом — из ЖИВОГО положения инстанса, не слепка расстановки
-        // ([`Self::ground_positions`] — запасной вариант). `{ДИЗ}` Так же в оригинале: `sub_43F230`
-        // на каждой пересборке спрашивает высоту ландшафта под ТЕКУЩЕЙ точкой владельца
-        // (`sub_40E580`). Иначе тень на ступенях уезжала бы из-под ног (~1.4 горизонтали на единицу
-        // подъёма, `LIGHT_DIR.z`).
         let ground_position = characters
             .character_position(index)
             .unwrap_or(self.ground_positions[index]);
-        if self.simple {
-            // `SimpleShadow::Update` (`sub_4522E0`) после того же ограничения частоты и базиса света (`sub_43D2E0` пишет в `this + 28` матрицу из осей `u`, `v` и направления света `d`) зовёт `sub_451F10` вместо `sub_43F230`: та умножает вершины меша на ЭТУ матрицу (`x' = v·u`, `y' = v·v`, `z' = v·d`) и берёт `min/max` по `x'` и `y'` (+ самую низкую `z'` вдоль света) — то есть габарит в БАЗИСЕ СВЕТА, тот же прямоугольник, что у силуэта, но без растеризации. Раньше порт читал это как мировые `x`/`y` (ошибка: пятно выходило маленьким осевым квадратом под ногами и почти не было видно). Четырёхугольник — [`quad_corners`], как у силуэта; текстура — одно и то же пятно.
-            let ground = ground_position.z + GROUND_LIFT;
-            match SilhouetteBounds::measure(
-                characters.character_world_vertices(index),
-                light_u,
-                light_v,
-            ) {
-                Some(bounds) => {
-                    self.states[index].corners = quad_corners(bounds, light_u, light_v, ground);
-                    self.states[index].half_extents = bounds.half_extents();
-                    self.states[index].projected = self.cast_onto_geometry(bounds, ground_position);
-                }
-                None => {
-                    self.states[index].corners = [ground_position; 4];
-                    self.states[index].projected = None;
-                    self.states[index].half_extents = (0.0, 0.0);
-                }
-            }
-            return;
+        if self.jobs.len() == self.due_jobs {
+            self.jobs.push(RebuildJob::new(self.edge));
         }
-        // `sub_43EA80` меряет габарит и отображает меш в тексели за один проход; здесь два — порт читает
-        // деформированные вершины из прохода скина, а не владеет ими.
-        let bounds =
-            SilhouetteBounds::measure(characters.character_world_vertices(index), light_u, light_v);
-        let Some(bounds) = bounds else {
-            // Тело без деформированных вершин (`SkinPass::update` ещё не шёл): габарита нет, грузим прозрачный слой
-            // и оставляем вырожденный четырёхугольник.
-            self.silhouette_layer.fill(0);
-            self.upload_layer(queue, index);
-            self.states[index].corners = [ground_position; 4];
-            self.states[index].projected = None;
-            self.states[index].half_extents = (0.0, 0.0);
-            return;
-        };
-        for triangle in characters.character_world_triangles(index) {
-            let projected =
-                triangle.map(|corner| silhouette_texel(corner, light_u, light_v, bounds, edge));
-            self.raster.add_triangle(projected);
-        }
-        self.raster.fill(&mut self.silhouette_layer);
-        self.upload_layer(queue, index);
-        let ground = ground_position.z + GROUND_LIFT;
-        self.states[index].corners = quad_corners(bounds, light_u, light_v, ground);
-        self.states[index].half_extents = bounds.half_extents();
-        self.states[index].projected = self.cast_onto_geometry(bounds, ground_position);
+        let job = &mut self.jobs[self.due_jobs];
+        self.due_jobs += 1;
+        job.index = index;
+        job.ground_position = ground_position;
+        // Вершины прошлой тени тела отдаём заданию целиком: заполняет оно, а не новая аллокация.
+        job.projected = self.states[index].projected.take().unwrap_or_default();
+        job.projected.clear();
     }
 
-    /// Кладёт тень на геометрию уровня ({ДИЗ `vt[17]`: `sub_41E010` → `sub_4242F0` → `sub_4233D0` + `sub_425220`}, [`shadow_cast`]): призма в базисе света от плоскости владельца на `10` вдоль света; её треугольники берутся у статичной геометрии, отсекаются и получают UV по габариту. `None` — геометрии нет или габарит вырожден (остаётся плоский четырёхугольник).
-    fn cast_onto_geometry(
-        &self,
-        bounds: SilhouetteBounds,
-        owner: Vec3,
-    ) -> Option<Vec<([f32; 3], [f32; 2])>> {
-        let geometry = self.geometry.as_ref()?;
-        if geometry.is_empty() {
-            return None;
+    /// Перестраивает все поставленные в очередь тела: считает (параллельно, если задач хватает), затем по порядку применяет результат — состояние тела и загрузка его слоя на GPU.
+    fn run_rebuilds(&mut self, queue: &wgpu::Queue, characters: &SkinPass) {
+        if self.due_jobs == 0 {
+            return;
         }
-        let prism = shadow_cast::Prism::new(
-            self.light_u.to_array(),
-            self.light_v.to_array(),
-            LIGHT_DIR.to_array(),
-            (bounds.min_u, bounds.max_u, bounds.min_v, bounds.max_v),
-            owner.to_array(),
-        )?;
-        let (low, high) = prism.query_box();
-        let mut candidates = Vec::new();
-        geometry.triangles_in_box(low, high, &mut candidates);
-        // UV на ЦЕНТРЫ крайних текселей силуэта, как у плоского четырёхугольника ({ОТСТ}, см. [`triangle_uvs_for`]).
-        let first = 0.5 / self.edge as f32;
-        let last = (self.edge as f32 - 0.5) / self.edge as f32;
-        let map = |t: f32| first + t * (last - first);
-        let mut out = Vec::new();
-        for triangle in prism.project(&candidates) {
-            for (position, uv) in triangle.vertices.into_iter().zip(triangle.uv) {
-                out.push((position, [map(uv[0]), map(uv[1])]));
+        let mut jobs = std::mem::take(&mut self.jobs);
+        let due = self.due_jobs;
+        {
+            let context = RebuildContext {
+                characters,
+                geometry: self.geometry.as_deref(),
+                light_u: self.light_u,
+                light_v: self.light_v,
+                edge: self.edge,
+                simple: self.simple,
+            };
+            let pool = if self.parallel && due >= PARALLEL_MIN_JOBS {
+                crate::level::skin_pass::body_pool()
+            } else {
+                None
+            };
+            match pool {
+                Some(pool) => {
+                    let workers = self.scratches.len().min(due);
+                    let per_worker = due.div_ceil(workers);
+                    pool.scope(|scope| {
+                        for (chunk, scratch) in jobs[..due]
+                            .chunks_mut(per_worker)
+                            .zip(self.scratches.iter_mut())
+                        {
+                            let context = &context;
+                            scope.spawn(move |_| {
+                                for job in chunk {
+                                    run_rebuild(context, scratch, job);
+                                }
+                            });
+                        }
+                    });
+                }
+                None => {
+                    for job in &mut jobs[..due] {
+                        run_rebuild(&context, &mut self.scratches[0], job);
+                    }
+                }
             }
         }
-        Some(out)
+        for job in &mut jobs[..due] {
+            let state = &mut self.states[job.index];
+            state.corners = job.corners;
+            state.half_extents = job.half_extents;
+            state.projected = job
+                .has_projected
+                .then(|| std::mem::take(&mut job.projected));
+            if !self.simple {
+                self.upload_layer(queue, job.index, &job.layer, job.digest);
+            }
+        }
+        self.jobs = jobs;
+        self.due_jobs = 0;
     }
 
     /// Геометрия уровня, на которую ложатся тени ([`shadow_cast`]); без неё тень — плоский четырёхугольник. Сбрасывает кэш: следующий [`Self::update`] перестроит все тени.
@@ -1020,13 +1027,12 @@ impl ShadowPass {
     /// загруженному (~десятая часть перестроений, [`Self::update`]). Сравнение — 64-битный FNV-1a
     /// по байтам (хранение прошлого образа вернуло бы CPU-копию `n * 16 КиБ`); коллизия оставит
     /// одно тело со старым силуэтом на одно перестроение.
-    fn upload_layer(&mut self, queue: &wgpu::Queue, index: usize) {
+    fn upload_layer(&mut self, queue: &wgpu::Queue, index: usize, layer_bytes: &[u8], digest: u64) {
         if !self.captured_silhouettes.is_empty() {
             let bytes = layer_bytes_for(self.edge);
             self.captured_silhouettes[index * bytes..(index + 1) * bytes]
-                .copy_from_slice(&self.silhouette_layer);
+                .copy_from_slice(layer_bytes);
         }
-        let digest = fnv1a64(&self.silhouette_layer);
         if self.uploaded_hashes[index] == Some(digest) {
             self.skipped_layers += 1;
             return;
@@ -1044,7 +1050,7 @@ impl ShadowPass {
                 },
                 aspect: wgpu::TextureAspect::All,
             },
-            &self.silhouette_layer,
+            layer_bytes,
             wgpu::ImageDataLayout {
                 offset: 0,
                 bytes_per_row: Some(self.edge * SILHOUETTE_BYTES_PER_TEXEL as u32),
@@ -1196,17 +1202,184 @@ const fn silhouette_layer_bytes() -> usize {
     layer_bytes_for(SILHOUETTE_EDGE)
 }
 
-/// 64-битный FNV-1a слоя силуэта — проверка «изменился ли силуэт» для [`ShadowPass::upload_layer`];
-/// оригинал такого не считает.
-fn fnv1a64(bytes: &[u8]) -> u64 {
-    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-    let mut hash = OFFSET_BASIS;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(PRIME);
+/// 64-битный отпечаток слоя силуэта — проверка «изменился ли силуэт» для [`ShadowPass::upload_layer`]; оригинал такого не считает. Слово за словом: «xor, умножение на нечётное, сдвиг» — каждый шаг взаимно однозначен, поэтому расхождение в одном слове даёт другой отпечаток наверняка (байтовый FNV-1a на 16 КиБ занимал до трети перестроения). Длина слоя кратна четырём, не восьми только у степеней `edge` меньше 2 — хвост добирается байтами.
+fn layer_digest(bytes: &[u8]) -> u64 {
+    const MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut words = bytes.chunks_exact(8);
+    for word in &mut words {
+        let word = u64::from_le_bytes([
+            word[0], word[1], word[2], word[3], word[4], word[5], word[6], word[7],
+        ]);
+        hash = (hash ^ word).wrapping_mul(MULTIPLIER);
+        hash ^= hash >> 32;
+    }
+    for &byte in words.remainder() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(MULTIPLIER);
+        hash ^= hash >> 32;
     }
     hash
+}
+
+/// Меньше стольких созревших тел параллельный пересчёт не окупает раздачу работы.
+const PARALLEL_MIN_JOBS: usize = 3;
+
+/// Потоков перестроения: поток пула тел ([`crate::level::skin_pass::body_pool`]); без пула — один (вызывающий).
+fn rebuild_workers() -> usize {
+    crate::level::skin_pass::body_pool().map_or(1, rayon::ThreadPool::current_num_threads)
+}
+
+/// Рабочая память одного потока перестроения.
+struct RebuildScratch {
+    raster: SilhouetteRaster,
+    /// Треугольники уровня под призмой тени ([`cast_onto_geometry`]).
+    candidates: Vec<[[f32; 3]; 3]>,
+    /// Тексели вершин текущего куска (проецируются по разу на вершину, [`run_rebuild`]).
+    texels: Vec<(i32, i32)>,
+}
+
+impl RebuildScratch {
+    fn new(edge: u32) -> Self {
+        Self {
+            raster: SilhouetteRaster::new(edge),
+            candidates: Vec::new(),
+            texels: Vec::new(),
+        }
+    }
+}
+
+/// Перестроение одного тела: вход ставит [`ShadowPass::schedule_rebuild`], результат пишет [`run_rebuild`], применяет [`ShadowPass::run_rebuilds`].
+struct RebuildJob {
+    index: usize,
+    ground_position: Vec3,
+    /// Тексели силуэта (`edge`² RGBA8), только у силуэтного режима.
+    layer: Vec<u8>,
+    digest: u64,
+    corners: [Vec3; 4],
+    half_extents: (f32, f32),
+    /// Вершины тени, легшей на геометрию; значимы при [`Self::has_projected`].
+    projected: Vec<([f32; 3], [f32; 2])>,
+    has_projected: bool,
+}
+
+impl RebuildJob {
+    fn new(edge: u32) -> Self {
+        Self {
+            index: 0,
+            ground_position: Vec3::ZERO,
+            layer: vec![0; layer_bytes_for(edge)],
+            digest: 0,
+            corners: [Vec3::ZERO; 4],
+            half_extents: (0.0, 0.0),
+            projected: Vec::new(),
+            has_projected: false,
+        }
+    }
+}
+
+/// Что нужно перестроению от прохода; только чтение, делится между потоками.
+struct RebuildContext<'a> {
+    characters: &'a SkinPass,
+    geometry: Option<&'a crate::logic::world_trace::WorldTrace>,
+    light_u: Vec3,
+    light_v: Vec3,
+    edge: u32,
+    simple: bool,
+}
+
+/// Перестроение одного тела (`sub_43F230`): измерить габарит, растеризовать силуэт в слой задания, перепроецировать четырёхугольник и лечь на геометрию. Ничего общего не трогает, кроме чтения.
+fn run_rebuild(context: &RebuildContext<'_>, scratch: &mut RebuildScratch, job: &mut RebuildJob) {
+    let (light_u, light_v) = (context.light_u, context.light_v);
+    job.has_projected = false;
+    // `sub_43EA80` меряет габарит и отображает меш в тексели за один проход; здесь два — порт читает деформированные вершины из прохода скина, а не владеет ими. `SimpleShadow` (`sub_451F10`) меряет тот же габарит в БАЗИСЕ СВЕТА, но без растеризации: четырёхугольник — [`quad_corners`], как у силуэта; текстура — одно и то же пятно.
+    let pieces = context.characters.character_world_pieces(job.index);
+    let Some(bounds) = SilhouetteBounds::measure(
+        pieces
+            .iter()
+            .flat_map(|(vertices, _)| vertices.iter().map(|vertex| Vec3::from(vertex.position))),
+        light_u,
+        light_v,
+    ) else {
+        // Тело без деформированных вершин (`SkinPass::update` ещё не шёл): габарита нет, грузим прозрачный слой и оставляем вырожденный четырёхугольник.
+        job.corners = [job.ground_position; 4];
+        job.half_extents = (0.0, 0.0);
+        if !context.simple {
+            job.layer.fill(0);
+            job.digest = layer_digest(&job.layer);
+        }
+        return;
+    };
+    if !context.simple {
+        for (vertices, indices) in &pieces {
+            scratch.texels.clear();
+            scratch.texels.extend(vertices.iter().map(|vertex| {
+                silhouette_texel(
+                    Vec3::from(vertex.position),
+                    light_u,
+                    light_v,
+                    bounds,
+                    context.edge,
+                )
+            }));
+            // Треугольник с индексом за вершинами куска пропускается молча: порядок запуска, не ошибка данных.
+            for triangle in indices.chunks_exact(3) {
+                let texel = |slot: usize| scratch.texels.get(triangle[slot] as usize).copied();
+                if let (Some(a), Some(b), Some(c)) = (texel(0), texel(1), texel(2)) {
+                    scratch.raster.add_triangle([a, b, c]);
+                }
+            }
+        }
+        scratch.raster.fill(&mut job.layer);
+        job.digest = layer_digest(&job.layer);
+    }
+    let ground = job.ground_position.z + GROUND_LIFT;
+    job.corners = quad_corners(bounds, light_u, light_v, ground);
+    job.half_extents = bounds.half_extents();
+    job.has_projected = cast_onto_geometry(
+        context,
+        scratch,
+        bounds,
+        job.ground_position,
+        &mut job.projected,
+    );
+}
+
+/// Кладёт тень на геометрию уровня ({ДИЗ `vt[17]`: `sub_41E010` → `sub_4242F0` → `sub_4233D0` + `sub_425220`}, [`shadow_cast`]): призма в базисе света от плоскости владельца на `10` вдоль света; её треугольники берутся у статичной геометрии, отсекаются и получают UV по габариту. `false` — геометрии нет или габарит вырожден (остаётся плоский четырёхугольник); иначе вершины `(позиция, UV)` в `out` (пусто — под телом ничего нет).
+fn cast_onto_geometry(
+    context: &RebuildContext<'_>,
+    scratch: &mut RebuildScratch,
+    bounds: SilhouetteBounds,
+    owner: Vec3,
+    out: &mut Vec<([f32; 3], [f32; 2])>,
+) -> bool {
+    let Some(geometry) = context.geometry else {
+        return false;
+    };
+    if geometry.is_empty() {
+        return false;
+    }
+    let Some(prism) = shadow_cast::Prism::new(
+        context.light_u.to_array(),
+        context.light_v.to_array(),
+        LIGHT_DIR.to_array(),
+        (bounds.min_u, bounds.max_u, bounds.min_v, bounds.max_v),
+        owner.to_array(),
+    ) else {
+        return false;
+    };
+    let (low, high) = prism.query_box();
+    scratch.candidates.clear();
+    geometry.triangles_in_box(low, high, &mut scratch.candidates);
+    // UV на ЦЕНТРЫ крайних текселей силуэта, как у плоского четырёхугольника ({ОТСТ}, см. [`triangle_uvs_for`]).
+    let first = 0.5 / context.edge as f32;
+    let last = (context.edge as f32 - 0.5) / context.edge as f32;
+    let map = |t: f32| first + t * (last - first);
+    for triangle in prism.project(&scratch.candidates) {
+        for (position, uv) in triangle.vertices.into_iter().zip(triangle.uv) {
+            out.push((position, [map(uv[0]), map(uv[1])]));
+        }
+    }
+    true
 }
 
 /// Четыре угла [`quad_corners`] в порядке шести вершин [`SHADOW_TRIANGLE_UVS`] (0,1,2 и 0,2,3).

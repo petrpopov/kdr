@@ -334,6 +334,21 @@ impl GpuLevel {
         self.character_pass.as_ref()?.character_position(index)
     }
 
+    /// Параллельное ли перестроение теней ([`ShadowPass::set_parallel`]); результат от него не зависит. Без прохода теней — no-op.
+    pub fn set_shadow_parallel(&mut self, enabled: bool) {
+        if let Some(shadows) = self.shadow_pass.as_mut() {
+            shadows.set_parallel(enabled);
+        }
+    }
+
+    /// `(загрузок слоёв, байт, пропущенных перестроений)` теней с создания ([`ShadowPass::silhouette_uploads`]); `None` без прохода теней.
+    #[must_use]
+    pub fn shadow_uploads(&self) -> Option<(u64, u64, u64)> {
+        self.shadow_pass
+            .as_ref()
+            .map(ShadowPass::silhouette_uploads)
+    }
+
     /// Сколько персонажей с нарисованной тенью (всё население — `ShadowPass` никого не гасит); `None` без прохода теней.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

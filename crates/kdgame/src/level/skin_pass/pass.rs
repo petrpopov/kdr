@@ -496,7 +496,7 @@ pub(super) fn staging_pieces(
 const BODY_POOL_THREADS: usize = 2;
 
 /// Малый пул потоков для [`SkinPass::update`]; `None` — ядер мало или пул не поднялся, обход идёт в вызывающем потоке. Результат от числа потоков не зависит: состояния тел не пересекаются.
-fn body_pool() -> Option<&'static rayon::ThreadPool> {
+pub(crate) fn body_pool() -> Option<&'static rayon::ThreadPool> {
     static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
