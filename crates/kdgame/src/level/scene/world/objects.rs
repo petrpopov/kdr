@@ -204,6 +204,16 @@ impl GameScene {
                     candidates.push(candidate);
                 }
             }
+        } else if let Some(near) = self
+            .objects
+            .doors
+            .cells()
+            .cells(name)
+            .is_empty()
+            .then(|| self.cells_near_object_box(name))
+            .flatten()
+        {
+            candidates = near;
         } else {
             let registered_cells = self.objects.doors.cells().cells(name);
             let mut cells: Vec<(usize, usize)> = registered_cells.to_vec();
@@ -229,6 +239,41 @@ impl GameScene {
             .filter_map(|candidate| field.distance(candidate).map(|dist| (dist, candidate)))
             .min_by_key(|(dist, _)| *dist)
             .map(|(_, candidate)| candidate)
+    }
+
+    /// Третья ветка `sub_430560` {ДИЗ 0x430560}: имени нет ни в реестре `+44`, ни в `+68` — кандидаты все клетки, чей центр не дальше 2 м от габарита любого куска объекта (`sub_42D340` по имени, расстояние точки до коробки в 3D). Габарит — [`LevelObject::box_aabb`], тот же, что ловит луч курсора. Соседи одной клетки размещения теряли ящик в штабеле: на plaza все шесть соседей `container_252` заняты другими ящиками.
+    /// `None` — ни у одного размещения имени нет `box_size`.
+    fn cells_near_object_box(&self, name: &str) -> Option<Vec<usize>> {
+        const REACH: f32 = 2.0;
+        let sealed = self.world.sealed_grid.as_ref()?;
+        let boxes: Vec<([f32; 3], [f32; 3])> = self
+            .objects
+            .level
+            .by_name(name)
+            .filter_map(|object| object.box_aabb())
+            .collect();
+        if boxes.is_empty() {
+            return None;
+        }
+        let gap = |value: f32, low: f32, high: f32| (low - value).max(value - high).max(0.0);
+        let near = sealed
+            .hexes
+            .iter()
+            .enumerate()
+            .filter(|(_, cell)| {
+                boxes.iter().any(|(low, high)| {
+                    let [x, y, z] = cell.center;
+                    let (dx, dy, dz) = (
+                        gap(x, low[0], high[0]),
+                        gap(y, low[1], high[1]),
+                        gap(z, low[2], high[2]),
+                    );
+                    (dx * dx + dy * dy + dz * dz).sqrt() <= REACH
+                })
+            })
+            .map(|(index, _)| index)
+            .collect();
+        Some(near)
     }
 
     /// Подход кончился: `sub_56AE20` в состоянии «действие» зовёт слот 2 (`sub_567E20`). Дошёл до намеченной клетки — гейты и вскрытие заново; не дошёл (подход прервали) — действие отменяется, как в [`Self::finish_use_approach`]. Ответ — открылось ли окно-хранилище.

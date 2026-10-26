@@ -197,3 +197,21 @@ fn a_bin_with_an_empty_storage_opens_an_empty_window() {
         "бак не переключается как дверь"
     );
 }
+
+/// Ящик в штабеле на plaza (ВЗ): в `.grid` клеток под своим именем нет, все шесть соседей клетки размещения заняты соседними ящиками. Оригинал берёт клетки в 2 м от габарита (третья ветка `sub_430560`), поэтому Кэти вплотную открывает его на месте; соседи одной клетки давали «Вне пределов досягаемости».
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_stacked_box_without_grid_cells_opens_from_a_hex_beside_its_box() {
+    let Some(stock) =
+        crate::testkit::skip::unless(crate::testkit::paths::stock_dir(), "KDR_STOCK_DIR не задан")
+    else {
+        return;
+    };
+    let scene = GameScene::load(Rc::new(Assets::new(stock)), "plaza").expect("plaza грузится");
+    assert!(
+        scene.debug_door_cells("container_252").is_none(),
+        "в .grid клеток ящика нет"
+    );
+    // Гекс 321 — тот, где стояла Кэти: рядом с ящиком, подход пустой.
+    assert_eq!(scene.object_use_goal(321, "container_252"), Some(321));
+}
