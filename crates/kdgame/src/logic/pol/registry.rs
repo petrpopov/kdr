@@ -166,6 +166,8 @@ pub struct FiredAct {
     /// `super::runtime::PolRuntime::drain_pre_success` снимает ожидание по взведённым жетонам, не
     /// по пустой очереди. `None` у остальных.
     pub token: Option<super::quest::PreSuccessToken>,
+    /// Какой обработчик квеста поставил акт; `None` у триггера. Читает YOLO «Квесты без разговоров» ([`super::quiet_talk`]).
+    pub hook: Option<super::ast::QuestHook>,
 }
 
 /// Сохранённое тело акта: именованного или правой части одного триггера.
@@ -773,6 +775,7 @@ impl Registry {
             name: node.name.clone(),
             act: node.act,
             token: None,
+            hook: None,
         };
         self.pending.push(fired);
     }

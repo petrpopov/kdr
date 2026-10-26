@@ -178,6 +178,8 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_SQUAD_GROUP_KEY`] — YOLO: выделение отряда группой (Ctrl/Cmd+A, Shift+цифра) и групповой приказ идти (`0`: один выбранный, как в оригинале);
 /// * [`YOLO_PEACE_HIDE_MOVE_COST_KEY`] — YOLO: вне боя ходовой курсор не подписывает цену хода в ОД (`0`: подписывает, как в оригинале);
 /// * [`YOLO_HIDE_AI_BRAWL_KEY`] — YOLO: в ходе ИИ действия, где отряд не участвует (ИИ против ИИ), проигрываются мгновенно и без камеры (`0`: показываются, как в оригинале);
+/// * [`YOLO_QUIET_QUESTS_KEY`] — YOLO: квестовый разговор по щелчку на персонаже идёт без реплик, в ленту пишется строка о квесте (`0`: реплики показываются, как в оригинале);
+/// * [`YOLO_SKIP_CUTSCENES_KEY`] — YOLO: Esc во время катсцены `sscene` проматывает её до конца с тем же исходом (`0`: Esc в катсцене только закрывает реплику, как в оригинале);
 /// * [`YOLO_CLOSE_OPEN_DOORS_KEY`] — YOLO: щелчок «использовать» по створке открытой двери закрывает её (`0`: над открытой дверью курсор-стрелка, щелчок ничего не делает, как в оригинале);
 /// * [`YOLO_BUY_TO_BACKPACK_KEY`] — YOLO: купленное ложится сразу в рюкзак покупателя, если там есть место (`0`: на прилавок, как в оригинале);
 /// * [`YOLO_AUTO_SORT_KEY`] — YOLO: предмет с земли или от торговца укладывает рюкзак плотно и склеивает обоймы, в том числе когда без перекладки места нет (`0`: как в оригинале);
@@ -237,6 +239,8 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_SQUAD_GROUP_KEY, Setting::Int(0)),
     (YOLO_PEACE_HIDE_MOVE_COST_KEY, Setting::Int(0)),
     (YOLO_HIDE_AI_BRAWL_KEY, Setting::Int(0)),
+    (YOLO_SKIP_CUTSCENES_KEY, Setting::Int(0)),
+    (YOLO_QUIET_QUESTS_KEY, Setting::Int(0)),
     (YOLO_CLOSE_OPEN_DOORS_KEY, Setting::Int(0)),
     (YOLO_BUY_TO_BACKPACK_KEY, Setting::Int(0)),
     (YOLO_AUTO_SORT_KEY, Setting::Int(0)),
@@ -395,6 +399,10 @@ pub const YOLO_SQUAD_GROUP_KEY: &str = "port.yolo.squad_group";
 pub const YOLO_PEACE_HIDE_MOVE_COST_KEY: &str = "port.yolo.peace_hide_move_cost";
 /// Ключ порта: YOLO «не показывать бой ИИ с ИИ», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::ai_brawl_hidden_walk`.
 pub const YOLO_HIDE_AI_BRAWL_KEY: &str = "port.yolo.hide_ai_brawl";
+/// Ключ порта: YOLO «квесты без разговоров», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и [`crate::logic::pol::quiet_talk`].
+pub const YOLO_QUIET_QUESTS_KEY: &str = "port.yolo.quiet_quests";
+/// Ключ порта: YOLO «проматывать катсцены», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::start_cutscene_skip`.
+pub const YOLO_SKIP_CUTSCENES_KEY: &str = "port.yolo.skip_cutscenes";
 /// Ключ порта: YOLO «закрывать открытые двери щелчком», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::open_door_refuses_use`.
 pub const YOLO_CLOSE_OPEN_DOORS_KEY: &str = "port.yolo.close_open_doors";
 /// Ключ порта: YOLO «покупка сразу в рюкзак», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::trade_buy`.

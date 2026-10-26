@@ -167,6 +167,10 @@ pub use self::world::*;
 /// Сдавший наследство (`entities_lent_out`) уносит пустую заглушку и держатель не перебивается.
 impl Drop for GameScene {
     fn drop(&mut self) {
+        // Сцена ушла посреди промотки катсцены (смена карты, выход) — звук возвращается: меню и следующая сцена его не вернут.
+        if self.ui.cutscene_skip {
+            crate::logic::say::set_cutscene_mute(false);
+        }
         if !self.world.entities_lent_out {
             entities::absorb(&mut self.world.entities);
         }

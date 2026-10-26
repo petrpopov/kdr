@@ -13,7 +13,7 @@ use crate::level::scene::*;
 use std::time::Instant;
 
 /// Гарнитура надписи: `msg_b` (18 пикселей строки) есть у всех трёх игр, «» в ней нарисованы.
-const FONT: &str = "msg_b";
+pub(in crate::level::scene) const FONT: &str = "msg_b";
 /// Отступ плашки от верхнего края, логические пиксели.
 const TOP_MARGIN: i32 = 28;
 /// Поля текста внутри плашки.
@@ -200,6 +200,28 @@ impl GameScene {
         if alpha <= 0.0 {
             return;
         }
+        self.draw_banner_plate(builder, text, width, TOP_MARGIN, alpha, clip);
+    }
+
+    /// Высота плашки надписи; `0`, пока гарнитура не загружена.
+    #[must_use]
+    pub(in crate::level::scene) fn banner_plate_height(&self) -> i32 {
+        self.ui
+            .resources
+            .font(FONT)
+            .map_or(0, |face| (face.font.line_height as i32).max(1) + PAD_Y * 2)
+    }
+
+    /// Плашка надписи в оформлении игры ([`BannerStyle::of`]) по центру ширины `width`, верх — `top`; её же рисует промотка катсцены.
+    pub(in crate::level::scene) fn draw_banner_plate(
+        &self,
+        builder: &mut crate::level::ui::UiBuilder<'_>,
+        text: &str,
+        width: i32,
+        top: i32,
+        alpha: f32,
+        clip: crate::level::ui::Rect,
+    ) {
         let Some(face) = self.ui.resources.font(FONT) else {
             return;
         };
@@ -209,7 +231,6 @@ impl GameScene {
         let plate_w = text_w + PAD_X * 2;
         let plate_h = line_h + PAD_Y * 2;
         let left = (width - plate_w) / 2;
-        let top = TOP_MARGIN;
         let (right, bottom) = (left + plate_w, top + plate_h);
         builder.fill(
             rgba(style.plate, style.plate_alpha * alpha),

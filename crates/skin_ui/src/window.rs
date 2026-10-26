@@ -597,6 +597,9 @@ struct UnseenTarget {
     _texture: wgpu::Texture,
 }
 
+/// Сколько времени за проход цикла можно тратить на тики промотки ([`GpuScene::fast_forward`]). Остаток кадра 60 Гц уходит на показ и ввод.
+const FAST_FORWARD_BUDGET: Duration = Duration::from_millis(12);
+
 impl<S: SoundPlayer> SceneRuntime<S> {
     fn request_redraw(&self) {
         if matches!(self.driver.scene(), SceneNode::Gpu(_)) {
@@ -839,6 +842,28 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             gfx.surface.configure(&gfx.device, &gfx.config);
         }
         self.log_video();
+    }
+
+    /// Промотка: пока GPU-сцена просит её ([`GpuScene::fast_forward`]), гонять полные тики без показа, но не дольше [`FAST_FORWARD_BUDGET`] за проход — окно остаётся отзывчивым, а ввод доходит между проходами.
+    fn fast_forward_burst(&mut self, el: &ActiveEventLoop) {
+        let started = Instant::now();
+        while self.scene_fast_forward() && started.elapsed() < FAST_FORWARD_BUDGET {
+            if let Some(hook) = FRAME_HOOK.get() {
+                hook();
+            }
+            self.tick(crate::tick_clock::tick_period(), el);
+            if let Some(stats) = self.stats.as_mut() {
+                stats.tick();
+            }
+            self.advance_unseen();
+        }
+    }
+
+    fn scene_fast_forward(&self) -> bool {
+        match self.driver.scene() {
+            SceneNode::Gpu(scene) => scene.fast_forward(),
+            SceneNode::Canvas(_) => false,
+        }
     }
 
     /// Кадр GPU-сцены, пока окна не видно: сцена продвигает своё состояние (клипы и жребии тел, частицы, очереди) ровно как при показе, но проходы не кодируются, поверхность не берётся и ничего не показывается. Холст-сцены (меню) состояния в отрисовке не держат: для них кадра нет вовсе.
@@ -1477,6 +1502,11 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
         }
         let show = plan.show | self.show_pending.replace(false);
         for index in 0..plan.ticks {
+            let last = index + 1 == plan.ticks;
+            if last {
+                // Промотка сцены ([`GpuScene::fast_forward`]): лишние тики без показа — перед последним, чтобы показанный кадр был самым свежим.
+                self.fast_forward_burst(el);
+            }
             if let Some(hook) = FRAME_HOOK.get() {
                 hook();
             }
@@ -1484,7 +1514,6 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             if let Some(stats) = self.stats.as_mut() {
                 stats.tick();
             }
-            let last = index + 1 == plan.ticks;
             if last && show && !self.occluded {
                 // Кадр последнего тика показывается: сцена строит его в `RedrawRequested`.
                 self.redraw_now();

@@ -75,6 +75,7 @@ mod build;
 mod composite;
 mod context;
 mod leaf;
+mod quiet_talk;
 mod scene_report;
 #[cfg(test)]
 mod tests;
@@ -83,6 +84,7 @@ pub use self::build::*;
 pub use self::composite::*;
 pub use self::context::*;
 pub use self::leaf::*;
+pub use self::quiet_talk::*;
 pub use self::scene_report::*;
 
 /// Сколько секунд летит `camfocus`.

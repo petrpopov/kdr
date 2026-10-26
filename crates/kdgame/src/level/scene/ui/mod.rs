@@ -2,6 +2,7 @@
 
 mod autosave;
 mod backpack_sort;
+mod cutscene_skip;
 pub(in crate::level::scene) mod ground_scroll;
 mod helper_window;
 mod hero_info;

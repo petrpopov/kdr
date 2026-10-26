@@ -583,6 +583,8 @@ impl GameScene {
             forms,
             // Катсцены на входе нет — `dword_711688` в BSS, то есть ноль.
             scene_mode: crate::logic::script_scene::ScriptSceneMode::new(),
+            cutscene_skip: false,
+            cutscene_fade: 0.0,
             scene_mode_size: (
                 crate::logic::interface::BASE_WIDTH,
                 crate::logic::interface::BASE_HEIGHT,

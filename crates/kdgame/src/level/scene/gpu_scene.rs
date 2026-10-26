@@ -23,6 +23,10 @@ impl GpuScene for GameScene {
         // ≙ ветка вложенного цикла `sub_46BCE0`: пока сюжетный ролик на экране, кадровая функция уровня не выполняется вовсе
         // (цикл оригинала живёт внутри start-вызова акта). Тикается только плёнка; доиграла — оверлей снимается, тема возвращается,
         // этот же кадр идёт обычной веткой. Выше ветки конца игры: `movie(add_final)` поднимается ДО `wingame`, встать должен весь уровень.
+        if self.shell.movie.is_some() {
+            // У ролика своя клавиша пропуска: промотка катсцены на нём кончается, звук ролику нужен.
+            self.stop_cutscene_skip("a film started");
+        }
         if let Some(film) = self.shell.movie.as_mut() {
             film.tick(dt, ctx);
             if film.is_done() {
@@ -49,6 +53,8 @@ impl GpuScene for GameScene {
         // оригинала мертво всё из `sub_402CF0`); остаются рендер, очистка звука и тик очереди актов
         // (`{ДИЗ 0x46bb2c: call 0x5c2060; 0x46bb33; 0x46bb35: call 0x5c2750}`). Отсюда `cancel`
         // режима 2; выше паузы меню и камеры.
+        // YOLO «Промотка катсцен»: до логики кадра и до ветки конца игры (там промотка снимается) — закрыть реплику, которую открыл прошлый кадр, или снять промотку после конца катсцены.
+        self.pump_cutscene_skip(dt.as_secs_f32());
         if self.shell.game_ended.is_some() {
             self.pump_campaign(dt.as_secs_f32());
             self.update_listener();
@@ -171,6 +177,10 @@ impl GpuScene for GameScene {
         if let Some(film) = self.shell.movie.as_mut() {
             return film.on_event(event, ctx);
         }
+        // YOLO «Промотка катсцен»: `Esc` в катсцене. Выше защёлок: съеденное нажатие не должно открыть меню после катсцены.
+        if self.start_cutscene_skip(&event) {
+            return SceneCmd::Redraw;
+        }
         self.latch_input(&event);
         // Снимок сцены для отладки: `F11` или `\` по умолчанию, действие `scene_dump` (на macOS `F11` перехватывает система без `Fn`), с `Shift` — весь уровень. Выше модальных слоёв: нужен и под меню, и под вопросом. Клавиши у оригинала нет.
         if let UiEvent::Key {
@@ -255,6 +265,11 @@ impl GpuScene for GameScene {
 
     fn render(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
         self.render_frame(ctx, frame, true);
+    }
+
+    /// YOLO «Промотка катсцен»: лишние тики, пока идёт промотка и кадр логики не стоит (меню, ролик).
+    fn fast_forward(&self) -> bool {
+        self.cutscene_skip_dark() && self.shell.movie.is_none() && self.shell.options.is_none()
     }
 
     /// Кадр без зрителя: то же продвижение состояния, что у [`Self::render`], без кодирования проходов.

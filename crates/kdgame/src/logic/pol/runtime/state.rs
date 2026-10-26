@@ -150,6 +150,7 @@ impl PolRuntime {
             data: ScriptData::default(),
             talks: 0,
             bring_pending: Vec::new(),
+            talk_partner: None,
             base_shape: None,
         }
     }

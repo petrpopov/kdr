@@ -598,6 +598,7 @@ impl Registry {
             name,
             act: Some(act),
             token,
+            hook: Some(hook),
         });
     }
 

@@ -444,6 +444,21 @@ pub trait ScriptWorld {
     /// записи оригинала (`0x624440` → `0x624080` → `0x56E350`);
     /// потому это метод мира, а не опрос вроде `gf_journal_updated`.
     fn post_feed_line(&mut self, _line: &str) {}
+
+    /// YOLO «Квесты без разговоров» (`port.yolo.quiet_quests`, [`super::act::QuietTalkAct`]): включена ли функция. Мир без уровня — нет.
+    fn quiet_quest_talks(&self) -> bool {
+        false
+    }
+
+    /// Идёт ли катсцена `sscene(...)` (режим [`Self::enter_scene_mode`]). Мир без уровня — нет.
+    fn scene_mode_active(&self) -> bool {
+        false
+    }
+
+    /// Имя тела с этим `sys_name`, как его показывает игра (`people.txt`/`tech.txt`); `None` — тела нет или имени нет.
+    fn display_name_of(&self, _sys_name: &str) -> Option<String> {
+        None
+    }
 }
 
 /// Мир, которого нет: кампания тикает и вне уровня, и в каждом юнит-тесте.

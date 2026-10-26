@@ -38,10 +38,13 @@ impl GameScene {
         let frame = self.prepare_overlay_frame(width_px, height_px);
         self.prepare_stats_overlay();
         self.prepare_map_banner();
+        self.prepare_cutscene_fade();
         let mut builder = ui::UiBuilder::new(&self.ui.resources);
         // Занавес забирает весь кадр — ни HUD, ни внутриигрового экрана. `Screens::show(8)` делает `HiddenMovementScreen` активным ребёнком `GameScreen`: оригинал рисует ровно один из них.
         if self.ui.forms.curtain_up(self.ui.screens) {
             self.ui.forms.draw(self.ui.screens, &mut builder, clip);
+            // YOLO: чёрный экран промотки катсцены.
+            self.draw_cutscene_fade(&mut builder, width_px, height_px, clip);
             // YOLO: кадры и счёт партии видны и на ходу компьютера.
             self.draw_stats_overlay(&mut builder, width_px, height_px, clip);
             // YOLO: надпись «Карта … загружена».
@@ -62,6 +65,8 @@ impl GameScene {
         }
         self.draw_screens(&mut builder, &frame, clip);
         self.draw_modals(&mut builder, clip);
+        // YOLO: чёрный экран промотки катсцены — поверх катсцены и реплики.
+        self.draw_cutscene_fade(&mut builder, width_px, height_px, clip);
         // Инспектор гекса (режим разработчика): поверх экранов, под курсором.
         self.draw_hex_inspector(&mut builder, width_px, height_px, clip);
         // YOLO: надпись «Карта … загружена» — над интерфейсом, под консолью.

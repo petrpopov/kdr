@@ -74,6 +74,12 @@ pub fn update(args: &[Arg], state: &mut SayState, ctx: &mut ActCtx<'_>) -> bool 
                 );
                 return true;
             }
+            // YOLO «Квесты без разговоров»: квестовый разговор по щелчку молчит, строку в ленту пишет его рамка.
+            if ctx.quiet_talk() {
+                eprintln!("kdrport pol: say({who},{key}) -- промолчала (YOLO quiet_quests)");
+                ctx.note_quiet_skip();
+                return true;
+            }
             if ctx.world().say_show(who, key) {
                 *state = SayState::Waiting;
                 ctx.hold_queue();

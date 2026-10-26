@@ -106,6 +106,10 @@ pub(in crate::level::scene) struct UiRoot {
     /// ≙ счётчик `dword_711688` и состояние, которое меняют `sub_634BD0`/`sub_6350B0`: РЕЖИМ катсцены `sscene(...)` ([`crate::logic::script_scene::ScriptSceneMode`]).
     /// Поднимают и опускают только акты кампании ([`crate::logic::pol::world::ScriptWorld::enter_scene_mode`]), как у оригинала только `SceneLock`.
     pub(in crate::level::scene) scene_mode: crate::logic::script_scene::ScriptSceneMode,
+    /// YOLO «Промотка катсцен»: катсцена проматывается ([`GameScene::start_cutscene_skip`]).
+    pub(in crate::level::scene) cutscene_skip: bool,
+    /// Затемнение промотки: `0` — картинка видна, `1` — экран чёрный, промотка идёт.
+    pub(in crate::level::scene) cutscene_fade: f32,
     /// Размер устройства по последней отрисовке [`GameScene::interface_overlay`], от него меряются две полосы [`crate::logic::script_scene::ScriptSceneScreen`]
     /// (≙ `sub_493130`/`sub_493140` в конструкторе экрана). Засеян авторской базой.
     pub(in crate::level::scene) scene_mode_size: (i32, i32),

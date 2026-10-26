@@ -88,6 +88,10 @@ impl Act for LeafAct {
             // `CameraFocusAct::start` 0x633E20: находит цель, ставит часы, просит камеру лететь;
             // если все три поиска промахнулись — ставит часы на полсекунды в ПРОШЛОЕ, и акт
             // кончается на первом `update` (`0x633F02`), [`super::act_cam::focus_start`].
+            // YOLO «Квесты без разговоров»: в молчащем разговоре камера не едет и не ждёт.
+            Timing::CamFocus { started_at } if ctx.quiet_talk() => {
+                *started_at = ctx.time - CAMFOCUS_SECONDS;
+            }
             Timing::CamFocus { started_at } => {
                 let found = crate::logic::pol::act_cam::focus_start(&self.args, ctx);
                 *started_at = if found {
@@ -156,6 +160,8 @@ impl Act for LeafAct {
         let ready = act_campaign::perform(self.verb, &self.args, &mut self.campaign, ctx);
         match &mut self.timing {
             Timing::Instant => self.done = ready,
+            // YOLO «Квесты без разговоров»: пауза перед репликой, которой не будет, не нужна.
+            Timing::Wait { .. } if ctx.quiet_talk() => self.done = true,
             Timing::Wait { remaining } => {
                 // `{ДИЗ}` 0x62FEF0: `subss`, затем `comiss xmm0(0.0), remaining; jb skip` — ждём,
                 // пока `0.0 < remaining`; `<= 0.0` ловит и NaN.

@@ -82,6 +82,8 @@ pub struct ActCtx<'a> {
     /// не возвращается, пока игрок не закроет окно (`{ДИЗ}` `0x45DB17 call 0x4AEB40`). Поднимает
     /// [`Self::hold_queue`], читает [`super::sched::ActQueue::tick`](crate::logic::pol::sched::ActQueue::tick), сбрасывается каждый кадр.
     pub(super) hold: bool,
+    /// Рамка тихого разговора ([`super::QuietTalkAct`]): `Some(промолчали ли уже)` — акт идёт внутри цепочки, которую завёл щелчок игрока по персонажу; `None` — вне её.
+    pub(super) quiet: Option<bool>,
 }
 
 /// Вручную: [`ScriptWorld`] — интерфейс всего уровня и печататься не должен; в трассе нужны только часы.
@@ -110,6 +112,7 @@ impl<'a> ActCtx<'a> {
             world,
             reports,
             hold: false,
+            quiet: None,
         }
     }
 
@@ -118,6 +121,18 @@ impl<'a> ActCtx<'a> {
     /// `dword_7112C0`, который `sub_5C27D0` держит на время вложенного цикла (`{ДИЗ}` `0x5C27FD`,
     /// `0x46BAD2`). Поднимает только `super::act_say`;
     /// арифметика `dt` — в [`super::sched::ActQueue::tick`](crate::logic::pol::sched::ActQueue::tick).
+    /// YOLO «Квесты без разговоров»: промолчать ли здесь — акт внутри тихого разговора ([`super::QuietTalkAct`]), функция включена и катсцены нет (реплики катсцены показываются всегда).
+    pub fn quiet_talk(&mut self) -> bool {
+        self.quiet.is_some() && self.world.quiet_quest_talks() && !self.world.scene_mode_active()
+    }
+
+    /// Реплика тихого разговора промолчала: рамка ([`super::QuietTalkAct`]) напишет строку в ленту.
+    pub fn note_quiet_skip(&mut self) {
+        if let Some(skipped) = self.quiet.as_mut() {
+            *skipped = true;
+        }
+    }
+
     pub fn hold_queue(&mut self) {
         self.hold = true;
     }

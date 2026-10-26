@@ -223,6 +223,7 @@ impl PolRuntime {
     /// здесь по позиции подписчика — `Registry::note_bring_finder`.
     pub fn talk(&mut self, target_sys_name: &str, carried: &mut dyn FnMut(&str) -> bool) -> bool {
         self.talks += 1;
+        self.talk_partner = Some(target_sys_name.to_owned());
         eprintln!(
             "kdrport pol: on_talk({target_sys_name}) -- разговор #{}",
             self.talks

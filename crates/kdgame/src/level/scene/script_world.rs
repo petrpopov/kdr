@@ -1242,6 +1242,20 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         crate::logic::script_scene::ScriptSceneMode::gate_open(self.ui.screens)
     }
 
+    fn quiet_quest_talks(&self) -> bool {
+        yolo_on(crate::core::config::YOLO_QUIET_QUESTS_KEY)
+    }
+
+    fn scene_mode_active(&self) -> bool {
+        self.ui.scene_mode.is_active()
+    }
+
+    fn display_name_of(&self, sys_name: &str) -> Option<String> {
+        let body = self.body_by_sys_name(sys_name)?;
+        self.try_body(body)
+            .map(|placement| placement.display_name.clone())
+    }
+
     /// ≙ `SceneLock::SceneLock` (`sub_634B80`): запущена ещё одна `sscene`. `game.world.anispeed`, которого просит режим, возвращается наружу и ставится через `Self::set_anispeed`: живая смена перемасштабирует ЗАМЕРЕННЫЕ скорости корневого движения, это может сцена.
     fn enter_scene_mode(&mut self) {
         // «Помощник»: событие 10 шины игры (скриптовая сцена начинается).

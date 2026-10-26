@@ -49,6 +49,10 @@ impl PolRuntime {
         self.pump();
         self.drain_pre_success(dt, world);
         self.pump_bring_deliveries(world);
+        // Разговор кончился, когда от него не осталось ни актов, ни выдач: дальше акты не его.
+        if self.queue.is_empty() && self.bring_pending.is_empty() {
+            self.talk_partner = None;
+        }
         // Выдачи «предмета нет» / «задача вне игры» / «мертва» / «нечем спросить» доигрывает
         // [`super::task::Registry::bring_resume_walk`] БЕЗ своего pump (он стоит только в ветке
         // ответа «да/нет»), и хук `on start` выданного квеста остаётся в `registry.fired`. Гейт
@@ -215,6 +219,28 @@ impl PolRuntime {
 
     /// Продолжение приостановленного обхода сразу ставит следующие bring-заявки в очередь выдач (≙
     /// обход, продолженный сразу после модального ответа).
+    /// Акт, поставленный во время разговора, — в рамку тихого разговора, если цепочка про квест ([`crate::logic::pol::quiet_talk::chain_kind`]). Включена ли функция, решает мир в момент реплики, так что рамка ставится всегда.
+    fn quiet_talk_frame(
+        &self,
+        act: Box<dyn crate::logic::pol::act::Act>,
+        hook: Option<crate::logic::pol::ast::QuestHook>,
+        name: &str,
+        body: &crate::logic::pol::ast::ActExpr,
+    ) -> Box<dyn crate::logic::pol::act::Act> {
+        let Some(partner) = self.talk_partner.as_ref() else {
+            return act;
+        };
+        let scan = self.registry.scan_chain(body);
+        match crate::logic::pol::quiet_talk::chain_kind(hook, name, scan) {
+            Some(kind) => Box::new(crate::logic::pol::act::QuietTalkAct::new(
+                act,
+                partner.clone(),
+                kind,
+            )),
+            None => act,
+        }
+    }
+
     pub(super) fn take_resumed_claims(&mut self) {
         let claims = self.registry.take_bring_claims();
         self.enqueue_bring_claims(claims);
@@ -257,9 +283,12 @@ impl PolRuntime {
                                 ),
                                 None => reported,
                             };
+                            let act = self.quiet_talk_frame(act, entry.hook, &name, &body);
                             self.queue.push(act);
                         } else {
-                            self.queue.push_expr(&body, &resolver);
+                            let act = crate::logic::pol::act::build(&body, &resolver);
+                            let act = self.quiet_talk_frame(act, None, &name, &body);
+                            self.queue.push(act);
                         }
                         eprintln!("kdrport pol: trigger {name} fired -> act queued");
                     }

@@ -352,6 +352,29 @@ impl SayWindow {
 /// `crate::logic::options`); переделать, когда дойдут. Молчит без звука в процессе (`Sound::with` =
 /// `None`) — в тестах и на машине без вывода.
 pub fn set_master_volume(gain: f32) {
+    MASTER_GAIN.store(gain.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    apply_master_volume();
+}
+
+/// Последняя громкость, которую просил [`set_master_volume`]: её возвращает конец промотки катсцены.
+static MASTER_GAIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000);
+
+/// Заглушена ли игра промоткой катсцены (YOLO `port.yolo.skip_cutscenes`, `GameScene::start_cutscene_skip`).
+static CUTSCENE_MUTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Заглушить игру на время промотки катсцены или вернуть звук. Громкость реплик ([`set_master_volume`]) при этом помнится и возвращается. Повторный вызов с тем же значением ничего не шлёт микшеру.
+pub fn set_cutscene_mute(on: bool) {
+    if CUTSCENE_MUTE.swap(on, std::sync::atomic::Ordering::Relaxed) != on {
+        apply_master_volume();
+    }
+}
+
+fn apply_master_volume() {
+    let gain = if CUTSCENE_MUTE.load(std::sync::atomic::Ordering::Relaxed) {
+        0.0
+    } else {
+        f32::from_bits(MASTER_GAIN.load(std::sync::atomic::Ordering::Relaxed))
+    };
     let _ = crate::sound_with(|sound| sound.set_master_volume(gain));
 }
 

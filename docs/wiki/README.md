@@ -121,8 +121,10 @@
 - [`port.yolo.pathfinding`](yolo.md#portyolopathfinding) — Алгоритм поиска пути
 - [`port.yolo.peace_hide_move_cost`](yolo.md#portyolopeace_hide_move_cost) — Без цены хода вне боя
 - [`port.yolo.push_ally`](yolo.md#portyolopush_ally) — Подвинуть союзника
+- [`port.yolo.quiet_quests`](yolo.md#portyoloquiet_quests) — Квесты без разговоров
 - [`port.yolo.run_accuracy_penalty`](yolo.md#portyolorun_accuracy_penalty) — Штраф точности за бег, %
 - [`port.yolo.script_doors_no_wait`](yolo.md#portyoloscript_doors_no_wait) — Не ждать скриптовых дверей
+- [`port.yolo.skip_cutscenes`](yolo.md#portyoloskip_cutscenes) — Промотка катсцен
 - [`port.yolo.sort_hotkey`](yolo.md#portyolosort_hotkey) — Сортировка инвентаря клавишей
 - [`port.yolo.squad_group`](yolo.md#portyolosquad_group) — Выделение отряда группой
 - [`port.yolo.stray_kills_no_grudge`](yolo.md#portyolostray_kills_no_grudge) — Случайные жертвы не ссорят с фракцией
