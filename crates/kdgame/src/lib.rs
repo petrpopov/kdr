@@ -43,6 +43,9 @@ pub mod shell;
 #[cfg(not(feature = "internals"))]
 mod shell;
 
+/// Служебные команды сейвов для окна настроек (`kdrport --save-tool …`): окно не собирает движок.
+pub mod save_tool;
+
 /// Process entry: parse argv, load config, guard single-instance, run the boot→menu flow.
 /// Returns a process exit code.
 pub fn run() -> i32 {

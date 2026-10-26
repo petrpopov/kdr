@@ -84,7 +84,6 @@ impl Assets {
 
     /// [`Assets::new`] с именем мода от вызывающего (тесты фиксируют его, а не читают конфиг машины).
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn with_mod(base: PathBuf, game_mod: &str) -> Self {
         Self::with_update_dirs(base, game_mod, &[])
     }

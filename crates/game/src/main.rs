@@ -9,6 +9,9 @@
 //! установщика (крейт `unpack`) без окна и без игры; готовый каталог добавляется в список
 //! установок. Флагом этого же файла, а не отдельной программой: в поставке (zip/dmg) у
 //! пользователя и так есть `kdrport`, лишний исполняемый файл — лишняя подпись и путаница.
+//!
+//! `kdrport --save-tool <команда> …` — проверка, запись, конвертация сейвов и каталог предметов для
+//! окна настроек (`kdgame::save_tool`): окно настроек не собирает движок и зовёт эти команды.
 use options::game_dir::{lookup, Lookup};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -20,6 +23,10 @@ const UNPACK_FLAG: &str = "--unpack-installer";
 
 fn main() {
     options::init_build_version!();
+    if std::env::args().nth(1).as_deref() == Some(kdgame::save_tool::FLAG) {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        std::process::exit(kdgame::save_tool::main(&args));
+    }
     if std::env::args().nth(1).as_deref() == Some(UNPACK_FLAG) {
         let args: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(unpack_installer(&args));

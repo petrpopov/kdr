@@ -1,20 +1,22 @@
 //! Редактор сейвов порта (вкладка «Сейвы»): всё, что не рисует окно.
 //!
-//! Сейв порта — JSON ([`kdgame::logic::saves`]). Редактор держит его целиком как дерево JSON
+//! Сейв порта — JSON (`kdgame::logic::saves`). Редактор держит его целиком как дерево JSON
 //! ([`SaveDoc::root`]); секции ([`sections`]) показывают и правят части дерева, подсказки
 //! ([`hints`]) описывают ключи, каталог предметов ([`items`]) берёт названия из данных игры.
 //!
 //! Правило записи: сохранять можно только то, что игра читает своим загрузчиком
 //! ([`check`]); перед записью рядом ложится копия `<имя>.bak`, после записи файл читается обратно
-//! и сверяется с тем, что записали ([`SaveDoc::save`]).
+//! и сверяется с тем, что записали ([`SaveDoc::save`]). Загрузчик и писатель — игры: окно зовёт их
+//! служебными командами `kdrport` ([`service`]), движок в окно не собирается.
 pub mod convert;
+pub mod cursor_path;
 pub mod editor;
 pub mod highlight;
 pub mod hints;
 pub mod items;
 pub mod sections;
+pub mod service;
 
-use kdgame::logic::saves::{self, SaveData};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -83,7 +85,8 @@ impl SaveDoc {
         let bytes = std::fs::read(path).map_err(|error| format!("файл не читается: {error}"))?;
         let root: Value = serde_json::from_slice(&bytes)
             .map_err(|error| format!("это не JSON сейва порта: {error}"))?;
-        check(&root).map_err(|error| format!("игра не читает этот сейв: {error}"))?;
+        check(&root, &game_root_of(path))
+            .map_err(|error| format!("игра не читает этот сейв: {error}"))?;
         Ok(Self {
             path: path.to_path_buf(),
             saved: root.clone(),
@@ -109,7 +112,8 @@ impl SaveDoc {
     /// # Errors
     /// Текст по-русски; при любой ошибке до записи файл на диске не тронут.
     pub fn save(&mut self) -> Result<SaveReport, String> {
-        let data = check(&self.root)?;
+        let game_root = game_root_of(&self.path);
+        check(&self.root, &game_root)?;
         let backup = backup_path(&self.path);
         let had_file = self.path.exists();
         if had_file {
@@ -117,14 +121,14 @@ impl SaveDoc {
                 format!("не удалось сделать копию {}: {error}", backup.display())
             })?;
         }
-        saves::save_to_file(&self.path, &data).map_err(|error| error.to_string())?;
-        let verdict = verify_written(&self.path, &data);
-        if let Err(error) = verdict {
+        let bytes = serde_json::to_vec(&self.root).map_err(|error| error.to_string())?;
+        let path = self.path.to_string_lossy().into_owned();
+        if let Err(error) = service::call(&game_root, &["write", &path], &bytes) {
             if had_file {
                 let _ = std::fs::copy(&backup, &self.path);
             }
             return Err(format!(
-                "после записи файл не прочёлся как записанный ({error}); прежний файл возвращён"
+                "запись не прошла или файл не прочёлся как записанный ({error}); прежний файл возвращён"
             ));
         }
         self.saved = self.root.clone();
@@ -135,31 +139,26 @@ impl SaveDoc {
     }
 }
 
-/// Прочесть записанный файл теми же загрузчиками, что у игры, и сверить с моделью.
-fn verify_written(path: &Path, data: &SaveData) -> Result<(), String> {
-    let again = saves::load_from_file(path).map_err(|error| error.to_string())?;
-    let expected = saves::to_json(data).map_err(|error| error.to_string())?;
-    let actual = saves::to_json(&again).map_err(|error| error.to_string())?;
-    if expected == actual {
-        Ok(())
-    } else {
-        Err("прочитанное не равно записанному".to_owned())
-    }
+/// Каталог игры по файлу сейва (`<игра>/saves/<сейв>.json`): там тоже ищется `kdrport`.
+fn game_root_of(path: &Path) -> PathBuf {
+    path.parent()
+        .and_then(Path::parent)
+        .map_or_else(PathBuf::new, Path::to_path_buf)
 }
 
 /// Проверка: дерево читается загрузчиком игры и в нём нет ключей, которые игра молча выбросила бы.
+/// Возвращает сейв таким, каким его записала бы игра.
 ///
 /// # Errors
 /// Текст по-русски с причиной.
-pub fn check(root: &Value) -> Result<SaveData, String> {
+pub fn check(root: &Value, game_root: &Path) -> Result<Value, String> {
     let bytes = serde_json::to_vec(root).map_err(|error| error.to_string())?;
-    let data = saves::from_bytes(&bytes).map_err(|error| error.to_string())?;
-    let canonical = saves::to_json(&data).map_err(|error| error.to_string())?;
+    let canonical = service::call(game_root, &["check"], &bytes)?;
     let canonical: Value = serde_json::from_slice(&canonical).map_err(|error| error.to_string())?;
     let mut unknown = Vec::new();
     unknown_keys(root, &canonical, "", &mut unknown);
     if unknown.is_empty() {
-        Ok(data)
+        Ok(canonical)
     } else {
         unknown.truncate(5);
         Err(format!(

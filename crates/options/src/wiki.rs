@@ -2,8 +2,8 @@
 //! ([`crate::catalog`]) и данных справки ([`crate::help_data`]). Тест `wiki_files_are_in_sync` не даёт файлам
 //! разойтись с кодом; обновить: `UPDATE_WIKI=1 cargo test -p options wiki_files_are_in_sync`.
 use crate::catalog::{
-    self, group_options, yolo_section, yolo_section_is_gated, Def, Group, Kind, Level, OptionDef,
-    LAUNCH_FLAGS, YOLO_SECTIONS,
+    self, group_options, section, sections, Def, Group, Kind, Level, OptionDef, Origin,
+    LAUNCH_FLAGS,
 };
 use crate::help_data::{help, Apply};
 use crate::keymap;
@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 pub const WIKI_BASE_URL: &str = "https://github.com/petrpopov/kdr/blob/master/docs/wiki/";
 
 /// Группы, у которых есть страница справки (служебные ключи `Legacy` в справку не попадают).
-pub const WIKI_GROUPS: [Group; 7] = [
+pub const WIKI_GROUPS: [Group; 8] = [
     Group::Video,
     Group::Sound,
     Group::Input,
@@ -22,6 +22,7 @@ pub const WIKI_GROUPS: [Group; 7] = [
     Group::Camera,
     Group::Interface,
     Group::Yolo,
+    Group::Debug,
 ];
 
 /// Имя страницы группы (без `.md`).
@@ -34,7 +35,7 @@ pub fn group_slug(group: Group) -> &'static str {
         Group::Gameplay => "gameplay",
         Group::Camera => "camera",
         Group::Interface => "interface",
-        Group::Diagnostics => "diagnostics",
+        Group::Debug => "debug",
         Group::Yolo => "yolo",
         Group::Legacy => "legacy",
     }
@@ -102,6 +103,16 @@ pub const CLI_FLAGS: &[CliFlag] = &[
     CliFlag { arg: "-headless", value: "", for_players: false, text: "Работать без окна. Ставит прогонщик; обычная игра флаг игнорирует." },
 ];
 
+/// Значок опции, которую добавил порт (у оригинала её нет), на обычных вкладках окна и в справке.
+pub const PORT_MARK: &str = "★";
+
+/// Помечать ли опцию значком порта: любой ключ порта, кроме вкладки YOLO (там порта всё и это сказано
+/// заголовком) и служебных.
+#[must_use]
+pub fn is_port_marked(def: &OptionDef) -> bool {
+    def.origin == Origin::Port && !matches!(def.group, Group::Yolo | Group::Legacy)
+}
+
 fn def_text(def: Def, kind: Kind) -> String {
     match (def, kind) {
         (Def::Int(v), Kind::Bool) => {
@@ -152,7 +163,11 @@ fn key_link(from_page: &str, key: &str) -> String {
 fn render_key(out: &mut String, def: &OptionDef) {
     let entry = help(def.key);
     let _ = writeln!(out, "### {}\n", def.key);
-    let _ = writeln!(out, "**{}**\n", def.label);
+    if is_port_marked(def) {
+        let _ = writeln!(out, "**{}** {PORT_MARK} добавлено портом\n", def.label);
+    } else {
+        let _ = writeln!(out, "**{}**\n", def.label);
+    }
     // Текст справки заменяет короткую подсказку каталога; нет его — выводится подсказка.
     let text = entry
         .map(|e| e.details)
@@ -173,28 +188,16 @@ fn render_key(out: &mut String, def: &OptionDef) {
 }
 
 fn render_group(group: Group) -> String {
-    let page = format!("{}.md", group_slug(group));
     let mut out = String::new();
     let _ = writeln!(out, "# {}\n", group_title(group));
     let _ = writeln!(out, "[К оглавлению справки](README.md)\n");
     out.push_str(&format!("{}\n\n", group_intro(group)));
     let defs = group_options(group);
-    if group == Group::Yolo {
-        for section in YOLO_SECTIONS {
-            let _ = writeln!(out, "## {section}\n");
-            if yolo_section_is_gated(section) {
-                let _ = writeln!(
-                    out,
-                    "Работает только при включённом {}.\n",
-                    key_link(&page, "port.yolo.enabled")
-                );
-            }
-            for def in defs.iter().filter(|d| yolo_section(d.key) == section) {
-                render_key(&mut out, def);
-            }
+    for name in sections(group) {
+        if !name.is_empty() {
+            let _ = writeln!(out, "## {name}\n");
         }
-    } else {
-        for def in defs {
+        for def in defs.iter().filter(|d| section(d.key) == *name) {
             render_key(&mut out, def);
         }
     }
@@ -216,14 +219,14 @@ fn group_title(group: Group) -> String {
 fn group_intro(group: Group) -> &'static str {
     match group {
         Group::Video => "Окно, картинка, тени и освещение.",
-        Group::Sound => "Громкости и музыка.",
+        Group::Sound => "Громкости, музыка и реплики.",
         Group::Input => "Мышь и клавиши; список клавиш ниже.",
-        Group::Gameplay => "Скорость, сложность и следы на карте.",
+        Group::Gameplay => "Сложность, скорость, автосейвы и удобства.",
         Group::Camera => "За кем следит камера и как быстро едет.",
-        Group::Interface => "Подсветки на карте и размер интерфейса.",
-        Group::Yolo => "Вид меню и загрузки, звук, журнал, консоль, тактика и «затеи». Тактика и затеи работают только при включённом `port.yolo.enabled`.",
+        Group::Interface => "Подсветки и надписи на карте, размер интерфейса, вид меню и загрузки.",
+        Group::Yolo => "Затеи порта, которые меняют механику и игровой процесс. Работают только при включённом `port.yolo.enabled`.",
+        Group::Debug => "Режим разработчика, журнал, консоль и отладочный порт.",
         Group::Legacy => "Служебные ключи: обычно их не правят руками.",
-        Group::Diagnostics => "",
     }
 }
 

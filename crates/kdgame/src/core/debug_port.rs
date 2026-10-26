@@ -122,13 +122,10 @@ pub fn parse(line: &str) -> Result<Command, String> {
     Ok(command)
 }
 
-/// Порт из настроек (YOLO `port.yolo.debug_port`, `0` — нет): для запуска без флага `-debugport`. Засевает реестр с диска, поэтому звать после `config::set_game_root`.
+/// Порт из настроек (вкладка «Отладка», `port.yolo.debug_port`, `0` — нет; выключателя YOLO не спрашивает): для запуска без флага `-debugport`. Засевает реестр с диска, поэтому звать после `config::set_game_root`.
 #[must_use]
 pub fn port_from_config() -> Option<u16> {
     let _ = crate::core::config::registry();
-    if !crate::core::yolo::enabled() {
-        return None;
-    }
     let port = crate::core::config::registry_int(crate::core::config::YOLO_DEBUG_PORT_KEY);
     u16::try_from(port).ok().filter(|&port| port != 0)
 }

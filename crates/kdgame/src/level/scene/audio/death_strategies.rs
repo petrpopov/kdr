@@ -262,16 +262,13 @@ impl GameScene {
             .play_body_cue(body, &scheme, &cue, priority, position, line.flat, false);
     }
 
-    /// {ОТСТ решение владельца} YOLO: ползунки шанса фоновых реплик (lazy, приказ, промах) и «одна фоновая за раз». Множитель стоит на проценте клетки, перед броском `sub_445AD0`; остальной путь `sub_444510` не тронут. YOLO выключен или строка не фоновая — `cue` возвращается как был; `None` — реплику не начинать (кто-то уже говорит).
+    /// {ОТСТ решение владельца} Опции порта (вкладка «Звук», выключателя YOLO не спрашивают): ползунки шанса фоновых реплик (lazy, приказ, промах) и «одна фоновая за раз». Множитель стоит на проценте клетки, перед броском `sub_445AD0`; остальной путь `sub_444510` не тронут. Умолчания (100 %, галка снята) — как у оригинала. Строка не фоновая — `cue` возвращается как был; `None` — реплику не начинать (кто-то уже говорит).
     fn yolo_background_cue(
         &self,
         body: usize,
         line: &sound::VoiceLine,
         mut cue: sound::SoundCue,
     ) -> Option<sound::SoundCue> {
-        if !crate::core::yolo::enabled() {
-            return Some(cue);
-        }
         let player_side = self.try_body(body).is_some_and(|placement| {
             turn::side_of_team(&placement.team) == Some(turn::Side::Player)
         });

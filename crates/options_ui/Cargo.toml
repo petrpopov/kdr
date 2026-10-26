@@ -13,8 +13,9 @@ path = "src/main.rs"
 [dependencies]
 options = { path = "../options" }
 gamepick = { path = "../gamepick" }
-# Сейвы порта: редактор открывает и пишет их теми же загрузчиками, что игра (`kdgame::logic::saves`), и берёт названия предметов из данных игры.
-kdgame = { path = "../kdgame" }
+# Движок в окно не собирается: проверку, запись и конвертацию сейвов и каталог предметов делает
+# игра служебными командами (`kdrport --save-tool`, `src/saves/service.rs`).
+serde.workspace = true
 serde_json.workspace = true
 # Ссылки на справку и GitHub открываются в браузере системы.
 open.workspace = true
@@ -29,6 +30,8 @@ winresource = "0.1"
 build_version = { path = "../build_version" }
 
 [dev-dependencies]
+# Тесты редактора сейвов зовут служебные команды игры в своём процессе (`kdgame::save_tool::run`).
+kdgame = { path = "../kdgame" }
 # Пути к данным игр для тестов (переменные окружения, одно место определения).
 kdr_test_paths = { path = "../test_paths" }
 

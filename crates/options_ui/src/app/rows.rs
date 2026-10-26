@@ -3,9 +3,6 @@
 use crate::theme;
 use eframe::egui::{self, Color32, RichText, Stroke, Ui};
 
-/// Наибольшая ширина таблиц: на широком окне строки не растягиваются, подсказки остаются читаемыми.
-pub const MAX_WIDTH: f32 = 940.0;
-
 /// Ширина колонки подписей при доступной ширине `available`.
 #[must_use]
 pub fn label_width(available: f32) -> f32 {
@@ -118,6 +115,31 @@ pub fn label_cell(ui: &mut Ui, width: f32, text: &str) -> egui::Response {
                     .wrap()
                     .sense(egui::Sense::click()),
             )
+        },
+    )
+    .inner
+}
+
+/// То же с значком опции порта ([`options::wiki::PORT_MARK`]) после подписи; подсказка значка объясняет его.
+pub fn label_cell_marked(ui: &mut Ui, width: f32, text: &str) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, theme::ROW_HEIGHT),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_width(width);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let label = ui.add(
+                egui::Label::new(RichText::new(text).color(theme::TEXT))
+                    .wrap()
+                    .sense(egui::Sense::click()),
+            );
+            ui.label(
+                RichText::new(options::wiki::PORT_MARK)
+                    .color(theme::ACCENT)
+                    .small(),
+            )
+            .on_hover_text("Добавлено портом: в оригинальной игре этой настройки нет.");
+            label
         },
     )
     .inner

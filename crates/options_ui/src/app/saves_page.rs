@@ -1,7 +1,9 @@
-//! Вкладка «Сейвы»: слева JSON выбранной секции (с подсветкой и показом ошибок разбора), справа та
-//! же секция формой с подсказками под полями. Всё состояние и правила — в [`crate::saves`], здесь
+//! Вкладка «Сейвы»: слева (две трети ширины) JSON выбранной секции с подсветкой и показом ошибок
+//! разбора, справа описание ключа под текстовым курсором (курсор двигается мышью или клавишами) или,
+//! по переключателю, та же секция формой. Всё состояние и правила — в [`crate::saves`], здесь
 //! только рисование.
 use crate::saves::convert::{self, ConvertReport};
+use crate::saves::cursor_path;
 use crate::saves::editor::{CatalogState, Editor, TextError};
 use crate::saves::highlight::{self, Kind};
 use crate::saves::hints;
@@ -55,16 +57,32 @@ pub struct ConvertState {
     /// Сейвы оригинала каталога `saves`.
     pub files: Vec<PathBuf>,
     pub selected: Option<usize>,
-    /// Перевод идёт в фоне: окно не ждёт.
+    /// Конвертация идёт в фоне: окно не ждёт.
     pub running: Option<std::sync::mpsc::Receiver<Result<ConvertReport, String>>>,
-    /// Итог последнего перевода.
+    /// Итог последней конвертации.
     pub last: Option<Result<ConvertReport, String>>,
     /// Список уже читался.
     pub listed: bool,
 }
 
+/// Что показывает правая часть вкладки.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RightPane {
+    /// Описание ключа под курсором текста.
+    #[default]
+    Describe,
+    /// Секция формой (там же добавление предметов из каталога).
+    Form,
+}
+
+/// Доля ширины под текст JSON.
+const JSON_SHARE: f32 = 0.68;
+
 pub struct SavesPage {
     pub editor: Editor,
+    pub right: RightPane,
+    /// Путь ключа под курсором текста (`None` — курсора в тексте ещё не было).
+    pub cursor_pointer: Option<String>,
     pub convert: ConvertState,
     add: AddItem,
     /// Первый показ вкладки уже открыл сейв из списка.
@@ -78,6 +96,8 @@ impl SavesPage {
     pub fn new(game_root: PathBuf) -> Self {
         Self {
             editor: Editor::new(game_root),
+            right: RightPane::default(),
+            cursor_pointer: None,
             convert: ConvertState::default(),
             add: AddItem::default(),
             auto_opened: false,
@@ -102,7 +122,7 @@ impl SavesPage {
         ui.heading("Сейвы");
         ui.label(
             RichText::new(
-                "Сейвы порта (JSON) из каталога saves. .sav оригинала здесь не правятся, их переводит конвертер ниже. Копия прежнего файла — «имя.bak».",
+                "Сейвы порта (JSON) из каталога saves. .sav оригинала здесь не правятся, их конвертирует блок «Конвертация» ниже. Копия прежнего файла — «имя.bak».",
             )
             .weak()
             .small(),
@@ -119,9 +139,29 @@ impl SavesPage {
         self.save_bar(ui);
         ui.separator();
         let height = ui.available_height().max(240.0);
-        ui.columns(2, |columns| {
-            self.json_pane(&mut columns[0], height);
-            self.form_pane(&mut columns[1], height);
+        let gap = 12.0;
+        let left_width = ((ui.available_width() - gap) * JSON_SHARE).max(200.0);
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(left_width, height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(left_width);
+                    self.json_pane(ui, height);
+                },
+            );
+            ui.add_space(gap);
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.right, RightPane::Describe, "Описание");
+                    ui.selectable_value(&mut self.right, RightPane::Form, "Форма");
+                });
+                match self.right {
+                    RightPane::Describe => self.describe_pane(ui, height),
+                    RightPane::Form => self.form_pane(ui, height),
+                }
+            });
         });
     }
 
@@ -139,7 +179,7 @@ impl SavesPage {
         self.convert.listed = true;
     }
 
-    /// Забрать итог фонового перевода, если он готов.
+    /// Забрать итог фоновой конвертации, если он готов.
     fn poll_convert(&mut self, ui: &egui::Ui) {
         let Some(receiver) = &self.convert.running else {
             return;
@@ -158,18 +198,18 @@ impl SavesPage {
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.convert.running = None;
-                self.convert.last = Some(Err("перевод оборвался без ответа".to_owned()));
+                self.convert.last = Some(Err("конвертация оборвалась без ответа".to_owned()));
             }
         }
     }
 
-    /// Блок конвертера: выбрать `.sav`, перевести в `saveN.json`, показать итог и то, что не переведено.
+    /// Блок «Конвертация»: выбрать `.sav`, сконвертировать в `saveN.json`, показать итог и то, что не сконвертировано.
     fn convert_block(&mut self, ui: &mut egui::Ui) {
         if !self.convert.listed {
             self.refresh_originals();
         }
         self.poll_convert(ui);
-        egui::CollapsingHeader::new(RichText::new("Перевести сейв ремастера (.sav) в JSON порта").strong())
+        egui::CollapsingHeader::new(RichText::new("Конвертация сейва ремастера (.sav) в JSON порта").strong())
             .id_salt("convert_sav")
             .default_open(self.editor.files.is_empty())
             .show(ui, |ui| {
@@ -242,7 +282,7 @@ impl SavesPage {
                 let busy = self.convert.running.is_some();
                 let button = ui.add_enabled(
                     source.is_some() && !busy,
-                    egui::Button::new(if busy { "Перевожу…" } else { "Перевести в JSON" }),
+                    egui::Button::new(if busy { "Конвертирую…" } else { "Конвертировать в JSON" }),
                 );
                 if button.clicked() {
                     if let Some(source) = source {
@@ -259,7 +299,7 @@ impl SavesPage {
             });
     }
 
-    /// Итог последнего перевода: что записано и честный список того, что не переведено.
+    /// Итог последней конвертации: что записано и честный список того, что не сконвертировано.
     fn convert_result(&self, ui: &mut egui::Ui) {
         match &self.convert.last {
             None => {}
@@ -273,7 +313,7 @@ impl SavesPage {
             Some(Ok(report)) => {
                 ui.label(
                     RichText::new(format!(
-                        "Готово: {} -> {} (карта {}, имя слота «{}», переведено кусков: {}).",
+                        "Готово: {} -> {} (карта {}, имя слота «{}», сконвертировано кусков: {}).",
                         self.editor.shown(&report.source),
                         self.editor.shown(&report.target),
                         report.level,
@@ -295,7 +335,7 @@ impl SavesPage {
                 if !report.skipped.is_empty() || !report.notes.is_empty() {
                     egui::CollapsingHeader::new(
                         RichText::new(format!(
-                            "Не переведено кусков: {}; замечаний: {}",
+                            "Не сконвертировано кусков: {}; замечаний: {}",
                             report.skipped.len(),
                             report.notes.len()
                         ))
@@ -455,22 +495,31 @@ impl SavesPage {
         };
         let body_height = (height - 90.0).max(120.0);
         let mut edited = false;
+        let mut cursor: Option<usize> = None;
         egui::ScrollArea::vertical()
             .id_salt("json_scroll")
             .max_height(body_height)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                let response = ui.add(
-                    egui::TextEdit::multiline(&mut self.editor.text)
-                        .code_editor()
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(12)
-                        .layouter(&mut layouter),
-                );
-                edited = response.changed();
+                let output = egui::TextEdit::multiline(&mut self.editor.text)
+                    .code_editor()
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(12)
+                    .layouter(&mut layouter)
+                    .show(ui);
+                edited = output.response.changed();
+                cursor = output
+                    .state
+                    .cursor
+                    .char_range()
+                    .map(|range| range.primary.index.0);
             });
         if edited {
             self.editor.text_edited();
+        }
+        if let Some(index) = cursor {
+            let byte = cursor_path::byte_of_char(&self.editor.text, index);
+            self.cursor_pointer = cursor_path::pointer_at(&self.editor.text, byte);
         }
         if let Some(TextError { message, .. }) = &self.editor.text_error {
             ui.label(
@@ -551,7 +600,68 @@ impl SavesPage {
         }
     }
 
-    // ---- правая половина: форма ----
+    // ---- правая часть: описание ключа под курсором ----
+
+    fn describe_pane(&mut self, ui: &mut egui::Ui, height: f32) {
+        let Some(pointer) = self.cursor_pointer.clone() else {
+            ui.label(
+                RichText::new("Щёлкните по ключу или значению в JSON слева: здесь появится его описание. Курсор можно двигать стрелками.")
+                    .weak(),
+            );
+            return;
+        };
+        // Значение берётся из текста, если он разбирается (правки ещё не применены), иначе из окна секции.
+        let parsed = serde_json::from_str::<Value>(&self.editor.text).ok();
+        let source = parsed.as_ref().unwrap_or(&self.editor.view);
+        let value = source.pointer(&pointer);
+        let readonly = self.editor.doc.as_ref().is_some_and(|doc| {
+            sections::pairs(self.editor.section, &doc.root)
+                .iter()
+                .any(|pair| pair.mode == Mode::ReadOnly && pair.view == pointer)
+        });
+        egui::ScrollArea::vertical()
+            .id_salt("describe_scroll")
+            .max_height((height - 30.0).max(120.0))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let key = key_of(&pointer);
+                let title = if pointer.is_empty() {
+                    "Вся секция".to_owned()
+                } else {
+                    element_label(&pointer).unwrap_or_else(|| label_for(&pointer, key))
+                };
+                ui.label(RichText::new(title).strong().size(theme::SIZE_TAB));
+                if !pointer.is_empty() {
+                    ui.label(
+                        RichText::new(pointer.trim_start_matches('/').replace('/', "."))
+                            .monospace()
+                            .color(KEY_COLOR),
+                    );
+                }
+                ui.add_space(6.0);
+                match hints::describe(&pointer) {
+                    Some(text) => {
+                        ui.add(egui::Label::new(text).wrap());
+                    }
+                    None => {
+                        ui.label(RichText::new("Описания у этого ключа нет.").weak());
+                    }
+                }
+                if readonly {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Только чтение: правка этого поля в сейв не попадёт.")
+                            .color(theme::WARN)
+                            .small(),
+                    );
+                }
+                ui.add_space(8.0);
+                ui.label(RichText::new("Значение").strong());
+                ui.add(egui::Label::new(value_summary(value)).wrap());
+            });
+    }
+
+    // ---- правая часть: форма ----
 
     fn form_pane(&mut self, ui: &mut egui::Ui, height: f32) {
         ui.label(RichText::new("Форма").strong());
@@ -607,6 +717,41 @@ impl SavesPage {
             self.editor.form_edited();
         }
     }
+}
+
+/// Значение для правой части: коротко, без простыни вложенных полей.
+fn value_summary(value: Option<&Value>) -> RichText {
+    const LIMIT: usize = 400;
+    match value {
+        None => RichText::new("— нет в тексте —").weak(),
+        Some(Value::Object(map)) => RichText::new(format!("объект, полей: {}", map.len())).weak(),
+        Some(Value::Array(list)) => {
+            RichText::new(format!("список, элементов: {}", list.len())).weak()
+        }
+        Some(Value::Null) => RichText::new("пусто (null)").color(WORD_COLOR),
+        Some(Value::Bool(on)) => {
+            RichText::new(if *on { "да (true)" } else { "нет (false)" }).color(WORD_COLOR)
+        }
+        Some(Value::Number(number)) => RichText::new(number.to_string())
+            .monospace()
+            .color(NUMBER_COLOR),
+        Some(Value::String(text)) => {
+            let short: String = text.chars().take(LIMIT).collect();
+            let tail = if text.chars().count() > LIMIT {
+                "…"
+            } else {
+                ""
+            };
+            RichText::new(format!("«{short}{tail}»")).color(TEXT_COLOR)
+        }
+    }
+}
+
+/// Подпись элемента списка с именованными ячейками (`levelup` — «сила» и т. д.).
+fn element_label(pointer: &str) -> Option<String> {
+    let (list, last) = pointer.rsplit_once('/')?;
+    let index = last.parse::<usize>().ok()?;
+    hints::index_label(&hints::normalize(list), index)
 }
 
 // ---- подсветка ----

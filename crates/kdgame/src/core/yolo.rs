@@ -1,6 +1,6 @@
 //! YOLO mode: затеи порта «по фану», которых нет в оригинале ({ОТСТ решение владельца}).
 //!
-//! Общий выключатель — ключ `port.yolo.enabled` в `system.cfg` (по умолчанию `0`; окно Options, вкладка «YOLO»). Каждая YOLO-функция спрашивает [`enabled`] (или [`flag`] для своей галки) в месте применения: выключено — поведение в точности как у оригинала. Свои параметры функции лежат в том же файле ключами `port.yolo.*` и показываются на вкладке «YOLO».
+//! Общий выключатель — ключ `port.yolo.enabled` в `system.cfg` (по умолчанию `0`; окно Options, вкладка «YOLO»). Каждая YOLO-функция спрашивает [`enabled`] (или [`flag`] для своей галки) в месте применения: выключено — поведение в точности как у оригинала. Свои параметры функции лежат в том же файле ключами `port.yolo.*`. Выключателю подчинены только опции вкладки «YOLO» (меняют механику); ключи `port.yolo.*`, переехавшие на обычные вкладки (вид, звук, удобство), его не спрашивают — имена ключей сохранены ради старых `port.cfg`.
 use std::cell::{Cell, RefCell};
 
 thread_local! {
@@ -19,7 +19,7 @@ pub fn enabled() -> bool {
     crate::core::config::registry_flag(crate::core::config::YOLO_ENABLED_KEY)
 }
 
-/// Галка конкретной YOLO-функции: включена сама И включён YOLO mode.
+/// Галка опции порта: включена сама и, если опция с вкладки YOLO (меняет механику, [`options::catalog::needs_yolo_switch`]), включён YOLO mode. Опции порта с обычных вкладок (вид, звук, удобство) выключателя не спрашивают.
 #[must_use]
 pub fn flag(key: &str) -> bool {
     if let Some(forced) = FLAG_OVERRIDES.with(|list| {
@@ -30,7 +30,8 @@ pub fn flag(key: &str) -> bool {
     }) {
         return forced;
     }
-    enabled() && crate::core::config::registry_flag(key)
+    (!options::catalog::needs_yolo_switch(key) || enabled())
+        && crate::core::config::registry_flag(key)
 }
 
 /// Шов тестов: закрепить ответ [`enabled`] для ТЕКУЩЕГО потока (`None` — снять).
@@ -66,15 +67,15 @@ mod tests {
         set_thread_override(None);
     }
 
-    /// Ключ, включённый в реестре (`system.video.lightmaps` = 1 по умолчанию и тестами не трогается), без общего выключателя галкой не считается.
+    /// Ключ вне вкладки YOLO (`system.video.lightmaps` = 1 по умолчанию и тестами не трогается) выключателя не спрашивает; ключ вкладки YOLO без выключателя галкой не считается.
     #[test]
-    fn a_function_flag_needs_the_master_switch() {
+    fn only_yolo_tab_flags_need_the_master_switch() {
         const ON_IN_REGISTRY: &str = "system.video.lightmaps";
         assert!(crate::core::config::registry_flag(ON_IN_REGISTRY));
         set_thread_override(Some(false));
-        assert!(!flag(ON_IN_REGISTRY));
-        set_thread_override(Some(true));
         assert!(flag(ON_IN_REGISTRY));
+        assert!(options::catalog::needs_yolo_switch("port.yolo.undo_move"));
+        assert!(!flag("port.yolo.undo_move"));
         set_thread_override(None);
     }
 

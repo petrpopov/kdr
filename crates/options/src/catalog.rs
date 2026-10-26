@@ -67,38 +67,91 @@ pub enum Group {
     Gameplay,
     Camera,
     Interface,
-    /// Диагностика: группа пуста (отладка и журнал переехали на вкладку YOLO), своей вкладки нет.
-    Diagnostics,
-    /// YOLO: всё, что порт добавил помимо оригинальных опций (вид меню и загрузки, звук, отладка, журнал, консоль); затеи «по фану» (`port.yolo.*`) работают только при общем выключателе `port.yolo.enabled`.
+    /// YOLO: затеи порта, меняющие механику и игровой процесс; работают только при общем выключателе `port.yolo.enabled`. Опции порта, которые правил не меняют (вид, звук, удобство), лежат на обычных вкладках и выключателя не спрашивают.
     Yolo,
+    /// Отладка: режим разработчика, журнал, консоль, отладочный порт.
+    Debug,
     /// Устаревшее и служебное: видно только с ключом запуска `--all`.
     Legacy,
 }
 
-/// Раздел вкладки YOLO, в котором показывается ключ (порядок разделов — [`YOLO_SECTIONS`]).
+/// Общий выключатель YOLO (сам ключ выключателю не подчинён).
+pub const YOLO_ENABLED_KEY: &str = "port.yolo.enabled";
+
+/// Подчиняется ли ключ общему выключателю YOLO: да — у опций вкладки YOLO, кроме самого выключателя.
 #[must_use]
-pub fn yolo_section(key: &str) -> &'static str {
-    match key {
-        "port.menu.blur_background"
-        | "port.menu.blur_brightness"
-        | "port.menu.native_size"
-        | "port.loading.blur_background"
-        | "port.loading.native_size" => "Вид",
-        "port.sound.hover_fallback" => "Звук",
-        "port.debug.enabled" | "port.log.enabled" => "Отладка и журнал",
-        "port.console.enabled" => "Консоль",
-        "port.yolo.pathfinding"
-        | "port.yolo.run_accuracy_penalty"
-        | "port.yolo.concurrent_orders"
-        | "port.yolo.script_doors_no_wait"
-        | "port.yolo.door_speed"
-        | "port.yolo.stray_kills_no_grudge"
-        | "port.yolo.squad_group"
-        | "port.yolo.peace_hide_move_cost"
-        | "port.yolo.hide_ai_brawl"
-        | "port.yolo.close_open_doors"
-        | "port.yolo.board_trams" => "Тактика",
-        _ => "Затеи YOLO",
+pub fn needs_yolo_switch(key: &str) -> bool {
+    key != YOLO_ENABLED_KEY && find(key).is_some_and(|def| def.group == Group::Yolo)
+}
+
+/// Разделы вкладки по порядку; `""` — строки без заголовка (идут первыми).
+#[must_use]
+pub fn sections(group: Group) -> &'static [&'static str] {
+    match group {
+        Group::Video => &["Окно", "Картинка"],
+        Group::Sound => &["Громкость", "Музыка", "Реплики", "Меню"],
+        Group::Gameplay => &["Основное", "Сохранения", "Удобство"],
+        Group::Camera => &["Камера", "Следить за движением", "Следить за стрельбой"],
+        Group::Interface => &["На карте", "Меню и загрузка"],
+        Group::Yolo => &[
+            "",
+            "Отряд",
+            "Бой",
+            "Мир и транспорт",
+            "Инвентарь и торговля",
+            "Подсказки и сюжет",
+        ],
+        Group::Input | Group::Debug | Group::Legacy => &[""],
+    }
+}
+
+/// Раздел вкладки, в котором показывается ключ (один из [`sections`] его группы).
+#[must_use]
+pub fn section(key: &str) -> &'static str {
+    let Some(def) = find(key) else {
+        return "";
+    };
+    match def.group {
+        Group::Video if key.starts_with("port.window.") => "Окно",
+        Group::Video => "Картинка",
+        Group::Sound if key.starts_with("game.sound.") => "Громкость",
+        Group::Sound if key.starts_with("port.yolo.voice_") => "Реплики",
+        Group::Sound if key == "port.sound.hover_fallback" => "Меню",
+        Group::Sound => "Музыка",
+        Group::Gameplay if key.starts_with("port.yolo.autosave_") => "Сохранения",
+        Group::Gameplay if key.starts_with("port.yolo.") => "Удобство",
+        Group::Gameplay => "Основное",
+        Group::Camera if key.ends_with(".move") => "Следить за движением",
+        Group::Camera if key.ends_with(".shoot") => "Следить за стрельбой",
+        Group::Camera => "Камера",
+        Group::Interface if key.starts_with("port.menu.") || key.starts_with("port.loading.") => {
+            "Меню и загрузка"
+        }
+        Group::Interface => "На карте",
+        Group::Yolo => match key {
+            "port.yolo.big_squad"
+            | "port.yolo.squad_group"
+            | "port.yolo.concurrent_orders"
+            | "port.yolo.undo_move"
+            | "port.yolo.push_ally" => "Отряд",
+            "port.yolo.run_accuracy_penalty"
+            | "port.yolo.implant_extraction"
+            | "port.yolo.disarmed_driver"
+            | "port.yolo.stray_kills_no_grudge"
+            | "port.yolo.hide_ai_brawl"
+            | "port.yolo.pathfinding" => "Бой",
+            "port.yolo.close_open_doors"
+            | "port.yolo.script_doors_no_wait"
+            | "port.yolo.door_speed"
+            | "port.yolo.board_trams"
+            | "port.yolo.carry_transport"
+            | "port.yolo.carry_robots"
+            | "port.yolo.keep_vehicles" => "Мир и транспорт",
+            "port.yolo.auto_sort" | "port.yolo.buy_to_backpack" => "Инвентарь и торговля",
+            "port.yolo.object_labels" | "port.yolo.quiet_quests" => "Подсказки и сюжет",
+            _ => "",
+        },
+        Group::Input | Group::Debug | Group::Legacy => "",
     }
 }
 
@@ -126,25 +179,9 @@ pub fn active_only_with(key: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// Разделы вкладки YOLO по порядку; последний («Затеи YOLO») серый, пока погашен `port.yolo.enabled`.
-pub const YOLO_SECTIONS: [&str; 6] = [
-    "Вид",
-    "Звук",
-    "Отладка и журнал",
-    "Консоль",
-    "Тактика",
-    "Затеи YOLO",
-];
-
-/// Разделы вкладки YOLO, привязанные к `port.yolo.enabled` (серые при выключенном YOLO): «Затеи YOLO» и «Тактика».
-#[must_use]
-pub fn yolo_section_is_gated(section: &str) -> bool {
-    matches!(section, "Тактика" | "Затеи YOLO")
-}
-
 impl Group {
-    /// Группы, у которых есть собственная вкладка (все, кроме [`Group::Legacy`] и пустой [`Group::Diagnostics`]).
-    pub const TABS: [Group; 7] = [
+    /// Группы, у которых есть собственная вкладка (все, кроме [`Group::Legacy`]).
+    pub const TABS: [Group; 8] = [
         Group::Video,
         Group::Sound,
         Group::Input,
@@ -152,6 +189,7 @@ impl Group {
         Group::Camera,
         Group::Interface,
         Group::Yolo,
+        Group::Debug,
     ];
 
     #[must_use]
@@ -164,7 +202,7 @@ impl Group {
             Group::Gameplay => "Игровой процесс",
             Group::Camera => "Камера",
             Group::Interface => "Интерфейс",
-            Group::Diagnostics => "Диагностика",
+            Group::Debug => "Отладка",
             Group::Legacy => "Устаревшее и служебное",
         }
     }
@@ -317,11 +355,11 @@ pub const OPTIONS: &[OptionDef] = &[
     o("game.camera_speed", G::Camera, Basic, K::Float { min: 0.5, max: 5.0 }, D::Float(1.5),
         "Скорость камеры", "Как быстро едет камера.",
         "R: sub_402CF0, sub_47FED0; W: sub_409DD0", Applied, ""),
-    o("game.dynamic_lights", G::Gameplay, Basic, K::Bool, D::Int(1),
+    o("game.dynamic_lights", G::Video, Basic, K::Bool, D::Int(1),
         "Динамическое освещение", "Тающие вспышки от выстрелов и взрывов, плавное появление следов.",
         "R: sub_41EF70, sub_47FFE0, sub_414F30; W: sub_409E70", Applied,
         "Настоящих ламп у оригинала нет (SetLight не вызывается): «динамический свет» — декали dynlight/flash_dynlight (смешивание one one) с временем жизни. Флаг пишется в уровень (sub_41EF70, поле +2268); читает его покадровое обновление декалей sub_414F30: у dmark и blood включает перекраску вершин и спад по SwitchTime; у splash линейный спад идёт всегда. Порт читает флаг при создании декали (particles/factory.rs). Проекции декалей на геометрию (sub_424360) у порта нет — это отдельная задача."),
-    o("game.environment", G::Gameplay, Basic, K::Bool, D::Int(1),
+    o("game.environment", G::Video, Basic, K::Bool, D::Int(1),
         "Фон на локациях", "Небо и дали за краем карты.",
         "R: sub_4133C0, sub_47FFE0; W: sub_409F70", Applied, ""),
     o("game.helper", G::Gameplay, Basic, K::Bool, D::Int(1),
@@ -366,7 +404,7 @@ pub const OPTIONS: &[OptionDef] = &[
     o("game.mark_wave_front", G::Interface, Basic, K::Bool, D::Int(1),
         "Показывать доступную область перемещений", "Хексы, до которых персонаж дойдёт за ход.",
         "R: sub_408EE0; W: sub_40A000", Applied, ""),
-    o("game.marks_on_walls", G::Gameplay, Basic, K::Bool, D::Int(1),
+    o("game.marks_on_walls", G::Video, Basic, K::Bool, D::Int(1),
         "Следы на стенах", "Следы пуль и взрывов, пятна крови.",
         "R: sub_41EF70, sub_47FFE0; W: sub_40A040", Applied,
         "Оригинал кладёт флаг в уровень (sub_41EF70, поле +2269): без него метка не проецируется на геометрию (sub_41DA60). Порт при выключенном флаге не строит декали MarkEffect (следы от пуль, взрывов, кровь). Вывод по коду, живой замер не делался."),
@@ -391,28 +429,28 @@ pub const OPTIONS: &[OptionDef] = &[
     o("game.type", G::Gameplay, Basic, K::Choice(DIFFICULTY), D::Int(2),
         "Сложность игры", "Действует с новой игры.",
         "R: sub_50E530, sub_54AE70", Applied, ""),
-    p("port.console.enabled", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.console.enabled", G::Debug, Basic, K::Bool, D::Int(0),
         "Консоль", "~ открывает консоль движка",
         "Ключ порта: у оригинала консоли нет."),
-    p("port.debug.enabled", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.debug.enabled", G::Debug, Basic, K::Bool, D::Int(0),
         "Режим разработчика", "Отладочные клавиши в игре",
         "Ключ порта: у оригинала отладочных клавиш нет."),
-    p("port.loading.blur_background", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.loading.blur_background", G::Interface, Basic, K::Bool, D::Int(0),
         "Размытый фон экрана загрузки", "Поля вокруг картинки загрузки — её размытая копия вместо черного фона",
         "Ключ порта: у оригинала экрана 800×600 в окне нет."),
-    p("port.loading.native_size", G::Yolo, Basic, K::Bool, D::Int(1),
+    p("port.loading.native_size", G::Interface, Basic, K::Bool, D::Int(1),
         "Экран загрузки в родном размере", "Картинка загрузки 1:1 по центру",
         "Ключ порта: у оригинала экрана 800×600 в окне нет."),
-    p("port.log.enabled", G::Yolo, Basic, K::Bool, D::Int(1),
+    p("port.log.enabled", G::Debug, Basic, K::Bool, D::Int(1),
         "Лог запуска", "Запись в лог процесса игры",
         "Ключ порта: у оригинала лога в файл нет."),
-    p("port.menu.blur_background", G::Yolo, Basic, K::Bool, D::Int(1),
+    p("port.menu.blur_background", G::Interface, Basic, K::Bool, D::Int(1),
         "Размытый фон меню", "Поля вокруг меню — его размытая копия вместо чёрного фона.",
         "Ключ порта: у оригинала полей нет (экран 800×600)."),
-    p("port.menu.blur_brightness", G::Yolo, Basic, K::Int { min: 20, max: 100 }, D::Int(60),
+    p("port.menu.blur_brightness", G::Interface, Basic, K::Int { min: 20, max: 100 }, D::Int(60),
         "Яркость размытого фона", "Яркость размытых полей у меню и загрузки",
         "Ключ порта: у оригинала полей нет."),
-    p("port.menu.native_size", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.menu.native_size", G::Interface, Basic, K::Bool, D::Int(0),
         "Главное меню в родном размере", "Меню в масштабе 1:1 по центру экрана",
         "Ключ порта: у оригинала окно всегда 800×600 и меню 1:1."),
     p("port.overlay.fps_shown", G::Legacy, Advanced, K::Bool, D::Int(0),
@@ -421,7 +459,7 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.overlay.stats_shown", G::Legacy, Advanced, K::Bool, D::Int(0),
         "Статистика игры показана", "Служебное: переключается клавишей «Статистика игры».",
         "Ключ порта: помнит состояние клавиши stats_overlay между запусками. Действует при port.yolo.game_stats."),
-    p("port.sound.hover_fallback", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.sound.hover_fallback", G::Sound, Basic, K::Bool, D::Int(0),
         "Звук при наведении на кнопки", "Включить звук из журнала для кнопок, у которых не прописан свой звук",
         "Ключ порта: у оригинала в окне настроек наведение молчит (слот button_sound_selected пуст)."),
     p("port.ui.scale", G::Interface, Basic, K::Choice(UI_SCALE_MODES), D::Int(0),
@@ -448,16 +486,16 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.auto_sort", G::Yolo, Basic, K::Bool, D::Int(0),
         "Автосортировка рюкзака", "Подобранное или купленное укладывается в рюкзак плотнее, одинаковые обоймы склеиваются.",
         "Ключ порта: у оригинала раскладка — первое свободное место в порядке слотов (SlotStrategy::Fill sub_5B2190, сброс sub_5B1BE0/sub_486600), не влезло — отказ aiu_pack_is_full; склейка только сбросом пачки на пачку (sub_5B2F50). Порт переписывает порядок слотов рюкзака так, чтобы та же раскладка легла плотно; склейка — по ёмкости пачки. Читает level::scene::ui::backpack_sort (logic::backpack_pack)."),
-    p("port.yolo.autosave_level", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.autosave_level", G::Gameplay, Basic, K::Bool, D::Int(0),
         "Автосейв при смене карты", "Сохранение в save1 перед уходом с карты; при переходе по сюжету — по прибытии.",
         "Ключ порта: у оригинала автосохранения нет. Переход по скрипту (level(X), sub_549ED0) сохраняется на новой карте: к уходу кампания уже переключена, а очередь актов в сейв не пишется. Читает level::scene::ui::autosave."),
-    p("port.yolo.autosave_level_name", G::Yolo, Basic, K::Text, D::Text("Карта DD.MM HH:mm"),
+    p("port.yolo.autosave_level_name", G::Gameplay, Basic, K::Text, D::Text("Карта DD.MM HH:mm"),
         "Имя автосейва смены карты", "Шаблон: YYYY, YY, MM, DD, HH, mm, ss. Не длиннее 18 знаков.",
         "Ключ порта: шаблон подписи (description) автосейва смены карты. Читает logic::saves::autosave_description."),
-    p("port.yolo.autosave_turn", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.autosave_turn", G::Gameplay, Basic, K::Bool, D::Int(0),
         "Автосейв перед концом хода", "Сохранение в save0 перед каждым концом хода.",
         "Ключ порта: у оригинала автосохранения нет. F5 по-прежнему пишет в более старую из строк save0/save1 (sub_465200) и может перезаписать автосейв, панель сохранения тоже. Читает level::scene::ui::autosave."),
-    p("port.yolo.autosave_turn_name", G::Yolo, Basic, K::Text, D::Text("Ход DD.MM HH:mm"),
+    p("port.yolo.autosave_turn_name", G::Gameplay, Basic, K::Text, D::Text("Ход DD.MM HH:mm"),
         "Имя автосейва хода", "Шаблон: YYYY, YY, MM, DD, HH, mm, ss. Не длиннее 18 знаков.",
         "Ключ порта: шаблон подписи (description) автосейва хода. Читает logic::saves::autosave_description."),
     p("port.yolo.big_squad", G::Yolo, Basic, K::Bool, D::Int(0),
@@ -481,7 +519,7 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.concurrent_orders", G::Yolo, Basic, K::Bool, D::Int(0),
         "Приказы нескольким персонажам", "Пока один персонаж идёт, другому можно сразу приказать идти или стрелять.",
         "Ключ порта: у оригинала ввод заперт, пока играет любая активность (sub_569F30, GameForm+0x10). Читает level::scene::tactical::concurrent_orders."),
-    p("port.yolo.debug_port", G::Yolo, Basic, K::Int { min: 0, max: 65535 }, D::Int(0),
+    p("port.yolo.debug_port", G::Debug, Basic, K::Int { min: 0, max: 65535 }, D::Int(0),
         "Отладочный порт", "Порт для tools/kdr_debug.py, например 7777; 0 — выключено.",
         "Ключ порта: то же, что флаг -debugport N, но без режима разработчика; флаг командной строки главнее. Слушает только 127.0.0.1. Читает kdgame::core::debug_port::port_from_config."),
     p("port.yolo.disarmed_driver", G::Yolo, Basic, K::Bool, D::Int(0),
@@ -491,12 +529,12 @@ pub const OPTIONS: &[OptionDef] = &[
         "Скорость дверей, %", "Как быстро открываются и закрываются двери",
         "Ключ порта: у оригинала створка едет |Δфазы| × длину клипа двери (sub_426BD0), скрипт ждёт её столько же + 0.2 с (PoL::DoorAct 0x62FFA0). Ползунок делит время хода; лифты не трогает. Читает logic::world::doors::door_speed_percent."),
     p("port.yolo.enabled", G::Yolo, Basic, K::Bool, D::Int(0),
-        "YOLO mode", "Включает разделы «Тактика» и «Затеи YOLO».",
+        "YOLO mode", "Включает все опции этой вкладки.",
         "Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled()."),
-    p("port.yolo.fps_counter", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.fps_counter", G::Interface, Basic, K::Bool, D::Int(0),
         "Счётчик кадров", "Клавиша U показывает число кадров в секунду.",
         "Ключ порта: у оригинала счётчика кадров нет. Клавиша — действие fps_overlay раскладки."),
-    p("port.yolo.game_stats", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.game_stats", G::Interface, Basic, K::Bool, D::Int(0),
         "Статистика игры", "Клавиша P показывает убитых отрядом и выполненные задания.",
         "Ключ порта: у оригинала такого счёта нет. Убийство засчитывается, если убийца на стороне игрока (как опыт за убийство, sub_526770: cmp eax, 4); задание — квест, акты которого пишут журнал (addrec/eraserec). Счёт в сейве порта (kdgame::logic::game_stats)."),
     p("port.yolo.hide_ai_brawl", G::Yolo, Basic, K::Bool, D::Int(0),
@@ -508,19 +546,19 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.keep_vehicles", G::Yolo, Basic, K::Bool, D::Int(0),
         "Сохранять машину", "Брошенная машина отряда ждёт там, где её оставили.",
         "Ключ порта: у оригинала машина живёт одну карту, при возврате таблица расстановки ставит её заново. Читает level::scene::world::transport (logic::vehicle_memory)."),
-    p("port.yolo.map_banner", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.map_banner", G::Interface, Basic, K::Bool, D::Int(0),
         "Надпись «Карта загружена»", "После загрузки карты вверху на несколько секунд появляется её название.",
         "Ключ порта: у оригинала имя карты видно только на экране загрузки (ld_loadlevel, LevelName из levels.txt/locale2). Читает level::scene::ui::map_banner."),
-    p("port.yolo.map_banner_seconds", G::Yolo, Basic, K::Int { min: 1, max: 30 }, D::Int(4),
+    p("port.yolo.map_banner_seconds", G::Interface, Basic, K::Int { min: 1, max: 30 }, D::Int(4),
         "Время надписи, с", "Сколько секунд держится надпись «Карта … загружена».",
         "Ключ порта: длительность надписи port.yolo.map_banner вместе с плавным появлением и угасанием. Читает level::scene::ui::map_banner."),
-    p("port.yolo.modern_explosions", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.modern_explosions", G::Video, Basic, K::Bool, D::Int(0),
         "Современные взрывы", "Дым не заливает всё белым, края облака мягкие, центр огня оранжевый.",
         "Ключ порта: у оригинала каждый спрайт дыма hit_grenade_smoke прибавляет к кадру src·(1−src) (blendfunc inv_dst_color one: движок путает имена, выходит SRCBLEND INVSRCCOLOR — sub_4F94F0, sub_4B2E00), пять спрайтов на взрыв (density*4+1, sub_4D7D00) и четыре взрыва на очередь battlemaster дают почти белое пятно; аддитивные слои (add, src_alpha one) обрезаются по каналам. Порт с галкой копит огонь в буфер Rgba16Float и сжимает яркость с сохранением оттенка, дым — суммой с мягким потолком (одно наложение на облако), спрайты гаснут у геометрии по глубине. Читает level::gpu::modern_fx."),
-    p("port.yolo.music_no_heavy", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.music_no_heavy", G::Sound, Basic, K::Bool, D::Int(0),
         "Не включать тяжёлую тему боя", "Самая тяжёлая тема боя не включается, вместо неё играет вторая.",
         "Ключ порта: у оригинала потолка темы нет (sub_50E110: пороги 50/100). Читает logic::audio::music."),
-    p("port.yolo.music_peace_only", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.music_peace_only", G::Sound, Basic, K::Bool, D::Int(0),
         "Всегда мирная музыка", "Тема боя не включается никогда, всегда мирная музыка.",
         "Ключ порта: у оригинала такого нет (sub_50E110). Читает logic::audio::music."),
     p("port.yolo.object_labels", G::Yolo, Basic, K::Bool, D::Int(0),
@@ -529,7 +567,7 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.pathfinding", G::Yolo, Basic, K::Choice(PATHFINDING_MODES), D::Int(0),
         "Алгоритм поиска пути", "Другие способы дают путь той же длины, но другой формы.",
         "Ключ порта: у оригинала один способ (sub_55A080 + sub_55A720). Проверка в коде — logic::path::PathAlgo::configured()."),
-    p("port.yolo.peace_hide_move_cost", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.peace_hide_move_cost", G::Interface, Basic, K::Bool, D::Int(0),
         "Без цены хода вне боя", "Вне боя курсор не показывает цену хода в очках действия.",
         "Ключ порта: у оригинала ходовой курсор (MoveCursorMgr::test sub_563700, визитор sub_572470) подписывает цену и вне боя, гейт sub_5C3800 лишь отключает нехватку. Читает level::scene::input::cursor_hints (move_price_line)."),
     p("port.yolo.push_ally", G::Yolo, Basic, K::Bool, D::Int(0),
@@ -544,10 +582,10 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.script_doors_no_wait", G::Yolo, Basic, K::Bool, D::Int(0),
         "Не ждать скриптовых дверей", "Двери, которые открывает сюжет, не задерживают управление.",
         "Ключ порта: у оригинала PoL::DoorAct (0x62FFA0/0x630040) держит очередь актов на клип двери + 0.2 с, а пока очередь непуста, ввод игрока не читается (sub_510260). Читает level::scene::script_world (door)."),
-    p("port.yolo.skip_cutscenes", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.skip_cutscenes", G::Gameplay, Basic, K::Bool, D::Int(0),
         "Промотка катсцен", "Esc во время катсцены проматывает её до конца. Итог тот же, что при просмотре.",
         "Ключ порта: у оригинала пропуска катсцены нет — ScriptSceneScreen не обрабатывает клавиши, у ScriptSceneAct нет входа «прервать». Промотка — те же шаги логики по 10 мс, только без показа и чаще (skin_ui::GpuScene::fast_forward), реплики закрываются сами."),
-    p("port.yolo.sort_hotkey", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.sort_hotkey", G::Gameplay, Basic, K::Bool, D::Int(0),
         "Сортировка инвентаря клавишей", "При открытом инвентаре Ctrl+S сортирует рюкзак и карманы.",
         "Ключ порта: у оригинала сортировки нет, под открытым экраном клавиши мира мертвы (EmptyInputManager). Читает level::scene::ui::backpack_sort (sort_inventory_hotkey)."),
     p("port.yolo.squad_group", G::Yolo, Basic, K::Bool, D::Int(0),
@@ -559,19 +597,19 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.undo_move", G::Yolo, Basic, K::Bool, D::Int(0),
         "Отмена хода", "Ctrl+Z возвращает персонажа на место до приказа идти, пока не случилось необратимого.",
         "Ключ порта: у оригинала отмены хода нет."),
-    p("port.yolo.voice_command_chance", G::Yolo, Basic, K::Int { min: 0, max: 100 }, D::Int(100),
+    p("port.yolo.voice_command_chance", G::Sound, Basic, K::Int { min: 0, max: 100 }, D::Int(100),
         "Реплики при команде, % от обычного", "Как часто персонажи отвечают на приказ: 100 — обычно, 0 — молчат.",
-        "Ключ порта: множитель шанса клетки move command / attack command (sub_445AD0). Действует при YOLO mode."),
-    p("port.yolo.voice_lazy_npc_chance", G::Yolo, Basic, K::Int { min: 0, max: 100 }, D::Int(100),
+        "Ключ порта: множитель шанса клетки move command / attack command (sub_445AD0). Выключателя YOLO не спрашивает: 100 % — как у оригинала."),
+    p("port.yolo.voice_lazy_npc_chance", G::Sound, Basic, K::Int { min: 0, max: 100 }, D::Int(100),
         "Болтовня от безделья у NPC, % от обычного", "Как часто скучающие персонажи вне отряда говорят вслух: 100 — обычно, 0 — молчат.",
         "Ключ порта: множитель шанса клетки lazy (sub_444510/sub_445AD0) для тел не стороны игрока."),
-    p("port.yolo.voice_lazy_player_chance", G::Yolo, Basic, K::Int { min: 0, max: 100 }, D::Int(100),
+    p("port.yolo.voice_lazy_player_chance", G::Sound, Basic, K::Int { min: 0, max: 100 }, D::Int(100),
         "Болтовня от безделья у отряда, % от обычного", "Как часто скучающие персонажи отряда говорят вслух: 100 — обычно, 0 — молчат.",
         "Ключ порта: множитель шанса клетки lazy (sub_444510/sub_445AD0) для тел стороны игрока."),
-    p("port.yolo.voice_miss_chance", G::Yolo, Basic, K::Int { min: 0, max: 100 }, D::Int(100),
+    p("port.yolo.voice_miss_chance", G::Sound, Basic, K::Int { min: 0, max: 100 }, D::Int(100),
         "Реплика после промахов, % от обычного", "Как часто персонаж ругается после трёх промахов подряд: 100 — обычно, 0 — молчит.",
         "Ключ порта: множитель шанса клетки critical miss (sub_583B20 → sub_445AD0)."),
-    p("port.yolo.voice_one_at_a_time", G::Yolo, Basic, K::Bool, D::Int(0),
+    p("port.yolo.voice_one_at_a_time", G::Sound, Basic, K::Bool, D::Int(0),
         "Одна фоновая фраза за раз", "Фоновые реплики не перебивают друг друга.",
         "Ключ порта: у оригинала арбитраж только внутри банка одного тела (sub_444510)."),
     o("system.input.sensitivity", G::Input, Basic, K::Float { min: 0.5, max: 6.5 }, D::Float(1.7),
@@ -644,27 +682,59 @@ pub fn find(key: &str) -> Option<&'static OptionDef> {
 #[must_use]
 pub fn group_options(group: Group) -> Vec<&'static OptionDef> {
     let mut defs: Vec<_> = OPTIONS.iter().filter(|def| def.group == group).collect();
-    defs.sort_by_key(|def| (def.level == Advanced, display_order(def.key)));
+    let order = sections(group);
+    defs.sort_by_key(|def| {
+        (
+            order.iter().position(|name| *name == section(def.key)),
+            def.level == Advanced,
+            display_order(def.key),
+        )
+    });
     defs
 }
 
-/// Порядок внутри группы: как расположены элементы на экранах игры, а не по алфавиту.
+/// Порядок внутри раздела: как расположены элементы на экранах игры, затем по смыслу, а не по алфавиту.
 fn display_order(key: &str) -> usize {
     const ORDER: &[&str] = &[
         "port.window.mode",
         "port.window.width",
         "port.window.height",
+        "port.window.maximized",
+        "port.window.remember_size",
+        "port.video.scale3d",
         "system.video.gamma",
         "system.video.lightmaps",
+        "system.video.reflection",
         "system.video.shadowquality",
+        "system.video.shadowrate",
         "system.video.effectsquality",
+        "game.animaquality",
+        "game.dynamic_lights",
+        "game.marks_on_walls",
+        "game.environment",
+        "port.yolo.modern_explosions",
         "game.sound.musicvol",
         "game.sound.effectsvol",
         "game.sound.ambientvol",
         "game.sound.voicesvol",
+        "system.sound.themes",
+        "port.yolo.music_peace_only",
+        "port.yolo.music_no_heavy",
+        "port.yolo.voice_command_chance",
+        "port.yolo.voice_miss_chance",
+        "port.yolo.voice_lazy_player_chance",
+        "port.yolo.voice_lazy_npc_chance",
+        "port.yolo.voice_one_at_a_time",
+        "port.sound.hover_fallback",
         "game.type",
         "game.anispeed",
-        "game.environment",
+        "game.helper",
+        "port.yolo.autosave_turn",
+        "port.yolo.autosave_turn_name",
+        "port.yolo.autosave_level",
+        "port.yolo.autosave_level_name",
+        "port.yolo.skip_cutscenes",
+        "port.yolo.sort_hotkey",
         "game.camera_speed",
         "game.hidden_movement.enemy_related.move",
         "game.hidden_movement.enemy_related.shoot",
@@ -678,6 +748,44 @@ fn display_order(key: &str) -> usize {
         "game.hidden_movement.civilian_vehicles.shoot",
         "game.mark_path",
         "game.mark_wave_front",
+        "port.ui.scale",
+        "port.yolo.peace_hide_move_cost",
+        "port.yolo.map_banner",
+        "port.yolo.map_banner_seconds",
+        "port.yolo.fps_counter",
+        "port.yolo.game_stats",
+        "port.menu.blur_background",
+        "port.menu.blur_brightness",
+        "port.menu.native_size",
+        "port.loading.blur_background",
+        "port.loading.native_size",
+        "port.yolo.enabled",
+        "port.yolo.big_squad",
+        "port.yolo.squad_group",
+        "port.yolo.concurrent_orders",
+        "port.yolo.undo_move",
+        "port.yolo.push_ally",
+        "port.yolo.run_accuracy_penalty",
+        "port.yolo.implant_extraction",
+        "port.yolo.disarmed_driver",
+        "port.yolo.stray_kills_no_grudge",
+        "port.yolo.hide_ai_brawl",
+        "port.yolo.pathfinding",
+        "port.yolo.close_open_doors",
+        "port.yolo.script_doors_no_wait",
+        "port.yolo.door_speed",
+        "port.yolo.board_trams",
+        "port.yolo.carry_transport",
+        "port.yolo.carry_robots",
+        "port.yolo.keep_vehicles",
+        "port.yolo.auto_sort",
+        "port.yolo.buy_to_backpack",
+        "port.yolo.object_labels",
+        "port.yolo.quiet_quests",
+        "port.debug.enabled",
+        "port.log.enabled",
+        "port.console.enabled",
+        "port.yolo.debug_port",
     ];
     ORDER
         .iter()
@@ -985,34 +1093,46 @@ mod tests {
         }
     }
 
-    /// Все добавки порта (кроме окна и масштаба интерфейса, которые заменяют оригинальные) живут на вкладке YOLO, у каждой есть раздел, а вкладки «Диагностика» нет.
+    /// У каждой опции есть раздел своей вкладки; на YOLO и «Отладке» только ключи порта.
     #[test]
-    fn port_additions_live_on_the_yolo_tab_in_known_sections() {
-        let moved = [
-            "port.console.enabled",
-            "port.debug.enabled",
-            "port.log.enabled",
-            "port.loading.blur_background",
-            "port.loading.native_size",
-            "port.menu.blur_background",
-            "port.menu.blur_brightness",
-            "port.menu.native_size",
-            "port.sound.hover_fallback",
-        ];
-        for key in moved {
-            let def = OPTIONS.iter().find(|d| d.key == key).expect(key);
-            assert_eq!(def.group, Group::Yolo, "{key}");
-            assert_eq!(def.level, Level::Basic, "{key}");
-            assert!(YOLO_SECTIONS.contains(&yolo_section(key)), "{key}");
-            assert_ne!(
-                yolo_section(key),
-                "Затеи YOLO",
-                "{key}: не привязан к port.yolo.enabled"
+    fn every_option_sits_in_a_known_section() {
+        for def in OPTIONS {
+            assert!(
+                sections(def.group).contains(&section(def.key)),
+                "{}: раздел {:?} не из списка вкладки",
+                def.key,
+                section(def.key)
             );
+            if matches!(def.group, Group::Yolo | Group::Debug) {
+                assert_eq!(def.origin, Origin::Port, "{}", def.key);
+            }
         }
-        assert!(!Group::TABS.contains(&Group::Diagnostics));
-        assert!(OPTIONS.iter().all(|d| d.group != Group::Diagnostics));
         assert_eq!(Group::Yolo.title(), "YOLO");
+        assert!(Group::TABS.contains(&Group::Debug));
+        assert!(!Group::TABS.contains(&Group::Legacy));
+    }
+
+    /// Выключателю YOLO подчинены только опции вкладки YOLO: то, что правил не меняет, работает без него.
+    #[test]
+    fn only_yolo_tab_options_need_the_master_switch() {
+        assert!(!needs_yolo_switch(YOLO_ENABLED_KEY));
+        for key in [
+            "port.yolo.undo_move",
+            "port.yolo.implant_extraction",
+            "port.yolo.auto_sort",
+        ] {
+            assert!(needs_yolo_switch(key), "{key}");
+        }
+        for key in [
+            "port.yolo.modern_explosions",
+            "port.yolo.voice_miss_chance",
+            "port.yolo.autosave_turn",
+            "port.yolo.fps_counter",
+            "port.yolo.debug_port",
+            "port.menu.blur_background",
+        ] {
+            assert!(!needs_yolo_switch(key), "{key}");
+        }
     }
 
     /// Документ `docs/options-keys.md` — вывод [`render_markdown`]; расхождение чинит

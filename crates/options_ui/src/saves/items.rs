@@ -1,10 +1,9 @@
 //! Предметы: каталог названий из данных игры и правки списков предметов в дереве JSON.
 //!
 //! Названия берутся из пяти таблиц `Scripts/Logic/` (`weapons`, `ammunition`, `armors`,
-//! `equipment`, `grenades`) теми же читателями, что у игры. Если данных игры нет, каталог пуст и
-//! название вводится вручную.
-use kdgame::data::Assets;
-use kdgame::logic::items::ItemTables;
+//! `equipment`, `grenades`) теми же читателями, что у игры (`kdrport --save-tool items`,
+//! [`super::service`]). Если данных игры нет, каталог пуст и название вводится вручную.
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -40,22 +39,25 @@ impl Table {
 }
 
 /// Одна запись каталога.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Entry {
     /// Название в таблице (`sys_name`): его пишет сейв.
     pub name: String,
     /// Название для показа (из текстов игры); может быть пустым.
     pub title: String,
     /// Только у снаряжения: колонка `type` (`medic`, `scaner`, `shield`…).
+    #[serde(default)]
     pub kind: String,
     /// Только у снаряжения: колонка `status` (`always` — постоянное действие, значит имплант).
+    #[serde(default)]
     pub status: String,
     /// Только у снаряжения: заряд по таблице.
+    #[serde(default)]
     pub charge: Option<i32>,
 }
 
 /// Названия предметов из данных игры.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Catalog {
     pub weapons: Vec<Entry>,
     pub ammunition: Vec<Entry>,
@@ -92,41 +94,9 @@ impl Catalog {
     /// # Errors
     /// Текст по-русски, если таблицы не читаются.
     pub fn load(game_root: &Path) -> Result<Self, String> {
-        let assets = Assets::with_mod(game_root.to_path_buf(), "");
-        let tables = ItemTables::load(&assets)
-            .map_err(|error| format!("таблицы предметов не читаются: {error}"))?;
-        fn plain<T>(
-            map: &std::collections::BTreeMap<String, T>,
-            common: impl Fn(&T) -> &kdgame::logic::items::ItemCommon,
-        ) -> Vec<Entry> {
-            map.iter()
-                .map(|(name, row)| Entry {
-                    name: name.clone(),
-                    title: common(row).name.clone(),
-                    kind: String::new(),
-                    status: String::new(),
-                    charge: None,
-                })
-                .collect()
-        }
-        let equipment = tables
-            .equipment
-            .iter()
-            .map(|(name, row)| Entry {
-                name: name.clone(),
-                title: row.common.name.clone(),
-                kind: row.equipment_type.clone(),
-                status: row.status.clone(),
-                charge: row.charge,
-            })
-            .collect();
-        Ok(Self {
-            weapons: plain(&tables.weapons, |row| &row.common),
-            ammunition: plain(&tables.ammunition, |row| &row.common),
-            armors: plain(&tables.armors, |row| &row.common),
-            equipment,
-            grenades: plain(&tables.grenades, |row| &row.common),
-        })
+        let root = game_root.to_string_lossy();
+        let output = super::service::call(game_root, &["items", &root], b"")?;
+        serde_json::from_slice(&output).map_err(|error| format!("ответ игры не разобран: {error}"))
     }
 }
 
@@ -231,7 +201,6 @@ impl Group {
     /// Границы группы в ячейках склада (`GROUP_STARTS` игры): `[от, до)`; у рюкзака `до` — без предела.
     #[must_use]
     pub fn cells(self) -> (usize, Option<usize>) {
-        use kdgame::logic::death::GROUP_STARTS;
         match self {
             Group::Head => (GROUP_STARTS[1], Some(GROUP_STARTS[2])),
             Group::Body => (GROUP_STARTS[2], Some(GROUP_STARTS[3])),
@@ -252,6 +221,9 @@ impl Group {
         })
     }
 }
+
+/// Границы групп ячеек склада (зеркало `kdgame::logic::death::GROUP_STARTS`; тест сверяет).
+pub const GROUP_STARTS: [usize; 8] = [0, 1, 2, 3, 4, 8, 12, 22];
 
 /// Положить предмет в первую свободную ячейку группы склада (как игра: полный рюкзак растёт).
 ///

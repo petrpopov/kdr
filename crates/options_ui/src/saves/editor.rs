@@ -186,7 +186,7 @@ impl Editor {
         self.text = sections::pretty(&self.view, self.section);
         self.text_error = None;
         self.text_dirty = false;
-        self.validation = super::check(&doc.root).map(|_| ());
+        self.validation = super::check(&doc.root, &self.game_root).map(|_| ());
     }
 
     /// Принять окно секции в дерево сейва.

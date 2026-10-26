@@ -28,7 +28,7 @@ fn parse_tab(name: &str) -> Option<Tab> {
         "игра" | "gameplay" => Tab::Group(Group::Gameplay),
         "камера" | "camera" => Tab::Group(Group::Camera),
         "интерфейс" | "interface" => Tab::Group(Group::Interface),
-        "диагностика" | "diagnostics" => Tab::Group(Group::Diagnostics),
+        "отладка" | "debug" => Tab::Group(Group::Debug),
         "yolo" => Tab::Group(Group::Yolo),
         "моды" | "mods" => Tab::Mods,
         "сейвы" | "saves" => Tab::Saves,

@@ -35,9 +35,9 @@ fn real_saves() -> Vec<PathBuf> {
 
 #[test]
 fn the_fixture_is_a_save_the_game_reads() {
-    let data = check(&fixture_root()).expect("игра читает срез");
-    assert_eq!(data.squad.as_ref().unwrap().members.len(), 2);
-    assert_eq!(data.hero_records.as_ref().unwrap().len(), 3);
+    let data = check(&fixture_root(), Path::new("")).expect("игра читает срез");
+    assert_eq!(data["squad"]["members"].as_array().unwrap().len(), 2);
+    assert_eq!(data["hero_records"].as_array().unwrap().len(), 3);
 }
 
 #[test]
@@ -391,20 +391,18 @@ fn a_foreign_file_is_refused_with_a_plain_message_and_nothing_is_written() {
 
 #[test]
 fn converting_a_real_original_save_writes_json_the_game_reads_and_keeps_a_backup() {
-    use kdgame::data::Assets;
     let game = real_game_root();
     if !game.join("Data_unpacked").is_dir() && !game.join("Data").is_dir() {
         eprintln!("данных игры нет — проверка на настоящем .sav пропущена");
         return;
     }
-    let assets = Assets::new(game);
     let dir = scratch("convert-real");
     let source = dir.join("saves").join("save3.sav");
     std::fs::copy(msav_fixture("save6.sav"), &source).unwrap();
     let target = super::convert::target_for(&source);
     assert_eq!(target, dir.join("saves").join("save3.json"));
 
-    let first = super::convert::convert_into(&assets, &source, &target).expect("перевод");
+    let first = super::convert::convert_into(&game, &source, &target).expect("перевод");
     assert_eq!(first.backup, None, "прежнего JSON не было");
     assert_eq!(
         (first.level.as_str(), first.description.as_str()),
@@ -430,7 +428,7 @@ fn converting_a_real_original_save_writes_json_the_game_reads_and_keeps_a_backup
 
     // Второй раз: прежний JSON уходит в копию, содержимое прежнее.
     let before = std::fs::read(&target).unwrap();
-    let second = super::convert::convert_into(&assets, &source, &target).expect("повтор");
+    let second = super::convert::convert_into(&game, &source, &target).expect("повтор");
     assert_eq!(second.backup, Some(backup_path(&target)));
     assert_eq!(std::fs::read(backup_path(&target)).unwrap(), before);
     let _ = std::fs::remove_dir_all(dir);
@@ -441,7 +439,6 @@ fn converting_a_real_original_save_writes_json_the_game_reads_and_keeps_a_backup
 /// пропускается.
 #[test]
 fn converting_saves_of_the_2002_game_writes_json_the_game_and_editor_read() {
-    use kdgame::data::Assets;
     let game = real_game_root();
     if !game.join("Data_unpacked").is_dir() && !game.join("Data").is_dir() {
         eprintln!("данных игры нет — проверка пропущена");
@@ -450,7 +447,6 @@ fn converting_saves_of_the_2002_game_writes_json_the_game_and_editor_read() {
     let extra = std::env::var_os("KDR_EXTRA_SAVES_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/tmp/kdr-saves-user/Saves"));
-    let assets = Assets::new(game);
     let dir = scratch("convert-2002");
     let mut converted = 0;
     for index in 0..8 {
@@ -461,7 +457,7 @@ fn converting_saves_of_the_2002_game_writes_json_the_game_and_editor_read() {
         let source = dir.join("saves").join(format!("save{index}.sav"));
         std::fs::copy(&original, &source).unwrap();
         let target = super::convert::target_for(&source);
-        let report = super::convert::convert_into(&assets, &source, &target)
+        let report = super::convert::convert_into(&game, &source, &target)
             .unwrap_or_else(|error| panic!("save{index}: {error}"));
         assert!(
             report.imported >= 20,
@@ -486,4 +482,22 @@ fn converting_saves_of_the_2002_game_writes_json_the_game_and_editor_read() {
         );
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Зеркала констант игры в окне (движок в окно не собирается) совпадают с оригиналами.
+#[test]
+fn mirrored_game_constants_agree() {
+    assert_eq!(
+        super::items::GROUP_STARTS,
+        kdgame::logic::death::GROUP_STARTS
+    );
+    for stem in ["save0", "save7", "os_quicksave", "quicksave", "my_save"] {
+        let source = Path::new("/x/saves").join(format!("{stem}.sav"));
+        let expected = saves::slot_by_name(stem)
+            .map_or_else(|| format!("{stem}.json"), |slot| slot.file_name());
+        assert_eq!(
+            super::convert::target_for(&source),
+            source.with_file_name(expected)
+        );
+    }
 }

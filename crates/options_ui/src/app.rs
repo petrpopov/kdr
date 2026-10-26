@@ -59,7 +59,7 @@ pub struct Plan {
 }
 
 /// Общий выключатель YOLO-функций (зеркало `kdgame::core::config::YOLO_ENABLED_KEY`).
-const YOLO_KEY: &str = "port.yolo.enabled";
+const YOLO_KEY: &str = catalog::YOLO_ENABLED_KEY;
 /// Ширина и высота окна/кадра (`0` — по экрану).
 const WIDTH_KEY: &str = options::port_config::WINDOW_WIDTH_KEY;
 const HEIGHT_KEY: &str = options::port_config::WINDOW_HEIGHT_KEY;
@@ -332,8 +332,10 @@ impl OptionsApp {
         }
     }
 
-    /// Картинки игр слева: КДР (из `Options.exe` ремастера) и «Власть Закона» (из стартового окна
-    /// `StartUp.exe` ВЗ: `Launcher/images`) — обе вшиты в программу, из каталога игры ничего не читается.
+    /// Картинки игр слева: КДР (левая колонна главного меню оригинала 2002 года с его же табличкой
+    /// названия, `res.pak: pictures/interface/MainMenu/Interface.tga` версии 1.08) и «Власть Закона» (из
+    /// стартового окна `StartUp.exe` ВЗ: `Launcher/images`) — обе вшиты в программу, из каталога игры
+    /// ничего не читается.
     fn logo_textures(&mut self, ctx: &egui::Context) -> [egui::TextureId; 2] {
         if self.logos.is_none() {
             let load = |name: &str, bytes: &[u8]| {
@@ -557,7 +559,11 @@ impl OptionsApp {
             && !matches!(def.key, "game.movies" | "game.mod")
             && blocked.is_none();
         ui.horizontal(|ui| {
-            let label = rows::label_cell(ui, label_w, def.label);
+            let label = if options::wiki::is_port_marked(def) {
+                rows::label_cell_marked(ui, label_w, def.label)
+            } else {
+                rows::label_cell(ui, label_w, def.label)
+            };
             let toggle = label.clicked() && editable;
             ui.allocate_ui_with_layout(
                 egui::vec2(control_w, theme::ROW_HEIGHT),
@@ -692,58 +698,50 @@ impl OptionsApp {
         }
     }
 
+    /// Вкладка настроек по разделам каталога. На YOLO всё, кроме выключателя, серое, пока он погашен; на
+    /// обычных вкладках опции порта помечены значком (подпись о нём — под заголовком).
     fn group_page(&mut self, ui: &mut egui::Ui, group: catalog::Group) {
         ui.heading(group.title());
-        ui.add_space(6.0);
         let mut defs = catalog::group_options(group);
         if !self.show_all {
             defs.retain(|def| def.level == Level::Basic);
         }
         if group == catalog::Group::Yolo {
-            self.yolo_page(ui, defs);
-            return;
+            rows::hint(
+                ui,
+                "Затеи порта, которые меняют механику и игровой процесс. Работают только при включённом «YOLO mode».",
+            );
+        } else if defs.iter().any(|def| options::wiki::is_port_marked(def)) {
+            rows::hint(
+                ui,
+                &format!(
+                    "{} — добавлено портом, в оригинальной игре этой настройки нет.",
+                    options::wiki::PORT_MARK
+                ),
+            );
         }
+        ui.add_space(6.0);
+        let gated_off = group == catalog::Group::Yolo && self.settings.int(YOLO_KEY) == 0;
         let mut table = rows::Table::new();
-        for def in defs {
-            self.option_row(ui, &mut table, def);
+        for name in catalog::sections(group) {
+            let rows: Vec<_> = defs
+                .iter()
+                .copied()
+                .filter(|def| catalog::section(def.key) == *name)
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            if !name.is_empty() {
+                table.header(ui, name);
+            }
+            for def in rows {
+                let enabled = !gated_off || def.key == YOLO_KEY;
+                ui.add_enabled_ui(enabled, |ui| self.option_row(ui, &mut table, def));
+            }
         }
         if group == catalog::Group::Input {
             self.keys_section(ui);
-        }
-    }
-
-    /// Вкладка YOLO: сверху общий выключатель, ниже настройки порта по разделам. Серыми (пока выключатель погашен) бывают разделы «Тактика» и «Затеи YOLO»; перенесённые опции всегда активны.
-    fn yolo_page(&mut self, ui: &mut egui::Ui, defs: Vec<&'static OptionDef>) {
-        let on = self.settings.int(YOLO_KEY) != 0;
-        let (master, rest): (Vec<_>, Vec<_>) = defs.into_iter().partition(|d| d.key == YOLO_KEY);
-        let mut table = rows::Table::new();
-        for def in master {
-            self.option_row(ui, &mut table, def);
-        }
-        let last = catalog::YOLO_SECTIONS.len() - 1;
-        for (index, section) in catalog::YOLO_SECTIONS.iter().enumerate() {
-            let rows: Vec<_> = rest
-                .iter()
-                .copied()
-                .filter(|d| catalog::yolo_section(d.key) == *section)
-                .collect();
-            if rows.is_empty() && index != last {
-                continue;
-            }
-            let gated = catalog::yolo_section_is_gated(section);
-            table.header(ui, section);
-            if gated && !on {
-                rows::hint(ui, "Работает при включённом «YOLO mode».");
-            }
-            if rows.is_empty() {
-                ui.label(RichText::new("Пока здесь нет отдельных функций.").weak());
-            }
-            // Серыми бывают разделы, привязанные к yolo::enabled() (`yolo_section_is_gated`).
-            ui.add_enabled_ui(on || !gated, |ui| {
-                for def in rows {
-                    self.option_row(ui, &mut table, def);
-                }
-            });
         }
     }
 
@@ -1056,7 +1054,13 @@ impl OptionsApp {
         self.folders_section(ui, &mut table);
         table.header(ui, "Параметры запуска");
         ui.horizontal(|ui| {
-            rows::hint(ui, "Флаги командной строки игры.");
+            rows::hint(
+                ui,
+                &format!(
+                    "Флаги командной строки игры. {} — добавлено портом: у оригинала флагов запуска нет.",
+                    options::wiki::PORT_MARK
+                ),
+            );
             help_link(ui, &wiki_page_url("launch-flags.md"), "флаги запуска");
         });
         ui.add_space(4.0);
@@ -1069,7 +1073,8 @@ impl OptionsApp {
                 let (label_w, _) = cell_widths(ui);
                 let mut on = self.prefs.is_on(flag.id);
                 ui.horizontal(|ui| {
-                    if rows::label_cell(ui, label_w, flag.label).clicked() {
+                    // У оригинала флаги командной строки мертвы (`sub_43D2D0`): все флаги — порта.
+                    if rows::label_cell_marked(ui, label_w, flag.label).clicked() {
                         on = !on;
                         self.prefs.set(flag.id, on);
                     }
@@ -1187,13 +1192,16 @@ pub(crate) fn help_link(ui: &mut egui::Ui, url: &str, what: &str) {
 fn cell_widths(ui: &egui::Ui) -> (f32, f32) {
     let available = ui.available_width();
     let label = rows::label_width(available);
-    let control = (available - label - 90.0).clamp(140.0, 380.0);
+    let control = (available - label - 90.0).clamp(140.0, CONTROL_MAX);
     (label, control)
 }
 
+/// Наибольшая ширина колонки контрола: дальше строка тянется пустым местом до «↺» и «?» у правого края.
+const CONTROL_MAX: f32 = 560.0;
+
 /// Ширина дорожки ползунка в колонке контрола шириной `width` (справа остаётся поле числа).
 fn slider_width(width: f32) -> f32 {
-    (width - 90.0).clamp(80.0, 280.0)
+    (width - 90.0).clamp(80.0, CONTROL_MAX - 90.0)
 }
 
 /// Оформление окна — см. [`theme`].
@@ -1229,14 +1237,11 @@ impl eframe::App for OptionsApp {
             }
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_max_width(ui.available_width().min(rows::MAX_WIDTH));
-                    match self.tab {
-                        Tab::Group(group) => self.group_page(ui, group),
-                        Tab::Mods => self.mods_page(ui),
-                        Tab::Saves => {}
-                        Tab::Launch => self.launch_page(ui),
-                    }
+                .show(ui, |ui| match self.tab {
+                    Tab::Group(group) => self.group_page(ui, group),
+                    Tab::Mods => self.mods_page(ui),
+                    Tab::Saves => {}
+                    Tab::Launch => self.launch_page(ui),
                 });
         });
         self.handle_screenshot(&ctx);
