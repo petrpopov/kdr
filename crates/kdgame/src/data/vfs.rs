@@ -318,44 +318,25 @@ impl Assets {
 
     /// Логическое имя ролика (`intro`, `episode1`, …) → путь к исходному `video/<имя>.bik` игры.
     /// Через индекс: каталог называется `Video/` у ремастера и ВЗ и `video/` у 1.8, а на системах
-    /// с учётом регистра это разные имена. Ролик открывает `crate::data::clip::ClipSource::open`: сам `.bik`
-    /// (декодер `bink`), а без него — перекодированный `.h264` рядом (старый путь,
-    /// `tools/transcode_videos.sh`). Нет ни того ни другого — путь `Video/<имя>.bik`, который не
-    /// откроется (вызывающий покажет карточку ошибки).
+    /// с учётом регистра это разные имена. Ролик открывает `crate::data::clip::ClipSource::open`.
+    /// Ролика нет — путь `Video/<имя>.bik`, который не откроется (вызывающий покажет карточку
+    /// ошибки).
     pub fn film(&self, name: &str) -> PathBuf {
-        let bik = format!("video/{name}.bik");
-        self.indexed_path(&bik)
-            .or_else(|| self.indexed_path(&format!("video/{name}.h264")))
+        self.indexed_path(&format!("video/{name}.bik"))
             .unwrap_or_else(|| self.base.join("Video").join(format!("{name}.bik")))
     }
 
     /// Логическое имя ролика → его звуковая дорожка как логический путь для
-    /// `muffle::Sound::play_stream_once`. Основной случай — звук из самого `.bik` (`muffle`
-    /// разбирает Bink Audio): `video/<имя>.bik`. Если `.bik` нет — `.ogg`, который рядом пишет
-    /// перекодировка (`tools/transcode_videos.sh`). У петель меню `binks-kdr/*.bik` дорожек нет
-    /// `{ДАН}`, их через проигрыватель и не пускают.
+    /// `muffle::Sound::play_stream_once`: сам `video/<имя>.bik` (`muffle` разбирает Bink Audio).
+    /// У петель меню `binks-kdr/*.bik` дорожек нет `{ДАН}`, их через проигрыватель и не пускают.
     #[must_use]
     pub fn film_audio(&self, name: &str) -> String {
-        let bik = format!("video/{name}.bik");
-        if self.indexed_path(&bik).is_some() {
-            bik
-        } else {
-            format!("video/{name}.ogg")
-        }
+        format!("video/{name}.bik")
     }
 
-    /// Ссылка `.bik` виджета меню (`binks-kdr/rain.bik`) → путь к ролику: сам `.bik`, а если его
-    /// нет на диске — перекодированный `.h264` рядом. Выбор источника — `crate::data::clip::ClipSource`.
+    /// Ссылка `.bik` виджета меню (`binks-kdr/rain.bik`) → путь к ролику.
+    /// Ролик открывает `crate::data::clip::ClipSource`.
     pub fn clip(&self, rel: &str) -> PathBuf {
-        if self.indexed_path(rel).is_none() {
-            let stem = rel
-                .strip_suffix(".bik")
-                .or_else(|| rel.strip_suffix(".BIK"))
-                .unwrap_or(rel);
-            if let Some(h264) = self.indexed_path(&format!("{stem}.h264")) {
-                return h264;
-            }
-        }
         self.asset(rel)
     }
 

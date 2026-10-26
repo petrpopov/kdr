@@ -159,13 +159,13 @@ impl CpalSoundPlayer {
         use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
         let device = cpal::default_host().default_output_device()?;
         let cfg = device.default_output_config().ok()?;
-        let rate = cfg.sample_rate().0;
+        let rate = cfg.sample_rate();
         let ch = cfg.channels();
         let mixer = Arc::new(Mutex::new(mixer));
         let m2 = mixer.clone();
         let stream = device
             .build_output_stream(
-                &cfg.config(),
+                cfg.config(),
                 move |data: &mut [f32], _| {
                     let mut m = m2.lock().expect("mutex poisoned: a holder panicked");
                     for s in data.iter_mut() {

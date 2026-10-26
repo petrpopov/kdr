@@ -32,9 +32,7 @@ export KDR_GAME_DIR=<папка игры>
 ```
 
 Films play straight from the game's `.bik` files (pure-Rust Bink decoder, `crates/bink`,
-`docs/bink-video.md`); no conversion step is needed. The old `tools/transcode_videos.sh`
-(`.h264`/`.ogg`/`.fps` beside the `.bik`) is legacy: those files are used only when the `.bik`
-itself is missing. ffmpeg is neither a runtime dependency nor shipped with the port; developers
+`docs/bink-video.md`); no conversion step is needed. ffmpeg is neither a runtime dependency nor shipped with the port; developers
 use it only as the reference in `cargo test -p bink --test reference`.
 
 ## Run
@@ -79,7 +77,7 @@ KDR_CAPTURE_DIR=/tmp/kdr_capture \
 - `src/core/` — platform-free CLI/config/menu/boot models; safe Rust and unit/golden tested.
 - `src/shell/` — instance lock, data-overlay resolution, `FilmScene`, `MenuScene`, and winit/wgpu
   orchestration on `skin_ui`.
-- `kdgame::data::clip` — clip frames as `skin_ui::scene::FrameSource`: the game's `.bik` (crate `bink`), fallback — transcoded Annex-B H.264.
+- `kdgame::data::clip` — clip frames as `skin_ui::scene::FrameSource`: the game's `.bik` (crate `bink`).
 - `skin_ui::scene` — generic scene driver and `VideoWidget`; contains no kdgame-specific knowledge.
 
 Unpacked game paths retain the original Windows VFS semantics: resources are searched across the

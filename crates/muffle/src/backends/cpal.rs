@@ -25,7 +25,7 @@ impl CpalBackend {
             .map_err(|e| BackendError(e.to_string()))?;
         Ok(CpalBackend {
             format: AudioFormat {
-                rate: cfg.sample_rate().0,
+                rate: cfg.sample_rate(),
                 channels: 2,
             },
             stop_tx: None,
@@ -62,7 +62,7 @@ impl Backend for CpalBackend {
                     let mut mix: Vec<f32> = Vec::new();
                     let stream = device
                         .build_output_stream(
-                            &config,
+                            config,
                             move |data: &mut [f32], _| {
                                 let frames = data.len() / channels;
                                 if channels == 2 {

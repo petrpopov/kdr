@@ -20,7 +20,7 @@ const OPAQUE_BLACK: u32 = 0xFF00_0000;
 
 /// Один клип проигрывателя: картинка + (опционально) дорожка.
 ///
-/// У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, мимо `ISound`; порт отдаёт `muffle` сам `.bik` (`Video/<stem>.bik`, Bink Audio разбирает крейт `bink`), а без него — `.ogg` перекодировки (`Assets::film_audio`). `audio` — ЛОГИЧЕСКИЙ путь для `muffle::Sound::play_stream_once`; `None` — немой клип (у `binks-kdr/*.bik` дорожек 0, петли меню через проигрыватель и не идут).
+/// У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, мимо `ISound`; порт отдаёт `muffle` сам `.bik` (`Video/<stem>.bik`, Bink Audio разбирает крейт `bink`) (`Assets::film_audio`). `audio` — ЛОГИЧЕСКИЙ путь для `muffle::Sound::play_stream_once`; `None` — немой клип (у `binks-kdr/*.bik` дорожек 0, петли меню через проигрыватель и не идут).
 pub struct FilmClip {
     pub video: Box<dyn FrameSource>,
     pub audio: Option<String>,
