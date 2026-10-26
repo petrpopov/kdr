@@ -13,7 +13,7 @@ unpack = { path = "../unpack" }
 # Тот же eframe, что у окна настроек. Шрифт по умолчанию (Ubuntu-Light) содержит кириллицу.
 eframe = { version = "0.36", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 # Стандартный выбор папки ОС (macOS — NSOpenPanel, Windows — IFileDialog, Linux — портал xdg/zenity).
-rfd = "0.15"
+rfd = "0.17"
 
 [lints]
 workspace = true

@@ -31,8 +31,8 @@
 //!
 //! ЯВНО: [`enable`] из шелла (`shell::app`, каталог `saves`); по умолчанию выключено (тесты грузят
 //! карты корпуса и не вправе трогать файлы рядом). Формат — порт-сторона R-2 проекта сейвов
-//! (`2026-09-20-saves-design.md`): bincode+serde, magic `KRLEVELS`, один файл. Любой отказ (нет
-//! файла, чужой magic/версия) — строка в stderr: файл — память, не несущая.
+//! (`2026-09-20-saves-design.md`): JSON, как у слотов сейва (`format = "kdr-levels"` + версия), один файл.
+//! Любой отказ (нет файла, чужой формат/версия, прежний двоичный файл версий 1–4) — строка в stderr: файл — память, не несущая.
 
 use crate::logic::door_memory::Memory as DoorMemory;
 use crate::logic::kills::Kills;
@@ -40,19 +40,20 @@ use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-/// Сигнатура файла `b"KRLEVELS"`: порт-формат, оригинальный `levels.dat` не байт-совместим (у оригинала секционный контейнер `sub_50EC10`).
-pub const LEVELS_DAT_MAGIC: [u8; 8] = *b"KRLEVELS";
+/// Метка формата в поле `format`: порт-формат, оригинальный `levels.dat` не байт-совместим (у оригинала секционный контейнер `sub_50EC10`).
+pub const LEVELS_DAT_FORMAT: &str = "kdr-levels";
 
 /// Версия формата. Состав меняется — поднимай: старый файл читается отказом и выбрасывается.
 /// 2 (2026-09-24, спека map-state-parity): счётчики убитых потеряли имя уровня в ключе (список глобальный на процесс **{ВЕЩ}**), а память дверей сжалась до множества «уже употреблено» без деления по картам.
 /// 3 (2026-09-28, §A6 аудита): третий кусок `destroyed`, разрушенные объекты по картам (≙ секция на имя карты оригинала, восстановление — класс `sub_436BF0`).
 /// 4 (2026-10-13): память дверей несёт поля доремастера 1.8 (`scripted`, `kept_open`).
-pub const LEVELS_DAT_FORMAT_VERSION: u32 = 4;
+/// 5 (2026-10-26): JSON вместо bincode, метка `format` вместо magic; состав тот же.
+pub const LEVELS_DAT_FORMAT_VERSION: u32 = 5;
 
 /// Тело файла: все куски состояния карт одним снимком.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LevelsDat {
-    pub magic: [u8; 8],
+    pub format: String,
     pub format_version: u32,
     /// `level_all_dead_list`/`level_traders_dead_list`/`level_heroes_dead_list`: синглтон [`Kills`] целиком (ключ счётчиков `(kind, people, label, zone)`, без имени карты).
     pub kills: Kills,
@@ -94,15 +95,15 @@ pub fn write_on_leave() {
         return;
     };
     let data = LevelsDat {
-        magic: LEVELS_DAT_MAGIC,
+        format: LEVELS_DAT_FORMAT.to_owned(),
         format_version: LEVELS_DAT_FORMAT_VERSION,
         kills: crate::logic::kills::with(|kills| kills.clone()),
         doors: crate::logic::door_memory::with(|memory| memory.clone()),
         destroyed: crate::logic::destroyed_memory::with(|memory| memory.clone()),
     };
-    let bytes = match bincode::serialize(&data) {
+    let bytes = match serde_json::to_vec_pretty(&data) {
         Ok(bytes) => bytes,
-        // Живые плоские типы не падают в bincode; ветка для честности `Result`.
+        // Те же типы едут в JSON-сейве слота; ветка для честности `Result`.
         Err(error) => {
             eprintln!("kdrport levels.dat: serialize failed: {error}");
             return;
@@ -146,16 +147,16 @@ pub fn restore_if_fresh() {
         // Нет файла: штатный случай свежей установки, тишина, не шумим на каждый вход.
         Err(_) => return,
     };
-    let data: LevelsDat = match bincode::deserialize(&bytes) {
+    let data: LevelsDat = match serde_json::from_slice(&bytes) {
         Ok(data) => data,
         Err(error) => {
             eprintln!("kdrport levels.dat: unreadable, ignored: {error}");
             return;
         }
     };
-    if data.magic != LEVELS_DAT_MAGIC || data.format_version != LEVELS_DAT_FORMAT_VERSION {
+    if data.format != LEVELS_DAT_FORMAT || data.format_version != LEVELS_DAT_FORMAT_VERSION {
         eprintln!(
-            "kdrport levels.dat: wrong magic/version, ignored (found version {})",
+            "kdrport levels.dat: wrong format/version, ignored (found version {})",
             data.format_version
         );
         return;

@@ -167,12 +167,12 @@ fn standing_shields_and_cameras_survive_a_save_and_still_catch_bullets() {
     assert_eq!(shields.len(), 2);
     assert_eq!(cameras.len(), 1);
 
-    // Через файл: формат bincode, тот же, что у настоящего сейва.
-    let bytes = bincode::serialize(&(shields.clone(), cameras.clone())).expect("encode");
+    // Через файл: JSON, тот же, что у настоящего сейва.
+    let bytes = serde_json::to_vec(&(shields.clone(), cameras.clone())).expect("encode");
     let (shields_back, cameras_back): (
         Vec<crate::logic::saves::SaveShield>,
         Vec<crate::logic::saves::SaveThrownCamera>,
-    ) = bincode::deserialize(&bytes).expect("decode");
+    ) = serde_json::from_slice(&bytes).expect("decode");
     assert_eq!(shields_back, shields);
     assert_eq!(cameras_back, cameras);
 
@@ -245,9 +245,9 @@ fn burning_ground_survives_a_save_with_its_turns_and_damage() {
         "один ход уже прошёл"
     );
 
-    let bytes = bincode::serialize(&saved).expect("encode");
+    let bytes = serde_json::to_vec(&saved).expect("encode");
     let saved: Vec<crate::logic::saves::SaveGroundFire> =
-        bincode::deserialize(&bytes).expect("decode");
+        serde_json::from_slice(&bytes).expect("decode");
 
     let mut after = real_h_house();
     assert!(after.debug_burning_cells().is_empty());
