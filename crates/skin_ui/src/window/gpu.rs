@@ -72,15 +72,21 @@ pub enum SurfaceErrorAction {
     Exit,
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "публичная сигнатура; SurfaceError приходит по значению из wgpu"
-)]
-pub fn surface_error_action(error: wgpu::SurfaceError) -> SurfaceErrorAction {
-    match error {
-        wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated => SurfaceErrorAction::Reconfigure,
-        wgpu::SurfaceError::Timeout => SurfaceErrorAction::Skip,
-        wgpu::SurfaceError::OutOfMemory => SurfaceErrorAction::Exit,
+/// Что делать с результатом `Surface::get_current_texture`: кадр (`Ok`) или действие при неудаче.
+/// В wgpu 30 вместо `Result<_, SurfaceError>` приходит перечисление `CurrentSurfaceTexture`;
+/// нехватка памяти теперь паника/потеря устройства, а не вариант ошибки, поэтому `Exit` отсюда не возвращается.
+pub fn surface_texture_or_action(
+    current: wgpu::CurrentSurfaceTexture,
+) -> Result<wgpu::SurfaceTexture, SurfaceErrorAction> {
+    match current {
+        wgpu::CurrentSurfaceTexture::Success(texture)
+        | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => Ok(texture),
+        wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
+            Err(SurfaceErrorAction::Reconfigure)
+        }
+        wgpu::CurrentSurfaceTexture::Timeout
+        | wgpu::CurrentSurfaceTexture::Occluded
+        | wgpu::CurrentSurfaceTexture::Validation => Err(SurfaceErrorAction::Skip),
     }
 }
 
@@ -289,7 +295,7 @@ pub(super) fn create_gfx(
         label: Some("skin"),
         mag_filter: wgpu::FilterMode::Nearest,
         min_filter: wgpu::FilterMode::Nearest,
-        mipmap_filter: wgpu::FilterMode::Nearest,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
         ..Default::default()
     });
     // One `vec4<f32>`: the premultiply flag, the present gamma, two words of padding.
@@ -305,7 +311,7 @@ pub(super) fn create_gfx(
         label: Some("skin linear"),
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::FilterMode::Nearest,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
         address_mode_u: wgpu::AddressMode::ClampToEdge,
         address_mode_v: wgpu::AddressMode::ClampToEdge,
         ..Default::default()
@@ -356,9 +362,10 @@ pub(super) fn init_wgpu(window: &Arc<Window>) -> Result<GpuContext, WindowError>
                 power_preference: wgpu::PowerPreference::default(),
                 force_fallback_adapter: false,
                 compatible_surface: Some(&surface),
+                ..Default::default()
             })
             .await
-            .ok_or(WindowError::NoAdapter)?;
+            .map_err(|_| WindowError::NoAdapter)?;
         // Лог игрока (`kdgame::core::logging`) должен называть видеокарту: без неё разбор «не запускается/артефакты» слеп.
         let info = adapter.get_info();
         eprintln!(
@@ -368,21 +375,19 @@ pub(super) fn init_wgpu(window: &Arc<Window>) -> Result<GpuContext, WindowError>
         crate::scene::publish_adapter_info(info.clone());
         crate::boot::mark("  gpu: adapter");
         let (device, queue) = adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("skin_ui"),
-                    // Кеш конвейеров драйвера (Vulkan; на Metal признака нет и ничего не запрашивается).
-                    required_features: adapter.features() & wgpu::Features::PIPELINE_CACHE,
-                    // Нижний downlevel-пол ради переносимости, но реальный потолок размера текстуры
-                    // адаптера: поверхность — текстура, а downlevel-лимит 2048 меньше обычного окна
-                    // рабочего стола на HiDPI и ронял валидацию `Surface::configure` (процесс падал
-                    // при ресайзе).
-                    required_limits: wgpu::Limits::downlevel_defaults()
-                        .using_resolution(adapter.limits()),
-                    memory_hints: wgpu::MemoryHints::default(),
-                },
-                None,
-            )
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("skin_ui"),
+                // Кеш конвейеров драйвера (Vulkan; на Metal признака нет и ничего не запрашивается).
+                required_features: adapter.features() & wgpu::Features::PIPELINE_CACHE,
+                // Нижний downlevel-пол ради переносимости, но реальный потолок размера текстуры
+                // адаптера: поверхность — текстура, а downlevel-лимит 2048 меньше обычного окна
+                // рабочего стола на HiDPI и ронял валидацию `Surface::configure` (процесс падал
+                // при ресайзе).
+                required_limits: wgpu::Limits::downlevel_defaults()
+                    .using_resolution(adapter.limits()),
+                memory_hints: wgpu::MemoryHints::default(),
+                ..Default::default()
+            })
             .await?;
         Ok::<_, WindowError>((adapter, device, queue))
     })?;
@@ -437,6 +442,7 @@ pub(super) fn configure_surface(
     let config = wgpu::SurfaceConfiguration {
         usage,
         format,
+        color_space: wgpu::SurfaceColorSpace::Auto,
         width: sw,
         height: sh,
         present_mode: wgpu::PresentMode::Fifo,
@@ -540,21 +546,21 @@ pub(super) fn create_blit_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("skin"),
-        bind_group_layouts: &[&bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&bgl)],
+        immediate_size: 0,
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("skin"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: "vs",
+            entry_point: Some("vs"),
             buffers: &[],
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: "fs",
+            entry_point: Some("fs"),
             targets: &[Some(wgpu::ColorTargetState {
                 format: target_format,
                 blend: Some(wgpu::BlendState::REPLACE),
@@ -565,7 +571,7 @@ pub(super) fn create_blit_pipeline(
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
     (pipeline, bind_group)
@@ -648,14 +654,14 @@ pub(super) fn present_canvas(
             bytes.extend_from_slice(&p.to_le_bytes());
         }
         g.queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &g.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
             &bytes,
-            wgpu::ImageDataLayout {
+            wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(frame.w * 4),
                 rows_per_image: Some(frame.h),
@@ -678,13 +684,12 @@ pub(super) fn present_canvas(
     if wants_backdrop && (!same_pixels || g.backdrop.is_none()) {
         upload_backdrop(g, frame, surface_size, backdrop_percent.unwrap_or(100));
     }
-    let output = match g.surface.get_current_texture() {
+    let output = match surface_texture_or_action(g.surface.get_current_texture()) {
         Ok(o) => o,
-        Err(error) => {
+        Err(action) => {
             // Кадр не показан: в следующий раз рисуем заново.
             g.last_canvas = None;
             g.canvas_serial += 1;
-            let action = surface_error_action(error);
             match action {
                 SurfaceErrorAction::Reconfigure if drawable => {
                     g.surface.configure(&g.device, &g.config)
@@ -709,6 +714,7 @@ pub(super) fn present_canvas(
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 resolve_target: None,
+                depth_slice: None,
                 ops: wgpu::Operations {
                     // Legacy shaped windows retain transparent clearing; letterboxed Canvas scenes
                     // explicitly clear their complete surface black before drawing the viewport.
@@ -728,6 +734,7 @@ pub(super) fn present_canvas(
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         let drawable = viewport.is_none_or(|viewport| viewport.width != 0 && viewport.height != 0);
         if let Some(viewport) =
@@ -796,7 +803,7 @@ pub(super) fn present_canvas(
     if let Some(shot) = shot {
         shot.finish(&g.device);
     }
-    output.present();
+    g.queue.present(output);
     None
 }
 
@@ -843,14 +850,14 @@ pub(super) fn upload_backdrop(
     if let Some(backdrop) = g.backdrop.as_ref() {
         let bytes: Vec<u8> = small.px.iter().flat_map(|p| p.to_le_bytes()).collect();
         g.queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &backdrop.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
             &bytes,
-            wgpu::ImageDataLayout {
+            wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(small.w * 4),
                 rows_per_image: Some(small.h),

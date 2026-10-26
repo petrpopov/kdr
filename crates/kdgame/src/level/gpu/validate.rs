@@ -276,9 +276,10 @@ pub fn validate_gpu_requirements(
         size_of::<GpuVertex>() as u64,
     )?;
     require_minimum(
-        "inter-stage shader components",
-        u64::from(limits.max_inter_stage_shader_components),
-        if prepared.lightmap.is_some() { 4 } else { 2 },
+        "inter-stage shader variables",
+        u64::from(limits.max_inter_stage_shader_variables),
+        // Раньше считали компоненты (2 или 4: одна или две `vec2`); в wgpu 30 лимит в `@location`: 1 или 2.
+        if prepared.lightmap.is_some() { 2 } else { 1 },
     )?;
     require_minimum(
         "color attachments",
@@ -404,11 +405,7 @@ pub(super) fn validate_uniform_buffer_limit(
 ) -> Result<(), GpuError> {
     let allocated = buffer_init_allocation_size(raw_bytes)?;
     require_limit(resource, allocated, limits.max_buffer_size)?;
-    require_limit(
-        resource,
-        allocated,
-        u64::from(limits.max_uniform_buffer_binding_size),
-    )
+    require_limit(resource, allocated, limits.max_uniform_buffer_binding_size)
 }
 
 pub(super) fn validate_texture_for_limits(

@@ -89,7 +89,7 @@ fn drive(shown: bool) -> GpuLevel {
         }
         queue.submit([encoder.finish()]);
     }
-    let _ = device.poll(wgpu::Maintain::Wait);
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
     gpu
 }
 

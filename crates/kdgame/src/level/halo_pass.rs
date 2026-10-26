@@ -106,7 +106,7 @@ impl HaloPass {
                 address_mode_w: wgpu::AddressMode::ClampToEdge,
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::FilterMode::Nearest,
+                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                 ..Default::default()
             })
         });
@@ -127,8 +127,8 @@ impl HaloPass {
         let pipeline_layout = shared(device, "halo:pipeline_layout", || {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("halo pipeline layout"),
-                bind_group_layouts: &[camera_layout, &texture_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(camera_layout), Some(&texture_layout)],
+                immediate_size: 0,
             })
         });
         let pipeline = create_halo_pipeline(
@@ -272,14 +272,14 @@ fn upload_sprite_texture(
         view_formats: &[],
     });
     queue.write_texture(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &gpu_texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
         &texture.rgba,
-        wgpu::ImageDataLayout {
+        wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(texture.width * 4),
             rows_per_image: Some(texture.height),

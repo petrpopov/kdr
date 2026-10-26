@@ -654,8 +654,8 @@ impl ShadowPass {
         let pipeline_layout = shared(device, "shadow:pipeline_layout", || {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("shadow pipeline layout"),
-                bind_group_layouts: &[camera_layout, &texture_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(camera_layout), Some(&texture_layout)],
+                immediate_size: 0,
             })
         });
         let pipeline = create_shadow_pipeline(
@@ -884,7 +884,7 @@ impl ShadowPass {
         for index in 0..self.uploaded_hashes.len() {
             let (chunk, layer) = self.slot(index);
             queue.write_texture(
-                wgpu::ImageCopyTexture {
+                wgpu::TexelCopyTextureInfo {
                     texture: &self.silhouettes[chunk],
                     mip_level: 0,
                     origin: wgpu::Origin3d {
@@ -895,7 +895,7 @@ impl ShadowPass {
                     aspect: wgpu::TextureAspect::All,
                 },
                 rgba,
-                wgpu::ImageDataLayout {
+                wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(self.edge * SILHOUETTE_BYTES_PER_TEXEL as u32),
                     rows_per_image: Some(self.edge),
@@ -1040,7 +1040,7 @@ impl ShadowPass {
         self.uploaded_hashes[index] = Some(digest);
         let (chunk, layer) = self.slot(index);
         queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &self.silhouettes[chunk],
                 mip_level: 0,
                 origin: wgpu::Origin3d {
@@ -1051,7 +1051,7 @@ impl ShadowPass {
                 aspect: wgpu::TextureAspect::All,
             },
             layer_bytes,
-            wgpu::ImageDataLayout {
+            wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(self.edge * SILHOUETTE_BYTES_PER_TEXEL as u32),
                 rows_per_image: Some(self.edge),
@@ -1153,7 +1153,7 @@ fn create_silhouette_sampler(device: &wgpu::Device) -> Arc<wgpu::Sampler> {
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         })
     })

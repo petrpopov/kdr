@@ -24,7 +24,7 @@ memchr = "2"
 symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "ogg", "vorbis"] }
 cpal = "0.18"
 winit = "0.30"
-wgpu = "22"
+wgpu = "30"
 glam = "0.29"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"

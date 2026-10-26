@@ -196,15 +196,15 @@ impl SkinPass {
                 address_mode_w: wgpu::AddressMode::Repeat,
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::FilterMode::Nearest,
+                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                 ..Default::default()
             })
         });
         let pipeline_layout = shared(device, "skin:pipeline_layout", || {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("skin pipeline layout"),
-                bind_group_layouts: &[camera_layout, &material_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(camera_layout), Some(&material_layout)],
+                immediate_size: 0,
             })
         });
 
@@ -233,8 +233,12 @@ impl SkinPass {
             let gpu_pipeline_layout = shared(device, "skin:gpu_pipeline_layout", || {
                 device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("skin gpu pipeline layout"),
-                    bind_group_layouts: &[camera_layout, &material_layout, &frame_layout],
-                    push_constant_ranges: &[],
+                    bind_group_layouts: &[
+                        Some(camera_layout),
+                        Some(&material_layout),
+                        Some(&frame_layout),
+                    ],
+                    immediate_size: 0,
                 })
             });
             GpuSkinResources {

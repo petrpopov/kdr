@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// Стабильный в пределах процесса отпечаток объекта wgpu (в wgpu 30 вместо `global_id`: `Hash` ресурса идёт по его внутреннему идентификатору).
+fn identity<T: std::hash::Hash>(resource: &T) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    resource.hash(&mut hasher);
+    hasher.finish()
+}
+
 pub(super) fn create_shader_module(
     device: &wgpu::Device,
     file_name: &str,
@@ -33,8 +41,12 @@ pub(super) fn create_pipeline_layout(
         || {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("level base texture"),
-                bind_group_layouts: &[&layouts.camera, &layouts.texture, &layouts.draw],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[
+                    Some(&layouts.camera),
+                    Some(&layouts.texture),
+                    Some(&layouts.draw),
+                ],
+                immediate_size: 0,
             })
         },
     )
@@ -48,8 +60,12 @@ pub(super) fn create_pair_pipeline_layout(
     shared(device, "level:pipeline_layout:pair", || {
         device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("level texture pair"),
-            bind_group_layouts: &[&layouts.camera, &layouts.pair, &layouts.draw],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[
+                Some(&layouts.camera),
+                Some(&layouts.pair),
+                Some(&layouts.draw),
+            ],
+            immediate_size: 0,
         })
     })
 }
@@ -129,17 +145,17 @@ pub(super) fn create_pipeline_variant(
         layout: Some(pipeline_layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: "vs_main",
-            buffers: &[wgpu::VertexBufferLayout {
+            entry_point: Some("vs_main"),
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<GpuVertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3],
-            }],
+            })],
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: "fs_main",
+            entry_point: Some("fs_main"),
             targets: &[Some(wgpu::ColorTargetState {
                 format: LEVEL_COLOR_FORMAT,
                 blend,
@@ -156,14 +172,14 @@ pub(super) fn create_pipeline_variant(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: key.depth_write,
-            depth_compare,
+            depth_write_enabled: Some(key.depth_write),
+            depth_compare: Some(depth_compare),
             stencil: Default::default(),
             // `zbias` — решение об отображении см. в доке `depth_bias_for`.
             bias: depth_bias_for(key.zbias),
         }),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: pipeline_cache(device).as_deref(),
     })
 }
@@ -196,13 +212,13 @@ pub(super) fn create_blit_pipeline(
             layout: Some(pipeline_layout),
             vertex: wgpu::VertexState {
                 module: shader,
-                entry_point: "vs_main",
+                entry_point: Some("vs_main"),
                 buffers: &[],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
                 module: shader,
-                entry_point: "fs_main",
+                entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend: None,
@@ -213,7 +229,7 @@ pub(super) fn create_blit_pipeline(
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: pipeline_cache(device).as_deref(),
         })
     })
@@ -262,8 +278,8 @@ pub(in crate::level) fn overlay_pipeline(
     // Ключ — всё описание; шейдер и раскладку задают их номера (модули и раскладки сами живут в кеше устройства, номера стабильны).
     let key = format!(
         "overlay:{label}:{:?}:{:?}:{color_format:?}:{depth_format:?}:{blend:?}:{depth_write}:{vertex:?}",
-        shader.global_id(),
-        pipeline_layout.global_id()
+        identity(shader),
+        identity(pipeline_layout)
     );
     shared(device, &key, || {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -271,13 +287,13 @@ pub(in crate::level) fn overlay_pipeline(
             layout: Some(pipeline_layout),
             vertex: wgpu::VertexState {
                 module: shader,
-                entry_point: "vs_main",
-                buffers: &[vertex],
+                entry_point: Some("vs_main"),
+                buffers: &[Some(vertex)],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {
                 module: shader,
-                entry_point: "fs_main",
+                entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color_format,
                     blend,
@@ -292,13 +308,13 @@ pub(in crate::level) fn overlay_pipeline(
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
-                depth_write_enabled: depth_write,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_write_enabled: Some(depth_write),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: pipeline_cache(device).as_deref(),
         })
     })

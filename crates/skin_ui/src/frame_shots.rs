@@ -95,9 +95,9 @@ pub fn copy_frame(
     });
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &buffer,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(padded_row(width)),
                 rows_per_image: Some(height),
@@ -123,8 +123,8 @@ impl PendingShot {
     pub fn finish(self, device: &wgpu::Device) {
         let slice = self.buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::Maintain::Wait);
-        let data = slice.get_mapped_range();
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let data = slice.get_mapped_range().expect("буфер отображён");
         let row = padded_row(self.width) as usize;
         let mut rgb = Vec::with_capacity(self.width as usize * self.height as usize * 3);
         for line in data.chunks_exact(row).take(self.height as usize) {

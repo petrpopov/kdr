@@ -152,8 +152,8 @@ impl ModernFx {
         let layout = shared(device, "modern_fx:pipeline_layout", || {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("modern fx composite pipeline layout"),
-                bind_group_layouts: &[&composite_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&composite_layout)],
+                immediate_size: 0,
             })
         });
         let composite = |entry: &str, src: wgpu::BlendFactor| {
@@ -171,13 +171,13 @@ impl ModernFx {
                         layout: Some(&layout),
                         vertex: wgpu::VertexState {
                             module: &shader,
-                            entry_point: "vs_main",
+                            entry_point: Some("vs_main"),
                             buffers: &[],
                             compilation_options: wgpu::PipelineCompilationOptions::default(),
                         },
                         fragment: Some(wgpu::FragmentState {
                             module: &shader,
-                            entry_point: entry,
+                            entry_point: Some(entry),
                             targets: &[Some(wgpu::ColorTargetState {
                                 format: LEVEL_COLOR_FORMAT,
                                 blend: Some(wgpu::BlendState {
@@ -195,7 +195,7 @@ impl ModernFx {
                         primitive: wgpu::PrimitiveState::default(),
                         depth_stencil: None,
                         multisample: wgpu::MultisampleState::default(),
-                        multiview: None,
+                        multiview_mask: None,
                         cache: pipeline_cache(device).as_deref(),
                     })
                 },
@@ -373,6 +373,7 @@ impl ModernFx {
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view,
                         resolve_target: None,
+                        depth_slice: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                             store: wgpu::StoreOp::Store,
@@ -385,6 +386,7 @@ impl ModernFx {
                         stencil_ops: None,
                     }),
                     occlusion_query_set: None,
+                    multiview_mask: None,
                     timestamp_writes: None,
                 });
             self.pass.draw_route(
@@ -401,6 +403,7 @@ impl ModernFx {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: color,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
@@ -408,6 +411,7 @@ impl ModernFx {
                 })],
                 depth_stencil_attachment: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
                 timestamp_writes: None,
             });
         pass.set_bind_group(0, &targets.composite_bind_group, &[]);

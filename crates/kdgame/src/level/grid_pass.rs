@@ -358,14 +358,14 @@ impl GridLayer {
             view_formats: &[],
         });
         queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &gpu_texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
             &texture.rgba,
-            wgpu::ImageDataLayout {
+            wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(texture.width * 4),
                 rows_per_image: Some(texture.height),
@@ -403,8 +403,8 @@ impl GridLayer {
                     layout: Some(pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: shader,
-                        entry_point: "vs_main",
-                        buffers: &[wgpu::VertexBufferLayout {
+                        entry_point: Some("vs_main"),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
                             array_stride: std::mem::size_of::<HexVertex>() as wgpu::BufferAddress,
                             step_mode: wgpu::VertexStepMode::Vertex,
                             attributes: &wgpu::vertex_attr_array![
@@ -412,12 +412,12 @@ impl GridLayer {
                                 1 => Float32x3,
                                 2 => Float32x2,
                             ],
-                        }],
+                        })],
                         compilation_options: wgpu::PipelineCompilationOptions::default(),
                     },
                     fragment: Some(wgpu::FragmentState {
                         module: shader,
-                        entry_point: "fs_main",
+                        entry_point: Some("fs_main"),
                         targets: &[Some(wgpu::ColorTargetState {
                             format: color_format,
                             blend: setup.blend,
@@ -434,13 +434,13 @@ impl GridLayer {
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: depth_format,
                         // Тест глубины без записи, как у всех смешиваемых декалей; `ZLIFT` — собственная замена depth bias оригинала.
-                        depth_write_enabled: false,
-                        depth_compare: wgpu::CompareFunction::LessEqual,
+                        depth_write_enabled: Some(false),
+                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
                         stencil: wgpu::StencilState::default(),
                         bias: wgpu::DepthBiasState::default(),
                     }),
                     multisample: wgpu::MultisampleState::default(),
-                    multiview: None,
+                    multiview_mask: None,
                     cache: crate::level::gpu::pipeline_cache(device).as_deref(),
                 })
             },
@@ -613,15 +613,15 @@ impl GridPass {
                 address_mode_w: wgpu::AddressMode::Repeat,
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::FilterMode::Nearest,
+                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                 ..Default::default()
             })
         });
         let pipeline_layout = shared(device, "grid:pipeline_layout", || {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("grid overlay pipeline layout"),
-                bind_group_layouts: &[camera_layout, &texture_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(camera_layout), Some(&texture_layout)],
+                immediate_size: 0,
             })
         });
         let mut slot_index = 0;

@@ -435,15 +435,15 @@ fn each_bodys_silhouette_lands_in_that_bodys_own_texture_layer() {
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: shadows.silhouette_texture(),
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &readback,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(row_bytes),
                 rows_per_image: Some(SILHOUETTE_EDGE),
@@ -458,8 +458,8 @@ fn each_bodys_silhouette_lands_in_that_bodys_own_texture_layer() {
     queue.submit([encoder.finish()]);
     let slice = readback.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::Maintain::Wait);
-    let mapped = slice.get_mapped_range();
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let mapped = slice.get_mapped_range().expect("буфер отображён");
 
     let mut distinct = std::collections::HashSet::new();
     for index in 0..bodies {
@@ -940,7 +940,7 @@ fn more_bodies_than_texture_array_layers_still_cast_shadows() {
             })
             .collect(),
     );
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut shadows = ShadowPass::create(
         &device,
         &queue,
@@ -956,7 +956,7 @@ fn more_bodies_than_texture_array_layers_still_cast_shadows() {
     skin_pass.update(&queue, 0.0);
     shadows.update(&queue, &skin_pass, 0.0);
     queue.submit([]);
-    let error = pollster::block_on(device.pop_error_scope());
+    let error = pollster::block_on(error_scope.pop());
     assert!(error.is_none(), "{count} тел: {error:?}");
     assert_eq!(shadows.len(), count);
     assert!(

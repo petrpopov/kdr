@@ -216,14 +216,14 @@ pub(super) fn upload_texture(
         view_formats: &[],
     });
     queue.write_texture(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
         &decoded.rgba,
-        wgpu::ImageDataLayout {
+        wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(bytes_per_row),
             rows_per_image: Some(decoded.height),
@@ -241,14 +241,14 @@ pub(super) fn upload_texture(
         })?;
         let level_bytes_per_row = rgba8_bytes_per_row(level.width)?;
         queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &texture,
                 mip_level,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
             level.rgba,
-            wgpu::ImageDataLayout {
+            wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(level_bytes_per_row),
                 rows_per_image: Some(level.height),
@@ -392,14 +392,14 @@ pub(super) fn create_plain_texture(
         view_formats: &[],
     });
     queue.write_texture(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
         &decoded.rgba,
-        wgpu::ImageDataLayout {
+        wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(bytes_per_row),
             rows_per_image: Some(decoded.height),
@@ -488,11 +488,15 @@ fn pack_buffer(
     }));
     let mut ranges = Vec::with_capacity(parts.len());
     {
-        let mut view = buffer.slice(..).get_mapped_range_mut();
+        let mut view = buffer
+            .slice(..)
+            .get_mapped_range_mut()
+            .expect("буфер отображён");
         let mut offset = 0u64;
         for part in parts {
             let size = part.len() as u64;
-            view[offset as usize..(offset + size) as usize].copy_from_slice(part);
+            view.slice(offset as usize..(offset + size) as usize)
+                .copy_from_slice(part);
             ranges.push(BufferRange {
                 buffer: Arc::clone(&buffer),
                 offset,

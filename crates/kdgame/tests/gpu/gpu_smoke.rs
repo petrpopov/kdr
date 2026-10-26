@@ -259,7 +259,7 @@ fn gpu_renderer_renders_offscreen_and_recreates_only_size_or_format_resources() 
     let (device, queue) = test_device();
     let prepared = fixture();
     let camera = test_camera(&prepared.bounds);
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,
         &queue,
@@ -301,7 +301,7 @@ fn gpu_renderer_renders_offscreen_and_recreates_only_size_or_format_resources() 
     assert_eq!(gpu.stats().textures_generation, initial.textures_generation);
     assert!(gpu.stats().depth_generation > initial.depth_generation);
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error"
     );
 }
@@ -314,25 +314,26 @@ fn test_device() -> (wgpu::Device, wgpu::Queue) {
                 power_preference: wgpu::PowerPreference::LowPower,
                 force_fallback_adapter: false,
                 compatible_surface: None,
+                ..Default::default()
             })
             .await
-            .or_else(|| {
+            .or_else(|_| {
                 pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                     power_preference: wgpu::PowerPreference::LowPower,
                     force_fallback_adapter: true,
                     compatible_surface: None,
+                    ..Default::default()
                 }))
-            })?;
+            })
+            .ok()?;
         adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("gpu-smoke"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::downlevel_defaults(),
-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
-                },
-                None,
-            )
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("gpu-smoke"),
+                required_features: wgpu::Features::empty(),
+                required_limits: wgpu::Limits::downlevel_defaults(),
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                ..Default::default()
+            })
             .await
             .ok()
     })
@@ -461,15 +462,15 @@ fn render_frames(
         mapped_at_creation: false,
     });
     encoder.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &color,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &readback,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(bytes_per_row),
                 rows_per_image: Some(height),
@@ -484,8 +485,8 @@ fn render_frames(
     queue.submit(Some(encoder.finish()));
     let slice = readback.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::Maintain::Wait);
-    let data = slice.get_mapped_range();
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let data = slice.get_mapped_range().expect("буфер отображён");
     let mut pixels = Vec::with_capacity((width * height) as usize);
     for y in 0..height {
         for x in 0..width {
@@ -541,7 +542,7 @@ fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
     )
     .unwrap();
     let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,
         &queue,
@@ -583,7 +584,7 @@ fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
     assert_eq!(gpu.stats().depth_generation, before_format.depth_generation);
     assert!(gpu.stats().pipeline_generation > before_format.pipeline_generation);
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error"
     );
 }
@@ -635,7 +636,7 @@ fn ground_only_visibility_hides_the_numbered_upper_floor_and_reveals_what_is_beh
     )
     .unwrap();
     let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,
         &queue,
@@ -674,7 +675,7 @@ fn ground_only_visibility_hides_the_numbered_upper_floor_and_reveals_what_is_beh
         "hiding the upper floor must reveal the ground floor draw behind it, not just blend it"
     );
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error"
     );
 }
@@ -732,7 +733,7 @@ fn ground_only_visibility_never_hides_unassigned_draws() {
     )
     .unwrap();
     let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,
         &queue,
@@ -779,7 +780,7 @@ fn ground_only_visibility_never_hides_unassigned_draws() {
         "an Unassigned draw must still render under GroundOnly"
     );
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error"
     );
 }
@@ -916,7 +917,7 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
     )
     .unwrap();
     let camera = test_camera(&Obb3::aabb([0.0; 3], [1.0; 3]));
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,
         &queue,
@@ -961,7 +962,7 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
         "bottom-right yellow",
     );
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error"
     );
 }
@@ -1048,7 +1049,7 @@ fn generated_and_single_level_textures_both_render_without_wgpu_validation_error
                 bounds,
             )
             .unwrap();
-            device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
             let mut gpu = create_gpu(
                 &device,
                 &queue,
@@ -1071,7 +1072,7 @@ fn generated_and_single_level_textures_both_render_without_wgpu_validation_error
                  not just clear to background"
             );
             assert!(
-                pollster::block_on(device.pop_error_scope()).is_none(),
+                pollster::block_on(error_scope.pop()).is_none(),
                 "wgpu validation error uploading a mip chain \
                  ({width}x{height}, no_mipmap={no_mipmap})"
             );
@@ -1113,7 +1114,7 @@ fn a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_without_val
         bounds,
     )
     .unwrap();
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,
         &queue,
@@ -1132,7 +1133,7 @@ fn a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_without_val
     );
     assert!(image.iter().any(|pixel| *pixel != image[0]));
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error uploading a shipped mip chain"
     );
 }
@@ -1224,7 +1225,7 @@ fn gpu_level_rejects_same_length_prepared_resource_mutations() {
     let (device, queue) = test_device();
     let prepared = two_texture_fixture();
     let camera = test_camera(&prepared.bounds);
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut gpu = create_gpu(
         &device,
         &queue,
@@ -1249,9 +1250,9 @@ fn gpu_level_rejects_same_length_prepared_resource_mutations() {
     let mut bounds = prepared.clone();
     bounds.bounds.center[0] = 42.0;
     assert_resource_mismatch(&device, &queue, &mut gpu, &bounds, &camera);
-    device.poll(wgpu::Maintain::Wait);
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error"
     );
 }
@@ -1992,7 +1993,7 @@ fn fire_particles_add_light_to_the_frame_and_never_subtract_it() {
     let without_fire = fixture();
     let camera = test_camera(&with_fire.bounds);
     let target = (64, 64, wgpu::TextureFormat::Rgba8Unorm);
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
 
     // Two frames: at the level clock's zero every particle is still on top of the effect's origin
     // (`position = origin + velocity * age`), so the second frame is the one with a spread-out
@@ -2058,7 +2059,7 @@ fn fire_particles_add_light_to_the_frame_and_never_subtract_it() {
         "the flame went out after its particles' lifetime -- the systems are not being updated"
     );
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error"
     );
 }
@@ -2142,7 +2143,7 @@ fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
         .unwrap();
     let camera = test_camera(&prepared.bounds);
     let target = (64, 64, wgpu::TextureFormat::Rgba8Unorm);
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
 
     let mut gpu = create_gpu(&device, &queue, &prepared, 64, 64, target.2);
     assert_eq!(
@@ -2170,7 +2171,7 @@ fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
     assert_eq!(gpu.grid_stats(), [2, 0, 0, 0]);
 
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error"
     );
 }
@@ -2199,7 +2200,7 @@ fn the_visibility_contour_slot_uploads_and_renders_without_wgpu_validation_error
         .unwrap();
     let camera = test_camera(&prepared.bounds);
     let target = (64, 64, wgpu::TextureFormat::Rgba8Unorm);
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
 
     let mut gpu = create_gpu(&device, &queue, &prepared, 64, 64, target.2);
     assert_eq!(
@@ -2239,7 +2240,7 @@ fn the_visibility_contour_slot_uploads_and_renders_without_wgpu_validation_error
     assert_eq!(gpu.contour_stats(), 0, "конусы выключены — слот пуст");
 
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error"
     );
 }
@@ -2665,7 +2666,7 @@ fn a_rebuilt_level_draws_what_a_fresh_build_of_the_same_snapshot_draws() {
         let mut gpu = create_gpu(&device, &queue, prepared, target.0, target.1, target.2);
         render(&device, &queue, prepared, &camera, target, &mut gpu)
     };
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
 
     let mut prepared = level(vec![("far", 5.0, green), ("near", 4.0, red)]);
     let mut gpu = create_gpu(&device, &queue, &prepared, target.0, target.1, target.2);
@@ -2718,7 +2719,7 @@ fn a_rebuilt_level_draws_what_a_fresh_build_of_the_same_snapshot_draws() {
         "дописанный дроу: как новая сборка"
     );
     assert!(
-        pollster::block_on(device.pop_error_scope()).is_none(),
+        pollster::block_on(error_scope.pop()).is_none(),
         "wgpu validation error"
     );
 }

@@ -22,18 +22,18 @@ pub fn try_test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 force_fallback_adapter: false,
                 compatible_surface: None,
+                ..Default::default()
             })
-            .await?;
+            .await
+            .ok()?;
         adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("kdgame-test"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: adapter.limits(),
-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
-                },
-                None,
-            )
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("kdgame-test"),
+                required_features: wgpu::Features::empty(),
+                required_limits: adapter.limits(),
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                ..Default::default()
+            })
             .await
             .ok()
     })
@@ -111,7 +111,7 @@ pub fn render_frame(
     let mut encoder = device.create_command_encoder(&Default::default());
     encode(scene, device, queue, target, &view, &mut encoder);
     queue.submit([encoder.finish()]);
-    let _ = device.poll(wgpu::Maintain::Wait);
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
 }
 
 /// Один кадр сцены и его пиксели: строки сверху вниз, по 4 байта на пиксель в формате `target`.
@@ -145,15 +145,15 @@ pub fn read_texture(
         mapped_at_creation: false,
     });
     encoder.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &buffer,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(padded),
                 rows_per_image: Some(height),
@@ -168,8 +168,8 @@ pub fn read_texture(
     queue.submit([encoder.finish()]);
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
-    let _ = device.poll(wgpu::Maintain::Wait);
-    let mapped = slice.get_mapped_range();
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let mapped = slice.get_mapped_range().expect("буфер отображён");
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     for row in 0..height {
         let start = (row * padded) as usize;

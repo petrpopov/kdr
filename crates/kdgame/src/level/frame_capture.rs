@@ -70,15 +70,15 @@ impl FrameCapture {
             mapped_at_creation: false,
         });
         encoder.copy_texture_to_buffer(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &self.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            wgpu::ImageCopyBuffer {
+            wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
-                layout: wgpu::ImageDataLayout {
+                layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(padded),
                     rows_per_image: Some(self.height),
@@ -96,12 +96,12 @@ impl FrameCapture {
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result);
         });
-        let _ = device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
         receiver
             .recv()
             .map_err(|error| format!("чтение кадра: {error}"))?
             .map_err(|error| format!("чтение кадра: {error:?}"))?;
-        let mapped = slice.get_mapped_range();
+        let mapped = slice.get_mapped_range().expect("буфер отображён");
         let mut rgba = Vec::with_capacity((unpadded * self.height) as usize);
         for row in mapped.chunks(padded as usize).take(self.height as usize) {
             for pixel in row[..unpadded as usize].chunks_exact(4) {

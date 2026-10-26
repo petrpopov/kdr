@@ -61,6 +61,7 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut UiPass, ui: &Ui
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 resolve_target: None,
+                depth_slice: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                     store: wgpu::StoreOp::Store,
@@ -68,6 +69,7 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut UiPass, ui: &Ui
             })],
             depth_stencil_attachment: None,
             occlusion_query_set: None,
+            multiview_mask: None,
             timestamp_writes: None,
         });
         pass.draw(&mut rp);
@@ -80,15 +82,15 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut UiPass, ui: &Ui
         mapped_at_creation: false,
     });
     encoder.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &color,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &readback,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(bytes_per_row),
                 rows_per_image: Some(SIZE),
@@ -103,8 +105,8 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut UiPass, ui: &Ui
     queue.submit(Some(encoder.finish()));
     let slice = readback.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::Maintain::Wait);
-    let data = slice.get_mapped_range().to_vec();
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let data = slice.get_mapped_range().expect("буфер отображён").to_vec();
     readback.unmap();
     data
 }

@@ -390,7 +390,7 @@ fn modern_explosions_keep_the_fire_orange_and_the_smoke_off_white() {
         for _ in 0..4 {
             scene.debug_play_effect("hit_medium_g_explosion_fire", point);
         }
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let frames: Vec<Vec<u8>> = [0.15, 0.45]
             .into_iter()
             .map(|dt| {
@@ -398,7 +398,7 @@ fn modern_explosions_keep_the_fire_orange_and_the_smoke_off_white() {
                 render_pixels(&mut scene, &device, &queue)
             })
             .collect();
-        let error = pollster::block_on(device.pop_error_scope());
+        let error = pollster::block_on(error_scope.pop());
         assert!(error.is_none(), "modern={modern}: {error:?}");
         frames
     };

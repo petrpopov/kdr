@@ -5,7 +5,7 @@ use skin_ui::scene::{
 };
 use skin_ui::window::{
     canvas_viewport, letterbox, native_viewport, route_canvas_button, route_cursor,
-    surface_error_action, surface_to_logical, InputRouter, InputTarget, SurfaceErrorAction,
+    surface_texture_or_action, surface_to_logical, InputRouter, InputTarget, SurfaceErrorAction,
     SurfaceState, Viewport,
 };
 use std::any::Any;
@@ -376,22 +376,30 @@ fn surface_state_suspends_on_zero_size_and_classifies_surface_errors() {
     surface.resize((1920, 1080));
     assert!(surface.drawable());
     assert_eq!(surface.physical_size(), (1920, 1080));
-    assert_eq!(
-        surface_error_action(wgpu::SurfaceError::Lost),
-        SurfaceErrorAction::Reconfigure
-    );
-    assert_eq!(
-        surface_error_action(wgpu::SurfaceError::Outdated),
-        SurfaceErrorAction::Reconfigure
-    );
-    assert_eq!(
-        surface_error_action(wgpu::SurfaceError::Timeout),
-        SurfaceErrorAction::Skip
-    );
-    assert_eq!(
-        surface_error_action(wgpu::SurfaceError::OutOfMemory),
-        SurfaceErrorAction::Exit
-    );
+    for (current, want) in [
+        (
+            wgpu::CurrentSurfaceTexture::Lost,
+            SurfaceErrorAction::Reconfigure,
+        ),
+        (
+            wgpu::CurrentSurfaceTexture::Outdated,
+            SurfaceErrorAction::Reconfigure,
+        ),
+        (
+            wgpu::CurrentSurfaceTexture::Timeout,
+            SurfaceErrorAction::Skip,
+        ),
+        (
+            wgpu::CurrentSurfaceTexture::Occluded,
+            SurfaceErrorAction::Skip,
+        ),
+        (
+            wgpu::CurrentSurfaceTexture::Validation,
+            SurfaceErrorAction::Skip,
+        ),
+    ] {
+        assert_eq!(surface_texture_or_action(current).err(), Some(want));
+    }
 }
 
 /// Родной размер (решение владельца): холст 1:1 пикселей по центру, множитель не выше 1 — на 2К и 4К картинка не растягивается целым ×2/×3.

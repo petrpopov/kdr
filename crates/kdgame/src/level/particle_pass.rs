@@ -492,8 +492,8 @@ impl ParticlePass {
         let pipeline_layout = shared(device, "particle:pipeline_layout", || {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("particle pipeline layout"),
-                bind_group_layouts: &[camera_layout, &material_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(camera_layout), Some(&material_layout)],
+                immediate_size: 0,
             })
         });
         // Конвейеры материалов отличаются только смешиванием: материалы с одинаковым делят один.
@@ -552,8 +552,12 @@ impl ParticlePass {
         let pipeline_layout = shared(device, "particle:pipeline_layout:modern", || {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("modern particle pipeline layout"),
-                bind_group_layouts: &[setup.camera_layout, &material_layout, setup.soft_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[
+                    Some(setup.camera_layout),
+                    Some(&material_layout),
+                    Some(setup.soft_layout),
+                ],
+                immediate_size: 0,
             })
         });
         let mut pipeline_cache = PipelineCache::new();
@@ -793,7 +797,7 @@ fn particle_sampler(device: &wgpu::Device) -> Arc<wgpu::Sampler> {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             // Трилинейный: стадия 0 оригинала ставит MIPFILTER = LINEAR ({ПСК sub_402790}).
-            mipmap_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         })
     })
@@ -848,14 +852,14 @@ impl MaterialGroup {
                     view_formats: &[],
                 });
                 queue.write_texture(
-                    wgpu::ImageCopyTexture {
+                    wgpu::TexelCopyTextureInfo {
                         texture: &gpu_texture,
                         mip_level: 0,
                         origin: wgpu::Origin3d::ZERO,
                         aspect: wgpu::TextureAspect::All,
                     },
                     &texture.rgba,
-                    wgpu::ImageDataLayout {
+                    wgpu::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(texture.width * 4),
                         rows_per_image: Some(texture.height),
@@ -868,14 +872,14 @@ impl MaterialGroup {
                 );
                 for (index, (width, height, rgba)) in extra_mips.iter().enumerate() {
                     queue.write_texture(
-                        wgpu::ImageCopyTexture {
+                        wgpu::TexelCopyTextureInfo {
                             texture: &gpu_texture,
                             mip_level: index as u32 + 1,
                             origin: wgpu::Origin3d::ZERO,
                             aspect: wgpu::TextureAspect::All,
                         },
                         rgba,
-                        wgpu::ImageDataLayout {
+                        wgpu::TexelCopyBufferLayout {
                             offset: 0,
                             bytes_per_row: Some(width * 4),
                             rows_per_image: Some(*height),

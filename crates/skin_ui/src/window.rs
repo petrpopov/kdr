@@ -984,9 +984,9 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                 gfx.last_canvas = None;
                 gfx.canvas_serial += 1;
                 self.scene_canvas = None;
-                let output = match gfx.surface.get_current_texture() {
+                let output = match surface_texture_or_action(gfx.surface.get_current_texture()) {
                     Ok(output) => output,
-                    Err(error) => match surface_error_action(error) {
+                    Err(action) => match action {
                         SurfaceErrorAction::Reconfigure => {
                             if self.surface_state.drawable() {
                                 gfx.surface.configure(&gfx.device, &gfx.config);
@@ -1057,7 +1057,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                 if let Some(shot) = shot {
                     shot.finish(&gfx.device);
                 }
-                output.present();
+                gfx.queue.present(output);
             }
         }
     }
@@ -1076,6 +1076,7 @@ fn stretch_frame(
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: surface_view,
             resolve_target: None,
+            depth_slice: None,
             ops: wgpu::Operations {
                 load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                 store: wgpu::StoreOp::Store,
@@ -1084,6 +1085,7 @@ fn stretch_frame(
         depth_stencil_attachment: None,
         timestamp_writes: None,
         occlusion_query_set: None,
+        multiview_mask: None,
     });
     if rect.width == 0 || rect.height == 0 {
         return;

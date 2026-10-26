@@ -26,7 +26,7 @@ impl GpuLevel {
     /// Те же, что у [`Self::create`].
     pub fn rebuild(self, frame: &GpuFrame<'_>, prepared: &PreparedLevel) -> Result<Self, GpuError> {
         let lightmapped = prepared.lightmap.is_some();
-        if self.device_id != frame.device.global_id()
+        if self.device_id != *frame.device
             || self.lightmapped != lightmapped
             || !same_optional_arc(self.prepared_lightmap.as_ref(), prepared.lightmap.as_ref())
             || self.prepared_bounds != prepared.bounds

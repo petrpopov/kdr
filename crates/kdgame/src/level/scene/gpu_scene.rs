@@ -1002,6 +1002,7 @@ pub(in crate::level::scene) fn clear_error_frame(frame: &mut GpuFrame<'_>) {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: frame.color,
                 resolve_target: None,
+                depth_slice: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
                         r: 0.65,
@@ -1014,6 +1015,7 @@ pub(in crate::level::scene) fn clear_error_frame(frame: &mut GpuFrame<'_>) {
             })],
             depth_stencil_attachment: None,
             occlusion_query_set: None,
+            multiview_mask: None,
             timestamp_writes: None,
         });
 }

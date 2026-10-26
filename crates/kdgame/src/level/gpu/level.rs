@@ -27,7 +27,7 @@ pub struct GpuLevel {
     /// Сэмплеры уровня: показ, повтор/обрезка базовой текстуры, атлас. Держатся ради пересборки ([`Self::rebuild`]): новые bind group текстур берут те же сэмплеры.
     pub(super) samplers: LevelSamplers,
     /// Устройство, на котором собраны ресурсы: пересборка на другом устройстве ничего не переиспользует.
-    pub(super) device_id: wgpu::Id<wgpu::Device>,
+    pub(super) device_id: wgpu::Device,
     /// Раскладки bind group уровня — к ним привязаны конвейеры и bind group всех проходов; пересборка обязана строить новое на тех же.
     pub(super) layouts: Layouts,
     /// Вид атласа лайтмапов для bind group текстур, `None` у уровня без атласа.

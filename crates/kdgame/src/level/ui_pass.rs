@@ -177,15 +177,15 @@ impl UiPass {
                 // См. док модуля: блит 1:1 и точный цветовой ключ требуют именно этого.
                 mag_filter: wgpu::FilterMode::Nearest,
                 min_filter: wgpu::FilterMode::Nearest,
-                mipmap_filter: wgpu::FilterMode::Nearest,
+                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                 ..Default::default()
             })
         });
         let pipeline_layout = shared(device, "ui:pipeline_layout", || {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("ui pipeline layout"),
-                bind_group_layouts: &[&viewport_layout, &texture_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&viewport_layout), Some(&texture_layout)],
+                immediate_size: 0,
             })
         });
         let pipeline = shared(device, &format!("ui:pipeline:{color_format:?}"), || {
@@ -194,8 +194,8 @@ impl UiPass {
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: "vs_main",
-                    buffers: &[wgpu::VertexBufferLayout {
+                    entry_point: Some("vs_main"),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: std::mem::size_of::<UiVertex>() as wgpu::BufferAddress,
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &wgpu::vertex_attr_array![
@@ -204,12 +204,12 @@ impl UiPass {
                             2 => Float32x4,
                             3 => Uint32,
                         ],
-                    }],
+                    })],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: "fs_main",
+                    entry_point: Some("fs_main"),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: color_format,
                         blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -225,7 +225,7 @@ impl UiPass {
                 // Глубины нет: проход идёт после того, как уровень уже блитнут в кадр.
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache: crate::level::gpu::pipeline_cache(device).as_deref(),
             })
         });
@@ -563,14 +563,14 @@ fn write_image(queue: &wgpu::Queue, texture: &wgpu::Texture, image: &DecodedText
         depth_or_array_layers: 1,
     };
     queue.write_texture(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
         &image.rgba,
-        wgpu::ImageDataLayout {
+        wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(image.width.max(1) * 4),
             rows_per_image: Some(image.height.max(1)),

@@ -410,6 +410,7 @@ impl GpuLevel {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.color.view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(CLEAR_COLOR),
                         store: wgpu::StoreOp::Store,
@@ -424,6 +425,7 @@ impl GpuLevel {
                     stencil_ops: None,
                 }),
                 occlusion_query_set: None,
+                multiview_mask: None,
                 timestamp_writes: None,
             });
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -509,6 +511,7 @@ impl GpuLevel {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: frame.color,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(if curtain {
                             CURTAIN_COLOR
@@ -520,6 +523,7 @@ impl GpuLevel {
                 })],
                 depth_stencil_attachment: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
                 timestamp_writes: None,
             });
         if !curtain {
@@ -555,6 +559,7 @@ impl GpuLevel {
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                             view: frame.color,
                             resolve_target: None,
+                            depth_slice: None,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Load,
                                 store: wgpu::StoreOp::Store,
@@ -562,6 +567,7 @@ impl GpuLevel {
                         })],
                         depth_stencil_attachment: None,
                         occlusion_query_set: None,
+                        multiview_mask: None,
                         timestamp_writes: None,
                     });
                 ui.draw(&mut pass);
