@@ -111,11 +111,54 @@ impl GameScene {
         Some(grid)
     }
 
-    /// Маршрут от бойца к объекту по сетке `grid`: подход [`Self::object_use_goal_on`] и спуск волны, как у клика.
-    fn route_on(&self, grid: &SealedGrid, actor_hex: usize, target: &str) -> Option<Vec<usize>> {
-        let goal = self.object_use_goal_on(grid, actor_hex, target)?;
+    /// Ближайшая дверь на кратчайшем пути к `target` по сетке `grid` (двери, где `open_it` — «да», в ней открыты). Путь из досягаемой бойцом области к цели обязан войти в клетку одной из этих дверей: копия отличается от настоящей сетки только рёбрами дверных клеток. Поэтому кандидат — клетка двери рядом с гексом, до которого боец дойдёт по НАСТОЯЩЕЙ сетке; длина пути через неё = шаги до соседнего гекса + 1 + волна копии от клетки двери до подхода к цели; берётся самая короткая (при равенстве — меньшее имя).
+    /// Клетки маршрута не сканируются нарочно: спуск волны (`sub_55A720`, [`PassField::path_to`]) рёбер не читает и бывает, что шагает мимо клетки двери сквозь угол стены (на h_house путь к `cartonbox_01` из комнаты `door4` обходит обе дверные клетки).
+    fn first_door_toward(
+        &self,
+        grid: &SealedGrid,
+        doors: &HashMap<(usize, usize), String>,
+        open_it: impl Fn(&str) -> bool,
+        actor_hex: usize,
+        target: &str,
+    ) -> Option<DoorStep> {
+        let sealed = self.world.sealed_grid.as_ref()?;
         let occupancy = self.occupancy_by_hex();
-        PassField::compute(grid, actor_hex, occupant_lookup(&occupancy)).path_to(grid, goal)
+        let here = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
+        let mut cells: Vec<(&(usize, usize), &String)> = doors.iter().collect();
+        cells.sort();
+        let mut best: Option<(u32, String, usize)> = None;
+        for (&(x, y), name) in cells {
+            if !open_it(name) {
+                continue;
+            }
+            let Some(cell_hex) = sealed.index(x, y) else {
+                continue;
+            };
+            let Some((near_steps, near)) = (0..6)
+                .filter_map(|direction| hex::neighbour(x, y, direction))
+                .filter(|cell| !doors.contains_key(cell))
+                .filter_map(|(nx, ny)| sealed.index(nx, ny))
+                .filter_map(|near| here.distance(near).map(|steps| (steps, near)))
+                .min()
+            else {
+                continue;
+            };
+            let Some(goal) = self.object_use_goal_on(grid, cell_hex, target) else {
+                continue;
+            };
+            let beyond = PassField::compute(grid, cell_hex, occupant_lookup(&occupancy));
+            let Some(rest) = beyond.distance(goal) else {
+                continue;
+            };
+            let total = near_steps + 1 + rest;
+            let better = best.as_ref().is_none_or(|(best_total, best_name, _)| {
+                (total, name.as_str()) < (*best_total, best_name.as_str())
+            });
+            if better {
+                best = Some((total, name.clone(), near));
+            }
+        }
+        best.map(|(_, name, goal)| DoorStep::Door { name, goal })
     }
 
     /// Следующий шаг цепочки бойца `actor` к объекту `target` (план — в доке модуля). `None` — цели нет и сквозь все двери.
@@ -133,28 +176,17 @@ impl GameScene {
         if doors.is_empty() {
             return None;
         }
-        let openable =
-            self.grid_with_doors_open(&doors, |name| self.actor_can_open_door(actor, name))?;
-        let route = match self.route_on(&openable, actor_hex, target) {
-            Some(route) => route,
-            None => {
-                let all = self.grid_with_doors_open(&doors, |_| true)?;
-                self.route_on(&all, actor_hex, target)?
-            }
-        };
-        let sealed = self.world.sealed_grid.as_ref()?;
-        let mut before = actor_hex;
-        for &hex in &route {
-            if let Some(name) = sealed.coords(hex).and_then(|cell| doors.get(&cell)) {
-                return Some(DoorStep::Door {
-                    name: name.clone(),
-                    goal: before,
-                });
-            }
-            before = hex;
+        let can_open = |name: &str| self.actor_can_open_door(actor, name);
+        let openable = self.grid_with_doors_open(&doors, can_open)?;
+        if self
+            .object_use_goal_on(&openable, actor_hex, target)
+            .is_some()
+        {
+            return self.first_door_toward(&openable, &doors, can_open, actor_hex, target);
         }
-        // Маршрут без закрытых дверей при недостижимой цели — расхождение занятости, не дверь: идти некуда.
-        None
+        let all = self.grid_with_doors_open(&doors, |_| true)?;
+        self.object_use_goal_on(&all, actor_hex, target)?;
+        self.first_door_toward(&all, &doors, |_| true, actor_hex, target)
     }
 
     /// Начать цепочку с клика по объекту `target`, недостижимому обычным подходом. `false` — пути нет и сквозь двери (вызывающий отвечает прежним `gf_out_of_rng`).
