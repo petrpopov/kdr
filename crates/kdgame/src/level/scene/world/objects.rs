@@ -146,12 +146,34 @@ impl GameScene {
         }
         // Подход перед вскрытием — слот 1 `ObjectUseManager` (`sub_568640`): волна по клеткам объекта, минимум `sub_55C9E0`, путь `sub_55C2E0`, ходьба `sub_5AD870(hero, path, 0x8FBB)` — та же маска, что у приказа идти и подхода к собеседнику. Вскрытие — слот 2 (`sub_567E20`), гейт мудрости `sub_566F50` тоже там, поэтому срабатывает ПО ПРИБЫТИИ, а не в клике (как `Entity::Accept` ждёт конца подхода к телу).
         let Some(goal) = self.object_use_goal(actor_hex, &name) else {
+            // YOLO «открывать двери по пути» {ОТСТ решение порта}: цель за закрытыми дверями — боец идёт открывать их сам ([`Self::start_door_chain`]). Пути нет и сквозь двери — прежний отказ.
+            if yolo_on(crate::core::config::YOLO_OPEN_DOORS_ON_WAY_KEY)
+                && self.start_door_chain(actor_number, &name)
+            {
+                return true;
+            }
             eprintln!(
                 "kdrport level {level_name}: object {name:?} is unreachable from hex {actor_hex} -- \
                  the wave reached none of its cells (sub_55C9E0), gf_out_of_rng"
             );
             self.post_str_res("gf_out_of_rng");
             return true;
+        };
+        self.approach_and_use_object(actor_number, &name, goal, Some(hex), None)
+    }
+
+    /// Подход и вскрытие — хвост [`Self::use_object_at_cursor`] после выбора клетки `goal`: слот 1 `ObjectUseManager` (`sub_568640`) — путь `sub_55C2E0` и ходьба `sub_5AD870(hero, path, 0x8FBB)`, та же маска, что у приказа идти; слот 2 (`sub_567E20`) — по прибытии ([`Self::finish_object_use`]), а если боец уже в клетке — сразу. `use_hex` — гекс объекта для переключения створки (`None` — гекс размещения). `chain` — цель YOLO-цепочки «открывать двери по пути», к которой боец пойдёт после этой двери ([`Self::pump_door_chain`]); у обычного клика `None`. Ответ — съеден ли клик (`false` — отказ гейта при вскрытии на месте).
+    pub(in crate::level::scene) fn approach_and_use_object(
+        &mut self,
+        actor_number: usize,
+        name: &str,
+        goal: usize,
+        use_hex: Option<usize>,
+        chain: Option<String>,
+    ) -> bool {
+        let level_name = self.level.name.clone();
+        let Some(actor_hex) = self.try_body(actor_number).map(|body| body.hex) else {
+            return false;
         };
         let route = self.world.sealed_grid.as_ref().and_then(|sealed| {
             let occupancy = self.occupancy_by_hex();
@@ -172,17 +194,22 @@ impl GameScene {
                 );
                 self.approaches.object = Some(PendingObjectUse {
                     actor: actor_number,
-                    name: name.clone(),
+                    name: name.to_owned(),
                     goal_hex: goal,
+                    chain,
                 });
             }
             // Клик съеден всегда: под курсором объект, дальше решает прибытие.
             return true;
         }
         // Боец уже в намеченной клетке: ходьбы нет (`sub_568640` вернул бы ноль — `sub_55CB60`/пустой путь), слот 2 `sub_567E20` срабатывает сразу.
-        let (landed, storebox_opened) = self.apply_object_use(&name, actor_number, hex);
+        let hex = use_hex.or_else(|| self.object_hex(name)).unwrap_or(goal);
+        let (landed, storebox_opened) = self.apply_object_use(name, actor_number, hex);
         if storebox_opened {
-            self.open_storebox_window(&name);
+            self.open_storebox_window(name);
+        }
+        if let Some(target) = chain {
+            self.arm_door_chain(actor_number, name, target, landed);
         }
         landed
     }
@@ -195,7 +222,17 @@ impl GameScene {
         actor_hex: usize,
         name: &str,
     ) -> Option<usize> {
-        let sealed = self.world.sealed_grid.as_ref()?;
+        self.object_use_goal_on(self.world.sealed_grid.as_ref()?, actor_hex, name)
+    }
+
+    /// [`Self::object_use_goal`] по ЗАДАННОЙ сетке: YOLO «открывать двери по пути» спрашивает подход на копии сетки с открытыми дверями ([`Self::door_chain_step`]). Кандидаты те же, волна — по `sealed`.
+    #[must_use]
+    pub(in crate::level::scene) fn object_use_goal_on(
+        &self,
+        sealed: &SealedGrid,
+        actor_hex: usize,
+        name: &str,
+    ) -> Option<usize> {
         let mut candidates: Vec<usize> = Vec::new();
         // Клетки платформы лифта ПРОХОДИМЫ, поэтому подход юза ведёт НА них, а не на соседнюю, как у запечатанной двери. Иначе боец стоял бы РЯДОМ, платформа уезжала без него. Боец на платформе получает пустой маршрут и юзает на месте.
         if let Some(group) = self.objects.lift_cells.group(&name.to_ascii_lowercase()) {
@@ -320,7 +357,7 @@ impl GameScene {
     }
 
     /// `sub_56CD00`: объект текущего уровня есть в `scripts/pol/sscene_obj.txt`?
-    fn scripted_use(&self, name: &str) -> bool {
+    pub(in crate::level::scene) fn scripted_use(&self, name: &str) -> bool {
         self.level
             .assets
             .read_bytes(crate::logic::objects::SSCENE_OBJ_PATH)
@@ -569,30 +606,8 @@ impl GameScene {
             strings,
             ..
         } = *ctx;
-        // Гейт `sub_566F50` — единственное между кликом и `Entity::Toggle`. Входы: `usekey` из записи `.mllev` (`+36` вида `sub_4315D0`), `usewisdom` (`+60`), ключи и мудрость актёра. Правило «любое размещение этого имени» то же, что у подписи `use` выше, по той же причине: реестр записей оригинала ключован именем.
-        let use_key = level_objects
-            .by_name(name)
-            .find_map(|object| object.use_key.as_deref())
-            .map(str::to_owned);
-        // `-1` — «записи с этим именем нет вовсе» у `sub_5232B0`, ветка `js` гейта. ПЕРВЫЙ, не максимум: `sub_4315D0` → `sub_42D340` — `lower_bound` по контейнеру с ключом-именем, оригинал читает первую запись под именем. На шипнутых данных дубликаты согласны (`door_1` у `cybercenter` дважды, оба `150`), так что это правило tie-break, не смена поведения.
-        let use_wisdom = level_objects
-            .by_name(name)
-            .map(|object| object.use_wisdom)
-            .next()
-            .unwrap_or(-1);
-        let verdict = doors::use_permission(
-            doors.was_used(name),
-            use_key.as_deref(),
-            use_wisdom,
-            actor
-                .inventory
-                .iter_items()
-                .filter_map(|(slot, item)| match item {
-                    carried::Carried::Key(key) => Some((slot, key.as_str())),
-                    _ => None,
-                }),
-            actor_wisdom,
-        );
+        let (verdict, use_key, use_wisdom) =
+            Self::use_verdict(doors, level_objects, actor, actor_wisdom, name);
         let mut posted: Vec<String> = Vec::new();
         let mut say = |key: &str| {
             posted.push(str_res::format1(strings.get(key), actor_name));
@@ -617,6 +632,41 @@ impl GameScene {
             verdict,
             use_key,
         })
+    }
+
+    /// Вердикт гейта `sub_566F50` для тела `actor` и объекта `name` без побочек: ответ, `usekey` и `usewisdom` записи. Общий для клика ([`Self::check_use_permission`]) и для плана YOLO «открывать двери по пути» ([`Self::actor_can_open_door`]) — одна проверка, а не две копии.
+    pub(in crate::level::scene) fn use_verdict(
+        doors: &doors::Doors,
+        level_objects: &objects::LevelObjects,
+        actor: &PopulationPlacement,
+        actor_wisdom: i32,
+        name: &str,
+    ) -> (doors::UseVerdict, Option<String>, i32) {
+        // Гейт `sub_566F50` — единственное между кликом и `Entity::Toggle`. Входы: `usekey` из записи `.mllev` (`+36` вида `sub_4315D0`), `usewisdom` (`+60`), ключи и мудрость актёра. Правило «любое размещение этого имени» то же, что у подписи `use` выше, по той же причине: реестр записей оригинала ключован именем.
+        let use_key = level_objects
+            .by_name(name)
+            .find_map(|object| object.use_key.as_deref())
+            .map(str::to_owned);
+        // `-1` — «записи с этим именем нет вовсе» у `sub_5232B0`, ветка `js` гейта. ПЕРВЫЙ, не максимум: `sub_4315D0` → `sub_42D340` — `lower_bound` по контейнеру с ключом-именем, оригинал читает первую запись под именем. На шипнутых данных дубликаты согласны (`door_1` у `cybercenter` дважды, оба `150`), так что это правило tie-break, не смена поведения.
+        let use_wisdom = level_objects
+            .by_name(name)
+            .map(|object| object.use_wisdom)
+            .next()
+            .unwrap_or(-1);
+        let verdict = doors::use_permission(
+            doors.was_used(name),
+            use_key.as_deref(),
+            use_wisdom,
+            actor
+                .inventory
+                .iter_items()
+                .filter_map(|(slot, item)| match item {
+                    carried::Carried::Key(key) => Some((slot, key.as_str())),
+                    _ => None,
+                }),
+            actor_wisdom,
+        );
+        (verdict, use_key, use_wisdom)
     }
 
     /// Ключ расходуется, успех объявляется строками: дописывает их в `posted`.
@@ -1008,6 +1058,8 @@ pub(in crate::level::scene) struct PendingObjectUse {
     pub(in crate::level::scene) name: String,
     /// Клетка, до которой надо дойти ([`GameScene::object_use_goal`]): соседняя с клетками зарегистрированного объекта или клетка размещения (незарегистрированный). Подход состоялся, только если боец дошёл именно до неё.
     pub(in crate::level::scene) goal_hex: usize,
+    /// YOLO «открывать двери по пути» {ОТСТ решение порта}: этот подход — к ДВЕРИ на пути к объекту `chain`; дверь открылась — цепочка идёт дальше ([`GameScene::pump_door_chain`]). У обычного клика `None`.
+    pub(in crate::level::scene) chain: Option<String>,
 }
 
 /// Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): рабочая копия полки одного контейнера. Заводится хвостом вскрытия (`sub_5729A0`); остаток возвращается в [`crate::logic::container_shelves`] при следующем вскрытии, закрытии экрана и сохранении; пока жив, нижняя полка листа персонажа показывает его, а не пол.

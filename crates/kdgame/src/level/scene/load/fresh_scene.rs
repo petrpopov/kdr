@@ -741,6 +741,7 @@ impl GameScene {
             treatment: None,
             shipment: None,
             object: None,
+            door_chain: None,
         }
     }
 

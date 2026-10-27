@@ -120,6 +120,7 @@
 - [`port.yolo.hide_ai_brawl`](yolo.md#portyolohide_ai_brawl) — Не показывать бой ИИ с ИИ
 - [`port.yolo.pathfinding`](yolo.md#portyolopathfinding) — Алгоритм поиска пути
 - [`port.yolo.close_open_doors`](yolo.md#portyoloclose_open_doors) — Закрывать открытые двери
+- [`port.yolo.open_doors_on_way`](yolo.md#portyoloopen_doors_on_way) — Открывать двери по пути
 - [`port.yolo.script_doors_no_wait`](yolo.md#portyoloscript_doors_no_wait) — Не ждать скриптовых дверей
 - [`port.yolo.door_speed`](yolo.md#portyolodoor_speed) — Скорость дверей, %
 - [`port.yolo.board_trams`](yolo.md#portyoloboard_trams) — Возможность ездить в трамвае

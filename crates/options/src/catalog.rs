@@ -141,6 +141,7 @@ pub fn section(key: &str) -> &'static str {
             | "port.yolo.hide_ai_brawl"
             | "port.yolo.pathfinding" => "Бой",
             "port.yolo.close_open_doors"
+            | "port.yolo.open_doors_on_way"
             | "port.yolo.script_doors_no_wait"
             | "port.yolo.door_speed"
             | "port.yolo.board_trams"
@@ -564,6 +565,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.object_labels", G::Yolo, Basic, K::Bool, D::Int(0),
         "Подписи объектов по Tab", "Пока зажат Tab, подписаны двери, пульты, хранилища и лифты: заперто ли и что нужно, чтобы открыть. Нужные сюжету — голубым.",
         "Ключ порта: у оригинала Tab подписывает только сущности со слотом 21 = sub_443F20 (RealEntity, Person, Vehicle; обход sub_401950); двери и пульты — DynObject без этого слота. «Сюжет» — объект из sscene_obj.txt карты или из on_use(...) кампании. Читает level::scene::ui::object_labels."),
+    p("port.yolo.open_doors_on_way", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Открывать двери по пути", "Щелчок по шкафу за закрытой дверью: персонаж сам открывает двери по пути. Перед дверью, которую открыть не может, останавливается.",
+        "Ключ порта: у оригинала подход ObjectUseManager (sub_568640) ищет клетку волной (sub_55C9E0), закрытая дверь — стена (рёбра 100, sub_437170), клик кончается gf_out_of_rng. С галкой каждая дверь открывается обычным использованием (sub_567E20: гейт ключа и мудрости sub_566F50, расход ключа, строки); в бою ходьба тратит ОД как обычно. Читает level::scene::world::door_chain."),
     p("port.yolo.pathfinding", G::Yolo, Basic, K::Choice(PATHFINDING_MODES), D::Int(0),
         "Алгоритм поиска пути", "Другие способы дают путь той же длины, но другой формы.",
         "Ключ порта: у оригинала один способ (sub_55A080 + sub_55A720). Проверка в коде — logic::path::PathAlgo::configured()."),
@@ -772,6 +776,7 @@ fn display_order(key: &str) -> usize {
         "port.yolo.hide_ai_brawl",
         "port.yolo.pathfinding",
         "port.yolo.close_open_doors",
+        "port.yolo.open_doors_on_way",
         "port.yolo.script_doors_no_wait",
         "port.yolo.door_speed",
         "port.yolo.board_trams",

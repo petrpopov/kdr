@@ -14,6 +14,8 @@ pub(in crate::level::scene) struct PendingApproaches {
     pub(in crate::level::scene) shipment: Option<PendingShipment>,
     /// То же для ОБЪЕКТА карты: `ObjectUseManager` слот 1 (`sub_568640`) строит подход, слот 2 (`sub_567E20`) ждёт прибытия ([`GameScene::finish_object_use`]).
     pub(in crate::level::scene) object: Option<PendingObjectUse>,
+    /// YOLO «открывать двери по пути»: дверь на пути открылась, боец пойдёт дальше, когда ввод освободится ([`GameScene::pump_door_chain`]).
+    pub(in crate::level::scene) door_chain: Option<DoorChain>,
 }
 
 impl PendingApproaches {

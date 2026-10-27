@@ -1262,3 +1262,4 @@ fn monitor_point_of(scene: &mut GameScene, body: usize) -> (i32, i32) {
     }
     panic!("панель {panel} не находится на экране");
 }
+mod door_chain;
