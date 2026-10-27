@@ -1329,6 +1329,10 @@ impl GameScene {
                     self.level.name, pending.goal_hex
                 );
             }
+            // YOLO «открывать двери по пути»: дверь на пути открылась — цепочка ждёт конца створки и идёт дальше.
+            if let Some(target) = pending.chain {
+                self.arm_door_chain(actor, &pending.name, target, landed);
+            }
         }
     }
 }

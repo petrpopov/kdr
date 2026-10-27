@@ -181,6 +181,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_QUIET_QUESTS_KEY`] — YOLO: квестовый разговор по щелчку на персонаже идёт без реплик, в ленту пишется строка о квесте (`0`: реплики показываются, как в оригинале);
 /// * [`YOLO_SKIP_CUTSCENES_KEY`] — YOLO: Esc во время катсцены `sscene` проматывает её до конца с тем же исходом (`0`: Esc в катсцене только закрывает реплику, как в оригинале);
 /// * [`YOLO_CLOSE_OPEN_DOORS_KEY`] — YOLO: щелчок «использовать» по створке открытой двери закрывает её (`0`: над открытой дверью курсор-стрелка, щелчок ничего не делает, как в оригинале);
+/// * [`YOLO_OPEN_DOORS_ON_WAY_KEY`] — YOLO: щелчок по объекту за закрытыми дверями ведёт бойца открывать двери на пути (`0`: «Вне пределов досягаемости», как в оригинале);
 /// * [`YOLO_BUY_TO_BACKPACK_KEY`] — YOLO: купленное ложится сразу в рюкзак покупателя, если там есть место (`0`: на прилавок, как в оригинале);
 /// * [`YOLO_AUTO_SORT_KEY`] — YOLO: предмет с земли или от торговца укладывает рюкзак плотно и склеивает обоймы, в том числе когда без перекладки места нет (`0`: как в оригинале);
 /// * [`YOLO_MODERN_EXPLOSIONS_KEY`] — YOLO: взрывы рисуются через буферы эффектов — дым ложится одним слоем, края облака мягкие, огонь не выгорает в белый (`0`: как в оригинале);
@@ -242,6 +243,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_SKIP_CUTSCENES_KEY, Setting::Int(0)),
     (YOLO_QUIET_QUESTS_KEY, Setting::Int(0)),
     (YOLO_CLOSE_OPEN_DOORS_KEY, Setting::Int(0)),
+    (YOLO_OPEN_DOORS_ON_WAY_KEY, Setting::Int(0)),
     (YOLO_BUY_TO_BACKPACK_KEY, Setting::Int(0)),
     (YOLO_AUTO_SORT_KEY, Setting::Int(0)),
     (YOLO_SORT_HOTKEY_KEY, Setting::Int(0)),
@@ -405,6 +407,8 @@ pub const YOLO_QUIET_QUESTS_KEY: &str = "port.yolo.quiet_quests";
 pub const YOLO_SKIP_CUTSCENES_KEY: &str = "port.yolo.skip_cutscenes";
 /// Ключ порта: YOLO «закрывать открытые двери щелчком», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::open_door_refuses_use`.
 pub const YOLO_CLOSE_OPEN_DOORS_KEY: &str = "port.yolo.close_open_doors";
+/// Ключ порта: YOLO «открывать двери по пути», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::start_door_chain`.
+pub const YOLO_OPEN_DOORS_ON_WAY_KEY: &str = "port.yolo.open_doors_on_way";
 /// Ключ порта: YOLO «покупка сразу в рюкзак», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::trade_buy`.
 pub const YOLO_BUY_TO_BACKPACK_KEY: &str = "port.yolo.buy_to_backpack";
 /// Ключ порта: YOLO «автосортировка рюкзака», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и [`crate::logic::backpack_pack`].
