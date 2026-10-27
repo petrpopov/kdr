@@ -272,6 +272,11 @@ impl Scene for FilmScene {
         }
     }
 
+    /// Ролик — холст 1:1 в пикселях окна по центру, без увеличения (решение владельца, {ОТСТ}: родные ролики 640×320…800×600 не растягиваются, пока их не перерисовали в большем размере). {ДИЗ `sub_4BD1C0`} оригинал кладёт кадр 1:1 в поверхность 800×600 ([`VideoWidget::new_letterboxed`]); окна больше у него не было. Окно меньше холста — вписывается вниз.
+    fn presentation(&self) -> skin_ui::scene::CanvasPresentation {
+        skin_ui::scene::CanvasPresentation::Native
+    }
+
     fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
         let mut canvas = Canvas::new(
             crate::core::consts::CANVAS_WIDTH,

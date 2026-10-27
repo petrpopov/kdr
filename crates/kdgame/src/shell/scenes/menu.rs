@@ -514,6 +514,10 @@ pub(crate) fn menu_presentation(
 impl Scene for MenuScene {
     /// Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный ([`crate::core::config::MENU_BLUR_KEY`], `0` — чёрные поля). Второй выбор владельца: показывать меню в родном размере 100% по центру, как экран загрузки ([`crate::core::config::MENU_NATIVE_KEY`], `0` — целым множителем на всё окно, как было). {ДИЗ} оригинал окна не знал: `sub_46BCE0` закрепляет 800×600 и меню всегда 1:1.
     fn presentation(&self) -> skin_ui::scene::CanvasPresentation {
+        // Поверх меню идёт ролик видеотеки — его способ вывода (1:1, [`FilmScene`]), а не меню.
+        if let Some(film) = &self.film {
+            return film.presentation();
+        }
         crate::core::config::with_registry(menu_presentation)
     }
 

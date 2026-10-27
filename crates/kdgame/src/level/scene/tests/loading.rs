@@ -1718,6 +1718,20 @@ fn the_held_loading_frame_gets_a_blurred_backdrop_only_when_the_key_is_on() {
     assert_eq!(frame.quads.len(), 1);
 }
 
+/// Ролик на уровне — 1:1 в пикселях поверхности по центру (решение владельца): холст 800×600 при
+/// окне 1280×800 логических и множителе 2 (поверхность 2560×1600) занимает 800×600 физических,
+/// то есть 400×300 логических со смещением 440×250; прежнее вписывание растягивало его на всё окно.
+#[test]
+fn the_movie_frame_is_shown_one_to_one_in_surface_pixels() {
+    let canvas = Canvas::new(800, 600);
+    let frame = gpu_scene::movie_frame_ui(&mut None, &canvas, 1280, 800, 2);
+    assert_eq!(frame.quads.len(), 1);
+    assert_eq!(frame.quads[0].dst, [440, 250, 840, 550]);
+    // Окно меньше холста — вписывается вниз, без обрезки.
+    let small = gpu_scene::movie_frame_ui(&mut None, &canvas, 640, 400, 1);
+    assert_eq!(small.quads[0].dst, [53, 0, 586, 400]);
+}
+
 /// Кадр ролика как интерфейсный слой: байты RGBA те же, что давала перекладка по пикселю; тот же кадр подряд отдаёт ТОТ ЖЕ `Arc` картинки (проход не заливает его заново), другой — новый.
 #[test]
 fn the_movie_frame_layer_keeps_its_bytes_and_reuses_an_unchanged_picture() {
@@ -1727,7 +1741,7 @@ fn the_movie_frame_layer_keeps_its_bytes_and_reuses_an_unchanged_picture() {
         *pixel = (i * 17 % 256) << 24 | (i * 29 % 256) << 16 | (i * 53 % 256) << 8 | (i * 97 % 256);
     }
     let mut cache = None;
-    let first = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600);
+    let first = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600, 1);
     let expected: Vec<u8> = canvas
         .px
         .iter()
@@ -1741,13 +1755,13 @@ fn the_movie_frame_layer_keeps_its_bytes_and_reuses_an_unchanged_picture() {
         })
         .collect();
     assert_eq!(first.textures[0].image.rgba, expected);
-    let again = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600);
+    let again = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600, 1);
     assert!(std::sync::Arc::ptr_eq(
         &first.textures[0].image,
         &again.textures[0].image
     ));
     canvas.px[7] ^= 0x0001_0000;
-    let changed = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600);
+    let changed = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600, 1);
     assert!(!std::sync::Arc::ptr_eq(
         &first.textures[0].image,
         &changed.textures[0].image

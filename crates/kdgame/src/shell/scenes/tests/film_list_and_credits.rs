@@ -285,6 +285,11 @@ fn a_double_click_on_a_row_plays_that_film_without_touching_ok() {
         "двойной клик обязан УВЕСТИ на проигрыватель, а не оставить список"
     );
     assert_eq!(
+        menu.presentation(),
+        skin_ui::scene::CanvasPresentation::Native,
+        "пока идёт ролик, меню выводится способом ролика: 1:1 без увеличения"
+    );
+    assert_eq!(
         menu.film_list_selection(),
         Some(1),
         "и играет именно выбранная строка: выбор при подъёме плёнки не трогается"

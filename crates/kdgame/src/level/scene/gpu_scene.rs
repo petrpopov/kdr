@@ -628,9 +628,13 @@ impl GameScene {
         // Собирается здесь по той же причине заимствования: `&mut self.world.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
         let interface_overlay = match (film_frame, self.shell.loading_hold.as_ref()) {
             // HiDPI: оба слоя в логическом холсте; умножение квадов — в ui_pass.
-            (Some(canvas), _) => {
-                movie_frame_ui(&mut self.shell.movie_ui_cache, &canvas, ui_w, ui_h)
-            }
+            (Some(canvas), _) => movie_frame_ui(
+                &mut self.shell.movie_ui_cache,
+                &canvas,
+                ui_w,
+                ui_h,
+                self.input.ui_scale,
+            ),
             // Экран загрузки ещё в списке форм: он и есть весь интерфейс кадра, лёг туда же, куда его показывал экран загрузки.
             (None, Some(hold)) => loading_frame_ui(hold.canvas(), ui_w, ui_h, self.input.ui_scale),
             (None, None) => self.interface_overlay(ui_w, ui_h),
@@ -887,7 +891,8 @@ impl Scene for DiagnosticScene {
     }
 }
 
-/// Кадр сюжетного ролика как интерфейсный слой: ОДИН непрозрачный quad на весь кадр окна с сохранением пропорций (`VideoWidget::fit`: ролики шипнуты и 4:3, и 2:1), поверх занавеса.
+/// Кадр сюжетного ролика как интерфейсный слой: ОДИН непрозрачный quad поверх занавеса, холст ролика 1:1 в пикселях ПОВЕРХНОСТИ по центру (решение владельца, {ОТСТ}: родные ролики не растягиваются, пока их не перерисовали в большем размере; тот же вьюпорт, что у [`skin_ui::scene::CanvasPresentation::Native`]). Окно меньше холста — вписывается вниз. Прежде холст растягивался дробно на всё окно (`VideoWidget::fit`).
+/// `width`/`height` — логический холст интерфейса, `ui_scale` — его множитель к пикселям поверхности.
 /// Текстура ЭФЕМЕРНАЯ (`super::ui_pass::EPHEMERAL_KEY_PREFIX`): контент свой каждый кадр, слот кеша один — иначе плеер застрял бы на первом кадре.
 /// Не общий путь «CPU-канвас на GPU-сцену»: такой слой у уровня один — плёнка в [`ShellState::movie`].
 pub(in crate::level::scene) fn movie_frame_ui(
@@ -895,9 +900,18 @@ pub(in crate::level::scene) fn movie_frame_ui(
     canvas: &Canvas,
     width: u32,
     height: u32,
+    ui_scale: u32,
 ) -> crate::level::ui::UiFrame {
-    let (x, y, w, h) = skin_ui::scene::VideoWidget::fit(true, width, height, canvas.w, canvas.h);
-    let dst = [x as i32, y as i32, (x + w) as i32, (y + h) as i32];
+    let scale = ui_scale.max(1);
+    let viewport =
+        skin_ui::window::native_viewport((width * scale, height * scale), (canvas.w, canvas.h));
+    let to_ui = |pixels: u32| (pixels / scale) as i32;
+    let dst = [
+        to_ui(viewport.x),
+        to_ui(viewport.y),
+        to_ui(viewport.x + viewport.width),
+        to_ui(viewport.y + viewport.height),
+    ];
     // Ролик идёт 25 кадров в секунду, а интерфейс собирается чаще: тот же кадр не перекладывается и не заливается заново (`UiPass::set_frame` узнаёт тот же `Arc` картинки).
     if let Some(held) = cache
         .as_ref()

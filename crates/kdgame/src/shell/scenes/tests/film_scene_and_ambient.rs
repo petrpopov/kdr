@@ -17,6 +17,20 @@ fn film_scene_switches_when_queue_drains() {
     ));
 }
 
+/// Ролик выводится 1:1 в пикселях окна, без целого множителя меню (решение владельца).
+#[test]
+fn a_film_is_presented_one_to_one() {
+    let _audio = crate::test_support::audio_singleton();
+    let film = FilmScene::from_clips(
+        vec![FilmClip::playing(Box::new(OneFrame), None)],
+        SceneNode::Canvas(Box::new(EmptyScene)),
+    );
+    assert_eq!(
+        film.presentation(),
+        skin_ui::scene::CanvasPresentation::Native
+    );
+}
+
 #[test]
 fn deferred_film_target_is_created_once_only_after_the_final_film() {
     let _audio = crate::test_support::audio_singleton();
