@@ -119,6 +119,10 @@ fn smoke_position_is_analytic_in_age() {
             start[index].position, origin,
             "при возрасте 0 частица в источнике"
         );
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "ось индексирует четыре массива сразу"
+        )]
         for axis in 0..3 {
             // Скорость частицы — из её же смещения за первую секунду: d(1) = v + a/2.
             let a = params.acceleration[axis];
