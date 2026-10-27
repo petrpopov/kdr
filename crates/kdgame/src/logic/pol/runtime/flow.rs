@@ -180,6 +180,17 @@ impl PolRuntime {
         self.pump();
     }
 
+    /// Состав отряда сменился мимо глаголов скрипта: повторное вступление по разговору
+    /// (`sub_5C6BF0`) или кнопка «выгнать» (`sub_589E10`). У оригинала оба пути идут через
+    /// `sub_5287F0` (стороны 4/8), и `hero(X)` следит за этим событием состава, а не за глаголом
+    /// `add_hero`/`remove_hero` {ВЫВ по `apply_hero_verb`}. Без этого вернувшийся по разговору
+    /// герой не считался в `hero(X)` до следующего входа на карту (длинная концовка ВЗ
+    /// `delichi_death_b` требует пятерых героев в отряде).
+    pub fn hero_membership(&mut self, sys_name: &str, in_squad: bool) {
+        self.registry.set_hero(sys_name, in_squad);
+        self.pump();
+    }
+
     /// Объект использован. ≙ `ONUSE_SIGNAL`, `kind=2`.
     /// `what` — имя объекта из документа уровня, `who` — `sys_name` использовавшего тела
     /// (второй аргумент сигнала, [`super::signal::SignalSpec::who`](crate::logic::pol::signal::SignalSpec::who)).

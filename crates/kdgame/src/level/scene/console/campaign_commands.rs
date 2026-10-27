@@ -14,7 +14,7 @@ pub(super) const COMMANDS: &[Command] = &[
     Command {
         name: "trust",
         usage: "trust [N|+N|-N]",
-        help: "доверие Управления (счётчик trust, ВЗ): решает вариант концовки",
+        help: "доверие Управления (счётчик trust, ВЗ): решает развилку бунта на hover",
         run: trust,
     },
     Command {

@@ -808,6 +808,12 @@ fn a_hero_dismissed_by_the_button_can_be_taken_back_after_talking() {
         scene.try_body(index).expect("тело").team,
         squad::PLAYER_TEAM
     );
+    // Вернувшийся по разговору считается в `hero(X)` сразу, а не со следующего входа на карту.
+    assert_eq!(
+        crate::logic::pol::runtime::peek(|campaign| campaign.registry().is_hero("bartolomiu")),
+        Some(true),
+        "повторное вступление не подняло hero(bartolomiu)"
+    );
 
     scene.roster_set("bartolomiu", false);
     assert!(scene.squad_remove("bartolomiu"), "скриптовый уход");

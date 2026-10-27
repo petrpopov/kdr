@@ -473,7 +473,9 @@ impl GameScene {
                 // Экран героя закрывается ПЕРВЫМ: хвост `sub_589E10` гасит форму до смены стороны (vt-слоты 16/20/24 формы и `sub_58A140`).
                 self.open_screen(GameScreenState::None);
                 // Сущностная половина, реплики, роспись отряда и строка ленты — в [`Self::squad_remove`], порте `sub_5C71A0`.
-                self.squad_leave(&sys_id, true);
+                if self.squad_leave(&sys_id, true) {
+                    self.mirror_hero(&sys_id, false);
+                }
                 Some(SceneCmd::Redraw)
             }
             Answer::No => {

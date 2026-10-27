@@ -27,7 +27,9 @@ impl GameScene {
             return false;
         }
         if cannot_dismiss || self.recruit_ask(sys_id) != RecruitAsk::Asked {
-            self.squad_add(sys_id);
+            if self.squad_add(sys_id) {
+                self.mirror_hero(sys_id, true);
+            }
             return true;
         }
         if let Some(pending) = self.questions.recruit.as_mut() {
@@ -51,8 +53,20 @@ impl GameScene {
         };
         if pending.answer == Some(true) {
             use crate::logic::pol::world::ScriptWorld as _;
-            self.squad_add(&pending.sys_id);
+            if self.squad_add(&pending.sys_id) {
+                self.mirror_hero(&pending.sys_id, true);
+            }
         }
+    }
+
+    /// Состав отряда сменился мимо глагола скрипта — отразить в `hero(X)` кампании
+    /// ([`crate::logic::pol::runtime::PolRuntime::hero_membership`]). ⛔ Только вне кадра кампании:
+    /// `with` не реентерабелен, а скриптовые `add_hero`/`remove_hero` пишут `hero(X)` сами.
+    pub(in crate::level::scene) fn mirror_hero(&mut self, sys_id: &str, in_squad: bool) {
+        let assets = std::rc::Rc::clone(&self.level.assets);
+        crate::logic::pol::runtime::with(&assets, |campaign| {
+            campaign.hero_membership(sys_id, in_squad);
+        });
     }
 
     /// Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики
