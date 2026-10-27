@@ -223,6 +223,7 @@ pub const HELP: &[Help] = &[
     h("port.yolo.music_no_heavy", Now, ""),
     h("port.yolo.music_peace_only", Now, ""),
     h("port.yolo.object_labels", Now, ""),
+    h("port.yolo.open_doors_on_way", Now, ""),
     h("port.yolo.pathfinding", Now, ""),
     h("port.yolo.peace_hide_move_cost", Now, ""),
     h("port.yolo.push_ally", Now, ""),
