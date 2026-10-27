@@ -170,7 +170,7 @@ fn with_the_option_the_hero_stops_at_the_first_door_he_cannot_open() {
         &scene.body(hero).display_name,
     );
     assert!(
-        scene.debug_messages().iter().any(|line| *line == need_key),
+        scene.debug_messages().contains(&need_key),
         "игрок видит обычный отказ замка: {:?}",
         scene.debug_messages()
     );

@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 12622,
+  "entries": 12635,
   "distinct_addresses": 5388,
-  "distinct_symbols": 3673,
+  "distinct_symbols": 3678,
   "wired_false": 170,
   "verified_gold": 579,
-  "verified_test": 5643,
-  "verified_none": 6400,
+  "verified_test": 5647,
+  "verified_none": 6409,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1928,7 +1928,7 @@
   {
    "rva_fn": "sub_409FC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:836",
+   "at": "crates/kdgame/src/core/config.rs:840",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -3117,7 +3117,7 @@
   {
    "rva_fn": "sub_410060",
    "ours": "level::scene::world::objects::GameScene::settle_moving_objects",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:924",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:974",
    "role": "Кадровая доводка движения объектов — `sub_427EE0` из `Entity::UpdateAnims` (`sub_437120`) {ДИЗ}: анимация дошла до цели — объект переключает звук на конечный слот `sub_410060(4 − (фаза ≠ 0))`: 3 осел открытым, 4 закрытым",
    "verified": "none",
    "wired": true,
@@ -5617,7 +5617,7 @@
   {
    "rva_fn": "sub_427EE0",
    "ours": "level::scene::world::objects::GameScene::settle_moving_objects",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:924",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:974",
    "role": "Кадровая доводка движения объектов — `sub_427EE0` из `Entity::UpdateAnims` (`sub_437120`) {ДИЗ}: анимация дошла до цели — объект переключает звук на конечный слот `sub_410060(4 − (фаза ≠ 0))`: 3 осел открытым, 4 закрытым",
    "verified": "none",
    "wired": true,
@@ -5804,7 +5804,7 @@
   {
    "rva_fn": "sub_429C70",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:220",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -6014,7 +6014,7 @@
   {
    "rva_fn": "sub_42D340",
    "ours": "level::scene::world::objects::GameScene::cells_near_object_box",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:246",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:283",
    "role": "Третья ветка `sub_430560` {ДИЗ 0x430560}: имени нет ни в реестре `+44`, ни в `+68` — кандидаты все клетки, чей центр не дальше 2 м от габарита любого куска объекта (`sub_42D340` по имени, расстояние точки до коробки в 3D",
    "verified": "none",
    "wired": true,
@@ -6080,7 +6080,7 @@
   {
    "rva_fn": "sub_430560",
    "ours": "level::scene::world::objects::GameScene::cells_near_object_box",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:246",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:283",
    "role": "Третья ветка `sub_430560` {ДИЗ 0x430560}: имени нет ни в реестре `+44`, ни в `+68` — кандидаты все клетки, чей центр не дальше 2 м от габарита любого куска объекта (`sub_42D340` по имени, расстояние точки до коробки в 3D",
    "verified": "none",
    "wired": true,
@@ -6091,7 +6091,7 @@
   {
    "rva_fn": "sub_430560",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:220",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -7254,7 +7254,7 @@
    "ours": "logic::doors::Doors::is_passed_through",
    "at": "crates/kdgame/src/logic/world/doors/mod.rs:762",
    "role": "Дверь пройдена насквозь: открыта рукой/скриптом или выбита. Курсор и выбор мышью такой объект не предлагают для `use` ({ДИЗ `sub_567540`: подпись только у закрытого, `sub_436BC0` = `use && IsClosed`}) — клик по проёму ид",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_436BC0",
    "kind": "fn",
@@ -7450,7 +7450,7 @@
   {
    "rva_fn": "sub_437120",
    "ours": "level::scene::world::objects::GameScene::settle_moving_objects",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:924",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:974",
    "role": "Кадровая доводка движения объектов — `sub_427EE0` из `Entity::UpdateAnims` (`sub_437120`) {ДИЗ}: анимация дошла до цели — объект переключает звук на конечный слот `sub_410060(4 − (фаза ≠ 0))`: 3 осел открытым, 4 закрытым",
    "verified": "none",
    "wired": true,
@@ -7511,6 +7511,17 @@
    "wired": true,
    "cited_as": "sub_437170",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_437170",
+   "ours": "level::scene::world::door_chain",
+   "at": "crates/kdgame/src/level/scene/world/door_chain.rs:1",
+   "role": "YOLO «Открывать двери по пути» (`port.yolo.open_doors_on_way`) {ОТСТ решение порта}: у оригинала",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_437170",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -9751,7 +9762,7 @@
   {
    "rva_fn": "sub_444510",
    "ours": "level::scene::audio::death_strategies::GameScene::queue_sighting_voice",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:327",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:324",
    "role": "Поставить реплику видимости в очередь: у ОДНОГО тела в очереди не больше одной реплики. {ДИЗ sub_444510} у оригинала реакции на всех ставших видимыми звучат сразу через арбитраж приоритета: пока тело говорит, следующая е",
    "verified": "test",
    "wired": true,
@@ -9763,7 +9774,7 @@
    "rva_fn": "sub_444510",
    "ours": "level::scene::audio::death_strategies::GameScene::yolo_background_cue",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:266",
-   "role": "{ОТСТ решение владельца} YOLO: ползунки шанса фоновых реплик (lazy, приказ, промах) и «одна фоновая за раз». Множитель стоит на проценте клетки, перед броском `sub_445AD0`; остальной путь `sub_444510` не тронут. YOLO вык",
+   "role": "{ОТСТ решение владельца} Опции порта (вкладка «Звук», выключателя YOLO не спрашивают): ползунки шанса фоновых реплик (lazy, приказ, промах) и «одна фоновая за раз». Множитель стоит на проценте клетки, перед броском `sub_",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_444510",
@@ -10195,7 +10206,7 @@
    "rva_fn": "sub_445AD0",
    "ours": "level::scene::audio::death_strategies::GameScene::yolo_background_cue",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:266",
-   "role": "{ОТСТ решение владельца} YOLO: ползунки шанса фоновых реплик (lazy, приказ, промах) и «одна фоновая за раз». Множитель стоит на проценте клетки, перед броском `sub_445AD0`; остальной путь `sub_444510` не тронут. YOLO вык",
+   "role": "{ОТСТ решение владельца} Опции порта (вкладка «Звук», выключателя YOLO не спрашивают): ползунки шанса фоновых реплик (lazy, приказ, промах) и «одна фоновая за раз». Множитель стоит на проценте клетки, перед броском `sub_",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_445AD0",
@@ -10888,7 +10899,7 @@
   {
    "rva_fn": "sub_447440",
    "ours": "level::scene::audio::death_strategies::GameScene::queue_sighting_voice",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:327",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:324",
    "role": "Поставить реплику видимости в очередь: у ОДНОГО тела в очереди не больше одной реплики. {ДИЗ sub_444510} у оригинала реакции на всех ставших видимыми звучат сразу через арбитраж приоритета: пока тело говорит, следующая е",
    "verified": "test",
    "wired": true,
@@ -11419,7 +11430,7 @@
   {
    "rva_fn": "sub_448EA0",
    "ours": "level::scene::tactical::movement::ActiveMovement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1338",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1342",
    "role": "Нагрузка [`MovementState::active`]: какое размещение идёт и его живое [`crate::logic::movement::MovingBody`].",
    "verified": "none",
    "wired": true,
@@ -12046,7 +12057,7 @@
   {
    "rva_fn": "sub_449ED0",
    "ours": "level::scene::tactical::movement::ActiveMovement",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1338",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1342",
    "role": "Нагрузка [`MovementState::active`]: какое размещение идёт и его живое [`crate::logic::movement::MovingBody`].",
    "verified": "none",
    "wired": true,
@@ -13040,7 +13051,7 @@
   {
    "rva_fn": "sub_450130",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1394",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1398",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -13272,7 +13283,7 @@
   {
    "rva_fn": "sub_4507D0",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1394",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1398",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -17535,7 +17546,7 @@
   {
    "rva_fn": "sub_469750",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:667",
+   "at": "crates/kdgame/src/data/vfs.rs:666",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17546,7 +17557,7 @@
   {
    "rva_fn": "sub_46984E",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:667",
+   "at": "crates/kdgame/src/data/vfs.rs:666",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17557,7 +17568,7 @@
   {
    "rva_fn": "sub_4698EB",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:667",
+   "at": "crates/kdgame/src/data/vfs.rs:666",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -18364,7 +18375,7 @@
   {
    "rva_fn": "sub_46BF00",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:667",
+   "at": "crates/kdgame/src/data/vfs.rs:666",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -23678,7 +23689,7 @@
   {
    "rva_fn": "sub_480740",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:836",
+   "at": "crates/kdgame/src/core/config.rs:840",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -25967,7 +25978,7 @@
   {
    "rva_fn": "sub_48A730",
    "ours": "data::vfs::Assets::screen_file",
-   "at": "crates/kdgame/src/data/vfs.rs:286",
+   "at": "crates/kdgame/src/data/vfs.rs:285",
    "role": "Определение экрана `scripts/interface/<Name>.txt` — путь, который `sub_48A730` строит из собственного префикса `\"scripts/interface/\"` фабрики и суффикса `\".txt\"`. Разрешается через VFS-индекс, а не прямым соединением кат",
    "verified": "test",
    "wired": true,
@@ -26861,7 +26872,7 @@
   {
    "rva_fn": "sub_48EFE0",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:557",
+   "at": "crates/kdgame/src/core/config.rs:561",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -26883,7 +26894,7 @@
   {
    "rva_fn": "sub_48F03D",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:557",
+   "at": "crates/kdgame/src/core/config.rs:561",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -26905,7 +26916,7 @@
   {
    "rva_fn": "sub_48F080",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:580",
+   "at": "crates/kdgame/src/core/config.rs:584",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "none",
    "wired": true,
@@ -26927,7 +26938,7 @@
   {
    "rva_fn": "sub_48F0A3",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:580",
+   "at": "crates/kdgame/src/core/config.rs:584",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "none",
    "wired": true,
@@ -26949,7 +26960,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:731",
+   "at": "crates/kdgame/src/core/config.rs:735",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26960,7 +26971,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:953",
+   "at": "crates/kdgame/src/core/config.rs:957",
    "role": "`sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, \"wt\")`, затем ВСЕ",
    "verified": "test",
    "wired": true,
@@ -26971,7 +26982,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:1070",
+   "at": "crates/kdgame/src/core/config.rs:1074",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -27081,7 +27092,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:731",
+   "at": "crates/kdgame/src/core/config.rs:735",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27092,7 +27103,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:1102",
+   "at": "crates/kdgame/src/core/config.rs:1106",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -27202,7 +27213,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:875",
+   "at": "crates/kdgame/src/core/config.rs:879",
    "role": "Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа",
    "verified": "gold",
    "wired": true,
@@ -27279,7 +27290,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:731",
+   "at": "crates/kdgame/src/core/config.rs:735",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27301,7 +27312,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:1078",
+   "at": "crates/kdgame/src/core/config.rs:1082",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "none",
    "wired": true,
@@ -27312,7 +27323,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:1061",
+   "at": "crates/kdgame/src/core/config.rs:1065",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -27433,7 +27444,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:836",
+   "at": "crates/kdgame/src/core/config.rs:840",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -27444,7 +27455,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:731",
+   "at": "crates/kdgame/src/core/config.rs:735",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27466,7 +27477,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:1078",
+   "at": "crates/kdgame/src/core/config.rs:1082",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "none",
    "wired": true,
@@ -27477,7 +27488,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:1070",
+   "at": "crates/kdgame/src/core/config.rs:1074",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -27620,7 +27631,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:731",
+   "at": "crates/kdgame/src/core/config.rs:735",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27631,7 +27642,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::RETIRED_KEYS",
-   "at": "crates/kdgame/src/core/config.rs:276",
+   "at": "crates/kdgame/src/core/config.rs:278",
    "role": "Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mip",
    "verified": "test",
    "wired": true,
@@ -27653,7 +27664,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:1102",
+   "at": "crates/kdgame/src/core/config.rs:1106",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -27664,7 +27675,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:1061",
+   "at": "crates/kdgame/src/core/config.rs:1065",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -27675,7 +27686,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::init_registry",
-   "at": "crates/kdgame/src/core/config.rs:745",
+   "at": "crates/kdgame/src/core/config.rs:749",
    "role": "Явно засевает [`registry`] ≙ `sub_4908A0` + наложение файла до любого чтения; вызывается один раз из",
    "verified": "test",
    "wired": true,
@@ -27686,7 +27697,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::registered_default",
-   "at": "crates/kdgame/src/core/config.rs:463",
+   "at": "crates/kdgame/src/core/config.rs:467",
    "role": "Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.",
    "verified": "test",
    "wired": true,
@@ -30605,7 +30616,7 @@
   {
    "rva_fn": "sub_4A57D0",
    "ours": "level::scene::load::fresh_scene::bus_routes_of",
-   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:776",
+   "at": "crates/kdgame/src/level/scene/load/fresh_scene.rs:777",
    "role": "Маршруты автобусов `.bsp` ≙ ветка вида 0 `sub_4A57D0` при загрузке: куски в клетках, ключ —",
    "verified": "none",
    "wired": true,
@@ -30770,7 +30781,7 @@
   {
    "rva_fn": "sub_4AAE60",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:812",
+   "at": "crates/kdgame/src/data/vfs.rs:811",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30803,7 +30814,7 @@
   {
    "rva_fn": "sub_4AAF8F",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:812",
+   "at": "crates/kdgame/src/data/vfs.rs:811",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30814,7 +30825,7 @@
   {
    "rva_fn": "sub_4AAFA2",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:812",
+   "at": "crates/kdgame/src/data/vfs.rs:811",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30825,7 +30836,7 @@
   {
    "rva_fn": "sub_4AB005",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:812",
+   "at": "crates/kdgame/src/data/vfs.rs:811",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30836,7 +30847,7 @@
   {
    "rva_fn": "sub_4AB030",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:812",
+   "at": "crates/kdgame/src/data/vfs.rs:811",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30847,7 +30858,7 @@
   {
    "rva_fn": "sub_4AB4C0",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:659",
+   "at": "crates/kdgame/src/data/vfs.rs:658",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -30869,7 +30880,7 @@
   {
    "rva_fn": "sub_4AB920",
    "ours": "data::vfs::Assets::list_directory",
-   "at": "crates/kdgame/src/data/vfs.rs:402",
+   "at": "crates/kdgame/src/data/vfs.rs:401",
    "role": "≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не",
    "verified": "test",
    "wired": true,
@@ -30880,7 +30891,7 @@
   {
    "rva_fn": "sub_4AC820",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:659",
+   "at": "crates/kdgame/src/data/vfs.rs:658",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -30891,7 +30902,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:836",
+   "at": "crates/kdgame/src/core/config.rs:840",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -30902,7 +30913,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::GAMMA_MIN",
-   "at": "crates/kdgame/src/core/config.rs:523",
+   "at": "crates/kdgame/src/core/config.rs:527",
    "role": "Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.",
    "verified": "test",
    "wired": true,
@@ -30913,7 +30924,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:847",
+   "at": "crates/kdgame/src/core/config.rs:851",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -30979,7 +30990,7 @@
   {
    "rva_fn": "sub_4ACDB5",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:847",
+   "at": "crates/kdgame/src/core/config.rs:851",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -30990,7 +31001,7 @@
   {
    "rva_fn": "sub_4ACDCE",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:847",
+   "at": "crates/kdgame/src/core/config.rs:851",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -31584,7 +31595,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:836",
+   "at": "crates/kdgame/src/core/config.rs:840",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -31650,7 +31661,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:995",
+   "at": "crates/kdgame/src/core/config.rs:999",
    "role": "Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)",
    "verified": "test",
    "wired": true,
@@ -33289,7 +33300,7 @@
   {
    "rva_fn": "sub_4B6C10",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:812",
+   "at": "crates/kdgame/src/data/vfs.rs:811",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33300,7 +33311,7 @@
   {
    "rva_fn": "sub_4B6D40",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:812",
+   "at": "crates/kdgame/src/data/vfs.rs:811",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33311,7 +33322,7 @@
   {
    "rva_fn": "sub_4B6EA0",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:812",
+   "at": "crates/kdgame/src/data/vfs.rs:811",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33641,7 +33652,7 @@
   {
    "rva_fn": "sub_4B89E0",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:297",
+   "at": "crates/kdgame/src/data/vfs.rs:296",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -33696,7 +33707,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:297",
+   "at": "crates/kdgame/src/data/vfs.rs:296",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -34962,7 +34973,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "core::config::EFFECTS_QUALITY_MIN",
-   "at": "crates/kdgame/src/core/config.rs:527",
+   "at": "crates/kdgame/src/core/config.rs:531",
    "role": "Зажим слайдера опций на `system.video.effectsquality` (`sub_4BD980`); сам сеттер не зажимает.",
    "verified": "none",
    "wired": true,
@@ -44972,7 +44983,7 @@
   {
    "rva_fn": "sub_510CB0",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:519",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:516",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -49134,7 +49145,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:482",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:479",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -49145,7 +49156,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:519",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:516",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -49156,7 +49167,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::engine_kill_side",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:581",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:578",
    "role": "Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`]: типы `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ из слота 3 контекста подкоманды.",
    "verified": "none",
    "wired": true,
@@ -49178,7 +49189,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:374",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:371",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -52173,7 +52184,7 @@
   {
    "rva_fn": "sub_518140",
    "ours": "level::scene::load::population::msav_import::block_b_stats",
-   "at": "crates/kdgame/src/level/scene/load/population/msav_import.rs:206",
+   "at": "crates/kdgame/src/level/scene/load/population/msav_import.rs:205",
    "role": "Блок B контекста человека (`sub_518140`): десять слов.",
    "verified": "none",
    "wired": true,
@@ -52371,7 +52382,7 @@
   {
    "rva_fn": "sub_518BC0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:424",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:421",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -52668,7 +52679,7 @@
   {
    "rva_fn": "sub_518BF9",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:482",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:479",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -52679,7 +52690,7 @@
   {
    "rva_fn": "sub_518BF9",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:519",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:516",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -52877,7 +52888,7 @@
   {
    "rva_fn": "sub_518C14",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:482",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:479",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -52888,7 +52899,7 @@
   {
    "rva_fn": "sub_518C14",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:519",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:516",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -52965,7 +52976,7 @@
   {
    "rva_fn": "sub_518C28",
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:605",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:602",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
    "verified": "test",
    "wired": true,
@@ -55616,7 +55627,7 @@
   {
    "rva_fn": "sub_5205F0",
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:605",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:602",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
    "verified": "test",
    "wired": true,
@@ -56585,7 +56596,7 @@
   {
    "rva_fn": "sub_522050",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:220",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -58104,7 +58115,7 @@
   {
    "rva_fn": "sub_526A20",
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:605",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:602",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
    "verified": "test",
    "wired": true,
@@ -70307,7 +70318,7 @@
   {
    "rva_fn": "sub_546540",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:424",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:421",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -71211,7 +71222,7 @@
   {
    "rva_fn": "sub_547660",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:424",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:421",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -74117,7 +74128,7 @@
   {
    "rva_fn": "sub_54DAE1",
    "ours": "level::scene::audio::death_strategies::GameScene::engine_kill_side",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:581",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:578",
    "role": "Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`]: типы `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ из слота 3 контекста подкоманды.",
    "verified": "none",
    "wired": true,
@@ -75449,7 +75460,7 @@
   {
    "rva_fn": "sub_550850",
    "ours": "level::scene::world::objects::GameScene::open_storebox_window",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:976",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1026",
    "role": "Экран окна — тот же открыватель листа персонажа, что клавиша `I` (`sub_550850`); полка ящика — активный [`InventoryUi::storebox`] (`StoreBoxGround2` вместо `UsualGround`), модальность — только `camera_input = 0`.",
    "verified": "none",
    "wired": true,
@@ -76121,7 +76132,7 @@
   {
    "rva_fn": "sub_554EF0",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:374",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:371",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -76132,7 +76143,7 @@
   {
    "rva_fn": "sub_554F60",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:424",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:421",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -76231,7 +76242,7 @@
   {
    "rva_fn": "sub_555370",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:374",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:371",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -76264,7 +76275,7 @@
   {
    "rva_fn": "sub_5556A0",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:374",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:371",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -78003,6 +78014,17 @@
   },
   {
    "rva_fn": "sub_55A720",
+   "ours": "level::scene::world::door_chain::GameScene::first_door_toward",
+   "at": "crates/kdgame/src/level/scene/world/door_chain.rs:116",
+   "role": "Ближайшая дверь на кратчайшем пути к `target` по сетке `grid` (двери, где `open_it` — «да», в ней открыты). Путь из досягаемой бойцом области к цели обязан войти в клетку одной из этих дверей: копия отличается от настоящ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_55A720",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55A720",
    "ours": "logic::movement",
    "at": "crates/kdgame/src/logic/motion/movement/mod.rs:1",
    "role": "Физическая ходьба тела по готовому пути по гексам (`PassField::path_to`): ходока настраивает",
@@ -79129,6 +79151,17 @@
   },
   {
    "rva_fn": "sub_55C2E0",
+   "ours": "level::scene::world::objects::GameScene::approach_and_use_object",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:166",
+   "role": "Подход и вскрытие — хвост [`Self::use_object_at_cursor`] после выбора клетки `goal`: слот 1 `ObjectUseManager` (`sub_568640`) — путь `sub_55C2E0` и ходьба `sub_5AD870(hero, path, 0x8FBB)`, та же маска, что у приказа идти",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_55C2E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55C2E0",
    "ours": "logic::ai_bot::walk_to",
    "at": "crates/kdgame/src/logic/ai/ai_bot.rs:151",
    "role": "`sub_55C2E0(entity, x, y, &path)` и затем `sub_5AD870(entity, &path, 0x47)`. `false` — пустой маршрут движка, при нём каждое состояние печатает «заданная точка не достижима» и возвращает клетку цели на место тела.",
@@ -79747,8 +79780,19 @@
   },
   {
    "rva_fn": "sub_55C9E0",
+   "ours": "level::scene::world::door_chain",
+   "at": "crates/kdgame/src/level/scene/world/door_chain.rs:1",
+   "role": "YOLO «Открывать двери по пути» (`port.yolo.open_doors_on_way`) {ОТСТ решение порта}: у оригинала",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_55C9E0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55C9E0",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:220",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -79858,7 +79902,7 @@
   {
    "rva_fn": "sub_55CB60",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:220",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -81853,6 +81897,28 @@
   },
   {
    "rva_fn": "sub_566F50",
+   "ours": "level::scene::world::door_chain",
+   "at": "crates/kdgame/src/level/scene/world/door_chain.rs:1",
+   "role": "YOLO «Открывать двери по пути» (`port.yolo.open_doors_on_way`) {ОТСТ решение порта}: у оригинала",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_566F50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_566F50",
+   "ours": "level::scene::world::door_chain::GameScene::actor_can_open_door",
+   "at": "crates/kdgame/src/level/scene/world/door_chain.rs:79",
+   "role": "Откроет ли боец `actor` дверь `name` обычным щелчком прямо сейчас: те же условия, что у [`Self::apply_object_use`] — дверь не из списка скриптовых (`sscene_obj.txt`, `sub_56CD00`: там открывает сцена, а не гейт), не едет",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_566F50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_566F50",
    "ours": "level::scene::world::interactive::Lock",
    "at": "crates/kdgame/src/level/scene/world/interactive.rs:25",
    "role": "Замок объекта, как его видит гейт использования `sub_566F50`.",
@@ -81865,7 +81931,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:304",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:341",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
    "verified": "test",
    "wired": true,
@@ -81878,6 +81944,17 @@
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
    "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_566F50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_566F50",
+   "ours": "level::scene::world::objects::GameScene::use_verdict",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:638",
+   "role": "Вердикт гейта `sub_566F50` для тела `actor` и объекта `name` без побочек: ответ, `usekey` и `usewisdom` записи. Общий для клика ([`Self::check_use_permission`]) и для плана YOLO «открывать двери по пути» ([`Self::actor_c",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_566F50",
@@ -82142,7 +82219,7 @@
    "ours": "logic::doors::Doors::is_passed_through",
    "at": "crates/kdgame/src/logic/world/doors/mod.rs:762",
    "role": "Дверь пройдена насквозь: открыта рукой/скриптом или выбита. Курсор и выбор мышью такой объект не предлагают для `use` ({ДИЗ `sub_567540`: подпись только у закрытого, `sub_436BC0` = `use && IsClosed`}) — клик по проёму ид",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_567540",
    "kind": "fn",
@@ -82327,8 +82404,19 @@
   },
   {
    "rva_fn": "sub_567E20",
+   "ours": "level::scene::world::door_chain",
+   "at": "crates/kdgame/src/level/scene/world/door_chain.rs:1",
+   "role": "YOLO «Открывать двери по пути» (`port.yolo.open_doors_on_way`) {ОТСТ решение порта}: у оригинала",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_567E20",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:304",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:341",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
    "verified": "test",
    "wired": true,
@@ -82338,8 +82426,19 @@
   },
   {
    "rva_fn": "sub_567E20",
+   "ours": "level::scene::world::objects::GameScene::approach_and_use_object",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:166",
+   "role": "Подход и вскрытие — хвост [`Self::use_object_at_cursor`] после выбора клетки `goal`: слот 1 `ObjectUseManager` (`sub_568640`) — путь `sub_55C2E0` и ходьба `sub_5AD870(hero, path, 0x8FBB)`, та же маска, что у приказа идти",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_567E20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::GameScene::finish_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:280",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:317",
    "role": "Подход кончился: `sub_56AE20` в состоянии «действие» зовёт слот 2 (`sub_567E20`). Дошёл до намеченной клетки — гейты и вскрытие заново; не дошёл (подход прервали) — действие отменяется, как в [`Self::finish_use_approach`",
    "verified": "none",
    "wired": true,
@@ -82361,7 +82460,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::PendingObjectUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:1004",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1054",
    "role": "Отложенное «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]: подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, вскрытие (слот 2, `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:",
    "verified": "none",
    "wired": true,
@@ -82833,8 +82932,30 @@
   },
   {
    "rva_fn": "sub_568640",
+   "ours": "level::scene::world::door_chain",
+   "at": "crates/kdgame/src/level/scene/world/door_chain.rs:1",
+   "role": "YOLO «Открывать двери по пути» (`port.yolo.open_doors_on_way`) {ОТСТ решение порта}: у оригинала",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_568640",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_568640",
+   "ours": "level::scene::world::objects::GameScene::approach_and_use_object",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:166",
+   "role": "Подход и вскрытие — хвост [`Self::use_object_at_cursor`] после выбора клетки `goal`: слот 1 `ObjectUseManager` (`sub_568640`) — путь `sub_55C2E0` и ходьба `sub_5AD870(hero, path, 0x8FBB)`, та же маска, что у приказа идти",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_568640",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_568640",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:220",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -82856,7 +82977,7 @@
   {
    "rva_fn": "sub_568640",
    "ours": "level::scene::world::objects::PendingObjectUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:1004",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1054",
    "role": "Отложенное «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]: подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, вскрытие (слот 2, `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:",
    "verified": "none",
    "wired": true,
@@ -83505,7 +83626,7 @@
   {
    "rva_fn": "sub_569E80",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1394",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1398",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -84187,7 +84308,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::world::objects::GameScene::finish_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:280",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:317",
    "role": "Подход кончился: `sub_56AE20` в состоянии «действие» зовёт слот 2 (`sub_567E20`). Дошёл до намеченной клетки — гейты и вскрытие заново; не дошёл (подход прервали) — действие отменяется, как в [`Self::finish_use_approach`",
    "verified": "none",
    "wired": true,
@@ -85286,8 +85407,19 @@
   },
   {
    "rva_fn": "sub_56CD00",
+   "ours": "level::scene::world::door_chain::GameScene::actor_can_open_door",
+   "at": "crates/kdgame/src/level/scene/world/door_chain.rs:79",
+   "role": "Откроет ли боец `actor` дверь `name` обычным щелчком прямо сейчас: те же условия, что у [`Self::apply_object_use`] — дверь не из списка скриптовых (`sscene_obj.txt`, `sub_56CD00`: там открывает сцена, а не гейт), не едет",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_56CD00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_56CD00",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:304",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:341",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
    "verified": "test",
    "wired": true,
@@ -85298,7 +85430,7 @@
   {
    "rva_fn": "sub_56CD00",
    "ours": "level::scene::world::objects::GameScene::scripted_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:323",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:360",
    "role": "`sub_56CD00`: объект текущего уровня есть в `scripts/pol/sscene_obj.txt`?",
    "verified": "none",
    "wired": true,
@@ -86322,7 +86454,7 @@
   {
    "rva_fn": "sub_56EBC0",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1394",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1398",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -87941,7 +88073,7 @@
   {
    "rva_fn": "sub_5729A0",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:304",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:341",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
    "verified": "test",
    "wired": true,
@@ -87952,7 +88084,7 @@
   {
    "rva_fn": "sub_5729A0",
    "ours": "level::scene::world::objects::StoreBoxState",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:1014",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1066",
    "role": "Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): рабочая копия полки одного контейнера. Заводится хвостом вскрытия (`sub_5729A0`); остаток возвращается в [`crate::logic::container_shelves`] при следующ",
    "verified": "none",
    "wired": true,
@@ -88634,7 +88766,7 @@
   {
    "rva_fn": "sub_573B50",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:519",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:516",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -88777,7 +88909,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:519",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:516",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -88888,7 +89020,7 @@
   {
    "rva_fn": "sub_575CD0",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:519",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:516",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -89229,7 +89361,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::audio::death_strategies::GameScene::engine_kill_side",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:581",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:578",
    "role": "Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`]: типы `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ из слота 3 контекста подкоманды.",
    "verified": "none",
    "wired": true,
@@ -89251,7 +89383,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:298",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:295",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
    "verified": "test",
    "wired": true,
@@ -89736,7 +89868,7 @@
   {
    "rva_fn": "sub_577D30",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:519",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:516",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -91299,7 +91431,7 @@
   {
    "rva_fn": "sub_57A960",
    "ours": "level::scene::world::objects::GameScene::note_furniture_used",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:854",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:904",
    "role": "Употребление контейнера или мебели: только память «уже употреблено» — ≙ `sub_57A960` из того же клик-тракта, что у двери, без переключения створки.",
    "verified": "none",
    "wired": true,
@@ -91508,7 +91640,7 @@
   {
    "rva_fn": "sub_57C640",
    "ours": "level::scene::load::population::msav_import::group_of",
-   "at": "crates/kdgame/src/level/scene/load/population/msav_import.rs:78",
+   "at": "crates/kdgame/src/level/scene/load/population/msav_import.rs:77",
    "role": "Группа склада по номеру группы оригинала (`sub_57C640`: 1, 2, 3, 4, 5, 7).",
    "verified": "gold",
    "wired": true,
@@ -92740,7 +92872,7 @@
   {
    "rva_fn": "sub_57FE40",
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:298",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:295",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
    "verified": "test",
    "wired": true,
@@ -92762,7 +92894,7 @@
   {
    "rva_fn": "sub_57FF60",
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:298",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:295",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
    "verified": "test",
    "wired": true,
@@ -92773,7 +92905,7 @@
   {
    "rva_fn": "sub_57FF60",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:374",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:371",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -93951,7 +94083,7 @@
   {
    "rva_fn": "sub_5816F0",
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:298",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:295",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
    "verified": "test",
    "wired": true,
@@ -94690,7 +94822,7 @@
   {
    "rva_fn": "sub_581FA0",
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:298",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:295",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
    "verified": "test",
    "wired": true,
@@ -95770,7 +95902,7 @@
   {
    "rva_fn": "sub_583240",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_explosion",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:406",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:403",
    "role": "`StrategyDetail::ShootSndPlayer`, case `1` шины игры (`sub_583240`): взрыв выстрела, груз `{стрелявший, кого догнал, точка, имя эффекта}`.",
    "verified": "none",
    "wired": true,
@@ -95814,7 +95946,7 @@
   {
    "rva_fn": "sub_5832E0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:424",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:421",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -95870,7 +96002,7 @@
   {
    "rva_fn": "sub_5833B0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:395",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:392",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -96179,7 +96311,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_activity_finished",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:468",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_oth",
    "verified": "none",
    "wired": true,
@@ -96190,7 +96322,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_voice_other_activity",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:475",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:472",
    "role": "Хвост того же `sub_583B20` для не-стрелковых активностей: старт ходьбы кладёт в флаги слово `1` (`*(this+1) = 1` затирает биты «снова»/«попал»), завершение без этих битов сбрасывает счётчик промахов. Между стартом и заве",
    "verified": "none",
    "wired": true,
@@ -96234,7 +96366,7 @@
   {
    "rva_fn": "sub_583BF0",
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:298",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:295",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
    "verified": "test",
    "wired": true,
@@ -97026,7 +97158,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:424",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:421",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -105636,7 +105768,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::tactical::movement::WalkReaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1414",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1418",
    "role": "Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `oper",
    "verified": "none",
    "wired": true,
@@ -105661,6 +105793,17 @@
    "at": "crates/kdgame/src/level/scene/tactical/stance.rs:104",
    "role": "`sub_545FC0` (предпроверка `sub_527F40`) для ОДНОГО тела: запросить стойку, получить",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5AD870",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5AD870",
+   "ours": "level::scene::world::objects::GameScene::approach_and_use_object",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:166",
+   "role": "Подход и вскрытие — хвост [`Self::use_object_at_cursor`] после выбора клетки `goal`: слот 1 `ObjectUseManager` (`sub_568640`) — путь `sub_55C2E0` и ходьба `sub_5AD870(hero, path, 0x8FBB)`, та же маска, что у приказа идти",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_5AD870",
    "kind": "fn",
@@ -113204,7 +113347,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:395",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:392",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -114503,7 +114646,7 @@
   {
    "rva_fn": "sub_5BAF80",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:395",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:392",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -114702,7 +114845,7 @@
   {
    "rva_fn": "sub_5BB8B0",
    "ours": "level::scene::tactical::movement::ActivityInput",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1394",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1398",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
    "verified": "none",
    "wired": true,
@@ -116454,7 +116597,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:395",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:392",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -116883,7 +117026,7 @@
   {
    "rva_fn": "sub_5BFA80",
    "ours": "level::scene::tactical::movement::WalkReaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1414",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1418",
    "role": "Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `oper",
    "verified": "none",
    "wired": true,
@@ -116938,7 +117081,7 @@
   {
    "rva_fn": "sub_5BFE50",
    "ours": "level::scene::tactical::movement::WalkReaction",
-   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1414",
+   "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1418",
    "role": "Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `oper",
    "verified": "none",
    "wired": true,
@@ -117235,7 +117378,7 @@
   {
    "rva_fn": "sub_5C0720",
    "ours": "core::config::RUN_ACCURACY_PENALTY_KEY",
-   "at": "crates/kdgame/src/core/config.rs:379",
+   "at": "crates/kdgame/src/core/config.rs:381",
    "role": "YOLO: множитель (0..=300 %) штрафа точности за бег (`DecAccuracyDrv`, `sub_5C0720`): 100 — как у оригинала, 0 — бег точность не сбивает, см. [`crate::logic::accuracy::run_penalty_percent`].",
    "verified": "test",
    "wired": true,
@@ -117433,7 +117576,7 @@
   {
    "rva_fn": "sub_5C1130",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_activity_finished",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:468",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_oth",
    "verified": "none",
    "wired": true,
@@ -117477,7 +117620,7 @@
   {
    "rva_fn": "sub_5C11D0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_activity_finished",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:468",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_oth",
    "verified": "none",
    "wired": true,
@@ -123329,7 +123472,7 @@
   {
    "rva_fn": "sub_5D0172",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:482",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:479",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -123362,7 +123505,7 @@
   {
    "rva_fn": "sub_5D0191",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:482",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:479",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -123395,7 +123538,7 @@
   {
    "rva_fn": "sub_5D0197",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:482",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:479",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -123428,7 +123571,7 @@
   {
    "rva_fn": "sub_5D019C",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:482",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:479",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -129029,7 +129172,7 @@
   {
    "rva_fn": "sub_633800",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:424",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:421",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -136361,7 +136504,7 @@
   {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:836",
+   "at": "crates/kdgame/src/core/config.rs:840",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -137241,7 +137384,7 @@
   {
    "rva_fn": "sub_7071A4",
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:298",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:295",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
    "verified": "test",
    "wired": true,
@@ -137274,7 +137417,7 @@
   {
    "rva_fn": "sub_7071AC",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_explosion",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:406",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:403",
    "role": "`StrategyDetail::ShootSndPlayer`, case `1` шины игры (`sub_583240`): взрыв выстрела, груз `{стрелявший, кого догнал, точка, имя эффекта}`.",
    "verified": "none",
    "wired": true,
