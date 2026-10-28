@@ -22,7 +22,7 @@ HD-файл, только если сумма оригинала, который
 import argparse, subprocess, sys, tempfile, zlib
 from pathlib import Path
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 UPSCAYL = Path("/Applications/Upscayl.app/Contents/Resources")
 K = 4
@@ -61,6 +61,35 @@ def bleed(rgb, alpha, steps=64):
     return rgb
 
 
+def scanlined(rgb):
+    """Оригинал с «телевизионными» горизонтальными полосками (портреты, баннеры, превью карт):
+    соседние строки различаются намного сильнее соседних столбцов."""
+    g = rgb.mean(-1)
+    if min(g.shape) < 4:
+        return False
+    v = np.abs(np.diff(g, axis=0)).mean()
+    h = np.abs(np.diff(g, axis=1)).mean()
+    return v > 1.8 * h and v > 10
+
+
+SOFTEN_SIGMAS = (0.0, 0.6, 0.9, 1.2)
+
+
+def soften_scanlines(hd, rgb):
+    """Модель делает полоски жёстче оригинала. Лёгкое размытие: сила — та, при которой HD ближе
+    всего к плавному (бикубическому) увеличению оригинала; оригиналу без нужды — 0."""
+    h, w = rgb.shape[:2]
+    ref = np.array(Image.fromarray(rgb.astype(np.uint8)).resize((w * K, h * K), Image.BICUBIC), np.float32)
+    best, best_err = hd, None
+    for sigma in SOFTEN_SIGMAS:
+        cand = hd if sigma == 0 else np.array(
+            Image.fromarray(hd).filter(ImageFilter.GaussianBlur(sigma)))
+        err = ((cand.astype(np.float32) - ref) ** 2).mean()
+        if best_err is None or err < best_err:
+            best, best_err = cand, err
+    return best
+
+
 def psnr(a, b, mask):
     d = ((a - b) ** 2)[mask]
     return 99.0 if d.size == 0 or d.mean() == 0 else 10 * np.log10(255 ** 2 / d.mean())
@@ -82,6 +111,8 @@ def main():
     ap.add_argument("dst", type=Path, help="корень kdrport_hd")
     ap.add_argument("--model", default="remacri-4x")
     ap.add_argument("--only", default="", help="подстрока логического имени (без регистра)")
+    ap.add_argument("--redo-scanlined", action="store_true",
+                    help="переделать картинки с полосками, даже если они уже готовы")
     args = ap.parse_args()
 
     lines = args.list.read_text().splitlines()
@@ -96,7 +127,8 @@ def main():
             continue
         crc = f"{zlib.crc32(Path(src).read_bytes()):08x}"
         if manifest.get(logical) == crc and (root / logical).exists():
-            continue
+            if not (args.redo_scanlined and scanlined(load(Path(src))[0])):
+                continue
         todo.append((logical, Path(src), crc))
     print(f"{root}: к обработке {len(todo)} из {len(lines) - 1}")
     if not todo:
@@ -122,6 +154,8 @@ def main():
         h, w = alpha.shape
         hd = np.array(Image.open(outs / f"{i}.png").convert("RGB"))
         assert hd.shape[:2] == (h * K, w * K), (logical, hd.shape)
+        if scanlined(rgb):
+            hd = soften_scanlines(hd, rgb)
         a_hd = np.array(Image.fromarray(alpha).resize((w * K, h * K), Image.LANCZOS))
         out = root / logical
         out.parent.mkdir(parents=True, exist_ok=True)
