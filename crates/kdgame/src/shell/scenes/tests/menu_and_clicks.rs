@@ -975,3 +975,28 @@ fn the_port_link_on_the_main_menu_opens_the_project_page() {
     menu.on_event(UiEvent::MouseUp, &mut ctx);
     assert!(crate::core::browser::take_opened().is_empty());
 }
+
+/// Ролики формы несут первый кадр сразу после открытия, ДО первого такта: окно рисует форму раньше
+/// такта, и полноэкранный `tr.bik` ВЗ (0,0,800,600 поверх фона) на кадр-два открывал голый фон под
+/// собой — моргание при каждой смене формы.
+#[test]
+fn form_clips_carry_their_first_frame_before_the_first_tick() {
+    let Some(game) = crate::testkit::skip::game_dir() else {
+        return;
+    };
+    let menu = MenuScene::open(
+        Rc::new(Assets::with_mod(game, "")),
+        "MainMenu",
+        SystemConfig::default(),
+    );
+    assert!(!menu.videos.is_empty(), "у главного меню есть ролики");
+    for video in &menu.videos {
+        let mut canvas = Canvas::new(800, 600);
+        canvas.fill(0x0012_3456);
+        video.composite(&mut canvas);
+        assert!(
+            canvas.px.iter().any(|p| *p != 0x0012_3456),
+            "ролик без кадра до первого такта"
+        );
+    }
+}

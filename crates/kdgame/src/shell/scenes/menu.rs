@@ -267,10 +267,15 @@ impl MenuScene {
                 WidgetKind::Video { clip, looping } => {
                     let clip_path = self.assets.clip(clip);
                     if let Some(source) = ClipSource::open(&clip_path) {
-                        self.videos.push(VideoWidget::new(
+                        let mut video = VideoWidget::new(
                             Box::new(source.looping(*looping)),
                             rect_tuple(widget),
-                        ));
+                        );
+                        // Первый кадр — сразу, до первого рисования: окно рисует форму ДО ближайшего
+                        // такта, и полноэкранный клип (`tr.bik` ВЗ, 0,0,800,600 поверх фона)
+                        // на кадр-два открывал голый фон под собой — моргание при каждой смене формы.
+                        video.tick(Duration::ZERO);
+                        self.videos.push(video);
                     } else {
                         // Отсутствующий/нечитаемый клип виджета — тот же канал, что у `play_film`.
                         let note = format!(
