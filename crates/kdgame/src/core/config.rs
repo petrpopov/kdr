@@ -164,6 +164,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`MENU_BLUR_KEY`] — размытый фон по краям меню (`1`), иначе чёрные поля;
 /// * [`MENU_NATIVE_KEY`] — главное меню в родном размере 100% по центру окна (`1`), иначе целым множителем на всё окно (`0`, как раньше);
 /// * [`LOADING_BLUR_KEY`] — поля вокруг экрана загрузки (родной размер) заполняет размытая копия картинки (`1`), иначе чёрные (`0`);
+/// * [`HD_ART_KEY`] — HD-картинки интерфейса (4× разрешение) из `kdrport_hd/`, если файл есть (`1`), иначе оригинальные (`0`);
 /// * [`HOVER_SOUNDS_KEY`] — звук наведения (блок `journal_button_selected`) для кнопок, у которых данные своего не несут (`1`); `0` — молчат, как у оригинала;
 /// * [`BLUR_BRIGHTNESS_KEY`] — яркость размытого фона по краям меню (и экрана загрузки), в процентах от яркости картинки;
 /// * [`YOLO_ENABLED_KEY`] — общий выключатель YOLO-функций (`0` — игра как оригинал);
@@ -216,6 +217,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     ),
     (LOADING_NATIVE_KEY, Setting::Int(1)),
     (LOADING_BLUR_KEY, Setting::Int(0)),
+    (HD_ART_KEY, Setting::Int(1)),
     (HOVER_SOUNDS_KEY, Setting::Int(0)),
     (LOG_ENABLED_KEY, Setting::Int(1)),
     (DEBUG_ENABLED_KEY, Setting::Int(0)),
@@ -354,6 +356,8 @@ pub const LOG_ENABLED_KEY: &str = "port.log.enabled";
 pub const LOADING_NATIVE_KEY: &str = "port.loading.native_size";
 /// Ключ порта: размытый фон по краям экрана загрузки, см. [`PORT_DEFAULTS`].
 pub const LOADING_BLUR_KEY: &str = "port.loading.blur_background";
+/// Ключ порта: HD-картинки интерфейса, см. [`PORT_DEFAULTS`] и [`crate::data::Assets::hd_picture`].
+pub const HD_ART_KEY: &str = "port.hd_art";
 /// Ключ порта: звук наведения для кнопок без своего, см. [`PORT_DEFAULTS`] и `shell::scenes::widget_mouse_sounds`.
 pub const HOVER_SOUNDS_KEY: &str = "port.sound.hover_fallback";
 /// Ключ порта: режим разработчика (`1`): включает отладочные горячие клавиши уровня (читы `Q`/`A`/`O`/`D`, вселение `P`, снимок `F11`, инспектор гекса `X`), см. [`crate::core::dev_mode`] и [`PORT_DEFAULTS`].

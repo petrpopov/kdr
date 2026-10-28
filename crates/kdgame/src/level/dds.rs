@@ -346,6 +346,7 @@ fn decode_level(
             w: level_width,
             h: level_height,
             px: pixels,
+            scale: 1,
         },
         consumed,
     ))

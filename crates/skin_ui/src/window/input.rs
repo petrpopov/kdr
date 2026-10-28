@@ -12,6 +12,8 @@ pub struct InputRouter {
     pub(super) canvas_pointer_inside: bool,
     /// Способ вывода холста активной сцены: от него зависит вьюпорт, по которому мышь переводится в точки холста.
     pub(super) canvas_mode: crate::scene::CanvasPresentation,
+    /// Множитель последнего показанного холста сцены (1 — обычный, больше — HD): вписывание HD нецелое, мышь должна идти тем же вьюпортом.
+    pub(super) canvas_scale: u32,
 }
 
 impl InputRouter {
@@ -22,12 +24,18 @@ impl InputRouter {
             focused: true,
             canvas_pointer_inside: false,
             canvas_mode: crate::scene::CanvasPresentation::Letterbox,
+            canvas_scale: 1,
         }
     }
 
     /// Сообщить, как сейчас выводится холст сцены ([`Scene::presentation`](crate::scene::Scene::presentation)): курсор переводится в точки холста тем же вьюпортом, каким холст нарисован (родной размер 100% — не тем, что целый множитель).
     pub fn set_canvas_mode(&mut self, mode: crate::scene::CanvasPresentation) {
         self.canvas_mode = mode;
+    }
+
+    /// Сообщить множитель холста, который драйвер только что вывел ([`crate::raster::Canvas::scale`]).
+    pub fn set_canvas_scale(&mut self, scale: u32) {
+        self.canvas_scale = scale.max(1);
     }
 
     pub fn focused(&self) -> bool {
@@ -46,10 +54,11 @@ impl InputRouter {
     pub fn cursor(&mut self, target: InputTarget, physical: (f64, f64)) -> Option<UiEvent> {
         match target {
             InputTarget::Canvas => {
-                let event = route_canvas_cursor(
+                let event = route_canvas_cursor_scaled(
                     self.canvas_mode,
                     self.surface,
                     self.logical_canvas,
+                    self.canvas_scale,
                     physical,
                 );
                 self.canvas_pointer_inside = event.is_some();

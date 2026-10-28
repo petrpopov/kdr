@@ -42,6 +42,23 @@ fn update_layers(
         .collect()
 }
 
+/// Каталог HD-картинок интерфейса: подкаталоги по играм — те же, что у `kdrport_update` ([`options::game_kind::GameKind::update_subdirs`]), пути внутри — как в игре. В общий индекс эти файлы НЕ входят (HD-файл подменил бы оригинал везде, с неправильным размером): искать их можно только через [`Assets::hd_picture`].
+pub const HD_DIR_NAME: &str = options::paths::HD_SUBDIR;
+
+/// Каталоги HD-картинок по возрастанию приоритета: для каждого корня поставки (рядом с каждым `kdrport_update` из `extra_update` лежит одноимённый по смыслу `kdrport_hd`), затем `<игра>/kdrport_hd` — подкаталоги игры. Существование не проверяется.
+fn hd_layers(
+    extra_update: &[PathBuf],
+    base: &Path,
+    game: options::game_kind::GameKind,
+) -> Vec<PathBuf> {
+    extra_update
+        .iter()
+        .filter_map(|update| update.parent().map(|parent| parent.join(HD_DIR_NAME)))
+        .chain(std::iter::once(base.join(HD_DIR_NAME)))
+        .flat_map(|root| game.update_subdirs().iter().map(move |sub| root.join(sub)))
+        .collect()
+}
+
 /// Шипнутая раскладка данных игры под установкой ParadiseCrackedRemaster.
 pub struct Assets {
     pub base: PathBuf,
@@ -49,6 +66,8 @@ pub struct Assets {
     system: mll_fs::System,
     /// Все разрешимые логические имена и где они лежат; ключи в написании [`normalize_logical`].
     index: HashMap<String, Source>,
+    /// HD-картинки интерфейса (`kdrport_hd/<игра>/...`) по логическим именам ([`normalize_logical`]); НЕ часть `index`.
+    hd: HashMap<String, PathBuf>,
     /// Корень материализованных записей паков (см. модуль).
     cache_dir: PathBuf,
     missing_texture_diagnostics: Mutex<BTreeSet<String>>,
@@ -188,11 +207,23 @@ impl Assets {
         }
         let above: HashSet<String> = upper.keys().cloned().collect();
         index.extend(upper);
+        let mut hd_index = HashMap::new();
+        for dir in hd_layers(extra_update, &base, detection.kind) {
+            walk_disk_root(&dir, &dir, &mut hd_index);
+        }
+        let hd = hd_index
+            .into_iter()
+            .filter_map(|(key, source)| match source {
+                Source::Disk(path) => Some((key, path)),
+                Source::Vfs(_) => None,
+            })
+            .collect();
         let cache_dir = cache_root_for(&base);
         let mut assets = Self {
             base,
             system,
             index,
+            hd,
             cache_dir,
             missing_texture_diagnostics: Mutex::new(BTreeSet::new()),
             texture_fallback_diagnostics: Mutex::new(BTreeMap::new()),
@@ -304,6 +335,12 @@ impl Assets {
             Some(source) => self.path_of(&normalized, source),
             None => self.base.join(rel),
         }
+    }
+
+    /// HD-версия картинки `logical` из слоя `kdrport_hd/`; `None` — файла нет. Имя сравнивается как у остального VFS ([`normalize_logical`]: без учёта регистра, `/` и `\\`).
+    #[must_use]
+    pub fn hd_picture(&self, logical: &str) -> Option<PathBuf> {
+        self.hd.get(&normalize_logical(logical)).cloned()
     }
 
     fn path_of(&self, normalized: &str, source: Source) -> PathBuf {
@@ -885,6 +922,7 @@ fn walk_disk_root(base: &Path, root: &Path, index: &mut HashMap<String, Source>)
                 && (name == UNPACKED_DIR_NAME
                     || name == CACHE_DIR_NAME
                     || name == UPDATE_DIR_NAME
+                    || name == HD_DIR_NAME
                     || name == super::convert_pc18::CONVERTED_DIR_NAME)
             {
                 continue;

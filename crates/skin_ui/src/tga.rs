@@ -54,6 +54,16 @@ impl fmt::Display for TgaError {
 
 impl std::error::Error for TgaError {}
 
+/// Размер картинки из заголовка TGA (ширина и высота в пикселях) без разбора пикселей; `None` — файл короче заголовка.
+#[must_use]
+pub fn header_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let header = bytes.get(..18)?;
+    Some((
+        u32::from(u16::from_le_bytes([header[12], header[13]])),
+        u32::from(u16::from_le_bytes([header[14], header[15]])),
+    ))
+}
+
 /// Decode an uncompressed (type 2) or RLE (type 10) 16-, 24-, or 32-bpp TGA.
 /// Both horizontal and vertical origin bits are applied to the returned top-left
 /// canvas. Packet boundaries are deliberately independent of scanline boundaries.
@@ -138,6 +148,7 @@ pub fn decode(bytes: &[u8]) -> Result<Canvas, TgaError> {
         w: width,
         h: height,
         px: pixels,
+        scale: 1,
     })
 }
 

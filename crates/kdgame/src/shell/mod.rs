@@ -29,6 +29,57 @@ pub(crate) fn load_picture(
     skin_ui::tga::decode_picture(&std::fs::read(assets.asset(logical)).ok()?).ok()
 }
 
+/// Во сколько раз HD-картинка больше оригинала (решение владельца: AI-увеличение в 4 раза).
+pub(crate) const HD_SCALE: u32 = 4;
+
+/// [`load_picture`] с HD-слоем: если опция [`crate::core::config::HD_ART_KEY`] включена и в `kdrport_hd/` ([`crate::data::vfs::Assets::hd_picture`]) есть файл с тем же именем, отдаёт его холстом с множителем [`HD_SCALE`] (логический размер = размер оригинала). Нет файла, опция выключена или размер не ровно в [`HD_SCALE`] раз больше оригинала (в журнал — предупреждение) — молча или с предупреждением отдаётся оригинал. Альфа HD-файла настоящая: голубой ключ к нему не применяется.
+/// Отдельная функция, а не поведение [`load_picture`]: экраны, которые ещё не умеют холст с множителем (меню), продолжают получать оригинал.
+pub(crate) fn load_picture_hd(
+    assets: &crate::data::vfs::Assets,
+    logical: &str,
+) -> Option<skin_ui::raster::Canvas> {
+    if crate::core::config::registry_flag(crate::core::config::HD_ART_KEY) {
+        if let Some(hd) = load_hd_checked(assets, logical) {
+            return Some(hd);
+        }
+    }
+    load_picture(assets, logical)
+}
+
+fn load_hd_checked(
+    assets: &crate::data::vfs::Assets,
+    logical: &str,
+) -> Option<skin_ui::raster::Canvas> {
+    let path = assets.hd_picture(logical)?;
+    let original = std::fs::read(assets.asset(logical)).ok()?;
+    let expected = skin_ui::tga::header_size(&original)?;
+    let mut canvas = match std::fs::read(&path)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| skin_ui::tga::decode(&bytes).map_err(|error| error.to_string()))
+    {
+        Ok(canvas) => canvas,
+        Err(error) => {
+            eprintln!("kdrport hd: {} не читается ({error}); берётся оригинал", path.display());
+            return None;
+        }
+    };
+    if (canvas.w, canvas.h) != (expected.0 * HD_SCALE, expected.1 * HD_SCALE) {
+        eprintln!(
+            "kdrport hd: {} {}x{}, ожидалось {}x{} (оригинал {}x{} в {HD_SCALE} раза больше); берётся оригинал",
+            path.display(),
+            canvas.w,
+            canvas.h,
+            expected.0 * HD_SCALE,
+            expected.1 * HD_SCALE,
+            expected.0,
+            expected.1,
+        );
+        return None;
+    }
+    canvas.scale = HD_SCALE;
+    Some(canvas)
+}
+
 /// Лист `Scripts/interface/<name>.txt`. Таблицы в CP1251; чтение их как UTF-8 падает целиком на
 /// каждом экране с кириллицей.
 pub(crate) fn load_screen(assets: &crate::data::vfs::Assets, name: &str) -> Option<menu::Screen> {

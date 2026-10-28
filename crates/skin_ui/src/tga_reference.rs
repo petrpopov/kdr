@@ -266,6 +266,7 @@ fn new_canvas(
         w: width,
         h: height,
         px: pixels,
+        scale: 1,
     })
 }
 

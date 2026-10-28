@@ -51,6 +51,41 @@ pub fn canvas_viewport(
     }
 }
 
+/// HD-холст ([`crate::raster::Canvas::scale`] больше 1): логические 4:3 вписываются в окно НЕцелым множителем — наибольшим, что влезает. Целый множитель тут не нужен: картинка приходит в большем разрешении и уменьшается усреднением ([`crate::raster::downscale_area`]), пиксельных деталей, которые рвёт дробный масштаб, в ней нет.
+pub fn fit_fractional(surface: (u32, u32), logical: (u32, u32)) -> Viewport {
+    let (sw, sh) = surface;
+    let (lw, lh) = logical;
+    if sw == 0 || sh == 0 || lw == 0 || lh == 0 {
+        return Viewport::default();
+    }
+    let (width, height) = if u64::from(sw) * u64::from(lh) <= u64::from(sh) * u64::from(lw) {
+        (sw, ((u64::from(sw) * u64::from(lh)) / u64::from(lw)).max(1) as u32)
+    } else {
+        (((u64::from(sh) * u64::from(lw)) / u64::from(lh)).max(1) as u32, sh)
+    };
+    Viewport {
+        x: (sw - width) / 2,
+        y: (sh - height) / 2,
+        width,
+        height,
+        logical_size: (lw, lh),
+    }
+}
+
+/// [`canvas_viewport`] для холста с множителем `canvas_scale`: при `1` — ровно он, при большем — [`fit_fractional`] (способ вывода при этом значения не имеет: «родной размер» у HD-картинки смысла не имеет, вписывается во всё окно; размытые поля задаёт сам способ). `logical` — ЛОГИЧЕСКИЙ размер холста (800×600), `logical_size` вьюпорта остаётся им же: координаты мыши идут через [`surface_to_logical`] в логических пикселях.
+pub fn canvas_viewport_scaled(
+    mode: crate::scene::CanvasPresentation,
+    surface: (u32, u32),
+    logical: (u32, u32),
+    canvas_scale: u32,
+) -> Viewport {
+    if canvas_scale > 1 {
+        fit_fractional(surface, logical)
+    } else {
+        canvas_viewport(mode, surface, logical)
+    }
+}
+
 pub(super) fn fit_canvas(surface: (u32, u32), logical: (u32, u32), max_scale: u32) -> Viewport {
     let (sw, sh) = surface;
     let (lw, lh) = logical;
@@ -115,8 +150,22 @@ pub fn route_canvas_cursor(
     logical_canvas: (u32, u32),
     physical: (f64, f64),
 ) -> Option<crate::scene::UiEvent> {
-    surface_to_logical(canvas_viewport(mode, surface, logical_canvas), physical)
-        .map(|(x, y)| crate::scene::UiEvent::MouseMove { x, y })
+    route_canvas_cursor_scaled(mode, surface, logical_canvas, 1, physical)
+}
+
+/// [`route_canvas_cursor`] для холста с множителем `canvas_scale` ([`canvas_viewport_scaled`]): HD-холст вписан нецелым множителем, и мышь обязана переводиться тем же вьюпортом. Точка остаётся в ЛОГИЧЕСКИХ координатах (800×600).
+pub fn route_canvas_cursor_scaled(
+    mode: crate::scene::CanvasPresentation,
+    surface: (u32, u32),
+    logical_canvas: (u32, u32),
+    canvas_scale: u32,
+    physical: (f64, f64),
+) -> Option<crate::scene::UiEvent> {
+    surface_to_logical(
+        canvas_viewport_scaled(mode, surface, logical_canvas, canvas_scale),
+        physical,
+    )
+    .map(|(x, y)| crate::scene::UiEvent::MouseMove { x, y })
 }
 
 /// Convert a physical Canvas click only after its cursor position passed the letterbox hit test.

@@ -152,6 +152,11 @@ pub const HELP: &[Help] = &[
         Now,
         "Читы, консоль, снимок сцены, осмотр хекса под курсором.",
     ),
+    h(
+        "port.hd_art",
+        NextLoad,
+        "1 — HD-картинки, 0 — оригинальные. Нет HD-файла — оригинал.",
+    ),
     h("port.loading.blur_background", NextLoad, ""),
     h(
         "port.loading.native_size",

@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 pub const CONFIG_SUBDIR: &str = "kdrport_config";
 /// Подкаталог добавочных файлов порта (`kdrport_update/`).
 pub const UPDATE_SUBDIR: &str = "kdrport_update";
+/// Подкаталог HD-картинок интерфейса (`kdrport_hd/`): внутри подкаталоги по играм, как у `kdrport_update`.
+pub const HD_SUBDIR: &str = "kdrport_hd";
 /// Подкаталог журналов запуска и снимков сцены.
 pub const LOGS_SUBDIR: &str = "kdrport_logs";
 /// Прежние имена (до переименования порта в KDRPort): при старте переносятся на новые.

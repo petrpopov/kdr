@@ -437,10 +437,11 @@ impl LivePresenter<'_> {
         if !self.drawable {
             return;
         }
-        let viewport = canvas_viewport(
+        let viewport = canvas_viewport_scaled(
             mode,
             (self.gfx.config.width, self.gfx.config.height),
             self.logical_canvas,
+            canvas.scale,
         );
         let _ = present_canvas(
             Some(&mut *self.gfx),
@@ -985,10 +986,12 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                     return;
                 };
                 let mode = scene.presentation();
-                let viewport = canvas_viewport(
+                self.input.set_canvas_scale(frame.scale);
+                let viewport = canvas_viewport_scaled(
                     mode,
                     (gfx.config.width, gfx.config.height),
                     self.policy.logical_canvas,
+                    frame.scale,
                 );
                 let action = present_canvas(
                     Some(&mut *gfx),

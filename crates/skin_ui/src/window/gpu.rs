@@ -209,6 +209,50 @@ pub(super) struct Gfx {
     pub(super) canvas_serial: u64,
 }
 
+impl Gfx {
+    /// Презентационная текстура ровно `w`×`h`: пересоздаётся (вместе с привязками), если размер другой. HD-кадр после уменьшения до вьюпорта имеет размер окна, а не 800×600.
+    pub(super) fn ensure_texture(&mut self, w: u32, h: u32) {
+        let (w, h) = (w.max(1), h.max(1));
+        if self.texture.width() == w && self.texture.height() == h {
+            return;
+        }
+        let format = if self.srgb_source {
+            wgpu::TextureFormat::Bgra8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Bgra8Unorm
+        };
+        self.texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("skin"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = self.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.bind_group = blit_bind_group(
+            &self.device,
+            &self.pipeline,
+            &view,
+            &self.sampler,
+            &self.uniform_buffer,
+        );
+        self.linear_bind_group = blit_bind_group(
+            &self.device,
+            &self.pipeline,
+            &view,
+            &self.linear_sampler,
+            &self.uniform_buffer,
+        );
+    }
+}
+
 /// Отпечаток показанного холста: точное содержимое и всё, от чего зависит итоговая картинка. Равный отпечаток — кадр тот же, заливку и показ можно пропустить.
 pub(super) struct CanvasStamp {
     px: Vec<u32>,
@@ -223,12 +267,12 @@ impl CanvasStamp {
     /// Совпадает ли всё, кроме содержимого холста.
     fn same_setup(
         &self,
-        frame: &crate::raster::Canvas,
+        size: (u32, u32),
         viewport: Option<Viewport>,
         mode: crate::scene::CanvasPresentation,
         surface: (u32, u32),
     ) -> bool {
-        self.size == (frame.w, frame.h)
+        self.size == size
             && self.viewport == viewport
             && self.mode == mode
             && self.surface == surface
@@ -599,14 +643,24 @@ pub(super) fn present_canvas(
 ) -> Option<SurfaceErrorAction> {
     let g = gfx?;
     let surface_size = (g.config.width, g.config.height);
+    // HD-холст (множитель больше 1) показывается уменьшенным до вьюпорта усреднением по площади: размер того, что реально уходит на видеокарту, равен вьюпорту, и рисуется оно 1:1.
+    let hd_target = viewport
+        .filter(|v| frame.scale > 1 && v.width != 0 && v.height != 0)
+        .map(|v| (v.width, v.height));
+    let shown_size = hd_target.unwrap_or((frame.w, frame.h));
     // Холст не менялся (содержимое, окно, режим, гамма), никто не требует перерисовки и снимок не пора делать: поверхность уже держит этот кадр, ни заливка, ни размытие, ни показ не нужны.
     let same_setup = g
         .last_canvas
         .as_ref()
-        .is_some_and(|s| s.same_setup(frame, viewport, mode, surface_size));
+        .is_some_and(|s| s.same_setup(shown_size, viewport, mode, surface_size));
+    let known_unchanged = same_setup && unchanged_since == Some(g.canvas_serial);
+    // Уменьшение HD-холста дорого; когда вызывающий ручается, что холст тот же, его не делаем.
+    let reduced = hd_target
+        .filter(|_| !known_unchanged)
+        .map(|(w, h)| crate::raster::downscale_area(frame, w, h));
+    let frame = reduced.as_ref().unwrap_or(frame);
     let same_pixels = same_setup
-        && (unchanged_since == Some(g.canvas_serial)
-            || g.last_canvas.as_ref().is_some_and(|s| s.px == frame.px));
+        && (known_unchanged || g.last_canvas.as_ref().is_some_and(|s| s.px == frame.px));
     let shot_due = g.shots.as_ref().is_some_and(|s| s.is_due());
     if same_pixels && !g.force_present && !shot_due {
         return None;
@@ -649,6 +703,7 @@ pub(super) fn present_canvas(
     // Canvas.px is 0xAARRGGBB little-endian == B,G,R,A bytes in memory, matching the
     // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
     if !same_pixels {
+        g.ensure_texture(frame.w, frame.h);
         let mut bytes: Vec<u8> = Vec::with_capacity(frame.px.len() * 4);
         for p in &frame.px {
             bytes.extend_from_slice(&p.to_le_bytes());
