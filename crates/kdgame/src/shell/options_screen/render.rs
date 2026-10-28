@@ -190,20 +190,12 @@ pub(super) fn blit_clipped(canvas: &mut Canvas, src: &Canvas, x: i32, y: i32, wi
     if width <= 0 {
         return;
     }
-    let width = (width as u32).min(src.w);
-    for row in 0..src.h {
-        let ty = y + row as i32;
-        if ty < 0 || ty >= canvas.h as i32 {
-            continue;
-        }
-        for column in 0..width {
-            let tx = x + column as i32;
-            if tx < 0 || tx >= canvas.w as i32 {
-                continue;
-            }
-            let source = src.get(column, row);
-            let blended = skin_ui::raster::over(source, canvas.get(tx as u32, ty as u32));
-            canvas.px[(ty as u32 * canvas.w + tx as u32) as usize] = blended;
-        }
-    }
+    // Координаты и ширина логические: картинка любого множителя ложится на холст любого множителя.
+    let clip = skin_ui::raster::ClipRect {
+        left: x,
+        top: y,
+        right: x + width.min(src.logical_w() as i32),
+        bottom: y + src.logical_h() as i32,
+    };
+    canvas.blit_alpha_clip(src, x, y, clip);
 }

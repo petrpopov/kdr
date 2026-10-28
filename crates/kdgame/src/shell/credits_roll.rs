@@ -258,17 +258,37 @@ impl CreditsRoll {
         self.tiles.get(self.tile).map(String::as_str)
     }
 
-    /// Кладёт кадр: сначала плитка фона, затем прокрученный текст. Плитка грузится ТЕМ ЖЕ путём, что остальной интерфейс — [`skin_ui::tga::decode_picture`], то есть С КЛЮЧОМ ПРОЗРАЧНОСТИ; своего загрузчика у экрана быть не должно (этот дефект поймали на соседнем экране).
-    pub fn render(&mut self, assets: &Assets, canvas: &mut Canvas) {
-        if let Some(path) = self.tiles.get(self.tile).cloned() {
-            let image = self
-                .images
-                .entry(path.clone())
-                .or_insert_with(|| crate::shell::load_picture(assets, &path));
-            if let Some(image) = image.as_ref() {
-                canvas.blit_alpha(image, 0, 0);
-            }
+    /// Кадр титров собирает хозяин слоями: [`Self::draw_tile`] (подложка; грузится ТЕМ ЖЕ путём, что остальной интерфейс — [`skin_ui::tga::decode_picture`], то есть С КЛЮЧОМ ПРОЗРАЧНОСТИ, HD-версия — с настоящей альфой; своего загрузчика у экрана быть не должно) и [`Self::draw_text`].
+    ///
+    /// Номер текущей плитки: пока он тот же, слой [`Self::draw_tile`] не меняется (хозяин кэширует его).
+    #[must_use]
+    pub fn current_tile(&self) -> usize {
+        self.tile
+    }
+
+    /// Плитка фона текущей позиции; грузится при первом обращении. `None` — списка плиток или файла нет.
+    fn tile_image(&mut self, assets: &Assets) -> Option<&Canvas> {
+        let path = self.tiles.get(self.tile).cloned()?;
+        self.images
+            .entry(path.clone())
+            .or_insert_with(|| crate::shell::load_picture_hd(assets, &path))
+            .as_ref()
+    }
+
+    /// Множитель плитки текущей позиции (1, если её нет): по нему хозяин выбирает множитель холста.
+    pub fn tile_scale(&mut self, assets: &Assets) -> u32 {
+        self.tile_image(assets).map_or(1, |image| image.scale)
+    }
+
+    /// Плитка фона.
+    pub fn draw_tile(&mut self, assets: &Assets, canvas: &mut Canvas) {
+        if let Some(image) = self.tile_image(assets) {
+            canvas.blit_alpha(image, 0, 0);
         }
+    }
+
+    /// Прокрученный текст поверх плитки.
+    pub fn draw_text(&self, canvas: &mut Canvas) {
         let (Some(font), false) = (self.font.as_ref(), self.finished) else {
             return;
         };

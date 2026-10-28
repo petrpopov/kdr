@@ -16,13 +16,18 @@ impl MenuScene {
             return;
         };
         let assets = question.assets();
-        for picture in assets.pictures {
-            if self.question_resources.picture(&picture).is_none() {
-                if let Ok(image) = self.assets.texture_rgba(&picture) {
-                    self.question_resources.insert_picture(&picture, image);
+        for picture in &assets.pictures {
+            if self.question_resources.picture(picture).is_none() {
+                if let Ok(image) = self.assets.texture_rgba(picture) {
+                    self.question_resources.insert_picture(picture, image);
                 }
             }
         }
+        crate::shell::ui_composite::load_hd_pictures(
+            &self.assets,
+            &mut self.question_resources,
+            assets.pictures.iter().map(String::as_str),
+        );
         for face in assets.fonts {
             if self.question_resources.font(&face).is_none() {
                 if let Some(font) = crate::model::font_mgr::load_face(&self.assets, &face) {

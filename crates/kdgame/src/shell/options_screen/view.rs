@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::level::assets::LevelAssets;
-use crate::shell::{load_picture, load_screen};
+use crate::shell::{load_picture_hd, load_screen};
 
 /// Всё, что `open` берёт из таблицы `SaveLoad`.
 struct SaveLoadParts {
@@ -35,7 +35,7 @@ impl OptionsScreenView {
         let frame = screen
             .background
             .as_deref()
-            .and_then(|rel| load_picture(assets, rel));
+            .and_then(|rel| load_picture_hd(assets, rel));
 
         let buttons = Self::build_buttons(assets, &screen, offset);
         let (panels, controls) = Self::build_panels_and_controls(assets, offset);
@@ -119,9 +119,9 @@ impl OptionsScreenView {
                 hotspot: Hotspot::new(
                     rect,
                     HotspotImages {
-                        normal: load_picture(assets, &images[0]),
-                        selected: load_picture(assets, &images[1]),
-                        pressed: load_picture(assets, &images[2]),
+                        normal: load_picture_hd(assets, &images[0]),
+                        selected: load_picture_hd(assets, &images[1]),
+                        pressed: load_picture_hd(assets, &images[2]),
                         disabled: None,
                     },
                     // Контракт wav-путей `skin_ui` здесь не используется: звуки виджетов меню — ИМЕНА БЛОКОВ `.seng`, играемые через muffle (`WidgetSoundPlayer`), что таблица и называет на самом деле.
@@ -151,7 +151,7 @@ impl OptionsScreenView {
                 background: page
                     .background
                     .as_deref()
-                    .and_then(|rel| load_picture(assets, rel)),
+                    .and_then(|rel| load_picture_hd(assets, rel)),
                 background_logical: page.background.clone().unwrap_or_default(),
                 origin: (page.region.x0 + offset.0, page.region.y0 + offset.1),
             });
@@ -174,7 +174,7 @@ impl OptionsScreenView {
                                         if rel.is_empty() {
                                             None
                                         } else {
-                                            load_picture(assets, rel)
+                                            load_picture_hd(assets, rel)
                                         }
                                     })
                                     .collect(),
@@ -192,7 +192,7 @@ impl OptionsScreenView {
                                 bar: if track.is_empty() {
                                     None
                                 } else {
-                                    load_picture(assets, &track)
+                                    load_picture_hd(assets, &track)
                                 },
                             },
                             vec![track],
@@ -293,6 +293,11 @@ impl OptionsScreenView {
                 save_load_resources.insert_font(face, font);
             }
         }
+        crate::shell::ui_composite::load_hd_pictures(
+            assets,
+            &mut save_load_resources,
+            [backdrop_logical.as_str(), selection_logical.as_str()],
+        );
         // Размер листа (куда доходит мышь) и ширина поля правки (предел набора по ширине).
         let sheet_size = save_load_table.as_ref().map_or((0, 0), |table| {
             (
@@ -366,6 +371,12 @@ impl OptionsScreenView {
             *rect = Rect::new(rect.l + dx, rect.t + dy, rect.r + dx, rect.b + dy);
         }
         self.offset = offset;
+    }
+
+    /// Множитель арта диалога (рамка): больше 1, если у рамки нашлась HD-версия; по нему хозяин выбирает множитель холста.
+    #[must_use]
+    pub fn art_scale(&self) -> u32 {
+        self.frame.as_ref().map_or(1, |frame| frame.scale)
     }
 
     /// Шов headless-прогона: вшитый при [`Self::open`] режим диалога ([`GameScene::debug_options_mode`](crate::level::scene::GameScene::debug_options_mode) различает окно игрока и окно конца игры).

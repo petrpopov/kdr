@@ -203,6 +203,8 @@ pub fn screen_assets(screen: &Screen) -> ScreenAssets {
 #[derive(Debug, Default)]
 pub struct UiResources {
     pictures: BTreeMap<String, Arc<DecodedTexture>>,
+    /// HD-версии картинок (множитель [`crate::shell::HD_SCALE`], настоящая альфа) для CPU-сборки на холсте с множителем ([`crate::shell::ui_composite`]); GPU-путь уровня их не читает.
+    hd_pictures: BTreeMap<String, Arc<skin_ui::raster::Canvas>>,
     fonts: BTreeMap<String, Arc<UiFont>>,
 }
 
@@ -235,6 +237,16 @@ impl UiResources {
                 atlas: Arc::new(atlas),
             }),
         );
+    }
+
+    /// Кладёт HD-версию картинки `logical`.
+    pub fn insert_hd_picture(&mut self, logical: &str, image: skin_ui::raster::Canvas) {
+        self.hd_pictures.insert(logical.to_owned(), Arc::new(image));
+    }
+
+    #[must_use]
+    pub fn hd_picture(&self, logical: &str) -> Option<&Arc<skin_ui::raster::Canvas>> {
+        self.hd_pictures.get(logical)
     }
 
     #[must_use]
@@ -1019,6 +1031,7 @@ mod tests {
             atlas_width: 4,
             atlas_height: 6,
             atlas: vec![0xFF; 24],
+            hd: Default::default(),
         }
     }
 

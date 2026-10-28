@@ -9,6 +9,7 @@
 
 pub mod audio;
 pub mod gpu;
+pub mod hd_overlay;
 pub mod paths;
 pub mod scene;
 pub mod skip;

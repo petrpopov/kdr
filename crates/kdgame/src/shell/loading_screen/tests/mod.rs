@@ -160,9 +160,9 @@ fn a_plain_background_keeps_the_plain_frame() {
     );
 }
 
-/// Текст статуса на HD-кадре рисуется в 1× и увеличивается: блок пикселей 4×4 цвета строки там, где в 1× кадре один пиксель.
+/// Текст статуса на HD-кадре рисуется глифами HD-атласа в физических пикселях: там, где в 1× кадре есть чернила, в блоке 4×4 HD-кадра они тоже есть, а вне коробки строки HD-кадр чист.
 #[test]
-fn status_text_is_drawn_at_one_x_and_enlarged_on_an_hd_frame() {
+fn status_text_is_drawn_with_hd_glyphs_on_an_hd_frame() {
     let Some(base) = game_dir() else {
         return;
     };
@@ -189,18 +189,23 @@ fn status_text_is_drawn_at_one_x_and_enlarged_on_an_hd_frame() {
     let mut lit = 0;
     for y in rect.top as u32..rect.bottom as u32 {
         for x in rect.left as u32..rect.right as u32 {
-            let p = plain.get(x, y);
-            if p == 0xFF00_0000 {
+            if plain.get(x, y) == 0xFF00_0000 {
                 continue;
             }
             lit += 1;
-            for dy in 0..4 {
-                for dx in 0..4 {
-                    assert_eq!(hd.get(x * 4 + dx, y * 4 + dy), p, "({x},{y})+({dx},{dy})");
-                }
-            }
+            let ink = (0..16).any(|i| hd.get(x * 4 + i % 4, y * 4 + i / 4) != 0xFF00_0000);
+            assert!(ink, "в блоке ({x},{y}) HD-кадра нет чернил");
         }
     }
+    let outside = (0..hd.h)
+        .flat_map(|y| (0..hd.w).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let (lx, ly) = ((x / 4) as i32, (y / 4) as i32);
+            (lx < rect.left - 1 || lx > rect.right || ly < rect.top - 1 || ly > rect.bottom)
+                && hd.get(x, y) != 0xFF00_0000
+        })
+        .count();
+    assert_eq!(outside, 0, "текст не вылез из коробки строки");
     assert!(lit > 20, "текст нарисован: {lit}");
 }
 
@@ -466,6 +471,7 @@ fn solid_font() -> Font {
         atlas_width: 4,
         atlas_height: 6,
         atlas: vec![0xFF; 24],
+        hd: Default::default(),
     }
 }
 
@@ -789,4 +795,53 @@ fn the_shipped_screen_opens_with_the_real_rectangle_pictures_and_level_name() {
 fn an_unknown_level_falls_back_to_the_hashed_map_name() {
     let assets = Assets::new("/nonexistent".into());
     assert_eq!(level_display_name(&assets, "nowhere"), "# nowhere #");
+}
+
+/// Текст на HD-холсте рисуется глифами в физических пикселях: прямоугольник глифа в `scale` раз больше, позиция та же логическая, а на холсте с множителем 1 — оригинальное покрытие один к одному.
+#[test]
+fn a_glyph_on_an_hd_canvas_is_drawn_four_times_bigger_at_the_same_logical_place() {
+    use crate::model::text::{layout_paragraph, HAlign, VAlign};
+    let font = solid_font();
+    let paragraph = layout_paragraph(&font, b"A", HAlign::Left, VAlign::Top, 20, 8, 0);
+    let mut small = Canvas::new(20, 8);
+    draw_paragraph(&mut small, &font, &paragraph, 2, 1, 8, 0, 0x00FF_FFFF);
+    let mut big = Canvas::with_scale(20, 8, 4);
+    draw_paragraph(&mut big, &font, &paragraph, 2, 1, 8, 0, 0x00FF_FFFF);
+    let lit = |canvas: &Canvas| -> Vec<(u32, u32)> {
+        (0..canvas.h)
+            .flat_map(|y| (0..canvas.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| canvas.get(x, y) >> 24 != 0)
+            .collect()
+    };
+    let (small_lit, big_lit) = (lit(&small), lit(&big));
+    assert_eq!(small_lit.len(), 4 * 6, "оригинал: квадрат 4x6");
+    assert_eq!(big_lit.len(), 16 * 24, "HD: квадрат 16x24");
+    let min_x = big_lit.iter().map(|p| p.0).min().unwrap();
+    let min_y = big_lit.iter().map(|p| p.1).min().unwrap();
+    assert_eq!(
+        (min_x, min_y),
+        (8, 4),
+        "левый верхний угол в (2, 1) логических"
+    );
+    // Построенный из оригинала HD-атлас того же размера, что и холст: сплошной глиф остаётся сплошным.
+    assert_eq!(font.hd_atlas(4).scale, 4);
+}
+
+/// Готовый HD-атлас из файла побеждает построенный: рисуется ровно его покрытие.
+#[test]
+fn a_premade_hd_atlas_replaces_the_upscaled_one() {
+    use crate::model::font_hd::HdAtlas;
+    use crate::model::text::{layout_paragraph, HAlign, VAlign};
+    let font = solid_font();
+    // Атлас 16x24: покрытие `0x80` вместо сплошного.
+    let mut picture = Canvas::new(16, 24);
+    picture.fill(0xFF00_8000);
+    let atlas = HdAtlas::from_picture(&picture, &font, 4).expect("размер x4");
+    assert!(font.set_hd_atlas(atlas));
+    let paragraph = layout_paragraph(&font, b"A", HAlign::Left, VAlign::Top, 20, 8, 0);
+    let mut big = Canvas::with_scale(20, 8, 4);
+    draw_paragraph(&mut big, &font, &paragraph, 0, 0, 8, 0, 0x00FF_FFFF);
+    assert_eq!(big.get(0, 0) >> 24, 0x80, "покрытие из положенного атласа");
+    // Картинка не того размера не годится.
+    assert!(HdAtlas::from_picture(&Canvas::new(8, 12), &font, 4).is_none());
 }

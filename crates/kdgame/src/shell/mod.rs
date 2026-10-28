@@ -9,6 +9,7 @@ pub mod menu;
 pub mod options_screen;
 pub mod question_box;
 pub mod scenes;
+pub mod ui_composite;
 pub mod video_menu;
 
 /// Ширина холста меню в знаковых пикселях раскладки: [`crate::core::consts::CANVAS_WIDTH`].
@@ -30,7 +31,7 @@ pub(crate) fn load_picture(
 }
 
 /// Во сколько раз HD-картинка больше оригинала (решение владельца: AI-увеличение в 4 раза).
-pub(crate) const HD_SCALE: u32 = 4;
+pub const HD_SCALE: u32 = 4;
 
 /// [`load_picture`] с HD-слоем: если опция [`crate::core::config::HD_ART_KEY`] включена и в `kdrport_hd/` ([`crate::data::vfs::Assets::hd_picture`]) есть файл с тем же именем, отдаёт его холстом с множителем [`HD_SCALE`] (логический размер = размер оригинала). Нет файла, опция выключена или размер не ровно в [`HD_SCALE`] раз больше оригинала (в журнал — предупреждение) — молча или с предупреждением отдаётся оригинал. Альфа HD-файла настоящая: голубой ключ к нему не применяется.
 /// Отдельная функция, а не поведение [`load_picture`]: экраны, которые ещё не умеют холст с множителем (меню), продолжают получать оригинал.
@@ -42,22 +43,21 @@ pub(crate) fn load_picture_hd(
 }
 
 /// Включена ли опция HD-картинок ([`crate::core::config::HD_ART_KEY`]).
-fn hd_art_enabled() -> bool {
-    #[cfg(test)]
+pub(crate) fn hd_art_enabled() -> bool {
     if let Some(forced) = HD_ART_FORCED.with(std::cell::Cell::get) {
         return forced;
     }
     crate::core::config::registry_flag(crate::core::config::HD_ART_KEY)
 }
 
-#[cfg(test)]
 thread_local! {
     static HD_ART_FORCED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// Только для тестов: на время жизни стража опция HD-картинок в ЭТОМ потоке принудительно `enabled` (тесты по настоящим данным не должны зависеть от того, лежит ли у машины `kdrport_hd/`).
-#[cfg(test)]
-pub(crate) fn force_hd_art(enabled: bool) -> impl Drop {
+#[doc(hidden)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+pub fn force_hd_art(enabled: bool) -> impl Drop {
     struct Restore(Option<bool>);
     impl Drop for Restore {
         fn drop(&mut self) {

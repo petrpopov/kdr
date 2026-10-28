@@ -706,9 +706,9 @@ pub(super) fn present_canvas(
     // Bgra8 texture. No unsafe: expand each u32 to its 4 LE bytes.
     if !same_pixels {
         g.ensure_texture(frame.w, frame.h);
-        let mut bytes: Vec<u8> = Vec::with_capacity(frame.px.len() * 4);
-        for p in &frame.px {
-            bytes.extend_from_slice(&p.to_le_bytes());
+        let mut bytes = vec![0u8; frame.px.len() * 4];
+        for (chunk, p) in bytes.chunks_exact_mut(4).zip(&frame.px) {
+            chunk.copy_from_slice(&p.to_le_bytes());
         }
         g.queue.write_texture(
             wgpu::TexelCopyTextureInfo {

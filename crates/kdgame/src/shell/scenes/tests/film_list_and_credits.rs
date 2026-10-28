@@ -475,6 +475,8 @@ fn no_form_but_the_credits_has_a_roll_at_all() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_credits_frame_carries_a_tile_and_moving_text() {
+    // Раскладка проверяется в пикселях обычного кадра 800×600.
+    let _plain = crate::shell::force_hd_art(false);
     let _audio = crate::test_support::audio_singleton();
     let Some(base) = shipped_game_dir() else {
         panic!("дерево игры не смонтировано");
@@ -797,6 +799,8 @@ fn the_real_menu_and_options_screens_render_without_one_cyan_pixel() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_film_list_reaches_the_frame_and_its_highlight_moves() {
+    // Раскладка проверяется в пикселях обычного кадра 800×600.
+    let _plain = crate::shell::force_hd_art(false);
     let _audio = crate::test_support::audio_singleton();
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {

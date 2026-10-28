@@ -68,6 +68,7 @@ fn synthetic_font() -> Font {
         atlas_width: 0,
         atlas_height: 0,
         atlas: Vec::new(),
+        hd: Default::default(),
     }
 }
 

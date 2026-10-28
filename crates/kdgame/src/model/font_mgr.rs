@@ -15,7 +15,32 @@ use std::collections::BTreeMap;
 #[must_use]
 pub fn load_face(assets: &Assets, name: &str) -> Option<Font> {
     let bytes = std::fs::read(assets.asset(&FontMgr::path(name))).ok()?;
-    Font::parse(name, &bytes).ok()
+    let font = Font::parse(name, &bytes).ok()?;
+    attach_hd_atlas(assets, name, &font);
+    Some(font)
+}
+
+/// Готовый HD-атлас гарнитуры `kdrport_hd/<игра>/fonts/<имя>.tga` (ровно в [`crate::shell::HD_SCALE`] раз больше атласа `.mlf`) кладётся в шрифт; нет файла, опция выключена или размер не тот — атлас построится увеличением оригинала при первом рисовании на HD-холсте ([`Font::hd_atlas`]).
+fn attach_hd_atlas(assets: &Assets, name: &str, font: &Font) {
+    if !crate::shell::hd_art_enabled() {
+        return;
+    }
+    let Some(path) = assets.hd_picture(&format!("fonts/{name}.tga")) else {
+        return;
+    };
+    let picture = std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| skin_ui::tga::decode(&bytes).ok());
+    match picture.and_then(|p| super::font_hd::HdAtlas::from_picture(&p, font, crate::shell::HD_SCALE)) {
+        Some(atlas) => {
+            font.set_hd_atlas(atlas);
+        }
+        None => eprintln!(
+            "kdrport hd: {} не годится как HD-атлас гарнитуры {name} (нужен размер атласа .mlf x{}); строится из оригинала",
+            path.display(),
+            crate::shell::HD_SCALE
+        ),
+    }
 }
 
 /// То же, что [`load_face`], но отказ печатается строкой `kdrport:` в stderr (гарнитуры
@@ -25,7 +50,10 @@ pub fn load_face_logged(assets: &Assets, name: &str) -> Option<Font> {
     let path = assets.asset(&FontMgr::path(name));
     match std::fs::read(&path) {
         Ok(bytes) => match Font::parse(name, &bytes) {
-            Ok(font) => Some(font),
+            Ok(font) => {
+                attach_hd_atlas(assets, name, &font);
+                Some(font)
+            }
             Err(error) => {
                 eprintln!("kdrport: interface font unreadable: {error}");
                 None

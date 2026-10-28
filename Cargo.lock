@@ -2854,6 +2854,7 @@ dependencies = [
  "objc2-foundation 0.2.2",
  "png 0.17.16",
  "pollster",
+ "rayon",
  "symphonia",
  "thiserror 2.0.21",
  "wgpu",

@@ -21,7 +21,7 @@
 
 use crate::data::str_res::StringTable;
 use crate::data::Assets;
-use crate::level::ui::{Rect, UiBlend, UiBuilder, UiResources};
+use crate::level::ui::{Rect, UiBuilder, UiResources};
 use crate::logic::interface::Screen;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{UiElementState, UiEvent};
@@ -110,52 +110,11 @@ impl QuestionBox {
 
     /// ТОТ ЖЕ обход, что выдаёт [`Self::render_ui`], сплющенный на CPU-[`Canvas`]: у хозяина меню (`MenuScene`) нет GPU-конвейера квадов, и его вопрос собирается здесь: картинки source-over как есть, глифы — покрытием атласа, тонированным цветом квада (байт атласа — и покрытие, и яркость, `0x01010101 * b` `sub_4B9B00`). 1:1, без масштаба, с обрезкой по холсту — контракт [`UiQuad`](crate::level::ui::UiQuad).
     pub fn composite(&self, resources: &UiResources, canvas: &mut Canvas) {
-        let clip = [0, 0, canvas.w as i32, canvas.h as i32];
+        let clip = [0, 0, canvas.logical_w() as i32, canvas.logical_h() as i32];
         let mut builder = UiBuilder::new(resources);
         self.render_ui(&mut builder, clip);
         let frame = builder.finish();
-        for quad in frame.quads {
-            let Some(texture) = frame.textures.get(quad.texture) else {
-                continue;
-            };
-            let (source_w, source_h) = (texture.image.width as i32, texture.image.height as i32);
-            let rgba = texture.image.rgba.as_slice();
-            let [left, top, right, bottom] = quad.dst;
-            for y in top.max(0)..bottom.min(canvas.h as i32) {
-                for x in left.max(0)..right.min(canvas.w as i32) {
-                    let (sx, sy) = (quad.src[0] + (x - left), quad.src[1] + (y - top));
-                    if sx < 0 || sy < 0 || sx >= source_w || sy >= source_h {
-                        continue;
-                    }
-                    let offset = ((sy * source_w + sx) * 4) as usize;
-                    let source = match quad.blend {
-                        UiBlend::Picture => {
-                            let (b, g, r, a) = (
-                                rgba[offset] as u32,
-                                rgba[offset + 1] as u32,
-                                rgba[offset + 2] as u32,
-                                rgba[offset + 3] as u32,
-                            );
-                            (a << 24) | (r << 16) | (g << 8) | b
-                        }
-                        UiBlend::Glyph => {
-                            // Покрытие — из байта атласа, RGB — из цвета квада.
-                            let coverage = crate::core::consts::byte_to_unit(rgba[offset]);
-                            let channel = |value: f32| {
-                                ((value * coverage) * crate::core::consts::BYTE_CHANNEL_MAX + 0.5)
-                                    as u32
-                            };
-                            (channel(quad.color[3]) << 24)
-                                | (channel(quad.color[0]) << 16)
-                                | (channel(quad.color[1]) << 8)
-                                | channel(quad.color[2])
-                        }
-                    };
-                    let index = (y as u32 * canvas.w + x as u32) as usize;
-                    canvas.px[index] = skin_ui::raster::over(source, canvas.px[index]);
-                }
-            }
-        }
+        crate::shell::ui_composite::composite_frame(&frame, resources, canvas);
     }
 
     /// Виджет под курсором в координатах самого листа.

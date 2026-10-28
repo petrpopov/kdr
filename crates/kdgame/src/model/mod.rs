@@ -4,6 +4,7 @@
 
 pub mod attachment;
 pub mod font;
+pub mod font_hd;
 pub mod font_mgr;
 pub mod pose;
 pub mod skel;

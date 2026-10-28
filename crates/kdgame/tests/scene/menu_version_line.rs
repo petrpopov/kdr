@@ -41,17 +41,27 @@ fn each_game_draws_its_version_line_and_the_port_link() {
             ),
             _ => assert_eq!(line, None, "{dir}: у ремастера номер на фоне"),
         }
-        // Строка порта жива на голой форме и меняет пиксели своего прямоугольника.
+        // Строка порта жива на голой форме и меняет пиксели своего прямоугольника: и в обычном кадре, и в HD (там те же логические координаты, пиксели в `scale` раз чаще).
         let link = menu
             .port_link_rect(&text)
             .expect("строка порта на MainMenu");
-        let frame = menu.render(&mut ctx);
-        assert!(
-            (link[1]..link[3]).any(|y| (link[0]..link[2]).any(|x| {
-                let p = frame.get(x as u32, y as u32) & 0x00FF_FFFF;
-                p == 0x00B4_B4B4
-            })),
-            "{dir}: строка порта нарисована своим цветом"
-        );
+        for hd in [false, true] {
+            let _hd = kdgame::shell::force_hd_art(hd);
+            let mut menu = MenuScene::open(
+                Rc::new(Assets::with_mod(root.clone(), "")),
+                "MainMenu",
+                SystemConfig::default(),
+            );
+            let frame = menu.render(&mut ctx);
+            let s = frame.scale as i32;
+            assert!(!hd || s == 1 || s == 4, "{dir}: множитель {s}");
+            assert!(
+                (link[1] * s..link[3] * s).any(|y| (link[0] * s..link[2] * s).any(|x| {
+                    let p = frame.get(x as u32, y as u32) & 0x00FF_FFFF;
+                    p == 0x00B4_B4B4
+                })),
+                "{dir} hd={hd}: строка порта нарисована своим цветом"
+            );
+        }
     }
 }

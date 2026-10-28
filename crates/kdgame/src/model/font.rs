@@ -86,6 +86,8 @@ pub struct Font {
     pub atlas_height: u32,
     /// `atlas_width * atlas_height` байт, по строкам СВЕРХУ — см. док модуля.
     pub atlas: Vec<u8>,
+    /// Увеличенный атлас для холстов с множителем ([`Font::hd_atlas`]); пуст, пока его не попросили или не положили.
+    pub hd: super::font_hd::HdAtlasSlot,
 }
 
 /// Почему `.mlf` не загрузился.
@@ -185,7 +187,21 @@ impl Font {
             atlas_width,
             atlas_height,
             atlas: atlas.to_vec(),
+            hd: Default::default(),
         })
+    }
+
+    /// HD-атлас с множителем `scale`: положенный готовым ([`Font::set_hd_atlas`]) или построенный увеличением оригинала ([`super::font_hd::HdFilter::DEFAULT`]) при первом запросе. Ячейка одна: первый запрос фиксирует множитель, поэтому рисовальщик обязан сверять `scale` атласа с множителем холста.
+    #[must_use]
+    pub fn hd_atlas(&self, scale: u32) -> &super::font_hd::HdAtlas {
+        self.hd.get_or_build(|| {
+            super::font_hd::upscale(self, scale, super::font_hd::HdFilter::DEFAULT)
+        })
+    }
+
+    /// Кладёт готовый HD-атлас (из файла); `false`, если атлас уже построен или положен раньше.
+    pub fn set_hd_atlas(&self, atlas: super::font_hd::HdAtlas) -> bool {
+        self.hd.set(atlas)
     }
 
     /// Глиф, в который отображается символ. `None` для кодовой точки, которую CP1251 не вмещает: таблица движка — 256 записей, индексируемых БАЙТОМ, откатываться не на что.

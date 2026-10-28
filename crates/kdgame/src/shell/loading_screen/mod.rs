@@ -389,23 +389,16 @@ impl LoadingScreen {
             height as u32,
             0,
         );
-        if canvas.scale <= 1 {
-            draw_paragraph(
-                canvas,
-                font,
-                &paragraph,
-                self.rect.left,
-                self.rect.top,
-                height,
-                0,
-                TITLE_COLOR,
-            );
-            return;
-        }
-        // Шрифт растровый, один размер (HD-шрифтов пока нет): текст рисуется в 1× на прозрачный лист размером с коробку и увеличивается на HD-холст «ближайшим».
-        let mut text = Canvas::new(width as u32, height as u32);
-        draw_paragraph(&mut text, font, &paragraph, 0, 0, height, 0, TITLE_COLOR);
-        canvas.blit_alpha(&text, self.rect.left, self.rect.top);
+        draw_paragraph(
+            canvas,
+            font,
+            &paragraph,
+            self.rect.left,
+            self.rect.top,
+            height,
+            0,
+            TITLE_COLOR,
+        );
     }
 }
 
@@ -863,35 +856,66 @@ fn draw_glyph(
         return pen;
     };
     if glyph.width > 0 && glyph.height > 0 {
-        let left = box_x + pen + glyph.left;
-        let top = box_y + y;
-        for row in 0..glyph.height {
-            let ty = top + row;
-            if ty < 0 || ty >= canvas.h as i32 {
-                continue;
-            }
-            for column in 0..glyph.width {
-                let tx = left + column;
-                if tx < 0 || tx >= canvas.w as i32 {
-                    continue;
-                }
-                let (sx, sy) = (glyph.x + column, glyph.y + row);
-                if sx < 0
-                    || sy < 0
-                    || sx >= font.atlas_width as i32
-                    || sy >= font.atlas_height as i32
-                {
-                    continue;
-                }
-                let coverage = font.atlas[(sy as u32 * font.atlas_width + sx as u32) as usize];
-                if coverage == 0 {
-                    continue;
-                }
-                let source = (u32::from(coverage) << 24) | (color & 0x00FF_FFFF);
-                let blended = skin_ui::raster::over(source, canvas.get(tx as u32, ty as u32));
-                canvas.px[(ty as u32 * canvas.w + tx as u32) as usize] = blended;
-            }
-        }
+        draw_glyph_rect(
+            canvas,
+            font,
+            glyph,
+            box_x + pen + glyph.left,
+            box_y + y,
+            color,
+        );
     }
     pen + glyph.advance()
+}
+
+/// Кладёт прямоугольник глифа в ЛОГИЧЕСКУЮ точку `(left, top)`. На холсте с множителем 1 — покрытие оригинала один к одному. На холсте с множителем больше 1 глиф рисуется в физических пикселях: из HD-атласа шрифта ([`Font::hd_atlas`]), если его множитель равен множителю холста, иначе — оригинальное покрытие «ближайшим».
+fn draw_glyph_rect(
+    canvas: &mut Canvas,
+    font: &Font,
+    glyph: crate::model::font::Glyph,
+    left: i32,
+    top: i32,
+    color: u32,
+) {
+    let scale = canvas.scale.max(1) as i32;
+    let hd = (scale > 1)
+        .then(|| font.hd_atlas(scale as u32))
+        .filter(|atlas| atlas.scale as i32 == scale);
+    let (atlas, atlas_w, atlas_h, factor) = match hd {
+        Some(atlas) => (
+            &atlas.coverage,
+            atlas.width as i32,
+            atlas.height as i32,
+            scale,
+        ),
+        None => (
+            &font.atlas,
+            font.atlas_width as i32,
+            font.atlas_height as i32,
+            1,
+        ),
+    };
+    // Физический размер глифа и отношение приёмника к источнику (`scale / factor`, целое: 1 или scale).
+    let up = scale / factor;
+    let (src_x, src_y) = (glyph.x * factor, glyph.y * factor);
+    let (width, height) = (glyph.width * scale, glyph.height * scale);
+    let (dst_x, dst_y) = (left * scale, top * scale);
+    for row in 0..height {
+        let sy = src_y + row / up;
+        if sy < 0 || sy >= atlas_h {
+            continue;
+        }
+        for column in 0..width {
+            let sx = src_x + column / up;
+            if sx < 0 || sx >= atlas_w {
+                continue;
+            }
+            let coverage = atlas[(sy * atlas_w + sx) as usize];
+            if coverage == 0 {
+                continue;
+            }
+            let source = (u32::from(coverage) << 24) | (color & 0x00FF_FFFF);
+            canvas.over_physical(dst_x + column, dst_y + row, source);
+        }
+    }
 }

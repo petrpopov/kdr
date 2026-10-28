@@ -1,6 +1,8 @@
 //! CPU framebuffer. Pixels are `0xAARRGGBB` (straight alpha).
 //!
 //! Холст имеет множитель `scale` (1 — обычный). `w`/`h` — ФИЗИЧЕСКИЙ размер в пикселях, логический размер — `w / scale`, `h / scale`. Блиты принимают ЛОГИЧЕСКИЕ координаты холста-приёмника; источник и приёмник с разным множителем пересэмплируются: источник грубее (1× в 4×) — увеличение «ближайшим», источник подробнее (4× в 1×) — усреднение блока (по альфе). При равных множителях блит побитово тот же, что был до введения множителя.
+use rayon::prelude::*;
+
 #[derive(Clone)]
 pub struct Canvas {
     pub w: u32,
@@ -17,6 +19,12 @@ pub struct ClipRect {
     pub top: i32,
     pub right: i32,
     pub bottom: i32,
+}
+
+impl std::fmt::Debug for Canvas {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Canvas({}x{} x{})", self.w, self.h, self.scale)
+    }
 }
 
 impl Canvas {
@@ -98,6 +106,61 @@ impl Canvas {
         if x0 >= x1 || y0 >= y1 {
             return;
         }
+        let dst_w = self.w as usize;
+        let (n, src_w) = ((x1 - x0) as usize, src.w as usize);
+        if ds == ss {
+            // Равные множители: строка источника кладётся строкой приёмника.
+            for ty in y0..y1 {
+                let sy = (ty - oy) as usize;
+                let sx = (x0 - ox) as usize;
+                let from = &src.px[sy * src_w + sx..sy * src_w + sx + n];
+                let at = ty as usize * dst_w + x0 as usize;
+                let to = &mut self.px[at..at + n];
+                if !alpha || from.iter().fold(u32::MAX, |acc, &s| acc & s) >> 24 == 0xFF {
+                    to.copy_from_slice(from);
+                } else {
+                    for (d, &s) in to.iter_mut().zip(from) {
+                        *d = over(s, *d);
+                    }
+                }
+            }
+            return;
+        }
+        if ds > ss && ds % ss == 0 {
+            // Увеличение целым отношением «ближайшим»: каждый пиксель источника — отрезок приёмника.
+            let k = ds / ss;
+            let aligned = (x0 - ox) % k == 0;
+            for ty in y0..y1 {
+                let sy = (((ty - oy) / k) as usize).min(src.h as usize - 1);
+                let row = &src.px[sy * src_w..(sy + 1) * src_w];
+                let at = ty as usize * dst_w;
+                let fill = |to: &mut [u32], s: u32| match s >> 24 {
+                    0xFF => to.fill(s),
+                    _ if !alpha => to.fill(s),
+                    0 => {}
+                    _ => to.iter_mut().for_each(|d| *d = over(s, *d)),
+                };
+                if aligned {
+                    let first = ((x0 - ox) / k) as usize;
+                    let to = &mut self.px[at + x0 as usize..at + x1 as usize];
+                    for (run, &s) in to.chunks_mut(k as usize).zip(&row[first..]) {
+                        fill(run, s);
+                    }
+                } else {
+                    let mut tx = x0;
+                    while tx < x1 {
+                        let sx = (((tx - ox) / k) as usize).min(src_w - 1);
+                        let run_end = (ox + (sx as i64 + 1) * k).min(x1);
+                        fill(
+                            &mut self.px[at + tx as usize..at + run_end as usize],
+                            row[sx],
+                        );
+                        tx = run_end;
+                    }
+                }
+            }
+            return;
+        }
         for ty in y0..y1 {
             for tx in x0..x1 {
                 let (px, py) = ((tx - ox) as u32, (ty - oy) as u32);
@@ -107,6 +170,16 @@ impl Canvas {
                 self.set(tx, ty, out);
             }
         }
+    }
+
+    /// Source-over одного пикселя `src` в ФИЗИЧЕСКУЮ точку `(x, y)` холста; за границами — ничего. Единственный путь для рисовальщиков, кладущих пиксели поштучно (глифы, CPU-квады): координаты физические, поэтому их раскладка не знает про множитель.
+    #[inline]
+    pub fn over_physical(&mut self, x: i32, y: i32, src: u32) {
+        if x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 {
+            return;
+        }
+        let at = y as usize * self.w as usize + x as usize;
+        self.px[at] = over(src, self.px[at]);
     }
 }
 
@@ -183,45 +256,50 @@ pub fn downscale_area(src: &Canvas, dw: u32, dh: u32) -> Canvas {
     };
     let cols = spans(sw, dw);
     let rows = spans(sh, dh);
-    // Накопитель строки источника: A, A*R, A*G, A*B.
-    let mut acc = vec![[0f32; 4]; sw];
-    for (y, (first, weights)) in rows.iter().enumerate() {
-        acc.iter_mut().for_each(|a| *a = [0.0; 4]);
-        for (k, &wy) in weights.iter().enumerate() {
-            let row = &src.px[(first + k) * sw..(first + k + 1) * sw];
-            for (a, &p) in acc.iter_mut().zip(row) {
-                let al = ((p >> 24) & 0xFF) as f32 * wy;
-                a[0] += al;
-                a[1] += al * ((p >> 16) & 0xFF) as f32;
-                a[2] += al * ((p >> 8) & 0xFF) as f32;
-                a[3] += al * (p & 0xFF) as f32;
-            }
-        }
-        for (x, (cfirst, cweights)) in cols.iter().enumerate() {
-            let mut t = [0f32; 4];
-            for (k, &wx) in cweights.iter().enumerate() {
-                let a = &acc[cfirst + k];
-                t[0] += a[0] * wx;
-                t[1] += a[1] * wx;
-                t[2] += a[2] * wx;
-                t[3] += a[3] * wx;
-            }
-            let px = if t[0] <= 0.0 {
-                0
-            } else {
-                let q = |v: f32| ((v / t[0]) + 0.5).clamp(0.0, 255.0) as u32;
-                ((t[0] + 0.5).clamp(0.0, 255.0) as u32) << 24
-                    | q(t[1]) << 16
-                    | q(t[2]) << 8
-                    | q(t[3])
-            };
-            out.px[y * dw as usize + x] = px;
-        }
-    }
+    // Строки результата независимы: каждая считается своим потоком со своим накопителем строки источника (A, A*R, A*G, A*B). Порядок сложения внутри строки не зависит от разбиения, результат тот же, что в один поток.
+    out.px
+        .par_chunks_mut(dw as usize)
+        .zip(rows.par_iter())
+        .for_each_init(
+            || vec![[0f32; 4]; sw],
+            |acc, (row_out, (first, weights))| {
+                acc.iter_mut().for_each(|a| *a = [0.0; 4]);
+                for (k, &wy) in weights.iter().enumerate() {
+                    let row = &src.px[(first + k) * sw..(first + k + 1) * sw];
+                    for (a, &p) in acc.iter_mut().zip(row) {
+                        let al = ((p >> 24) & 0xFF) as f32 * wy;
+                        a[0] += al;
+                        a[1] += al * ((p >> 16) & 0xFF) as f32;
+                        a[2] += al * ((p >> 8) & 0xFF) as f32;
+                        a[3] += al * (p & 0xFF) as f32;
+                    }
+                }
+                for (px_out, (cfirst, cweights)) in row_out.iter_mut().zip(&cols) {
+                    let mut t = [0f32; 4];
+                    for (k, &wx) in cweights.iter().enumerate() {
+                        let a = &acc[cfirst + k];
+                        t[0] += a[0] * wx;
+                        t[1] += a[1] * wx;
+                        t[2] += a[2] * wx;
+                        t[3] += a[3] * wx;
+                    }
+                    *px_out = if t[0] <= 0.0 {
+                        0
+                    } else {
+                        let q = |v: f32| ((v / t[0]) + 0.5).clamp(0.0, 255.0) as u32;
+                        ((t[0] + 0.5).clamp(0.0, 255.0) as u32) << 24
+                            | q(t[1]) << 16
+                            | q(t[2]) << 8
+                            | q(t[3])
+                    };
+                }
+            },
+        );
     out
 }
 
 /// Source-over: `s` over `d`, both 0xAARRGGBB straight alpha.
+#[inline]
 pub fn over(s: u32, d: u32) -> u32 {
     let sa = (s >> 24) & 0xFF;
     if sa == 0xFF {

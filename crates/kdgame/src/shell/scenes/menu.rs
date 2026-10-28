@@ -65,6 +65,28 @@ pub struct MenuScene {
     pub(super) dirty: bool,
     /// Принудительная пересборка на каждом вызове [`Scene::render_if_changed`] (как до пропуска): режим сверки тестов и страховка.
     pub(super) always_rebuild: bool,
+    /// Поколение формы: растёт на каждый [`Self::load_active`]; кэш статичного слоя ([`Self::base`]) помнит, для какого он.
+    pub(super) generation: u64,
+    /// Множители фонового и статичных рисунков формы (1, если HD нет): [`Self::canvas_scale`].
+    pub(super) background_scale: u32,
+    pub(super) static_scale: u32,
+    /// Кэш нижнего слоя кадра (чёрный, фон формы, плитка титров, статичные картинки), уже собранный на холсте нужного множителя. Наведение на кнопку меняет только верхние слои, а нижний на HD-холсте (3200×2400) стоит несколько миллисекунд: его копируют, а не строят заново.
+    pub(super) base: Option<BaseLayer>,
+}
+
+/// Кэш нижнего слоя кадра меню и то, для чего он собран.
+pub(super) struct BaseLayer {
+    pub(super) key: BaseKey,
+    pub(super) canvas: Canvas,
+}
+
+/// Что определяет содержимое нижнего слоя: форма, множитель холста, плитка титров (если они идут) и входят ли в слой статичные картинки.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct BaseKey {
+    pub(super) generation: u64,
+    pub(super) scale: u32,
+    pub(super) tile: Option<usize>,
+    pub(super) statics: bool,
 }
 
 /// Диагностика нечитаемой формы: `eprintln!` и заметка в `MenuScene::screen_notes`.
@@ -143,6 +165,10 @@ impl MenuScene {
             dirty: true,
             // Страховка/диагностика: `KDR_MENU_REBUILD_ALWAYS=1` возвращает пересборку холста на каждом кадре.
             always_rebuild: std::env::var_os("KDR_MENU_REBUILD_ALWAYS").is_some(),
+            generation: 0,
+            background_scale: 1,
+            static_scale: 1,
+            base: None,
         };
         scene.version_line = super::version_line::VersionLine::load(&scene.assets);
         // ≙ два `sub_478110` из ctor'а оболочки (`sub_477860`): noise.txt, затем thunder.txt {ДИЗ 0x477893..0x4778b9}. Нечитаемый файл — пустой пул (тишина). Сид — время: CRT `rand()` оригинала глобален и засеян при старте {ВЫВ}, порт сводит РАСПРЕДЕЛЕНИЕ, не поток.
@@ -170,6 +196,7 @@ impl MenuScene {
 
     pub(super) fn load_active(&mut self) {
         self.dirty = true;
+        self.generation += 1;
         // `previous_active` ещё держит форму ДО переключения — «откуда уходим» для стопа темы титров (`play_theme`/`stop_theme` ниже).
         let leaving_credits = self.previous_active == "CreditsMenu";
         let name = self.active.clone();
@@ -201,17 +228,20 @@ impl MenuScene {
         // ...подсказки становятся текстом здесь же, где загрузчик их разрешает.
         screen.model.resolve_tips(&self.strings);
 
-        self.background = Canvas::new(
-            crate::core::consts::CANVAS_WIDTH,
-            crate::core::consts::CANVAS_HEIGHT,
-        );
-        if let Some(background) = screen
+        let loaded = screen
             .background
             .as_deref()
-            .and_then(|rel| crate::shell::load_picture(&self.assets, rel))
-        {
-            self.background.blit_opaque(&background, 0, 0);
+            .and_then(|rel| crate::shell::load_picture_hd(&self.assets, rel));
+        // Холст фона — 800×600 логических с множителем картинки; картинка крупнее обрезается им, как и раньше.
+        self.background = Canvas::with_scale(
+            crate::core::consts::CANVAS_WIDTH,
+            crate::core::consts::CANVAS_HEIGHT,
+            loaded.as_ref().map_or(1, |background| background.scale),
+        );
+        if let Some(background) = &loaded {
+            self.background.blit_opaque(background, 0, 0);
         }
+        self.background_scale = self.background.scale;
 
         self.static_images.clear();
         self.videos.clear();
@@ -227,7 +257,8 @@ impl MenuScene {
                         self.hotspot_names.push(widget.name.clone());
                         // Реальные `button_sound_*` виджета вместо умолчания — параллельный список звуков ([`WidgetSounds`]).
                         self.hotspot_sounds.push(WidgetSounds::from_columns(sounds));
-                    } else if let Some(image) = crate::shell::load_picture(&self.assets, &images[0])
+                    } else if let Some(image) =
+                        crate::shell::load_picture_hd(&self.assets, &images[0])
                     {
                         self.static_images
                             .push((image, widget.region.x0, widget.region.y0));
@@ -254,7 +285,7 @@ impl MenuScene {
                     }
                 }
                 WidgetKind::Image { image } | WidgetKind::Link { image, .. } => {
-                    if let Some(image) = crate::shell::load_picture(&self.assets, image) {
+                    if let Some(image) = crate::shell::load_picture_hd(&self.assets, image) {
                         self.static_images
                             .push((image, widget.region.x0, widget.region.y0));
                     }
@@ -263,6 +294,18 @@ impl MenuScene {
             }
         }
 
+        self.static_scale = self
+            .static_images
+            .iter()
+            .map(|(image, _, _)| image.scale)
+            .chain(
+                self.hotspots
+                    .iter()
+                    .filter_map(|hotspot| hotspot.images.normal.as_ref().map(|image| image.scale)),
+            )
+            .max()
+            .unwrap_or(1);
+
         // Диалог настроек — ребёнок `OptionsMenu` и только её. Режим 0 (`setMode(0)` из `sub_47CCC0`): вкладки плюс `ok`/`cancel`.
         // Строится ОДИН раз и паркуется при уходе: `MenuMgr::SetActiveForm` (`sub_47B240`) ничего не уничтожает — ищет форму по имени (`sub_48A730`, строит только при отсутствии) и зовёт слот 68 с `1`; форма и дочерний диалог `sub_4757D0` переживают каждый возврат на `MainMenu`, ползунок без `ok` остаётся там, где оставили.
         if name == "OptionsMenu" {
@@ -270,7 +313,8 @@ impl MenuScene {
                 self.options = match self.parked_options.take() {
                     Some(view) => Some(view),
                     None => {
-                        let config = registry().lock().unwrap_or_else(|e| e.into_inner());
+                        // Снимок, а не замок: загрузка арта читает опцию HD из того же реестра (`mutex` нереентерабелен).
+                        let config = registry_snapshot();
                         OptionsScreenView::open(&self.assets, OptionsMode::Options, &config)
                     }
                 };
@@ -492,6 +536,64 @@ impl MenuScene {
             );
         }
         out
+    }
+}
+
+impl MenuScene {
+    /// Множитель холста кадра: [`crate::shell::HD_SCALE`], если у формы или открытого над ней диалога нашёлся HD-арт (фон, плитка титров, рамка диалога), иначе 1 — тогда кадр и вывод ровно прежние (800×600, целый множитель окна). Часть картинок без HD-файла на HD-холсте увеличивается «ближайшим».
+    pub(super) fn canvas_scale(&mut self) -> u32 {
+        let mut scale = self.background_scale.max(1);
+        scale = scale.max(self.static_scale);
+        if let Some(options) = &self.options {
+            scale = scale.max(options.art_scale());
+        }
+        if let Some(video) = &self.video {
+            scale = scale.max(video.art_scale());
+        }
+        if let Some(saveload) = &self.saveload {
+            scale = scale.max(saveload.art_scale());
+        }
+        if self.credits.is_some() {
+            if let Some(credits) = self.credits.as_mut() {
+                scale = scale.max(credits.tile_scale(&self.assets));
+            }
+        }
+        scale
+    }
+
+    /// Нижний слой кадра: из кэша, если форма, множитель и плитка те же, иначе собирается и кладётся в кэш. Возвращает копию — верхние слои рисуются на ней.
+    fn base_frame(&mut self, scale: u32) -> Canvas {
+        let key = BaseKey {
+            generation: self.generation,
+            scale,
+            tile: self.credits.as_ref().map(CreditsRoll::current_tile),
+            statics: self.credits.is_none(),
+        };
+        if let Some(base) = self.base.as_ref().filter(|base| base.key == key) {
+            return base.canvas.clone();
+        }
+        // Фон — 2D-картинка с ключом (`OptionsScreen/frame.tga`: 1298 голубых пикселей по краю рамки), кладётся ПО АЛЬФЕ на очищенный кадр, не копированием (`blit_opaque` протащил бы голубой). Чёрный — то, что у оригинала в бэкбуфере под меню.
+        let mut canvas = Canvas::with_scale(
+            crate::core::consts::CANVAS_WIDTH,
+            crate::core::consts::CANVAS_HEIGHT,
+            scale,
+        );
+        canvas.fill(0xFF00_0000);
+        canvas.blit_alpha(&self.background, 0, 0);
+        // Плитка титров — подложка формы (`a1[6]`, слот 19), сразу за фоном таблицы; у `CreditsMenu.txt` фона нет, под ней чёрный.
+        if let Some(credits) = self.credits.as_mut() {
+            credits.draw_tile(&self.assets, &mut canvas);
+        }
+        if key.statics {
+            for (image, x, y) in &self.static_images {
+                canvas.blit_alpha(image, *x, *y);
+            }
+        }
+        self.base = Some(BaseLayer {
+            key,
+            canvas: canvas.clone(),
+        });
+        canvas
     }
 }
 
@@ -723,19 +825,27 @@ impl Scene for MenuScene {
     fn render(&mut self, ctx: &mut SceneCtx) -> Canvas {
         // Холст пересобирается целиком: чистое — до следующего изменения.
         self.dirty = false;
-        let mut canvas = Canvas::new(
-            crate::core::consts::CANVAS_WIDTH,
-            crate::core::consts::CANVAS_HEIGHT,
-        );
-        // Фон — 2D-картинка с ключом (`OptionsScreen/frame.tga`: 1298 голубых пикселей по краю рамки), кладётся ПО АЛЬФЕ на очищенный кадр, не копированием (`blit_opaque` протащил бы голубой). Чёрный — то, что у оригинала в бэкбуфере под меню.
-        canvas.fill(0xFF00_0000);
-        canvas.blit_alpha(&self.background, 0, 0);
-        // Плитка титров — подложка формы (`a1[6]`, слот 19), сразу за фоном таблицы; у `CreditsMenu.txt` фона нет, под ней чёрный.
-        if let Some(credits) = self.credits.as_mut() {
-            credits.render(&self.assets, &mut canvas);
+        // Кадр ролика — поверх ВСЕГО, непрозрачным листом на весь холст (Bink оригинала рисуется поверх экрана; [`FilmScene::render`] заливает чёрным до первого кадра). Ролик показывается в родном размере 1:1, поэтому холст под ним обычный (множитель 1) и под непрозрачным кадром ничего не рисуется.
+        if let Some(film) = self.film.as_mut() {
+            let frame = film.render(ctx);
+            let mut canvas = Canvas::new(
+                crate::core::consts::CANVAS_WIDTH,
+                crate::core::consts::CANVAS_HEIGHT,
+            );
+            canvas.fill(0xFF00_0000);
+            canvas.blit_opaque(&frame, 0, 0);
+            return canvas;
         }
-        for (image, x, y) in &self.static_images {
-            canvas.blit_alpha(image, *x, *y);
+        let scale = self.canvas_scale();
+        let mut canvas = self.base_frame(scale);
+        // Плитка титров лежит в нижнем слое; прокрученный текст — поверх неё и под статичными картинками формы (у шипнутой `CreditsMenu.txt` их нет).
+        if let Some(credits) = self.credits.as_ref() {
+            credits.draw_text(&mut canvas);
+        }
+        if self.credits.is_some() {
+            for (image, x, y) in &self.static_images {
+                canvas.blit_alpha(image, *x, *y);
+            }
         }
         for video in &self.videos {
             video.composite(&mut canvas);
@@ -767,11 +877,6 @@ impl Scene for MenuScene {
         // Вопрос выхода — последним, модальный ребёнок (`sub_47A9C0`).
         if let Some(question) = &self.question {
             question.composite(&self.question_resources, &mut canvas);
-        }
-        // Кадр ролика — поверх ВСЕГО, непрозрачным листом на весь холст (Bink оригинала рисуется поверх экрана; [`FilmScene::render`] заливает чёрным до первого кадра).
-        if let Some(film) = self.film.as_mut() {
-            let frame = film.render(ctx);
-            canvas.blit_opaque(&frame, 0, 0);
         }
         canvas
     }
@@ -831,7 +936,7 @@ pub(super) fn make_hotspot(
         if rel.is_empty() {
             None
         } else {
-            crate::shell::load_picture(assets, rel)
+            crate::shell::load_picture_hd(assets, rel)
         }
     };
     Hotspot::new(

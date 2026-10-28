@@ -20,8 +20,8 @@
   "distinct_symbols": 3680,
   "wired_false": 170,
   "verified_gold": 579,
-  "verified_test": 5648,
-  "verified_none": 6412,
+  "verified_test": 5650,
+  "verified_none": 6410,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -463,7 +463,7 @@
   {
    "rva_fn": "sub_4028F0",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/video_menu.rs:374",
+   "at": "crates/kdgame/src/shell/video_menu.rs:380",
    "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба `if` в том же порядке. `{ДИЗ 0x476F20}`:",
    "verified": "test",
    "wired": true,
@@ -496,7 +496,7 @@
   {
    "rva_fn": "sub_402990",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -518,7 +518,7 @@
   {
    "rva_fn": "sub_402990",
    "ours": "shell::loading_screen::with_loading_screen",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:468",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:461",
    "role": "Шов: блокирующая загрузка с ЖИВЫМ экраном. Порядок оригинала:",
    "verified": "test",
    "wired": false,
@@ -706,7 +706,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -717,7 +717,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -1036,7 +1036,7 @@
   {
    "rva_fn": "sub_4034F0",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -1179,7 +1179,7 @@
   {
    "rva_fn": "sub_4037F0",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -1752,7 +1752,7 @@
   {
    "rva_fn": "sub_408F40",
    "ours": "shell::loading_screen::level_display_name",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:784",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:777",
    "role": "`LevelName` карты через существующий читатель, с фолбэком `sub_408F40`.",
    "verified": "test",
    "wired": true,
@@ -14562,7 +14562,7 @@
   {
    "rva_fn": "sub_45CAF0",
    "ours": "shell::options_screen::view::OptionsScreenView::layout",
-   "at": "crates/kdgame/src/shell/options_screen/view.rs:338",
+   "at": "crates/kdgame/src/shell/options_screen/view.rs:343",
    "role": "Заново центрирует диалог для холста `(width, height)`.",
    "verified": "gold",
    "wired": true,
@@ -15398,7 +15398,7 @@
   {
    "rva_fn": "sub_460320",
    "ours": "level::ui::UiBuilder::picture",
-   "at": "crates/kdgame/src/level/ui.rs:526",
+   "at": "crates/kdgame/src/level/ui.rs:538",
    "role": "Одна картинка в `(x, y)` своего размера, обрезанная. Незагруженная молча ничего не рисует — как незагруженный `WidgetImage` оригинала (`sub_460320` отвечает `0` для нулевой поверхности).",
    "verified": "test",
    "wired": true,
@@ -17050,7 +17050,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::ui::UiBuilder::picture_centered",
-   "at": "crates/kdgame/src/level/ui.rs:551",
+   "at": "crates/kdgame/src/level/ui.rs:563",
    "role": "≙ размещение `sub_466B30` для `weapon_icon`: картинка сохраняет свой размер и ЦЕНТРИРУЕТСЯ в коробке, а не от левого верхнего угла. Оригинал сужает регион виджета до картинки (`v24 = x + (right - w - x) / 2`, `sub_4BA8C0",
    "verified": "none",
    "wired": true,
@@ -17855,7 +17855,7 @@
   {
    "rva_fn": "sub_46AF10",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/video_menu.rs:374",
+   "at": "crates/kdgame/src/shell/video_menu.rs:380",
    "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба `if` в том же порядке. `{ДИЗ 0x476F20}`:",
    "verified": "test",
    "wired": true,
@@ -17921,7 +17921,7 @@
   {
    "rva_fn": "sub_46B3B0",
    "ours": "shell::loading_screen::with_loading_screen",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:468",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:461",
    "role": "Шов: блокирующая загрузка с ЖИВЫМ экраном. Порядок оригинала:",
    "verified": "test",
    "wired": false,
@@ -17933,7 +17933,7 @@
   {
    "rva_fn": "sub_46B460",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -18098,7 +18098,7 @@
   {
    "rva_fn": "sub_46B900",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -18109,7 +18109,7 @@
   {
    "rva_fn": "sub_46BA90",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -18153,7 +18153,7 @@
   {
    "rva_fn": "sub_46BB25",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -18164,7 +18164,7 @@
   {
    "rva_fn": "sub_46BB35",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -18342,7 +18342,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::menu::MenuScene::presentation",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:516",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:618",
    "role": "Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный ([`crate::core::config::MENU_BLUR_KEY`], `0` — чёрные поля). Второй выбор владельца: показывать меню в родном размере ",
    "verified": "test",
    "wired": true,
@@ -19420,7 +19420,7 @@
   {
    "rva_fn": "sub_474BF0",
    "ours": "level::ui::UiBuilder::fill",
-   "at": "crates/kdgame/src/level/ui.rs:498",
+   "at": "crates/kdgame/src/level/ui.rs:510",
    "role": "≙ blit `DDBLT_COLORFILL`: прямоугольник плоского цвета. Оригинал — через DirectDraw:",
    "verified": "gold",
    "wired": true,
@@ -19475,7 +19475,7 @@
   {
    "rva_fn": "sub_474C28",
    "ours": "level::ui::UiBuilder::fill",
-   "at": "crates/kdgame/src/level/ui.rs:498",
+   "at": "crates/kdgame/src/level/ui.rs:510",
    "role": "≙ blit `DDBLT_COLORFILL`: прямоугольник плоского цвета. Оригинал — через DirectDraw:",
    "verified": "gold",
    "wired": true,
@@ -19497,7 +19497,7 @@
   {
    "rva_fn": "sub_474C64",
    "ours": "level::ui::UiBuilder::fill",
-   "at": "crates/kdgame/src/level/ui.rs:498",
+   "at": "crates/kdgame/src/level/ui.rs:510",
    "role": "≙ blit `DDBLT_COLORFILL`: прямоугольник плоского цвета. Оригинал — через DirectDraw:",
    "verified": "gold",
    "wired": true,
@@ -19640,7 +19640,7 @@
   {
    "rva_fn": "sub_474DD0",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -19651,7 +19651,7 @@
   {
    "rva_fn": "sub_474DE7",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -19662,7 +19662,7 @@
   {
    "rva_fn": "sub_474DFB",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -19673,7 +19673,7 @@
   {
    "rva_fn": "sub_474DFE",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -19684,7 +19684,7 @@
   {
    "rva_fn": "sub_474E13",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -19695,7 +19695,7 @@
   {
    "rva_fn": "sub_474E16",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -20432,7 +20432,7 @@
   {
    "rva_fn": "sub_4763E0",
    "ours": "level::ui::intersect",
-   "at": "crates/kdgame/src/level/ui.rs:263",
+   "at": "crates/kdgame/src/level/ui.rs:275",
    "role": "≙ покомпонентное пересечение прямоугольников `sub_4763E0`, которым `Widget::RecalcAbsolute` (`sub_4BAE00`) сужает обрезку: `max` левых/верхних, `min` правых/нижних.",
    "verified": "none",
    "wired": true,
@@ -20509,7 +20509,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:791",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:896",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -20531,7 +20531,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:791",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:896",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -20575,7 +20575,7 @@
   {
    "rva_fn": "sub_476D50",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_up",
-   "at": "crates/kdgame/src/shell/video_menu.rs:405",
+   "at": "crates/kdgame/src/shell/video_menu.rs:411",
    "role": "Отпускание: срабатывает не более одной кнопки ≙ `sub_476D50`.",
    "verified": "test",
    "wired": true,
@@ -20586,7 +20586,7 @@
   {
    "rva_fn": "sub_476D50",
    "ours": "shell::video_menu::VideoMenuImpView::play",
-   "at": "crates/kdgame/src/shell/video_menu.rs:327",
+   "at": "crates/kdgame/src/shell/video_menu.rs:333",
    "role": "≙ `sub_4774C0` и ветка `\"ok\"` у `sub_476D50` — одна проверка `selected < count`.",
    "verified": "test",
    "wired": true,
@@ -20630,7 +20630,7 @@
   {
    "rva_fn": "sub_476E90",
    "ours": "shell::video_menu::VideoMenuImpView::on_key",
-   "at": "crates/kdgame/src/shell/video_menu.rs:436",
+   "at": "crates/kdgame/src/shell/video_menu.rs:442",
    "role": "≙ `sub_476E90` (слот 34) — пять клавиш и ни одной больше (таблица адресов — в модуле). Порядок ветвлений сохранён: ↑ первой, сработавшая клавиша гасит остальные.",
    "verified": "test",
    "wired": true,
@@ -20718,7 +20718,7 @@
   {
    "rva_fn": "sub_476F20",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/video_menu.rs:374",
+   "at": "crates/kdgame/src/shell/video_menu.rs:380",
    "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба `if` в том же порядке. `{ДИЗ 0x476F20}`:",
    "verified": "test",
    "wired": true,
@@ -20740,7 +20740,7 @@
   {
    "rva_fn": "sub_476F90",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/video_menu.rs:374",
+   "at": "crates/kdgame/src/shell/video_menu.rs:380",
    "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба `if` в том же порядке. `{ДИЗ 0x476F20}`:",
    "verified": "test",
    "wired": true,
@@ -20971,7 +20971,7 @@
   {
    "rva_fn": "sub_477370",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -20993,7 +20993,7 @@
   {
    "rva_fn": "sub_477387",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -21004,7 +21004,7 @@
   {
    "rva_fn": "sub_47738E",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -21015,7 +21015,7 @@
   {
    "rva_fn": "sub_477390",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -21026,7 +21026,7 @@
   {
    "rva_fn": "sub_477397",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -21037,7 +21037,7 @@
   {
    "rva_fn": "sub_47739E",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -21048,7 +21048,7 @@
   {
    "rva_fn": "sub_4773A0",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -21092,7 +21092,7 @@
   {
    "rva_fn": "sub_4773A7",
    "ours": "shell::question_box::QuestionBox::answer",
-   "at": "crates/kdgame/src/shell/question_box.rs:246",
+   "at": "crates/kdgame/src/shell/question_box.rs:205",
    "role": "Что окну сказано: [`Answer::Pending`] ≙ `-1` оригинала — форме закрываться рано (`0x4773A7`).",
    "verified": "gold",
    "wired": true,
@@ -21103,7 +21103,7 @@
   {
    "rva_fn": "sub_4773A7",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -21114,7 +21114,7 @@
   {
    "rva_fn": "sub_4773AD",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -21125,7 +21125,7 @@
   {
    "rva_fn": "sub_4773B1",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -21136,7 +21136,7 @@
   {
    "rva_fn": "sub_4773B5",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -21191,7 +21191,7 @@
   {
    "rva_fn": "sub_4774C0",
    "ours": "shell::video_menu::VideoMenuImpView::play",
-   "at": "crates/kdgame/src/shell/video_menu.rs:327",
+   "at": "crates/kdgame/src/shell/video_menu.rs:333",
    "role": "≙ `sub_4774C0` и ветка `\"ok\"` у `sub_476D50` — одна проверка `selected < count`.",
    "verified": "test",
    "wired": true,
@@ -21863,7 +21863,7 @@
   {
    "rva_fn": "sub_479E10",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:320",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:364",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -21940,7 +21940,7 @@
   {
    "rva_fn": "sub_47A520",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -21951,7 +21951,7 @@
   {
    "rva_fn": "sub_47A539",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -21962,7 +21962,7 @@
   {
    "rva_fn": "sub_47A56C",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -22061,7 +22061,7 @@
   {
    "rva_fn": "sub_47A8A0",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -22072,7 +22072,7 @@
   {
    "rva_fn": "sub_47A8B4",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -22083,7 +22083,7 @@
   {
    "rva_fn": "sub_47A8C0",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -22468,7 +22468,7 @@
   {
    "rva_fn": "sub_47B3C0",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -22479,7 +22479,7 @@
   {
    "rva_fn": "sub_47B3C8",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -22600,7 +22600,7 @@
   {
    "rva_fn": "sub_47B860",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -23403,7 +23403,7 @@
   {
    "rva_fn": "sub_47FCD0",
    "ours": "shell::options_screen::view::OptionsScreenView::resync",
-   "at": "crates/kdgame/src/shell/options_screen/view.rs:420",
+   "at": "crates/kdgame/src/shell/options_screen/view.rs:431",
    "role": "Пересинхронизация четырёх конструкторов вкладок (`sub_47FFE0` Video, `sub_47FCD0` Audio, `sub_47FED0` System, `sub_47FDB0` Camera): перечитывает каждую рисуемую позицию из реестра. Запускается раз при открытии и снова по",
    "verified": "none",
    "wired": true,
@@ -23447,7 +23447,7 @@
   {
    "rva_fn": "sub_47FDB0",
    "ours": "shell::options_screen::view::OptionsScreenView::resync",
-   "at": "crates/kdgame/src/shell/options_screen/view.rs:420",
+   "at": "crates/kdgame/src/shell/options_screen/view.rs:431",
    "role": "Пересинхронизация четырёх конструкторов вкладок (`sub_47FFE0` Video, `sub_47FCD0` Audio, `sub_47FED0` System, `sub_47FDB0` Camera): перечитывает каждую рисуемую позицию из реестра. Запускается раз при открытии и снова по",
    "verified": "none",
    "wired": true,
@@ -23502,7 +23502,7 @@
   {
    "rva_fn": "sub_47FED0",
    "ours": "shell::options_screen::view::OptionsScreenView::resync",
-   "at": "crates/kdgame/src/shell/options_screen/view.rs:420",
+   "at": "crates/kdgame/src/shell/options_screen/view.rs:431",
    "role": "Пересинхронизация четырёх конструкторов вкладок (`sub_47FFE0` Video, `sub_47FCD0` Audio, `sub_47FED0` System, `sub_47FDB0` Camera): перечитывает каждую рисуемую позицию из реестра. Запускается раз при открытии и снова по",
    "verified": "none",
    "wired": true,
@@ -23535,7 +23535,7 @@
   {
    "rva_fn": "sub_47FFE0",
    "ours": "shell::options_screen::view::OptionsScreenView::resync",
-   "at": "crates/kdgame/src/shell/options_screen/view.rs:420",
+   "at": "crates/kdgame/src/shell/options_screen/view.rs:431",
    "role": "Пересинхронизация четырёх конструкторов вкладок (`sub_47FFE0` Video, `sub_47FCD0` Audio, `sub_47FED0` System, `sub_47FDB0` Camera): перечитывает каждую рисуемую позицию из реестра. Запускается раз при открытии и снова по",
    "verified": "none",
    "wired": true,
@@ -23821,7 +23821,7 @@
   {
    "rva_fn": "sub_4807E0",
    "ours": "shell::options_screen::view::opening_panel",
-   "at": "crates/kdgame/src/shell/options_screen/view.rs:463",
+   "at": "crates/kdgame/src/shell/options_screen/view.rs:474",
    "role": "Панель, на которой `sub_4807E0` открывает диалог: режим 0 — `Video` (`+0x54`, {ДИЗ} `0x48098D`), режим 1 — подсказка (`+0x64`, `0x480918`), режим 2 — сейвы (`+0x68`, `0x480890`).",
    "verified": "none",
    "wired": true,
@@ -23843,7 +23843,7 @@
   {
    "rva_fn": "sub_480890",
    "ours": "shell::options_screen::view::opening_panel",
-   "at": "crates/kdgame/src/shell/options_screen/view.rs:463",
+   "at": "crates/kdgame/src/shell/options_screen/view.rs:474",
    "role": "Панель, на которой `sub_4807E0` открывает диалог: режим 0 — `Video` (`+0x54`, {ДИЗ} `0x48098D`), режим 1 — подсказка (`+0x64`, `0x480918`), режим 2 — сейвы (`+0x68`, `0x480890`).",
    "verified": "none",
    "wired": true,
@@ -23876,7 +23876,7 @@
   {
    "rva_fn": "sub_480918",
    "ours": "shell::options_screen::view::opening_panel",
-   "at": "crates/kdgame/src/shell/options_screen/view.rs:463",
+   "at": "crates/kdgame/src/shell/options_screen/view.rs:474",
    "role": "Панель, на которой `sub_4807E0` открывает диалог: режим 0 — `Video` (`+0x54`, {ДИЗ} `0x48098D`), режим 1 — подсказка (`+0x64`, `0x480918`), режим 2 — сейвы (`+0x68`, `0x480890`).",
    "verified": "none",
    "wired": true,
@@ -23931,7 +23931,7 @@
   {
    "rva_fn": "sub_48098D",
    "ours": "shell::options_screen::view::opening_panel",
-   "at": "crates/kdgame/src/shell/options_screen/view.rs:463",
+   "at": "crates/kdgame/src/shell/options_screen/view.rs:474",
    "role": "Панель, на которой `sub_4807E0` открывает диалог: режим 0 — `Video` (`+0x54`, {ДИЗ} `0x48098D`), режим 1 — подсказка (`+0x64`, `0x480918`), режим 2 — сейвы (`+0x68`, `0x480890`).",
    "verified": "none",
    "wired": true,
@@ -24438,7 +24438,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "level::ui::UiBuilder::centered_rect",
-   "at": "crates/kdgame/src/level/ui.rs:566",
+   "at": "crates/kdgame/src/level/ui.rs:578",
    "role": "Где [`Self::picture_centered`] реально поставит картинку — её СОБСТВЕННАЯ коробка в `region`, `None`, если не загружена. Метка счёта висит на нижней полосе иконки (`text` у `SEItemView` — `(0, H-20, W, H)` в координатах ",
    "verified": "none",
    "wired": true,
@@ -24449,7 +24449,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "level::ui::UiBuilder::text_in_box",
-   "at": "crates/kdgame/src/level/ui.rs:670",
+   "at": "crates/kdgame/src/level/ui.rs:682",
    "role": "≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки",
    "verified": "none",
    "wired": true,
@@ -24592,7 +24592,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:370",
+   "at": "crates/kdgame/src/level/ui.rs:382",
    "role": "≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез растра иконки предмета: шахматная заливка `fill`",
    "verified": "gold",
    "wired": true,
@@ -24614,7 +24614,7 @@
   {
    "rva_fn": "sub_484AFE",
    "ours": "level::ui::ICON_COLORKEY",
-   "at": "crates/kdgame/src/level/ui.rs:312",
+   "at": "crates/kdgame/src/level/ui.rs:324",
    "role": "Ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`, `0x484BDE`, `0x484CC7`): `COLORREF 0x00BBGGRR` = голубой `RGB(0, 255, 255)`. Формат шипнутых данных: у всех 319 файлов `Pictures/Interface/Inventory/**",
    "verified": "test",
    "wired": true,
@@ -24625,7 +24625,7 @@
   {
    "rva_fn": "sub_484AFE",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:370",
+   "at": "crates/kdgame/src/level/ui.rs:382",
    "role": "≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез растра иконки предмета: шахматная заливка `fill`",
    "verified": "gold",
    "wired": true,
@@ -24636,7 +24636,7 @@
   {
    "rva_fn": "sub_484B05",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:370",
+   "at": "crates/kdgame/src/level/ui.rs:382",
    "role": "≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез растра иконки предмета: шахматная заливка `fill`",
    "verified": "gold",
    "wired": true,
@@ -24658,7 +24658,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:370",
+   "at": "crates/kdgame/src/level/ui.rs:382",
    "role": "≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез растра иконки предмета: шахматная заливка `fill`",
    "verified": "gold",
    "wired": true,
@@ -24680,7 +24680,7 @@
   {
    "rva_fn": "sub_484BDE",
    "ours": "level::ui::ICON_COLORKEY",
-   "at": "crates/kdgame/src/level/ui.rs:312",
+   "at": "crates/kdgame/src/level/ui.rs:324",
    "role": "Ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`, `0x484BDE`, `0x484CC7`): `COLORREF 0x00BBGGRR` = голубой `RGB(0, 255, 255)`. Формат шипнутых данных: у всех 319 файлов `Pictures/Interface/Inventory/**",
    "verified": "test",
    "wired": true,
@@ -24702,7 +24702,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:370",
+   "at": "crates/kdgame/src/level/ui.rs:382",
    "role": "≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез растра иконки предмета: шахматная заливка `fill`",
    "verified": "gold",
    "wired": true,
@@ -24724,7 +24724,7 @@
   {
    "rva_fn": "sub_484CC7",
    "ours": "level::ui::ICON_COLORKEY",
-   "at": "crates/kdgame/src/level/ui.rs:312",
+   "at": "crates/kdgame/src/level/ui.rs:324",
    "role": "Ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`, `0x484BDE`, `0x484CC7`): `COLORREF 0x00BBGGRR` = голубой `RGB(0, 255, 255)`. Формат шипнутых данных: у всех 319 файлов `Pictures/Interface/Inventory/**",
    "verified": "test",
    "wired": true,
@@ -25846,7 +25846,7 @@
   {
    "rva_fn": "sub_4885F0",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:904",
+   "at": "crates/kdgame/src/level/ui.rs:916",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -26649,7 +26649,7 @@
   {
    "rva_fn": "sub_48D3B0",
    "ours": "level::ui::text_color",
-   "at": "crates/kdgame/src/level/ui.rs:298",
+   "at": "crates/kdgame/src/level/ui.rs:310",
    "role": "`0x00RRGGBB` как нужно шейдеру.",
    "verified": "test",
    "wired": true,
@@ -26660,7 +26660,7 @@
   {
    "rva_fn": "sub_48D700",
    "ours": "level::ui::text_color",
-   "at": "crates/kdgame/src/level/ui.rs:298",
+   "at": "crates/kdgame/src/level/ui.rs:310",
    "role": "`0x00RRGGBB` как нужно шейдеру.",
    "verified": "test",
    "wired": true,
@@ -28159,7 +28159,7 @@
   {
    "rva_fn": "sub_4931C0",
    "ours": "shell::loading_screen::with_loading_screen",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:468",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:461",
    "role": "Шов: блокирующая загрузка с ЖИВЫМ экраном. Порядок оригинала:",
    "verified": "test",
    "wired": false,
@@ -30682,7 +30682,7 @@
   {
    "rva_fn": "sub_4A8D90",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -30715,7 +30715,7 @@
   {
    "rva_fn": "sub_4A8DC2",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -31177,7 +31177,7 @@
   {
    "rva_fn": "sub_4AD130",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/video_menu.rs:374",
+   "at": "crates/kdgame/src/shell/video_menu.rs:380",
    "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба `if` в том же порядке. `{ДИЗ 0x476F20}`:",
    "verified": "test",
    "wired": true,
@@ -33674,7 +33674,7 @@
   {
    "rva_fn": "sub_4B89E0",
    "ours": "model::font_mgr::FontMgr",
-   "at": "crates/kdgame/src/model/font_mgr.rs:45",
+   "at": "crates/kdgame/src/model/font_mgr.rs:73",
    "role": "≙ `FontMgr` (ctor `sub_4B89E0`, `0x4B89E0`): гарнитуры по имени, каждая грузится не более одного раза.",
    "verified": "test",
    "wired": true,
@@ -33685,7 +33685,7 @@
   {
    "rva_fn": "sub_4B89E0",
    "ours": "model::font_mgr::FontMgr::PREFIX",
-   "at": "crates/kdgame/src/model/font_mgr.rs:51",
+   "at": "crates/kdgame/src/model/font_mgr.rs:79",
    "role": "`\"fonts/\"` и `\".mlf\"` — оба литерала тела конструктора `sub_4B89E0`.",
    "verified": "none",
    "wired": true,
@@ -33751,7 +33751,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "model::font_mgr::FontMgr::get",
-   "at": "crates/kdgame/src/model/font_mgr.rs:69",
+   "at": "crates/kdgame/src/model/font_mgr.rs:97",
    "role": "≙ `FontMgr::Get` (`sub_4B9130`, `0x4B9130`) — кэшированная гарнитура или `None`, если её просили и прочитать не удалось.",
    "verified": "gold",
    "wired": true,
@@ -33762,7 +33762,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "model::font_mgr::FontMgr::path",
-   "at": "crates/kdgame/src/model/font_mgr.rs:62",
+   "at": "crates/kdgame/src/model/font_mgr.rs:90",
    "role": "≙ склейка внутри `FontMgr::Get` (`sub_4B9130`, `0x4B9130`): `fonts/<name>.mlf`.",
    "verified": "test",
    "wired": true,
@@ -33773,7 +33773,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "shell::loading_screen::load_font",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:798",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:791",
    "role": "`fonts/<name>.mlf` — путь, который строит `FontMgr::Get` (`sub_4B9130`); арифметику держит [`Assets::font`].",
    "verified": "test",
    "wired": true,
@@ -33795,7 +33795,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "level::ui::UiBuilder::glyph",
-   "at": "crates/kdgame/src/level/ui.rs:706",
+   "at": "crates/kdgame/src/level/ui.rs:718",
    "role": "≙ `sub_4B9580` (`0x4B9580`): blit одного глифа и ответ, где начинается следующий. Перо двигается на СУММУ трёх метрик, рисовалось что-то или нет — оригинал пишет выходной аргумент на каждом вызове.",
    "verified": "test",
    "wired": true,
@@ -33806,7 +33806,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "level::ui::clip_blit",
-   "at": "crates/kdgame/src/level/ui.rs:280",
+   "at": "crates/kdgame/src/level/ui.rs:292",
    "role": "≙ пара `dst`/`src` из `sub_4B9580`: приёмник зажимается в обрезку, источник сдвигается ровно на столько же, blit остаётся 1:1.",
    "verified": "test",
    "wired": true,
@@ -33828,7 +33828,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "model::font::Font::layout_line",
-   "at": "crates/kdgame/src/model/font.rs:207",
+   "at": "crates/kdgame/src/model/font.rs:223",
    "role": "Раскладывает одну строку в `(x, y)`, отбрасывая символы, для которых у CP1251 нет байта, и глифы, которым нечего рисовать. Перо над отброшенным-как-пустым глифом продвигается ровно как у оригинала: `sub_4B9580` пишет вых",
    "verified": "test",
    "wired": true,
@@ -33839,7 +33839,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "model::font::Font::measure",
-   "at": "crates/kdgame/src/model/font.rs:199",
+   "at": "crates/kdgame/src/model/font.rs:215",
    "role": "Сколько занимает строка по ширине — полный ход пера, сумма продвижений `sub_4B9580`.",
    "verified": "test",
    "wired": true,
@@ -33872,7 +33872,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "shell::loading_screen::draw_glyph",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:852",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:845",
    "role": "≙ `sub_4B9580` (`0x4B9580`): положить один глиф и ответить, где начинается следующий. Перо двигается на СУММУ трёх метрик независимо от рисования. Байт атласа — покрытие: `sub_4B9B00` разворачивает его как `0x01010101 * ",
    "verified": "none",
    "wired": true,
@@ -33905,7 +33905,7 @@
   {
    "rva_fn": "sub_4B9B00",
    "ours": "shell::loading_screen::draw_glyph",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:852",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:845",
    "role": "≙ `sub_4B9580` (`0x4B9580`): положить один глиф и ответить, где начинается следующий. Перо двигается на СУММУ трёх метрик независимо от рисования. Байт атласа — покрытие: `sub_4B9B00` разворачивает его как `0x01010101 * ",
    "verified": "none",
    "wired": true,
@@ -33971,7 +33971,7 @@
   {
    "rva_fn": "sub_4B9E40",
    "ours": "model::font::Font::parse",
-   "at": "crates/kdgame/src/model/font.rs:120",
+   "at": "crates/kdgame/src/model/font.rs:122",
    "role": "≙ `sub_4B9E40` (`0x4B9E40`): читает весь `.mlf`.",
    "verified": "gold",
    "wired": true,
@@ -33993,7 +33993,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "level::ui::UiBuilder::paragraph",
-   "at": "crates/kdgame/src/level/ui.rs:579",
+   "at": "crates/kdgame/src/level/ui.rs:591",
    "role": "≙ `sub_4B9F50` (`0x4B9F50`): рисует уже уложенный абзац в коробке с левым верхним `(box_x, box_y)` и размером `(box_w, box_h)`. Вертикальный обход — оригинала с обоими стражами: строка, чей верх достиг низа коробки, ЗАКА",
    "verified": "test",
    "wired": true,
@@ -34004,7 +34004,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:595",
+   "at": "crates/kdgame/src/level/ui.rs:607",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -34015,7 +34015,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "level::ui::UiBuilder::text_in_box",
-   "at": "crates/kdgame/src/level/ui.rs:670",
+   "at": "crates/kdgame/src/level/ui.rs:682",
    "role": "≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки",
    "verified": "none",
    "wired": true,
@@ -34059,9 +34059,9 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "shell::loading_screen::draw_paragraph",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:817",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:810",
    "role": "≙ `sub_4B9F50` над растром: пройти строки абзаца и положить каждый глиф. Тот же вертикальный обход, что у `UiBuilder::paragraph`, с обоими сторожами: строка, чей верх дошёл до низа коробки, ЗАКАНЧИВАЕТ абзац, строка выше",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4B9F50",
    "kind": "fn",
@@ -34147,7 +34147,7 @@
   {
    "rva_fn": "sub_4BA6F0",
    "ours": "level::ui::UiBuilder::screen",
-   "at": "crates/kdgame/src/level/ui.rs:782",
+   "at": "crates/kdgame/src/level/ui.rs:794",
    "role": "Целый `Dialog`: подложка, затем каждый видимый виджет в порядке файла. Порядок оригинала и он важен: дети — двусвязный список, обходимый с ГОЛОВЫ в каждом слоте рисования, поэтому ПОСЛЕДНЯЯ строка таблицы лежит сверху (с",
    "verified": "gold",
    "wired": true,
@@ -34213,7 +34213,7 @@
   {
    "rva_fn": "sub_4BA8C0",
    "ours": "level::ui::UiBuilder::picture_centered",
-   "at": "crates/kdgame/src/level/ui.rs:551",
+   "at": "crates/kdgame/src/level/ui.rs:563",
    "role": "≙ размещение `sub_466B30` для `weapon_icon`: картинка сохраняет свой размер и ЦЕНТРИРУЕТСЯ в коробке, а не от левого верхнего угла. Оригинал сужает регион виджета до картинки (`v24 = x + (right - w - x) / 2`, `sub_4BA8C0",
    "verified": "none",
    "wired": true,
@@ -34389,7 +34389,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::UiBuilder::screen",
-   "at": "crates/kdgame/src/level/ui.rs:782",
+   "at": "crates/kdgame/src/level/ui.rs:794",
    "role": "Целый `Dialog`: подложка, затем каждый видимый виджет в порядке файла. Порядок оригинала и он важен: дети — двусвязный список, обходимый с ГОЛОВЫ в каждом слоте рисования, поэтому ПОСЛЕДНЯЯ строка таблицы лежит сверху (с",
    "verified": "gold",
    "wired": true,
@@ -34400,7 +34400,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::UiBuilder::screen_at",
-   "at": "crates/kdgame/src/level/ui.rs:787",
+   "at": "crates/kdgame/src/level/ui.rs:799",
    "role": "[`Self::screen`] со сдвигом листа на `(offset_x, offset_y)` пикселей — так до кадра доходит ВЛОЖЕННЫЙ `Dialog`: `GameScreen::MessageWindow`, `PersonIconMgr::Monitor` и `VehicleMonitor` — полноэкранные таблицы (`MessageWi",
    "verified": "none",
    "wired": true,
@@ -34411,7 +34411,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::intersect",
-   "at": "crates/kdgame/src/level/ui.rs:263",
+   "at": "crates/kdgame/src/level/ui.rs:275",
    "role": "≙ покомпонентное пересечение прямоугольников `sub_4763E0`, которым `Widget::RecalcAbsolute` (`sub_4BAE00`) сужает обрезку: `max` левых/верхних, `min` правых/нижних.",
    "verified": "none",
    "wired": true,
@@ -34719,7 +34719,7 @@
   {
    "rva_fn": "sub_4BC680",
    "ours": "level::ui::UiResources::insert_picture",
-   "at": "crates/kdgame/src/level/ui.rs:216",
+   "at": "crates/kdgame/src/level/ui.rs:218",
    "role": "Кладёт картинку в кэш, НАЛОЖИВ ключ прозрачности ([`apply_picture_color_key`]): `SurfaceMgr::Load` (`sub_4BC680`, шапка модуля) вешает `DDCKEY_SRCBLT` ровно на то, что попадает в этот кэш. Мировые текстуры идут из того ж",
    "verified": "test",
    "wired": true,
@@ -34763,7 +34763,7 @@
   {
    "rva_fn": "sub_4BCA70",
    "ours": "shell::load_picture",
-   "at": "crates/kdgame/src/shell/mod.rs:25",
+   "at": "crates/kdgame/src/shell/mod.rs:26",
    "role": "Картинка интерфейса — 2D-картинка движка, грузится С КЛЮЧОМ ПРОЗРАЧНОСТИ",
    "verified": "test",
    "wired": true,
@@ -35127,9 +35127,9 @@
   {
    "rva_fn": "sub_4BE270",
    "ours": "shell::loading_screen::draw_paragraph",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:817",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:810",
    "role": "≙ `sub_4B9F50` над растром: пройти строки абзаца и положить каждый глиф. Тот же вертикальный обход, что у `UiBuilder::paragraph`, с обоими сторожами: строка, чей верх дошёл до низа коробки, ЗАКАНЧИВАЕТ абзац, строка выше",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4BE270",
    "kind": "fn",
@@ -35138,7 +35138,7 @@
   {
    "rva_fn": "sub_4BE3E0",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:595",
+   "at": "crates/kdgame/src/level/ui.rs:607",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -35149,7 +35149,7 @@
   {
    "rva_fn": "sub_4BE3E0",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:904",
+   "at": "crates/kdgame/src/level/ui.rs:916",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -35237,7 +35237,7 @@
   {
    "rva_fn": "sub_4BE4F0",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:595",
+   "at": "crates/kdgame/src/level/ui.rs:607",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -35248,7 +35248,7 @@
   {
    "rva_fn": "sub_4BE58B",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:595",
+   "at": "crates/kdgame/src/level/ui.rs:607",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -35259,7 +35259,7 @@
   {
    "rva_fn": "sub_4BE5F2",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:595",
+   "at": "crates/kdgame/src/level/ui.rs:607",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -35270,7 +35270,7 @@
   {
    "rva_fn": "sub_4BE5FF",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:595",
+   "at": "crates/kdgame/src/level/ui.rs:607",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -35292,7 +35292,7 @@
   {
    "rva_fn": "sub_4BEDE0",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:904",
+   "at": "crates/kdgame/src/level/ui.rs:916",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -35325,7 +35325,7 @@
   {
    "rva_fn": "sub_4BEF30",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:904",
+   "at": "crates/kdgame/src/level/ui.rs:916",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -35556,7 +35556,7 @@
   {
    "rva_fn": "sub_4C0C50",
    "ours": "level::ui::UiBuilder::text_in_box",
-   "at": "crates/kdgame/src/level/ui.rs:670",
+   "at": "crates/kdgame/src/level/ui.rs:682",
    "role": "≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки",
    "verified": "none",
    "wired": true,
@@ -39941,7 +39941,7 @@
   {
    "rva_fn": "sub_4F18E0",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -117940,7 +117940,7 @@
   {
    "rva_fn": "sub_5C2750",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -118029,7 +118029,7 @@
   {
    "rva_fn": "sub_5C27D0",
    "ours": "shell::loading_screen::LoadingHold",
-   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:581",
+   "at": "crates/kdgame/src/shell/loading_screen/mod.rs:574",
    "role": "≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня",
    "verified": "test",
    "wired": true,
@@ -128236,7 +128236,7 @@
   {
    "rva_fn": "sub_630B80",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -128247,7 +128247,7 @@
   {
    "rva_fn": "sub_630B80",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:320",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:364",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -133432,7 +133432,7 @@
   {
    "rva_fn": "sub_687C24",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -133520,7 +133520,7 @@
   {
    "rva_fn": "sub_688344",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:320",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:364",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -133608,7 +133608,7 @@
   {
    "rva_fn": "sub_68903C",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:904",
+   "at": "crates/kdgame/src/level/ui.rs:916",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -138165,7 +138165,7 @@
   {
    "rva_fn": "sub_70DA54",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/video_menu.rs:374",
+   "at": "crates/kdgame/src/shell/video_menu.rs:380",
    "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба `if` в том же порядке. `{ДИЗ 0x476F20}`:",
    "verified": "test",
    "wired": true,
@@ -138452,7 +138452,7 @@
   {
    "rva_fn": "sub_70DA78",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/video_menu.rs:374",
+   "at": "crates/kdgame/src/shell/video_menu.rs:380",
    "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба `if` в том же порядке. `{ДИЗ 0x476F20}`:",
    "verified": "test",
    "wired": true,
@@ -138518,7 +138518,7 @@
   {
    "rva_fn": "sub_70DA88",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -138529,7 +138529,7 @@
   {
    "rva_fn": "sub_70DA9D",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -138540,7 +138540,7 @@
   {
    "rva_fn": "sub_70DAB9",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -138584,7 +138584,7 @@
   {
    "rva_fn": "sub_70DB88",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,
@@ -138727,7 +138727,7 @@
   {
    "rva_fn": "sub_70DC88",
    "ours": "shell::question_box::QuestionBox::on_event",
-   "at": "crates/kdgame/src/shell/question_box.rs:221",
+   "at": "crates/kdgame/src/shell/question_box.rs:180",
    "role": "ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. {ДИЗ} vtable `QuestionBox` =",
    "verified": "test",
    "wired": true,

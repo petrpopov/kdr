@@ -88,7 +88,7 @@ use skin_ui::raster::Canvas;
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, Rect};
 
 /// Логический холст меню (`sub_46BCE0` прибивает 800×600), как у соседнего диалога.
-use crate::shell::{load_picture, load_screen, SCREEN_HEIGHT, SCREEN_WIDTH};
+use crate::shell::{load_picture_hd, load_screen, SCREEN_HEIGHT, SCREEN_WIDTH};
 
 /// Число строк-виджетов, которые конструктор заводит ВСЕГДА `{ДИЗ 0x475C94 cmp edi, 0xC0}`.
 pub const ROWS: usize = 8;
@@ -161,7 +161,7 @@ impl VideoMenuImpView {
         let frame = screen
             .background
             .as_deref()
-            .and_then(|rel| load_picture(assets, rel));
+            .and_then(|rel| load_picture_hd(assets, rel));
 
         let slots = screen
             .widgets
@@ -171,7 +171,7 @@ impl VideoMenuImpView {
                 let WidgetKind::Image { image } = &w.kind else {
                     return None;
                 };
-                let canvas = load_picture(assets, image)?;
+                let canvas = load_picture_hd(assets, image)?;
                 Some((canvas, w.region.x0 + offset.0, w.region.y0 + offset.1))
             });
 
@@ -180,7 +180,7 @@ impl VideoMenuImpView {
             .iter()
             .find(|w| w.name == "selection")
             .and_then(|w| match &w.kind {
-                WidgetKind::Image { image } => load_picture(assets, image),
+                WidgetKind::Image { image } => load_picture_hd(assets, image),
                 _ => None,
             });
 
@@ -224,9 +224,9 @@ impl VideoMenuImpView {
                         widget.region.y1 + offset.1,
                     ),
                     HotspotImages {
-                        normal: load_picture(assets, &images[0]),
-                        selected: load_picture(assets, &images[1]),
-                        pressed: load_picture(assets, &images[2]),
+                        normal: load_picture_hd(assets, &images[0]),
+                        selected: load_picture_hd(assets, &images[1]),
+                        pressed: load_picture_hd(assets, &images[2]),
                         disabled: None,
                     },
                     // Контракт wav-путей skin_ui не используется: звуки кнопок — имена блоков .seng, играет `WidgetSoundPlayer` через muffle.
@@ -285,6 +285,12 @@ impl VideoMenuImpView {
                 0,
             ));
         }
+    }
+
+    /// Множитель арта диалога (рамка): больше 1, если у рамки нашлась HD-версия.
+    #[must_use]
+    pub fn art_scale(&self) -> u32 {
+        self.frame.as_ref().map_or(1, |frame| frame.scale)
     }
 
     /// Сколько строк подписано ≙ `(this[22] − this[21]) / 24`.

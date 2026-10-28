@@ -7,6 +7,7 @@ use std::time::Duration;
 mod dirty_skip;
 mod film_list_and_credits;
 mod film_scene_and_ambient;
+mod hd_menu;
 mod menu_and_clicks;
 
 struct OneFrame;

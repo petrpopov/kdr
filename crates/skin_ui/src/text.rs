@@ -1,5 +1,5 @@
 //! Text rasterization over a Canvas via fontdue + greedy word-wrap.
-use crate::raster::{over, Canvas};
+use crate::raster::Canvas;
 use fontdue::Font;
 
 pub struct TextRenderer {
@@ -12,12 +12,14 @@ impl TextRenderer {
             font: Font::from_bytes(ttf, fontdue::FontSettings::default()).expect("valid ttf"),
         }
     }
-    /// Draw `s` with baseline top-left at (x,y). `argb` is 0xAARRGGBB (alpha modulates coverage).
+    /// Draw `s` with baseline top-left at (x,y). `argb` is 0xAARRGGBB (alpha modulates coverage). `x`, `y` и `px` — ЛОГИЧЕСКИЕ; на холсте с множителем глифы растеризуются сразу в физическом размере (`px * scale`), а не увеличиваются.
     pub fn draw_str(&self, canvas: &mut Canvas, x: i32, y: i32, s: &str, px: f32, argb: u32) {
-        let mut pen_x = x;
-        let ascent = (px * 0.8) as i32;
+        let scale = canvas.scale.max(1) as i32;
+        let phys_px = px * scale as f32;
+        let mut pen_x = x * scale;
+        let ascent = (phys_px * 0.8) as i32;
         for ch in s.chars() {
-            let (m, bitmap) = self.font.rasterize(ch, px);
+            let (m, bitmap) = self.font.rasterize(ch, phys_px);
             let base = argb & 0x00FF_FFFF;
             let sa = (argb >> 24) & 0xFF;
             for gy in 0..m.height {
@@ -28,13 +30,8 @@ impl TextRenderer {
                     }
                     let a = cov * sa / 255;
                     let tx = pen_x + m.xmin + gx as i32;
-                    let ty = y + ascent - m.height as i32 - m.ymin + gy as i32;
-                    if tx < 0 || ty < 0 || tx >= canvas.w as i32 || ty >= canvas.h as i32 {
-                        continue;
-                    }
-                    let src = (a << 24) | base;
-                    let d = canvas.get(tx as u32, ty as u32);
-                    canvas.px[(ty as u32 * canvas.w + tx as u32) as usize] = over(src, d);
+                    let ty = y * scale + ascent - m.height as i32 - m.ymin + gy as i32;
+                    canvas.over_physical(tx, ty, (a << 24) | base);
                 }
             }
             pen_x += m.advance_width as i32;

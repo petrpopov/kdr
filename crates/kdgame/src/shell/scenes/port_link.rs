@@ -90,9 +90,15 @@ impl PortLink {
         let color = if self.hover { HOVER_COLOR } else { COLOR };
         font.draw_str(canvas, rect.l + 1, rect.t + 2, &text(), PX, color);
         if self.hover {
-            let y = (rect.t + HEIGHT - 1).clamp(0, canvas.h as i32 - 1) as u32;
-            for x in rect.l.max(0)..rect.r.min(canvas.w as i32) {
-                canvas.px[(y * canvas.w + x as u32) as usize] = color;
+            // Подчёркивание — один логический пиксель высотой: на HD-холсте полоса в `scale` физических строк.
+            let scale = canvas.scale.max(1) as i32;
+            let y = (rect.t + HEIGHT - 1).clamp(0, canvas.logical_h() as i32 - 1);
+            for py in y * scale..(y + 1) * scale {
+                for px in rect.l.max(0) * scale..rect.r.min(canvas.logical_w() as i32) * scale {
+                    if px >= 0 && px < canvas.w as i32 {
+                        canvas.px[(py as u32 * canvas.w + px as u32) as usize] = color;
+                    }
+                }
             }
         }
     }

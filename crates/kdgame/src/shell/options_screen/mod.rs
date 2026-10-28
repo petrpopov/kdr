@@ -29,7 +29,7 @@
 
 use crate::core::config::SystemConfig;
 use crate::data::vfs::Assets;
-use crate::level::ui::{text_color, UiBlend, UiBuilder, UiResources};
+use crate::level::ui::{text_color, UiBuilder, UiResources};
 use crate::logic::interface::Body;
 use crate::logic::options::{self, Control, OptionsWrapper, Tab, SETTINGS};
 use crate::logic::saves::{SaveSlot, SlotRow, SAVE_SLOTS};

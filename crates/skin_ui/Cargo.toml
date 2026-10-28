@@ -17,6 +17,8 @@ pollster.workspace = true
 thiserror.workspace = true
 fontdue.workspace = true
 png.workspace = true
+# Уменьшение HD-холста по строкам в нескольких потоках (`raster::downscale_area`).
+rayon.workspace = true
 cpal = { workspace = true, optional = true }
 symphonia = { workspace = true, optional = true }
 
