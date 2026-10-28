@@ -65,6 +65,27 @@ pub fn effective_ui_scale(mode: UiScaleMode, os_factor: f32, size: (u32, u32)) -
     }
 }
 
+/// Шаг дробного множителя: 1/16 представим в `f32` точно, поэтому размер логического холста (физика ÷ множитель) не зависит от ошибки округления.
+const FRACTIONAL_STEP: f32 = 16.0;
+
+/// Множитель интерфейса уровня с учётом HD-картинок. Без HD (`hd == false`) и в режимах `Fixed`/`Os` — ровно прежний целый [`effective_ui_scale`]. С HD в режиме [`UiScaleMode::Auto`] множитель не округляется до целого: `max(масштаб ОС, min(ширина / 1920, высота / 1080))`, вниз до кратного 1/16, не меньше 1. Интерфейс тогда занимает в окне одну и ту же долю при любом разрешении (в 2560×1440 это ×1.3125, а не ×1), как меню, которое вписывается в окно нецелым множителем; HD-арт при этом остаётся чётким (трилинейная выборка, [`crate::level::ui_pass`]).
+#[must_use]
+pub fn effective_ui_scale_f32(
+    mode: UiScaleMode,
+    os_factor: f32,
+    size: (u32, u32),
+    hd: bool,
+) -> f32 {
+    let whole = effective_ui_scale(mode, os_factor, size) as f32;
+    if !hd || mode != UiScaleMode::Auto {
+        return whole;
+    }
+    let by_size =
+        (size.0 as f32 / REFERENCE_SIZE.0 as f32).min(size.1 as f32 / REFERENCE_SIZE.1 as f32);
+    let stepped = (by_size * FRACTIONAL_STEP).floor() / FRACTIONAL_STEP;
+    whole.max(stepped).max(1.0)
+}
+
 /// Режим из реестра процесса.
 #[must_use]
 pub fn configured_mode() -> UiScaleMode {
@@ -103,6 +124,47 @@ mod tests {
         assert_eq!(UiScaleMode::from_setting(5), UiScaleMode::Os);
         assert_eq!(UiScaleMode::from_setting(-3), UiScaleMode::Auto);
         assert_eq!(UiScaleMode::from_setting(99), UiScaleMode::Auto);
+    }
+
+    /// Без HD и в явных режимах — ровно прежнее целое; с HD в «авто» — дробное по размеру окна, кратное 1/16, не меньше 1 и не меньше масштаба ОС.
+    #[test]
+    fn the_hd_auto_scale_is_fractional_and_everything_else_stays_whole() {
+        for (mode, os, size) in [
+            (UiScaleMode::Auto, 1.0, (2560, 1440)),
+            (UiScaleMode::Auto, 2.0, (2560, 1600)),
+            (UiScaleMode::Fixed(3), 1.0, (2560, 1440)),
+            (UiScaleMode::Os, 1.5, (2560, 1440)),
+        ] {
+            assert_eq!(
+                effective_ui_scale_f32(mode, os, size, false),
+                effective_ui_scale(mode, os, size) as f32,
+                "без HD {mode:?} {size:?}"
+            );
+        }
+        for (mode, os, size) in [
+            (UiScaleMode::Fixed(3), 1.0, (2560, 1440)),
+            (UiScaleMode::Os, 2.0, (2560, 1440)),
+        ] {
+            assert_eq!(
+                effective_ui_scale_f32(mode, os, size, true),
+                effective_ui_scale(mode, os, size) as f32,
+                "явный режим остаётся целым и с HD: {mode:?}"
+            );
+        }
+        let auto = |os, size| effective_ui_scale_f32(UiScaleMode::Auto, os, size, true);
+        assert_eq!(auto(1.0, (2560, 1440)), 1.3125);
+        assert_eq!(auto(1.0, (1920, 1080)), 1.0);
+        assert_eq!(
+            auto(1.0, (1280, 720)),
+            1.0,
+            "меньше опорного окна — не мельче ×1"
+        );
+        assert_eq!(auto(1.0, (3840, 2160)), 2.0);
+        assert_eq!(auto(2.0, (2560, 1600)), 2.0, "масштаб ОС не опускается");
+        assert_eq!(auto(f32::NAN, (0, 0)), 1.0);
+        // Шаг 1/16 представим в f32 точно: логический холст не зависит от ошибки округления.
+        let scale = auto(1.0, (3440, 1440));
+        assert_eq!(scale * 16.0, (scale * 16.0).floor());
     }
 
     /// Автомасштаб: ×1 до 2K (как у владельца на 2560×1440), ×2 на 4K, ×4 на 8K; ультраширокие и

@@ -30,8 +30,14 @@ pub(crate) fn load_picture(
     skin_ui::tga::decode_picture(&std::fs::read(assets.asset(logical)).ok()?).ok()
 }
 
-/// Во сколько раз HD-картинка больше оригинала (решение владельца: AI-увеличение в 4 раза).
-pub const HD_SCALE: u32 = 4;
+#[doc(hidden)]
+#[cfg_attr(
+    not(feature = "internals"),
+    expect(unused_imports, reason = "для тестов")
+)]
+pub use crate::data::hd::force_hd_art;
+pub(crate) use crate::data::hd::hd_art_enabled;
+pub use crate::data::hd::HD_SCALE;
 
 /// [`load_picture`] с HD-слоем: если опция [`crate::core::config::HD_ART_KEY`] включена и в `kdrport_hd/` ([`crate::data::vfs::Assets::hd_picture`]) есть файл с тем же именем, отдаёт его холстом с множителем [`HD_SCALE`] (логический размер = размер оригинала). Нет файла, опция выключена или размер не ровно в [`HD_SCALE`] раз больше оригинала (в журнал — предупреждение) — молча или с предупреждением отдаётся оригинал. Альфа HD-файла настоящая: голубой ключ к нему не применяется.
 /// Отдельная функция, а не поведение [`load_picture`]: экраны, которые ещё не умеют холст с множителем (меню), продолжают получать оригинал.
@@ -40,31 +46,6 @@ pub(crate) fn load_picture_hd(
     logical: &str,
 ) -> Option<skin_ui::raster::Canvas> {
     load_picture_hd_with(assets, logical, hd_art_enabled())
-}
-
-/// Включена ли опция HD-картинок ([`crate::core::config::HD_ART_KEY`]).
-pub(crate) fn hd_art_enabled() -> bool {
-    if let Some(forced) = HD_ART_FORCED.with(std::cell::Cell::get) {
-        return forced;
-    }
-    crate::core::config::registry_flag(crate::core::config::HD_ART_KEY)
-}
-
-thread_local! {
-    static HD_ART_FORCED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
-}
-
-/// Только для тестов: на время жизни стража опция HD-картинок в ЭТОМ потоке принудительно `enabled` (тесты по настоящим данным не должны зависеть от того, лежит ли у машины `kdrport_hd/`).
-#[doc(hidden)]
-#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-pub fn force_hd_art(enabled: bool) -> impl Drop {
-    struct Restore(Option<bool>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            HD_ART_FORCED.with(|cell| cell.set(self.0));
-        }
-    }
-    Restore(HD_ART_FORCED.with(|cell| cell.replace(Some(enabled))))
 }
 
 /// [`load_picture_hd`] с явным значением опции: чтение реестра — отдельный шаг, чтобы проверка не зависела от настроек машины.
@@ -85,44 +66,7 @@ fn load_hd_checked(
     assets: &crate::data::vfs::Assets,
     logical: &str,
 ) -> Option<skin_ui::raster::Canvas> {
-    let path = assets.hd_picture(logical)?;
-    let original = std::fs::read(assets.asset(logical)).ok()?;
-    let crc = crc32fast::hash(&original);
-    if assets.hd_source_crc(logical) != Some(crc) {
-        eprintln!(
-            "kdrport hd: {} сделан не из того оригинала, который открывает игра (нет в описи {} или другая сумма); берётся оригинал",
-            path.display(),
-            crate::data::vfs::HD_MANIFEST_NAME
-        );
-        return None;
-    }
-    let expected = skin_ui::tga::header_size(&original)?;
-    let mut canvas = match std::fs::read(&path)
-        .map_err(|error| error.to_string())
-        .and_then(|bytes| skin_ui::tga::decode(&bytes).map_err(|error| error.to_string()))
-    {
-        Ok(canvas) => canvas,
-        Err(error) => {
-            eprintln!(
-                "kdrport hd: {} не читается ({error}); берётся оригинал",
-                path.display()
-            );
-            return None;
-        }
-    };
-    if (canvas.w, canvas.h) != (expected.0 * HD_SCALE, expected.1 * HD_SCALE) {
-        eprintln!(
-            "kdrport hd: {} {}x{}, ожидалось {}x{} (оригинал {}x{} в {HD_SCALE} раза больше); берётся оригинал",
-            path.display(),
-            canvas.w,
-            canvas.h,
-            expected.0 * HD_SCALE,
-            expected.1 * HD_SCALE,
-            expected.0,
-            expected.1,
-        );
-        return None;
-    }
+    let mut canvas = crate::data::hd::load_checked(assets, logical)?;
     canvas.scale = HD_SCALE;
     Some(canvas)
 }

@@ -34,3 +34,4 @@ mod level_vehicle_hit_volume;
 mod level_vehicle_shot;
 mod level_view_culling;
 mod ui_pass_cache;
+mod ui_pass_hd;

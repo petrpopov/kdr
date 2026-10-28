@@ -558,6 +558,17 @@ fn widget_sound_columns_come_out_at_their_shipped_counts() {
 /// The shipped HUD really becomes a draw list, at a resolution it was not authored for.
 #[test]
 fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
+    shipped_hud_draw_list(false);
+}
+
+/// То же на HD-слое: логические размеры (`src == dst`, раскладка) не зависят от плотности текстур.
+#[test]
+fn the_shipped_hud_becomes_the_same_draw_list_from_hd_textures() {
+    shipped_hud_draw_list(true);
+}
+
+/// Тело двух проверок выше: `hd` кладёт поверх игры синтетический HD-слой (`kdgame::testkit::hd_overlay`, увеличение в 4 раза) и грузит картинки им.
+fn shipped_hud_draw_list(hd: bool) {
     use kdgame::level::ui::{screen_assets, UiBuilder, UiResources};
     use kdgame::logic::screens::{apply_anchors, set_static_state};
 
@@ -603,15 +614,35 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
     measured.check("fonts", &referenced.fonts);
 
     // Through the real overlay index, so this exercises the path the running game uses.
-    let assets = kdgame::data::Assets::new(game_dir());
+    let plain = kdgame::data::Assets::new(game_dir());
+    let overlay = kdgame::testkit::hd_overlay::HdOverlay::new("hud-corpus");
+    if hd {
+        for logical in &referenced.pictures {
+            assert!(
+                overlay.add(&plain, logical),
+                "{logical}: нечего увеличивать"
+            );
+        }
+    }
+    let assets = if hd {
+        overlay.assets(&game_dir())
+    } else {
+        plain
+    };
     let mut resources = UiResources::new();
     for logical in &referenced.pictures {
         let image = assets
-            .texture_rgba(logical)
+            .interface_texture_with(logical, hd)
             .unwrap_or_else(|error| panic!("{logical}: {error}"));
+        assert_eq!(
+            image.scale,
+            if hd { kdgame::shell::HD_SCALE } else { 1 },
+            "{logical}"
+        );
         resources.insert_picture(logical, image);
     }
     assert_eq!(resources.picture_count(), referenced.pictures.len());
+    assert_eq!(resources.has_hd_pictures(), hd);
 
     // Окно вдвое шире и в полтора раза выше авторского листа.
     let (width, height) = (authored_width * 2, authored_height * 3 / 2);
@@ -655,7 +686,7 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
         .collect();
     // Состав и порядок (порядок таблицы: голова списка рисуется первой) — замер версии данных.
     measured.check("constructor_frame", &drawn);
-    // Картинка обрезается по региону, а не сжимается: размеры источника и приёмника совпадают.
+    // Картинка обрезается по региону, а не сжимается: размеры источника и приёмника совпадают — в ЛОГИЧЕСКИХ пикселях и для 1×, и для HD (текселями HD-источник в 4 раза больше, их считает `ui_pass`).
     for quad in &frame.quads {
         assert_eq!(
             (quad.src[2] - quad.src[0], quad.src[3] - quad.src[1]),

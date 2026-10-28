@@ -546,8 +546,8 @@ impl GpuLevel {
                 &self.pending_ui,
                 frame.width,
                 frame.height,
-                // HiDPI: координаты квадов — логические пиксели раскладки, этот проход — шов, умножающий их обратно на физический framebuffer (`UiPass::set_frame`).
-                frame.ui_scale(),
+                // HiDPI: координаты квадов — логические пиксели раскладки, этот проход — шов, умножающий их обратно на физический framebuffer (`UiPass::set_frame`). Множитель берётся как есть: уровень выставляет в `scale_factor` итог своего режима (целый, а с HD-картинками в «авто» — кратный 1/16).
+                frame.scale_factor,
             );
         }
         if let Some(ui) = self.ui_pass.as_ref() {

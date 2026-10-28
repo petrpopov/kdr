@@ -156,8 +156,8 @@ impl GameScene {
             .as_ref()
             .and_then(|map| self.ui.resources.picture(map))
         {
-            map_left += (rect[2] - rect[0] - map.width as i32) / 2;
-            map_top += (rect[3] - rect[1] - map.height as i32) / 2;
+            map_left += (rect[2] - rect[0] - map.logical_width() as i32) / 2;
+            map_top += (rect[3] - rect[1] - map.logical_height() as i32) / 2;
         }
         // Маркер 24×24 ([КОРПУС] Flags/*.tga) рисуется ЦЕНТРОМ в (x, y).
         self.navigation.flags.iter().position(|flag| {

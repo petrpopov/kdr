@@ -310,7 +310,8 @@ fn load_interface_face(
     // `FontMgr::Get` сам строит `fonts/<name>.mlf` (`sub_4B9130`); разрешение через индекс оверлея позволяет моду поставлять собственную гарнитуру.
     let font = crate::model::font_mgr::load_face_logged(assets, name);
     if let Some(font) = font.clone() {
-        resources.insert_font(name, font);
+        let hd = crate::data::hd::hd_art_enabled() && assets.has_hd_layer();
+        resources.insert_font_hd(name, font, hd);
     }
     fonts.insert(name, font);
 }
@@ -378,31 +379,46 @@ fn preload_interface_pictures(
     resources: &mut crate::level::ui::UiResources,
 ) {
     use crate::level::ui;
+    // HUD нужен с первого кадра: его картинки грузятся сразу. Листы внутриигровых экранов и занавес открываются по требованию: их тяжёлые HD-картинки (фоны на весь экран, по 20-40 МиБ) ждут, пока кадр о них спросит (`GameScene::interface_overlay`), иначе вход на уровень держал бы в памяти все двенадцать фонов скрытого хода.
     let mut census = ui::ScreenAssets::default();
     if let Some(hud) = hud.as_ref() {
         census = hud.assets();
     }
+    let mut on_demand = ui::ScreenAssets::default();
     for screen in in_game_screens.values() {
         let more = ui::screen_assets(screen);
-        census.pictures.extend(more.pictures);
-        census.fonts.extend(more.fonts);
+        on_demand.pictures.extend(more.pictures);
+        on_demand.fonts.extend(more.fonts);
     }
     if let Some(curtain) = forms.screen() {
         let more = curtain.assets();
-        census.pictures.extend(more.pictures);
-        census.fonts.extend(more.fonts);
+        on_demand.pictures.extend(more.pictures);
+        on_demand.fonts.extend(more.fonts);
     }
+    let hd = crate::data::hd::hd_art_enabled();
+    for picture in on_demand.pictures {
+        if census.pictures.contains(&picture) {
+            continue;
+        }
+        if hd && crate::data::hd::is_heavy(assets, &picture) {
+            resources.defer_picture(&picture);
+        } else {
+            census.pictures.insert(picture);
+        }
+    }
+    census.fonts.extend(on_demand.fonts);
     for face in &census.fonts {
         load_interface_face(assets, face, fonts, resources);
     }
     let missing = load_pictures_parallel(assets, census.pictures.iter(), resources);
     eprintln!(
-        "kdrport interface: hud={} screens={} curtain={} pictures={}/{} fonts={} cursors={}",
+        "kdrport interface: hud={} screens={} curtain={} pictures={}/{} deferred={} fonts={} cursors={}",
         hud.is_some(),
         in_game_screens.len(),
         forms.screen().is_some(),
         resources.picture_count(),
         census.pictures.len(),
+        resources.deferred_count(),
         resources.font_count(),
         cursor_table.pictures().len(),
     );
@@ -411,17 +427,38 @@ fn preload_interface_pictures(
     }
 }
 
-/// Картинка интерфейса с наложенным ключом прозрачности — из кеша запуска либо декодированная и запомненная (ключ накладывается один раз). `None` — не загрузилась (отсутствие отмечает сам `texture_rgba`). Зовётся из рабочих потоков.
-fn keyed_picture(assets: &Assets, logical: &str) -> Option<Arc<DecodedTexture>> {
-    let key = format!("picture\0{}", crate::data::normalize_logical(logical));
+/// Картинка интерфейса с наложенным ключом прозрачности — из кеша запуска либо декодированная и запомненная (ключ накладывается один раз). `None` — не загрузилась (отсутствие отмечает сам `texture_rgba`). `hd` — опция HD-картинок, прочитанная вызывающим (рабочие потоки принудительного значения главного не видят); HD и обычная версии лежат в кеше под разными ключами. Зовётся из рабочих потоков.
+pub(in crate::level::scene) fn keyed_picture(
+    assets: &Assets,
+    logical: &str,
+    hd: bool,
+    cache: bool,
+) -> Option<Arc<DecodedTexture>> {
+    let key = format!(
+        "picture{}\0{}",
+        if hd { "-hd" } else { "" },
+        crate::data::normalize_logical(logical)
+    );
     if let Some(hit) = assets.memo().get_heavy::<DecodedTexture>(&key) {
         return Some(hit);
     }
-    let mut image = assets.texture_rgba(logical).ok()?;
+    let mut image = assets.interface_texture_with(logical, hd).ok()?;
     crate::level::ui::apply_picture_color_key(&mut image);
-    let weight = image.rgba.len();
+    // Mip-цепочку HD-картинки считаем тут же, в рабочем потоке, а не при заливке в видеопамять в главном.
+    let mips: usize = if image.scale > 1 {
+        image
+            .generated_mips()
+            .iter()
+            .map(|mip| mip.rgba.len())
+            .sum()
+    } else {
+        0
+    };
+    let weight = image.rgba.len() + mips;
     let image = Arc::new(image);
-    assets.memo().put_heavy(&key, Arc::clone(&image), weight);
+    if cache {
+        assets.memo().put_heavy(&key, Arc::clone(&image), weight);
+    }
     Some(image)
 }
 
@@ -433,14 +470,15 @@ fn load_pictures_parallel<'a>(
 ) -> usize {
     use rayon::prelude::*;
     let logicals: Vec<&String> = logicals.collect();
+    let hd = crate::data::hd::hd_art_enabled();
     let decoded: Vec<Option<Arc<DecodedTexture>>> = logicals
         .par_iter()
-        .map(|logical| keyed_picture(assets, logical))
+        .map(|logical| keyed_picture(assets, logical, hd, true))
         .collect();
     let mut missing = 0usize;
     for (logical, image) in logicals.into_iter().zip(decoded) {
         match image {
-            Some(image) => resources.insert_keyed_picture(logical, DecodedTexture::clone(&image)),
+            Some(image) => resources.insert_shared_picture(logical, image),
             None => missing += 1,
         }
     }

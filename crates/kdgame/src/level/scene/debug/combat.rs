@@ -20,7 +20,6 @@ impl GameScene {
         self.scattered_item_frame()
     }
 
-    /// Шов: пиксельный размер загруженной картинки интерфейса, или `None`, если в ресурсах под этим логическим именем её нет. Размер, а не голый `bool`: `Self::ensure_picture` вставляет прозрачную заглушку `1×1` на путь, который НЕ удалось загрузить, поэтому «есть запись» и «картинка действительно открылась» — разные вопросы, и проверка первого прошла бы на отсутствующем файле.
     /// Шов: номера тел в том порядке, в каком панель рисует свои строки. Отдаёт тот же `Self::squad_panel_order`, что индексирует цифровой ряд: тест обязан уметь спросить «кто ПЕРВАЯ строка» и сравнить с тем, кого выделила клавиша `1`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -55,13 +54,28 @@ impl GameScene {
             .map(|pending| pending.sys_id.as_str())
     }
 
+    /// Шов: картинки интерфейса по убыванию занимаемых байт ([`crate::level::ui::UiResources::picture_weights`]).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_interface_picture_weights(&self) -> Vec<(String, usize)> {
+        self.ui.resources.picture_weights()
+    }
+
+    /// Шов: сколько памяти занимает интерфейс уровня ([`crate::level::ui::UiResources::footprint`]).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_interface_footprint(&self) -> crate::level::ui::UiFootprint {
+        self.ui.resources.footprint()
+    }
+
+    /// Шов: размер в ЛОГИЧЕСКИХ пикселях раскладки (у HD-текстуры — размер оригинала) загруженной картинки интерфейса, или `None`, если в ресурсах под этим логическим именем её нет. Размер, а не голый `bool`: `Self::ensure_picture` вставляет прозрачную заглушку `1×1` на путь, который НЕ удалось загрузить, поэтому «есть запись» и «картинка действительно открылась» — разные вопросы, и проверка первого прошла бы на отсутствующем файле.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_picture_size(&self, logical: &str) -> Option<(u32, u32)> {
         self.ui
             .resources
             .picture(logical)
-            .map(|image| (image.width, image.height))
+            .map(|image| (image.logical_width(), image.logical_height()))
     }
 
     /// Шов: реплики очереди отряда в порядке запуска ([`crate::logic::sound::SoundBridge::voice_log`]). Проверять их иначе нечем: на безголовой машине звука нет, а слухом порядок ловит только владелец.

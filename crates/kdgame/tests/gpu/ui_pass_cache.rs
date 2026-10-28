@@ -53,7 +53,7 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut UiPass, ui: &Ui
         view_formats: &[],
     });
     let view = color.create_view(&Default::default());
-    pass.set_frame(device, queue, ui, SIZE, SIZE, 1);
+    pass.set_frame(device, queue, ui, SIZE, SIZE, 1.0);
     let mut encoder = device.create_command_encoder(&Default::default());
     {
         let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

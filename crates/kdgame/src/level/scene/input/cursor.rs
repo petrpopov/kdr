@@ -25,9 +25,15 @@ impl GameScene {
     /// ⛔ ПОСЕВ, а не `unwrap_or`: прежний код подставлял центр кадра КАЖДЫЙ раз при неизвестной позиции и активно ГАСИЛ краевой скролл (`sub_402CF0` получал середину экрана, сколько ни веди мышь); значение сеется один раз и живёт дальше, вплоть до упора в границу. `None` только пока кадра нет (`frame_size == (0, 0)`, до первого [`Self::render`]): зажимать не во что.
     /// HiDPI: логический холст интерфейса — «[`InputState::frame_size`] ÷ `ui_scale`», чистая функция для юнит-теста: `(2560, 1600)` при масштабе `2` — `(1280, 800)`. Деление целочисленное, минимум `1`: нулевую ось не умеют ни раскладка, ни зажим курсора; «полпикселя» на нечётной физике округляется вниз — пиксель периметра меньше цены дробного холста.
     #[must_use]
-    pub(in crate::level::scene) fn ui_canvas(physical: (u32, u32), ui_scale: u32) -> (u32, u32) {
-        let k = ui_scale.max(1);
-        (physical.0 / k, physical.1 / k)
+    pub(in crate::level::scene) fn ui_canvas(physical: (u32, u32), ui_scale: f32) -> (u32, u32) {
+        let k = if ui_scale.is_finite() {
+            ui_scale.max(1.0)
+        } else {
+            1.0
+        };
+        // Запас `1e-3` против ошибки деления: множитель кратен 1/16 и представим точно, но частное — нет.
+        let whole = |pixels: u32| (pixels as f32 / k + 1e-3).floor() as u32;
+        (whole(physical.0), whole(physical.1))
     }
 
     /// Логический холст ЭТОГО кадра — [`Self::ui_canvas`], поле [`InputState::ui_scale`].
@@ -47,10 +53,12 @@ impl GameScene {
     ///
     /// Множитель — не голый масштаб ОС, а [`crate::logic::ui_scale::effective_ui_scale`] по режиму ключа порта [`crate::core::config::UI_SCALE_KEY`] (авто / ×1..×4 / как в ОС) и ТЕКУЩЕМУ физическому размеру кадра ([`InputState::frame_size`], его кэш обновляется раньше): рисование, раскладка и курсор берут ОДНО число.
     pub(in crate::level::scene) fn set_ui_scale(&mut self, scale_factor: f32) {
-        let ui_scale = crate::logic::ui_scale::effective_ui_scale(
+        // Дробный множитель — только когда у уровня есть HD-картинки: пиксель-арт 1× дробью плывёт, HD-арт сглаживается трилинейно.
+        let ui_scale = crate::logic::ui_scale::effective_ui_scale_f32(
             crate::logic::ui_scale::configured_mode(),
             scale_factor,
             self.input.frame_size,
+            self.ui.resources.has_hd_pictures(),
         );
         if self.input.ui_scale != ui_scale {
             self.input.ui_scale = ui_scale;
@@ -154,7 +162,7 @@ impl GameScene {
         }
         let origin = self.rig.camera.position();
         // HiDPI: курсор живёт в ЛОГИЧЕСКИХ пикселях ([`InputState::cursor_screen`]), луч анпроецируется против ФИЗИЧЕСКОГО кадра ([`InputState::frame_size`], [`Camera::cursor_ray`] нормализует точку в NDC): логическая точка умножается обратно. Отношение «точка ÷ размер» от множителя не зависит — пик одинаков при любом DPI.
-        let k = self.input.ui_scale as f32;
+        let k = self.input.ui_scale;
         let direction =
             self.rig
                 .camera

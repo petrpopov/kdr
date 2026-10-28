@@ -1,6 +1,7 @@
 //! GPU-сторона интерфейса: один конвейер, один динамический вершинный буфер, один draw-вызов на серию квадов с общей текстурой. Этот проход выводит движок виджетов на экран; вся арифметика — в [`super::ui`], который о wgpu не знает, а здесь обрезанные блиты превращаются в квады и ведётся кэш текстур (то же разделение, что у [`super::halo`]/[`super::halo_pass`]).
 //! Порядок рисования не обсуждается, поэтому квады никогда не сортируются: оригинал обходит детей `Widget` с ГОЛОВЫ двусвязного списка, так что ПОСЛЕДНЯЯ строка `Scripts/interface/<Screen>.txt` лежит сверху («raise», слот 5 `sub_4BA6F0` — перенос в ХВОСТ). Группировка по текстуре нарушила бы порядок; вместо этого список квадов обходится по порядку и новый draw начинается при смене текстуры: HUD стоит горсть draw'ов, а абзац любой длины — ровно один, потому что все глифы делят атлас шрифта.
-//! Намеренно `FilterMode::Nearest`: оригинал блитит `RECT` в `RECT` 1:1, шрифты — битмапы (`smallest.mlf` высотой 11 пикселей), а цветовой ключ в `ui.wgsl` требует, чтобы тексель приходил бит в бит.
+//! Текстуры оригинала (`DecodedTexture::scale == 1`) выбираются `FilterMode::Nearest`: оригинал блитит `RECT` в `RECT` 1:1, шрифты — битмапы (`smallest.mlf` высотой 11 пикселей), а цветовой ключ в `ui.wgsl` требует, чтобы тексель приходил бит в бит.
+//! HD-текстуры (`scale > 1`: картинки и атласы шрифтов из `kdrport_hd/`) — полная mip-цепочка ([`super::ui_mips`]) и трилинейная выборка: раскладка идёт в логических пикселях с дробным множителем, и каждая HD-картинка рисуется уменьшенной. Цветового ключа у них нет (настоящая альфа), поэтому квады таких текстур уходят в шейдер с отдельным кодом [`BLEND_HD_PICTURE`].
 
 use crate::level::gpu::shared;
 use bytemuck::{Pod, Zeroable};
@@ -13,6 +14,9 @@ use super::ui::{UiBlend, UiFrame, UiQuad};
 
 /// Вершин на квад: два треугольника без индексов, как у любого другого квада этого рендерера.
 const VERTICES_PER_QUAD: usize = 6;
+
+/// Код смешивания для картинки HD-текстуры в вершине: как [`UiBlend::Picture`], но без отбраковки по голубому ключу (у HD-арта прозрачность — альфа). Значения 0 и 1 — [`UiBlend`].
+const BLEND_HD_PICTURE: u32 = 2;
 
 /// Префикс ключей, которые [`UiPass::set_frame`] перезаливает КАЖДЫЙ кадр вместо кэша «один раз навсегда». Единственный потребитель — кадр сюжетного ролика, который [`GameScene`](super::scene::GameScene) кладёт в слой интерфейса, пока фильм играет поверх уровня: содержимое у него каждый кадр своё, а слот в кэше один и тот же.
 pub const EPHEMERAL_KEY_PREFIX: &str = "kdr:ephemeral:";
@@ -57,7 +61,7 @@ struct SlotTexture {
 struct BuiltKey {
     quads: Vec<UiQuad>,
     mapping: Vec<usize>,
-    ui_scale: u32,
+    ui_scale: f32,
     /// Пусто, пока ничего не собрано: первый кадр обязан собраться, даже если он пустой.
     valid: bool,
 }
@@ -67,6 +71,8 @@ pub struct UiPass {
     pipeline: Arc<wgpu::RenderPipeline>,
     texture_layout: Arc<wgpu::BindGroupLayout>,
     sampler: Arc<wgpu::Sampler>,
+    /// Трилинейная выборка для HD-текстур.
+    smooth_sampler: Arc<wgpu::Sampler>,
     uniform: wgpu::Buffer,
     viewport_bind_group: wgpu::BindGroup,
     /// Bind group'ы текстур по слотам; `slots` отображает ключ кадра в слот.
@@ -138,7 +144,7 @@ impl UiPass {
                         binding: 0,
                         visibility: wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
                             view_dimension: wgpu::TextureViewDimension::D2,
                             multisampled: false,
                         },
@@ -147,7 +153,7 @@ impl UiPass {
                     wgpu::BindGroupLayoutEntry {
                         binding: 1,
                         visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                         count: None,
                     },
                 ],
@@ -178,6 +184,18 @@ impl UiPass {
                 mag_filter: wgpu::FilterMode::Nearest,
                 min_filter: wgpu::FilterMode::Nearest,
                 mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+                ..Default::default()
+            })
+        });
+        let smooth_sampler = shared(device, "ui:sampler:trilinear", || {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("ui sampler trilinear"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 ..Default::default()
             })
         });
@@ -240,6 +258,7 @@ impl UiPass {
             pipeline,
             texture_layout,
             sampler,
+            smooth_sampler,
             uniform,
             viewport_bind_group,
             bind_groups: Vec::new(),
@@ -288,12 +307,14 @@ impl UiPass {
     /// Загружает текстуры кадра и перестраивает все квады.
     ///
     /// `width`/`height` — ФИЗИЧЕСКИЕ пиксели, с ортогональной проекцией — ВСЯ система координат
-    /// прохода. HiDPI: `ui_scale` (ЦЕЛЫЙ, `skin_ui::scene::GpuFrame::whole_ui_scale`) —
+    /// прохода. HiDPI: `ui_scale` (целый или, с HD-картинками, кратный 1/16: `crate::logic::ui_scale`) —
     /// единственная ручка: виджеты (`super::ui`, HUD, экраны) раскладываются в ЛОГИЧЕСКИХ пикселях
     /// (`frame.width / ui_scale × frame.height / ui_scale`; HUD 640×480 в ретина 2560×1600 один к
     /// одному — дефект «HUD ужасно мал»), каждое место назначения квада здесь умножается обратно на
     /// `ui_scale` (единственный шов), а ортогональная остаётся физической. Целый множитель точен
-    /// (пиксель-арт не плывёт, как `skin_ui::window::letterbox`); `ui_scale == 1` — тождество.
+    /// (пиксель-арт не плывёт, как `skin_ui::window::letterbox`); `ui_scale == 1` — тождество; при
+    /// дробном края квадов округляются до физических пикселей, а HD-текстуры сглаживаются.
+    /// `src` квада — в логических пикселях картинки, у HD-текстуры проход умножает его на её `scale`.
     /// Ключи с [`EPHEMERAL_KEY_PREFIX`] (кадр фильма) НЕ кэшируются: перезаливаются в свой слот
     /// (обычный кэш держал бы первый кадр ролика); кэш постоянного размера, каждый кадр доходит до
     /// GPU.
@@ -304,7 +325,7 @@ impl UiPass {
         frame: &UiFrame,
         width: u32,
         height: u32,
-        ui_scale: u32,
+        ui_scale: f32,
     ) {
         // Индекс текстуры кадра -> слот кэша.
         let mut mapping = std::mem::take(&mut self.mapping);
@@ -334,6 +355,7 @@ impl UiPass {
                                 queue,
                                 &self.texture_layout,
                                 &self.sampler,
+                                &self.smooth_sampler,
                                 &texture.key,
                                 &texture.image,
                                 self.srgb_target,
@@ -355,6 +377,7 @@ impl UiPass {
                         queue,
                         &self.texture_layout,
                         &self.sampler,
+                        &self.smooth_sampler,
                         &texture.key,
                         &texture.image,
                         self.srgb_target,
@@ -374,6 +397,11 @@ impl UiPass {
         }
 
         // Те же квады на тех же слотах при том же множителе: вершины и `runs` уже верны, сборку и заливку пропускаем (меню и HUD стоят неподвижно большую часть времени).
+        let ui_scale = if ui_scale.is_finite() {
+            ui_scale.max(1.0)
+        } else {
+            1.0
+        };
         let unchanged = self.built.valid
             && !refreshed
             && self.built.ui_scale == ui_scale
@@ -405,15 +433,26 @@ impl UiPass {
                 texture.image.width.max(1) as f32,
                 texture.image.height.max(1) as f32,
             );
-            // HiDPI: логические пиксели раскладки → физические пиксели фреймбуфера. См. док метода; при `k == 1.0` умножение — тождество, хосты с масштабом 1 не затронуты.
-            let k = ui_scale.max(1) as f32;
-            let (x0, y0) = (quad.dst[0] as f32 * k, quad.dst[1] as f32 * k);
-            let (x1, y1) = (quad.dst[2] as f32 * k, quad.dst[3] as f32 * k);
-            let u0 = quad.src[0] as f32 / atlas_width;
-            let v0 = quad.src[1] as f32 / atlas_height;
-            let u1 = quad.src[2] as f32 / atlas_width;
-            let v1 = quad.src[3] as f32 / atlas_height;
-            let blend = quad.blend as u32;
+            // `src` квада — в логических пикселях картинки; у HD-текстуры тексель в `scale` раз мельче.
+            let texel = texture.image.scale.max(1) as f32;
+            // HiDPI: логические пиксели раскладки → физические пиксели фреймбуфера. См. док метода; при целом `k` умножение точно и `round` — тождество (хосты с целым масштабом не затронуты), при дробном края квадов ложатся на границы физических пикселей: соседние квады сходятся без щелей.
+            let k = ui_scale;
+            let (x0, y0) = (
+                (quad.dst[0] as f32 * k).round(),
+                (quad.dst[1] as f32 * k).round(),
+            );
+            let (x1, y1) = (
+                (quad.dst[2] as f32 * k).round(),
+                (quad.dst[3] as f32 * k).round(),
+            );
+            let u0 = quad.src[0] as f32 * texel / atlas_width;
+            let v0 = quad.src[1] as f32 * texel / atlas_height;
+            let u1 = quad.src[2] as f32 * texel / atlas_width;
+            let v1 = quad.src[3] as f32 * texel / atlas_height;
+            let blend = match quad.blend {
+                UiBlend::Picture if texture.image.scale > 1 => BLEND_HD_PICTURE,
+                other => other as u32,
+            };
             match quad.blend {
                 UiBlend::Picture => self.pictures += 1,
                 UiBlend::Glyph => self.glyphs += 1,
@@ -502,11 +541,13 @@ impl UiPass {
 }
 
 /// Одна текстура в кэш. Свободная функция, а не метод, чтобы вызывающий мог положить результат прямо в [`UiPass::bind_groups`], не удерживая `&self` через `&mut`.
+#[allow(clippy::too_many_arguments)]
 fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
+    smooth_sampler: &wgpu::Sampler,
     key: &str,
     image: &DecodedTexture,
     srgb_target: bool,
@@ -516,10 +557,13 @@ fn upload(
         height: image.height.max(1),
         depth_or_array_layers: 1,
     };
+    // HD-текстура: полная mip-цепочка и трилинейная выборка; остальные — один уровень и «ближайший».
+    let hd = image.scale > 1;
+    let mips = if hd { image.generated_mips() } else { &[] };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(key),
         size,
-        mip_level_count: 1,
+        mip_level_count: 1 + mips.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         // Байты интерфейса УЖЕ гамма-кодированы (они из `.tga`, нарисованного для поверхности DirectDraw, не слышавшей про sRGB), поэтому против sRGB-вложения их надо ДЕКОДИРОВАТЬ при сэмплировании и перекодировать при записи — круг, возвращающий исходный байт. Объявление их линейными было замеренным двойным кодированием (числа — `UiPass::srgb_target`). Против линейного вложения с ними не должно происходить ничего, что и делает `Rgba8Unorm`.
@@ -534,6 +578,15 @@ fn upload(
         view_formats: &[],
     });
     write_image(queue, &texture, image);
+    for (index, mip) in mips.iter().enumerate() {
+        write_level(
+            queue,
+            &texture,
+            index as u32 + 1,
+            (mip.width, mip.height),
+            &mip.rgba,
+        );
+    }
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(key),
@@ -545,36 +598,52 @@ fn upload(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
+                resource: wgpu::BindingResource::Sampler(if hd { smooth_sampler } else { sampler }),
             },
         ],
     });
     (texture, bind_group)
 }
 
-/// Заливает пиксели картинки в готовую текстуру такого же размера.
+/// Заливает пиксели картинки в готовую текстуру такого же размера (уровень 0; mip-уровни HD-текстуры — только при создании, [`upload`]).
 fn write_image(queue: &wgpu::Queue, texture: &wgpu::Texture, image: &DecodedTexture) {
-    if image.rgba.is_empty() {
+    write_level(
+        queue,
+        texture,
+        0,
+        (image.width.max(1), image.height.max(1)),
+        &image.rgba,
+    );
+}
+
+/// Заливает один mip-уровень.
+fn write_level(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    level: u32,
+    (width, height): (u32, u32),
+    rgba: &[u8],
+) {
+    if rgba.is_empty() {
         return;
     }
-    let size = wgpu::Extent3d {
-        width: image.width.max(1),
-        height: image.height.max(1),
-        depth_or_array_layers: 1,
-    };
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture,
-            mip_level: 0,
+            mip_level: level,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        &image.rgba,
+        rgba,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(image.width.max(1) * 4),
-            rows_per_image: Some(image.height.max(1)),
+            bytes_per_row: Some(width * 4),
+            rows_per_image: Some(height),
         },
-        size,
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
     );
 }

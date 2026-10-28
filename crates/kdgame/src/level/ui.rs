@@ -58,14 +58,14 @@ pub enum UiBlend {
 
 /// Один blit: прямоугольник текстуры в прямоугольник кадра, 1:1. Никогда не масштабируется: оригинал блитит `RECT` в `RECT` через DirectDraw, арт нарисован под размер (из 41 виджета `GameScreen.txt` с картинкой все точно по размеру региона, кроме `metal` — его регион семивершинный ПОЛИГОН, а картинка 360x467 на пять пикселей шире его коробки). Обрезается, не сжимается.
 ///
-/// HiDPI (решение порта): `dst` в ЛОГИЧЕСКИХ пикселях — раскладка идёт в `frame.width / ui_scale × frame.height / ui_scale`, `ui_scale` — ЦЕЛЫЙ множитель `skin_ui::scene::GpuFrame::whole_ui_scale`. Умножение до физического буфера в одном месте — [`super::ui_pass::UiPass::set_frame`], целым множителем, так что ни один квад не пересэмплируется.
+/// HiDPI (решение порта): `dst` в ЛОГИЧЕСКИХ пикселях — раскладка идёт в `frame.width / ui_scale × frame.height / ui_scale`. `ui_scale` — целый множитель (`skin_ui::scene::GpuFrame::whole_ui_scale`), а когда у уровня есть HD-картинки и выбрано «авто» — кратный 1/16 ([`crate::logic::ui_scale::effective_ui_scale_f32`]). Умножение до физического буфера в одном месте — [`super::ui_pass::UiPass::set_frame`]; при целом множителе ни один квад 1×-текстуры не пересэмплируется, HD-текстуры сглаживаются трилинейно.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UiQuad {
     /// Индекс в [`UiFrame::textures`].
     pub texture: usize,
     /// Куда на кадре, абсолютные пиксели.
     pub dst: Rect,
-    /// Откуда в текстуре, тексели.
+    /// Откуда в текстуре, в ЛОГИЧЕСКИХ пикселях картинки (тексели оригинала). У HD-текстуры ([`DecodedTexture::scale`] больше 1) [`super::ui_pass`] переводит их в тексели умножением на `scale`; раскладка и обрезка ([`clip_blit`]) об этом не знают.
     pub src: Rect,
     /// RGBA-множитель. У [`UiBlend::Picture`] белый для всего шипнутого; у [`UiBlend::Glyph`] — `text_color` виджета.
     pub color: [f32; 4],
@@ -124,6 +124,25 @@ pub fn font_atlas_texture(font: &Font) -> Option<DecodedTexture> {
         rgba.extend_from_slice(&[byte, byte, byte, byte]);
     }
     DecodedTexture::new(font.atlas_width, font.atlas_height, rgba).ok()
+}
+
+/// HD-атлас гарнитуры как текстура: байт покрытия во все четыре канала, как у обычного ([`font_atlas_texture`]); [`DecodedTexture::scale`] — множитель атласа. Раскладка глифов остаётся в логических пикселях.
+#[must_use]
+pub fn hd_font_atlas_texture(font: &Font, scale: u32) -> Option<DecodedTexture> {
+    if font.atlas_width == 0 || font.atlas_height == 0 {
+        return None;
+    }
+    let atlas = font.hd_atlas(scale);
+    if atlas.scale <= 1 || atlas.coverage.is_empty() {
+        return None;
+    }
+    let mut rgba = Vec::with_capacity(atlas.coverage.len() * 4);
+    for &byte in &atlas.coverage {
+        rgba.extend_from_slice(&[byte, byte, byte, byte]);
+    }
+    let mut texture = DecodedTexture::new(atlas.width, atlas.height, rgba).ok()?;
+    texture.scale = atlas.scale;
+    Some(texture)
 }
 
 /// Картинки и гарнитуры, которые называет экран, — чтобы вызывающий загрузил их до первого кадра (оригинал грузит в конструкторах виджетов, `DXImage::Load` через `sub_4BCAF0`).
@@ -199,6 +218,20 @@ pub fn screen_assets(screen: &Screen) -> ScreenAssets {
     assets
 }
 
+/// Сколько картинок и байт видеопамяти занимает интерфейс уровня ([`UiResources::footprint`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UiFootprint {
+    pub plain_pictures: usize,
+    pub plain_picture_bytes: usize,
+    pub hd_pictures: usize,
+    pub hd_picture_bytes: usize,
+    pub fonts: usize,
+    pub hd_fonts: usize,
+    pub font_bytes: usize,
+    /// Тяжёлых HD-картинок, ждущих первого показа ([`UiResources::defer_picture`]).
+    pub deferred: usize,
+}
+
 /// Декодированные картинки и гарнитуры оверлея по именам экрана. Простой кэш, который наполняет ВЫЗЫВАЮЩИЙ: `model/` и `level/ui.rs` файлового ввода-вывода не делают, чтобы арт мода побеждал через единый индекс оверлеев (`data::Assets`).
 #[derive(Debug, Default)]
 pub struct UiResources {
@@ -206,7 +239,17 @@ pub struct UiResources {
     /// HD-версии картинок (множитель [`crate::shell::HD_SCALE`], настоящая альфа) для CPU-сборки на холсте с множителем ([`crate::shell::ui_composite`]); GPU-путь уровня их не читает.
     hd_pictures: BTreeMap<String, Arc<skin_ui::raster::Canvas>>,
     fonts: BTreeMap<String, Arc<UiFont>>,
+    /// Сколько раз клали картинку с [`DecodedTexture::scale`] больше 1 (для [`UiResources::has_hd_pictures`]; замена той же картинки считается дважды — ответу «есть ли HD» это не мешает).
+    hd_inserted: usize,
+    /// Тяжёлые HD-картинки ([`crate::data::hd::is_heavy`]) экранов, которые не грузятся при заходе на уровень: путь -> загрузится, когда построитель кадра о ней спросит ([`UiResources::take_deferred`]).
+    deferred: BTreeSet<String>,
+    /// Загруженные «по требованию» картинки в порядке загрузки и их вес: когда сумма выше [`LAZY_BUDGET`], старейшие выгружаются обратно в `deferred`.
+    lazy_loaded: std::collections::VecDeque<(String, usize)>,
+    lazy_bytes: usize,
 }
+
+/// Сколько байт (RGBA8 с mip-цепочкой) могут держать на ЦП картинки, загруженные по требованию. Больше — старейшие выгружаются и при новом спросе читаются с диска заново (видеопамять при этом не освобождается: она общая на запуск, [`super::ui_pass::UiPass`]).
+pub const LAZY_BUDGET: usize = 160 * 1024 * 1024;
 
 impl UiResources {
     #[must_use]
@@ -222,12 +265,149 @@ impl UiResources {
 
     /// Кладёт картинку, к которой ключ прозрачности уже применён ([`apply_picture_color_key`]) — так её готовят параллельно при загрузке уровня ([`load_pictures_parallel`]).
     pub fn insert_keyed_picture(&mut self, logical: &str, image: DecodedTexture) {
-        self.pictures.insert(logical.to_owned(), Arc::new(image));
+        self.insert_shared_picture(logical, Arc::new(image));
     }
 
-    /// Записывает гарнитуру; с пустым атласом отбрасывается (рисовать нечем, глиф искал бы нулевую текстуру).
+    /// [`Self::insert_keyed_picture`] для общего буфера: та же `Arc`, что лежит в кеше запуска, без копии (у HD-картинки это десятки килобайт на штуку).
+    pub fn insert_shared_picture(&mut self, logical: &str, image: Arc<DecodedTexture>) {
+        self.hd_inserted += usize::from(image.scale > 1);
+        self.pictures.insert(logical.to_owned(), image);
+    }
+
+    /// Отложить тяжёлую картинку: её нет в [`Self::picture`], пока кадр о ней не спросит.
+    pub fn defer_picture(&mut self, logical: &str) {
+        if !self.pictures.contains_key(logical) {
+            self.deferred.insert(logical.to_owned());
+        }
+    }
+
+    /// Снять отметку «отложена» (картинка не загрузилась, и ждать её дальше нечего).
+    pub fn forget_deferred(&mut self, logical: &str) {
+        self.deferred.remove(logical);
+    }
+
+    /// Сколько картинок ждут загрузки по требованию.
+    #[must_use]
+    pub fn deferred_count(&self) -> usize {
+        self.deferred.len()
+    }
+
+    /// Из `wanted` (пути, которых кадру не хватило, [`UiBuilder::missing`]) — те, что отложены: их пора грузить.
+    #[must_use]
+    pub fn deferred_among(&self, wanted: &[String]) -> Vec<String> {
+        wanted
+            .iter()
+            .filter(|name| self.deferred.contains(name.as_str()))
+            .cloned()
+            .collect()
+    }
+
+    /// Кладёт картинку, загруженную по требованию: снимает отметку «отложена», учитывает вес и выгружает старейшие сверх [`LAZY_BUDGET`] (сама новая остаётся всегда).
+    pub fn insert_lazy_picture(&mut self, logical: &str, image: Arc<DecodedTexture>) {
+        let weight = image.rgba.len()
+            + image
+                .generated_mips()
+                .iter()
+                .map(|mip| mip.rgba.len())
+                .sum::<usize>();
+        self.deferred.remove(logical);
+        self.insert_shared_picture(logical, image);
+        self.lazy_loaded.retain(|(name, _)| name != logical);
+        self.lazy_loaded.push_back((logical.to_owned(), weight));
+        self.lazy_bytes = self.lazy_loaded.iter().map(|(_, bytes)| bytes).sum();
+        while self.lazy_bytes > LAZY_BUDGET && self.lazy_loaded.len() > 1 {
+            let Some((name, bytes)) = self.lazy_loaded.pop_front() else {
+                break;
+            };
+            self.pictures.remove(&name);
+            self.deferred.insert(name);
+            self.lazy_bytes -= bytes;
+        }
+    }
+
+    /// Размер картинки в ЛОГИЧЕСКИХ пикселях раскладки (у HD-текстуры — размер оригинала); `None`, если не загружена.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn picture_size(&self, logical: &str) -> Option<(u32, u32)> {
+        self.pictures
+            .get(logical)
+            .map(|image| (image.logical_width(), image.logical_height()))
+    }
+
+    /// Загружена ли хоть одна картинка в HD ([`DecodedTexture::scale`] больше 1): по этому уровень решает, можно ли ставить дробный множитель интерфейса.
+    #[must_use]
+    pub fn has_hd_pictures(&self) -> bool {
+        self.hd_inserted > 0
+    }
+
+    /// Загруженные картинки по убыванию занимаемых байт (с mip-цепочкой HD): имя, байты. Для замеров.
+    #[must_use]
+    pub fn picture_weights(&self) -> Vec<(String, usize)> {
+        let mut out: Vec<(String, usize)> = self
+            .pictures
+            .iter()
+            .map(|(name, image)| {
+                let mips: usize = if image.scale > 1 {
+                    image
+                        .generated_mips()
+                        .iter()
+                        .map(|mip| mip.rgba.len())
+                        .sum()
+                } else {
+                    0
+                };
+                (name.clone(), image.rgba.len() + mips)
+            })
+            .collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        out
+    }
+
+    /// Сколько памяти занимают загруженные картинки и атласы шрифтов (видеопамять после заливки: RGBA8 вместе с mip-цепочкой HD-текстур) — для замеров загрузки уровня.
+    #[must_use]
+    pub fn footprint(&self) -> UiFootprint {
+        let mut out = UiFootprint::default();
+        let weigh = |image: &DecodedTexture| {
+            image.rgba.len()
+                + if image.scale > 1 {
+                    image
+                        .generated_mips()
+                        .iter()
+                        .map(|mip| mip.rgba.len())
+                        .sum::<usize>()
+                } else {
+                    0
+                }
+        };
+        out.deferred = self.deferred.len();
+        for image in self.pictures.values() {
+            if image.scale > 1 {
+                out.hd_pictures += 1;
+                out.hd_picture_bytes += weigh(image);
+            } else {
+                out.plain_pictures += 1;
+                out.plain_picture_bytes += weigh(image);
+            }
+        }
+        for font in self.fonts.values() {
+            out.fonts += 1;
+            out.font_bytes += weigh(&font.atlas);
+            out.hd_fonts += usize::from(font.atlas.scale > 1);
+        }
+        out
+    }
+
+    /// Записывает гарнитуру; с пустым атласом отбрасывается (рисовать нечем, глиф искал бы нулевую текстуру). Атлас обычный (1×).
     pub fn insert_font(&mut self, name: &str, font: Font) {
-        let Some(atlas) = font_atlas_texture(&font) else {
+        self.insert_font_hd(name, font, false);
+    }
+
+    /// [`Self::insert_font`] с выбором плотности атласа: `hd` — атлас глифов в HD (готовый файл `kdrport_hd/.../fonts` или увеличение оригинала, [`Font::hd_atlas`]); раскладка от этого не меняется, она в логических пикселях. Вызывающий сам решает, когда HD уместен: опция включена и у игры есть HD-слой ([`crate::data::Assets::has_hd_layer`]) — без слоя шрифты остаются прежними.
+    pub fn insert_font_hd(&mut self, name: &str, font: Font, hd: bool) {
+        let hd_atlas = hd
+            .then(|| hd_font_atlas_texture(&font, crate::data::hd::HD_SCALE))
+            .flatten();
+        let Some(atlas) = hd_atlas.or_else(|| font_atlas_texture(&font)) else {
             return;
         };
         self.fonts.insert(
@@ -334,6 +514,10 @@ pub use skin_ui::tga::SOURCE_COLOR_KEY;
 ///
 /// ОТСТУПЛЕНИЕ: однотонная полностью прозрачная картинка не трогается. Ни один шипнутый файл такой не даёт (у всех 75 интерфейсных картинок с нулевой альфой минимум два цвета), зато её строит порт — заглушка `1×1` вместо непрогрузившейся (`scene.rs`, `DecodedTexture::new(1, 1, vec![0; 4])`); правило «нулевой альфа-слой считай отсутствующим» сделало бы её чёрной точкой.
 pub fn apply_picture_color_key(image: &mut DecodedTexture) {
+    // У HD-картинки прозрачность — настоящая альфа (голубой ключ остался в оригинале), а голубой в самом рисунке — обычный цвет.
+    if image.scale > 1 {
+        return;
+    }
     key_rgba(&mut image.rgba);
     image.reset_generated_mips();
     for mip in &mut image.shipped_mips {
@@ -381,25 +565,34 @@ fn key_rgba(rgba: &mut [u8]) {
 #[must_use]
 pub fn tint_icon_variant(source: &DecodedTexture, fill: [u8; 3]) -> DecodedTexture {
     let mut rgba = source.rgba.clone();
+    // HD: шахматка в ЛОГИЧЕСКИХ пикселях оригинала, то есть блоками `scale`×`scale` тексселей, чтобы рисунок после уменьшения в `scale` раз совпал с вариантом оригинала. «Ключевой» тексель HD — прозрачный по альфе (голубого в нём нет); у 1× — по голубому цвету, как у оригинала.
+    let k = source.scale.max(1);
+    let hd = source.scale > 1;
     for y in 0..source.height {
         for x in 0..source.width {
-            if (x ^ y) & 1 != 0 {
+            if ((x / k) ^ (y / k)) & 1 != 0 {
                 continue;
             }
             let offset = ((y as usize) * (source.width as usize) + (x as usize)) * 4;
-            let Some(pixel) = rgba.get_mut(offset..offset + 3) else {
+            let Some(pixel) = rgba.get_mut(offset..offset + 4) else {
                 continue;
             };
-            if pixel == ICON_COLORKEY {
+            let transparent = if hd {
+                pixel[3] == 0
+            } else {
+                pixel[..3] == ICON_COLORKEY
+            };
+            if transparent {
                 continue;
             }
-            pixel.copy_from_slice(&fill);
+            pixel[..3].copy_from_slice(&fill);
         }
     }
     DecodedTexture {
         width: source.width,
         height: source.height,
         rgba,
+        scale: source.scale,
         // Мип-цепочка источника не переносится: она описывает ДРУГИЕ пиксели, пересчёт шахматкой — выдуманная фильтрация. Загрузка текстуры строит цепочку сама (`gpu.rs`).
         shipped_mips: Vec::new(),
         generated_cache: Default::default(),
@@ -410,7 +603,10 @@ pub fn tint_icon_variant(source: &DecodedTexture, fill: [u8; 3]) -> DecodedTextu
 #[must_use]
 pub fn diagonal_half(on: &DecodedTexture, off: Option<&DecodedTexture>) -> DecodedTexture {
     let (width, height) = (on.width as usize, on.height as usize);
+    // `off` другой плотности (одна из двух кнопок без HD) ложится только вместе с `on`: тексели разной плотности не смешиваются, `off` тогда прозрачный.
+    let off = off.filter(|off| off.scale == on.scale);
     let mut rgba = vec![0u8; width * height * 4];
+    // Линия — та же формула в текселях картинки: у HD она идёт теми же 45° и даёт гладкую диагональ вместо ступенек оригинала.
     for y in 0..height {
         for x in 0..width {
             let offset = (y * width + x) * 4;
@@ -432,6 +628,7 @@ pub fn diagonal_half(on: &DecodedTexture, off: Option<&DecodedTexture>) -> Decod
         width: on.width,
         height: on.height,
         rgba,
+        scale: on.scale,
         // Мип-цепочка источника описывает другие пиксели; загрузка текстуры строит цепочку сама.
         shipped_mips: Vec::new(),
         generated_cache: Default::default(),
@@ -468,7 +665,6 @@ impl<'a> UiBuilder<'a> {
 
     /// Что обход просил и не нашёл, в стабильном порядке.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn missing(&self) -> Vec<String> {
         self.missing.iter().cloned().collect()
     }
@@ -543,7 +739,7 @@ impl<'a> UiBuilder<'a> {
             return;
         };
         let image = Arc::clone(image);
-        let (width, height) = (image.width as i32, image.height as i32);
+        let (width, height) = (image.logical_width() as i32, image.logical_height() as i32);
         let dst = [x, y, x + width, y + height];
         let src = [0, 0, width, height];
         let Some((dst, src)) = clip_blit(dst, src, clip) else {
@@ -567,7 +763,7 @@ impl<'a> UiBuilder<'a> {
             }
             return;
         };
-        let (width, height) = (image.width as i32, image.height as i32);
+        let (width, height) = (image.logical_width() as i32, image.logical_height() as i32);
         let x = region[0] + (region[2] - region[0] - width) / 2;
         let y = region[1] + (region[3] - region[1] - height) / 2;
         self.picture(logical, x, y, clip);
@@ -577,7 +773,7 @@ impl<'a> UiBuilder<'a> {
     #[must_use]
     pub fn centered_rect(&self, logical: &str, region: Rect) -> Option<Rect> {
         let image = self.resources.picture(logical)?;
-        let (width, height) = (image.width as i32, image.height as i32);
+        let (width, height) = (image.logical_width() as i32, image.logical_height() as i32);
         Some([
             region[0] + (region[2] - region[0] - width) / 2,
             region[1] + (region[3] - region[1] - height) / 2,

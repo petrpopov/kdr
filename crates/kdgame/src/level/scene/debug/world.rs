@@ -297,6 +297,14 @@ impl GameScene {
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     #[must_use]
     pub fn debug_ui_scale(&self) -> u32 {
+        self.input.ui_scale.round() as u32
+    }
+
+    /// Шов: точный (возможно дробный) масштаб интерфейса ([`InputState::ui_scale`]).
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    #[must_use]
+    pub fn debug_ui_scale_exact(&self) -> f32 {
         self.input.ui_scale
     }
 
@@ -310,8 +318,8 @@ impl GameScene {
             self.cursor.pick_dirty = true;
         }
         // Тот же инвариант смены множителя, что у [`Self::set_ui_scale`], без входа-дроби: тест задаёт целое.
-        if self.input.ui_scale != ui_scale.max(1) {
-            self.input.ui_scale = ui_scale.max(1);
+        if self.input.ui_scale != ui_scale.max(1) as f32 {
+            self.input.ui_scale = ui_scale.max(1) as f32;
             self.cursor.pick_dirty = true;
         }
     }
@@ -995,6 +1003,21 @@ impl GameScene {
             .iter()
             .filter_map(|quad| frame.textures.get(quad.texture).map(|t| t.key.clone()))
             .collect()
+    }
+
+    /// Тестовый шов: целый кадр интерфейса, как его строит [`GpuScene::render`] ([`Self::debug_interface_picture_keys`] отдаёт из него только ключи). Нужен проверкам раскладки: прямоугольники `dst`/`src` всех квадов.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_interface_frame(&mut self) -> crate::level::ui::UiFrame {
+        let (width, height) = self.ui_canvas_of_frame();
+        self.interface_overlay(width.max(1), height.max(1))
+    }
+
+    /// Тестовый шов: пересчитать масштаб интерфейса так, как это делает кадр по фактору ОС `scale_factor` и текущему размеру кадра ([`Self::set_ui_scale`]; режим — из настроек, по умолчанию «авто»).
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_recompute_ui_scale(&mut self, scale_factor: f32) {
+        self.set_ui_scale(scale_factor);
     }
 
     /// Тестовый шов: отложенное вскрытие объекта — (боец, имя, клетка цели), как [`Self::debug_pending_hack`]; `None`, пока не идёт.

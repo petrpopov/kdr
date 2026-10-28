@@ -16,10 +16,10 @@ pub(in crate::level::scene) struct InputState {
     /// Физический размер кадра по последнему [`GameScene::render`]; нужен [`GameScene::update_cursor_pick`], который бывает из цикла событий.
     /// `(0, 0)` до первого кадра = «целиться не во что».
     pub(in crate::level::scene) frame_size: (u32, u32),
-    /// HiDPI: ЦЕЛЫЙ масштаб интерфейсного слоя ([`skin_ui::scene::GpuFrame::whole_ui_scale`]).
+    /// HiDPI: масштаб интерфейсного слоя. Целый ([`skin_ui::scene::GpuFrame::whole_ui_scale`]), пока у уровня нет HD-картинок; с ними режим «авто» берёт дробный множитель кратный 1/16 ([`crate::logic::ui_scale::effective_ui_scale_f32`]).
     /// Раскладка и хит-тест интерфейса идут в логических пикселях «[`Self::frame_size`] ÷ [`Self::ui_scale`]» ([`GameScene::ui_canvas`]),
     /// иначе HUD 640×480 на retina был бы мелким. Физическим остаётся кадр; пишется из [`GameScene::render`] и [`UiEvent::ScaleFactorChanged`]. `1` до первого кадра.
-    pub(in crate::level::scene) ui_scale: u32,
+    pub(in crate::level::scene) ui_scale: f32,
     /// Собственный курсор порта ≙ `CMouse+0x10`/`+0x14` (снимок `dword_70DA40`/`dword_70DA44`),
     /// физические пиксели кадра; не позиция ОС-указателя: двигают относительные счётчики
     /// (`UiEvent::RelativeMouseMotion` → [`GameScene::advance_own_cursor`], ≙ {ДИЗ} `0x4AD1F3`), зажим
