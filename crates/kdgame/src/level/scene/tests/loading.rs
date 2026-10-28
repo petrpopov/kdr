@@ -139,6 +139,7 @@ fn dark_atlas() -> DecodedTexture {
     DecodedTexture {
         width: 1,
         height: 1,
+        scale: 1,
         rgba: vec![21, 24, 40, 255],
         shipped_mips: Vec::new(),
         generated_cache: Default::default(),
@@ -1689,7 +1690,7 @@ fn the_held_loading_frame_gets_a_blurred_backdrop_only_when_the_key_is_on() {
     canvas.fill(0xFF80_4020);
     let plain = loading_presentation(&SystemConfig::parse(""));
     assert_eq!(plain, skin_ui::scene::CanvasPresentation::Native);
-    let frame = gpu_scene::loading_frame_ui_in(plain, &canvas, 1600, 1200, 1);
+    let frame = gpu_scene::loading_frame_ui_in(plain, &canvas, 1600, 1200, 1.0);
     assert_eq!(frame.quads.len(), 1, "умолчание: чёрные поля, как было");
     assert_eq!(frame.quads[0].dst, [400, 300, 1200, 900]);
 
@@ -1700,7 +1701,7 @@ fn the_held_loading_frame_gets_a_blurred_backdrop_only_when_the_key_is_on() {
         blurred,
         skin_ui::scene::CanvasPresentation::NativeBlurred(100)
     );
-    let frame = gpu_scene::loading_frame_ui_in(blurred, &canvas, 1600, 1200, 1);
+    let frame = gpu_scene::loading_frame_ui_in(blurred, &canvas, 1600, 1200, 1.0);
     assert_eq!(frame.quads.len(), 2);
     assert_eq!(frame.quads[0].dst, [0, 0, 1600, 1200], "фон на всё окно");
     assert_eq!(frame.quads[0].texture, 0);
@@ -1714,7 +1715,7 @@ fn the_held_loading_frame_gets_a_blurred_backdrop_only_when_the_key_is_on() {
     );
 
     // Окно, которое картинка занимает целиком, полей не имеет — фон не строится.
-    let frame = gpu_scene::loading_frame_ui_in(blurred, &canvas, 800, 600, 1);
+    let frame = gpu_scene::loading_frame_ui_in(blurred, &canvas, 800, 600, 1.0);
     assert_eq!(frame.quads.len(), 1);
 }
 
@@ -1724,11 +1725,11 @@ fn the_held_loading_frame_gets_a_blurred_backdrop_only_when_the_key_is_on() {
 #[test]
 fn the_movie_frame_is_shown_one_to_one_in_surface_pixels() {
     let canvas = Canvas::new(800, 600);
-    let frame = gpu_scene::movie_frame_ui(&mut None, &canvas, 1280, 800, 2);
+    let frame = gpu_scene::movie_frame_ui(&mut None, &canvas, 1280, 800, 2.0);
     assert_eq!(frame.quads.len(), 1);
     assert_eq!(frame.quads[0].dst, [440, 250, 840, 550]);
     // Окно меньше холста — вписывается вниз, без обрезки.
-    let small = gpu_scene::movie_frame_ui(&mut None, &canvas, 640, 400, 1);
+    let small = gpu_scene::movie_frame_ui(&mut None, &canvas, 640, 400, 1.0);
     assert_eq!(small.quads[0].dst, [53, 0, 586, 400]);
 }
 
@@ -1741,7 +1742,7 @@ fn the_movie_frame_layer_keeps_its_bytes_and_reuses_an_unchanged_picture() {
         *pixel = (i * 17 % 256) << 24 | (i * 29 % 256) << 16 | (i * 53 % 256) << 8 | (i * 97 % 256);
     }
     let mut cache = None;
-    let first = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600, 1);
+    let first = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600, 1.0);
     let expected: Vec<u8> = canvas
         .px
         .iter()
@@ -1755,13 +1756,13 @@ fn the_movie_frame_layer_keeps_its_bytes_and_reuses_an_unchanged_picture() {
         })
         .collect();
     assert_eq!(first.textures[0].image.rgba, expected);
-    let again = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600, 1);
+    let again = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600, 1.0);
     assert!(std::sync::Arc::ptr_eq(
         &first.textures[0].image,
         &again.textures[0].image
     ));
     canvas.px[7] ^= 0x0001_0000;
-    let changed = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600, 1);
+    let changed = gpu_scene::movie_frame_ui(&mut cache, &canvas, 800, 600, 1.0);
     assert!(!std::sync::Arc::ptr_eq(
         &first.textures[0].image,
         &changed.textures[0].image
@@ -1775,7 +1776,7 @@ fn the_held_hd_loading_frame_is_reduced_to_the_fitted_viewport() {
     let mut canvas = Canvas::with_scale(800, 600, 4);
     canvas.fill(0xFF80_4020);
     for mode in [P::Native, P::Letterbox] {
-        let frame = gpu_scene::loading_frame_ui_in(mode, &canvas, 1920, 1080, 1);
+        let frame = gpu_scene::loading_frame_ui_in(mode, &canvas, 1920, 1080, 1.0);
         assert_eq!(frame.quads.len(), 1);
         assert_eq!(frame.quads[0].dst, [240, 0, 1680, 1080], "{mode:?}");
         assert_eq!(
@@ -1791,7 +1792,7 @@ fn the_held_hd_loading_frame_is_reduced_to_the_fitted_viewport() {
         );
     }
     // Размытые поля — отдельный первый quad на всё окно, чёткий кадр вторым.
-    let frame = gpu_scene::loading_frame_ui_in(P::NativeBlurred(100), &canvas, 1920, 1080, 1);
+    let frame = gpu_scene::loading_frame_ui_in(P::NativeBlurred(100), &canvas, 1920, 1080, 1.0);
     assert_eq!(frame.quads.len(), 2);
     assert_eq!(frame.quads[0].dst, [0, 0, 1920, 1080]);
     assert_eq!(frame.quads[1].dst, [240, 0, 1680, 1080]);

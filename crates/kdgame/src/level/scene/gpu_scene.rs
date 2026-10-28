@@ -326,7 +326,7 @@ impl GameScene {
         }
         let (ui_w, ui_h) = self.sync_frame_geometry(frame);
         // Дальше по кадру (`UiPass::set_frame`, сцена-дамп) интерфейс умножается тем же числом, что считает раскладка и курсор: итог режима [`crate::logic::ui_scale`], а не голый масштаб ОС. Целое представимо в `f32` точно, [`GpuFrame::ui_scale`] вернёт его же.
-        frame.scale_factor = self.input.ui_scale as f32;
+        frame.scale_factor = self.input.ui_scale;
         if self.world.gpu_error.is_some() {
             if shown {
                 clear_error_frame(frame);
@@ -902,12 +902,15 @@ pub(in crate::level::scene) fn movie_frame_ui(
     canvas: &Canvas,
     width: u32,
     height: u32,
-    ui_scale: u32,
+    ui_scale: f32,
 ) -> crate::level::ui::UiFrame {
-    let scale = ui_scale.max(1);
-    let viewport =
-        skin_ui::window::native_viewport((width * scale, height * scale), (canvas.w, canvas.h));
-    let to_ui = |pixels: u32| (pixels / scale) as i32;
+    let scale = ui_scale.max(1.0);
+    let surface = (
+        (width as f32 * scale).round() as u32,
+        (height as f32 * scale).round() as u32,
+    );
+    let viewport = skin_ui::window::native_viewport(surface, (canvas.w, canvas.h));
+    let to_ui = |pixels: u32| (pixels as f32 / scale).round() as i32;
     let dst = [
         to_ui(viewport.x),
         to_ui(viewport.y),
@@ -945,7 +948,7 @@ pub(in crate::level::scene) fn loading_frame_ui(
     canvas: &Canvas,
     width: u32,
     height: u32,
-    ui_scale: u32,
+    ui_scale: f32,
 ) -> crate::level::ui::UiFrame {
     loading_frame_ui_in(
         crate::shell::loading_screen::loading_viewport_mode(),
@@ -962,10 +965,13 @@ pub(in crate::level::scene) fn loading_frame_ui_in(
     canvas: &Canvas,
     width: u32,
     height: u32,
-    ui_scale: u32,
+    ui_scale: f32,
 ) -> crate::level::ui::UiFrame {
-    let scale = ui_scale.max(1);
-    let surface = (width * scale, height * scale);
+    let scale = ui_scale.max(1.0);
+    let surface = (
+        (width as f32 * scale).round() as u32,
+        (height as f32 * scale).round() as u32,
+    );
     // HD-кадр: вьюпорт — тем же нецелым вписыванием, каким его показал презентер, а сам кадр сначала уменьшается до размера вьюпорта усреднением (интерфейсный слой выбирает ближайший пиксель, 3200×2400 дали бы алиасинг).
     let viewport = skin_ui::window::canvas_viewport_scaled(
         mode,
@@ -980,7 +986,7 @@ pub(in crate::level::scene) fn loading_frame_ui_in(
     } else {
         canvas
     };
-    let to_ui = |pixels: u32| (pixels / scale) as i32;
+    let to_ui = |pixels: u32| (pixels as f32 / scale).round() as i32;
     let mut frame = canvas_quad_ui(
         canvas,
         "loading-hold",

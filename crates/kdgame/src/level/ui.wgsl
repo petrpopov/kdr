@@ -62,6 +62,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     if (viewport.scale.z > 0.5) {
         tint = srgb_to_linear(tint);
     }
+    if (input.blend == 2u) {
+        // An HD PICTURE (a texture 4x denser than the original, `kdrport_hd/`): transparency is the
+        // real alpha channel, the cyan key stayed behind in the original, and cyan inside the
+        // artwork is an ordinary colour. The sampler is trilinear, so no exact comparison either.
+        return vec4<f32>(texel.rgb * tint, texel.a * input.color.a);
+    }
     if (input.blend == 0u) {
         // A PICTURE, with the source colour key `SurfaceMgr::Load` installs: green|blue with red
         // left out, i.e. pure cyan (`sub_4BC680` @ 0x4BC80D, disassembled in `level/ui.rs`). The

@@ -87,6 +87,8 @@ pub struct DecodedTexture {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// Во сколько раз текстура плотнее своего оригинала: `1` у всего, что шло из игры, [`crate::data::hd::HD_SCALE`] у HD-картинки интерфейса (настоящая альфа, ключа нет). Раскладка интерфейса идёт в ЛОГИЧЕСКИХ пикселях ([`Self::logical_width`]), `width`/`height` — текселей.
+    pub scale: u32,
     /// Собственные поставочные mip-уровни этой текстуры сверх уровня 0, по порядку, декодированные как есть из встроенной цепочки исходного DDS — порт их НИКОГДА не пересэмплирует (поставочные mip-уровни предпочтительнее сгенерированных там, где они есть). Всегда пусто для текстуры из TGA, шахматного отката и DDS с единственным уровнем; загрузка текстуры в `gpu.rs` генерирует собственную цепочку вручную только когда это поле пусто (и материал не говорит `nomipmap`).
     pub shipped_mips: Vec<MipLevel>,
     /// Цепочка, которую порт строит сам, когда поставочных уровней нет ([`Self::generated_mips`]): считается один раз (при декодировании, параллельно) и живёт вместе с текстурой в кеше запуска, поэтому повторный заход на карту её не пересчитывает.
@@ -109,16 +111,32 @@ impl DecodedTexture {
             width,
             height,
             rgba,
+            scale: 1,
             shipped_mips: Vec::new(),
             generated_cache: std::sync::OnceLock::new(),
         })
     }
 
+    /// Ширина в логических пикселях раскладки: `width / scale` (у обычной текстуры — `width`).
+    #[must_use]
+    pub fn logical_width(&self) -> u32 {
+        self.width / self.scale.max(1)
+    }
+
+    /// Высота в логических пикселях раскладки: `height / scale`.
+    #[must_use]
+    pub fn logical_height(&self) -> u32 {
+        self.height / self.scale.max(1)
+    }
+
     /// Mip-уровни ПОСЛЕ нулевого, сгенерированные портом по формуле оригинала ([`crate::level::mipmap`]) и сведённые к тому, что принимает wgpu (обрыв на первом расхождении размера). Пусто, когда у текстуры есть поставочные уровни DDS (они предпочтительнее). Считается лениво один раз; `rgba` после первого вызова менять нельзя.
+    /// У HD-текстуры интерфейса ([`Self::scale`] больше 1) цепочка другая: полная, до 1×1, по премультиплицированным линейным цветам ([`crate::level::ui_mips`]) — под трилинейную выборку.
     #[must_use]
     pub fn generated_mips(&self) -> &[MipLevel] {
         self.generated_cache.get_or_init(|| {
-            if self.shipped_mips.is_empty() {
+            if self.scale > 1 {
+                crate::level::ui_mips::hd_mip_chain(self.width, self.height, &self.rgba)
+            } else if self.shipped_mips.is_empty() {
                 crate::level::mipmap::wgpu_mip_chain(self.width, self.height, &self.rgba)
             } else {
                 Vec::new()
@@ -146,13 +164,17 @@ impl DecodedTexture {
             rgba: vec![
                 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255,
             ],
+            scale: 1,
             shipped_mips: Vec::new(),
             generated_cache: std::sync::OnceLock::new(),
         }
     }
 
     fn from_canvas(canvas: Canvas) -> Result<Self, AssetError> {
-        Self::new(canvas.w, canvas.h, canvas_to_rgba(&canvas))
+        let scale = canvas.scale.max(1);
+        let mut texture = Self::new(canvas.w, canvas.h, canvas_to_rgba(&canvas))?;
+        texture.scale = scale;
+        Ok(texture)
     }
 }
 
@@ -317,6 +339,18 @@ pub trait LevelAssets {
 
     /// Декодирует текстуру (TGA или DDS) в RGBA8. Запрошенный логический путь разрешается через упорядоченный откат в `Assets::resolve_texture_path`, прежде чем сдаться; отсутствующие и битые ассеты сообщаются вызывающему, а подстановка шахматки намеренно принадлежит сборке материала, а не этому месту.
     fn texture_rgba(&self, logical: &str) -> Result<DecodedTexture, AssetError>;
+
+    /// [`Self::texture_rgba`] для картинки ИНТЕРФЕЙСА: при включённой опции HD ([`crate::data::hd::hd_art_enabled`]) сперва HD-версия из `kdrport_hd/` с общей проверкой [`crate::data::hd::load_checked`] (опись, сумма оригинала, ровно 4×) — текстура с [`DecodedTexture::scale`] = [`crate::data::hd::HD_SCALE`] и настоящей альфой. Нет HD, опция выключена или проверка не прошла — оригинал, как и раньше.
+    fn interface_texture(&self, logical: &str) -> Result<DecodedTexture, AssetError> {
+        self.interface_texture_with(logical, crate::data::hd::hd_art_enabled())
+    }
+
+    /// [`Self::interface_texture`] с явным значением опции: рабочие потоки rayon не видят принудительного значения главного потока (тесты), поэтому вызывающий читает опцию сам и передаёт её.
+    fn interface_texture_with(
+        &self,
+        logical: &str,
+        hd_enabled: bool,
+    ) -> Result<DecodedTexture, AssetError>;
 }
 
 /// В каком формате у игры карты.
@@ -416,6 +450,20 @@ impl LevelAssets for Assets {
     }
 
     fn texture_rgba(&self, logical: &str) -> Result<DecodedTexture, AssetError> {
+        decode_texture_file(self, logical, true)
+    }
+
+    fn interface_texture_with(
+        &self,
+        logical: &str,
+        hd_enabled: bool,
+    ) -> Result<DecodedTexture, AssetError> {
+        if hd_enabled {
+            if let Some(mut canvas) = crate::data::hd::load_checked(self, logical) {
+                canvas.scale = crate::data::hd::HD_SCALE;
+                return DecodedTexture::from_canvas(canvas);
+            }
+        }
         decode_texture_file(self, logical, true)
     }
 }

@@ -27,6 +27,9 @@ pub mod skybox;
 pub mod sounds;
 pub mod trace;
 pub mod ui;
+#[cfg(test)]
+mod ui_hd_tests;
+pub mod ui_mips;
 pub mod ui_overlays;
 pub mod ui_pass;
 pub mod visibility_cone;

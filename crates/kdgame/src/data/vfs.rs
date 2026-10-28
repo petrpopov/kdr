@@ -366,6 +366,12 @@ impl Assets {
         self.hd.get(&normalize_logical(logical)).cloned()
     }
 
+    /// Есть ли у игры HD-слой (`kdrport_hd/`) хоть с одной картинкой: без него HD-режим уровня (HD-атласы шрифтов, дробный масштаб) не включается.
+    #[must_use]
+    pub fn has_hd_layer(&self) -> bool {
+        !self.hd.is_empty()
+    }
+
     /// Контрольная сумма оригинала, из которого сделан HD-файл `logical`, по описи HD-слоя ([`HD_MANIFEST_NAME`]).
     #[must_use]
     pub fn hd_source_crc(&self, logical: &str) -> Option<u32> {

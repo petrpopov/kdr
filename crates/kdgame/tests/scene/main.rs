@@ -19,6 +19,7 @@ mod level_destruction_persistence;
 mod level_dismiss_screen;
 mod level_door_animation;
 mod level_grid_pass;
+mod level_hd_interface;
 mod level_hidden_movement;
 mod level_live_settings;
 mod level_live_stats;

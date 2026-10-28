@@ -267,7 +267,7 @@ impl GameScene {
             os_pointer_shown: false,
             double_click: crate::level::double_click::DoubleClick::default(),
             frame_size: (0, 0),
-            ui_scale: 1,
+            ui_scale: 1.0,
             cursor_screen: None,
             mouse: MouseButtons::default(),
             cursor_delta: (0.0, 0.0),

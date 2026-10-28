@@ -1,6 +1,7 @@
 //! Слой данных: чтение игровых файлов (оверлеи, паки) и разбор их форматов. Выше `core`, ниже `model`.
 pub mod clip;
 pub mod convert_pc18;
+pub mod hd;
 pub mod level;
 pub mod locale;
 pub mod locale2;

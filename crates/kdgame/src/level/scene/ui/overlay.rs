@@ -29,9 +29,27 @@ impl GameScene {
         width: u32,
         height: u32,
     ) -> crate::level::ui::UiFrame {
+        let (frame, missing) = self.interface_overlay_once(width, height);
+        // Тяжёлые HD-картинки экранов грузятся по требованию ([`UiResources::defer_picture`]): кадр, которому не хватило отложенной, догружает её и собирается заново — один раз, при первом показе экрана.
+        let wanted = self.ui.resources.deferred_among(&missing);
+        if wanted.is_empty() {
+            return frame;
+        }
+        for logical in &wanted {
+            self.load_deferred_picture(logical);
+        }
+        self.interface_overlay_once(width, height).0
+    }
+
+    /// Один проход сборки кадра интерфейса и то, чего построителю не хватило ([`crate::level::ui::UiBuilder::missing`]).
+    fn interface_overlay_once(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> (crate::level::ui::UiFrame, Vec<String>) {
         use crate::level::ui;
         if width == 0 || height == 0 {
-            return ui::UiFrame::default();
+            return (ui::UiFrame::default(), Vec::new());
         }
         let (width_px, height_px) = (width as i32, height as i32);
         let clip = [0, 0, width_px, height_px];
@@ -50,7 +68,8 @@ impl GameScene {
             // YOLO: надпись «Карта … загружена».
             self.draw_map_banner(&mut builder, width_px, clip);
             // Курсор под занавесом не рисуется: `Screens::show(8)` гасит флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B860(0)`), а `sub_47AB80` рисует картинку и подсказки только при нём ({ДИЗ 0x47AD91..0x47AD9B}).
-            return builder.finish();
+            let missing = builder.missing();
+            return (builder.finish(), missing);
         }
         // Подписи над головами ≙ слот 21 из `sub_401950`, а он крутится внутри `game.render` (`sub_4034F0`), то есть ДО интерфейса: HUD и любой открытый экран ложатся поверх; здесь — первым делом после занавеса. Под занавесом скрытого движения их нет и у оригинала: занавес гасит `byte_70BC94`, а с ним весь мировой проход вместе с `IWorld::слот5`.
         for (text, colour, x, y) in &frame.banners {
@@ -85,7 +104,8 @@ impl GameScene {
                 clip,
             );
         }
-        builder.finish()
+        let missing = builder.missing();
+        (builder.finish(), missing)
     }
 
     /// Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при поднятом, и при опущенном занавесе, потому что опускание гасит только экран-ребёнок (`sub_54F490`), флаг не трогая; единица — `show(0)` в конце хода (`sub_550490`) ({ДИЗ 0x4817DE, 0x4817F0, 0x47AD91..0x47AD9B}).

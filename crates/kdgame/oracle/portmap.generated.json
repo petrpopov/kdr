@@ -20,8 +20,8 @@
   "distinct_symbols": 3680,
   "wired_false": 170,
   "verified_gold": 579,
-  "verified_test": 5650,
-  "verified_none": 6410,
+  "verified_test": 5651,
+  "verified_none": 6409,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -364,7 +364,7 @@
   {
    "rva_fn": "sub_401950",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -4009,7 +4009,7 @@
   {
    "rva_fn": "sub_41EF70",
    "ours": "level::scene::load::static_level::load_material_registry",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:488",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:526",
    "role": "Набор материалов, по которому разрешаются куски `general/basis` и размещённые объекты карты. {ДИЗ sub_41EF70/sub_497750} У оригинала реестр материалов один (`GraphPipe`): шаг «шейдеры» грузит в него `shaders.sys/effects.",
    "verified": "test",
    "wired": true,
@@ -7164,7 +7164,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:373",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:381",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -7175,7 +7175,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:383",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:391",
    "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
    "verified": "none",
    "wired": true,
@@ -7186,7 +7186,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:410",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:418",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -7197,7 +7197,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::usable_object_on_hex",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:426",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:434",
    "role": "Имя зарегистрированного `use`-объекта, чьи клетки содержат `hex`, — замена порта kind-4 пика оригинала ([`Self::cursor_target`]: обоснование и конъюнкт `sub_436BC0`). Открытость объекта из руки больше НЕ исключает (комме",
    "verified": "test",
    "wired": true,
@@ -9608,7 +9608,7 @@
   {
    "rva_fn": "sub_443F20",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -10525,7 +10525,7 @@
   {
    "rva_fn": "sub_445B70",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -10547,7 +10547,7 @@
   {
    "rva_fn": "sub_445B7C",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -10558,7 +10558,7 @@
   {
    "rva_fn": "sub_445B7F",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -10569,7 +10569,7 @@
   {
    "rva_fn": "sub_445B82",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -10580,7 +10580,7 @@
   {
    "rva_fn": "sub_445B86",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -10591,7 +10591,7 @@
   {
    "rva_fn": "sub_445B88",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -10602,7 +10602,7 @@
   {
    "rva_fn": "sub_445B8E",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -10613,7 +10613,7 @@
   {
    "rva_fn": "sub_445B90",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -10624,7 +10624,7 @@
   {
    "rva_fn": "sub_445B94",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -12588,7 +12588,7 @@
   {
    "rva_fn": "sub_44AA27",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -12599,7 +12599,7 @@
   {
    "rva_fn": "sub_44AAA4",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -12610,7 +12610,7 @@
   {
    "rva_fn": "sub_44ABB0",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -15387,7 +15387,7 @@
   {
    "rva_fn": "sub_460320",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:352",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:368",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -15398,7 +15398,7 @@
   {
    "rva_fn": "sub_460320",
    "ours": "level::ui::UiBuilder::picture",
-   "at": "crates/kdgame/src/level/ui.rs:538",
+   "at": "crates/kdgame/src/level/ui.rs:734",
    "role": "Одна картинка в `(x, y)` своего размера, обрезанная. Незагруженная молча ничего не рисует — как незагруженный `WidgetImage` оригинала (`sub_460320` отвечает `0` для нулевой поверхности).",
    "verified": "test",
    "wired": true,
@@ -15950,7 +15950,7 @@
   {
    "rva_fn": "sub_464790",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -16555,7 +16555,7 @@
   {
    "rva_fn": "sub_465E40",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -17050,7 +17050,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::ui::UiBuilder::picture_centered",
-   "at": "crates/kdgame/src/level/ui.rs:563",
+   "at": "crates/kdgame/src/level/ui.rs:759",
    "role": "≙ размещение `sub_466B30` для `weapon_icon`: картинка сохраняет свой размер и ЦЕНТРИРУЕТСЯ в коробке, а не от левого верхнего угла. Оригинал сужает регион виджета до картинки (`v24 = x + (right - w - x) / 2`, `sub_4BA8C0",
    "verified": "none",
    "wired": true,
@@ -17436,7 +17436,7 @@
   {
    "rva_fn": "sub_4682A0",
    "ours": "level::scene::load::static_level::load_portraits",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:451",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:489",
    "role": "Портреты, нужные мониторам персонажей этого уровня. Статическая перепись `ui::screen_assets` их не видит: у `icon` в `PersonMonitor.txt` `static_states = 0`, картинку ставит рантайм (`sub_4682A0`). Оригинал грузит её в м",
    "verified": "none",
    "wired": true,
@@ -17546,7 +17546,7 @@
   {
    "rva_fn": "sub_469750",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:746",
+   "at": "crates/kdgame/src/data/vfs.rs:752",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17557,7 +17557,7 @@
   {
    "rva_fn": "sub_46984E",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:746",
+   "at": "crates/kdgame/src/data/vfs.rs:752",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17568,7 +17568,7 @@
   {
    "rva_fn": "sub_4698EB",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:746",
+   "at": "crates/kdgame/src/data/vfs.rs:752",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -18342,7 +18342,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::menu::MenuScene::presentation",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:618",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:623",
    "role": "Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный ([`crate::core::config::MENU_BLUR_KEY`], `0` — чёрные поля). Второй выбор владельца: показывать меню в родном размере ",
    "verified": "test",
    "wired": true,
@@ -18375,7 +18375,7 @@
   {
    "rva_fn": "sub_46BF00",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:746",
+   "at": "crates/kdgame/src/data/vfs.rs:752",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -19266,7 +19266,7 @@
   {
    "rva_fn": "sub_4748A0",
    "ours": "level::scene::ui::overlay::GameScene::modal_window_open",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:105",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:125",
    "role": "{ОТСТ владелец} Окно реплики и вопрос да/нет, поднятые внутри катсцены, ловят мышь, поэтому курсор над ними виден, хотя сам экран катсцены его гасит (`sub_4748A0`: `sub_47B860(0)`).",
    "verified": "none",
    "wired": true,
@@ -19332,7 +19332,7 @@
   {
    "rva_fn": "sub_47499D",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -19398,7 +19398,7 @@
   {
    "rva_fn": "sub_474B9F",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -19420,7 +19420,7 @@
   {
    "rva_fn": "sub_474BF0",
    "ours": "level::ui::UiBuilder::fill",
-   "at": "crates/kdgame/src/level/ui.rs:510",
+   "at": "crates/kdgame/src/level/ui.rs:706",
    "role": "≙ blit `DDBLT_COLORFILL`: прямоугольник плоского цвета. Оригинал — через DirectDraw:",
    "verified": "gold",
    "wired": true,
@@ -19475,7 +19475,7 @@
   {
    "rva_fn": "sub_474C28",
    "ours": "level::ui::UiBuilder::fill",
-   "at": "crates/kdgame/src/level/ui.rs:510",
+   "at": "crates/kdgame/src/level/ui.rs:706",
    "role": "≙ blit `DDBLT_COLORFILL`: прямоугольник плоского цвета. Оригинал — через DirectDraw:",
    "verified": "gold",
    "wired": true,
@@ -19497,7 +19497,7 @@
   {
    "rva_fn": "sub_474C64",
    "ours": "level::ui::UiBuilder::fill",
-   "at": "crates/kdgame/src/level/ui.rs:510",
+   "at": "crates/kdgame/src/level/ui.rs:706",
    "role": "≙ blit `DDBLT_COLORFILL`: прямоугольник плоского цвета. Оригинал — через DirectDraw:",
    "verified": "gold",
    "wired": true,
@@ -20432,7 +20432,7 @@
   {
    "rva_fn": "sub_4763E0",
    "ours": "level::ui::intersect",
-   "at": "crates/kdgame/src/level/ui.rs:275",
+   "at": "crates/kdgame/src/level/ui.rs:455",
    "role": "≙ покомпонентное пересечение прямоугольников `sub_4763E0`, которым `Widget::RecalcAbsolute` (`sub_4BAE00`) сужает обрезку: `max` левых/верхних, `min` правых/нижних.",
    "verified": "none",
    "wired": true,
@@ -20509,7 +20509,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:896",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:901",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -20531,7 +20531,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:896",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:901",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -21863,7 +21863,7 @@
   {
    "rva_fn": "sub_479E10",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:364",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:369",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -22116,7 +22116,7 @@
   {
    "rva_fn": "sub_47A9C0",
    "ours": "level::scene::input::cursor::GameScene::notify_options_of_cursor",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:98",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:106",
    "role": "Наведение курсора на открытый диалог настроек уровня. ⛔ Держит ЗАЖАТОЕ состояние левой кнопки, а не литеральный `false`: `Hotspot::on_mouse` пересобирает состояние из `(inside, down)`, и движение, объявившее кнопку отпущ",
    "verified": "none",
    "wired": true,
@@ -22325,7 +22325,7 @@
   {
    "rva_fn": "sub_47AD91",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -22336,7 +22336,7 @@
   {
    "rva_fn": "sub_47AD9B",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -22380,7 +22380,7 @@
   {
    "rva_fn": "sub_47B230",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -22556,7 +22556,7 @@
   {
    "rva_fn": "sub_47B860",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -22567,7 +22567,7 @@
   {
    "rva_fn": "sub_47B860",
    "ours": "level::scene::ui::overlay::GameScene::modal_window_open",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:105",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:125",
    "role": "{ОТСТ владелец} Окно реплики и вопрос да/нет, поднятые внутри катсцены, ловят мышь, поэтому курсор над ними виден, хотя сам экран катсцены его гасит (`sub_4748A0`: `sub_47B860(0)`).",
    "verified": "none",
    "wired": true,
@@ -23546,7 +23546,7 @@
   {
    "rva_fn": "sub_480040",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:757",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -23678,7 +23678,7 @@
   {
    "rva_fn": "sub_4806D0",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:757",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -24339,7 +24339,7 @@
   {
    "rva_fn": "sub_4817DE",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -24350,7 +24350,7 @@
   {
    "rva_fn": "sub_4817F0",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -24438,7 +24438,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "level::ui::UiBuilder::centered_rect",
-   "at": "crates/kdgame/src/level/ui.rs:578",
+   "at": "crates/kdgame/src/level/ui.rs:774",
    "role": "Где [`Self::picture_centered`] реально поставит картинку — её СОБСТВЕННАЯ коробка в `region`, `None`, если не загружена. Метка счёта висит на нижней полосе иконки (`text` у `SEItemView` — `(0, H-20, W, H)` в координатах ",
    "verified": "none",
    "wired": true,
@@ -24449,7 +24449,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "level::ui::UiBuilder::text_in_box",
-   "at": "crates/kdgame/src/level/ui.rs:682",
+   "at": "crates/kdgame/src/level/ui.rs:878",
    "role": "≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки",
    "verified": "none",
    "wired": true,
@@ -24581,7 +24581,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:352",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:368",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -24592,7 +24592,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:382",
+   "at": "crates/kdgame/src/level/ui.rs:566",
    "role": "≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез растра иконки предмета: шахматная заливка `fill`",
    "verified": "gold",
    "wired": true,
@@ -24614,7 +24614,7 @@
   {
    "rva_fn": "sub_484AFE",
    "ours": "level::ui::ICON_COLORKEY",
-   "at": "crates/kdgame/src/level/ui.rs:324",
+   "at": "crates/kdgame/src/level/ui.rs:504",
    "role": "Ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`, `0x484BDE`, `0x484CC7`): `COLORREF 0x00BBGGRR` = голубой `RGB(0, 255, 255)`. Формат шипнутых данных: у всех 319 файлов `Pictures/Interface/Inventory/**",
    "verified": "test",
    "wired": true,
@@ -24625,7 +24625,7 @@
   {
    "rva_fn": "sub_484AFE",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:382",
+   "at": "crates/kdgame/src/level/ui.rs:566",
    "role": "≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез растра иконки предмета: шахматная заливка `fill`",
    "verified": "gold",
    "wired": true,
@@ -24636,7 +24636,7 @@
   {
    "rva_fn": "sub_484B05",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:382",
+   "at": "crates/kdgame/src/level/ui.rs:566",
    "role": "≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез растра иконки предмета: шахматная заливка `fill`",
    "verified": "gold",
    "wired": true,
@@ -24647,7 +24647,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:352",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:368",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -24658,7 +24658,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:382",
+   "at": "crates/kdgame/src/level/ui.rs:566",
    "role": "≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез растра иконки предмета: шахматная заливка `fill`",
    "verified": "gold",
    "wired": true,
@@ -24680,7 +24680,7 @@
   {
    "rva_fn": "sub_484BDE",
    "ours": "level::ui::ICON_COLORKEY",
-   "at": "crates/kdgame/src/level/ui.rs:324",
+   "at": "crates/kdgame/src/level/ui.rs:504",
    "role": "Ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`, `0x484BDE`, `0x484CC7`): `COLORREF 0x00BBGGRR` = голубой `RGB(0, 255, 255)`. Формат шипнутых данных: у всех 319 файлов `Pictures/Interface/Inventory/**",
    "verified": "test",
    "wired": true,
@@ -24691,7 +24691,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:352",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:368",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -24702,7 +24702,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "level::ui::tint_icon_variant",
-   "at": "crates/kdgame/src/level/ui.rs:382",
+   "at": "crates/kdgame/src/level/ui.rs:566",
    "role": "≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез растра иконки предмета: шахматная заливка `fill`",
    "verified": "gold",
    "wired": true,
@@ -24724,7 +24724,7 @@
   {
    "rva_fn": "sub_484CC7",
    "ours": "level::ui::ICON_COLORKEY",
-   "at": "crates/kdgame/src/level/ui.rs:324",
+   "at": "crates/kdgame/src/level/ui.rs:504",
    "role": "Ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`, `0x484BDE`, `0x484CC7`): `COLORREF 0x00BBGGRR` = голубой `RGB(0, 255, 255)`. Формат шипнутых данных: у всех 319 файлов `Pictures/Interface/Inventory/**",
    "verified": "test",
    "wired": true,
@@ -25296,7 +25296,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "level::scene::ui::hud_icons::GameScene::icon_variants",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:378",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:394",
    "role": "≙ `sub_486360` (`0x486360`) по всей раскладке: какой из четырёх растров показать у каждого предмета, и догрузка нужных. Возвращает вариант на каждый [`crate::logic::slot_view::SlotItem`] в нумерации `[группа][предмет]`, ",
    "verified": "none",
    "wired": true,
@@ -25846,7 +25846,7 @@
   {
    "rva_fn": "sub_4885F0",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:916",
+   "at": "crates/kdgame/src/level/ui.rs:1112",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -26649,7 +26649,7 @@
   {
    "rva_fn": "sub_48D3B0",
    "ours": "level::ui::text_color",
-   "at": "crates/kdgame/src/level/ui.rs:310",
+   "at": "crates/kdgame/src/level/ui.rs:490",
    "role": "`0x00RRGGBB` как нужно шейдеру.",
    "verified": "test",
    "wired": true,
@@ -26660,7 +26660,7 @@
   {
    "rva_fn": "sub_48D700",
    "ours": "level::ui::text_color",
-   "at": "crates/kdgame/src/level/ui.rs:310",
+   "at": "crates/kdgame/src/level/ui.rs:490",
    "role": "`0x00RRGGBB` как нужно шейдеру.",
    "verified": "test",
    "wired": true,
@@ -29053,7 +29053,7 @@
   {
    "rva_fn": "sub_497330",
    "ours": "level::scene::load::static_level::load_material_registry",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:488",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:526",
    "role": "Набор материалов, по которому разрешаются куски `general/basis` и размещённые объекты карты. {ДИЗ sub_41EF70/sub_497750} У оригинала реестр материалов один (`GraphPipe`): шаг «шейдеры» грузит в него `shaders.sys/effects.",
    "verified": "test",
    "wired": true,
@@ -29064,7 +29064,7 @@
   {
    "rva_fn": "sub_497750",
    "ours": "level::scene::load::static_level::load_material_registry",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:488",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:526",
    "role": "Набор материалов, по которому разрешаются куски `general/basis` и размещённые объекты карты. {ДИЗ sub_41EF70/sub_497750} У оригинала реестр материалов один (`GraphPipe`): шаг «шейдеры» грузит в него `shaders.sys/effects.",
    "verified": "test",
    "wired": true,
@@ -29097,7 +29097,7 @@
   {
    "rva_fn": "sub_4979C0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -29185,7 +29185,7 @@
   {
    "rva_fn": "sub_4993C0",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -29251,7 +29251,7 @@
   {
    "rva_fn": "sub_4994D6",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -29262,7 +29262,7 @@
   {
    "rva_fn": "sub_4994DB",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -30781,7 +30781,7 @@
   {
    "rva_fn": "sub_4AAE60",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:891",
+   "at": "crates/kdgame/src/data/vfs.rs:897",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30814,7 +30814,7 @@
   {
    "rva_fn": "sub_4AAF8F",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:891",
+   "at": "crates/kdgame/src/data/vfs.rs:897",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30825,7 +30825,7 @@
   {
    "rva_fn": "sub_4AAFA2",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:891",
+   "at": "crates/kdgame/src/data/vfs.rs:897",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30836,7 +30836,7 @@
   {
    "rva_fn": "sub_4AB005",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:891",
+   "at": "crates/kdgame/src/data/vfs.rs:897",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30847,7 +30847,7 @@
   {
    "rva_fn": "sub_4AB030",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:891",
+   "at": "crates/kdgame/src/data/vfs.rs:897",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30858,7 +30858,7 @@
   {
    "rva_fn": "sub_4AB4C0",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:738",
+   "at": "crates/kdgame/src/data/vfs.rs:744",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -30880,7 +30880,7 @@
   {
    "rva_fn": "sub_4AB920",
    "ours": "data::vfs::Assets::list_directory",
-   "at": "crates/kdgame/src/data/vfs.rs:481",
+   "at": "crates/kdgame/src/data/vfs.rs:487",
    "role": "≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не",
    "verified": "test",
    "wired": true,
@@ -30891,7 +30891,7 @@
   {
    "rva_fn": "sub_4AC820",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:738",
+   "at": "crates/kdgame/src/data/vfs.rs:744",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -31188,7 +31188,7 @@
   {
    "rva_fn": "sub_4AD1A1",
    "ours": "level::scene::input::cursor::GameScene::advance_own_cursor",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:71",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:79",
    "role": "Один шаг собственного курсора ≙ ветки `0x4AD1A1`/`0x4AD267` опроса устройства: позиция += уже домноженная на чувствительность дельта, затем зажим в `[-1, W] × [-1, H]`. `scaled` — то же произведение (`xmm1`, {ДИЗ} `0x4AD",
    "verified": "none",
    "wired": true,
@@ -31221,7 +31221,7 @@
   {
    "rva_fn": "sub_4AD1B7",
    "ours": "level::scene::input::cursor::GameScene::advance_own_cursor",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:71",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:79",
    "role": "Один шаг собственного курсора ≙ ветки `0x4AD1A1`/`0x4AD267` опроса устройства: позиция += уже домноженная на чувствительность дельта, затем зажим в `[-1, W] × [-1, H]`. `scaled` — то же произведение (`xmm1`, {ДИЗ} `0x4AD",
    "verified": "none",
    "wired": true,
@@ -31331,7 +31331,7 @@
   {
    "rva_fn": "sub_4AD267",
    "ours": "level::scene::input::cursor::GameScene::advance_own_cursor",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:71",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:79",
    "role": "Один шаг собственного курсора ≙ ветки `0x4AD1A1`/`0x4AD267` опроса устройства: позиция += уже домноженная на чувствительность дельта, затем зажим в `[-1, W] × [-1, H]`. `scaled` — то же произведение (`xmm1`, {ДИЗ} `0x4AD",
    "verified": "none",
    "wired": true,
@@ -31826,7 +31826,7 @@
   {
    "rva_fn": "sub_4AF970",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -32717,7 +32717,7 @@
   {
    "rva_fn": "sub_4B29D0",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -32827,7 +32827,7 @@
   {
    "rva_fn": "sub_4B36B0",
    "ours": "level::scene::load::static_level::needs_single_pass",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:767",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:805",
    "role": "Нужно ли слою на второй стадии рисоваться в ОДНОМ проходе с первой стадией `base`, а не своим.",
    "verified": "none",
    "wired": true,
@@ -33124,7 +33124,7 @@
   {
    "rva_fn": "sub_4B4A90",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:757",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -33146,7 +33146,7 @@
   {
    "rva_fn": "sub_4B4AAC",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:757",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -33300,7 +33300,7 @@
   {
    "rva_fn": "sub_4B6C10",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:891",
+   "at": "crates/kdgame/src/data/vfs.rs:897",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33311,7 +33311,7 @@
   {
    "rva_fn": "sub_4B6D40",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:891",
+   "at": "crates/kdgame/src/data/vfs.rs:897",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33322,7 +33322,7 @@
   {
    "rva_fn": "sub_4B6EA0",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:891",
+   "at": "crates/kdgame/src/data/vfs.rs:897",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33443,7 +33443,7 @@
   {
    "rva_fn": "sub_4B7C10",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -33498,7 +33498,7 @@
   {
    "rva_fn": "sub_4B7DD0",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -33619,7 +33619,7 @@
   {
    "rva_fn": "sub_4B84B0",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -33729,7 +33729,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_font",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:315",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:330",
    "role": "Догрузить одну ГАРНИТУРУ в [`UiRoot::resources`], если её там ещё нет. Брат [`Self::ensure_picture`], по той же причине: загрузочная перепись (`ui::screen_assets`) ходит только по листам, которые знает `load_interface`, ",
    "verified": "test",
    "wired": true,
@@ -33795,7 +33795,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "level::ui::UiBuilder::glyph",
-   "at": "crates/kdgame/src/level/ui.rs:718",
+   "at": "crates/kdgame/src/level/ui.rs:914",
    "role": "≙ `sub_4B9580` (`0x4B9580`): blit одного глифа и ответ, где начинается следующий. Перо двигается на СУММУ трёх метрик, рисовалось что-то или нет — оригинал пишет выходной аргумент на каждом вызове.",
    "verified": "test",
    "wired": true,
@@ -33806,7 +33806,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "level::ui::clip_blit",
-   "at": "crates/kdgame/src/level/ui.rs:292",
+   "at": "crates/kdgame/src/level/ui.rs:472",
    "role": "≙ пара `dst`/`src` из `sub_4B9580`: приёмник зажимается в обрезку, источник сдвигается ровно на столько же, blit остаётся 1:1.",
    "verified": "test",
    "wired": true,
@@ -33918,7 +33918,7 @@
    "ours": "shell::question_box::QuestionBox::composite",
    "at": "crates/kdgame/src/shell/question_box.rs:112",
    "role": "ТОТ ЖЕ обход, что выдаёт [`Self::render_ui`], сплющенный на CPU-[`Canvas`]: у хозяина меню (`MenuScene`) нет GPU-конвейера квадов, и его вопрос собирается здесь: картинки source-over как есть, глифы — покрытием атласа, т",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4B9B00",
    "kind": "fn",
@@ -33993,7 +33993,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "level::ui::UiBuilder::paragraph",
-   "at": "crates/kdgame/src/level/ui.rs:591",
+   "at": "crates/kdgame/src/level/ui.rs:787",
    "role": "≙ `sub_4B9F50` (`0x4B9F50`): рисует уже уложенный абзац в коробке с левым верхним `(box_x, box_y)` и размером `(box_w, box_h)`. Вертикальный обход — оригинала с обоими стражами: строка, чей верх достиг низа коробки, ЗАКА",
    "verified": "test",
    "wired": true,
@@ -34004,7 +34004,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:607",
+   "at": "crates/kdgame/src/level/ui.rs:803",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -34015,7 +34015,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "level::ui::UiBuilder::text_in_box",
-   "at": "crates/kdgame/src/level/ui.rs:682",
+   "at": "crates/kdgame/src/level/ui.rs:878",
    "role": "≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки",
    "verified": "none",
    "wired": true,
@@ -34147,7 +34147,7 @@
   {
    "rva_fn": "sub_4BA6F0",
    "ours": "level::ui::UiBuilder::screen",
-   "at": "crates/kdgame/src/level/ui.rs:794",
+   "at": "crates/kdgame/src/level/ui.rs:990",
    "role": "Целый `Dialog`: подложка, затем каждый видимый виджет в порядке файла. Порядок оригинала и он важен: дети — двусвязный список, обходимый с ГОЛОВЫ в каждом слоте рисования, поэтому ПОСЛЕДНЯЯ строка таблицы лежит сверху (с",
    "verified": "gold",
    "wired": true,
@@ -34213,7 +34213,7 @@
   {
    "rva_fn": "sub_4BA8C0",
    "ours": "level::ui::UiBuilder::picture_centered",
-   "at": "crates/kdgame/src/level/ui.rs:563",
+   "at": "crates/kdgame/src/level/ui.rs:759",
    "role": "≙ размещение `sub_466B30` для `weapon_icon`: картинка сохраняет свой размер и ЦЕНТРИРУЕТСЯ в коробке, а не от левого верхнего угла. Оригинал сужает регион виджета до картинки (`v24 = x + (right - w - x) / 2`, `sub_4BA8C0",
    "verified": "none",
    "wired": true,
@@ -34389,7 +34389,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::UiBuilder::screen",
-   "at": "crates/kdgame/src/level/ui.rs:794",
+   "at": "crates/kdgame/src/level/ui.rs:990",
    "role": "Целый `Dialog`: подложка, затем каждый видимый виджет в порядке файла. Порядок оригинала и он важен: дети — двусвязный список, обходимый с ГОЛОВЫ в каждом слоте рисования, поэтому ПОСЛЕДНЯЯ строка таблицы лежит сверху (с",
    "verified": "gold",
    "wired": true,
@@ -34400,7 +34400,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::UiBuilder::screen_at",
-   "at": "crates/kdgame/src/level/ui.rs:799",
+   "at": "crates/kdgame/src/level/ui.rs:995",
    "role": "[`Self::screen`] со сдвигом листа на `(offset_x, offset_y)` пикселей — так до кадра доходит ВЛОЖЕННЫЙ `Dialog`: `GameScreen::MessageWindow`, `PersonIconMgr::Monitor` и `VehicleMonitor` — полноэкранные таблицы (`MessageWi",
    "verified": "none",
    "wired": true,
@@ -34411,7 +34411,7 @@
   {
    "rva_fn": "sub_4BAE00",
    "ours": "level::ui::intersect",
-   "at": "crates/kdgame/src/level/ui.rs:275",
+   "at": "crates/kdgame/src/level/ui.rs:455",
    "role": "≙ покомпонентное пересечение прямоугольников `sub_4763E0`, которым `Widget::RecalcAbsolute` (`sub_4BAE00`) сужает обрезку: `max` левых/верхних, `min` правых/нижних.",
    "verified": "none",
    "wired": true,
@@ -34719,7 +34719,7 @@
   {
    "rva_fn": "sub_4BC680",
    "ours": "level::ui::UiResources::insert_picture",
-   "at": "crates/kdgame/src/level/ui.rs:218",
+   "at": "crates/kdgame/src/level/ui.rs:261",
    "role": "Кладёт картинку в кэш, НАЛОЖИВ ключ прозрачности ([`apply_picture_color_key`]): `SurfaceMgr::Load` (`sub_4BC680`, шапка модуля) вешает `DDCKEY_SRCBLT` ровно на то, что попадает в этот кэш. Мировые текстуры идут из того ж",
    "verified": "test",
    "wired": true,
@@ -34774,7 +34774,7 @@
   {
    "rva_fn": "sub_4BCAF0",
    "ours": "level::ui::ScreenAssets",
-   "at": "crates/kdgame/src/level/ui.rs:131",
+   "at": "crates/kdgame/src/level/ui.rs:150",
    "role": "Картинки и гарнитуры, которые называет экран, — чтобы вызывающий загрузил их до первого кадра (оригинал грузит в конструкторах виджетов, `DXImage::Load` через `sub_4BCAF0`).",
    "verified": "none",
    "wired": true,
@@ -34785,7 +34785,7 @@
   {
    "rva_fn": "sub_4BCAF0",
    "ours": "level::ui_pass::UiPass::create",
-   "at": "crates/kdgame/src/level/ui_pass.rs:110",
+   "at": "crates/kdgame/src/level/ui_pass.rs:116",
    "role": "Строит конвейер. Текстур пока нет — они приходят с первым [`Self::set_frame`] и дальше кэшируются по ключу, как `SurfaceMgr` кэширует загруженный `.tga` по имени файла (`sub_4BCAF0`).",
    "verified": "test",
    "wired": true,
@@ -35138,7 +35138,7 @@
   {
    "rva_fn": "sub_4BE3E0",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:607",
+   "at": "crates/kdgame/src/level/ui.rs:803",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -35149,7 +35149,7 @@
   {
    "rva_fn": "sub_4BE3E0",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:916",
+   "at": "crates/kdgame/src/level/ui.rs:1112",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -35237,7 +35237,7 @@
   {
    "rva_fn": "sub_4BE4F0",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:607",
+   "at": "crates/kdgame/src/level/ui.rs:803",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -35248,7 +35248,7 @@
   {
    "rva_fn": "sub_4BE58B",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:607",
+   "at": "crates/kdgame/src/level/ui.rs:803",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -35259,7 +35259,7 @@
   {
    "rva_fn": "sub_4BE5F2",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:607",
+   "at": "crates/kdgame/src/level/ui.rs:803",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -35270,7 +35270,7 @@
   {
    "rva_fn": "sub_4BE5FF",
    "ours": "level::ui::UiBuilder::paragraph_upto",
-   "at": "crates/kdgame/src/level/ui.rs:607",
+   "at": "crates/kdgame/src/level/ui.rs:803",
    "role": "≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, ",
    "verified": "none",
    "wired": true,
@@ -35292,7 +35292,7 @@
   {
    "rva_fn": "sub_4BEDE0",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:916",
+   "at": "crates/kdgame/src/level/ui.rs:1112",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -35325,7 +35325,7 @@
   {
    "rva_fn": "sub_4BEF30",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:916",
+   "at": "crates/kdgame/src/level/ui.rs:1112",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -35556,7 +35556,7 @@
   {
    "rva_fn": "sub_4C0C50",
    "ours": "level::ui::UiBuilder::text_in_box",
-   "at": "crates/kdgame/src/level/ui.rs:682",
+   "at": "crates/kdgame/src/level/ui.rs:878",
    "role": "≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки",
    "verified": "none",
    "wired": true,
@@ -36350,7 +36350,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::debug::combat::GameScene::debug_advance_destruction",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:317",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:331",
    "role": "Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков (`Self::advance_destruction` ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.",
    "verified": "test",
    "wired": false,
@@ -39543,7 +39543,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::debug::combat::GameScene::debug_spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:325",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:339",
    "role": "Шов: волна обломков ctor `sub_4EE760` по СВОИМ aabb/hitpoint, без разрушения объекта — точечные проверки формул масштаба/скоростей/углов и расхода RNG за обломок.",
    "verified": "test",
    "wired": false,
@@ -39753,7 +39753,7 @@
   {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::debug::combat::GameScene::debug_advance_destruction",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:317",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:331",
    "role": "Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков (`Self::advance_destruction` ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.",
    "verified": "test",
    "wired": false,
@@ -40062,7 +40062,7 @@
   {
    "rva_fn": "sub_4F92F0",
    "ours": "level::scene::load::static_level::load_material_registry",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:488",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:526",
    "role": "Набор материалов, по которому разрешаются куски `general/basis` и размещённые объекты карты. {ДИЗ sub_41EF70/sub_497750} У оригинала реестр материалов один (`GraphPipe`): шаг «шейдеры» грузит в него `shaders.sys/effects.",
    "verified": "test",
    "wired": true,
@@ -40073,7 +40073,7 @@
   {
    "rva_fn": "sub_4F9440",
    "ours": "level::scene::load::static_level::load_material_registry",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:488",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:526",
    "role": "Набор материалов, по которому разрешаются куски `general/basis` и размещённые объекты карты. {ДИЗ sub_41EF70/sub_497750} У оригинала реестр материалов один (`GraphPipe`): шаг «шейдеры» грузит в него `shaders.sys/effects.",
    "verified": "test",
    "wired": true,
@@ -51391,7 +51391,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::debug::world::GameScene::debug_put_in_backpack",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:960",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:968",
    "role": "Тестовый шов: поднести предмет В РЮКЗАК живого тела — порт-онли выдача для проверок лута, тот же [`crate::logic::death::Inventory::insert`], каким `{ПСК sub_516F50}` кладёт вещи скрипты ([`Self::debug_give_set_to`]); ден",
    "verified": "test",
    "wired": false,
@@ -56166,7 +56166,7 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -56177,7 +56177,7 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -56398,7 +56398,7 @@
   {
    "rva_fn": "sub_520DA8",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -56409,7 +56409,7 @@
   {
    "rva_fn": "sub_520DBC",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -56618,7 +56618,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:373",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:381",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -56629,7 +56629,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:383",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:391",
    "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
    "verified": "none",
    "wired": true,
@@ -56640,7 +56640,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:410",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:418",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -69196,7 +69196,7 @@
   {
    "rva_fn": "sub_545650",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -70770,7 +70770,7 @@
   {
    "rva_fn": "sub_546BC0",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -70781,7 +70781,7 @@
   {
    "rva_fn": "sub_546BD8",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -71586,7 +71586,7 @@
   {
    "rva_fn": "sub_547DA0",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -71972,7 +71972,7 @@
   {
    "rva_fn": "sub_548450",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -74623,7 +74623,7 @@
   {
    "rva_fn": "sub_54F490",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -75305,7 +75305,7 @@
   {
    "rva_fn": "sub_550490",
    "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:93",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:113",
    "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
@@ -78556,7 +78556,7 @@
   {
    "rva_fn": "sub_55B060",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:757",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -78567,7 +78567,7 @@
   {
    "rva_fn": "sub_55B1F0",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:757",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -78589,7 +78589,7 @@
   {
    "rva_fn": "sub_55B24B",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:757",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -80346,7 +80346,7 @@
   {
    "rva_fn": "sub_55D980",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,
@@ -80390,7 +80390,7 @@
   {
    "rva_fn": "sub_55DBB8",
    "ours": "level::scene::input::cursor::GameScene::cursor_body",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:274",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:282",
    "role": "Кандидат-тело луча курсора: треугольники ТЕКУЩЕЙ позы, как у пули ([`Self::bullet_body`]). {ДИЗ 0x55DBB8} курсор строит трассер маской `0x67`; бит `8` маски ({ДИЗ 0x4994D6..0x4994DB} → байт `+0x63`) у неё снят, и {ДИЗ 0x",
    "verified": "none",
    "wired": true,
@@ -80599,7 +80599,7 @@
   {
    "rva_fn": "sub_55F5C3",
    "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:383",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:391",
    "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
    "verified": "none",
    "wired": true,
@@ -80940,7 +80940,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::debug::combat::GameScene::debug_hack_attempt",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:580",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:594",
    "role": "Шов чтения только для порта: шесть входов гейта взлома ([`Self::hack_attempt`]) наружу — parity-тест писателя имплантов сравнивает `wisdom_eff` гейта с тем, что показывает лист персонажа, НАСТОЯЩИМ чтением потребителя (`",
    "verified": "test",
    "wired": false,
@@ -81293,7 +81293,7 @@
   {
    "rva_fn": "sub_5663A0",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:373",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:381",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -81304,7 +81304,7 @@
   {
    "rva_fn": "sub_5663A0",
    "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:383",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:391",
    "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
    "verified": "none",
    "wired": true,
@@ -81315,7 +81315,7 @@
   {
    "rva_fn": "sub_5663A0",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:410",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:418",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -82184,7 +82184,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:373",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:381",
    "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
    "verified": "none",
    "wired": true,
@@ -82195,7 +82195,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:383",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:391",
    "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
    "verified": "none",
    "wired": true,
@@ -82206,7 +82206,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:410",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:418",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -83461,7 +83461,7 @@
   {
    "rva_fn": "sub_569380",
    "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:383",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:391",
    "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
    "verified": "none",
    "wired": true,
@@ -88942,7 +88942,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "level::scene::debug::world::GameScene::debug_relation",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:577",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:585",
    "role": "Шов headless-прогона: прочитать отношение `a` к `b` из ЖИВОЙ таблицы уровня; парный к [`Self::debug_set_relation`]: без него проверка видит писателя, но не то, что пережило перечитывание `alignment.txt` на входе ([`Self:",
    "verified": "test",
    "wired": false,
@@ -89438,7 +89438,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::debug::world::GameScene::debug_relation",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:577",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:585",
    "role": "Шов headless-прогона: прочитать отношение `a` к `b` из ЖИВОЙ таблицы уровня; парный к [`Self::debug_set_relation`]: без него проверка видит писателя, но не то, что пережило перечитывание `alignment.txt` на входе ([`Self:",
    "verified": "test",
    "wired": false,
@@ -90276,7 +90276,7 @@
   {
    "rva_fn": "sub_578040",
    "ours": "level::scene::input::cursor::GameScene::open_door_refuses_use",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:383",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:391",
    "role": "Use-проверка оригинала отказывает над створкой ОТКРЫТОЙ (или выбитой) двери: {ДИЗ `sub_5663A0`: ветка имени зовёт `sub_567540` и принимает только при его `1`; `sub_567540` → `sub_522080` → `sub_436BC0` = `use && IsClosed",
    "verified": "none",
    "wired": true,
@@ -90287,7 +90287,7 @@
   {
    "rva_fn": "sub_578040",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:410",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:418",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -94943,7 +94943,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -95395,7 +95395,7 @@
   {
    "rva_fn": "sub_5823E0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -95484,7 +95484,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -95979,7 +95979,7 @@
   {
    "rva_fn": "sub_5832E0",
    "ours": "level::scene::debug::world::GameScene::debug_kill_body_torn_apart",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:848",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:856",
    "role": "Тестовый шов: то же, но «разорвало на части» — ветка A `sub_5832E0` (бит сущности `0x200000`, ставит повреждатель `sub_584D60` при уроне выше порога) без подбора оружия с таким уроном.",
    "verified": "test",
    "wired": false,
@@ -97235,7 +97235,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "level::scene::debug::world::GameScene::debug_kill_body_torn_apart",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:848",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:856",
    "role": "Тестовый шов: то же, но «разорвало на части» — ветка A `sub_5832E0` (бит сущности `0x200000`, ставит повреждатель `sub_584D60` при уроне выше порога) без подбора оружия с таким уроном.",
    "verified": "test",
    "wired": false,
@@ -100122,7 +100122,7 @@
   {
    "rva_fn": "sub_597C10",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -100199,7 +100199,7 @@
   {
    "rva_fn": "sub_597C80",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:690",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:710",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -111474,7 +111474,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::debug::combat::GameScene::debug_shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:311",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:325",
    "role": "Шов: выстрел В ТОЧКУ (`Self::shoot_at_point` ≙ `sub_5B71F0`): «исход 4» (пуля ловится мешом объекта) проверяется именно на нём — точка за стеклом, тело не нужно.",
    "verified": "test",
    "wired": false,
@@ -111486,7 +111486,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::debug::combat::GameScene::debug_shot_target",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:345",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:359",
    "role": "Шов: на что нацелен идущий сейчас выстрел. «Выстрел был» и «выстрел В ТОЧКУ был» — разные утверждения, и только второе добавляет `sub_5B71F0`; турновый тест иначе снаружи их не различит.",
    "verified": "test",
    "wired": false,
@@ -114007,7 +114007,7 @@
   {
    "rva_fn": "sub_5BA690",
    "ours": "level::scene::debug::combat::GameScene::debug_play_tracer_effect",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:513",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:527",
    "role": "Сыграть трассер выстрела между двумя точками — тем же путём, что пуля ([`Self::play_tracer_effect`], `sub_5BA690`); возвращает абсолютное время прилёта. Нужен капчуру ширины трассера.",
    "verified": "test",
    "wired": false,
@@ -114690,7 +114690,7 @@
   {
    "rva_fn": "sub_5BAF80",
    "ours": "level::scene::debug::world::GameScene::debug_explosion_voice",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:855",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:863",
    "role": "Тестовый шов: событие-взрыв `sub_5BAF80` (`1`) — тот же вызов, которым пуля ([`Self::apply_bullet_arrival`]) и детонация ([`Self::detonate_grenade`]) кормят `ShootSndPlayer`. Плазменного боеприпаса в руках отряда на сток",
    "verified": "test",
    "wired": false,
@@ -116255,7 +116255,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::debug::combat::GameScene::debug_scatter_picks",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:195",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:209",
    "role": "Шов: сколько раз подбор отклонения промаха (`sub_5BDF90`) крутил жребий направления: очередь из N промахов насчитывает N подборов.",
    "verified": "test",
    "wired": false,
@@ -128247,7 +128247,7 @@
   {
    "rva_fn": "sub_630B80",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:364",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:369",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -133520,7 +133520,7 @@
   {
    "rva_fn": "sub_688344",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:364",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:369",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -133608,7 +133608,7 @@
   {
    "rva_fn": "sub_68903C",
    "ours": "level::ui::UiBuilder::text_box",
-   "at": "crates/kdgame/src/level/ui.rs:916",
+   "at": "crates/kdgame/src/level/ui.rs:1112",
    "role": "≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:",
    "verified": "test",
    "wired": true,
@@ -138804,7 +138804,7 @@
   {
    "rva_fn": "sub_70E844",
    "ours": "level::scene::input::cursor::GameScene::update_cursor_pick",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:143",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:151",
    "role": "Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],",
    "verified": "test",
    "wired": true,

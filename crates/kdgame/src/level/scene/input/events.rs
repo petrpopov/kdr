@@ -204,7 +204,7 @@ impl GameScene {
                 // зажимается в ЛОГИЧЕСКОМ холсте ([`Self::advance_own_cursor`]), камера делит
                 // накопитель на тот же холст ([`Self::drive_camera_input`]) — «проход мышью на
                 // всю ось» один и тот же поворот при любом DPI.
-                let k = self.input.ui_scale as f32;
+                let k = self.input.ui_scale;
                 let scaled = (
                     (x as f32) * self.input.mouse_sensitivity / k,
                     (y as f32) * self.input.mouse_sensitivity / k,
@@ -877,8 +877,8 @@ impl GameScene {
         // Только метит пикинг ГРЯЗНЫМ, а не пересчитывает сразу: иначе камера под неподвижным курсором оставляла бы устаревший выбор (`Self::cursor_pick_dirty`); обновляет `Self::render` или `Self::handle_tactical_click`.
         // HiDPI: событие приходит в ФИЗИЧЕСКИХ пикселях (`route_cursor`), [`InputState::cursor_screen`] живёт в ЛОГИЧЕСКОМ холсте ([`Self::ui_canvas`]), поэтому точка делится на [`InputState::ui_scale`]; обратно умножает только луч пикинга ([`Self::update_cursor_pick`]).
         let position = (
-            physical.0 as f32 / self.input.ui_scale as f32,
-            physical.1 as f32 / self.input.ui_scale as f32,
+            physical.0 as f32 / self.input.ui_scale,
+            physical.1 as f32 / self.input.ui_scale,
         );
         // ⛔ Движение камеры отсюда не берётся ([`InputState::cursor_delta`]): разность позиций ОС
         // меряет указатель ПОСЛЕ кривой ускорения. РЕЗЕРВНЫЙ вход: позицию своего курсора

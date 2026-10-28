@@ -850,6 +850,7 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
         width: 0,
         height: 0,
         rgba: vec![],
+        scale: 1,
         shipped_mips: vec![],
         generated_cache: Default::default(),
     };

@@ -273,7 +273,7 @@ impl GameScene {
         if logical.is_empty() || self.ui.resources.picture(logical).is_some() {
             return;
         }
-        match self.level.assets.texture_rgba(logical) {
+        match self.level.assets.interface_texture(logical) {
             Ok(image) => self.ui.resources.insert_picture(logical, image),
             Err(error) => {
                 // Ничего не вставляем и говорим об этом один раз: виджет тогда не рисует ничего — как незагруженный `WidgetImage` оригинала (`sub_460320` отвечает 0).
@@ -282,6 +282,21 @@ impl GameScene {
                 if let Ok(blank) = crate::level::assets::DecodedTexture::new(1, 1, vec![0; 4]) {
                     self.ui.resources.insert_picture(logical, blank);
                 }
+            }
+        }
+    }
+
+    /// Догрузить отложенную тяжёлую HD-картинку ([`crate::level::ui::UiResources::defer_picture`]) тем же путём, что при заходе на уровень, но мимо кеша запуска: выгружать её из ресурсов можно, только если на неё больше никто не держит ссылку. Не загрузилась — прозрачная заглушка, чтобы промах не повторялся каждый кадр.
+    pub(in crate::level::scene) fn load_deferred_picture(&mut self, logical: &str) {
+        let hd = crate::data::hd::hd_art_enabled();
+        match crate::level::scene::load::keyed_picture(&self.level.assets, logical, hd, false) {
+            Some(image) => self.ui.resources.insert_lazy_picture(logical, image),
+            None => {
+                eprintln!("kdrport interface: no picture {logical}");
+                if let Ok(blank) = crate::level::assets::DecodedTexture::new(1, 1, vec![0; 4]) {
+                    self.ui.resources.insert_picture(logical, blank);
+                }
+                self.ui.resources.forget_deferred(logical);
             }
         }
     }
@@ -318,7 +333,8 @@ impl GameScene {
         }
         let font = crate::model::font_mgr::load_face_logged(&self.level.assets, name);
         if let Some(font) = font.clone() {
-            self.ui.resources.insert_font(name, font);
+            let hd = crate::data::hd::hd_art_enabled() && self.level.assets.has_hd_layer();
+            self.ui.resources.insert_font_hd(name, font, hd);
         }
         self.ui.fonts.insert(name, font);
     }
@@ -362,7 +378,7 @@ impl GameScene {
         if self.ui.resources.picture(&logical).is_some() {
             return;
         }
-        if let Ok(image) = self.level.assets.texture_rgba(&logical) {
+        if let Ok(image) = self.level.assets.interface_texture(&logical) {
             self.ui.resources.insert_picture(&logical, image);
             return;
         }
