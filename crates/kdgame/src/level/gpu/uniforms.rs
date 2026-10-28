@@ -61,8 +61,8 @@ pub(super) struct DrawUniform {
     pub(super) model: [f32; 16],
     /// `1.0` — стадия читает второй набор UV вершины, пересчитанный [`Self::second_uv`] ([`StageUvSet::Second`]); `0.0` — первый. Читает только `base_texture.wgsl`.
     pub(super) uv_select: f32,
-    /// Добивка до прежней раскладки (на этом месте был `vec2` масштаба UV; масштаб теперь в [`Self::tex_transform`]).
-    pub(super) _reserved: f32,
+    /// Усиление Френеля для стадии `tcGen reflection` ([`PreparedStage::reflection_fresnel`]); `0.0` — как у оригинала. Читает только `reflection.wgsl`, остальные шейдеры поле игнорируют (на этом месте был `vec2` масштаба UV).
+    pub(super) reflection_fresnel: f32,
     /// Фрагмент отбрасывается при `alpha <= alpha_ref`; `-1.0` отключает проверку.
     pub(super) alpha_ref: f32,
     /// `1.0` умножает на сэмплированный тексель лайтмапа как раньше; `0.0` подставляет нейтральное гамма-значение `0.5`, которое формула `base * light * 2` шейдера лайтмапа воспроизводит ровно как `base` (материал `nolightmap` без второй перестановки конвейера). Не-лайтмап конвейер это поле игнорирует.
@@ -125,7 +125,7 @@ impl DrawUniform {
         Self {
             model,
             uv_select,
-            _reserved: 0.0,
+            reflection_fresnel: stage.reflection_fresnel,
             // Нет alphaFunc или неразобранное написание отключает отбрасывание.
             alpha_ref: stage.alpha_test.unwrap_or(-1.0),
             lightmap_enable,

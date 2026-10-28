@@ -278,6 +278,7 @@ impl Destruction {
                 stages: template.stages.clone(),
                 folds_lightmap: template.folds_lightmap,
                 polarity: template.polarity,
+                trace_blocks_override: template.trace_blocks_override,
             });
             // 5. Скорость/спин осколка ({ДИЗ} хвост sub_4D0430).
             let jitter = [0, 1, 2].map(|axis| (1.0 - 2.0 * world.rng.next_f32()) * vel_disp[axis]);

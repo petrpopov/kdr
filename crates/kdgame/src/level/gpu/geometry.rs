@@ -137,7 +137,12 @@ pub(super) fn opaque_triangles(
         if draw.floor == Floor::Sky {
             continue;
         }
-        if mask.opaque_only && (draw.state.nonsolid || !trace_blocks(&draw.state, &draw.stages)) {
+        if mask.opaque_only
+            && (draw.state.nonsolid
+                || !draw
+                    .trace_blocks_override
+                    .unwrap_or_else(|| trace_blocks(&draw.state, &draw.stages)))
+        {
             continue;
         }
         if mask.exclude_upper_floors && matches!(draw.floor, Floor::Numbered(index) if index > 1) {

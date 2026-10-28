@@ -750,8 +750,11 @@ where
     let mut prepared =
         PreparedLevel::from_pieces(legacy_pieces, bounds).map_err(GameLoadError::Prepare)?;
     if !multistage_pieces.is_empty() {
-        let general = PreparedLevel::from_multistage_pieces(multistage_pieces, bounds)
-            .map_err(GameLoadError::Prepare)?;
+        // YOLO «современное стекло»: галка читается при сборке уровня (применяется со следующей загруженной карты).
+        let modern_glass = crate::core::yolo::flag(crate::core::config::YOLO_MODERN_GLASS_KEY);
+        let general =
+            PreparedLevel::from_multistage_pieces_with(multistage_pieces, bounds, modern_glass)
+                .map_err(GameLoadError::Prepare)?;
         prepared = prepared.merge(general).map_err(GameLoadError::Prepare)?;
     }
     if let Some(atlas) = lightmap {

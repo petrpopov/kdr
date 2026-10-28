@@ -15,6 +15,7 @@ mod level_effect_textures;
 mod level_gpu_skinning;
 mod level_grenade_trails;
 mod level_grid_overlay;
+mod level_modern_glass;
 mod level_muzzle;
 mod level_person_camera;
 mod level_rebuild_cost;

@@ -59,6 +59,23 @@ impl PreparedLevel {
         I: IntoIterator<Item = (RenderPiece, MaterialState, Vec<StageInput<S, T>>, Floor)>,
         S: AsRef<str>,
     {
+        Self::from_multistage_pieces_with(pieces, bounds, false)
+    }
+
+    /// [`Self::from_multistage_pieces`] с галкой YOLO «современное стекло» ([`super::modern_glass`]): `true` переписывает стадии узнанного стекла; `false` — ровно прежний путь.
+    ///
+    /// # Errors
+    /// Те же, что у [`Self::from_multistage_pieces`].
+    pub fn from_multistage_pieces_with<I, S, T>(
+        pieces: I,
+        bounds: Obb3,
+        modern_glass: bool,
+    ) -> Result<Self, GpuError>
+    where
+        T: Into<Arc<DecodedTexture>>,
+        I: IntoIterator<Item = (RenderPiece, MaterialState, Vec<StageInput<S, T>>, Floor)>,
+        S: AsRef<str>,
+    {
         let mut textures = Vec::new();
         let mut texture_keys = Vec::new();
         let mut texture_indices = BTreeMap::<String, usize>::new();
@@ -126,7 +143,16 @@ impl PreparedLevel {
                     zbias: input.zbias,
                     uv_set: input.uv_set,
                     second: None,
+                    reflection_fresnel: 0.0,
                 });
+            }
+            // Ответ трассеров снимается ДО переписи: стекло остаётся для лучей тем же, чем было.
+            let mut trace_blocks_override = None;
+            if modern_glass {
+                let before = state::trace_blocks(&state, &stages);
+                if modern_glass::modernize(&mut stages, &textures) {
+                    trace_blocks_override = Some(before);
+                }
             }
             // §2: каждой стадии после первой принудительно выключается ZWRITEENABLE поверх её собственного разрешения `depthwrite`/blend.
             for stage in stages.iter_mut().skip(1) {
@@ -155,6 +181,7 @@ impl PreparedLevel {
                 stages,
                 folds_lightmap: false,
                 polarity: geometry.polarity,
+                trace_blocks_override,
             });
         }
         let prepared = Self {
@@ -510,9 +537,11 @@ pub(super) fn prepare_draw(
             zbias: None,
             uv_set: StageUvSet::Surface,
             second: None,
+            reflection_fresnel: 0.0,
         }],
         folds_lightmap: true,
         polarity: geometry.polarity,
+        trace_blocks_override: None,
     })
 }
 

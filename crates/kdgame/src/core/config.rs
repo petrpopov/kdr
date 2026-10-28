@@ -186,6 +186,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_BUY_TO_BACKPACK_KEY`] — YOLO: купленное ложится сразу в рюкзак покупателя, если там есть место (`0`: на прилавок, как в оригинале);
 /// * [`YOLO_AUTO_SORT_KEY`] — YOLO: предмет с земли или от торговца укладывает рюкзак плотно и склеивает обоймы, в том числе когда без перекладки места нет (`0`: как в оригинале);
 /// * [`YOLO_MODERN_EXPLOSIONS_KEY`] — YOLO: взрывы рисуются через буферы эффектов — дым ложится одним слоем, края облака мягкие, огонь не выгорает в белый (`0`: как в оригинале);
+/// * [`YOLO_MODERN_GLASS_KEY`] — YOLO: стекло уровня (окно + отражение) рисуется прозрачным с отражением по Френелю, без белой заливки (`0`: как в оригинале); действует с загрузки карты;
 /// * [`YOLO_SORT_HOTKEY_KEY`] — YOLO: Ctrl/Cmd+S при открытом инвентаре раскладывает рюкзак и карманы выбранного бойца заново (нужное — в карманы) (`0`: клавиша ничего не делает);
 /// * [`YOLO_AUTOSAVE_TURN_KEY`], [`YOLO_AUTOSAVE_TURN_NAME_KEY`] — YOLO: автосейв в `save0` перед концом хода игрока, подпись по шаблону (`0`: нет автосейва, как в оригинале);
 /// * [`YOLO_AUTOSAVE_LEVEL_KEY`], [`YOLO_AUTOSAVE_LEVEL_NAME_KEY`] — YOLO: автосейв в `save1` при смене карты, подпись по шаблону (`0`: нет автосейва, как в оригинале);
@@ -250,6 +251,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_AUTO_SORT_KEY, Setting::Int(0)),
     (YOLO_SORT_HOTKEY_KEY, Setting::Int(0)),
     (YOLO_MODERN_EXPLOSIONS_KEY, Setting::Int(0)),
+    (YOLO_MODERN_GLASS_KEY, Setting::Int(0)),
     (YOLO_AUTOSAVE_TURN_KEY, Setting::Int(0)),
     (
         YOLO_AUTOSAVE_TURN_NAME_KEY,
@@ -421,6 +423,8 @@ pub const YOLO_AUTO_SORT_KEY: &str = "port.yolo.auto_sort";
 pub const YOLO_SORT_HOTKEY_KEY: &str = "port.yolo.sort_hotkey";
 /// Ключ порта: YOLO «современные взрывы» (буферы эффектов, мягкие частицы, сжатие яркости огня), см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `level::gpu::modern_fx`.
 pub const YOLO_MODERN_EXPLOSIONS_KEY: &str = "port.yolo.modern_explosions";
+/// Ключ порта: YOLO «современное стекло» (прозрачное стекло с отражением по Френелю), см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `level::gpu::modern_glass`.
+pub const YOLO_MODERN_GLASS_KEY: &str = "port.yolo.modern_glass";
 /// Ключ порта: YOLO «автосейв перед концом хода» (слот `save0`), см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::request_end_turn`.
 pub const YOLO_AUTOSAVE_TURN_KEY: &str = "port.yolo.autosave_turn";
 /// Ключ порта: шаблон подписи автосейва хода ([`crate::logic::saves::autosave_description`]).

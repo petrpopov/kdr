@@ -932,6 +932,7 @@ fn a_scale_only_stage_has_no_per_frame_animation() {
         zbias: None,
         uv_set: StageUvSet::Surface,
         second: None,
+        reflection_fresnel: 0.0,
     };
     assert!(!stage.has_per_frame_animation());
     // Бегущий слой на второй стадии анимирует проход, даже когда своя стадия неподвижна.

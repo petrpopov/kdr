@@ -48,6 +48,7 @@ mod geometry;
 mod level;
 mod materials;
 mod modern_fx;
+pub mod modern_glass;
 mod pipelines;
 mod prepared;
 mod rebuild;

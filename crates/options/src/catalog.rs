@@ -559,6 +559,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.modern_explosions", G::Video, Basic, K::Bool, D::Int(0),
         "Современные взрывы", "Дым не заливает всё белым, края облака мягкие, центр огня оранжевый.",
         "Ключ порта: у оригинала каждый спрайт дыма hit_grenade_smoke прибавляет к кадру src·(1−src) (blendfunc inv_dst_color one: движок путает имена, выходит SRCBLEND INVSRCCOLOR — sub_4F94F0, sub_4B2E00), пять спрайтов на взрыв (density*4+1, sub_4D7D00) и четыре взрыва на очередь battlemaster дают почти белое пятно; аддитивные слои (add, src_alpha one) обрезаются по каналам. Порт с галкой копит огонь в буфер Rgba16Float и сжимает яркость с сохранением оттенка, дым — суммой с мягким потолком (одно наложение на облако), спрайты гаснут у геометрии по глубине. Читает level::gpu::modern_fx."),
+    p("port.yolo.modern_glass", G::Video, Basic, K::Bool, D::Int(0),
+        "Современное стекло", "Стекло прозрачное: видно то, что внутри и за ним; отражение слабое в лоб и заметнее к краю.",
+        "Ключ порта: у оригинала стекло — набор слоёв: аддитивная подложка прибавляет цвет окна к кадру, проход лайтмапа (DST_COLOR SRC_COLOR) умножает весь кадр за стеклом, отражение (tcGen reflection) прибавляется или умножается на кадр целиком; на мешах слой окна читает второй набор UV, которого у меша нет (sub_4B4A90: TEXCOORDINDEX = номер стадии), и вся труба берёт один тексель угла картинки — молочное пятно (cr_glass «Перекрёстка 44»). С галкой материал, узнанный по данным (стадия tcGen reflection, одно окно с альфа-смешиванием и средней альфой ≤ 0.6, нет анимированного tcMod и проверки альфы), рисуется окном по UV поверхности с обычной альфой, без подложки и лайтмапа, отражение — прибавкой с коэффициентом Френеля; лучи и видимость не меняются. Читает level::gpu::modern_glass."),
     p("port.yolo.music_no_heavy", G::Sound, Basic, K::Bool, D::Int(0),
         "Не включать тяжёлую тему боя", "Самая тяжёлая тема боя не включается, вместо неё играет вторая.",
         "Ключ порта: у оригинала потолка темы нет (sub_50E110: пороги 50/100). Читает logic::audio::music."),
@@ -720,6 +723,7 @@ fn display_order(key: &str) -> usize {
         "game.marks_on_walls",
         "game.environment",
         "port.yolo.modern_explosions",
+        "port.yolo.modern_glass",
         "game.sound.musicvol",
         "game.sound.effectsvol",
         "game.sound.ambientvol",
@@ -1134,6 +1138,7 @@ mod tests {
         }
         for key in [
             "port.yolo.modern_explosions",
+            "port.yolo.modern_glass",
             "port.yolo.voice_miss_chance",
             "port.yolo.autosave_turn",
             "port.yolo.fps_counter",

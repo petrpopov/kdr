@@ -40,7 +40,9 @@ struct DrawUniform {
     // Unused by this shader: a reflection UV is generated, not read off the vertex.
     // Present so the Rust `DrawUniform` layout matches every other level shader's.
     uv_select: f32,
-    reserved: f32,
+    // YOLO «современное стекло»: `> 0` — цвет отражения умножается на Френеля (усиление = значение);
+    // `0.0` — как у оригинала, `fresnel` ниже равен ровно 1.0.
+    reflection_fresnel: f32,
     // Fragment discards when `alpha <= alpha_ref` (design doc §3); `-1.0` disables the test.
     alpha_ref: f32,
     // Unused by this shader; present for the same layout-parity reason as `uv_select`.
@@ -68,6 +70,7 @@ struct VertexInput {
 struct VertexOutput {
     @builtin(position) @invariant position: vec4<f32>,
     @location(0) uv: vec2<f32>,
+    @location(1) fresnel: f32,
 };
 
 // Avoids NaN from `normalize(vec3(0.0))`: `GpuVertex::normal`'s fallback and `position_view` are
@@ -100,6 +103,10 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     // is multiplied by z, not by 1. That translation sits in glam's translation column here, hence
     // z goes into w. D3D camera space looks down +z; the port's right-handed view looks down -z.
     output.uv = (draw.tex_transform * vec4<f32>(reflected.x, reflected.y, 0.0, -reflected.z)).xy;
+    // Приближение Шлика: у стекла в лоб отражение слабое, к краю (скользящий взгляд) растёт. Двустороннее: `abs`. Выключено — ровно 1.0.
+    let facing = abs(dot(normal_view, incident));
+    let schlick = 0.06 + 0.94 * pow(1.0 - clamp(facing, 0.0, 1.0), 4.0);
+    output.fresnel = select(1.0, draw.reflection_fresnel * schlick, draw.reflection_fresnel > 0.0);
     return output;
 }
 
@@ -107,6 +114,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var sampled = textureSample(base_texture, base_sampler, input.uv);
     sampled = sampled * draw.color_multiplier;
+    sampled = vec4<f32>(sampled.rgb * input.fresnel, sampled.a);
     if (sampled.a <= draw.alpha_ref) {
         discard;
     }

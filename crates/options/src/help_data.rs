@@ -229,6 +229,7 @@ pub const HELP: &[Help] = &[
     h("port.yolo.map_banner", Now, ""),
     h("port.yolo.map_banner_seconds", Now, ""),
     h("port.yolo.modern_explosions", Now, ""),
+    h("port.yolo.modern_glass", NextMap, ""),
     h("port.yolo.music_no_heavy", Now, ""),
     h("port.yolo.music_peace_only", Now, ""),
     h("port.yolo.object_labels", Now, ""),

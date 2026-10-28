@@ -20,8 +20,8 @@
   "distinct_symbols": 3680,
   "wired_false": 170,
   "verified_gold": 579,
-  "verified_test": 5651,
-  "verified_none": 6409,
+  "verified_test": 5664,
+  "verified_none": 6396,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1928,7 +1928,7 @@
   {
    "rva_fn": "sub_409FC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:844",
+   "at": "crates/kdgame/src/core/config.rs:848",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -3736,7 +3736,7 @@
    "ours": "level::gpu::geometry::camera_clearance_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:69",
    "role": "Геометрия, по которой поиск фокуса камеры меряет просвет",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_41DB40",
    "kind": "fn",
@@ -3758,7 +3758,7 @@
    "ours": "level::gpu::geometry::vision_trace_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:120",
    "role": "Твёрдая геометрия уровня для трассировки луча `logic::vision::body_visible`: СВОЯ трасса,",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_41DB40",
    "kind": "fn",
@@ -5002,7 +5002,7 @@
    "ours": "level::gpu::geometry::camera_clearance_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:69",
    "role": "Геометрия, по которой поиск фокуса камеры меряет просвет",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_425B50",
    "kind": "fn",
@@ -5024,7 +5024,7 @@
    "ours": "level::gpu::geometry::gameplay_trace_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:19",
    "role": "Твёрдая геометрия уровня для настоящей трассировки луча `logic::pick::pick_ray_world` (заменила марш по полю высот, на который выбор откатывался). Проверка линии видимости эту геометрию больше НЕ использует: разведка уст",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_425B50",
    "kind": "fn",
@@ -5046,7 +5046,7 @@
    "ours": "level::gpu::geometry::vision_trace_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:120",
    "role": "Твёрдая геометрия уровня для трассировки луча `logic::vision::body_visible`: СВОЯ трасса,",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_425B50",
    "kind": "fn",
@@ -6622,7 +6622,7 @@
    "ours": "level::gpu::geometry::camera_clearance_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:69",
    "role": "Геометрия, по которой поиск фокуса камеры меряет просвет",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x433960",
    "kind": "fn",
@@ -23546,7 +23546,7 @@
   {
    "rva_fn": "sub_480040",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -23678,7 +23678,7 @@
   {
    "rva_fn": "sub_4806D0",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -23689,7 +23689,7 @@
   {
    "rva_fn": "sub_480740",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:844",
+   "at": "crates/kdgame/src/core/config.rs:848",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -26872,7 +26872,7 @@
   {
    "rva_fn": "sub_48EFE0",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:565",
+   "at": "crates/kdgame/src/core/config.rs:569",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -26894,7 +26894,7 @@
   {
    "rva_fn": "sub_48F03D",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:565",
+   "at": "crates/kdgame/src/core/config.rs:569",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -26916,7 +26916,7 @@
   {
    "rva_fn": "sub_48F080",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:588",
+   "at": "crates/kdgame/src/core/config.rs:592",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "none",
    "wired": true,
@@ -26938,7 +26938,7 @@
   {
    "rva_fn": "sub_48F0A3",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:588",
+   "at": "crates/kdgame/src/core/config.rs:592",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "none",
    "wired": true,
@@ -26960,7 +26960,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:739",
+   "at": "crates/kdgame/src/core/config.rs:743",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -26971,7 +26971,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:961",
+   "at": "crates/kdgame/src/core/config.rs:965",
    "role": "`sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, \"wt\")`, затем ВСЕ",
    "verified": "test",
    "wired": true,
@@ -26982,7 +26982,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:1078",
+   "at": "crates/kdgame/src/core/config.rs:1082",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -27092,7 +27092,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:739",
+   "at": "crates/kdgame/src/core/config.rs:743",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27103,7 +27103,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:1110",
+   "at": "crates/kdgame/src/core/config.rs:1114",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -27213,7 +27213,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:883",
+   "at": "crates/kdgame/src/core/config.rs:887",
    "role": "Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа",
    "verified": "gold",
    "wired": true,
@@ -27290,7 +27290,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:739",
+   "at": "crates/kdgame/src/core/config.rs:743",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27312,7 +27312,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:1086",
+   "at": "crates/kdgame/src/core/config.rs:1090",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "none",
    "wired": true,
@@ -27323,7 +27323,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:1069",
+   "at": "crates/kdgame/src/core/config.rs:1073",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -27444,7 +27444,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:844",
+   "at": "crates/kdgame/src/core/config.rs:848",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -27455,7 +27455,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:739",
+   "at": "crates/kdgame/src/core/config.rs:743",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27477,7 +27477,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:1086",
+   "at": "crates/kdgame/src/core/config.rs:1090",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "none",
    "wired": true,
@@ -27488,7 +27488,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:1078",
+   "at": "crates/kdgame/src/core/config.rs:1082",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -27631,7 +27631,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:739",
+   "at": "crates/kdgame/src/core/config.rs:743",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -27642,7 +27642,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::RETIRED_KEYS",
-   "at": "crates/kdgame/src/core/config.rs:280",
+   "at": "crates/kdgame/src/core/config.rs:282",
    "role": "Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mip",
    "verified": "test",
    "wired": true,
@@ -27664,7 +27664,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:1110",
+   "at": "crates/kdgame/src/core/config.rs:1114",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -27675,7 +27675,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:1069",
+   "at": "crates/kdgame/src/core/config.rs:1073",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -27686,7 +27686,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::init_registry",
-   "at": "crates/kdgame/src/core/config.rs:753",
+   "at": "crates/kdgame/src/core/config.rs:757",
    "role": "Явно засевает [`registry`] ≙ `sub_4908A0` + наложение файла до любого чтения; вызывается один раз из",
    "verified": "test",
    "wired": true,
@@ -27697,7 +27697,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::registered_default",
-   "at": "crates/kdgame/src/core/config.rs:471",
+   "at": "crates/kdgame/src/core/config.rs:475",
    "role": "Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.",
    "verified": "test",
    "wired": true,
@@ -28295,7 +28295,7 @@
    "ours": "level::gpu::geometry::camera_clearance_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:69",
    "role": "Геометрия, по которой поиск фокуса камеры меряет просвет",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4939E0",
    "kind": "fn",
@@ -28471,7 +28471,7 @@
    "ours": "level::gpu::geometry::camera_clearance_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:69",
    "role": "Геометрия, по которой поиск фокуса камеры меряет просвет",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x493CCC",
    "kind": "fn",
@@ -28482,7 +28482,7 @@
    "ours": "level::gpu::geometry::camera_clearance_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:69",
    "role": "Геометрия, по которой поиск фокуса камеры меряет просвет",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x493DF6",
    "kind": "fn",
@@ -28493,7 +28493,7 @@
    "ours": "level::gpu::geometry::camera_clearance_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:69",
    "role": "Геометрия, по которой поиск фокуса камеры меряет просвет",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x493E02",
    "kind": "fn",
@@ -30902,7 +30902,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:844",
+   "at": "crates/kdgame/src/core/config.rs:848",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -30913,7 +30913,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::GAMMA_MIN",
-   "at": "crates/kdgame/src/core/config.rs:531",
+   "at": "crates/kdgame/src/core/config.rs:535",
    "role": "Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.",
    "verified": "test",
    "wired": true,
@@ -30924,7 +30924,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:855",
+   "at": "crates/kdgame/src/core/config.rs:859",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -30990,7 +30990,7 @@
   {
    "rva_fn": "sub_4ACDB5",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:855",
+   "at": "crates/kdgame/src/core/config.rs:859",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -31001,7 +31001,7 @@
   {
    "rva_fn": "sub_4ACDCE",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:855",
+   "at": "crates/kdgame/src/core/config.rs:859",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -31595,7 +31595,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:844",
+   "at": "crates/kdgame/src/core/config.rs:848",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -31661,7 +31661,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:1003",
+   "at": "crates/kdgame/src/core/config.rs:1007",
    "role": "Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)",
    "verified": "test",
    "wired": true,
@@ -32695,7 +32695,7 @@
   {
    "rva_fn": "sub_4B29D0",
    "ours": "level::gpu::geometry::draw_raw_triangles",
-   "at": "crates/kdgame/src/level/gpu/geometry.rs:164",
+   "at": "crates/kdgame/src/level/gpu/geometry.rs:169",
    "role": "Грани ОДНОГО дроу в СЫРОМ кадре меша — вершины без всякой матрицы. В этом кадре детали объекта держит оригинал ({ДИЗ sub_4B29D0}: вершины деталей читаются без матриц, объектную матрицу применяет сама трасса, переводя сег",
    "verified": "none",
    "wired": true,
@@ -32752,7 +32752,7 @@
    "ours": "level::gpu::geometry::vision_trace_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:120",
    "role": "Твёрдая геометрия уровня для трассировки луча `logic::vision::body_visible`: СВОЯ трасса,",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4B2E00",
    "kind": "fn",
@@ -32816,7 +32816,7 @@
   {
    "rva_fn": "sub_4B36B0",
    "ours": "level::gpu::types::SecondLayer",
-   "at": "crates/kdgame/src/level/gpu/types.rs:104",
+   "at": "crates/kdgame/src/level/gpu/types.rs:106",
    "role": "Слой, сложенный с предыдущей стадией в один проход (`sub_4B36B0` → `sub_4B4980`): его цвет смешивается с цветом первой стадии операцией [`SecondUnitOp`], альфы перемножаются, а проверку альфы, смешивание с кадром и глуби",
    "verified": "test",
    "wired": true,
@@ -32827,7 +32827,7 @@
   {
    "rva_fn": "sub_4B36B0",
    "ours": "level::scene::load::static_level::needs_single_pass",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:805",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:808",
    "role": "Нужно ли слою на второй стадии рисоваться в ОДНОМ проходе с первой стадией `base`, а не своим.",
    "verified": "none",
    "wired": true,
@@ -33036,7 +33036,7 @@
   {
    "rva_fn": "sub_4B4980",
    "ours": "level::gpu::types::SecondLayer",
-   "at": "crates/kdgame/src/level/gpu/types.rs:104",
+   "at": "crates/kdgame/src/level/gpu/types.rs:106",
    "role": "Слой, сложенный с предыдущей стадией в один проход (`sub_4B36B0` → `sub_4B4980`): его цвет смешивается с цветом первой стадии операцией [`SecondUnitOp`], альфы перемножаются, а проверку альфы, смешивание с кадром и глуби",
    "verified": "test",
    "wired": true,
@@ -33124,7 +33124,7 @@
   {
    "rva_fn": "sub_4B4A90",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -33146,7 +33146,7 @@
   {
    "rva_fn": "sub_4B4AAC",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -34984,7 +34984,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "core::config::EFFECTS_QUALITY_MIN",
-   "at": "crates/kdgame/src/core/config.rs:535",
+   "at": "crates/kdgame/src/core/config.rs:539",
    "role": "Зажим слайдера опций на `system.video.effectsquality` (`sub_4BD980`); сам сеттер не зажимает.",
    "verified": "none",
    "wired": true,
@@ -36362,7 +36362,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::state::destruction::Destruction::advance_destruction",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:457",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:458",
    "role": "Тик ПОЛЁТА осколков и обломков — подшаг кадра, как у оригинала:",
    "verified": "none",
    "wired": true,
@@ -36373,7 +36373,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::state::destruction::Destruction::shard_pushes",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:512",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:513",
    "role": "Матрицы осколков этого кадра — `(индекс дроу, модель)` для [`crate::level::gpu::GpuLevel::set_draw_model_override`], механизм дверей: `T(pos)·Rz(γ)·Ry(β)·Rx(α)`, углы = `спин·T`, `T = clock − birth` ({ДИЗ} `sub_4D1570`: ",
    "verified": "none",
    "wired": true,
@@ -39555,7 +39555,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39566,7 +39566,7 @@
   {
    "rva_fn": "sub_4EEC90",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39577,7 +39577,7 @@
   {
    "rva_fn": "sub_4EECB8",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39588,7 +39588,7 @@
   {
    "rva_fn": "sub_4EED02",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39599,7 +39599,7 @@
   {
    "rva_fn": "sub_4EED33",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39610,7 +39610,7 @@
   {
    "rva_fn": "sub_4EED8E",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39621,7 +39621,7 @@
   {
    "rva_fn": "sub_4EEE00",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39632,7 +39632,7 @@
   {
    "rva_fn": "sub_4EEE34",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39654,7 +39654,7 @@
   {
    "rva_fn": "sub_4EEE45",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39676,7 +39676,7 @@
   {
    "rva_fn": "sub_4EEF04",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39698,7 +39698,7 @@
   {
    "rva_fn": "sub_4EEF5B",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -39765,7 +39765,7 @@
   {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::state::destruction::Destruction::advance_destruction",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:457",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:458",
    "role": "Тик ПОЛЁТА осколков и обломков — подшаг кадра, как у оригинала:",
    "verified": "none",
    "wired": true,
@@ -39809,7 +39809,7 @@
   {
    "rva_fn": "sub_4EF4A0",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -40238,7 +40238,7 @@
   {
    "rva_fn": "sub_4FAB00",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -40392,7 +40392,7 @@
   {
    "rva_fn": "sub_4FABA0",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -78556,7 +78556,7 @@
   {
    "rva_fn": "sub_55B060",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -78567,7 +78567,7 @@
   {
    "rva_fn": "sub_55B1F0",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -78589,7 +78589,7 @@
   {
    "rva_fn": "sub_55B24B",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:795",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -94450,7 +94450,7 @@
    "ours": "level::gpu::geometry::gameplay_trace_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:19",
    "role": "Твёрдая геометрия уровня для настоящей трассировки луча `logic::pick::pick_ray_world` (заменила марш по полю высот, на который выбор откатывался). Проверка линии видимости эту геометрию больше НЕ использует: разведка уст",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_581CA0",
    "kind": "fn",
@@ -94461,7 +94461,7 @@
    "ours": "level::gpu::geometry::vision_trace_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:120",
    "role": "Твёрдая геометрия уровня для трассировки луча `logic::vision::body_visible`: СВОЯ трасса,",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_581CA0",
    "kind": "fn",
@@ -117411,7 +117411,7 @@
   {
    "rva_fn": "sub_5C0720",
    "ours": "core::config::RUN_ACCURACY_PENALTY_KEY",
-   "at": "crates/kdgame/src/core/config.rs:385",
+   "at": "crates/kdgame/src/core/config.rs:387",
    "role": "YOLO: множитель (0..=300 %) штрафа точности за бег (`DecAccuracyDrv`, `sub_5C0720`): 100 — как у оригинала, 0 — бег точность не сбивает, см. [`crate::logic::accuracy::run_penalty_percent`].",
    "verified": "test",
    "wired": true,
@@ -131571,7 +131571,7 @@
   {
    "rva_fn": "sub_682110",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -133840,7 +133840,7 @@
   {
    "rva_fn": "sub_68B1F0",
    "ours": "level::scene::state::destruction::Destruction::spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/state/destruction.rs:313",
+   "at": "crates/kdgame/src/level/scene/state/destruction.rs:314",
    "role": "≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый ",
    "verified": "none",
    "wired": true,
@@ -136548,7 +136548,7 @@
   {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:844",
+   "at": "crates/kdgame/src/core/config.rs:848",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,

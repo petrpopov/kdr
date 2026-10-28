@@ -30,6 +30,7 @@
 - [`game.marks_on_walls`](video.md#gamemarks_on_walls) — Следы на стенах
 - [`game.environment`](video.md#gameenvironment) — Фон на локациях
 - [`port.yolo.modern_explosions`](video.md#portyolomodern_explosions) — Современные взрывы
+- [`port.yolo.modern_glass`](video.md#portyolomodern_glass) — Современное стекло
 
 ### [Звук](sound.md)
 
