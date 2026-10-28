@@ -85,7 +85,10 @@ impl Canvas {
         let dw = i64::from(src.w) * ds / ss;
         let dh = i64::from(src.h) * ds / ss;
         let (mut x0, mut y0) = (ox.max(0), oy.max(0));
-        let (mut x1, mut y1) = ((ox + dw).min(i64::from(self.w)), (oy + dh).min(i64::from(self.h)));
+        let (mut x1, mut y1) = (
+            (ox + dw).min(i64::from(self.w)),
+            (oy + dh).min(i64::from(self.h)),
+        );
         if let Some(c) = clip {
             x0 = x0.max(i64::from(c.left) * ds);
             y0 = y0.max(i64::from(c.top) * ds);
@@ -113,7 +116,7 @@ fn sample(src: &Canvas, px: u32, py: u32, ds: u32, ss: u32) -> u32 {
     if ds == ss {
         return src.get(px, py);
     }
-    if ss > ds && ss % ds == 0 {
+    if ss > ds && ss.is_multiple_of(ds) {
         return box_average(src, px, py, ss / ds);
     }
     // Увеличение (и редкое нецелое отношение): ближайший пиксель.
@@ -207,7 +210,10 @@ pub fn downscale_area(src: &Canvas, dw: u32, dh: u32) -> Canvas {
                 0
             } else {
                 let q = |v: f32| ((v / t[0]) + 0.5).clamp(0.0, 255.0) as u32;
-                ((t[0] + 0.5).clamp(0.0, 255.0) as u32) << 24 | q(t[1]) << 16 | q(t[2]) << 8 | q(t[3])
+                ((t[0] + 0.5).clamp(0.0, 255.0) as u32) << 24
+                    | q(t[1]) << 16
+                    | q(t[2]) << 8
+                    | q(t[3])
             };
             out.px[y * dw as usize + x] = px;
         }
@@ -257,6 +263,129 @@ mod tests {
         assert_eq!((p >> 24) & 0xFF, 0xFF); // opaque result
         assert!(((p >> 16) & 0xFF) > 0x70 && ((p >> 16) & 0xFF) < 0x90); // ~half red
     }
+    #[test]
+    fn a_one_x_source_is_enlarged_nearest_onto_a_scaled_canvas() {
+        // Приёмник 4× (логические 4×3), источник 1× 2×1: два пикселя, каждый — блок 4×4, положенный в логические (1,1).
+        let mut c = Canvas::with_scale(4, 3, 4);
+        c.fill(0xFF000000);
+        let mut s = Canvas::new(2, 1);
+        s.px = vec![0xFFFF0000, 0xFF00FF00];
+        c.blit_alpha(&s, 1, 1);
+        assert_eq!((c.w, c.h, c.logical_w(), c.logical_h()), (16, 12, 4, 3));
+        assert_eq!(c.get(4, 4), 0xFFFF0000);
+        assert_eq!(c.get(7, 7), 0xFFFF0000);
+        assert_eq!(c.get(8, 4), 0xFF00FF00);
+        assert_eq!(c.get(11, 7), 0xFF00FF00);
+        assert_eq!(c.get(3, 4), 0xFF000000, "левее блока");
+        assert_eq!(c.get(12, 4), 0xFF000000, "правее блока");
+        assert_eq!(c.get(4, 8), 0xFF000000, "ниже блока");
+    }
+
+    #[test]
+    fn a_four_x_source_is_averaged_onto_a_one_x_canvas() {
+        // Источник 4× логического размера 1×1: блок 4×4, левая половина красная, правая синяя, все непрозрачные.
+        let mut src = Canvas::with_scale(1, 1, 4);
+        for y in 0..4 {
+            for x in 0..4 {
+                src.px[y * 4 + x] = if x < 2 { 0xFFFF_0000 } else { 0xFF00_00FF };
+            }
+        }
+        let mut c = Canvas::new(2, 2);
+        c.fill(0xFF00_0000);
+        c.blit_alpha(&src, 1, 0);
+        assert_eq!(c.get(1, 0), 0xFF80_0080, "среднее красного и синего");
+        assert_eq!(c.get(0, 0), 0xFF00_0000);
+        assert_eq!(c.get(1, 1), 0xFF00_0000);
+    }
+
+    #[test]
+    fn averaging_ignores_the_colour_of_transparent_pixels() {
+        // Половина блока прозрачна и «красная», половина непрозрачна и зелёная: цвет результата зелёный, альфа ~ половина.
+        let mut src = Canvas::with_scale(1, 1, 2);
+        src.px = vec![0x00FF_0000, 0xFF00_FF00, 0x00FF_0000, 0xFF00_FF00];
+        let mut c = Canvas::new(1, 1);
+        c.blit_opaque(&src, 0, 0);
+        let p = c.get(0, 0);
+        assert_eq!(p & 0x00FF_FFFF, 0x0000_FF00);
+        assert_eq!(p >> 24, 128);
+    }
+
+    #[test]
+    fn equal_scales_copy_one_to_one_at_logical_offsets() {
+        let mut c = Canvas::with_scale(4, 4, 2);
+        let mut s = Canvas::with_scale(1, 1, 2);
+        s.fill(0xFFAB_CDEF);
+        c.blit_opaque(&s, 2, 3);
+        let lit: Vec<(u32, u32)> = (0..c.h)
+            .flat_map(|y| (0..c.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| c.get(x, y) == 0xFFAB_CDEF)
+            .collect();
+        assert_eq!(lit, vec![(4, 6), (5, 6), (4, 7), (5, 7)]);
+    }
+
+    #[test]
+    fn a_clip_rect_in_logical_coordinates_trims_a_scaled_blit() {
+        let mut c = Canvas::with_scale(4, 2, 4);
+        c.fill(0xFF00_0000);
+        let mut s = Canvas::with_scale(4, 2, 4);
+        s.fill(0xFFFF_FFFF);
+        let clip = ClipRect {
+            left: 1,
+            top: 0,
+            right: 3,
+            bottom: 1,
+        };
+        c.blit_alpha_clip(&s, 0, 0, clip);
+        let white = c.px.iter().filter(|&&p| p == 0xFFFF_FFFF).count();
+        assert_eq!(
+            white,
+            8 * 4,
+            "два логических столбца и одна строка = 8x4 физических"
+        );
+        assert_eq!(c.get(4, 0), 0xFFFF_FFFF);
+        assert_eq!(c.get(3, 0), 0xFF00_0000);
+        assert_eq!(c.get(12, 0), 0xFF00_0000);
+        assert_eq!(c.get(4, 4), 0xFF00_0000);
+    }
+
+    #[test]
+    fn downscale_area_averages_every_covered_source_pixel() {
+        // 4x2 -> 2x1: каждый результат — среднее блока 2x2.
+        let mut src = Canvas::new(4, 2);
+        src.px = vec![
+            0xFF00_0000,
+            0xFF00_0000,
+            0xFFFF_FFFF,
+            0xFFFF_FFFF, //
+            0xFFFF_FFFF,
+            0xFFFF_FFFF,
+            0xFFFF_FFFF,
+            0xFFFF_FFFF,
+        ];
+        let out = downscale_area(&src, 2, 1);
+        assert_eq!((out.w, out.h, out.scale), (2, 1, 1));
+        assert_eq!(out.px[0], 0xFF80_8080);
+        assert_eq!(out.px[1], 0xFFFF_FFFF);
+    }
+
+    #[test]
+    fn downscale_area_by_a_fractional_ratio_keeps_a_flat_colour_flat() {
+        let mut src = Canvas::with_scale(8, 6, 4);
+        src.fill(0xFF12_3456);
+        let out = downscale_area(&src, 14, 11);
+        assert!(out.px.iter().all(|&p| p == 0xFF12_3456));
+        // Градиент по ширине остаётся монотонным: пиксели не перескакиваются.
+        let mut ramp = Canvas::new(30, 2);
+        for y in 0..2 {
+            for x in 0..30u32 {
+                ramp.px[(y * 30 + x) as usize] = 0xFF00_0000 | (x * 8) << 16;
+            }
+        }
+        let out = downscale_area(&ramp, 13, 1);
+        let reds: Vec<u32> = out.px.iter().map(|p| (p >> 16) & 0xFF).collect();
+        assert!(reds.windows(2).all(|w| w[0] < w[1]), "{reds:?}");
+    }
+
     #[test]
     fn blit_clips_offscreen() {
         let mut c = Canvas::new(2, 2);

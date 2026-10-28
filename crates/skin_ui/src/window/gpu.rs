@@ -235,7 +235,9 @@ impl Gfx {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let view = self.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let view = self
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
         self.bind_group = blit_bind_group(
             &self.device,
             &self.pipeline,
@@ -659,8 +661,8 @@ pub(super) fn present_canvas(
         .filter(|_| !known_unchanged)
         .map(|(w, h)| crate::raster::downscale_area(frame, w, h));
     let frame = reduced.as_ref().unwrap_or(frame);
-    let same_pixels = same_setup
-        && (known_unchanged || g.last_canvas.as_ref().is_some_and(|s| s.px == frame.px));
+    let same_pixels =
+        same_setup && (known_unchanged || g.last_canvas.as_ref().is_some_and(|s| s.px == frame.px));
     let shot_due = g.shots.as_ref().is_some_and(|s| s.is_due());
     if same_pixels && !g.force_present && !shot_due {
         return None;
@@ -1045,10 +1047,10 @@ mod canvas_stamp_tests {
     fn the_stamp_matches_only_an_identical_setup() {
         let frame = crate::raster::Canvas::new(4, 3);
         let stamp = stamp(&frame);
-        assert!(stamp.same_setup(&frame, None, Letterbox, (800, 600)));
-        assert!(!stamp.same_setup(&frame, None, Native, (800, 600)));
-        assert!(!stamp.same_setup(&frame, None, Letterbox, (801, 600)));
+        assert!(stamp.same_setup((frame.w, frame.h), None, Letterbox, (800, 600)));
+        assert!(!stamp.same_setup((frame.w, frame.h), None, Native, (800, 600)));
+        assert!(!stamp.same_setup((frame.w, frame.h), None, Letterbox, (801, 600)));
         let other = crate::raster::Canvas::new(5, 3);
-        assert!(!stamp.same_setup(&other, None, Letterbox, (800, 600)));
+        assert!(!stamp.same_setup((other.w, other.h), None, Letterbox, (800, 600)));
     }
 }

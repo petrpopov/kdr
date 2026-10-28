@@ -59,9 +59,15 @@ pub fn fit_fractional(surface: (u32, u32), logical: (u32, u32)) -> Viewport {
         return Viewport::default();
     }
     let (width, height) = if u64::from(sw) * u64::from(lh) <= u64::from(sh) * u64::from(lw) {
-        (sw, ((u64::from(sw) * u64::from(lh)) / u64::from(lw)).max(1) as u32)
+        (
+            sw,
+            ((u64::from(sw) * u64::from(lh)) / u64::from(lw)).max(1) as u32,
+        )
     } else {
-        (((u64::from(sh) * u64::from(lw)) / u64::from(lh)).max(1) as u32, sh)
+        (
+            ((u64::from(sh) * u64::from(lw)) / u64::from(lh)).max(1) as u32,
+            sh,
+        )
     };
     Viewport {
         x: (sw - width) / 2,
@@ -191,6 +197,59 @@ pub fn route_canvas_button(
 pub enum InputTarget {
     Canvas,
     Gpu(CursorMode),
+}
+
+#[cfg(test)]
+mod hd_viewport_tests {
+    use super::*;
+    use crate::scene::CanvasPresentation as P;
+
+    /// HD-холст вписывается наибольшим нецелым множителем, 4:3 по центру; «родной размер» ему не нужен.
+    #[test]
+    fn an_hd_canvas_is_fitted_by_a_fractional_factor_whatever_the_mode() {
+        for mode in [
+            P::Letterbox,
+            P::Native,
+            P::BlurredBackdrop(60),
+            P::NativeBlurred(60),
+        ] {
+            let v = canvas_viewport_scaled(mode, (1920, 1080), (800, 600), 4);
+            assert_eq!(
+                (v.x, v.y, v.width, v.height),
+                (240, 0, 1440, 1080),
+                "{mode:?}"
+            );
+            assert_eq!(v.logical_size, (800, 600));
+        }
+        // Окно уже, чем 4:3: ограничивает ширина.
+        let v = canvas_viewport_scaled(P::Letterbox, (1000, 1000), (800, 600), 4);
+        assert_eq!((v.x, v.y, v.width, v.height), (0, 125, 1000, 750));
+        // Множитель 1 — прежнее поведение, целым множителем.
+        let v = canvas_viewport_scaled(P::Letterbox, (1920, 1080), (800, 600), 1);
+        assert_eq!((v.width, v.height), (800, 600));
+        assert_eq!(v, canvas_viewport(P::Letterbox, (1920, 1080), (800, 600)));
+    }
+
+    /// Мышь по HD-вьюпорту остаётся в логических 800×600.
+    #[test]
+    fn the_mouse_stays_in_logical_800_by_600_on_an_hd_canvas() {
+        let at =
+            |point| route_canvas_cursor_scaled(P::Letterbox, (1920, 1080), (800, 600), 4, point);
+        assert_eq!(
+            at((240.5, 0.5)),
+            Some(crate::scene::UiEvent::MouseMove { x: 0, y: 0 })
+        );
+        assert_eq!(
+            at((1679.5, 1079.5)),
+            Some(crate::scene::UiEvent::MouseMove { x: 799, y: 599 })
+        );
+        assert_eq!(at((100.0, 500.0)), None, "поле слева");
+        // Центр окна — центр холста.
+        assert_eq!(
+            at((960.0, 540.0)),
+            Some(crate::scene::UiEvent::MouseMove { x: 400, y: 300 })
+        );
+    }
 }
 
 #[cfg(test)]

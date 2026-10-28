@@ -86,6 +86,160 @@ fn the_loading_screen_outlives_the_load_by_two_frames() {
     );
 }
 
+fn hd_picture(logical_w: u32, logical_h: u32, argb: u32) -> Canvas {
+    let mut canvas = Canvas::with_scale(logical_w, logical_h, 4);
+    canvas.fill(argb);
+    canvas
+}
+
+/// HD-фон даёт HD-кадр: холст 3200×2400 с множителем 4; фон лёг на весь кадр, заливка полосы (1× или HD) — в логическом прямоугольнике, умноженном на 4, и режется по доле.
+#[test]
+fn an_hd_background_builds_a_four_times_frame_with_the_bar_in_logical_coordinates() {
+    for fill in [
+        picture(601, 19, 0xFFC0_1020),
+        hd_picture(601, 19, 0xFFC0_1020),
+    ] {
+        let mut screen = screen();
+        screen.set_pictures(Some(hd_picture(800, 600, 0xFF20_3040)), Some(fill));
+        screen.set_progress(0.5);
+        let frame = screen.render();
+        assert_eq!((frame.w, frame.h, frame.scale), (3200, 2400, 4));
+        let rect = shipped_rect();
+        let right = screen.fill_right();
+        assert!(right > rect.left && right < rect.right);
+        let (y, x_in, x_out) = (
+            (rect.top as u32 + 5) * 4,
+            (right as u32 - 2) * 4,
+            (right as u32 + 2) * 4,
+        );
+        assert_eq!(frame.get(x_in, y), 0xFFC0_1020, "внутри заливки");
+        assert_eq!(frame.get(x_out, y), 0xFF20_3040, "правее доли — фон");
+        assert_eq!(
+            frame.get(x_in, (rect.top as u32 - 2) * 4),
+            0xFF20_3040,
+            "выше полосы — фон"
+        );
+        assert_eq!(frame.get(4, 4), 0xFF20_3040);
+    }
+}
+
+/// Тот же кадр, дважды: второй раз фон берётся из кэша и результат совпадает побитово; смена размера холста пересобирает кэш.
+#[test]
+fn the_cached_background_gives_the_same_frame_and_follows_the_canvas_size() {
+    let mut screen = screen();
+    screen.set_pictures(Some(hd_picture(800, 600, 0xFF20_3040)), None);
+    let first = screen.render();
+    let second = screen.render();
+    assert!(first.px == second.px);
+    let mut small = Canvas::new(800, 600);
+    screen.render_into(&mut small);
+    assert_eq!(
+        small.get(10, 10),
+        0xFF20_3040,
+        "кэш HD-размера не подсунут холсту 1×"
+    );
+}
+
+/// Без HD-фона кадр прежний: 800×600 с множителем 1, а HD-заливка на 1× холсте усредняется.
+#[test]
+fn a_plain_background_keeps_the_plain_frame() {
+    let screen = dressed();
+    let frame = screen.render();
+    assert_eq!((frame.w, frame.h, frame.scale), (800, 600, 1));
+    let mut mixed = self::screen();
+    mixed.set_pictures(
+        Some(picture(800, 600, 0xFF20_3040)),
+        Some(hd_picture(601, 19, 0xFFC0_1020)),
+    );
+    mixed.set_progress(1.0);
+    let frame = mixed.render();
+    let rect = shipped_rect();
+    assert_eq!(
+        frame.get(rect.left as u32 + 3, rect.top as u32 + 3),
+        0xFFC0_1020
+    );
+}
+
+/// Текст статуса на HD-кадре рисуется в 1× и увеличивается: блок пикселей 4×4 цвета строки там, где в 1× кадре один пиксель.
+#[test]
+fn status_text_is_drawn_at_one_x_and_enlarged_on_an_hd_frame() {
+    let Some(base) = game_dir() else {
+        return;
+    };
+    let assets = Assets::new(base);
+    let Some(font) = load_font(&assets, TITLE_FONT) else {
+        return;
+    };
+    let build = |hd: bool| {
+        let mut screen = screen();
+        let background = if hd {
+            hd_picture(800, 600, 0xFF00_0000)
+        } else {
+            picture(800, 600, 0xFF00_0000)
+        };
+        screen.set_pictures(Some(background), None);
+        screen.set_font(Some(
+            load_font(&assets, TITLE_FONT).unwrap_or_else(|| font.clone()),
+        ));
+        screen.set_status("Старт уровня".to_owned());
+        screen.render()
+    };
+    let (plain, hd) = (build(false), build(true));
+    let rect = shipped_rect();
+    let mut lit = 0;
+    for y in rect.top as u32..rect.bottom as u32 {
+        for x in rect.left as u32..rect.right as u32 {
+            let p = plain.get(x, y);
+            if p == 0xFF00_0000 {
+                continue;
+            }
+            lit += 1;
+            for dy in 0..4 {
+                for dx in 0..4 {
+                    assert_eq!(hd.get(x * 4 + dx, y * 4 + dy), p, "({x},{y})+({dx},{dy})");
+                }
+            }
+        }
+    }
+    assert!(lit > 20, "текст нарисован: {lit}");
+}
+
+/// Экран по НАСТОЯЩИМ данным с HD-слоем игры (`kdrport_hd/`): HD-фон и HD-заливка полосы — кадр 3200×2400, а HD-песочные часы — HD-кадр заглушки. Там, где у машины HD-файлов нет, тест честно пропускается.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_shipped_hd_layer_gives_a_four_times_loading_frame() {
+    let Some(base) = game_dir() else {
+        panic!("дерево игры не смонтировано");
+    };
+    let assets = Assets::new(base);
+    let (backgrounds, _) = loading_pictures(&assets);
+    if backgrounds.is_empty()
+        || backgrounds
+            .iter()
+            .any(|path| assets.hd_picture(path).is_none())
+    {
+        crate::testkit::skip::no_data("kdrport_hd/ с HD-фонами загрузки");
+        return;
+    }
+    let _hd = crate::shell::force_hd_art(true);
+    let mut screen = LoadingScreen::open(&assets, "h_house").expect("экран");
+    screen.on_progress(LoadStage::Geometry, 1.0);
+    let frame = screen.render();
+    assert_eq!((frame.w, frame.h, frame.scale), (3200, 2400, 4));
+    let opaque = frame.px.iter().filter(|pixel| *pixel >> 24 == 0xFF).count();
+    assert!(opaque > 6_400_000, "фон лёг на весь кадр: {opaque}");
+    if assets.hd_picture(HOURGLASS).is_some() {
+        let stand_by = stand_by_frame(&assets);
+        assert_eq!((stand_by.w, stand_by.scale), (3200, 4));
+    }
+    // Те же данные с выключенной опцией: прежний кадр 800×600.
+    drop(_hd);
+    let _plain = crate::shell::force_hd_art(false);
+    let screen = LoadingScreen::open(&assets, "h_house").expect("экран");
+    let frame = screen.render();
+    assert_eq!((frame.w, frame.h, frame.scale), (800, 600, 1));
+}
+
 /// ⛔ Тот самый `rand() % (n - 1)`: последний файл не выпадает никогда.
 #[test]
 fn the_last_picture_of_a_list_is_never_drawn() {
@@ -319,6 +473,7 @@ fn solid_font() -> Font {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_stand_by_frame_is_black_with_the_hourglass_centred() {
+    let _plain = crate::shell::force_hd_art(false);
     let assets = Assets::new("/nonexistent".into());
     let frame = stand_by_frame(&assets);
     assert_eq!((frame.w, frame.h), (800, 600));
@@ -483,6 +638,7 @@ fn the_real_loader_emits_the_logic_half_after_the_first_one() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_loading_seam_presents_the_stand_by_frame_every_phase_and_the_level_start_line() {
+    let _plain = crate::shell::force_hd_art(false);
     let Some(base) = game_dir() else {
         panic!("дерево игры не смонтировано");
     };
@@ -599,6 +755,7 @@ fn the_shipped_loading_directory_splits_into_ten_backgrounds_and_four_fills() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_screen_opens_with_the_real_rectangle_pictures_and_level_name() {
+    let _plain = crate::shell::force_hd_art(false);
     let Some(base) = game_dir() else {
         panic!("дерево игры не смонтировано");
     };

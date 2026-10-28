@@ -485,6 +485,7 @@ fn widget_sound_player_survives_headless_play() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
+    let _plain = crate::shell::force_hd_art(false);
     let _audio = crate::test_support::audio_singleton();
     // Замок нужен для ЗАПИСИ, а не для чтения: `new` проходит через `mark_watched("episode1.bik")` и взводит бит 3 процессного реестра. Без замка бит доезжал до соседей, сверяющих `game.movies` точным значением.
     let _registry = lock_registry();

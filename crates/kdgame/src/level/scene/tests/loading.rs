@@ -1767,3 +1767,32 @@ fn the_movie_frame_layer_keeps_its_bytes_and_reuses_an_unchanged_picture() {
         &changed.textures[0].image
     ));
 }
+
+/// Удержанный HD-кадр загрузки на уровне: вписан во всё окно нецелым множителем 4:3 (родной размер ему не нужен) и уменьшен до размера вьюпорта, а не отдан 3200×2400.
+#[test]
+fn the_held_hd_loading_frame_is_reduced_to_the_fitted_viewport() {
+    use skin_ui::scene::CanvasPresentation as P;
+    let mut canvas = Canvas::with_scale(800, 600, 4);
+    canvas.fill(0xFF80_4020);
+    for mode in [P::Native, P::Letterbox] {
+        let frame = gpu_scene::loading_frame_ui_in(mode, &canvas, 1920, 1080, 1);
+        assert_eq!(frame.quads.len(), 1);
+        assert_eq!(frame.quads[0].dst, [240, 0, 1680, 1080], "{mode:?}");
+        assert_eq!(
+            (
+                frame.textures[0].image.width,
+                frame.textures[0].image.height
+            ),
+            (1440, 1080)
+        );
+        assert_eq!(
+            &frame.textures[0].image.rgba[..4],
+            &[0x80, 0x40, 0x20, 0xFF]
+        );
+    }
+    // Размытые поля — отдельный первый quad на всё окно, чёткий кадр вторым.
+    let frame = gpu_scene::loading_frame_ui_in(P::NativeBlurred(100), &canvas, 1920, 1080, 1);
+    assert_eq!(frame.quads.len(), 2);
+    assert_eq!(frame.quads[0].dst, [0, 0, 1920, 1080]);
+    assert_eq!(frame.quads[1].dst, [240, 0, 1680, 1080]);
+}

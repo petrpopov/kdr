@@ -347,9 +347,10 @@ impl LoadingScreen {
     fn draw_base(&self, canvas: &mut Canvas) {
         {
             let base = self.base.borrow();
-            if let Some(base) = base.as_ref().filter(|base| {
-                (base.w, base.h, base.scale) == (canvas.w, canvas.h, canvas.scale)
-            }) {
+            if let Some(base) = base
+                .as_ref()
+                .filter(|base| (base.w, base.h, base.scale) == (canvas.w, canvas.h, canvas.scale))
+            {
                 canvas.px.copy_from_slice(&base.px);
                 return;
             }
@@ -500,9 +501,10 @@ pub fn with_loading_screen_held<T>(
             None
         }
     };
-    let mut canvas = screen
-        .as_ref()
-        .map_or_else(|| Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT), LoadingScreen::new_frame);
+    let mut canvas = screen.as_ref().map_or_else(
+        || Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT),
+        LoadingScreen::new_frame,
+    );
     let interval = if canvas.scale > 1 {
         PRESENT_INTERVAL_HD
     } else {

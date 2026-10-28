@@ -1291,6 +1291,71 @@ mod vfs_order_tests {
         assert_eq!(a.read_bytes("x/m.txt").unwrap(), b"moved\n");
     }
 
+    /// HD-слой: файл ищется по имени игры (регистр и `\\` не важны), `common/` виден всем, каталог чужой игры и служебные `._*` (macOS на exFAT) нет; в общий индекс HD-файл не попадает, оригинал читается как раньше.
+    #[test]
+    fn hd_pictures_are_found_by_game_and_stay_out_of_the_general_index() {
+        let root = TempRoot::new("hd");
+        root.file("Maps/h_house.mllev", b"L");
+        root.file("Pictures/Interface/Loading/loading_03.tga", b"orig");
+        root.file(
+            "kdrport_hd/kdr/Pictures/Interface/Loading/loading_03.tga",
+            b"hd",
+        );
+        root.file(
+            "kdrport_hd/kdr/Pictures/Interface/Loading/._loading_04.tga",
+            b"junk",
+        );
+        root.file("kdrport_hd/vz/Pictures/Interface/other.tga", b"vz");
+        root.file("kdrport_hd/common/Pictures/Interface/c.tga", b"common");
+        let a = Assets::with_mod(root.0.clone(), "");
+        assert_eq!(a.game(), options::GameKind::KdrRemaster);
+        let hd = a
+            .hd_picture("pictures\\INTERFACE/loading/Loading_03.tga")
+            .expect("hd");
+        assert_eq!(std::fs::read(hd).unwrap(), b"hd");
+        assert!(a.hd_picture("Pictures/Interface/c.tga").is_some(), "common");
+        assert!(
+            a.hd_picture("Pictures/Interface/other.tga").is_none(),
+            "чужая игра"
+        );
+        assert!(
+            a.hd_picture("Pictures/Interface/Loading/._loading_04.tga")
+                .is_none(),
+            "служебный файл macOS"
+        );
+        assert_eq!(
+            a.read_bytes("pictures/interface/loading/loading_03.tga")
+                .unwrap(),
+            b"orig",
+            "общий индекс отдаёт оригинал"
+        );
+        assert_eq!(
+            std::fs::read(a.asset("Pictures/Interface/Loading/loading_03.tga")).unwrap(),
+            b"orig"
+        );
+    }
+
+    /// Поставочный корень (`extra_update`): HD лежит рядом с его `kdrport_update`; каталог игры сильнее.
+    #[test]
+    fn hd_pictures_honour_the_shipped_root_and_the_game_dir_wins() {
+        let root = TempRoot::new("hd-extra");
+        root.file("Maps/h_house.mllev", b"L");
+        let extra = TempRoot::new("hd-extra-root");
+        extra.file("kdrport_hd/kdr/p/a.tga", b"shipped");
+        extra.file("kdrport_hd/kdr/p/b.tga", b"shipped");
+        root.file("kdrport_hd/kdr/p/b.tga", b"game");
+        let update = extra.0.join("kdrport_update");
+        let a = Assets::with_update_dirs(root.0.clone(), "", std::slice::from_ref(&update));
+        assert_eq!(
+            std::fs::read(a.hd_picture("p/a.tga").unwrap()).unwrap(),
+            b"shipped"
+        );
+        assert_eq!(
+            std::fs::read(a.hd_picture("p/b.tga").unwrap()).unwrap(),
+            b"game"
+        );
+    }
+
     /// Из `kdrport_update` подключаются `common/` и каталог СВОЕЙ игры; чужой каталог и файлы прямо в корне (раскладка до разделения) не видны. Своя игра сильнее `common/`.
     #[test]
     fn only_common_and_the_own_game_update_dirs_are_read() {

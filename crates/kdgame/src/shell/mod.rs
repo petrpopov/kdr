@@ -38,7 +38,42 @@ pub(crate) fn load_picture_hd(
     assets: &crate::data::vfs::Assets,
     logical: &str,
 ) -> Option<skin_ui::raster::Canvas> {
-    if crate::core::config::registry_flag(crate::core::config::HD_ART_KEY) {
+    load_picture_hd_with(assets, logical, hd_art_enabled())
+}
+
+/// Включена ли опция HD-картинок ([`crate::core::config::HD_ART_KEY`]).
+fn hd_art_enabled() -> bool {
+    #[cfg(test)]
+    if let Some(forced) = HD_ART_FORCED.with(std::cell::Cell::get) {
+        return forced;
+    }
+    crate::core::config::registry_flag(crate::core::config::HD_ART_KEY)
+}
+
+#[cfg(test)]
+thread_local! {
+    static HD_ART_FORCED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Только для тестов: на время жизни стража опция HD-картинок в ЭТОМ потоке принудительно `enabled` (тесты по настоящим данным не должны зависеть от того, лежит ли у машины `kdrport_hd/`).
+#[cfg(test)]
+pub(crate) fn force_hd_art(enabled: bool) -> impl Drop {
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HD_ART_FORCED.with(|cell| cell.set(self.0));
+        }
+    }
+    Restore(HD_ART_FORCED.with(|cell| cell.replace(Some(enabled))))
+}
+
+/// [`load_picture_hd`] с явным значением опции: чтение реестра — отдельный шаг, чтобы проверка не зависела от настроек машины.
+pub(crate) fn load_picture_hd_with(
+    assets: &crate::data::vfs::Assets,
+    logical: &str,
+    enabled: bool,
+) -> Option<skin_ui::raster::Canvas> {
+    if enabled {
         if let Some(hd) = load_hd_checked(assets, logical) {
             return Some(hd);
         }
@@ -59,7 +94,10 @@ fn load_hd_checked(
     {
         Ok(canvas) => canvas,
         Err(error) => {
-            eprintln!("kdrport hd: {} не читается ({error}); берётся оригинал", path.display());
+            eprintln!(
+                "kdrport hd: {} не читается ({error}); берётся оригинал",
+                path.display()
+            );
             return None;
         }
     };
@@ -85,4 +123,86 @@ fn load_hd_checked(
 pub(crate) fn load_screen(assets: &crate::data::vfs::Assets, name: &str) -> Option<menu::Screen> {
     let bytes = std::fs::read(assets.screen_file(name)).ok()?;
     menu::Screen::parse_bytes(&format!("{name}.txt"), &bytes).ok()
+}
+
+#[cfg(test)]
+mod hd_picture_tests {
+    use super::*;
+    use crate::data::vfs::Assets;
+
+    /// Несжатый 32-битный TGA (верхний левый угол, настоящая альфа), весь одним цветом.
+    fn tga(width: u16, height: u16, argb: u32) -> Vec<u8> {
+        let mut bytes = vec![0u8; 18];
+        bytes[2] = 2;
+        bytes[12..14].copy_from_slice(&width.to_le_bytes());
+        bytes[14..16].copy_from_slice(&height.to_le_bytes());
+        bytes[16] = 32;
+        bytes[17] = 0x28;
+        for _ in 0..u32::from(width) * u32::from(height) {
+            bytes.extend_from_slice(&argb.to_le_bytes());
+        }
+        bytes
+    }
+
+    struct Root(std::path::PathBuf);
+    impl Root {
+        fn new(tag: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("kdr-hd-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(path.join("Data")).unwrap();
+            std::fs::create_dir_all(path.join("Maps")).unwrap();
+            std::fs::write(path.join("Maps/h_house.mllev"), b"L").unwrap();
+            Self(path)
+        }
+        fn file(&self, rel: &str, bytes: &[u8]) {
+            let path = self.0.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+    }
+    impl Drop for Root {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const NAME: &str = "Pictures/Interface/Loading/loading_03.tga";
+    const HD_NAME: &str = "kdrport_hd/kdr/pictures/interface/loading/loading_03.tga";
+
+    /// HD-файл ровно в 4 раза больше оригинала приходит холстом с множителем 4 и настоящей альфой (голубой ключ к нему не применяется); оригинал остаётся как был.
+    #[test]
+    fn an_exact_four_times_file_comes_back_as_an_hd_canvas() {
+        let root = Root::new("ok");
+        root.file(NAME, &tga(8, 6, 0xFF11_2233));
+        // Голубой пиксель в HD-файле остаётся голубым и непрозрачным; полупрозрачный пиксель сохраняет альфу.
+        let mut hd = tga(32, 24, 0x80AA_BBCC);
+        hd[18..22].copy_from_slice(&0xFF00_FFFFu32.to_le_bytes());
+        root.file(HD_NAME, &hd);
+        let assets = Assets::with_mod(root.0.clone(), "");
+        let canvas = load_picture_hd_with(&assets, NAME, true).expect("картинка");
+        assert_eq!((canvas.w, canvas.h, canvas.scale), (32, 24, 4));
+        assert_eq!((canvas.logical_w(), canvas.logical_h()), (8, 6));
+        assert_eq!(canvas.px[0], 0xFF00_FFFF, "ключа в HD нет");
+        assert_eq!(canvas.px[1], 0x80AA_BBCC, "альфа настоящая");
+        let original = load_picture(&assets, NAME).expect("оригинал");
+        assert_eq!((original.w, original.h, original.scale), (8, 6, 1));
+    }
+
+    /// Опция выключена, файла нет или размер не ровно 4× — молча (с предупреждением в журнале) оригинал.
+    #[test]
+    fn a_missing_wrong_sized_or_disabled_hd_file_falls_back_to_the_original() {
+        let root = Root::new("fallback");
+        root.file(NAME, &tga(8, 6, 0xFF11_2233));
+        let assets = Assets::with_mod(root.0.clone(), "");
+        assert_eq!(load_picture_hd_with(&assets, NAME, true).unwrap().scale, 1);
+        root.file(HD_NAME, &tga(16, 12, 0xFF44_5566));
+        let assets = Assets::with_mod(root.0.clone(), "");
+        let canvas = load_picture_hd_with(&assets, NAME, true).unwrap();
+        assert_eq!((canvas.w, canvas.scale), (8, 1), "2x вместо 4x: оригинал");
+        root.file(HD_NAME, &tga(32, 24, 0xFF44_5566));
+        let assets = Assets::with_mod(root.0.clone(), "");
+        let canvas = load_picture_hd_with(&assets, NAME, false).unwrap();
+        assert_eq!((canvas.w, canvas.scale), (8, 1), "опция выключена");
+        assert_eq!(load_picture_hd_with(&assets, NAME, true).unwrap().scale, 4);
+    }
 }
