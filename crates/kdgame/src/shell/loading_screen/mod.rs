@@ -39,7 +39,7 @@ use crate::level::scene::{
 use crate::logic::levels::LevelTable;
 use crate::model::font::Font;
 use crate::model::text::{layout_paragraph, HAlign, Paragraph, VAlign};
-use skin_ui::raster::Canvas;
+use skin_ui::raster::{Canvas, ClipRect};
 use skin_ui::scene::{Presenter, Scene, SceneCmd, SceneCtx, SceneNode};
 use std::any::Any;
 use std::rc::Rc;
@@ -127,9 +127,15 @@ pub fn loading_pictures(assets: &Assets) -> (Vec<String>, Vec<String>) {
 /// ОТСТУПЛЕНИЕ: в оригинале картинку кладёт `sub_492DF0` как побочный эффект ПЕРЕСОЗДАНИЯ УСТРОЙСТВА при переходе из режима меню (жёсткие 800×600) в режим игры (`system.video.width/height`) `{ДИЗ, единственный вызывающий — `sub_48E250`}`; порт живёт в одном окне и устройство не пересоздаёт — рисует ту же картинку на том же шве ПО РЕШЕНИЮ ПОРТА.
 #[must_use]
 pub fn stand_by_frame(assets: &Assets) -> Canvas {
-    let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
+    let hourglass = crate::shell::load_picture_hd(assets, HOURGLASS);
+    // Холст того же множителя, что у картинки: HD-песочные часы дают HD-кадр, координаты остаются логическими.
+    let mut canvas = Canvas::with_scale(
+        CANVAS_WIDTH,
+        CANVAS_HEIGHT,
+        hourglass.as_ref().map_or(1, |picture| picture.scale),
+    );
     canvas.fill(CLEAR_COLOR);
-    if let Some(hourglass) = crate::shell::load_picture(assets, HOURGLASS) {
+    if let Some(hourglass) = hourglass {
         let x = (CANVAS_WIDTH as i32 - HOURGLASS_WIDTH) / 2;
         let y = (CANVAS_HEIGHT as i32 - HOURGLASS_HEIGHT) / 2;
         canvas.blit_alpha(&hourglass, x, y);
@@ -158,6 +164,8 @@ pub struct LoadingScreen {
     value: f32,
     /// Текст виджета `title`; стартово пуст — `vtable+164(0x6820FC)` `{ДИЗ 0x474755}`.
     status: String,
+    /// Фон, уже лежащий на очищенном холсте: HD-кадр (3200×2400) перерисовывается на каждый тик полосы, а фон между тиками не меняется. Строится первым [`LoadingScreen::render_into`] и пересобирается, если размер холста другой.
+    base: std::cell::RefCell<Option<Canvas>>,
 }
 
 impl LoadingScreen {
@@ -183,9 +191,9 @@ impl LoadingScreen {
             .unwrap_or_default();
         let level_name = level_display_name(assets, level);
         Ok(LoadingScreen {
-            background: crate::shell::load_picture(assets, &background_logical),
+            background: crate::shell::load_picture_hd(assets, &background_logical),
             background_logical,
-            fill: crate::shell::load_picture(assets, &fill_logical),
+            fill: crate::shell::load_picture_hd(assets, &fill_logical),
             fill_logical,
             font: load_font(assets, TITLE_FONT),
             rect,
@@ -194,6 +202,7 @@ impl LoadingScreen {
             level_name,
             value: 0.0,
             status: String::new(),
+            base: std::cell::RefCell::new(None),
         })
     }
 
@@ -218,6 +227,7 @@ impl LoadingScreen {
             level_name,
             value: 0.0,
             status: String::new(),
+            base: std::cell::RefCell::new(None),
         }
     }
 
@@ -226,6 +236,7 @@ impl LoadingScreen {
     pub fn set_pictures(&mut self, background: Option<Canvas>, fill: Option<Canvas>) {
         self.background = background;
         self.fill = fill;
+        *self.base.borrow_mut() = None;
     }
 
     #[cfg(test)]
@@ -307,26 +318,48 @@ impl LoadingScreen {
         fill_width(self.rect, self.value)
     }
 
+    /// Пустой холст кадра: логические 800×600, множитель — у фона (HD-фон даёт HD-кадр, иначе обычный).
+    #[must_use]
+    pub fn new_frame(&self) -> Canvas {
+        let scale = self.background.as_ref().map_or(1, |picture| picture.scale);
+        Canvas::with_scale(CANVAS_WIDTH, CANVAS_HEIGHT, scale)
+    }
+
     /// Готовый кадр 800×600 — фон, заливка, текст.
     #[must_use]
     #[cfg(test)]
     pub fn render(&self) -> Canvas {
-        let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
+        let mut canvas = self.new_frame();
         self.render_into(&mut canvas);
         canvas
     }
 
-    /// То же поверх чужого холста: сначала `Clear` чёрным, как оригинал перед каждым `Present`.
+    /// То же поверх чужого холста (любого множителя; координаты логические): сначала `Clear` чёрным, как оригинал перед каждым `Present`.
     pub fn render_into(&self, canvas: &mut Canvas) {
+        self.draw_base(canvas);
+        if let Some(fill) = &self.fill {
+            blit_bar(canvas, fill, self.rect, self.fill_right());
+        }
+        self.draw_status(canvas);
+    }
+
+    /// Очищенный холст с фоном: из кэша, если он того же размера и множителя, иначе строится (и кладётся в кэш).
+    fn draw_base(&self, canvas: &mut Canvas) {
+        {
+            let base = self.base.borrow();
+            if let Some(base) = base.as_ref().filter(|base| {
+                (base.w, base.h, base.scale) == (canvas.w, canvas.h, canvas.scale)
+            }) {
+                canvas.px.copy_from_slice(&base.px);
+                return;
+            }
+        }
         canvas.fill(CLEAR_COLOR);
         if let Some(background) = &self.background {
             // `blit_alpha`: у картинки уже стоит ключ прозрачности, `blit_opaque` протащил бы голубой (он не смотрит альфу).
             canvas.blit_alpha(background, 0, 0);
         }
-        if let Some(fill) = &self.fill {
-            blit_bar(canvas, fill, self.rect, self.fill_right());
-        }
-        self.draw_status(canvas);
+        *self.base.borrow_mut() = Some(canvas.clone());
     }
 
     /// Строка статуса — движковой раскладкой (`sub_4C0C50` = [`layout_paragraph`]) в прямоугольнике полосы. Выравнивание `hcenter|vcenter` — {ВЫВОД ПОРТА}: UNRESOLVED-2 разбора (что кладёт в текстовый виджет слот `+188`, аргумент `12`, есть ли обрезка/перенос) дизассемблер не снимал; порт центрирует, потому что коробка высотой в одну строку (17 пикселей), и левый край упёрся бы в край заливки.
@@ -355,16 +388,23 @@ impl LoadingScreen {
             height as u32,
             0,
         );
-        draw_paragraph(
-            canvas,
-            font,
-            &paragraph,
-            self.rect.left,
-            self.rect.top,
-            height,
-            0,
-            TITLE_COLOR,
-        );
+        if canvas.scale <= 1 {
+            draw_paragraph(
+                canvas,
+                font,
+                &paragraph,
+                self.rect.left,
+                self.rect.top,
+                height,
+                0,
+                TITLE_COLOR,
+            );
+            return;
+        }
+        // Шрифт растровый, один размер (HD-шрифтов пока нет): текст рисуется в 1× на прозрачный лист размером с коробку и увеличивается на HD-холст «ближайшим».
+        let mut text = Canvas::new(width as u32, height as u32);
+        draw_paragraph(&mut text, font, &paragraph, 0, 0, height, 0, TITLE_COLOR);
+        canvas.blit_alpha(&text, self.rect.left, self.rect.top);
     }
 }
 
@@ -394,6 +434,9 @@ pub fn loading_presentation(
 
 /// Не чаще одного Present за это время: поверхность с vsync всё равно показывает кадр раз в ~16 мс, остальные тики полосы стоили только ожидания.
 const PRESENT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
+
+/// Для HD-кадра (3200×2400) сборка, уменьшение и заливка в видеопамять стоят заметно дороже; показ реже, чтобы они не съедали саму загрузку.
+const PRESENT_INTERVAL_HD: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Кадр загрузки на экран способом [`loading_viewport_mode`].
 fn present_loading(presenter: &mut (dyn Presenter + '_), canvas: &Canvas) {
@@ -457,7 +500,14 @@ pub fn with_loading_screen_held<T>(
             None
         }
     };
-    let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
+    let mut canvas = screen
+        .as_ref()
+        .map_or_else(|| Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT), LoadingScreen::new_frame);
+    let interval = if canvas.scale > 1 {
+        PRESENT_INTERVAL_HD
+    } else {
+        PRESENT_INTERVAL
+    };
     // Когда показан последний кадр; `None` — ещё ни одного (первый тик показывается всегда).
     let mut last_present: Option<std::time::Instant> = None;
     let result = {
@@ -471,7 +521,7 @@ pub fn with_loading_screen_held<T>(
             }
             if let Some(presenter) = present.as_deref_mut() {
                 let now = std::time::Instant::now();
-                if last_present.is_none_or(|t| now.duration_since(t) >= PRESENT_INTERVAL) {
+                if last_present.is_none_or(|t| now.duration_since(t) >= interval) {
                     screen.render_into(&mut canvas);
                     present_loading(&mut *presenter, &canvas);
                     last_present = Some(now);
@@ -748,22 +798,15 @@ pub(crate) fn load_font(assets: &Assets, name: &str) -> Option<Font> {
 }
 
 /// Заливка полосы: картинка в левом верхнем углу прямоугольника, обрезка по `right` ([`fill_width`]) и по низу: шипнутая `progress_00.tga` `601×19`, прямоугольник `600×17`, лишнее в оригинале съедает виджет-обёртка (`image` внутри `progress`).
+/// Координаты логические: заливка любого множителя ложится на холст любого множителя ([`Canvas::blit_alpha_clip`]).
 fn blit_bar(canvas: &mut Canvas, fill: &Canvas, rect: ProgressRect, right: i32) {
-    for row in 0..fill.h {
-        let y = rect.top + row as i32;
-        if y < rect.top || y >= rect.bottom || y < 0 || y >= canvas.h as i32 {
-            continue;
-        }
-        for column in 0..fill.w {
-            let x = rect.left + column as i32;
-            if x >= right || x >= rect.right || x < 0 || x >= canvas.w as i32 {
-                continue;
-            }
-            let source = fill.get(column, row);
-            let blended = skin_ui::raster::over(source, canvas.get(x as u32, y as u32));
-            canvas.px[(y as u32 * canvas.w + x as u32) as usize] = blended;
-        }
-    }
+    let clip = ClipRect {
+        left: rect.left,
+        top: rect.top,
+        right: right.min(rect.right),
+        bottom: rect.bottom,
+    };
+    canvas.blit_alpha_clip(fill, rect.left, rect.top, clip);
 }
 
 /// ≙ `sub_4B9F50` над растром: пройти строки абзаца и положить каждый глиф. Тот же вертикальный обход, что у `UiBuilder::paragraph`, с обоими сторожами: строка, чей верх дошёл до низа коробки, ЗАКАНЧИВАЕТ абзац, строка выше верха пропускается, но `y` двигает; разделяющий пробел рисует обход.

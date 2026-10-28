@@ -966,7 +966,20 @@ pub(in crate::level::scene) fn loading_frame_ui_in(
 ) -> crate::level::ui::UiFrame {
     let scale = ui_scale.max(1);
     let surface = (width * scale, height * scale);
-    let viewport = skin_ui::window::canvas_viewport(mode, surface, (canvas.w, canvas.h));
+    // HD-кадр: вьюпорт — тем же нецелым вписыванием, каким его показал презентер, а сам кадр сначала уменьшается до размера вьюпорта усреднением (интерфейсный слой выбирает ближайший пиксель, 3200×2400 дали бы алиасинг).
+    let viewport = skin_ui::window::canvas_viewport_scaled(
+        mode,
+        surface,
+        (canvas.logical_w(), canvas.logical_h()),
+        canvas.scale,
+    );
+    let reduced;
+    let canvas = if canvas.scale > 1 && viewport.width != 0 && viewport.height != 0 {
+        reduced = skin_ui::raster::downscale_area(canvas, viewport.width, viewport.height);
+        &reduced
+    } else {
+        canvas
+    };
     let to_ui = |pixels: u32| (pixels / scale) as i32;
     let mut frame = canvas_quad_ui(
         canvas,
