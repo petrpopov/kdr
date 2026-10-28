@@ -1378,6 +1378,7 @@ version = "0.1.0"
 dependencies = [
  "bink",
  "bytemuck",
+ "crc32fast",
  "fs2",
  "glam",
  "kdr_test_paths",

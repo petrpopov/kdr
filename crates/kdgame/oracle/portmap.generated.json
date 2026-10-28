@@ -17546,7 +17546,7 @@
   {
    "rva_fn": "sub_469750",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:703",
+   "at": "crates/kdgame/src/data/vfs.rs:746",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17557,7 +17557,7 @@
   {
    "rva_fn": "sub_46984E",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:703",
+   "at": "crates/kdgame/src/data/vfs.rs:746",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17568,7 +17568,7 @@
   {
    "rva_fn": "sub_4698EB",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:703",
+   "at": "crates/kdgame/src/data/vfs.rs:746",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -18375,7 +18375,7 @@
   {
    "rva_fn": "sub_46BF00",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:703",
+   "at": "crates/kdgame/src/data/vfs.rs:746",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -25978,7 +25978,7 @@
   {
    "rva_fn": "sub_48A730",
    "ours": "data::vfs::Assets::screen_file",
-   "at": "crates/kdgame/src/data/vfs.rs:316",
+   "at": "crates/kdgame/src/data/vfs.rs:339",
    "role": "Определение экрана `scripts/interface/<Name>.txt` — путь, который `sub_48A730` строит из собственного префикса `\"scripts/interface/\"` фабрики и суффикса `\".txt\"`. Разрешается через VFS-индекс, а не прямым соединением кат",
    "verified": "test",
    "wired": true,
@@ -30781,7 +30781,7 @@
   {
    "rva_fn": "sub_4AAE60",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:848",
+   "at": "crates/kdgame/src/data/vfs.rs:891",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30814,7 +30814,7 @@
   {
    "rva_fn": "sub_4AAF8F",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:848",
+   "at": "crates/kdgame/src/data/vfs.rs:891",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30825,7 +30825,7 @@
   {
    "rva_fn": "sub_4AAFA2",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:848",
+   "at": "crates/kdgame/src/data/vfs.rs:891",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30836,7 +30836,7 @@
   {
    "rva_fn": "sub_4AB005",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:848",
+   "at": "crates/kdgame/src/data/vfs.rs:891",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30847,7 +30847,7 @@
   {
    "rva_fn": "sub_4AB030",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:848",
+   "at": "crates/kdgame/src/data/vfs.rs:891",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30858,7 +30858,7 @@
   {
    "rva_fn": "sub_4AB4C0",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:695",
+   "at": "crates/kdgame/src/data/vfs.rs:738",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -30880,7 +30880,7 @@
   {
    "rva_fn": "sub_4AB920",
    "ours": "data::vfs::Assets::list_directory",
-   "at": "crates/kdgame/src/data/vfs.rs:438",
+   "at": "crates/kdgame/src/data/vfs.rs:481",
    "role": "≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не",
    "verified": "test",
    "wired": true,
@@ -30891,7 +30891,7 @@
   {
    "rva_fn": "sub_4AC820",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:695",
+   "at": "crates/kdgame/src/data/vfs.rs:738",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -33300,7 +33300,7 @@
   {
    "rva_fn": "sub_4B6C10",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:848",
+   "at": "crates/kdgame/src/data/vfs.rs:891",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33311,7 +33311,7 @@
   {
    "rva_fn": "sub_4B6D40",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:848",
+   "at": "crates/kdgame/src/data/vfs.rs:891",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33322,7 +33322,7 @@
   {
    "rva_fn": "sub_4B6EA0",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:848",
+   "at": "crates/kdgame/src/data/vfs.rs:891",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33652,7 +33652,7 @@
   {
    "rva_fn": "sub_4B89E0",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:327",
+   "at": "crates/kdgame/src/data/vfs.rs:350",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,
@@ -33707,7 +33707,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "data::vfs::Assets::font",
-   "at": "crates/kdgame/src/data/vfs.rs:327",
+   "at": "crates/kdgame/src/data/vfs.rs:350",
    "role": "`fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `\"fonts/\"` в `this+40` и `\".mlf\"` в `this+44`), `sub_4B9130` склеивает их вокруг имен",
    "verified": "test",
    "wired": true,

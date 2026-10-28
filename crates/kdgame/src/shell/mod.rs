@@ -87,6 +87,15 @@ fn load_hd_checked(
 ) -> Option<skin_ui::raster::Canvas> {
     let path = assets.hd_picture(logical)?;
     let original = std::fs::read(assets.asset(logical)).ok()?;
+    let crc = crc32fast::hash(&original);
+    if assets.hd_source_crc(logical) != Some(crc) {
+        eprintln!(
+            "kdrport hd: {} сделан не из того оригинала, который открывает игра (нет в описи {} или другая сумма); берётся оригинал",
+            path.display(),
+            crate::data::vfs::HD_MANIFEST_NAME
+        );
+        return None;
+    }
     let expected = skin_ui::tga::header_size(&original)?;
     let mut canvas = match std::fs::read(&path)
         .map_err(|error| error.to_string())
@@ -168,12 +177,20 @@ mod hd_picture_tests {
 
     const NAME: &str = "Pictures/Interface/Loading/loading_03.tga";
     const HD_NAME: &str = "kdrport_hd/kdr/pictures/interface/loading/loading_03.tga";
+    const MANIFEST: &str = "kdrport_hd/kdr/hd_manifest.txt";
+
+    /// Опись HD-слоя: HD-файл `NAME` сделан из оригинала `original`.
+    fn note(root: &Root, original: &[u8]) {
+        let line = format!("{:08x}\t{NAME}\n", crc32fast::hash(original));
+        root.file(MANIFEST, line.as_bytes());
+    }
 
     /// HD-файл ровно в 4 раза больше оригинала приходит холстом с множителем 4 и настоящей альфой (голубой ключ к нему не применяется); оригинал остаётся как был.
     #[test]
     fn an_exact_four_times_file_comes_back_as_an_hd_canvas() {
         let root = Root::new("ok");
         root.file(NAME, &tga(8, 6, 0xFF11_2233));
+        note(&root, &tga(8, 6, 0xFF11_2233));
         // Голубой пиксель в HD-файле остаётся голубым и непрозрачным; полупрозрачный пиксель сохраняет альфу.
         let mut hd = tga(32, 24, 0x80AA_BBCC);
         hd[18..22].copy_from_slice(&0xFF00_FFFFu32.to_le_bytes());
@@ -193,6 +210,7 @@ mod hd_picture_tests {
     fn a_missing_wrong_sized_or_disabled_hd_file_falls_back_to_the_original() {
         let root = Root::new("fallback");
         root.file(NAME, &tga(8, 6, 0xFF11_2233));
+        note(&root, &tga(8, 6, 0xFF11_2233));
         let assets = Assets::with_mod(root.0.clone(), "");
         assert_eq!(load_picture_hd_with(&assets, NAME, true).unwrap().scale, 1);
         root.file(HD_NAME, &tga(16, 12, 0xFF44_5566));
@@ -204,5 +222,33 @@ mod hd_picture_tests {
         let canvas = load_picture_hd_with(&assets, NAME, false).unwrap();
         assert_eq!((canvas.w, canvas.scale), (8, 1), "опция выключена");
         assert_eq!(load_picture_hd_with(&assets, NAME, true).unwrap().scale, 4);
+    }
+
+    /// Размер ровно 4×, но HD-файл сделан из ДРУГОГО оригинала (нет в описи или другая сумма) — оригинал: рамка меню ремастера (`kdr_scripts`) того же размера, что рамка ВЗ, и проверка размера её не отличала.
+    #[test]
+    fn an_hd_file_made_from_another_original_is_ignored() {
+        let root = Root::new("crc");
+        root.file(NAME, &tga(8, 6, 0xFF11_2233));
+        root.file(HD_NAME, &tga(32, 24, 0xFF44_5566));
+        let assets = Assets::with_mod(root.0.clone(), "");
+        assert_eq!(
+            load_picture_hd_with(&assets, NAME, true).unwrap().scale,
+            1,
+            "нет описи"
+        );
+        note(&root, &tga(8, 6, 0xFF99_9999));
+        let assets = Assets::with_mod(root.0.clone(), "");
+        assert_eq!(
+            load_picture_hd_with(&assets, NAME, true).unwrap().scale,
+            1,
+            "чужая сумма"
+        );
+        note(&root, &tga(8, 6, 0xFF11_2233));
+        let assets = Assets::with_mod(root.0.clone(), "");
+        assert_eq!(
+            load_picture_hd_with(&assets, NAME, true).unwrap().scale,
+            4,
+            "сумма совпала"
+        );
     }
 }

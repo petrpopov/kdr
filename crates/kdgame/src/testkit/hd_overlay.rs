@@ -42,10 +42,10 @@ impl HdOverlay {
 
     /// Кладёт HD-версию картинки `logical`: оригинал из `assets`, каждый пиксель — блок `HD_SCALE`×`HD_SCALE`. `false` — оригинала нет или он не читается.
     pub fn add(&self, assets: &Assets, logical: &str) -> bool {
-        let Some(original) = std::fs::read(assets.asset(logical))
-            .ok()
-            .and_then(|bytes| skin_ui::tga::decode_picture(&bytes).ok())
-        else {
+        let Ok(source) = std::fs::read(assets.asset(logical)) else {
+            return false;
+        };
+        let Ok(original) = skin_ui::tga::decode_picture(&source) else {
             return false;
         };
         let k = crate::shell::HD_SCALE;
@@ -66,8 +66,24 @@ impl HdOverlay {
         let path = self.root.join("kdrport_hd/common").join(logical);
         std::fs::create_dir_all(path.parent().expect("родитель")).expect("каталог");
         std::fs::write(path, bytes).expect("запись");
+        self.note_source(logical, &source);
         self.written.set(self.written.get() + 1);
         true
+    }
+
+    /// Строка описи HD-слоя ([`crate::data::vfs::HD_MANIFEST_NAME`]): из какого оригинала сделан HD-файл `logical`.
+    pub fn note_source(&self, logical: &str, original: &[u8]) {
+        use std::io::Write as _;
+        let path = self
+            .root
+            .join("kdrport_hd/common")
+            .join(crate::data::vfs::HD_MANIFEST_NAME);
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .expect("опись");
+        writeln!(file, "{:08x}\t{logical}", crc32fast::hash(original)).expect("опись");
     }
 
     /// Кладёт HD-версии всех картинок листа `Scripts/interface/<screen>.txt`.

@@ -9,12 +9,17 @@
 Сверка: HD уменьшается обратно в 4 раза и сравнивается с оригиналом (PSNR по
 непрозрачным пикселям); ниже порога — в отчёт «посмотреть глазами».
 
-    python3 tools/hd/upscale.py <корень исходников> <корень вывода> [--model M] [--only ПОДСТРОКА]
+    cargo run -p kdgame --release --example hd_sources -- <папка игры> > list.tsv
+    python3 tools/hd/upscale.py list.tsv <папка игры>/kdrport_hd [--model M] [--only ПОДСТРОКА]
 
-Корень исходников — распакованное дерево игры (`Pictures/...`); вывод кладётся с теми же
-относительными путями, например в `$KDR_REMASTER_DIR/kdrport_hd/kdr`.
+Список — какие файлы игра РЕАЛЬНО открывает (VFS порта: все паки, обновления, перевод 1.8);
+собирать исходники из распакованных паков вручную нельзя (рамка меню ремастера лежит в
+`kdr_scripts` и перекрывает рамку ВЗ того же размера). Вывод — `<корень>/<игра>/<логическое имя>`
+и опись `<корень>/<игра>/hd_manifest.txt` (`crc32 оригинала<TAB>логическое имя`): порт берёт
+HD-файл, только если сумма оригинала, который он открывает, совпала. Файл с той же суммой в описи
+и готовым выводом пропускается — повторный прогон делает только новое и изменившееся.
 """
-import argparse, subprocess, sys, tempfile
+import argparse, subprocess, sys, tempfile, zlib
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -61,46 +66,75 @@ def psnr(a, b, mask):
     return 99.0 if d.size == 0 or d.mean() == 0 else 10 * np.log10(255 ** 2 / d.mean())
 
 
+def read_manifest(path):
+    out = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            crc, _, logical = line.partition("\t")
+            if logical:
+                out[logical] = crc
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("src", type=Path)
-    ap.add_argument("dst", type=Path)
+    ap.add_argument("list", type=Path, help="вывод примера hd_sources")
+    ap.add_argument("dst", type=Path, help="корень kdrport_hd")
     ap.add_argument("--model", default="remacri-4x")
-    ap.add_argument("--only", default="", help="подстрока относительного пути (без регистра)")
+    ap.add_argument("--only", default="", help="подстрока логического имени (без регистра)")
     args = ap.parse_args()
 
-    files = sorted(p for p in args.src.rglob("*") if p.suffix.lower() == ".tga"
-                   and args.only.lower() in str(p.relative_to(args.src)).lower())
-    if not files:
-        sys.exit("нет файлов")
+    lines = args.list.read_text().splitlines()
+    assert lines[0].startswith("# "), "первая строка списка — # <игра>"
+    root = args.dst / lines[0][2:].strip()
+    manifest_path = root / "hd_manifest.txt"
+    manifest = read_manifest(manifest_path)
+    todo = []
+    for line in lines[1:]:
+        logical, _, src = line.partition("\t")
+        if args.only.lower() not in logical.lower():
+            continue
+        crc = f"{zlib.crc32(Path(src).read_bytes()):08x}"
+        if manifest.get(logical) == crc and (root / logical).exists():
+            continue
+        todo.append((logical, Path(src), crc))
+    print(f"{root}: к обработке {len(todo)} из {len(lines) - 1}")
+    if not todo:
+        return
     tmp = Path(tempfile.mkdtemp())
     ins, outs = tmp / "in", tmp / "out"
     ins.mkdir(); outs.mkdir()
     meta = {}
-    for i, f in enumerate(files):
-        rgb, alpha = load(f)
+    for i, (logical, src, crc) in enumerate(todo):
+        try:
+            rgb, alpha = load(src)
+        except Exception as error:
+            print(f"  не читается: {logical} ({error})")
+            continue
         Image.fromarray(bleed(rgb, alpha).round().clip(0, 255).astype(np.uint8)).save(ins / f"{i}.png")
-        meta[i] = (f, rgb, alpha)
-    # один запуск на весь каталог: модель грузится один раз
+        meta[i] = (logical, crc, rgb, alpha)
+    # один запуск на весь список: модель грузится один раз
     subprocess.run([str(UPSCAYL / "bin/upscayl-bin"), "-i", str(ins), "-o", str(outs),
                     "-m", str(UPSCAYL / "models"), "-n", args.model, "-s", str(K), "-f", "png"],
                    check=True, capture_output=True)
     bad = []
-    for i, (f, rgb, alpha) in meta.items():
+    for i, (logical, crc, rgb, alpha) in meta.items():
         h, w = alpha.shape
         hd = np.array(Image.open(outs / f"{i}.png").convert("RGB"))
-        assert hd.shape[:2] == (h * K, w * K), (f, hd.shape)
+        assert hd.shape[:2] == (h * K, w * K), (logical, hd.shape)
         a_hd = np.array(Image.fromarray(alpha).resize((w * K, h * K), Image.LANCZOS))
-        out = args.dst / f.relative_to(args.src)
+        out = root / logical
         out.parent.mkdir(parents=True, exist_ok=True)
         Image.fromarray(np.dstack([hd, a_hd]), "RGBA").save(out, compression="tga_rle")
+        manifest[logical] = crc
         back = np.array(Image.fromarray(hd).resize((w, h), Image.BOX)).astype(np.float32)
         score = psnr(back, rgb, alpha > 0)
         if score < SUSPICIOUS_PSNR:
-            bad.append((score, f.relative_to(args.src)))
-    print(f"готово: {len(files)} файлов → {args.dst} (модель {args.model})")
-    for score, rel in sorted(bad):
-        print(f"  посмотреть глазами: {rel} (PSNR {score:.1f})")
+            bad.append((score, logical))
+    manifest_path.write_text("".join(f"{crc}\t{logical}\n" for logical, crc in sorted(manifest.items())))
+    print(f"готово: {len(meta)} файлов (модель {args.model})")
+    for score, logical in sorted(bad):
+        print(f"  посмотреть глазами: {logical} (PSNR {score:.1f})")
 
 
 if __name__ == "__main__":

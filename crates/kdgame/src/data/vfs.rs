@@ -45,6 +45,9 @@ fn update_layers(
 /// Каталог HD-картинок интерфейса: подкаталоги по играм — те же, что у `kdrport_update` ([`options::game_kind::GameKind::update_subdirs`]), пути внутри — как в игре. В общий индекс эти файлы НЕ входят (HD-файл подменил бы оригинал везде, с неправильным размером): искать их можно только через [`Assets::hd_picture`].
 pub const HD_DIR_NAME: &str = options::paths::HD_SUBDIR;
 
+/// Опись в корне каждого каталога HD-слоя: строки `crc32<TAB>логическое имя` — контрольная сумма ОРИГИНАЛА, из которого сделан HD-файл (пишет `tools/hd/upscale.py`). HD-файл без записи или с другой суммой не берётся: одинаковый размер не доказывает, что картинка та же (рамка меню ремастера лежит в `kdr_scripts` и перекрывает рамку ВЗ того же размера; мод может подменить картинку так же).
+pub const HD_MANIFEST_NAME: &str = "hd_manifest.txt";
+
 /// Каталоги HD-картинок по возрастанию приоритета: для каждого корня поставки (рядом с каждым `kdrport_update` из `extra_update` лежит одноимённый по смыслу `kdrport_hd`), затем `<игра>/kdrport_hd` — подкаталоги игры. Существование не проверяется.
 fn hd_layers(
     extra_update: &[PathBuf],
@@ -59,6 +62,21 @@ fn hd_layers(
         .collect()
 }
 
+/// Опись одного каталога HD-слоя в `into`. Нет файла — ничего; кривые строки пропускаются.
+fn read_hd_manifest(dir: &Path, into: &mut HashMap<String, u32>) {
+    let Ok(text) = fs::read_to_string(dir.join(HD_MANIFEST_NAME)) else {
+        return;
+    };
+    for line in text.lines() {
+        let Some((crc, logical)) = line.split_once('\t') else {
+            continue;
+        };
+        if let Ok(crc) = u32::from_str_radix(crc.trim(), 16) {
+            into.insert(normalize_logical(logical.trim()), crc);
+        }
+    }
+}
+
 /// Шипнутая раскладка данных игры под установкой ParadiseCrackedRemaster.
 pub struct Assets {
     pub base: PathBuf,
@@ -68,6 +86,8 @@ pub struct Assets {
     index: HashMap<String, Source>,
     /// HD-картинки интерфейса (`kdrport_hd/<игра>/...`) по логическим именам ([`normalize_logical`]); НЕ часть `index`.
     hd: HashMap<String, PathBuf>,
+    /// Контрольные суммы оригиналов из описей HD-слоя ([`HD_MANIFEST_NAME`]); поздний слой перекрывает ранний.
+    hd_sources: HashMap<String, u32>,
     /// Корень материализованных записей паков (см. модуль).
     cache_dir: PathBuf,
     missing_texture_diagnostics: Mutex<BTreeSet<String>>,
@@ -208,8 +228,10 @@ impl Assets {
         let above: HashSet<String> = upper.keys().cloned().collect();
         index.extend(upper);
         let mut hd_index = HashMap::new();
+        let mut hd_sources = HashMap::new();
         for dir in hd_layers(extra_update, &base, detection.kind) {
             walk_disk_root(&dir, &dir, &mut hd_index);
+            read_hd_manifest(&dir, &mut hd_sources);
         }
         let hd = hd_index
             .into_iter()
@@ -224,6 +246,7 @@ impl Assets {
             system,
             index,
             hd,
+            hd_sources,
             cache_dir,
             missing_texture_diagnostics: Mutex::new(BTreeSet::new()),
             texture_fallback_diagnostics: Mutex::new(BTreeMap::new()),
@@ -341,6 +364,26 @@ impl Assets {
     #[must_use]
     pub fn hd_picture(&self, logical: &str) -> Option<PathBuf> {
         self.hd.get(&normalize_logical(logical)).cloned()
+    }
+
+    /// Контрольная сумма оригинала, из которого сделан HD-файл `logical`, по описи HD-слоя ([`HD_MANIFEST_NAME`]).
+    #[must_use]
+    pub fn hd_source_crc(&self, logical: &str) -> Option<u32> {
+        self.hd_sources.get(&normalize_logical(logical)).copied()
+    }
+
+    /// Все логические имена индекса под `prefix` на любой глубине, по алфавиту (в отличие от [`Self::list_directory`], который берёт один уровень). Для инструментов: какие файлы игра реально открывает.
+    #[must_use]
+    pub fn logical_names_under(&self, prefix: &str) -> Vec<String> {
+        let prefix = format!("{}/", normalize_logical(prefix));
+        let mut paths: Vec<String> = self
+            .index
+            .keys()
+            .filter(|path| path.starts_with(&prefix))
+            .cloned()
+            .collect();
+        paths.sort_unstable();
+        paths
     }
 
     fn path_of(&self, normalized: &str, source: Source) -> PathBuf {

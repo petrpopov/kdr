@@ -11,6 +11,7 @@ description = "KDR — cross-platform reimplementation of kdgame.exe (the engine
 doctest = false
 
 [dependencies]
+crc32fast.workspace = true
 skin_ui = { path = "../skin_ui" }
 # Ролики (`data::clip`): исходные `.bik` — декодер `bink`.
 bink = { path = "../bink" }

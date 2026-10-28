@@ -28,7 +28,7 @@ fn each_game_draws_its_version_line_and_the_port_link() {
         let dir = root.display().to_string();
         let assets = Rc::new(Assets::with_mod(root.clone(), ""));
         assert_eq!(assets.game(), *game, "{dir}");
-        let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
+        let menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
         assert_eq!(menu.active_form(), "MainMenu", "{dir}");
         // Строки оригинала (снимки экранов): у ВЗ «Ver. 1.64.000», у доремастера «Ver. 1.0x РЕМАСТЕР
         // …», у ремастера строки нет — номер нарисован на фоне.
