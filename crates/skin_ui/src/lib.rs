@@ -15,6 +15,7 @@ pub mod frame_limiter;
 pub mod frame_shots;
 pub mod frame_target;
 pub mod loop_stats;
+pub mod pointer_edge;
 pub mod raster;
 pub mod scene;
 pub mod shape;

@@ -409,6 +409,7 @@ pub fn run_scenes<S: SoundPlayer>(
         occluded: occlusion_override == Some(true),
         occlusion_override,
         cursor_applied: None,
+        pointer_edges: crate::pointer_edge::PointerEdges::new(),
         unseen_target: None,
     };
     event_loop.run_app(&mut app)?;
@@ -575,6 +576,8 @@ struct SceneRuntime<S> {
     occlusion_override: Option<bool>,
     /// Что [`Self::apply_cursor`] выставил ОС в последний раз: (захвачен, виден). Совпавшее состояние ОС не повторяют: `set_cursor_grab` на macOS — обмен сообщениями с оконным сервером на каждый тик. Сбрасывается там, где ОС могла сама сменить состояние (фокус, вход и выход указателя, возврат окна).
     cursor_applied: Option<(bool, bool)>,
+    /// Накопитель входов и выходов указателя ([`crate::pointer_edge`]).
+    pointer_edges: crate::pointer_edge::PointerEdges,
     /// Заглушка цели для кадров без зрителя ([`Self::advance_unseen`]): сцена получает `GpuFrame`, но писать в него нельзя.
     unseen_target: Option<UnseenTarget>,
 }
@@ -658,6 +661,25 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         }
     }
 
+    /// Отдать сцене и окну итог утихшего потока «указатель вышел/вернулся»: одно событие и одно повторное сокрытие стрелки на весь поток ([`crate::pointer_edge`]).
+    fn settle_pointer(&mut self, el: &ActiveEventLoop) {
+        let Some(done) = self.pointer_edges.poll(Instant::now()) else {
+            return;
+        };
+        self.cursor_applied = None;
+        if done.changed {
+            self.dispatch(UiEvent::PointerInside(done.inside), el);
+        }
+        eprintln!(
+            "kdrport window: указатель успокоился: в окне={}, сообщено сцене={}, спрятано заново={}",
+            done.inside, done.changed, done.reassert
+        );
+        if done.reassert {
+            self.reassert_hidden_cursor();
+        }
+        self.apply_cursor();
+    }
+
     fn apply_cursor(&mut self) {
         if self.gfx.is_none() {
             return;
@@ -671,6 +693,9 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             return;
         }
         self.cursor_applied = Some(wanted);
+        eprintln!(
+            "kdrport window: курсор ОС: захват={captured}, виден={visible} (режим сцены {mode:?}, фокус={focused})"
+        );
         let Some(gfx) = &self.gfx else { return };
         if captured {
             // Locked is best for FPS controls; some Wayland/X11 backends only offer Confined.
@@ -1408,15 +1433,12 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 self.apply_cursor();
             }
             // Указатель ушёл из окна (выехала строка меню или Dock полноэкранного окна, второй монитор) и вернулся: сцена со своим курсором его не рисует, пока ОС показывает стрелку.
+            // События не доходят до сцены по одному: на macOS пересборка зоны курсора сама рождает новые выходы и входы (дребезг ~20 пар за 0,1 с), поэтому итог отдаёт [`Self::settle_pointer`] из `about_to_wait`, когда поток утих.
             WindowEvent::CursorLeft { .. } => {
-                self.cursor_applied = None;
-                self.dispatch(UiEvent::PointerInside(false), el);
+                self.pointer_edges.event(false, Instant::now());
             }
             WindowEvent::CursorEntered { .. } => {
-                self.cursor_applied = None;
-                self.dispatch(UiEvent::PointerInside(true), el);
-                self.reassert_hidden_cursor();
-                self.apply_cursor();
+                self.pointer_edges.event(true, Instant::now());
             }
             // Состояние модификаторов приходит от платформы целиком, а не рёбрами: это то же
             // самое, что для оригинала делает DirectInput своим массивом «клавиша нажата».
@@ -1493,6 +1515,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.settle_pointer(el);
         // Расписание тиков: фиксированный шаг ограничителя оригинала (`sub_4AF4A0`, порог 100/с), не зависящий от монитора и стоимости кадра.
         // Под занавесом хода компьютера кадр пуст, и без ровного шага ход (считаемый кадрами) шёл бы с частотой экрана.
         let Some(clock) = self.clock.as_mut() else {

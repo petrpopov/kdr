@@ -18308,7 +18308,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::film::FilmScene::overlay",
-   "at": "crates/kdgame/src/shell/scenes/film.rs:130",
+   "at": "crates/kdgame/src/shell/scenes/film.rs:131",
    "role": "Режим «оверлей» — плёнка без следующего экрана. У очереди из загрузки (`from_clips`/`from_clips_deferred`) конец списка означает `Switch(next)`; здесь следующего экрана нет вовсе, потому что владелец оверлея ([`MenuScene",
    "verified": "test",
    "wired": true,
@@ -18319,7 +18319,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::film::set_playlist_sound_cut",
-   "at": "crates/kdgame/src/shell/scenes/film.rs:120",
+   "at": "crates/kdgame/src/shell/scenes/film.rs:121",
    "role": "На время ЛЮБОГО плейлиста роликов оригинал глушит весь ISound. {ДИЗ} `sub_46BCE0`: на входе в цикл проигрывателя `ISound::vt[13](0, 1)`, на выходе — `vt[13](0, 0)`; слот 13 = `muffle.dll:0x10016F10` берёт из массива груп",
    "verified": "none",
    "wired": false,
@@ -34818,7 +34818,7 @@
   {
    "rva_fn": "sub_4BD1C0",
    "ours": "shell::scenes::film::FilmScene::presentation",
-   "at": "crates/kdgame/src/shell/scenes/film.rs:307",
+   "at": "crates/kdgame/src/shell/scenes/film.rs:308",
    "role": "HD-фильм ([`VideoWidget::film_canvas`]) выводит сам холст ([`skin_ui::window::canvas_viewport_scaled`]: множитель больше 1 вписывается во всё окно). Обычный ролик — холст 1:1 в пикселях окна по центру, без увеличения (ре",
    "verified": "test",
    "wired": true,
