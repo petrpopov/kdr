@@ -23,9 +23,17 @@ const OPAQUE_BLACK: u32 = 0xFF00_0000;
 /// У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, мимо `ISound`; порт отдаёт `muffle` сам `.bik` (`Video/<stem>.bik`, Bink Audio разбирает крейт `bink`) (`Assets::film_audio`). `audio` — ЛОГИЧЕСКИЙ путь для `muffle::Sound::play_stream_once`; `None` — немой клип (у `binks-kdr/*.bik` дорожек 0, петли меню через проигрыватель и не идут).
 pub struct FilmClip {
     pub video: Box<dyn FrameSource>,
-    pub audio: Option<String>,
+    pub audio: Option<FilmAudio>,
     /// Карточка ошибки — файл ролика НЕ ОТКРЫЛСЯ. Оригинал бросает `CasusImprovisus` с локализованной строкой `mainmenu_no_film` (`sub_46BCE0`: отказ `BinkOpen` (sub_4BD190) → `sub_5230E0("mainmenu_no_film")` → throw — исключение движка; у порта падения нет по решению владельца). Порт показывает ЧЁРНЫЙ экран с той же строкой (`message`, уже локализованная вызывавшим: у `FilmScene` нет ни `str_res`, ни активов; шрифт передаётся тут же, `None` = карточка без текста, только eprintln вызывавшего) и держит её до Space/Esc — мышь по-прежнему не работает. Очередь идёт дальше обычным `advance`.
     pub error: Option<FilmError>,
+}
+
+/// Дорожка клипа: файл, который читает `muffle` (звук `.bik` оригинала), или готовый поток отсчётов (звук HD-ролика, который декодирует сам порт, [`crate::data::clip::ClipSource::hd_audio`]).
+pub enum FilmAudio {
+    /// Логический путь для `muffle::Sound::play_stream_once`.
+    File(String),
+    /// Поток для `muffle::Sound::play_pcm_once`.
+    Stream(Box<dyn muffle::SampleStream>),
 }
 
 /// Материалы карточки ошибки [`FilmClip::error`]: локализованная строка + шрифт, которым её рисовать (тот же `.mlf`-механизм, что у экрана загрузки).
@@ -49,11 +57,30 @@ impl FrameSource for NoFrames {
 impl FilmClip {
     /// Обычный клип: видео + дорожка.
     pub fn playing(video: Box<dyn FrameSource>, audio: Option<String>) -> Self {
+        Self::with_audio(video, audio.map(FilmAudio::File))
+    }
+
+    /// Клип с готовой дорожкой ([`FilmAudio`]).
+    pub fn with_audio(video: Box<dyn FrameSource>, audio: Option<FilmAudio>) -> Self {
         FilmClip {
             video,
             audio,
             error: None,
         }
+    }
+
+    /// Фильм `stem` (`episode1`), открытый как [`crate::data::clip::ClipSource`]: у HD-ролика звук из его же файла (нет дорожки — клип немой), у `.bik` — дорожка самого `.bik` ([`crate::data::Assets::film_audio`]).
+    pub fn from_film(
+        source: crate::data::clip::ClipSource,
+        assets: &crate::data::Assets,
+        stem: &str,
+    ) -> Self {
+        let audio = if source.is_hd() {
+            source.hd_audio().map(FilmAudio::Stream)
+        } else {
+            Some(FilmAudio::File(assets.film_audio(stem)))
+        };
+        Self::with_audio(Box::new(source), audio)
     }
 
     /// Карточка ошибки на месте ролика, чей файл не открылся. `stem` добавляется к локализованной строке как диагностический хвост порта (какой именно файл искать).
@@ -235,8 +262,12 @@ impl FilmScene {
 }
 
 /// Завести дорожку клипа; файла или дорожки нет — клип немой (как петли меню оригинала).
-pub(super) fn start_film_audio(audio: Option<String>) -> Option<muffle::StreamHandle> {
-    crate::sound_with(|sound| sound.play_stream_once(&audio?)).flatten()
+pub(super) fn start_film_audio(audio: Option<FilmAudio>) -> Option<muffle::StreamHandle> {
+    crate::sound_with(|sound| match audio? {
+        FilmAudio::File(path) => sound.play_stream_once(&path),
+        FilmAudio::Stream(stream) => sound.play_pcm_once("hd-film", stream),
+    })
+    .flatten()
 }
 
 impl Scene for FilmScene {
@@ -272,12 +303,16 @@ impl Scene for FilmScene {
         }
     }
 
-    /// Ролик — холст 1:1 в пикселях окна по центру, без увеличения (решение владельца, {ОТСТ}: родные ролики 640×320…800×600 не растягиваются, пока их не перерисовали в большем размере). {ДИЗ `sub_4BD1C0`} оригинал кладёт кадр 1:1 в поверхность 800×600 ([`VideoWidget::new_letterboxed`]); окна больше у него не было. Окно меньше холста — вписывается вниз.
+    /// HD-фильм ([`VideoWidget::film_canvas`]) выводит сам холст ([`skin_ui::window::canvas_viewport_scaled`]: множитель больше 1 вписывается во всё окно). Обычный ролик — холст 1:1 в пикселях окна по центру, без увеличения (решение владельца, {ОТСТ}: родные ролики 640×320…800×600 не растягиваются, пока их не перерисовали в большем размере). {ДИЗ `sub_4BD1C0`} оригинал кладёт кадр 1:1 в поверхность 800×600 ([`VideoWidget::new_letterboxed`]); окна больше у него не было. Окно меньше холста — вписывается вниз.
     fn presentation(&self) -> skin_ui::scene::CanvasPresentation {
         skin_ui::scene::CanvasPresentation::Native
     }
 
     fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
+        // HD-фильм: готовый холст 4:3 с кадром в собственном разрешении; в окно он вписывается нецелым множителем.
+        if let Some(canvas) = self.current.film_canvas() {
+            return canvas.clone();
+        }
         let mut canvas = Canvas::new(
             crate::core::consts::CANVAS_WIDTH,
             crate::core::consts::CANVAS_HEIGHT,

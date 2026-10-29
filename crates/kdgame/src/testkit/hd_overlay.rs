@@ -71,6 +71,18 @@ impl HdOverlay {
         true
     }
 
+    /// Кладёт HD-версию ролика `logical` (логическое имя его `.bik`, например `polmis/binks/tr.bik`): файл `mkv` копируется под именем `.mkv`, в опись идёт сумма настоящего `.bik` по пути `bik`.
+    pub fn add_video(&self, logical: &str, mkv: &Path, bik: &Path) {
+        let stem = logical.rsplit_once('.').map_or(logical, |(stem, _)| stem);
+        let path = self
+            .root
+            .join("kdrport_hd/common")
+            .join(format!("{stem}.mkv"));
+        std::fs::create_dir_all(path.parent().expect("родитель")).expect("каталог");
+        std::fs::copy(mkv, path).expect("копия ролика");
+        self.note_source(logical, &std::fs::read(bik).expect("оригинал ролика"));
+    }
+
     /// Строка описи HD-слоя ([`crate::data::vfs::HD_MANIFEST_NAME`]): из какого оригинала сделан HD-файл `logical`.
     pub fn note_source(&self, logical: &str, original: &[u8]) {
         use std::io::Write as _;

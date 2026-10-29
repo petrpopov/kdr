@@ -909,7 +909,13 @@ pub(in crate::level::scene) fn movie_frame_ui(
         (width as f32 * scale).round() as u32,
         (height as f32 * scale).round() as u32,
     );
-    let viewport = skin_ui::window::native_viewport(surface, (canvas.w, canvas.h));
+    // HD-фильм (холст 4:3 с множителем больше 1): вписывается во всю поверхность нецелым множителем, как в окне; кадр сперва уменьшается до вьюпорта усреднением (интерфейсный слой выбирает ближайший пиксель). Обычный ролик — 1:1 по центру.
+    let hd = canvas.scale > 1;
+    let viewport = if hd {
+        skin_ui::window::fit_fractional(surface, (canvas.w, canvas.h))
+    } else {
+        skin_ui::window::native_viewport(surface, (canvas.w, canvas.h))
+    };
     let to_ui = |pixels: u32| (pixels as f32 / scale).round() as i32;
     let dst = [
         to_ui(viewport.x),
@@ -924,7 +930,12 @@ pub(in crate::level::scene) fn movie_frame_ui(
     {
         return held.frame.clone();
     }
-    let frame = canvas_quad_ui(canvas, "movie-frame", dst);
+    let frame = if hd && viewport.width != 0 && viewport.height != 0 {
+        let reduced = skin_ui::raster::downscale_area(canvas, viewport.width, viewport.height);
+        canvas_quad_ui(&reduced, "movie-frame", dst)
+    } else {
+        canvas_quad_ui(canvas, "movie-frame", dst)
+    };
     *cache = Some(MovieUiCache {
         px: canvas.px.clone(),
         size: (canvas.w, canvas.h),

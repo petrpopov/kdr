@@ -266,11 +266,14 @@ impl MenuScene {
                 }
                 WidgetKind::Video { clip, looping } => {
                     let clip_path = self.assets.clip(clip);
-                    if let Some(source) = ClipSource::open(&clip_path) {
-                        let mut video = VideoWidget::new(
-                            Box::new(source.looping(*looping)),
-                            rect_tuple(widget),
+                    if let Some(source) = ClipSource::open_clip(&self.assets, clip) {
+                        let mut source = source.looping(*looping);
+                        // Кадры сразу в плотности холста формы: фон формы уже загружен, его множитель известен.
+                        skin_ui::scene::FrameSource::set_output_scale(
+                            &mut source,
+                            self.background_scale.max(1),
                         );
+                        let mut video = VideoWidget::new(Box::new(source), rect_tuple(widget));
                         // Первый кадр — сразу, до первого рисования: окно рисует форму ДО ближайшего
                         // такта, и полноэкранный клип (`tr.bik` ВЗ, 0,0,800,600 поверх фона)
                         // на кадр-два открывал голый фон под собой — моргание при каждой смене формы.
@@ -833,6 +836,10 @@ impl Scene for MenuScene {
         // Кадр ролика — поверх ВСЕГО, непрозрачным листом на весь холст (Bink оригинала рисуется поверх экрана; [`FilmScene::render`] заливает чёрным до первого кадра). Ролик показывается в родном размере 1:1, поэтому холст под ним обычный (множитель 1) и под непрозрачным кадром ничего не рисуется.
         if let Some(film) = self.film.as_mut() {
             let frame = film.render(ctx);
+            // HD-фильм уже холст 4:3 с кадром и полями; окно вписывает его по множителю.
+            if frame.scale > 1 {
+                return frame;
+            }
             let mut canvas = Canvas::new(
                 crate::core::consts::CANVAS_WIDTH,
                 crate::core::consts::CANVAS_HEIGHT,
@@ -852,7 +859,9 @@ impl Scene for MenuScene {
                 canvas.blit_alpha(image, *x, *y);
             }
         }
-        for video in &self.videos {
+        for video in &mut self.videos {
+            // Плотность холста могла смениться (HD-картинки подгрузились): источник приводит следующие кадры к ней.
+            video.set_output_scale(scale);
             video.composite(&mut canvas);
         }
         for hotspot in &self.hotspots {

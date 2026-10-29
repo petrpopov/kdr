@@ -17,6 +17,60 @@ fn film_scene_switches_when_queue_drains() {
     ));
 }
 
+/// Дорожка клипа из фильма: у HD-ролика поток из его же файла, у оригинала — путь `.bik`.
+#[test]
+fn film_clip_takes_the_audio_of_the_hd_file() {
+    use crate::data::clip::hd_tests::{fake_bik, Rig};
+    use crate::data::clip::ClipSource;
+    let rig = Rig::new("film");
+    rig.put(&fake_bik(95, 52, 15, 1, 250), "tiny_x2.mkv", None);
+    let assets = rig.assets();
+    let clip = FilmClip::from_film(rig.open().expect("открылся"), &assets, "fake");
+    assert!(matches!(clip.audio, Some(FilmAudio::Stream(_))));
+    // Оригинал — дорожка самого `.bik` по логическому пути.
+    let _off = crate::data::hd::force_hd_art(false);
+    let original = ClipSource::open_clip(&assets, "binks-kdr/fake.bik").expect("оригинал");
+    let clip = FilmClip::from_film(original, &assets, "fake");
+    assert!(matches!(clip.audio, Some(FilmAudio::File(ref path)) if path == "video/fake.bik"));
+}
+
+/// HD-фильм (кадр в 2 раза плотнее оригинала) выводится холстом 4:3 в разрешении кадра с множителем больше 1: окно вписывает его во всё окно, а не 1:1 по центру. Обычный фильм остаётся холстом 800×600.
+#[test]
+fn an_hd_film_renders_a_fit_to_window_canvas() {
+    struct HdFrame(Vec<u32>);
+    impl FrameSource for HdFrame {
+        fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
+            None
+        }
+        fn next_pixels(
+            &mut self,
+            _dt: Duration,
+        ) -> Option<(skin_ui::scene::FramePixels<'_>, u32, u32, u32)> {
+            Some((skin_ui::scene::FramePixels::Argb(&self.0), 1280, 640, 2))
+        }
+        fn finished(&self) -> bool {
+            false
+        }
+    }
+    let _audio = crate::test_support::audio_singleton();
+    let mut film = FilmScene::overlay(vec![FilmClip::playing(
+        Box::new(HdFrame(vec![0xFF20_4060; 1280 * 640])),
+        None,
+    )]);
+    let mut ctx = crate::testkit::ctx();
+    film.tick(Duration::from_millis(16), &mut ctx);
+    let canvas = film.render(&mut ctx);
+    assert_eq!((canvas.w, canvas.h, canvas.scale), (1280, 960, 2));
+    assert_eq!(canvas.get(640, 480), 0xFF20_4060, "кадр в центре");
+    assert_eq!(canvas.get(640, 10), 0xFF00_0000, "поле сверху чёрное");
+    assert_eq!(film.frames_shown(), 1);
+
+    let mut plain = FilmScene::overlay(vec![FilmClip::playing(Box::new(OneFrame), None)]);
+    plain.tick(Duration::from_millis(16), &mut ctx);
+    let canvas = plain.render(&mut ctx);
+    assert_eq!((canvas.w, canvas.h, canvas.scale), (800, 600, 1));
+}
+
 /// Ролик выводится 1:1 в пикселях окна, без целого множителя меню (решение владельца).
 #[test]
 fn a_film_is_presented_one_to_one() {

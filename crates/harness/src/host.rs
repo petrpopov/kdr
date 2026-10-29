@@ -142,14 +142,11 @@ impl Host {
                 .films
                 .iter()
                 .filter_map(|name| {
-                    kdgame::data::clip::ClipSource::open(&assets.film(name)).map(|source| {
+                    kdgame::data::clip::ClipSource::open_film(&assets, name).map(|source| {
                         // Харнесс — безголовый инструмент: неоткрывшиеся плёнки тихо
                         // пропускаются (карточка ошибки §A10 — поведение ЖИВОЙ игры, в
                         // прогонах она лишь тратит кадры).
-                        kdgame::shell::scenes::FilmClip::playing(
-                            Box::new(source),
-                            Some(assets.film_audio(name)),
-                        )
+                        kdgame::shell::scenes::FilmClip::from_film(source, &assets, name)
                     })
                 })
                 .collect();

@@ -120,17 +120,17 @@ impl GameScene {
     pub(in crate::level::scene) fn raise_story_film(&mut self, name: &str) -> Result<(), String> {
         // ≙ верхний цикл `sub_46BCE0`: пометка просмотренности — до открытия файла, из КОПИИ имени с расширением, как в таблице роликов (`episode2.bik`).
         crate::logic::movies::mark_watched([format!("{name}.bik")]);
-        let Some(source) = crate::data::clip::ClipSource::open(&self.level.assets.film(name))
+        let Some(source) = crate::data::clip::ClipSource::open_film(&self.level.assets, name)
         else {
             return Err(format!("movie({name}): ролик {name}.bik не открылся"));
         };
         // Тема уровня глохнет на время плёнки (`stop_theme`) + знание плеера о перерыве, чтобы после фильма она вернулась.
         crate::sound_with(|sound| sound.stop_theme());
         self.audio.music.film_cut_theme();
-        let audio = self.level.assets.film_audio(name);
-        self.shell.movie = Some(FilmScene::overlay(vec![FilmClip::playing(
-            Box::new(source),
-            Some(audio),
+        self.shell.movie = Some(FilmScene::overlay(vec![FilmClip::from_film(
+            source,
+            &self.level.assets,
+            name,
         )]));
         Ok(())
     }

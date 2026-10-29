@@ -1733,6 +1733,25 @@ fn the_movie_frame_is_shown_one_to_one_in_surface_pixels() {
     assert_eq!(small.quads[0].dst, [53, 0, 586, 400]);
 }
 
+/// HD-фильм на уровне: холст 4:3 с множителем больше 1 вписывается во всё окно нецелым множителем (а не 1:1), и картинка слоя уменьшена до вьюпорта.
+#[test]
+fn an_hd_movie_frame_is_fitted_to_the_window_and_reduced() {
+    let mut canvas = Canvas::new(1280, 960);
+    canvas.scale = 2;
+    canvas.fill(0xFF11_2233);
+    // Окно 1600×900 логических, множитель 1: 4:3 вписывается по высоте — 1200×900 со смещением 200.
+    let frame = gpu_scene::movie_frame_ui(&mut None, &canvas, 1600, 900, 1.0);
+    assert_eq!(frame.quads.len(), 1);
+    assert_eq!(frame.quads[0].dst, [200, 0, 1400, 900]);
+    let picture = &frame.textures[0].image;
+    assert_eq!(
+        (picture.width, picture.height),
+        (1200, 900),
+        "уменьшен до вьюпорта"
+    );
+    assert_eq!(&picture.rgba[..4], &[0x11, 0x22, 0x33, 0xFF]);
+}
+
 /// Кадр ролика как интерфейсный слой: байты RGBA те же, что давала перекладка по пикселю; тот же кадр подряд отдаёт ТОТ ЖЕ `Arc` картинки (проход не заливает его заново), другой — новый.
 #[test]
 fn the_movie_frame_layer_keeps_its_bytes_and_reuses_an_unchanged_picture() {

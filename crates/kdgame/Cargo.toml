@@ -15,6 +15,7 @@ crc32fast.workspace = true
 skin_ui = { path = "../skin_ui" }
 # Ролики (`data::clip`): исходные `.bik` — декодер `bink`.
 bink = { path = "../bink" }
+hdclip = { path = "../hdclip" }
 mll_fs = { path = "../mll_fs" }
 muffle = { path = "../muffle" }
 mll_core = { path = "../mll_core" }
