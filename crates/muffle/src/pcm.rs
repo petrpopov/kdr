@@ -13,6 +13,14 @@ pub struct AudioFormat {
     pub channels: u16,
 }
 
+/// Источник отсчётов `f32` (чередуются по каналам), который вызывающий декодирует сам: звук HD-ролика. Потоком управляет [`crate::api::Sound::play_pcm_once`]; источник уходит в поток-подкачку целиком.
+pub trait SampleStream: Send {
+    /// Формат отсчётов; известен не позже первого успешного [`Self::next_chunk`].
+    fn format(&self) -> Option<AudioFormat>;
+    /// Следующий кусок; `Ok(None)` — конец.
+    fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, String>;
+}
+
 /// Fully-decoded interleaved PCM.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecodedPcm {

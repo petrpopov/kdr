@@ -88,6 +88,18 @@ impl PacketDecoder {
     }
 }
 
+/// [`PacketDecoder`] как источник отсчётов потока ([`crate::pcm::SampleStream`]).
+pub struct PacketSource(pub PacketDecoder);
+
+impl crate::pcm::SampleStream for PacketSource {
+    fn format(&self) -> Option<AudioFormat> {
+        self.0.format()
+    }
+    fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, String> {
+        self.0.next_chunk().map_err(|e| e.to_string())
+    }
+}
+
 struct SymphoniaDecoder {
     reader: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,

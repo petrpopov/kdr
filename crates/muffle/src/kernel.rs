@@ -243,9 +243,7 @@ impl Kernel {
         file: &str,
         looped: bool,
     ) -> Option<(crate::pcm::ChunkSource, StreamCtl)> {
-        use crate::decode::PacketDecoder;
-        use crate::pcm::{ChunkSource, Resampler};
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use crate::decode::{PacketDecoder, PacketSource};
 
         // Пропажу файла видно сразу (как и раньше: `None` без голоса), а само чтение, расшифровка пака и распаковка (десятки мегабайт у темы) идут в потоке декодера: звук начинается тогда же, когда раньше, но загрузка уровня не ждёт.
         if !self.files.exists(file) {
@@ -254,32 +252,63 @@ impl Kernel {
         }
         let files = self.files.clone();
         let ext = file.rsplit('.').next().map(|s| s.to_string());
+        let label = file.to_string();
+        let mut bytes: Option<Vec<u8>> = None;
+        self.spawn_pump(file.to_string(), looped, move || {
+            if bytes.is_none() {
+                let Some(read) = files.read(&label) else {
+                    eprintln!("muffle: theme file not found: {label}");
+                    return None;
+                };
+                bytes = Some(read);
+            }
+            // Однократный поток отдаёт байты декодеру без копии: дорожка ролика `.bik`
+            // приходит целым файлом ролика (до 120 МБ у ВЗ).
+            let pass = if looped {
+                bytes.clone()?
+            } else {
+                bytes.take()?
+            };
+            match PacketDecoder::new(pass, ext.as_deref()) {
+                Ok(p) => Some(Box::new(PacketSource(p)) as Box<dyn crate::pcm::SampleStream>),
+                Err(e) => {
+                    eprintln!("muffle: stream decode failed for {label}: {e}");
+                    None
+                }
+            }
+        })
+    }
+
+    /// Односеансный поток из готового источника отсчётов ([`crate::pcm::SampleStream`]): дорожка HD-ролика, которую декодирует вызывающий. Тот же поток-подкачка и тот же вид на выходе, что у [`Self::spawn_stream`], без зацикливания.
+    pub fn spawn_pcm_stream(
+        &self,
+        label: &str,
+        source: Box<dyn crate::pcm::SampleStream>,
+    ) -> Option<(crate::pcm::ChunkSource, StreamCtl)> {
+        let mut source = Some(source);
+        self.spawn_pump(label.to_string(), false, move || source.take())
+    }
+
+    /// Поток-подкачка: `next_pass` отдаёт источник очередного прохода (`None` — закончить); куски приводятся к формату устройства и уходят в канал пачками по 0x3000 кадров.
+    fn spawn_pump(
+        &self,
+        label: String,
+        looped: bool,
+        mut next_pass: impl FnMut() -> Option<Box<dyn crate::pcm::SampleStream>> + Send + 'static,
+    ) -> Option<(crate::pcm::ChunkSource, StreamCtl)> {
+        use crate::pcm::{ChunkSource, Resampler};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
         let dst_rate = self.device.rate;
         let stop = Arc::new(AtomicBool::new(false));
         let stop_t = stop.clone();
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(4);
-        let label = file.to_string();
         std::thread::Builder::new()
             .name("muffle-stream".into())
             .spawn(move || {
-                let Some(mut bytes) = files.read(&label) else {
-                    eprintln!("muffle: theme file not found: {label}");
-                    return;
-                };
                 loop {
-                    // Однократный поток отдаёт байты декодеру без копии: дорожка ролика `.bik`
-                    // приходит целым файлом ролика (до 120 МБ у ВЗ).
-                    let pass = if looped {
-                        bytes.clone()
-                    } else {
-                        std::mem::take(&mut bytes)
-                    };
-                    let mut pd = match PacketDecoder::new(pass, ext.as_deref()) {
-                        Ok(p) => p,
-                        Err(e) => {
-                            eprintln!("muffle: stream decode failed for {label}: {e}");
-                            return;
-                        }
+                    let Some(mut pd) = next_pass() else {
+                        return;
                     };
                     let mut rs: Option<Resampler> = None;
                     const CHUNK: usize = 0x3000 * 2; // frames -> stereo samples
