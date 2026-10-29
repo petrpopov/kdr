@@ -5,7 +5,7 @@
 //! `.bik` (в Matroska частота хранится с округлением до наносекунды). Звук берётся из этого же
 //! файла ([`HdSource::audio`]).
 //!
-//! Плотность кадра. Файл несёт кадр в 2 или 4 раза больше оригинала ([`HdSource::native_scale`]).
+//! Плотность кадра. Файл несёт кадр в 2 или 4 раза больше оригинала.
 //! Холст получателя может быть плотнее или реже (меню в HD — в 4 раза, без HD — в 1): сцена просит
 //! нужную плотность ([`FrameSource::set_output_scale`]), и поток-декодер сам приводит кадр к ней
 //! (вверх — билинейно, вниз — усреднением блока), чтобы главный поток не делал этого в кадре.
@@ -41,8 +41,6 @@ pub struct HdSource {
     rgba: Vec<u8>,
     /// Первый кадр, взятый при открытии, но ещё не показанный.
     first: Option<Frame>,
-    /// Плотность кадров в файле.
-    native_scale: u32,
     /// Просимая плотность (0 — как в файле).
     target: Arc<AtomicU32>,
     period: Duration,
@@ -166,7 +164,6 @@ impl HdSource {
             },
             rgba: Vec::new(),
             first: None,
-            native_scale: scale,
             target,
             period,
             acc: Duration::ZERO,
@@ -210,22 +207,6 @@ impl HdSource {
     /// Период кадра (точный, от `.bik`).
     pub fn frame_period(&self) -> Duration {
         self.period
-    }
-
-    /// Плотность кадров в файле: 2 или 4.
-    pub fn native_scale(&self) -> u32 {
-        self.native_scale
-    }
-
-    /// Размер последнего кадра.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn dimensions(&self) -> (u32, u32) {
-        (self.current.width, self.current.height)
-    }
-
-    /// Есть ли в файле звук.
-    pub fn has_audio(&self) -> bool {
-        self.has_audio
     }
 
     /// Звук ролика: свой читатель файла, независимый от кадров. `None` — звука нет или он не разбирается.

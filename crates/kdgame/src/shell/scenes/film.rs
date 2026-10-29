@@ -55,7 +55,8 @@ impl FrameSource for NoFrames {
 }
 
 impl FilmClip {
-    /// Обычный клип: видео + дорожка.
+    /// Обычный клип: видео + дорожка-файл.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn playing(video: Box<dyn FrameSource>, audio: Option<String>) -> Self {
         Self::with_audio(video, audio.map(FilmAudio::File))
     }
