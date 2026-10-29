@@ -93,7 +93,7 @@
 - [`game.mark_path`](interface.md#gamemark_path) — Показывать путь перемещения
 - [`game.mark_wave_front`](interface.md#gamemark_wave_front) — Показывать доступную область перемещений
 - [`port.ui.scale`](interface.md#portuiscale) — Масштаб интерфейса в уровне
-- [`port.hd_art`](interface.md#porthd_art) — HD-картинки интерфейса
+- [`port.hd_art`](interface.md#porthd_art) — HD-картинки и ролики
 - [`port.yolo.peace_hide_move_cost`](interface.md#portyolopeace_hide_move_cost) — Без цены хода вне боя
 - [`port.yolo.map_banner`](interface.md#portyolomap_banner) — Надпись «Карта загружена»
 - [`port.yolo.map_banner_seconds`](interface.md#portyolomap_banner_seconds) — Время надписи, с
