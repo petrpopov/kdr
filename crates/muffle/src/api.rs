@@ -263,6 +263,24 @@ impl Sound {
     /// `bink`) или `.ogg` старой перекодировки.
     pub fn play_stream_once(&mut self, file: &str) -> Option<StreamHandle> {
         let (source, ctl) = self.kernel.spawn_stream(file, false)?;
+        self.start_stream_voice(source, ctl)
+    }
+
+    /// То же для готового источника отсчётов: звук HD-ролика, который декодирует вызывающий (`label` — для сообщений об ошибках). Голос заводится так же, как у [`Self::play_stream_once`].
+    pub fn play_pcm_once(
+        &mut self,
+        label: &str,
+        source: Box<dyn crate::pcm::SampleStream>,
+    ) -> Option<StreamHandle> {
+        let (source, ctl) = self.kernel.spawn_pcm_stream(label, source)?;
+        self.start_stream_voice(source, ctl)
+    }
+
+    fn start_stream_voice(
+        &mut self,
+        source: crate::pcm::ChunkSource,
+        ctl: crate::kernel::StreamCtl,
+    ) -> Option<StreamHandle> {
         let live = Arc::new(std::sync::atomic::AtomicUsize::new(1));
         let voice = Voice::new(
             self.kernel.next_id(),
@@ -406,6 +424,77 @@ mod tests {
                 .any(|sample| sample.abs() > 1e-4),
             "после стопа смесь молчит"
         );
+
+        Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Источник отсчётов, который декодирует вызывающий (звук HD-ролика): моно 22050 Гц, пока не отдаст
+    /// заданное число кусков по 1000 отсчётов.
+    struct Tone {
+        chunks_left: usize,
+    }
+    impl crate::pcm::SampleStream for Tone {
+        fn format(&self) -> Option<AudioFormat> {
+            Some(AudioFormat {
+                rate: 22050,
+                channels: 1,
+            })
+        }
+        fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, String> {
+            if self.chunks_left == 0 {
+                return Ok(None);
+            }
+            self.chunks_left -= 1;
+            Ok(Some(vec![0.5; 1000]))
+        }
+    }
+
+    /// play_pcm_once: готовый источник отсчётов звучит так же, как файл, приводится к формату
+    /// устройства, кончается сам и снимается стопом.
+    #[test]
+    fn a_pcm_source_plays_to_the_end_and_stops_on_demand() {
+        let _audio = audio_singleton();
+        let (dir, capture) = stream_rig();
+        let handle = Sound::with(|s| s.play_pcm_once("tone", Box::new(Tone { chunks_left: 30 })))
+            .expect("звук поднят")
+            .expect("источник обязан зазвучать");
+        assert!(handle.is_playing());
+        let mut audible = false;
+        for _ in 0..400 {
+            if capture
+                .render_block(2048)
+                .iter()
+                .any(|sample| sample.abs() > 0.05)
+            {
+                audible = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(audible, "источник обязан стать слышимым");
+        // 30 000 отсчётов при 22050 Гц — полторы секунды: поток кончается сам.
+        for _ in 0..400 {
+            if !handle.is_playing() {
+                break;
+            }
+            capture.render_block(2048);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(!handle.is_playing(), "источник кончился — голос снят");
+
+        // Второй: стоп посреди звука.
+        let handle = Sound::with(|s| s.play_pcm_once("tone", Box::new(Tone { chunks_left: 1000 })))
+            .expect("звук поднят")
+            .expect("источник обязан зазвучать");
+        handle.stop();
+        for _ in 0..32 {
+            if !handle.is_playing() {
+                break;
+            }
+            capture.render_block(2048);
+        }
+        assert!(!handle.is_playing(), "стоп снимает и поток отсчётов");
 
         Sound::shutdown();
         let _ = std::fs::remove_dir_all(&dir);

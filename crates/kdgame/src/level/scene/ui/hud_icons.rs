@@ -236,18 +236,23 @@ impl GameScene {
         let path = self.level.assets.clip(&clip);
         let mut keys = Vec::new();
         let mut period = 0.1_f32;
-        if let Some(mut source) = crate::data::clip::ClipSource::open(&path) {
+        if let Some(mut source) =
+            crate::data::clip::ClipSource::open_clip(&self.level.assets, &clip)
+        {
+            // HD-кадры плотнее оригинала в `scale` раз: раскладка остаётся в логических пикселях.
+            let scale = source.scale();
             period = source.frame_period().as_secs_f32();
             // Первый кадр отдаётся сразу, остальные — по одному на период; ролик в десять кадров, потолок защищает от немого зацикливания.
             while keys.len() < 600 {
                 let Some((rgba, width, height)) = source.next_rgba(source.frame_period()) else {
                     break;
                 };
-                let Ok(image) =
+                let Ok(mut image) =
                     crate::level::assets::DecodedTexture::new(width, height, rgba.to_vec())
                 else {
                     break;
                 };
+                image.scale = scale;
                 let key = format!("{clip}/{}", keys.len());
                 self.ui.resources.insert_picture(&key, image);
                 keys.push(key);

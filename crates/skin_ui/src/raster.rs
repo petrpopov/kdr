@@ -225,7 +225,7 @@ fn box_average(src: &Canvas, px: u32, py: u32, f: u32) -> u32 {
     ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | b as u32
 }
 
-/// Уменьшает `src` до `dw`×`dh` физических пикселей усреднением по ПЛОЩАДИ (каждый пиксель результата — взвешенное среднее всего прямоугольника источника, который он покрывает, с дробными весами на краях). Цвет усредняется с весом альфы. Нужен для вывода HD-холста на окно: билинейный фильтр без мипов при уменьшении в 2 и более раз пропускает пиксели и даёт алиасинг. Результат — холст с множителем 1.
+/// Уменьшает `src` до `dw`×`dh` физических пикселей усреднением по ПЛОЩАДИ (каждый пиксель результата — взвешенное среднее всего прямоугольника источника, который он покрывает, с дробными весами на краях). Цвет усредняется с весом альфы. Нужен для вывода HD-холста на окно: билинейный фильтр без мипов при уменьшении в 2 и более раз пропускает пиксели и даёт алиасинг. По оси, где результат БОЛЬШЕ источника (HD-фильм на окне больше его кадра), берётся линейная интерполяция. Результат — холст с множителем 1.
 #[must_use]
 pub fn downscale_area(src: &Canvas, dw: u32, dh: u32) -> Canvas {
     let (dw, dh) = (dw.max(1), dh.max(1));
@@ -237,6 +237,24 @@ pub fn downscale_area(src: &Canvas, dw: u32, dh: u32) -> Canvas {
     // Для каждого столбца результата: диапазон столбцов источника и вес (доля покрытия, сумма = 1).
     let spans = |n_src: usize, n_dst: u32| -> Vec<(usize, Vec<f32>)> {
         let ratio = n_src as f64 / f64::from(n_dst);
+        if ratio < 1.0 {
+            // Увеличение по этой оси: линейная интерполяция между центрами двух соседних пикселей источника (усреднение по площади тут давало бы ступеньки).
+            return (0..n_dst)
+                .map(|i| {
+                    let centre = (f64::from(i) + 0.5) * ratio - 0.5;
+                    let left = centre.floor();
+                    let t = (centre - left) as f32;
+                    let last = n_src as i64 - 1;
+                    let a = (left as i64).clamp(0, last) as usize;
+                    let b = (left as i64 + 1).clamp(0, last) as usize;
+                    if a == b {
+                        (a, vec![1.0])
+                    } else {
+                        (a, vec![1.0 - t, t])
+                    }
+                })
+                .collect();
+        }
         (0..n_dst)
             .map(|i| {
                 let a = f64::from(i) * ratio;
@@ -462,6 +480,29 @@ mod tests {
         let out = downscale_area(&ramp, 13, 1);
         let reds: Vec<u32> = out.px.iter().map(|p| (p >> 16) & 0xFF).collect();
         assert!(reds.windows(2).all(|w| w[0] < w[1]), "{reds:?}");
+    }
+
+    #[test]
+    fn downscale_area_enlarges_linearly() {
+        // 2x1 -> 6x1: чёрный и белый плавно переходят друг в друга, края остаются собой.
+        let mut src = Canvas::new(2, 1);
+        src.px = vec![0xFF00_0000, 0xFFFF_FFFF];
+        let out = downscale_area(&src, 6, 1);
+        let reds: Vec<u32> = out.px.iter().map(|p| (p >> 16) & 0xFF).collect();
+        assert_eq!(reds[0], 0);
+        assert_eq!(reds[5], 255);
+        assert!(reds.windows(2).all(|w| w[0] <= w[1]), "{reds:?}");
+        assert!(
+            reds[2] > 0 && reds[2] < 255 && reds[3] > reds[2],
+            "{reds:?}"
+        );
+        // Одноцветный холст при увеличении остаётся одноцветным.
+        let mut flat = Canvas::new(3, 2);
+        flat.fill(0xFF33_6699);
+        assert!(downscale_area(&flat, 9, 7)
+            .px
+            .iter()
+            .all(|&p| p == 0xFF33_6699));
     }
 
     #[test]

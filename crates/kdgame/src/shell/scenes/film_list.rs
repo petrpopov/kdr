@@ -70,7 +70,7 @@ impl MenuScene {
             .strip_suffix(".bik")
             .or_else(|| file.strip_suffix(".BIK"))
             .unwrap_or(file);
-        let Some(source) = ClipSource::open(&self.assets.film(stem)) else {
+        let Some(source) = ClipSource::open_film(&self.assets, stem) else {
             // Оригинал бросает исключение `mainmenu_no_film` (`sub_46BCE0` → `sub_5230E0` → CasusImprovisus); порт показывает карточку с той же локализованной строкой и ждёт Space/Esc — не падение (решение владельца).
             eprintln!("kdrport: ролик {file} не открылся");
             self.film = Some(FilmScene::overlay(vec![FilmClip::error_card(
@@ -83,9 +83,10 @@ impl MenuScene {
             )]));
             return SceneCmd::Redraw;
         };
-        self.film = Some(FilmScene::overlay(vec![FilmClip::playing(
-            Box::new(source),
-            Some(self.assets.film_audio(stem)),
+        self.film = Some(FilmScene::overlay(vec![FilmClip::from_film(
+            source,
+            &self.assets,
+            stem,
         )]));
         SceneCmd::Redraw
     }
@@ -135,12 +136,9 @@ impl MenuScene {
         let film = crate::logic::movies::new_game_film();
         crate::logic::movies::mark_watched([film]);
         let stem = film.strip_suffix(".bik").unwrap_or(film);
-        match ClipSource::open(&self.assets.film(stem)) {
+        match ClipSource::open_film(&self.assets, stem) {
             Some(source) => SceneNode::Canvas(Box::new(FilmScene::from_clips(
-                vec![FilmClip::playing(
-                    Box::new(source),
-                    Some(self.assets.film_audio(stem)),
-                )],
+                vec![FilmClip::from_film(source, &self.assets, stem)],
                 target,
             ))),
             None => {

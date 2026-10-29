@@ -24,4 +24,5 @@ pub use backends::{CaptureBackend, CaptureHandle, CpalBackend, NullBackend};
 pub use emitter::Emitter;
 pub use kernel::{DirSource, FileSource, MllFsSource};
 pub use math::{Listener, Vec3};
+pub use pcm::{AudioFormat, SampleStream};
 pub use script::{parse_str, Category, SoundDef};

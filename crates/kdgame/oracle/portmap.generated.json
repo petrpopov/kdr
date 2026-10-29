@@ -452,7 +452,7 @@
   {
    "rva_fn": "sub_4028F0",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -15387,7 +15387,7 @@
   {
    "rva_fn": "sub_460320",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:368",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:373",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -17579,7 +17579,7 @@
   {
    "rva_fn": "sub_46A720",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -17822,7 +17822,7 @@
   {
    "rva_fn": "sub_46AF10",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -18308,7 +18308,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::film::FilmScene::overlay",
-   "at": "crates/kdgame/src/shell/scenes/film.rs:103",
+   "at": "crates/kdgame/src/shell/scenes/film.rs:130",
    "role": "Режим «оверлей» — плёнка без следующего экрана. У очереди из загрузки (`from_clips`/`from_clips_deferred`) конец списка означает `Switch(next)`; здесь следующего экрана нет вовсе, потому что владелец оверлея ([`MenuScene",
    "verified": "test",
    "wired": true,
@@ -18319,7 +18319,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::film::set_playlist_sound_cut",
-   "at": "crates/kdgame/src/shell/scenes/film.rs:93",
+   "at": "crates/kdgame/src/shell/scenes/film.rs:120",
    "role": "На время ЛЮБОГО плейлиста роликов оригинал глушит весь ISound. {ДИЗ} `sub_46BCE0`: на входе в цикл проигрывателя `ISound::vt[13](0, 1)`, на выходе — `vt[13](0, 0)`; слот 13 = `muffle.dll:0x10016F10` берёт из массива груп",
    "verified": "none",
    "wired": false,
@@ -18342,7 +18342,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::menu::MenuScene::presentation",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:623",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:626",
    "role": "Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный ([`crate::core::config::MENU_BLUR_KEY`], `0` — чёрные поля). Второй выбор владельца: показывать меню в родном размере ",
    "verified": "test",
    "wired": true,
@@ -20509,7 +20509,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:901",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:910",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -20531,7 +20531,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::menu::action_for",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:901",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:910",
    "role": "Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `\"cinematic\"` в единственном числе, множественного псевдонима не",
    "verified": "test",
    "wired": true,
@@ -21312,7 +21312,7 @@
   {
    "rva_fn": "sub_477A90",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -21345,7 +21345,7 @@
   {
    "rva_fn": "sub_477B4C",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -21400,7 +21400,7 @@
   {
    "rva_fn": "sub_477BB8",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -21675,7 +21675,7 @@
   {
    "rva_fn": "sub_478300",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -21863,7 +21863,7 @@
   {
    "rva_fn": "sub_479E10",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:369",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:372",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -24581,7 +24581,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:368",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:373",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -24647,7 +24647,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:368",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:373",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -24691,7 +24691,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:368",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:373",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -25296,7 +25296,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "level::scene::ui::hud_icons::GameScene::icon_variants",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:394",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:399",
    "role": "≙ `sub_486360` (`0x486360`) по всей раскладке: какой из четырёх растров показать у каждого предмета, и догрузка нужных. Возвращает вариант на каждый [`crate::logic::slot_view::SlotItem`] в нумерации `[группа][предмет]`, ",
    "verified": "none",
    "wired": true,
@@ -33729,7 +33729,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_font",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:330",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:335",
    "role": "Догрузить одну ГАРНИТУРУ в [`UiRoot::resources`], если её там ещё нет. Брат [`Self::ensure_picture`], по той же причине: загрузочная перепись (`ui::screen_assets`) ходит только по листам, которые знает `load_interface`, ",
    "verified": "test",
    "wired": true,
@@ -34818,8 +34818,8 @@
   {
    "rva_fn": "sub_4BD1C0",
    "ours": "shell::scenes::film::FilmScene::presentation",
-   "at": "crates/kdgame/src/shell/scenes/film.rs:276",
-   "role": "Ролик — холст 1:1 в пикселях окна по центру, без увеличения (решение владельца, {ОТСТ}: родные ролики 640×320…800×600 не растягиваются, пока их не перерисовали в большем размере). {ДИЗ `sub_4BD1C0`} оригинал кладёт кадр ",
+   "at": "crates/kdgame/src/shell/scenes/film.rs:307",
+   "role": "HD-фильм ([`VideoWidget::film_canvas`]) выводит сам холст ([`skin_ui::window::canvas_viewport_scaled`]: множитель больше 1 вписывается во всё окно). Обычный ролик — холст 1:1 в пикселях окна по центру, без увеличения (ре",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4BD1C0",
@@ -128247,7 +128247,7 @@
   {
    "rva_fn": "sub_630B80",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:369",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:372",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,
@@ -133190,7 +133190,7 @@
   {
    "rva_fn": "sub_6862DC",
    "ours": "shell::scenes::film_list::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes/film_list.rs:120",
+   "at": "crates/kdgame/src/shell/scenes/film_list.rs:121",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед НОВОЙ игрой.",
    "verified": "none",
    "wired": true,
@@ -133520,7 +133520,7 @@
   {
    "rva_fn": "sub_688344",
    "ours": "shell::scenes::menu::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes/menu.rs:369",
+   "at": "crates/kdgame/src/shell/scenes/menu.rs:372",
    "role": "Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`",
    "verified": "test",
    "wired": true,

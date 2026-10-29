@@ -30,17 +30,30 @@ pub fn force_hd_art(enabled: bool) -> impl Drop {
     Restore(HD_ART_FORCED.with(|cell| cell.replace(Some(enabled))))
 }
 
+/// Сделан ли HD-файл `hd_path` из оригинала `logical` с суммой `original_crc`: в описи ([`HD_MANIFEST_NAME`]) должна стоять именно эта сумма. Нет записи или другая сумма — `false` и строка в журнал. Общая проверка и для картинок ([`load_checked`]), и для роликов ([`crate::data::clip`]).
+#[must_use]
+pub fn source_matches(
+    assets: &Assets,
+    logical: &str,
+    hd_path: &std::path::Path,
+    original_crc: u32,
+) -> bool {
+    if assets.hd_source_crc(logical) == Some(original_crc) {
+        return true;
+    }
+    eprintln!(
+        "kdrport hd: {} сделан не из того оригинала, который открывает игра (нет в описи {} или другая сумма); берётся оригинал",
+        hd_path.display(),
+        HD_MANIFEST_NAME
+    );
+    false
+}
+
 /// Прочитанный и проверенный HD-файл картинки `logical`: берётся только если он есть в `kdrport_hd/`, в описи ([`HD_MANIFEST_NAME`]) стоит сумма ИМЕННО того оригинала, который открывает игра, и размер ровно в [`HD_SCALE`] раз больше оригинала. Иначе `None` (в журнал — причина, кроме «файла нет»). Холст без множителя: его выставляет вызывающий.
 pub fn load_checked(assets: &Assets, logical: &str) -> Option<skin_ui::raster::Canvas> {
     let path = assets.hd_picture(logical)?;
     let original = std::fs::read(assets.asset(logical)).ok()?;
-    let crc = crc32fast::hash(&original);
-    if assets.hd_source_crc(logical) != Some(crc) {
-        eprintln!(
-            "kdrport hd: {} сделан не из того оригинала, который открывает игра (нет в описи {} или другая сумма); берётся оригинал",
-            path.display(),
-            HD_MANIFEST_NAME
-        );
+    if !source_matches(assets, logical, &path, crc32fast::hash(&original)) {
         return None;
     }
     let expected = skin_ui::tga::header_size(&original)?;

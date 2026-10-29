@@ -8,9 +8,30 @@ use winit::keyboard::KeyCode;
 /// A source of decoded RGBA video frames. `next_rgba` returns the current frame's pixels
 /// (tightly packed RGBA8, `w*h*4` bytes) after advancing playback by `dt`, or `None` if no new
 /// frame is due this tick. `finished()` is true once the clip ends (non-looping sources).
+/// Пиксели кадра ролика.
+#[derive(Clone, Copy)]
+pub enum FramePixels<'a> {
+    /// Байты R, G, B, A подряд.
+    Rgba(&'a [u8]),
+    /// Слова `0xAARRGGBB`, как у [`Canvas`]: ложатся в холст копированием.
+    Argb(&'a [u32]),
+}
+
 pub trait FrameSource {
     fn next_rgba(&mut self, dt: Duration) -> Option<(&[u8], u32, u32)>;
     fn finished(&self) -> bool;
+    /// Во сколько раз кадр больше родного размера ролика (у HD-ролика 2 или 4, у обычного 1): по нему виджет понимает, сколько логических пикселей занимает кадр.
+    fn scale(&self) -> u32 {
+        1
+    }
+    /// [`Self::next_rgba`], но пиксели могут быть готовыми словами холста, и вместе с плотностью именно этого кадра (последнее число): у источника, который меняет плотность на ходу ([`Self::set_output_scale`]), соседние кадры могут её различать. По умолчанию — RGBA-кадр [`Self::next_rgba`] с плотностью [`Self::scale`].
+    fn next_pixels(&mut self, dt: Duration) -> Option<(FramePixels<'_>, u32, u32, u32)> {
+        let scale = self.scale();
+        self.next_rgba(dt)
+            .map(|(rgba, w, h)| (FramePixels::Rgba(rgba), w, h, scale))
+    }
+    /// Просьба отдавать кадры в этой плотности (1, 2, 4 — как множитель холста получателя). Источник вправе не уважить; кадры, уже стоявшие в очереди, приходят в прежней плотности, и каждый несёт свою через [`Self::scale`]. По умолчанию ничего не делает.
+    fn set_output_scale(&mut self, _scale: u32) {}
 }
 
 /// A renderer-neutral key state.  It deliberately mirrors winit without exposing a window.
@@ -373,6 +394,8 @@ pub struct VideoWidget {
     /// Декорация: где лежит кадр (скретч ровно кадрового размера) относительно начала
     /// региона. `None` до первого декодированного кадра — рисовать ещё нечего.
     frame_pos: Option<(i32, i32)>,
+    /// Фильм получил HD-кадр: скретч — холст 4:3 ([`VideoWidget::film_canvas`]).
+    hd_film: bool,
 }
 
 /// Как виджет кладёт кадр в прямоугольник. Общая математика — [`VideoWidget::centered`].
@@ -388,6 +411,56 @@ enum VideoLayout {
     /// `38,250,133,302`, ДАН}
     Decoration,
 }
+impl FramePixels<'_> {
+    /// Пиксель `i` (по порядку строк) как `0xAARRGGBB`.
+    fn at(&self, i: usize) -> u32 {
+        match self {
+            Self::Rgba(bytes) => {
+                let p = &bytes[i * 4..i * 4 + 4];
+                u32::from(p[3]) << 24
+                    | u32::from(p[0]) << 16
+                    | u32::from(p[1]) << 8
+                    | u32::from(p[2])
+            }
+            Self::Argb(words) => words[i],
+        }
+    }
+}
+
+/// RGBA-байты в слова `0xAARRGGBB`: `dst.len() * 4 == src.len()`.
+fn argb_from_rgba(src: &[u8], dst: &mut [u32]) {
+    for (px, rgba) in dst.iter_mut().zip(src.chunks_exact(4)) {
+        let v = u32::from_le_bytes([rgba[0], rgba[1], rgba[2], rgba[3]]);
+        // Байты r,g,b,a в младших позициях → a,r,g,b.
+        *px = (v & 0xFF00_FF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF);
+    }
+}
+
+/// Прямоугольник `size` кадра `pixels` (строка кадра — `src_w` пикселей) с угла `from` кладётся в `dst` (строка — `dst_w`) на угол `to`. Строки идут параллельно: кадр 3200×2400 — 7,7 млн пикселей на каждый новый кадр ролика. Готовые слова копируются, RGBA-байты переводятся.
+fn blit_rows(
+    pixels: FramePixels<'_>,
+    src_w: usize,
+    (sx, sy): (usize, usize),
+    (w, h): (usize, usize),
+    dst: &mut [u32],
+    dst_w: usize,
+    (dx, dy): (usize, usize),
+) {
+    use rayon::prelude::*;
+    dst.par_chunks_mut(dst_w)
+        .enumerate()
+        .skip(dy)
+        .take(h)
+        .for_each(|(row, line)| {
+            let start = (sy + row - dy) * src_w + sx;
+            let out = &mut line[dx..dx + w];
+            match pixels {
+                FramePixels::Argb(words) => out.copy_from_slice(&words[start..start + w]),
+                FramePixels::Rgba(bytes) => argb_from_rgba(&bytes[start * 4..(start + w) * 4], out),
+            }
+        });
+}
+
 impl VideoWidget {
     /// Декоративный клип меню: кадр **нативного размера** **по центру региона**, без растяжения в
     /// прямоугольник таблицы. {ДИЗ `sub_4F1D00`}: оригинал заводит поверхность ровно нативного
@@ -426,6 +499,7 @@ impl VideoWidget {
             scratch: Canvas::new(w, h),
             layout,
             frame_pos: None,
+            hd_film: false,
         }
     }
 
@@ -464,12 +538,46 @@ impl VideoWidget {
     /// экранный пиксель — ровно один пиксель кадра. Фильм — по центру холста с чёрными полями
     /// ([`VideoWidget::centered`], {ДИЗ `sub_4BD1C0`}); декорация — нативным размером в скретч
     /// кадрового размера ({ДИЗ `sub_4F1D00`}).
+    ///
+    /// HD-кадр (плотность [`FrameSource::scale`] больше 1) раскладывается в ЛОГИЧЕСКИХ пикселях
+    /// оригинала: декорация занимает те же логические `кадр / плотность`, фильм получает холст 4:3
+    /// ([`VideoWidget::film_canvas`]) с кадром по центру и чёрными полями — как оригинал в
+    /// 800×600, но с пикселями HD.
     pub fn tick(&mut self, dt: Duration) -> bool {
-        let Some((buf, fw, fh)) = self.source.next_rgba(dt) else {
+        let Some((pixels, fw, fh, density)) = self.source.next_pixels(dt) else {
             return false;
         };
+        let density = density.max(1);
         match self.layout {
+            VideoLayout::Film if density > 1 => {
+                // Холст 4:3, содержащий кадр целиком; кадр лежит по центру в собственном разрешении.
+                let (cw, ch) = if u64::from(fw) * 3 >= u64::from(fh) * 4 {
+                    (fw, (fw * 3).div_ceil(4))
+                } else {
+                    ((fh * 4).div_ceil(3), fh)
+                };
+                if self.scratch.w != cw || self.scratch.h != ch || self.scratch.scale != density {
+                    self.scratch = Canvas {
+                        w: cw,
+                        h: ch,
+                        px: vec![0xFF00_0000; cw as usize * ch as usize],
+                        scale: density,
+                    };
+                }
+                let (ox, oy) = ((cw - fw) / 2, (ch - fh) / 2);
+                blit_rows(
+                    pixels,
+                    fw as usize,
+                    (0, 0),
+                    (fw as usize, fh as usize),
+                    &mut self.scratch.px,
+                    cw as usize,
+                    (ox as usize, oy as usize),
+                );
+                self.hd_film = true;
+            }
             VideoLayout::Film => {
+                self.hd_film = false;
                 let (rw, rh) = (self.scratch.w, self.scratch.h);
                 let (ox, oy, dw, dh) = Self::centered(rw, rh, fw, fh);
                 if dw != rw || dh != rh {
@@ -485,10 +593,8 @@ impl VideoWidget {
                         if sx < 0 || sy < 0 || sx >= fw as i32 || sy >= fh as i32 {
                             continue;
                         }
-                        let i = ((sy as u32 * fw + sx as u32) * 4) as usize;
-                        let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
-                        let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
-                        self.scratch.px[(y * rw + x) as usize] = argb;
+                        let i = (sy as u32 * fw + sx as u32) as usize;
+                        self.scratch.px[(y * rw + x) as usize] = pixels.at(i);
                     }
                 }
             }
@@ -497,7 +603,9 @@ impl VideoWidget {
                     (self.region.2 - self.region.0).max(1) as u32,
                     (self.region.3 - self.region.1).max(1) as u32,
                 );
-                let (ox, oy, dw, dh) = Self::centered(rw, rh, fw, fh);
+                // Кадр в логических пикселях оригинала (у обычного ролика плотность 1 — это сам кадр).
+                let (lw, lh) = (fw / density, fh / density);
+                let (ox, oy, dw, dh) = Self::centered(rw, rh, lw, lh);
                 // Видимая часть = регион ∩ кадр: кадр меньше региона лежит целиком по центру,
                 // больше — центрально обрезается ПО ГРАНИЦАМ РЕГИОНА (за регион ничего не
                 // рисуется, под клипом у оригинала виден фон меню).
@@ -509,22 +617,38 @@ impl VideoWidget {
                     self.frame_pos = None;
                     return true;
                 }
-                if self.scratch.w != cw || self.scratch.h != ch {
-                    self.scratch = Canvas::new(cw, ch);
+                if self.scratch.w != cw * density
+                    || self.scratch.h != ch * density
+                    || self.scratch.scale != density
+                {
+                    self.scratch = Canvas::with_scale(cw, ch, density);
                 }
                 // Скретч — размера видимой части: копия 1:1; смещение запоминает composite.
-                for y in 0..ch {
-                    for x in 0..cw {
-                        let i = (((sy0 + y) * fw + sx0 + x) * 4) as usize;
-                        let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
-                        let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
-                        self.scratch.px[(y * cw + x) as usize] = argb;
-                    }
-                }
+                let (pw, ph) = ((cw * density) as usize, (ch * density) as usize);
+                blit_rows(
+                    pixels,
+                    fw as usize,
+                    ((sx0 * density) as usize, (sy0 * density) as usize),
+                    (pw, ph),
+                    &mut self.scratch.px,
+                    pw,
+                    (0, 0),
+                );
                 self.frame_pos = Some((vx as i32, vy as i32));
             }
         }
         true
+    }
+
+    /// Просьба источнику отдавать кадры в плотности холста получателя ([`FrameSource::set_output_scale`]): меню в HD — 4, без HD — 1. Для фильма не нужна: он идёт в плотности файла.
+    pub fn set_output_scale(&mut self, scale: u32) {
+        self.source.set_output_scale(scale);
+    }
+
+    /// Холст HD-фильма: 4:3, кадр по центру в собственном разрешении, остальное чёрное; `None`, пока кадр не пришёл или ролик не HD. Холст выводится в окно вписыванием по [`Canvas::scale`] больше 1 (`window::canvas_viewport_scaled`); `scale` тут — плотность кадра, холст не обязан быть кратным 800×600.
+    #[must_use]
+    pub fn film_canvas(&self) -> Option<&Canvas> {
+        self.hd_film.then_some(&self.scratch)
     }
     pub fn finished(&self) -> bool {
         self.source.finished()
@@ -658,6 +782,149 @@ mod widget_tests {
             c.px.iter().all(|&p| p == 0xFFFF_0000),
             "холст целиком -- красный кадр"
         );
+    }
+
+    /// Источник готовых слов холста с заданной плотностью (как HD-ролик).
+    struct Words {
+        px: Vec<u32>,
+        w: u32,
+        h: u32,
+        density: u32,
+    }
+    impl FrameSource for Words {
+        fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
+            None
+        }
+        fn next_pixels(&mut self, _dt: Duration) -> Option<(FramePixels<'_>, u32, u32, u32)> {
+            Some((FramePixels::Argb(&self.px), self.w, self.h, self.density))
+        }
+        fn finished(&self) -> bool {
+            false
+        }
+    }
+
+    /// HD-петля меню: кадр в 2 раза плотнее оригинала занимает те же ЛОГИЧЕСКИЕ пиксели, что
+    /// оригинал (95×52 → 190×104), по центру региона; холст получателя той же плотности принимает
+    /// его копированием, реже — усреднением блоков.
+    #[test]
+    fn an_hd_decoration_keeps_its_logical_place_and_size() {
+        // Левая половина кадра красная, правая синяя.
+        let mut px = vec![0xFFFF_0000; 190 * 104];
+        for row in px.chunks_mut(190) {
+            row[95..].fill(0xFF00_00FF);
+        }
+        let source = Words {
+            px,
+            w: 190,
+            h: 104,
+            density: 2,
+        };
+        // Регион 133×302 (как у bink1 меню): кадр 95×52 логических лёг по центру.
+        let mut vw = VideoWidget::new(Box::new(source), (38, 250, 171, 552));
+        assert!(vw.tick(Duration::ZERO));
+        let (lx, ly) = (38 + (133 - 95) / 2, 250 + (302 - 52) / 2);
+
+        let mut hd = Canvas::with_scale(800, 600, 2);
+        vw.composite(&mut hd);
+        assert_eq!(
+            hd.get(lx as u32 * 2, ly as u32 * 2),
+            0xFFFF_0000,
+            "угол кадра"
+        );
+        assert_eq!(
+            hd.get((lx as u32 + 95) * 2 - 1, (ly as u32 + 52) * 2 - 1),
+            0xFF00_00FF
+        );
+        assert_eq!(
+            hd.get(lx as u32 * 2 - 1, ly as u32 * 2),
+            0,
+            "вне кадра не тронуто"
+        );
+
+        let mut plain = Canvas::new(800, 600);
+        vw.composite(&mut plain);
+        assert_eq!(plain.get(lx as u32, ly as u32), 0xFFFF_0000);
+        assert_eq!(plain.get(lx as u32 + 94, ly as u32 + 51), 0xFF00_00FF);
+        assert_eq!(
+            plain.get(lx as u32 + 95, ly as u32),
+            0,
+            "кадр занимает 95 логических"
+        );
+    }
+
+    /// RGBA-источник и источник готовых слов дают один и тот же холст.
+    #[test]
+    fn rgba_and_argb_sources_lay_out_identically() {
+        struct Rgba(Vec<u8>);
+        impl FrameSource for Rgba {
+            fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
+                Some((&self.0, 3, 2))
+            }
+            fn finished(&self) -> bool {
+                false
+            }
+        }
+        let rgba = vec![
+            255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, //
+            10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255,
+        ];
+        let words = vec![
+            0xFFFF_0000,
+            0xFF00_FF00,
+            0xFF00_00FF,
+            0xFF0A_141E,
+            0xFF28_323C,
+            0xFF46_505A,
+        ];
+        let mut a = VideoWidget::new(Box::new(Rgba(rgba)), (0, 0, 3, 2));
+        let mut b = VideoWidget::new(
+            Box::new(Words {
+                px: words,
+                w: 3,
+                h: 2,
+                density: 1,
+            }),
+            (0, 0, 3, 2),
+        );
+        a.tick(Duration::ZERO);
+        b.tick(Duration::ZERO);
+        let (mut ca, mut cb) = (Canvas::new(3, 2), Canvas::new(3, 2));
+        a.composite(&mut ca);
+        b.composite(&mut cb);
+        assert_eq!(ca.px, cb.px);
+        assert_eq!(ca.get(2, 1), 0xFF46_505A);
+    }
+
+    /// HD-фильм 640×320 в 2 раза плотнее: холст 4:3 в разрешении кадра, кадр по центру,
+    /// поля чёрные и непрозрачные; обычный фильм холста HD не даёт.
+    #[test]
+    fn an_hd_film_gets_a_four_to_three_canvas_at_its_own_resolution() {
+        let source = Words {
+            px: vec![0xFFFF_0000; 1280 * 640],
+            w: 1280,
+            h: 640,
+            density: 2,
+        };
+        let mut vw = VideoWidget::new_letterboxed(Box::new(source), (0, 0, 800, 600));
+        assert!(vw.film_canvas().is_none(), "до первого кадра холста нет");
+        assert!(vw.tick(Duration::ZERO));
+        let canvas = vw.film_canvas().expect("HD-холст");
+        assert_eq!((canvas.w, canvas.h, canvas.scale), (1280, 960, 2));
+        assert_eq!(canvas.get(0, 0), 0xFF00_0000, "верхнее поле");
+        assert_eq!(canvas.get(640, 159), 0xFF00_0000);
+        assert_eq!(canvas.get(0, 160), 0xFFFF_0000, "первый ряд кадра");
+        assert_eq!(canvas.get(1279, 799), 0xFFFF_0000, "последний ряд кадра");
+        assert_eq!(canvas.get(640, 800), 0xFF00_0000, "нижнее поле");
+
+        let plain = Words {
+            px: vec![0xFFFF_0000; 640 * 320],
+            w: 640,
+            h: 320,
+            density: 1,
+        };
+        let mut vw = VideoWidget::new_letterboxed(Box::new(plain), (0, 0, 800, 600));
+        assert!(vw.tick(Duration::ZERO));
+        assert!(vw.film_canvas().is_none());
     }
 
     /// Поля обязаны быть ЧЁРНЫМИ и непрозрачными: кадр кладётся `blit_opaque`, и прозрачная

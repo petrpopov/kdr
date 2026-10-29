@@ -368,12 +368,9 @@ pub fn run() -> i32 {
         let clips: Vec<FilmClip> = plan
             .films
             .iter()
-            .map(|name| match ClipSource::open(&assets.film(name)) {
-                Some(source) => FilmClip::playing(
-                    Box::new(source),
-                    // Дорожка — звук самого `.bik` (или `.ogg` перекодировки, если `.bik` нет).
-                    Some(assets.film_audio(name)),
-                ),
+            .map(|name| match ClipSource::open_film(&assets, name) {
+                // Дорожка — звук самого `.bik`; у HD-ролика — звук его же файла.
+                Some(source) => FilmClip::from_film(source, &assets, name),
                 None => no_film_card(name),
             })
             .collect();

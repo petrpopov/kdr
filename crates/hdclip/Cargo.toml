@@ -1,0 +1,21 @@
+[package]
+name = "hdclip"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "KDR — HD-ролики: Matroska (AV1 + FLAC) на чистом Rust, без ffmpeg и системных библиотек"
+
+[dependencies]
+# Декодер AV1: порт dav1d на Rust (BSD-2-Clause). Только 8 бит; asm-ядра собирает nasm (x86_64) или ассемблер компилятора (aarch64).
+rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8"] }
+libc = "0.2"
+matroska-demuxer = "0.8"
+claxon = "0.4"
+rayon.workspace = true
+
+[dev-dependencies]
+kdr_test_paths = { path = "../test_paths" }
+
+[lints]
+workspace = true
