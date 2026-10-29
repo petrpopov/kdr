@@ -330,3 +330,226 @@ fn cr_glass_window_is_drawn_by_surface_uv_not_by_the_missing_second_set() {
     assert_eq!(draw.stages[0].uv_set, StageUvSet::Surface);
     assert!(draw.stages[0].second.is_none());
 }
+
+/// Окно остановки «Китайского квартала» (`windowbigalpha`): рама непрозрачна, середина ≈ 0.57, цвет серо-голубой.
+fn framed_pane() -> DecodedTexture {
+    const SIDE: usize = 16;
+    let mut rgba = Vec::new();
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let edge = x == 0 || y == 0 || x == SIDE - 1 || y == SIDE - 1;
+            rgba.extend_from_slice(&[92, 102, 108, if edge { 255 } else { 146 }]);
+        }
+    }
+    DecodedTexture::new(SIDE as u32, SIDE as u32, rgba).unwrap()
+}
+
+/// Сплошное полотно без рамы (вода): альфа везде 0.5.
+fn flat_sheet() -> DecodedTexture {
+    DecodedTexture::new(2, 2, [30u8, 60, 90, 128].repeat(4)).unwrap()
+}
+
+/// Яркая картинка с той же рамой и прозрачностью (неоновая вывеска): цвет разный.
+fn neon_picture() -> DecodedTexture {
+    let mut rgba = Vec::new();
+    for index in 0..256u32 {
+        let (x, y) = (index % 16, index / 16);
+        let edge = x == 0 || y == 0 || x == 15 || y == 15;
+        let colour = if (x + y) % 2 == 0 {
+            [250, 230, 20]
+        } else {
+            [10, 20, 240]
+        };
+        rgba.extend_from_slice(&[
+            colour[0],
+            colour[1],
+            colour[2],
+            if edge { 255 } else { 146 },
+        ]);
+    }
+    DecodedTexture::new(16, 16, rgba).unwrap()
+}
+
+/// Окно с дырами (решётка): половина внутренних пикселей прозрачна.
+fn grille() -> DecodedTexture {
+    let mut rgba = Vec::new();
+    for index in 0..256u32 {
+        let (x, y) = (index % 16, index / 16);
+        let edge = x == 0 || y == 0 || x == 15 || y == 15;
+        let alpha = if edge {
+            255
+        } else if x % 2 == 0 {
+            0
+        } else {
+            146
+        };
+        rgba.extend_from_slice(&[92, 102, 108, alpha]);
+    }
+    DecodedTexture::new(16, 16, rgba).unwrap()
+}
+
+fn bare_pool(pane: DecodedTexture) -> Vec<Arc<DecodedTexture>> {
+    vec![Arc::new(pane)]
+}
+
+/// `MetroGlassShad`: окно по альфе и лайтмап, стадии отражения нет.
+fn bus_stop_glass() -> Vec<PreparedStage> {
+    vec![
+        stage(StageSource::Texture(0), ALPHA, false),
+        stage(StageSource::Lightmap, MODULATE, false),
+    ]
+}
+
+/// `MetroGlass_2Shad`: то же окно, но данные нарисовали его непрозрачным (`ONE ZERO`).
+fn bus_stop_cracked_glass() -> Vec<PreparedStage> {
+    vec![
+        stage(StageSource::Texture(0), BlendMode::Opaque, false),
+        stage(StageSource::Lightmap, MODULATE, false),
+    ]
+}
+
+#[test]
+fn a_framed_pane_without_a_reflection_stage_is_glass() {
+    let found = match_glass(&bus_stop_glass(), &bare_pool(framed_pane()))
+        .expect("окно с рамой — стекло и без отражения");
+    assert!(found.reflections.is_empty(), "стадии отражения нет");
+    assert_eq!((found.pane_stage, found.pane_texture), (0, 0));
+    let cracked = match_glass(&bus_stop_cracked_glass(), &bare_pool(framed_pane()))
+        .expect("то же окно, нарисованное непрозрачным");
+    assert_eq!(cracked.pane_texture, 0);
+}
+
+#[test]
+fn only_a_framed_translucent_pane_counts_without_a_reflection_stage() {
+    for (what, texture) in [
+        ("полотно без рамы (вода)", flat_sheet()),
+        ("яркая картинка (вывеска)", neon_picture()),
+        ("решётка с дырами", grille()),
+    ] {
+        assert!(
+            match_glass(&bus_stop_glass(), &bare_pool(texture)).is_none(),
+            "{what}: не окно"
+        );
+    }
+    // Непрозрачный материал со сплошной текстурой (стена с альфа-каналом) не трогается.
+    let solid = DecodedTexture::new(2, 2, [90u8, 90, 90, 255].repeat(4)).unwrap();
+    assert!(match_glass(&bus_stop_cracked_glass(), &bare_pool(solid)).is_none());
+    // Бегущий tcMod и проверка альфы по-прежнему исключают.
+    let mut scrolling = bus_stop_glass();
+    scrolling[0].tcmod = vec![TcModEntry::Scroll {
+        speed_uv: [0.0, 0.1],
+    }];
+    assert!(match_glass(&scrolling, &bare_pool(framed_pane())).is_none());
+    let mut tested = bus_stop_glass();
+    tested[0].alpha_test = Some(0.5);
+    assert!(match_glass(&tested, &bare_pool(framed_pane())).is_none());
+    // Лишняя текстурная стадия — неизвестная схема.
+    let mut extra = bus_stop_glass();
+    extra.insert(1, stage(StageSource::Texture(0), ALPHA, false));
+    assert!(match_glass(&extra, &bare_pool(framed_pane())).is_none());
+}
+
+fn pane_input(
+    key: &'static str,
+    texture: DecodedTexture,
+    blend: BlendMode,
+    lightmap: bool,
+) -> StageInput<&'static str, DecodedTexture> {
+    let mut stage = input(key, 255, blend, false, lightmap, None);
+    if !lightmap {
+        stage.texture = StageTextureInput::Map { key, texture };
+    }
+    stage
+}
+
+/// Уровень «остановка + стекло с отражением по соседству»; `with_neighbour` — есть ли отражающее стекло (образец отражения).
+fn bus_stop_level(modern: bool, with_neighbour: bool) -> PreparedLevel {
+    let mut pieces = vec![(
+        piece(),
+        state(),
+        vec![
+            pane_input("pane.tga", framed_pane(), ALPHA, false),
+            pane_input("", framed_pane(), MODULATE, true),
+        ],
+        Floor::Unassigned,
+    )];
+    if with_neighbour {
+        pieces.push((
+            piece(),
+            state(),
+            vec![
+                input("window.tga", 66, ALPHA, false, false, None),
+                input("sky.tga", 255, MODULATE, true, false, None),
+            ],
+            Floor::Unassigned,
+        ));
+    }
+    PreparedLevel::from_multistage_pieces_with(pieces, Obb3::aabb([0.0; 3], [1.0; 3]), modern)
+        .unwrap()
+}
+
+#[test]
+fn the_bus_stop_pane_gets_the_level_reflection_and_stays_solid_for_rays() {
+    let off = bus_stop_level(false, true);
+    assert_eq!(off.draws[0].stages.len(), 2, "выключено — окно и лайтмап");
+    assert!(off.draws[0].trace_blocks_override.is_none());
+
+    let on = bus_stop_level(true, true);
+    let stages = &on.draws[0].stages;
+    assert_eq!(stages.len(), 2, "окно и отражение");
+    assert_eq!(stages[0].blend, ALPHA);
+    assert!(!stages[0].reflection);
+    assert!(stages[1].reflection && stages[1].reflection_fresnel > 0.0);
+    // Отражение — то же, что у стекла по соседству.
+    assert_eq!(stages[1], on.draws[1].stages[1]);
+    assert_eq!(on.draws[0].trace_blocks_override, Some(true));
+}
+
+#[test]
+fn without_any_reflecting_glass_on_the_level_the_pane_is_left_alone() {
+    let on = bus_stop_level(true, false);
+    let off = bus_stop_level(false, false);
+    assert_eq!(
+        on.draws, off.draws,
+        "образца отражения нет — ничего не меняется"
+    );
+}
+
+#[test]
+fn an_opaque_cracked_pane_becomes_translucent_and_keeps_its_scale() {
+    // Legacy-путь: одна непрозрачная стадия (свёрнутая пара с лайтмапом), как у `MetroGlass_2Shad`.
+    let legacy = PreparedLevel::from_pieces(
+        [(
+            piece(),
+            "crash.tga".to_owned(),
+            framed_pane(),
+            [2.0, 3.0],
+            MaterialState {
+                lightmapped: false,
+                ..state()
+            },
+            Floor::Unassigned,
+        )],
+        Obb3::aabb([0.0; 3], [1.0; 3]),
+    )
+    .unwrap();
+    assert!(legacy.draws[0].folds_lightmap);
+    let neighbour = bus_stop_level(true, true);
+    let mut merged = legacy.merge(neighbour).unwrap();
+    // До правки — как данные: непрозрачно.
+    assert_eq!(merged.draws[0].stages[0].blend, BlendMode::Opaque);
+    merged.modernize_opaque_panes();
+    let draw = &merged.draws[0];
+    assert_eq!(draw.stages.len(), 2);
+    assert_eq!(draw.stages[0].blend, ALPHA, "окно прозрачно");
+    assert!(draw.stages[1].reflection);
+    assert!(!draw.folds_lightmap, "теперь общий путь");
+    assert_eq!(
+        draw.stages[0].tcmod,
+        vec![TcModEntry::Scale {
+            scale_uv: [2.0, 3.0]
+        }],
+        "масштаб материала не потерян"
+    );
+    assert_eq!(draw.trace_blocks_override, Some(true), "для лучей сплошное");
+}

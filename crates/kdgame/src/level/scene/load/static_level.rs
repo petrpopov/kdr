@@ -756,6 +756,9 @@ where
             PreparedLevel::from_multistage_pieces_with(multistage_pieces, bounds, modern_glass)
                 .map_err(GameLoadError::Prepare)?;
         prepared = prepared.merge(general).map_err(GameLoadError::Prepare)?;
+        if crate::core::yolo::flag(crate::core::config::YOLO_MODERN_GLASS_KEY) {
+            prepared.modernize_opaque_panes();
+        }
     }
     if let Some(atlas) = lightmap {
         prepared = prepared

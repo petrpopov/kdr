@@ -17546,7 +17546,7 @@
   {
    "rva_fn": "sub_469750",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:752",
+   "at": "crates/kdgame/src/data/vfs.rs:757",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17557,7 +17557,7 @@
   {
    "rva_fn": "sub_46984E",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:752",
+   "at": "crates/kdgame/src/data/vfs.rs:757",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -17568,7 +17568,7 @@
   {
    "rva_fn": "sub_4698EB",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:752",
+   "at": "crates/kdgame/src/data/vfs.rs:757",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -18375,7 +18375,7 @@
   {
    "rva_fn": "sub_46BF00",
    "ours": "data::vfs::order_paks_pc18",
-   "at": "crates/kdgame/src/data/vfs.rs:752",
+   "at": "crates/kdgame/src/data/vfs.rs:757",
    "role": "Порядок паков `data/` КДР 1.8 по ВОЗРАСТАНИЮ приоритета: основные паки, затем обновления `upd*` по имени (`upd1_04 < upd1_06 < upd1_08`); среди основных — по имени (у них нет общих файлов, замер по паку 1.8.0).",
    "verified": "test",
    "wired": true,
@@ -23546,7 +23546,7 @@
   {
    "rva_fn": "sub_480040",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:801",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -23678,7 +23678,7 @@
   {
    "rva_fn": "sub_4806D0",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:801",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -30781,7 +30781,7 @@
   {
    "rva_fn": "sub_4AAE60",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:897",
+   "at": "crates/kdgame/src/data/vfs.rs:902",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30814,7 +30814,7 @@
   {
    "rva_fn": "sub_4AAF8F",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:897",
+   "at": "crates/kdgame/src/data/vfs.rs:902",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30825,7 +30825,7 @@
   {
    "rva_fn": "sub_4AAFA2",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:897",
+   "at": "crates/kdgame/src/data/vfs.rs:902",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30836,7 +30836,7 @@
   {
    "rva_fn": "sub_4AB005",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:897",
+   "at": "crates/kdgame/src/data/vfs.rs:902",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30847,7 +30847,7 @@
   {
    "rva_fn": "sub_4AB030",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:897",
+   "at": "crates/kdgame/src/data/vfs.rs:902",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -30858,7 +30858,7 @@
   {
    "rva_fn": "sub_4AB4C0",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:744",
+   "at": "crates/kdgame/src/data/vfs.rs:749",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -30880,7 +30880,7 @@
   {
    "rva_fn": "sub_4AB920",
    "ours": "data::vfs::Assets::list_directory",
-   "at": "crates/kdgame/src/data/vfs.rs:487",
+   "at": "crates/kdgame/src/data/vfs.rs:492",
    "role": "≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не",
    "verified": "test",
    "wired": true,
@@ -30891,7 +30891,7 @@
   {
    "rva_fn": "sub_4AC820",
    "ours": "data::vfs::order_paks",
-   "at": "crates/kdgame/src/data/vfs.rs:744",
+   "at": "crates/kdgame/src/data/vfs.rs:749",
    "role": "Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньш",
    "verified": "test",
    "wired": true,
@@ -32827,7 +32827,7 @@
   {
    "rva_fn": "sub_4B36B0",
    "ours": "level::scene::load::static_level::needs_single_pass",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:808",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:811",
    "role": "Нужно ли слою на второй стадии рисоваться в ОДНОМ проходе с первой стадией `base`, а не своим.",
    "verified": "none",
    "wired": true,
@@ -33124,7 +33124,7 @@
   {
    "rva_fn": "sub_4B4A90",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:801",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -33146,7 +33146,7 @@
   {
    "rva_fn": "sub_4B4AAC",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:801",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -33300,7 +33300,7 @@
   {
    "rva_fn": "sub_4B6C10",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:897",
+   "at": "crates/kdgame/src/data/vfs.rs:902",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33311,7 +33311,7 @@
   {
    "rva_fn": "sub_4B6D40",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:897",
+   "at": "crates/kdgame/src/data/vfs.rs:902",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -33322,7 +33322,7 @@
   {
    "rva_fn": "sub_4B6EA0",
    "ours": "data::vfs::NonEmptyDisk",
-   "at": "crates/kdgame/src/data/vfs.rs:897",
+   "at": "crates/kdgame/src/data/vfs.rs:902",
    "role": "Дисковый оверлей рабочего каталога для [`mll_fs::System`]: [`mll_fs::HddSubFs`], для которого файл НУЛЕВОГО размера не существует, и чтение уходит в паки ниже.",
    "verified": "none",
    "wired": true,
@@ -78556,7 +78556,7 @@
   {
    "rva_fn": "sub_55B060",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:801",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -78567,7 +78567,7 @@
   {
    "rva_fn": "sub_55B1F0",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:801",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,
@@ -78589,7 +78589,7 @@
   {
    "rva_fn": "sub_55B24B",
    "ours": "level::scene::load::static_level::second_unit_rules",
-   "at": "crates/kdgame/src/level/scene/load/static_level.rs:798",
+   "at": "crates/kdgame/src/level/scene/load/static_level.rs:801",
    "role": "Правила второй стадии устройства: `(base_tcgen_blocks, reads_second_set)` — гасит ли сложение `tcGen` первой стадии и читает ли слой с картой второй набор UV.",
    "verified": "none",
    "wired": true,

@@ -80,6 +80,8 @@ impl PreparedLevel {
         let mut texture_keys = Vec::new();
         let mut texture_indices = BTreeMap::<String, usize>::new();
         let mut draws = Vec::new();
+        // Окна с рамой без отражения: номер draw'а и ответ трассеров до правки (YOLO «современное стекло»).
+        let mut bare_panes: Vec<(usize, bool)> = Vec::new();
         for (piece, state, stage_inputs, floor) in pieces {
             let piece_name = piece.name.clone();
             let geometry = prepare_geometry(piece)?;
@@ -150,8 +152,12 @@ impl PreparedLevel {
             let mut trace_blocks_override = None;
             if modern_glass {
                 let before = state::trace_blocks(&state, &stages);
-                if modern_glass::modernize(&mut stages, &textures) {
-                    trace_blocks_override = Some(before);
+                match modern_glass::modernize(&mut stages, &textures) {
+                    modern_glass::Outcome::Rewritten => trace_blocks_override = Some(before),
+                    modern_glass::Outcome::NeedsReflection => {
+                        bare_panes.push((draws.len(), before));
+                    }
+                    modern_glass::Outcome::Untouched => {}
                 }
             }
             // §2: каждой стадии после первой принудительно выключается ZWRITEENABLE поверх её собственного разрешения `depthwrite`/blend.
@@ -184,6 +190,22 @@ impl PreparedLevel {
                 trace_blocks_override,
             });
         }
+        if !bare_panes.is_empty() {
+            // Отражение берётся у стёкол самого уровня: у окна остановки своей стадии отражения нет.
+            let donor = modern_glass::donor_reflection(
+                draws
+                    .iter()
+                    .flat_map(|draw: &PreparedDraw| draw.stages.iter()),
+            );
+            if let Some(donor) = donor {
+                for (index, before) in bare_panes {
+                    let draw = &mut draws[index];
+                    if modern_glass::add_reflection(&mut draw.stages, &textures, &donor) {
+                        draw.trace_blocks_override = Some(before);
+                    }
+                }
+            }
+        }
         let prepared = Self {
             draws: Arc::from(draws),
             textures: Arc::from(textures),
@@ -202,6 +224,56 @@ impl PreparedLevel {
         };
         prepared.validate()?;
         Ok(prepared)
+    }
+
+    /// YOLO «современное стекло»: окна с рамой, которые данные нарисовали непрозрачными (`ONE ZERO` + лайтмап: legacy-путь свёрнутой пары), становятся прозрачными окнами с отражением ([`modern_glass`]). Зовётся после [`Self::merge`], когда стёкла общего пути уже переписаны и из них берётся образец отражения; без образца ничего не делает. Берутся только draw'ы без атласа лайтмапа (размещённые объекты): у стены с атласом второй набор UV нужен лайтмапу.
+    pub fn modernize_opaque_panes(&mut self) {
+        let Some(donor) =
+            modern_glass::donor_reflection(self.draws.iter().flat_map(|draw| draw.stages.iter()))
+        else {
+            return;
+        };
+        // Профиль текстуры читает все её пиксели: на текстуру один раз.
+        let mut framed: BTreeMap<usize, bool> = BTreeMap::new();
+        let mut picks: Vec<usize> = Vec::new();
+        for (index, draw) in self.draws.iter().enumerate() {
+            let [stage] = draw.stages.as_slice() else {
+                continue;
+            };
+            let StageSource::Texture(texture) = stage.source else {
+                continue;
+            };
+            if !draw.folds_lightmap
+                || draw.state.lightmapped
+                || draw.trace_blocks_override.is_some()
+                || !matches!(stage.blend, BlendMode::Opaque)
+                || stage.alpha_test.is_some()
+            {
+                continue;
+            }
+            let pane = *framed.entry(texture).or_insert_with(|| {
+                self.textures.get(texture).is_some_and(|window| {
+                    modern_glass::is_framed_pane(&modern_glass::pane_profile(window))
+                })
+            });
+            if pane && modern_glass::match_glass(&draw.stages, &self.textures).is_some() {
+                picks.push(index);
+            }
+        }
+        if picks.is_empty() {
+            return;
+        }
+        let mut draws = self.draws.to_vec();
+        for index in picks {
+            let draw = &mut draws[index];
+            let before = state::trace_blocks(&draw.state, &draw.stages);
+            // Масштаб материала у legacy-стадии уже лежит в её цепочке `tcMod`, `add_reflection` её переносит.
+            if modern_glass::add_reflection(&mut draw.stages, &self.textures, &donor) {
+                draw.folds_lightmap = false;
+                draw.trace_blocks_override = Some(before);
+            }
+        }
+        self.draws = Arc::from(draws);
     }
 
     /// Прикрепляет запечённый атлас лайтмапов уровня, чтобы у стадии с [`StageSource::Lightmap`] было что сэмплировать.
