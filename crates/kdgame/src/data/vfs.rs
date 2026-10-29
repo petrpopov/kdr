@@ -378,10 +378,15 @@ impl Assets {
         self.hd_sources.get(&normalize_logical(logical)).copied()
     }
 
-    /// Все логические имена индекса под `prefix` на любой глубине, по алфавиту (в отличие от [`Self::list_directory`], который берёт один уровень). Для инструментов: какие файлы игра реально открывает.
+    /// Все логические имена индекса под `prefix` на любой глубине, по алфавиту (в отличие от [`Self::list_directory`], который берёт один уровень); пустой `prefix` — весь индекс. Для инструментов: какие файлы игра реально открывает.
     #[must_use]
     pub fn logical_names_under(&self, prefix: &str) -> Vec<String> {
-        let prefix = format!("{}/", normalize_logical(prefix));
+        let normalized = normalize_logical(prefix);
+        let prefix = if normalized.is_empty() {
+            String::new()
+        } else {
+            format!("{normalized}/")
+        };
         let mut paths: Vec<String> = self
             .index
             .keys()
