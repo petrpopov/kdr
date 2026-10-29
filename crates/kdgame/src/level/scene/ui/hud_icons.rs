@@ -243,10 +243,20 @@ impl GameScene {
             let scale = source.scale();
             period = source.frame_period().as_secs_f32();
             // Первый кадр отдаётся сразу, остальные — по одному на период; ролик в десять кадров, потолок защищает от немого зацикливания.
+            // HD-ролик декодируется фоновым потоком: «кадра ещё нет» — не конец ролика. Ждём его (время источника копится, повтор с нулевым шагом), иначе значок застывал на первом кадре.
+            let frame_period = source.frame_period();
+            let mut dt = frame_period;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
             while keys.len() < 600 {
-                let Some((rgba, width, height)) = source.next_rgba(source.frame_period()) else {
-                    break;
+                let Some((rgba, width, height)) = source.next_rgba(dt) else {
+                    if source.finished() || std::time::Instant::now() > deadline {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    dt = std::time::Duration::ZERO;
+                    continue;
                 };
+                dt = frame_period;
                 let Ok(mut image) =
                     crate::level::assets::DecodedTexture::new(width, height, rgba.to_vec())
                 else {
