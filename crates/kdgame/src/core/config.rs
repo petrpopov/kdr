@@ -312,7 +312,7 @@ pub const WINDOW_HEIGHT_KEY: &str = "port.window.height";
 pub const WINDOW_MODE_KEY: &str = "port.window.mode";
 /// Ключ порта: открывать окно развёрнутым на весь экран рабочего стола (режим «окно»).
 pub const WINDOW_MAXIMIZED_KEY: &str = "port.window.maximized";
-/// Ключ порта: запоминать размер окна, который игрок задал рукой, при выходе (режим «окно»).
+/// Ключ порта: запоминать размер и место окна НАСТРОЕК (`options_ui`); размер окна игры задают только ширина и высота, игра их сама не пишет.
 pub const WINDOW_REMEMBER_KEY: &str = "port.window.remember_size";
 /// Запасной размер окна, если размер «по экрану», а монитор не найден: ровно `2 ×` холст меню 800×600 (целый масштаб меню, без полей). До 2026-10-13 это было умолчание ключей; теперь умолчание — «по экрану» ([`options::port_config::BY_SCREEN`], `0`).
 pub const WINDOW_FALLBACK_SIZE: (u32, u32) = (1600, 1200);
@@ -515,7 +515,7 @@ pub struct VideoConfig {
 pub enum WindowMode {
     /// Обычное окно с рамкой.
     Windowed,
-    /// Полный экран без рамки на рабочем столе (`Fullscreen::Borderless`): мгновенная смена, не трогает режим монитора; `width×height` — разрешение кадра, который растягивается на экран.
+    /// Полный экран без рамки на рабочем столе (`Fullscreen::Borderless`): мгновенная смена, не трогает режим монитора; `width×height` — разрешение 3D-мира, который растягивается на экран; кадр и интерфейс — в разрешении экрана.
     Borderless,
     /// Эксклюзивный полный экран с режимом монитора `width×height` (физические пиксели); нет ТОЧНО такого режима — как [`WindowMode::Borderless`] (строка в журнале, кадр `width×height`).
     Exclusive,
@@ -528,7 +528,6 @@ pub struct WindowConfig {
     pub size: Option<(u32, u32)>,
     pub mode: WindowMode,
     pub maximized: bool,
-    pub remember_size: bool,
 }
 
 /// Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.
@@ -1168,7 +1167,6 @@ impl SystemConfig {
                 _ => WindowMode::Windowed,
             },
             maximized: self.flag(WINDOW_MAXIMIZED_KEY),
-            remember_size: self.flag(WINDOW_REMEMBER_KEY),
         }
     }
 

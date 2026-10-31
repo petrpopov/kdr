@@ -17,7 +17,7 @@
 - [`port.window.width`](video.md#portwindowwidth) — Ширина
 - [`port.window.height`](video.md#portwindowheight) — Высота
 - [`port.window.maximized`](video.md#portwindowmaximized) — Открывать окно развёрнутым
-- [`port.window.remember_size`](video.md#portwindowremember_size) — Запоминать размер окна
+- [`port.window.remember_size`](video.md#portwindowremember_size) — Запоминать размер окна настроек
 - [`port.video.scale3d`](video.md#portvideoscale3d) — Масштаб 3D
 - [`system.video.gamma`](video.md#systemvideogamma) — Гамма
 - [`system.video.lightmaps`](video.md#systemvideolightmaps) — Карты освещения

@@ -149,7 +149,11 @@ impl GpuLevel {
         frame: &GpuFrame<'_>,
         limits: &wgpu::Limits,
     ) -> Result<(), GpuError> {
-        let target = scaled_target_size((frame.width, frame.height), self.render_scale);
+        let target = world_target_size(
+            (frame.width, frame.height),
+            self.world_resolution,
+            self.render_scale,
+        );
         if self.depth_size != target {
             self.depth = create_depth(frame.device, target.0, target.1, limits)?;
             self.color = create_color_target(frame.device, target.0, target.1, limits)?;

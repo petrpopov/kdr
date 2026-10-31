@@ -330,6 +330,8 @@ pub trait GpuScene {
     fn fast_forward(&self) -> bool {
         false
     }
+    /// Разрешение 3D-мира, выбранное игроком в полном экране без рамки, если оно меньше экрана; `None` — по кадру. Окно зовёт перед каждым [`Self::render`]: кадр и интерфейс остаются в разрешении экрана, сцена сама рисует мир в уменьшенную цель и растягивает его. По умолчанию ничего не делает.
+    fn set_world_resolution(&mut self, _resolution: Option<(u32, u32)>) {}
     fn cursor_mode(&self) -> CursorMode;
     /// Даункаст-шов для хостов без окна — см. [`Scene::as_any`].
     fn as_any(&self) -> &dyn std::any::Any;

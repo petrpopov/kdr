@@ -124,6 +124,7 @@ impl GpuLevel {
             format: frame.format,
             depth_size: (frame.width, frame.height),
             render_scale: 100,
+            world_resolution: None,
             depth,
             color,
             samplers,

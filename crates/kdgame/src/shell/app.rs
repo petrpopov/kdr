@@ -38,28 +38,6 @@ fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy
     }
 }
 
-/// Размер и «развёрнуто» оконного окна при выходе ложатся в реестр, если игрок их менял рукой и настройка «запоминать размер» включена ({ОТСТ решение владельца}). Развёрнутое окно сохраняет только признак (его размер — весь рабочий стол); полноэкранное не трогает ничего. Размер, с которым окно открылось (`opened`), не пишется: иначе «по экрану» после первого же выхода превращалось бы в число.
-fn remember_window_state(
-    config: &mut SystemConfig,
-    state: Option<skin_ui::window::WindowState>,
-    opened: Option<skin_ui::window::WindowState>,
-) {
-    let window = config.window();
-    let Some(state) = state else { return };
-    if !window.remember_size || window.mode != WindowMode::Windowed {
-        return;
-    }
-    config.set_int(
-        crate::core::config::WINDOW_MAXIMIZED_KEY,
-        i64::from(state.maximized),
-    );
-    if !state.maximized && opened.map(|o| o.logical_size) != Some(state.logical_size) {
-        let (width, height) = state.logical_size;
-        config.set_int(crate::core::config::WINDOW_WIDTH_KEY, i64::from(width));
-        config.set_int(crate::core::config::WINDOW_HEIGHT_KEY, i64::from(height));
-    }
-}
-
 fn route_scene(
     assets: Rc<Assets>,
     route: &Route,
@@ -386,11 +364,6 @@ pub fn run() -> i32 {
         let mut registry = crate::core::config::registry()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        remember_window_state(
-            &mut registry,
-            skin_ui::window::last_window_state(),
-            skin_ui::window::opened_window_state(),
-        );
         // Со слиянием: правки `system.cfg` извне за время сеанса не затираются, пишутся ключи, которые менял сам игрок.
         if let Err(error) = crate::core::config_sync::save_registry(&mut registry) {
             eprintln!("kdrport: could not write system.cfg on exit ({error})");
@@ -555,39 +528,6 @@ mod tests {
         let written = String::from_utf8(old_fullscreen.serialize()).unwrap();
         assert!(written.contains("port.window.mode \"1\""), "{written}");
         assert!(!written.contains("system.video.windowed"), "{written}");
-    }
-
-    /// Запоминание размера при выходе: окно запоминает размер, развёрнутое — только признак, полный экран и выключенная настройка — ничего.
-    #[test]
-    fn exit_remembers_the_window_size_only_in_windowed_mode_with_the_setting_on() {
-        use skin_ui::window::WindowState;
-        let state = |size, maximized| {
-            Some(WindowState {
-                logical_size: size,
-                maximized,
-            })
-        };
-        let opened = state((2048, 1152), false);
-        let mut config = SystemConfig::default();
-        // Окно «по экрану» никто не трогал: размер не пишется, остаётся «по экрану».
-        remember_window_state(&mut config, opened, opened);
-        assert_eq!(config.window().size, None);
-        remember_window_state(&mut config, state((1920, 1000), false), opened);
-        assert_eq!(config.window().size, Some((1920, 1000)));
-        remember_window_state(&mut config, state((2560, 1415), true), opened);
-        assert!(config.window().maximized);
-        assert_eq!(
-            config.window().size,
-            Some((1920, 1000)),
-            "развёрнутое окно размер не меняет"
-        );
-        let mut off = SystemConfig::parse("port.window.remember_size \"0\"\r\n");
-        remember_window_state(&mut off, state((1000, 700), false), opened);
-        assert_eq!(off.window().size, None);
-        let mut fullscreen = SystemConfig::parse("port.window.mode \"1\"\r\n");
-        remember_window_state(&mut fullscreen, state((1000, 700), false), opened);
-        assert_eq!(fullscreen.window().size, None);
-        remember_window_state(&mut config, None, opened);
     }
 
     /// Умолчание — «по экрану» (размер берёт окно у монитора); запасной размер на случай, когда монитор не найден, — ЦЕЛОЕ кратное холсту, иначе меню открывается с чёрными полосами: `letterbox` округляет масштаб до целого, и при 1280×720 лист 800×600 вышел бы в ×1 с полосами по 240 px.

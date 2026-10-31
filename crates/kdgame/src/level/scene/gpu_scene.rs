@@ -296,6 +296,10 @@ impl GpuScene for GameScene {
     /// позицию кладёт ОС (`UiEvent::CursorPosition`), стрелка спрятана (`CursorMode::Hidden`).
     /// Краевой скролл достижим без замка (`x` до `0` порог `< 2.0`, до `width - 1` порог `> width -
     /// 3`); теряется лишь насыщение на `-1`/`W` (ОС останавливает указатель на пиксель раньше).
+    fn set_world_resolution(&mut self, resolution: Option<(u32, u32)>) {
+        self.input.world_resolution = resolution;
+    }
+
     fn cursor_mode(&self) -> CursorMode {
         // Кнопка камеры зажата ⇒ орбита или перетаскивание: указатель под замок, движение приходит как `*MouseDragged`. Это же время заморозки позиции (`CMouse+0x64`).
         let camera_gesture = self.input.mouse.camera_gesture();
@@ -352,8 +356,10 @@ impl GameScene {
         }
         // Масштаб 3D (`port.video.scale3d`) читается каждый кадр: консоль и окно настроек действуют сразу. После снимка: он сам рисует в полном разрешении.
         let render_scale = crate::core::config::render_scale_percent();
+        let world_resolution = self.input.world_resolution;
         if let Some(gpu) = self.world.gpu.as_mut() {
             gpu.set_render_scale(render_scale);
+            gpu.set_world_resolution(world_resolution);
         }
         let inputs = self.prepare_frame(ctx, ui_w, ui_h);
         self.encode_passes(frame, inputs, shown);

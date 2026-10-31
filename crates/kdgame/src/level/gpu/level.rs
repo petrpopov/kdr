@@ -7,10 +7,24 @@ pub const RENDER_SCALE_MIN: u32 = 25;
 
 /// Размер цели мира для кадра `frame` при масштабе `percent` (зажимается в [`RENDER_SCALE_MIN`]`..=100`): округление к ближайшему, не меньше пикселя. `100` — ровно размер кадра.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn scaled_target_size(frame: (u32, u32), percent: u32) -> (u32, u32) {
+    world_target_size(frame, None, percent)
+}
+
+/// Размер цели мира: кадр `frame`, по каждой стороне не больше выбранного разрешения `resolution` (полный экран без рамки, [`GpuLevel::set_world_resolution`]), затем масштаб 3D `percent` ([`scaled_target_size`]). Интерфейс рисуется в полном кадре, от обоих не зависит.
+#[must_use]
+pub fn world_target_size(
+    frame: (u32, u32),
+    resolution: Option<(u32, u32)>,
+    percent: u32,
+) -> (u32, u32) {
+    let base = resolution.map_or(frame, |(w, h)| {
+        (w.clamp(1, frame.0.max(1)), h.clamp(1, frame.1.max(1)))
+    });
     let percent = u64::from(percent.clamp(RENDER_SCALE_MIN, 100));
     let scale = |side: u32| ((u64::from(side) * percent + 50) / 100).max(1) as u32;
-    (scale(frame.0), scale(frame.1))
+    (scale(base.0), scale(base.1))
 }
 
 /// Ресурсы устройства для одного неизменяемого [`PreparedLevel`].
@@ -21,6 +35,8 @@ pub struct GpuLevel {
     pub(super) depth_size: (u32, u32),
     /// Доля разрешения кадра, в которой рисуется мир, в процентах (`port.video.scale3d`): `100` — по размеру кадра. Интерфейс всегда в полном разрешении.
     pub(super) render_scale: u32,
+    /// Выбранное игроком разрешение мира в полном экране без рамки (`port.window.width/height`); `None` — по кадру.
+    pub(super) world_resolution: Option<(u32, u32)>,
     pub(super) depth: Depth,
     /// Промежуточная цель уровня, всегда [`LEVEL_COLOR_FORMAT`]; ресайзится вместе с `depth`.
     pub(super) color: ColorTarget,
@@ -318,6 +334,11 @@ impl GpuLevel {
     /// Доля разрешения кадра для мира, в процентах ([`RENDER_SCALE_MIN`]`..=100`, зажимается). Цель мира пересоздаётся на ближайшем `render`; показ растягивает её на весь кадр, интерфейс остаётся в полном разрешении. Камера, выбор под курсором и позиции эффектов от масштаба не зависят: проекция берёт пропорции кадра, а не цели.
     pub fn set_render_scale(&mut self, percent: u32) {
         self.render_scale = percent.clamp(RENDER_SCALE_MIN, 100);
+    }
+
+    /// Разрешение, в котором рисуется мир, когда игрок выбрал его меньше экрана ([`world_target_size`]); `None` — по кадру. Как и масштаб 3D, растягивается на кадр билинейно, интерфейс остаётся в разрешении экрана.
+    pub fn set_world_resolution(&mut self, resolution: Option<(u32, u32)>) {
+        self.world_resolution = resolution;
     }
 
     /// Передаёт проходу населения живой `game.anispeed` ([`SkinPass::set_anispeed`]). Зовёт `crate::level::scene::GameScene` сразу после создания: сцена читает `system.cfg`, а этот проход обязан масштабировать время клипа тем же значением, иначе ноги бежали бы одной скоростью, а путь — другой (скорость корневого движения — `movement::walking_speed`). Без населения — no-op.

@@ -241,10 +241,16 @@ fn main() -> eframe::Result {
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(icon);
     }
-    // Запоминание окна — механизмом eframe, файл в папке пользователя. Флаг размера или снимок —
-    // окно как задано, ничего не читать и не писать.
-    let explicit = size.is_some() || plan.screenshot.is_some();
-    let store = window_state::store_path(explicit, options::game_dir::user_dir().as_deref());
+    // Запоминание окна — механизмом eframe, файл в папке пользователя. Флаг размера, снимок или
+    // выключенная «Запоминать размер окна настроек» — окно как задано, ничего не читать и не писать.
+    let user_dir = options::game_dir::user_dir();
+    let remember = user_dir.as_deref().is_none_or(|dir| {
+        options::settings::Settings::load(&options::port_config::path_in(dir))
+            .int(window_state::REMEMBER_KEY)
+            != 0
+    });
+    let explicit = size.is_some() || plan.screenshot.is_some() || !remember;
+    let store = window_state::store_path(explicit, user_dir.as_deref());
     let native = eframe::NativeOptions {
         viewport: viewport
             .with_inner_size(size.unwrap_or(window_state::DEFAULT_INNER_SIZE.into()))

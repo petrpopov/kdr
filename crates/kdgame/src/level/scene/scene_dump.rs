@@ -615,6 +615,7 @@ impl GameScene {
             // Снимок — в полном разрешении кадра при любом масштабе 3D; обычный кадр сразу за ним выставит масштаб обратно.
             if let Some(gpu) = self.world.gpu.as_mut() {
                 gpu.set_render_scale(100);
+                gpu.set_world_resolution(None);
             }
             self.encode_passes(&mut offscreen, inputs, true);
         }

@@ -16,6 +16,9 @@
 use eframe::egui::{vec2, Vec2};
 use std::path::{Path, PathBuf};
 
+/// Ключ `port.cfg`: запоминать ли окно настроек. Окна игры не касается: его размер задают только ширина и высота.
+pub const REMEMBER_KEY: &str = "port.window.remember_size";
+
 /// Имя файла состояния окна в папке пользователя.
 pub const FILE_NAME: &str = "options_window.ron";
 
