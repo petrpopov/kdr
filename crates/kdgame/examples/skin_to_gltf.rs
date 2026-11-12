@@ -206,7 +206,11 @@ fn write_glb(name: &str, prims: &[Prim]) -> Vec<u8> {
     out.extend_from_slice(&0x4654_6C67_u32.to_le_bytes()); // "glTF"
     out.extend_from_slice(&2_u32.to_le_bytes());
     out.extend_from_slice(&u32::try_from(total).expect("glb < 4 GiB").to_le_bytes());
-    out.extend_from_slice(&u32::try_from(json_bytes.len()).expect("json < 4 GiB").to_le_bytes());
+    out.extend_from_slice(
+        &u32::try_from(json_bytes.len())
+            .expect("json < 4 GiB")
+            .to_le_bytes(),
+    );
     out.extend_from_slice(&0x4E4F_534A_u32.to_le_bytes()); // "JSON"
     out.extend_from_slice(&json_bytes);
     out.extend_from_slice(&u32::try_from(bin.len()).expect("bin < 4 GiB").to_le_bytes());
