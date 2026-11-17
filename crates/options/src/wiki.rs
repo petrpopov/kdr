@@ -12,7 +12,7 @@ use crate::keymap;
 use crate::paths::CONFIG_SUBDIR;
 use std::fmt::Write as _;
 
-/// Где лежит справка в сети: по ссылке `…/<страница>.md#<якорь>` открывается раздел ключа.
+/// Где лежит справка в сети: по ссылке `…/<страница>.md#<якорь>` открывается строка ключа в таблице.
 pub const WIKI_BASE_URL: &str = "https://github.com/petrpopov/kdr/blob/master/docs/wiki/";
 
 /// Группы, у которых есть страница справки (служебные ключи `Legacy` в справку не попадают).
@@ -43,7 +43,8 @@ pub fn group_slug(group: Group) -> &'static str {
     }
 }
 
-/// Якорь раздела ключа по правилам GitHub: строчные буквы, точки и прочая пунктуация убираются, `_` и `-` остаются.
+/// Якорь строки ключа в таблице страницы ([`anchor_tag`]): строчные буквы, точки и прочая пунктуация
+/// убираются, `_` и `-` остаются — как якорь GitHub у прежних заголовков `### <ключ>`, так что старые ссылки живы.
 #[must_use]
 pub fn help_anchor(key: &str) -> String {
     key.chars()
@@ -60,7 +61,7 @@ pub fn help_page(key: &str) -> Option<String> {
         .map(|def| format!("{}.md", group_slug(def.group)))
 }
 
-/// Ссылка на раздел справки ключа (для окна настроек): `https://github.com/petrpopov/kdr/blob/master/docs/wiki/video.md#portwindowwidth`.
+/// Ссылка на строку ключа в справке (для окна настроек): `https://github.com/petrpopov/kdr/blob/master/docs/wiki/video.md#portwindowwidth`.
 #[must_use]
 pub fn help_url(key: &str) -> Option<String> {
     help_page(key).map(|page| format!("{WIKI_BASE_URL}{page}#{}", help_anchor(key)))
@@ -115,19 +116,20 @@ pub fn is_port_marked(def: &OptionDef) -> bool {
     def.origin == Origin::Port && !matches!(def.group, Group::Yolo | Group::Legacy)
 }
 
+/// Знак строки таблицы: настройке нужен перезапуск игры.
+pub const RESTART_MARK: &str = "↻";
+
+/// Шапка таблицы настроек на страницах групп.
+const TABLE_HEAD: &str =
+    "| Настройка | Что делает | Значения | По умолчанию | ↻ |\n|---|---|---|---|---|\n";
+
 fn def_text(def: Def, kind: Kind) -> String {
     match (def, kind) {
-        (Def::Int(v), Kind::Bool) => {
-            if v == 0 {
-                "выключено (0)".to_owned()
-            } else {
-                "включено (1)".to_owned()
-            }
-        }
+        (Def::Int(v), Kind::Bool) => if v == 0 { "выкл" } else { "вкл" }.to_owned(),
         (Def::Int(v), Kind::Choice(items)) => usize::try_from(v)
             .ok()
             .and_then(|i| items.get(i))
-            .map_or_else(|| v.to_string(), |name| format!("{v} — {name}")),
+            .map_or_else(|| v.to_string(), |name| (*name).to_owned()),
         (Def::Int(v), _) => v.to_string(),
         (Def::Float(v), _) => v.to_string(),
         (Def::Text(""), _) => "пусто".to_owned(),
@@ -135,23 +137,37 @@ fn def_text(def: Def, kind: Kind) -> String {
     }
 }
 
-fn values_text(kind: Kind) -> String {
+/// Значения коротко. Целое с умолчанием вне диапазона (`0` у ширины окна — «по экрану») показывает его
+/// отдельно: `0 · 800–7680`.
+fn values_text(kind: Kind, default: Def) -> String {
+    let below = match (kind, default) {
+        (Kind::Int { min, .. }, Def::Int(v)) if v < min => format!("{v} · "),
+        _ => String::new(),
+    };
     match kind {
-        Kind::Bool => "0 — выключено, 1 — включено".to_owned(),
-        Kind::Int { min, max } if max == i64::MAX => format!("целое число, не меньше {min}"),
-        Kind::Int { min, max } => format!("целое число от {min} до {max}"),
-        Kind::Float { min, max } => format!("число от {min} до {max}"),
-        Kind::Choice(items) => items
-            .iter()
-            .enumerate()
-            .map(|(i, name)| format!("{i} — {name}"))
-            .collect::<Vec<_>>()
-            .join("; "),
+        Kind::Bool => "вкл / выкл".to_owned(),
+        Kind::Int { min, max } if max == i64::MAX => format!("{below}от {min}"),
+        Kind::Int { min, max } => format!("{below}{min}–{max}"),
+        Kind::Float { min, max } => format!("{min}–{max}"),
+        Kind::Choice(items) => items.join(" · "),
         Kind::Text => "строка".to_owned(),
     }
 }
 
-/// Ссылка на раздел другого ключа (относительная, внутри `docs/wiki/`).
+/// Текст для ячейки таблицы: `|` экранируется, переводы строк — пробелы.
+fn cell(text: &str) -> String {
+    text.replace('|', "\\|").replace('\n', " ")
+}
+
+/// Якорь строки ключа в таблице: `<a id="portwindowwidth"></a>`. GitHub ставит id с приставкой
+/// `user-content-` и сам переходит по `#portwindowwidth`, так что ссылки вида `video.md#portwindowwidth`
+/// ([`help_url`], оглавление, ссылки между страницами) ведут на строку.
+#[must_use]
+pub fn anchor_tag(key: &str) -> String {
+    format!("<a id=\"{}\"></a>", help_anchor(key))
+}
+
+/// Ссылка на строку другого ключа (относительная, внутри `docs/wiki/`).
 fn key_link(from_page: &str, key: &str) -> String {
     let page = help_page(key).unwrap_or_default();
     let target = if page == from_page {
@@ -162,31 +178,46 @@ fn key_link(from_page: &str, key: &str) -> String {
     format!("[`{key}`]({target}#{})", help_anchor(key))
 }
 
-fn render_key(out: &mut String, def: &OptionDef) {
+/// Строка таблицы ключа: название (★ у опций порта) с якорем и ключом, описание, значения, умолчание, ↻.
+fn render_row(out: &mut String, def: &OptionDef) {
     let entry = help(def.key);
-    let _ = writeln!(out, "### {}\n", def.key);
-    if is_port_marked(def) {
-        let _ = writeln!(out, "**{}** {PORT_MARK} добавлено портом\n", def.label);
+    let mark = if is_port_marked(def) {
+        format!(" {PORT_MARK}")
     } else {
-        let _ = writeln!(out, "**{}**\n", def.label);
-    }
+        String::new()
+    };
     // Текст справки заменяет короткую подсказку каталога; нет его — выводится подсказка.
     let text = entry
         .map(|e| e.details)
         .filter(|d| !d.is_empty())
         .unwrap_or(def.hint);
-    if !text.is_empty() {
-        let _ = writeln!(out, "{text}\n");
-    }
-    let _ = writeln!(out, "- **Значения:** {}", values_text(def.kind));
-    let _ = writeln!(out, "- **Умолчание:** {}", def_text(def.default, def.kind));
     let restart = entry.is_some_and(|e| e.apply == Apply::Restart);
     let _ = writeln!(
         out,
-        "- **Требует перезапуска игры:** {}",
-        if restart { "да" } else { "нет" }
+        "| {}**{}**{mark}<br>`{}` | {} | {} | {} | {} |",
+        anchor_tag(def.key),
+        cell(def.label),
+        def.key,
+        cell(text),
+        cell(&values_text(def.kind, def.default)),
+        cell(&def_text(def.default, def.kind)),
+        if restart { RESTART_MARK } else { "" }
     );
-    out.push('\n');
+}
+
+/// Строка-легенда над первой таблицей: только знаки, которые есть на странице.
+fn legend(defs: &[&OptionDef]) -> Option<String> {
+    let mut parts = Vec::new();
+    if defs.iter().any(|def| is_port_marked(def)) {
+        parts.push(format!("{PORT_MARK} — добавлено портом"));
+    }
+    if defs
+        .iter()
+        .any(|def| help(def.key).is_some_and(|e| e.apply == Apply::Restart))
+    {
+        parts.push(format!("{RESTART_MARK} — нужен перезапуск игры"));
+    }
+    (!parts.is_empty()).then(|| format!("{}.", parts.join(", ")))
 }
 
 fn render_group(group: Group) -> String {
@@ -195,13 +226,22 @@ fn render_group(group: Group) -> String {
     let _ = writeln!(out, "[К оглавлению справки](README.md)\n");
     out.push_str(&format!("{}\n\n", group_intro(group)));
     let defs = group_options(group);
+    if let Some(line) = legend(&defs) {
+        let _ = writeln!(out, "{line}\n");
+    }
     for name in sections(group) {
+        let rows: Vec<_> = defs.iter().filter(|d| section(d.key) == *name).collect();
+        if rows.is_empty() {
+            continue;
+        }
         if !name.is_empty() {
             let _ = writeln!(out, "## {name}\n");
         }
-        for def in defs.iter().filter(|d| section(d.key) == *name) {
-            render_key(&mut out, def);
+        out.push_str(TABLE_HEAD);
+        for def in rows {
+            render_row(&mut out, def);
         }
+        out.push('\n');
     }
     if group == Group::Input {
         out.push_str(&render_keys_section());
@@ -455,10 +495,68 @@ mod tests {
             Some("https://github.com/petrpopov/kdr/blob/master/docs/wiki/video.md#portwindowwidth")
         );
         assert_eq!(help_url("нет.такого"), None);
+        assert_eq!(
+            anchor_tag("port.window.width"),
+            "<a id=\"portwindowwidth\"></a>"
+        );
     }
 
+    /// Якорь заголовка по правилам GitHub: строчные, пробелы — `-`, прочая пунктуация (кроме `_` и `-`) убирается.
+    fn heading_anchor(text: &str) -> String {
+        text.trim()
+            .chars()
+            .filter_map(|c| match c {
+                ' ' => Some('-'),
+                c if c.is_alphanumeric() || c == '_' || c == '-' => Some(c),
+                _ => None,
+            })
+            .flat_map(char::to_lowercase)
+            .collect()
+    }
+
+    /// Все якоря страницы: заголовки `##`/`###` и `<a id="…">` строк таблиц.
+    fn page_anchors(body: &str) -> Vec<String> {
+        let mut out: Vec<String> = body
+            .lines()
+            .filter_map(|l| l.strip_prefix("### ").or_else(|| l.strip_prefix("## ")))
+            .map(heading_anchor)
+            .collect();
+        for (at, _) in body.match_indices("<a id=\"") {
+            let rest = &body[at + 7..];
+            out.push(rest[..rest.find('"').unwrap()].to_owned());
+        }
+        out
+    }
+
+    /// Ссылки `](файл.md#якорь)` и `](#якорь)` текста ведут на существующие файлы и якоря.
+    fn check_links(name: &str, text: &str, files: &[(String, String)], dir: &std::path::Path) {
+        for (at, _) in text.match_indices("](") {
+            let target = &text[at + 2..];
+            let target = &target[..target.find(')').unwrap()];
+            if target.starts_with("http") || !(target.contains(".md") || target.starts_with('#')) {
+                continue;
+            }
+            let (file, anchor) = target.split_once('#').unwrap_or((target, ""));
+            let file = if file.is_empty() { name } else { file };
+            let body = files
+                .iter()
+                .find(|(n, _)| n == file)
+                .map(|(_, body)| body.clone())
+                .or_else(|| std::fs::read_to_string(dir.join(file)).ok())
+                .unwrap_or_else(|| panic!("{name}: ссылка на несуществующий {file}"));
+            if !anchor.is_empty() {
+                assert!(
+                    page_anchors(&body).iter().any(|a| a == anchor),
+                    "{name}: нет якоря #{anchor} в {file}"
+                );
+            }
+        }
+    }
+
+    /// У каждого ключа на своей странице — ровно одна строка таблицы с якорем [`help_anchor`]
+    /// (туда ведёт [`help_url`]), названием и ключом; якоря страницы не повторяются.
     #[test]
-    fn every_key_section_and_link_target_exists_in_the_files() {
+    fn every_key_has_a_row_with_its_anchor() {
         let files = render_wiki();
         for def in OPTIONS {
             let Some(page) = help_page(def.key) else {
@@ -466,11 +564,38 @@ mod tests {
                 continue;
             };
             let text = &files.iter().find(|(name, _)| *name == page).unwrap().1;
+            let rows: Vec<_> = text
+                .lines()
+                .filter(|l| l.starts_with(&format!("| {}**", anchor_tag(def.key))))
+                .collect();
+            assert_eq!(rows.len(), 1, "{}: нет строки с якорем в {page}", def.key);
             assert!(
-                text.contains(&format!("\n### {}\n", def.key)),
-                "{}: нет раздела в {page}",
-                def.key
+                rows[0].contains(&format!("**{}**", def.label))
+                    && rows[0].contains(&format!("<br>`{}` |", def.key)),
+                "{}: в строке нет названия или ключа: {}",
+                def.key,
+                rows[0]
             );
+            assert_eq!(rows[0].matches(" | ").count(), 4, "{}: пять ячеек", def.key);
+            let url = help_url(def.key).unwrap();
+            assert!(url.ends_with(&format!("{page}#{}", help_anchor(def.key))));
+        }
+        for (name, text) in &files {
+            let mut anchors = page_anchors(text);
+            let all = anchors.len();
+            anchors.sort();
+            anchors.dedup();
+            assert_eq!(all, anchors.len(), "{name}: якоря повторяются");
+        }
+    }
+
+    /// Ссылки сгенерированных страниц (оглавление, флаги запуска, тексты справки) ведут на существующие якоря.
+    #[test]
+    fn generated_links_point_to_existing_anchors() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/wiki");
+        let files = render_wiki();
+        for (name, text) in &files {
+            check_links(name, text, &files, &dir);
         }
     }
 
@@ -538,27 +663,7 @@ mod tests {
                 page.title
             );
             assert!(readme.contains(&format!("### [{}]({})", page.title, page.file)));
-            for (at, _) in text.match_indices("](") {
-                let target = &text[at + 2..];
-                let target = &target[..target.find(')').unwrap()];
-                if target.starts_with("http") || !target.contains(".md") {
-                    continue;
-                }
-                let (file, anchor) = target.split_once('#').unwrap_or((target, ""));
-                let body = files
-                    .iter()
-                    .find(|(name, _)| name == file)
-                    .map(|(_, body)| body.clone())
-                    .or_else(|| std::fs::read_to_string(dir.join(file)).ok())
-                    .unwrap_or_else(|| panic!("{}: ссылка на несуществующий {file}", page.file));
-                if !anchor.is_empty() {
-                    let found = body
-                        .lines()
-                        .filter_map(|l| l.strip_prefix("### ").or_else(|| l.strip_prefix("## ")))
-                        .any(|h| help_anchor(h) == anchor);
-                    assert!(found, "{}: нет раздела #{anchor} в {file}", page.file);
-                }
-            }
+            check_links(page.file, &text, &files, &dir);
         }
     }
 
