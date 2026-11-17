@@ -100,7 +100,7 @@ crates/
   harness/     прогонщик сценариев без окна
   test_paths/  пути к данным игр для тестов
 kdrport_update/   правки данных игры поверх паков
-docs/ tools/ ci/ packaging/ .woodpecker/
+docs/ tools/ ci/ packaging/ .woodpecker/ (последний не используется)
 ```
 
 ## 5. Папки и поставка
@@ -115,11 +115,28 @@ docs/ tools/ ci/ packaging/ .woodpecker/
 
 ## 6. Сборки и выпуски
 
-Сервер сборок — Woodpecker (`https://ci.ezheg.xyz`), описания в `.woodpecker/`.
-- Пуш в `master` и pull request: проверки на Linux и Mac, сборка под Windows.
-- Метка `v*`: пакеты для трёх систем выкладываются черновиком в [Releases](https://github.com/petrpopov/kdr/releases).
+Сервера сборок больше нет: коммиты отправляются прямо на GitHub (`git push`), проверки (раздел 3) запускаются локально, выпуски собираются на Mac с Apple Silicon. `.woodpecker/` и `ci/linux.Dockerfile` остались от бывшего сервера Woodpecker и не используются.
 
-У `origin` два адреса для `git push`: копия на сервере сборок и GitHub. Linux собирается из копии, поэтому коммит, сделанный только на GitHub, там не соберётся.
+Выпуск — одной командой из корня репозитория:
+
+```bash
+git tag v1.2.3 && git push origin master v1.2.3
+ci/release-local.sh v1.2.3               # три пакета в dist/ и черновик выпуска на GitHub
+ci/release-local.sh v1.2.3 --no-upload   # только собрать
+KDR_RELEASE_REF=master ci/release-local.sh v1.2.3 --no-upload   # пробная сборка ветки под будущей меткой
+```
+
+Собирается коммит метки, а не рабочее дерево: исходники выгружаются через `git archive` в `~/.cache/kdrport-release/src` (`KDR_RELEASE_WORK`), там же кэши сборки, так что повторный выпуск идёт быстро. Метка и коммит попадают в строку версии программ (`KDRPORT_RELEASE_TAG`, `KDRPORT_COMMIT`).
+
+| система | как собирается | пакет |
+|---|---|---|
+| macOS | `x86_64-apple-darwin` + `aarch64-apple-darwin`, `MACOSX_DEPLOYMENT_TARGET=11.0`, склейка `lipo` | `KDRPort-<метка>-macos.dmg` |
+| Windows | `x86_64-pc-windows-gnu` через mingw-w64 из Homebrew (`brew install mingw-w64`; среда выполнения UCRT — есть в Windows 10 и новее) | `KDRPort-<метка>-windows-x86_64.zip` |
+| Linux | `x86_64-unknown-linux-gnu` в docker `--platform linux/amd64` на `rust:<версия rustc>-bookworm` | `KDRPort-<метка>-linux-x86_64.tar.gz` |
+
+Linux: образ `kdrport-release-linux:<версия rustc>` собирается сам при первом выпуске (pkg-config и libasound2-dev с зеркала `KDR_DEBIAN_MIRROR`, по умолчанию `mirror.yandex.ru`: из контейнера на этой машине не открываются deb.debian.org, crates.io и GitHub). Крейты скачивает `cargo fetch` на самом Mac, контейнер берёт их из `~/.cargo` и собирает без сети; `target` лежит в томе docker `kdr-target-linux`. После сборки скрипт проверяет, что программам хватает glibc 2.35 (Ubuntu 22.04). Rust в образе — той же версии, что локальный `rustc` (образ с новой версией соберётся сам).
+
+Выкладка — `ci/upload-release.sh`: создаёт черновик выпуска (если его ещё нет) и загружает пакеты с заменой. Нужен `gh auth login` или `GH_TOKEN`. Метка должна быть уже отправлена на GitHub и указывать на тот же коммит — иначе скрипт остановится. Черновик публикуется вручную на странице [Releases](https://github.com/petrpopov/kdr/releases).
 
 ## 7. Журналы
 
