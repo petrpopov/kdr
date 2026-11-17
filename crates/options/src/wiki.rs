@@ -1,6 +1,8 @@
 //! Справка по настройкам и флагам запуска: markdown в `docs/wiki/`, который строится из каталога
 //! ([`crate::catalog`]) и данных справки ([`crate::help_data`]). Тест `wiki_files_are_in_sync` не даёт файлам
 //! разойтись с кодом; обновить: `UPDATE_WIKI=1 cargo test -p options wiki_files_are_in_sync`.
+//! Страницы «Начало» и «HD-ресурсы» ([`START_PAGES`], [`HD_PAGES`]) пишутся руками: генератор их не
+//! трогает, только ставит ссылки в оглавление. Разделы `## …` оглавления — группы меню вики на сайте.
 use crate::catalog::{
     self, group_options, section, sections, Def, Group, Kind, Level, OptionDef, Origin,
     LAUNCH_FLAGS,
@@ -293,16 +295,65 @@ fn render_launch_flags() -> String {
     out
 }
 
+/// Страница справки, которую пишут руками, а не строят из каталога: файл в `docs/wiki/`,
+/// заголовок и строка для оглавления. Генератор их не трогает, только ссылается из README.
+#[derive(Clone, Copy, Debug)]
+pub struct ManualPage {
+    pub file: &'static str,
+    pub title: &'static str,
+    pub intro: &'static str,
+}
+
+/// Раздел «Начало»: первый запуск и частые вопросы.
+pub const START_PAGES: &[ManualPage] = &[
+    ManualPage {
+        file: "getting-started.md",
+        title: "Первый запуск",
+        intro: "Где порт ищет игру, установщик без Windows, несколько игр, где лежат настройки и сейвы.",
+    },
+    ManualPage {
+        file: "faq.md",
+        title: "Частые вопросы",
+        intro: "Игра не находится, нет звука или роликов, чёрный экран, как вернуть всё как в оригинале.",
+    },
+];
+
+/// Раздел «HD-ресурсы».
+pub const HD_PAGES: &[ManualPage] = &[ManualPage {
+    file: "hd-resources.md",
+    title: "HD-ресурсы",
+    intro: "Интерфейс в 4× и ролики в 2×: загрузка во вкладке «HD-ресурсы» окна настроек.",
+}];
+
+/// Все страницы, которые пишутся руками.
+pub fn manual_pages() -> impl Iterator<Item = &'static ManualPage> {
+    START_PAGES.iter().chain(HD_PAGES)
+}
+
+fn render_manual_links(out: &mut String, pages: &[ManualPage]) {
+    for page in pages {
+        let _ = writeln!(
+            out,
+            "### [{}]({})\n\n{}\n",
+            page.title, page.file, page.intro
+        );
+    }
+}
+
+/// Оглавление справки. Разделы второго уровня (`## Начало`, `## Настройки`, `## HD-ресурсы`) —
+/// группы бокового меню вики на сайте, ссылки `### [Название](файл.md)` — её страницы.
 fn render_readme() -> String {
     let mut out = String::new();
     out.push_str("# Справка по KDRPort\n\n");
-    out.push_str("Что делает каждая настройка и какие у неё значения.\n\n");
-    out.push_str("## Где хранятся\n\n");
+    out.push_str("Первый запуск, что делает каждая настройка, флаги запуска и HD-ресурсы.\n\n");
+    out.push_str("## Начало\n\n");
+    render_manual_links(&mut out, START_PAGES);
+    out.push_str("## Настройки\n\n");
+    out.push_str("Что делает каждая настройка и какие у неё значения. Где они хранятся:\n\n");
     let _ = writeln!(
         out,
         "- `system.*`, `game.*` — файл `{CONFIG_SUBDIR}/system.cfg` рядом с игрой, у каждой игры свой.\n- `port.*`, клавиши и флаги запуска — папка настроек KDRPort (`port.cfg`, `keys.cfg`, `launcher.cfg`), одна на все игры.\n"
     );
-    out.push_str("## Настройки по группам\n\n");
     for group in WIKI_GROUPS {
         let defs = group_options(group);
         if defs.is_empty() {
@@ -327,10 +378,10 @@ fn render_readme() -> String {
         }
         out.push('\n');
     }
-    out.push_str("## Флаги запуска\n\n");
-    out.push_str(
-        "[Флаги запуска](launch-flags.md): флаги командной строки игры и галки окна запуска.\n\n",
-    );
+    out.push_str("### [Флаги запуска](launch-flags.md)\n\n");
+    out.push_str("Флаги командной строки игры и галки окна запуска.\n\n");
+    out.push_str("## HD-ресурсы\n\n");
+    render_manual_links(&mut out, HD_PAGES);
     out.push_str(TUNING_SECTION);
     out
 }
@@ -428,10 +479,14 @@ mod tests {
     fn wiki_files_are_in_sync() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/wiki");
         let files = render_wiki();
+        let manual: Vec<&str> = manual_pages().map(|page| page.file).collect();
         if std::env::var_os("UPDATE_WIKI").is_some() {
             std::fs::create_dir_all(&dir).unwrap();
             for entry in std::fs::read_dir(&dir).unwrap().flatten() {
-                std::fs::remove_file(entry.path()).unwrap();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !manual.contains(&name.as_str()) {
+                    std::fs::remove_file(entry.path()).unwrap();
+                }
             }
             for (name, text) in &files {
                 std::fs::write(dir.join(name), text).unwrap();
@@ -453,12 +508,58 @@ mod tests {
             })
             .unwrap_or_default();
         let mut expected: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
+        expected.extend(manual.iter().map(|n| (*n).to_owned()));
         on_disk.sort();
         expected.sort();
         assert_eq!(
             on_disk, expected,
             "в docs/wiki лишние или недостающие файлы"
         );
+    }
+
+    /// Страницы, которые пишутся руками: заголовок как в оглавлении, ссылка на оглавление,
+    /// ссылки на соседние страницы ведут на существующие файлы и разделы ключей.
+    #[test]
+    fn manual_pages_match_the_readme_and_link_to_real_sections() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/wiki");
+        let files = render_wiki();
+        let readme = &files[0].1;
+        for page in manual_pages() {
+            let text = std::fs::read_to_string(dir.join(page.file))
+                .unwrap_or_else(|_| panic!("нет docs/wiki/{}", page.file))
+                .replace("\r\n", "\n");
+            assert!(
+                text.starts_with(&format!(
+                    "# {}\n\n[К оглавлению справки](README.md)\n",
+                    page.title
+                )),
+                "{}: первая строка — «# {}», затем ссылка на оглавление",
+                page.file,
+                page.title
+            );
+            assert!(readme.contains(&format!("### [{}]({})", page.title, page.file)));
+            for (at, _) in text.match_indices("](") {
+                let target = &text[at + 2..];
+                let target = &target[..target.find(')').unwrap()];
+                if target.starts_with("http") || !target.contains(".md") {
+                    continue;
+                }
+                let (file, anchor) = target.split_once('#').unwrap_or((target, ""));
+                let body = files
+                    .iter()
+                    .find(|(name, _)| name == file)
+                    .map(|(_, body)| body.clone())
+                    .or_else(|| std::fs::read_to_string(dir.join(file)).ok())
+                    .unwrap_or_else(|| panic!("{}: ссылка на несуществующий {file}", page.file));
+                if !anchor.is_empty() {
+                    let found = body
+                        .lines()
+                        .filter_map(|l| l.strip_prefix("### ").or_else(|| l.strip_prefix("## ")))
+                        .any(|h| help_anchor(h) == anchor);
+                    assert!(found, "{}: нет раздела #{anchor} в {file}", page.file);
+                }
+            }
+        }
     }
 
     #[test]
