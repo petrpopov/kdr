@@ -45,7 +45,7 @@ pub struct Progress {
 pub enum Outcome {
     /// Проверка: свежий манифест.
     Checked(Manifest),
-    /// Пак поставлен: версия, файлов, куда.
+    /// Пак поставлен: версия пака, файлов, куда.
     Installed {
         version: String,
         files: usize,
@@ -237,20 +237,13 @@ fn install(
         reader = Box::new(reader.chain(file));
     }
     let expected_files = pack.files;
-    let unpacked = archive::unpack(
-        reader,
-        &root,
-        game,
-        &manifest.version,
-        cancel,
-        &mut |files| {
-            send(Progress {
-                stage: Stage::Unpack,
-                done: files as u64,
-                total: expected_files,
-            });
-        },
-    )?;
+    let unpacked = archive::unpack(reader, &root, game, &pack.version, cancel, &mut |files| {
+        send(Progress {
+            stage: Stage::Unpack,
+            done: files as u64,
+            total: expected_files,
+        });
+    })?;
     let files = match unpacked {
         Unpacked::Done(files) => files,
         Unpacked::Cancelled => return Ok(Outcome::Cancelled),
@@ -265,7 +258,7 @@ fn install(
         }
     }
     Ok(Outcome::Installed {
-        version: manifest.version.clone(),
+        version: pack.version.clone(),
         files,
         root,
     })

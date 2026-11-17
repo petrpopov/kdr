@@ -1,5 +1,5 @@
 use super::archive::{self, Unpacked};
-use super::manifest::{is_sha256, Manifest};
+use super::manifest::{is_newer, is_sha256, Manifest};
 use super::net::{self, Fetched};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -35,6 +35,101 @@ fn the_manifest_parses_and_finds_the_game_pack() {
     assert_eq!(vz.downloads().len(), 2);
     assert_eq!(vz.total_size(), 15);
     assert!(manifest.pack_for("pc18").is_none());
+}
+
+/// Пак с адресом и суммой; `version` — `None`, если поля нет (манифест старого вида).
+fn pack_json(game: &str, version: Option<&str>) -> String {
+    let file = format!("kdrport-hd-{game}-{}.tar.zst", version.unwrap_or("2026.11"));
+    let field = version
+        .map(|v| format!(r#""version":"{v}","#))
+        .unwrap_or_default();
+    format!(
+        r#"{{"game":"{game}",{field}"file":"{file}","url":"https://x/{file}","sha256":"{SUM}","size":1}}"#
+    )
+}
+
+/// Старый манифест (одна версия на все паки): версия пака — верхняя, обновление — как раньше.
+#[test]
+fn an_old_manifest_without_pack_versions_uses_the_top_version() {
+    let packs = ["kdr", "pc18", "vz"]
+        .map(|game| pack_json(game, None))
+        .join(",");
+    let manifest =
+        Manifest::parse(&format!(r#"{{"version":"2026.11","packs":[{packs}]}}"#)).unwrap();
+    for game in ["kdr", "pc18", "vz"] {
+        assert_eq!(manifest.pack_for(game).unwrap().version, "2026.11");
+        assert_eq!(manifest.update_for(game, Some("2026.11")), None);
+        assert_eq!(manifest.update_for(game, Some("2026.09")), Some("2026.11"));
+        assert_eq!(manifest.update_for(game, None), Some("2026.11"));
+    }
+    assert_eq!(manifest.update_for("other", None), None);
+}
+
+/// Вышел новый пак одной игры (в своём выпуске), остальные ссылаются на прежний: обновление
+/// предлагается только ей.
+#[test]
+fn only_the_updated_pack_offers_an_update() {
+    let packs = [
+        pack_json("kdr", Some("2026.11")),
+        pack_json("pc18", Some("2026.11")),
+        pack_json("vz", Some("2027.01")),
+    ]
+    .join(",");
+    let manifest =
+        Manifest::parse(&format!(r#"{{"version":"2027.01","packs":[{packs}]}}"#)).unwrap();
+    assert_eq!(manifest.pack_for("kdr").unwrap().version, "2026.11");
+    assert_eq!(manifest.update_for("kdr", Some("2026.11")), None);
+    assert_eq!(manifest.update_for("pc18", Some("2026.11")), None);
+    assert_eq!(manifest.update_for("vz", Some("2026.11")), Some("2027.01"));
+    assert_eq!(manifest.update_for("vz", Some("2027.01")), None);
+    // Установленная новее манифеста (откат выпуска) — не «обновление».
+    assert_eq!(manifest.update_for("kdr", Some("2027.01")), None);
+    assert_eq!(manifest.update_for("kdr", None), Some("2026.11"));
+}
+
+/// Метка, записанная прежним окном (верхняя версия манифеста одной строкой), читается и
+/// сравнивается с версией пака своей игры.
+#[test]
+fn an_old_version_stamp_compares_with_its_pack_version() {
+    let root = scratch("old-stamp").join("kdrport_hd");
+    for game in ["kdr", "vz"] {
+        let dir = root.join(game);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.tga"), b"hd").unwrap();
+        std::fs::write(dir.join(options::paths::HD_VERSION_FILE), "2026.11\n").unwrap();
+    }
+    let packs = [
+        pack_json("kdr", Some("2026.11")),
+        pack_json("vz", Some("2027.01")),
+    ]
+    .join(",");
+    let manifest =
+        Manifest::parse(&format!(r#"{{"version":"2027.01","packs":[{packs}]}}"#)).unwrap();
+    let installed = |game: &str| {
+        let found = archive::find_installed(&[(root.clone(), false)], game);
+        found[0].version.clone()
+    };
+    assert_eq!(installed("kdr").as_deref(), Some("2026.11"));
+    assert_eq!(
+        manifest.update_for("kdr", installed("kdr").as_deref()),
+        None
+    );
+    assert_eq!(
+        manifest.update_for("vz", installed("vz").as_deref()),
+        Some("2027.01")
+    );
+    let _ = std::fs::remove_dir_all(root.parent().unwrap());
+}
+
+#[test]
+fn versions_compare_by_dotted_numbers() {
+    assert!(is_newer("2027.01", "2026.11"));
+    assert!(is_newer("2026.11", "2026.9"));
+    assert!(is_newer("2026.11.1", "2026.11"));
+    assert!(!is_newer("2026.11", "2026.11"));
+    assert!(!is_newer(" 2026.11 ", "2026.11"));
+    assert!(!is_newer("2026.11", "2027.01"));
+    assert!(is_newer("2026.11b", "2026.11a"));
 }
 
 #[test]
@@ -304,6 +399,7 @@ fn serve_paths(routes: Vec<(&'static str, Vec<u8>)>, count: usize) -> String {
 }
 
 /// Вся установка в потоке: манифест → скачивание → sha256 → распаковка → метка версии; `.part` убран.
+/// Метка и итог — версия пака, а не верхняя версия манифеста.
 #[test]
 fn install_end_to_end_from_a_local_server() {
     let game = scratch("e2e");
@@ -316,7 +412,7 @@ fn install_end_to_end_from_a_local_server() {
     let sum = archive::sha256_files(&[dir.join("a")], &mut |_| {}).unwrap();
     let manifest = |base: &str, sum: &str| {
         format!(
-            r#"{{"version":"2026.11","packs":[{{"game":"pc18","file":"kdrport-hd-pc18-2026.11.tar.zst","url":"{base}/pack","sha256":"{sum}","size":{},"files":2}}]}}"#,
+            r#"{{"version":"2027.01","packs":[{{"game":"pc18","version":"2026.11","file":"kdrport-hd-pc18-2026.11.tar.zst","url":"{base}/pack","sha256":"{sum}","size":{},"files":2}}]}}"#,
             archive_bytes.len()
         )
     };

@@ -77,13 +77,11 @@ impl HdPage {
             .or_else(|| self.installed.first())
     }
 
-    /// Версия, до которой можно обновиться (последняя в манифесте, если у игры там есть пак и она
-    /// отличается от установленной).
+    /// Версия, до которой можно обновиться: версия пака этой игры в манифесте, если она новее
+    /// установленной (или файлы без метки версии). Выпуск пака другой игры обновления не даёт.
     fn update_to(&self) -> Option<&str> {
-        let latest = self.latest.as_ref()?;
-        latest.pack_for(self.game.id())?;
         let current = self.effective().and_then(|item| item.version.as_deref());
-        (current != Some(latest.version.as_str())).then_some(latest.version.as_str())
+        self.latest.as_ref()?.update_for(self.game.id(), current)
     }
 
     /// Строка статуса.
