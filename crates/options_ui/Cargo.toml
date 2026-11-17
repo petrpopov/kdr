@@ -20,6 +20,12 @@ serde_json.workspace = true
 # Ссылки на справку и GitHub открываются в браузере системы.
 open.workspace = true
 png.workspace = true
+# HD-ресурсы (вкладка «HD-ресурсы», `src/hd/`): загрузка паков с GitHub Releases — ureq на rustls
+# (без openssl и системных библиотек), проверка sha256, распаковка `.tar.zst`.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+sha2 = "0.11"
+zstd = { version = "0.14", default-features = false }
+tar = { version = "0.4", default-features = false }
 # Чистый Rust, без платформенных вызовов в нашем коде: окно и отрисовка — winit + glow (OpenGL),
 # та же версия winit, что у игры. Шрифт по умолчанию (Ubuntu-Light) содержит кириллицу.
 eframe = { version = "0.36", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "persistence"] }

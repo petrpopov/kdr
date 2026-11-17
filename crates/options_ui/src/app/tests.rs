@@ -190,6 +190,7 @@ fn every_tab_renders_with_and_without_all_options() {
                 match tab {
                     Tab::Group(group) => app.group_page(ui, group),
                     Tab::Mods => app.mods_page(ui),
+                    Tab::Hd => app.hd_page(ui),
                     Tab::Saves => app.saves.show(ui),
                     Tab::Launch => app.launch_page(ui),
                 }
@@ -411,4 +412,41 @@ fn basic_view_shows_real_options_and_hides_legacy() {
     assert!(basic.contains(&"system.video.gamma"));
     assert!(basic.contains(&"system.video.reflection"));
     assert!(!Tab::all().contains(&Tab::Group(catalog::Group::Legacy)));
+}
+
+/// `port.hd_art`: без HD-файлов недоступна, после установки включается и сохраняется, после
+/// удаления выключается; статус показывает версию и число файлов.
+#[test]
+fn hd_art_follows_the_installed_pack() {
+    let (mut app, dir) = app("hd-art", false);
+    std::fs::create_dir_all(app.cfg_path.parent().unwrap()).unwrap();
+    app.hd.set_game(GameKind::KdrRemaster);
+    assert!(!app.hd.has_layer());
+    assert!(app.hd.status_line().starts_with("Не установлено"));
+
+    // Пак «поставлен»: файлы и метка версии в <игра>/kdrport_hd/kdr.
+    let pack = dir.join(options::paths::HD_SUBDIR).join("kdr");
+    std::fs::create_dir_all(pack.join("Pictures")).unwrap();
+    std::fs::write(pack.join("Pictures/a.tga"), b"hd").unwrap();
+    std::fs::write(pack.join(options::paths::HD_VERSION_FILE), "2026.11\n").unwrap();
+    app.settings.set(hd_page::HD_ART_KEY, Value::Int(0));
+    app.finish_hd(crate::hd::job::Outcome::Installed {
+        version: "2026.11".to_owned(),
+        files: 1,
+        root: dir.join(options::paths::HD_SUBDIR),
+    });
+    assert!(app.hd.has_layer());
+    assert!(app.settings.flag(hd_page::HD_ART_KEY));
+    assert!(!app.dirty(), "включение сохранено сразу");
+    assert_eq!(
+        app.hd.status_line(),
+        "Установлено, версия 2026.11 (1 файлов, в папке игры)"
+    );
+
+    app.remove_hd();
+    assert!(!app.hd.has_layer());
+    assert!(!pack.exists());
+    assert!(!app.settings.flag(hd_page::HD_ART_KEY));
+    assert!(!app.dirty());
+    let _ = std::fs::remove_dir_all(dir);
 }

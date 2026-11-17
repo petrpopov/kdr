@@ -11,6 +11,7 @@ use options::installs::{Install, Installs};
 use options::{GameKind, Keymap, ModInfo, Settings};
 use std::path::{Path, PathBuf};
 
+mod hd_page;
 mod keys_page;
 mod rows;
 pub(crate) mod saves_page;
@@ -20,6 +21,8 @@ pub(crate) mod saves_page;
 pub enum Tab {
     Group(catalog::Group),
     Mods,
+    /// HD-ресурсы: скачивание и удаление HD-пака открытой установки.
+    Hd,
     Saves,
     Launch,
 }
@@ -30,6 +33,7 @@ impl Tab {
         match self {
             Tab::Group(group) => group.title(),
             Tab::Mods => "Модификации",
+            Tab::Hd => "HD-ресурсы",
             Tab::Saves => "Сейвы",
             Tab::Launch => "Запуск",
         }
@@ -43,6 +47,7 @@ impl Tab {
             .map(|g| Tab::Group(*g))
             .collect();
         tabs.push(Tab::Mods);
+        tabs.push(Tab::Hd);
         tabs.push(Tab::Saves);
         tabs.push(Tab::Launch);
         tabs
@@ -114,6 +119,8 @@ pub struct OptionsApp {
     installs_dir: Option<PathBuf>,
     /// Идущая распаковка установщика («Распаковать игру из установщика…»).
     unpack_job: Option<gamepick::unpacking::UnpackJob>,
+    /// Вкладка «HD-ресурсы»: пак открытой установки и фоновая загрузка.
+    hd: hd_page::HdPage,
 }
 
 impl OptionsApp {
@@ -146,6 +153,7 @@ impl OptionsApp {
         let mut app = Self::with_paths(root, cfg_path, port_dir, show_all, tab, plan);
         app.root_game = options::detect_game(&app.root);
         app.root_version = options::game_version::detect_version(&app.root, app.root_game);
+        app.hd.set_game(app.root_game);
         app.use_installs_dir(options::game_dir::user_dir());
         app
     }
@@ -251,6 +259,7 @@ impl OptionsApp {
         let prefs = LaunchPrefs::load(&launcher_path);
         let mods = options::scan_mods(&root.to_string_lossy());
         let mut saves = saves_page::SavesPage::new(root.clone());
+        let hd = hd_page::HdPage::new(root.clone());
         if let Some(section) = plan.saves_section {
             saves.editor.set_section(section);
         }
@@ -279,6 +288,7 @@ impl OptionsApp {
             available: Vec::new(),
             installs_dir: None,
             unpack_job: None,
+            hd,
             logos: None,
             plan,
             frames: 0,
@@ -550,11 +560,14 @@ impl OptionsApp {
         // «По экрану»: ширина и высота без ползунка (число появится, когда выбран размер из списка).
         let by_screen =
             matches!(def.key, WIDTH_KEY | HEIGHT_KEY) && self.settings.window_by_screen();
+        // HD-картинки без HD-файлов включать нечем: опция недоступна, подсказка ведёт на вкладку.
+        let hd_missing = def.key == hd_page::HD_ART_KEY && !self.hd.has_layer();
         let blocked = catalog::inactive_while(def.key)
             .filter(|(other, _)| self.settings.flag(other))
             .or_else(|| {
                 catalog::active_only_with(def.key).filter(|(owner, _)| !self.settings.flag(owner))
-            });
+            })
+            .or_else(|| hd_missing.then_some((def.key, hd_page::HD_MISSING_HINT)));
         let editable = matches!(def.status, Status::Applied | Status::NotApplied)
             && !matches!(def.key, "game.movies" | "game.mod")
             && blocked.is_none();
@@ -572,6 +585,8 @@ impl OptionsApp {
                     ui.set_min_width(control_w);
                     if by_screen {
                         ui.label("по экрану");
+                    } else if hd_missing {
+                        ui.add_enabled(false, egui::Checkbox::new(&mut false, ""));
                     } else {
                         ui.add_enabled_ui(editable, |ui| self.control(ui, def, control_w, toggle));
                     }
@@ -1224,6 +1239,7 @@ fn default_text(def: &OptionDef) -> String {
 impl eframe::App for OptionsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.poll_hd();
         egui::Panel::left("tabs")
             .resizable(false)
             .exact_size(theme::SIDE_WIDTH)
@@ -1240,6 +1256,7 @@ impl eframe::App for OptionsApp {
                 .show(ui, |ui| match self.tab {
                     Tab::Group(group) => self.group_page(ui, group),
                     Tab::Mods => self.mods_page(ui),
+                    Tab::Hd => self.hd_page(ui),
                     Tab::Saves => {}
                     Tab::Launch => self.launch_page(ui),
                 });
