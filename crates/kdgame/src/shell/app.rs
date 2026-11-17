@@ -285,6 +285,7 @@ pub fn run() -> i32 {
     assets.prefetch_startup(options.level.as_deref());
     // Игра определяется по данным один раз (при построении VFS) и становится игрой запуска.
     eprintln!("kdrport: {}", assets.game_detection().describe());
+    eprintln!("kdrport: {}", assets.hd_layer_report());
     crate::core::game_dir::set_game_kind(assets.game());
     // Параметры порта `kdrport_tuning.toml` (папка пользователя): читает только настоящий запуск и только после того, как игра известна (перекрытия `[game.<игра>]`).
     crate::core::tuning::enable_file();

@@ -48,16 +48,25 @@ pub const HD_DIR_NAME: &str = options::paths::HD_SUBDIR;
 /// Опись в корне каждого каталога HD-слоя: строки `crc32<TAB>логическое имя` — контрольная сумма ОРИГИНАЛА, из которого сделан HD-файл (пишет `tools/hd/upscale.py`). HD-файл без записи или с другой суммой не берётся: одинаковый размер не доказывает, что картинка та же (рамка меню ремастера лежит в `kdr_scripts` и перекрывает рамку ВЗ того же размера; мод может подменить картинку так же).
 pub const HD_MANIFEST_NAME: &str = "hd_manifest.txt";
 
-/// Каталоги HD-картинок по возрастанию приоритета: для каждого корня поставки (рядом с каждым `kdrport_update` из `extra_update` лежит одноимённый по смыслу `kdrport_hd`), затем `<игра>/kdrport_hd` — подкаталоги игры. Существование не проверяется.
-fn hd_layers(
-    extra_update: &[PathBuf],
-    base: &Path,
-    game: options::game_kind::GameKind,
-) -> Vec<PathBuf> {
+/// Корни HD-слоя по возрастанию приоритета: «слабые» — рядом с каждым корнем поставки (`kdrport_hd` возле каждого `kdrport_update` из `extra_update`), затем «пользовательский» — HD-пак, поставленный окном настроек в папку пользователя, когда в каталог игры писать нельзя ([`options::paths::hd_user_dir`]), последним «сильный» — `<игра>/kdrport_hd`. Существование не проверяется.
+fn hd_roots(extra_update: &[PathBuf], user: Option<PathBuf>, base: &Path) -> Vec<PathBuf> {
     extra_update
         .iter()
         .filter_map(|update| update.parent().map(|parent| parent.join(HD_DIR_NAME)))
+        .chain(user)
         .chain(std::iter::once(base.join(HD_DIR_NAME)))
+        .collect()
+}
+
+/// Каталоги HD-картинок по возрастанию приоритета: корни [`hd_roots`], в каждом — подкаталоги игры. Существование не проверяется.
+fn hd_layers(
+    extra_update: &[PathBuf],
+    user: Option<PathBuf>,
+    base: &Path,
+    game: options::game_kind::GameKind,
+) -> Vec<PathBuf> {
+    hd_roots(extra_update, user, base)
+        .into_iter()
         .flat_map(|root| game.update_subdirs().iter().map(move |sub| root.join(sub)))
         .collect()
 }
@@ -88,6 +97,8 @@ pub struct Assets {
     hd: HashMap<String, PathBuf>,
     /// Контрольные суммы оригиналов из описей HD-слоя ([`HD_MANIFEST_NAME`]); поздний слой перекрывает ранний.
     hd_sources: HashMap<String, u32>,
+    /// Найденные каталоги HD-слоя (по возрастанию приоритета) и сколько файлов в каждом — для журнала ([`Assets::hd_layer_report`]).
+    hd_found: Vec<(PathBuf, usize)>,
     /// Корень материализованных записей паков (см. модуль).
     cache_dir: PathBuf,
     missing_texture_diagnostics: Mutex<BTreeSet<String>>,
@@ -229,9 +240,20 @@ impl Assets {
         index.extend(upper);
         let mut hd_index = HashMap::new();
         let mut hd_sources = HashMap::new();
-        for dir in hd_layers(extra_update, &base, detection.kind) {
-            walk_disk_root(&dir, &dir, &mut hd_index);
+        let mut hd_found = Vec::new();
+        for dir in hd_layers(
+            extra_update,
+            options::paths::hd_user_dir(&base),
+            &base,
+            detection.kind,
+        ) {
+            let mut layer = HashMap::new();
+            walk_disk_root(&dir, &dir, &mut layer);
             read_hd_manifest(&dir, &mut hd_sources);
+            if !layer.is_empty() {
+                hd_found.push((dir, layer.len()));
+            }
+            hd_index.extend(layer);
         }
         let hd = hd_index
             .into_iter()
@@ -247,6 +269,7 @@ impl Assets {
             index,
             hd,
             hd_sources,
+            hd_found,
             cache_dir,
             missing_texture_diagnostics: Mutex::new(BTreeSet::new()),
             texture_fallback_diagnostics: Mutex::new(BTreeMap::new()),
@@ -370,6 +393,21 @@ impl Assets {
     #[must_use]
     pub fn has_hd_layer(&self) -> bool {
         !self.hd.is_empty()
+    }
+
+    /// Строка для журнала запуска: какие каталоги HD-слоя найдены (слабый → сильный) и сколько файлов в каждом; без слоя — «нет».
+    #[must_use]
+    pub fn hd_layer_report(&self) -> String {
+        if self.hd_found.is_empty() {
+            return "HD-слой: нет (HD-ресурсы ставит окно настроек, вкладка «HD-ресурсы»)"
+                .to_owned();
+        }
+        let parts: Vec<String> = self
+            .hd_found
+            .iter()
+            .map(|(dir, count)| format!("{} ({count} файлов)", dir.display()))
+            .collect();
+        format!("HD-слой: {}", parts.join(" < "))
     }
 
     /// Контрольная сумма оригинала, из которого сделан HD-файл `logical`, по описи HD-слоя ([`HD_MANIFEST_NAME`]).
@@ -1466,6 +1504,33 @@ mod vfs_order_tests {
                 "/g/kdrport_update/kdr",
             ]
             .map(PathBuf::from)
+        );
+    }
+
+    /// HD-слой: поставка (слабый) < папка пользователя < `<игра>/kdrport_hd` (сильный); в каждом — `common`, затем каталог игры.
+    #[test]
+    fn hd_layers_order_supply_then_user_then_game() {
+        let layers = hd_layers(
+            &[PathBuf::from("/exe/kdrport_update")],
+            Some(PathBuf::from("/user/hd/g-1")),
+            Path::new("/g"),
+            options::GameKind::PowerOfLaw,
+        );
+        assert_eq!(
+            layers,
+            [
+                "/exe/kdrport_hd/common",
+                "/exe/kdrport_hd/vz",
+                "/user/hd/g-1/common",
+                "/user/hd/g-1/vz",
+                "/g/kdrport_hd/common",
+                "/g/kdrport_hd/vz",
+            ]
+            .map(PathBuf::from)
+        );
+        assert_eq!(
+            hd_roots(&[], None, Path::new("/g")),
+            [PathBuf::from("/g/kdrport_hd")]
         );
     }
 

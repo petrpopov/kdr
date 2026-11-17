@@ -71,13 +71,7 @@ fn platform_config_dir() -> PathBuf {
 #[must_use]
 pub fn game_config_dir(game_root: &Path) -> Option<PathBuf> {
     let dir = game_root.join(CONFIG_SUBDIR);
-    std::fs::create_dir_all(&dir).ok()?;
-    // Запись «на пробу»: флаг «только для чтения» на каталоге не отвечает за права на диске
-    // (смонтированный read-only том, чужой владелец).
-    let probe = dir.join(".kdr_write_probe");
-    std::fs::write(&probe, b"").ok()?;
-    let _ = std::fs::remove_file(&probe);
-    Some(dir)
+    dir_is_writable(&dir).then_some(dir)
 }
 
 /// Каталог `system.cfg`: `<корень>/kdrport_config` (основной) > профиль ремастера (запасной).
@@ -194,6 +188,132 @@ pub fn remove_tree_tolerant(path: &Path) {
     } else {
         let _ = std::fs::remove_file(path);
     }
+}
+
+/// Подкаталог HD-ресурсов в папке пользователя: внутри — по каталогу на установку
+/// ([`hd_user_dir`]), в нём та же раскладка, что у `<игра>/kdrport_hd/` (`<игра>/...`).
+pub const HD_USER_SUBDIR: &str = "hd";
+/// Метка версии установленного HD-пака: `<корень HD>/<игра>/.kdrport_hd_version` (одна строка —
+/// версия из манифеста паков). Пишет окно настроек после распаковки.
+pub const HD_VERSION_FILE: &str = ".kdrport_hd_version";
+
+/// Корень HD-ресурсов в папке пользователя (сюда ставятся паки, если в каталог игры писать нельзя):
+/// macOS `~/Library/Application Support/KDRPort/hd`, Windows `%APPDATA%\KDRPort\hd`, Linux
+/// `$XDG_DATA_HOME/kdrport/hd` (иначе `~/.local/share/kdrport/hd`). Непустой
+/// [`crate::game_dir::USER_DIR_ENV`] главнее (стенды и ручные проверки). `None` — нет домашней папки.
+#[must_use]
+pub fn hd_user_root() -> Option<PathBuf> {
+    if let Some(dir) =
+        std::env::var_os(crate::game_dir::USER_DIR_ENV).filter(|value| !value.is_empty())
+    {
+        return Some(PathBuf::from(dir).join(HD_USER_SUBDIR));
+    }
+    hd_user_root_for(
+        crate::game_dir::Os::current(),
+        &crate::game_dir::UserDirEnv::from_process(),
+        std::env::var_os("XDG_DATA_HOME"),
+    )
+}
+
+/// [`hd_user_root`] для заданной ОС и окружения (тесты). На Linux данные — не настройки:
+/// `$XDG_DATA_HOME`, а не `$XDG_CONFIG_HOME`, как у [`crate::game_dir::user_dir_for`].
+#[must_use]
+pub fn hd_user_root_for(
+    os: crate::game_dir::Os,
+    env: &crate::game_dir::UserDirEnv,
+    xdg_data_home: Option<OsString>,
+) -> Option<PathBuf> {
+    use crate::game_dir::Os;
+    match os {
+        Os::Linux => xdg_data_home
+            .filter(|dir| !dir.is_empty())
+            .map(|dir| PathBuf::from(dir).join("kdrport"))
+            .or_else(|| {
+                env.home
+                    .clone()
+                    .filter(|home| !home.is_empty())
+                    .map(|home| {
+                        PathBuf::from(home)
+                            .join(".local")
+                            .join("share")
+                            .join("kdrport")
+                    })
+            })
+            .map(|dir| dir.join(HD_USER_SUBDIR)),
+        Os::Mac | Os::Windows => {
+            crate::game_dir::user_dir_for(os, env).map(|dir| dir.join(HD_USER_SUBDIR))
+        }
+    }
+}
+
+/// Имя каталога установки внутри [`hd_user_root`]: имя папки игры (только буквы, цифры, `-`, `_`)
+/// и 64-битная FNV-1a полного пути (после `canonicalize`, если он удался) — две папки с одинаковым
+/// именем не делят один каталог. Хэш свой, а не `DefaultHasher`: тот между версиями Rust не
+/// обязан совпадать, а имя должно жить дольше одной сборки.
+#[must_use]
+pub fn hd_game_key(game_root: &Path) -> String {
+    let full = std::fs::canonicalize(game_root).unwrap_or_else(|_| game_root.to_path_buf());
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in full.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let name: String = full
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(40)
+        .collect();
+    if name.is_empty() {
+        format!("{hash:016x}")
+    } else {
+        format!("{name}-{hash:016x}")
+    }
+}
+
+/// Запасной корень HD-ресурсов установки `game_root` в папке пользователя (`<hd_user_root>/<ключ>`,
+/// [`hd_game_key`]); существование не проверяется. Его же читает игра как средний HD-слой.
+#[must_use]
+pub fn hd_user_dir(game_root: &Path) -> Option<PathBuf> {
+    hd_user_root().map(|root| root.join(hd_game_key(game_root)))
+}
+
+/// Можно ли писать в `dir`: каталог создаётся, если его нет, и в него пишется пробный файл (флаг
+/// «только для чтения» не отвечает за права на диске: том read-only, чужой владелец).
+#[must_use]
+pub fn dir_is_writable(dir: &Path) -> bool {
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(".kdr_write_probe");
+    let ok = std::fs::write(&probe, b"").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    ok
+}
+
+/// Куда ставить HD-пак установки `game_root`: `<игра>/kdrport_hd`, если туда можно писать, иначе
+/// `user_fallback` (обычно [`hd_user_dir`]). `None` — писать некуда.
+#[must_use]
+pub fn hd_install_root_in(game_root: &Path, user_fallback: Option<PathBuf>) -> Option<PathBuf> {
+    let strong = game_root.join(HD_SUBDIR);
+    if dir_is_writable(&strong) {
+        return Some(strong);
+    }
+    user_fallback.filter(|dir| dir_is_writable(dir))
+}
+
+/// [`hd_install_root_in`] с настоящей папкой пользователя.
+#[must_use]
+pub fn hd_install_root(game_root: &Path) -> Option<PathBuf> {
+    hd_install_root_in(game_root, hd_user_dir(game_root))
 }
 
 /// [`resolve_config_dir`]`.join("system.cfg")` — файл, который читает и пишет и игра, и `Options`.
@@ -318,6 +438,66 @@ mod tests {
         assert_eq!(migrate_legacy_layout(&ours), vec![LEGACY_CONFIG_SUBDIR]);
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&ours);
+    }
+
+    #[test]
+    fn hd_goes_into_a_writable_game_dir_else_into_the_user_dir() {
+        let root = scratch("hd-root");
+        let user = scratch("hd-user").join("hd").join("game-key");
+        assert_eq!(
+            hd_install_root_in(&root, Some(user.clone())),
+            Some(root.join(HD_SUBDIR))
+        );
+        assert!(!user.exists(), "запасной каталог не создаётся без нужды");
+        // Каталог игры недоступен на запись (на месте корня — файл): пак уходит в папку пользователя.
+        let blocker = scratch("hd-blocker").join("file");
+        std::fs::write(&blocker, b"x").unwrap();
+        assert_eq!(
+            hd_install_root_in(&blocker, Some(user.clone())),
+            Some(user.clone())
+        );
+        assert!(user.is_dir());
+        assert_eq!(hd_install_root_in(&blocker, None), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn hd_user_root_follows_the_platform() {
+        use crate::game_dir::{Os, UserDirEnv};
+        let env = UserDirEnv {
+            home: Some("/home/u".into()),
+            appdata: Some("C:/Users/u/AppData/Roaming".into()),
+            xdg_config_home: Some("/cfg".into()),
+        };
+        assert_eq!(
+            hd_user_root_for(Os::Mac, &env, None),
+            Some(PathBuf::from(
+                "/home/u/Library/Application Support/KDRPort/hd"
+            ))
+        );
+        assert_eq!(
+            hd_user_root_for(Os::Windows, &env, None),
+            Some(PathBuf::from("C:/Users/u/AppData/Roaming/KDRPort/hd"))
+        );
+        assert_eq!(
+            hd_user_root_for(Os::Linux, &env, Some("/data".into())),
+            Some(PathBuf::from("/data/kdrport/hd"))
+        );
+        assert_eq!(
+            hd_user_root_for(Os::Linux, &env, None),
+            Some(PathBuf::from("/home/u/.local/share/kdrport/hd"))
+        );
+    }
+
+    #[test]
+    fn hd_game_key_is_stable_and_tells_same_named_folders_apart() {
+        let a = Path::new("/no/such/a/Paradise Cracked");
+        let b = Path::new("/no/such/b/Paradise Cracked");
+        assert_eq!(hd_game_key(a), hd_game_key(a));
+        assert_ne!(hd_game_key(a), hd_game_key(b));
+        assert!(hd_game_key(a).starts_with("Paradise_Cracked-"));
+        // FNV-1a задана здесь, а не хэшером std: значение закреплено.
+        assert_eq!(hd_game_key(Path::new("")), "cbf29ce484222325");
     }
 
     #[test]
