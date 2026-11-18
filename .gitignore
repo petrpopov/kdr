@@ -1,4 +1,6 @@
 # --- Python venv / headless IDA ---
+topaz.key
+fai.key
 .venv-ida/
 __pycache__/
 *.pyc
@@ -86,7 +88,7 @@ node_modules/
 
 # Task files
 # tasks.json
-# tasks/ 
+# tasks/
 .superpowers/
 
 # --- Release packaging (ci/package.sh) ---
