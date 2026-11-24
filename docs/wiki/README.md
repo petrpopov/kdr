@@ -117,7 +117,7 @@
 
 ### [YOLO](yolo.md)
 
-Затеи порта, которые меняют механику и игровой процесс. Работают только при включённом `port.yolo.enabled`.
+Опции порта, которые меняют механику и игровой процесс. Работают только при включённом `port.yolo.enabled`.
 
 - [`port.yolo.enabled`](yolo.md#portyoloenabled) – Режим YOLO
 - [`port.yolo.big_squad`](yolo.md#portyolobig_squad) – Отряд больше шести

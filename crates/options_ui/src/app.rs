@@ -724,7 +724,7 @@ impl OptionsApp {
         if group == catalog::Group::Yolo {
             rows::hint(
                 ui,
-                "Затеи порта, которые меняют механику и игровой процесс. Работают только при включённом «YOLO mode».",
+                "Опции порта, которые меняют механику и игровой процесс. Работают только при включённом «YOLO mode».",
             );
         } else if defs.iter().any(|def| options::wiki::is_port_marked(def)) {
             rows::hint(
