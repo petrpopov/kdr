@@ -441,6 +441,11 @@ pub fn render_wiki() -> Vec<(String, String)> {
         files.push((format!("{}.md", group_slug(group)), render_group(group)));
     }
     files.push(("launch-flags.md".to_owned(), render_launch_flags()));
+    // В русской справке используем короткое тире; отдельное тире в пустой
+    // ячейке таблицы (например, флаг без значения) оставляем как знак пропуска.
+    for (_, body) in &mut files {
+        *body = body.replace(" — ", " – ").replace("| – |", "| — |");
+    }
     files
 }
 
