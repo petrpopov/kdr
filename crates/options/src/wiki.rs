@@ -1,16 +1,17 @@
 //! Справка по настройкам и флагам запуска: markdown в `docs/wiki/`, который строится из каталога
 //! ([`crate::catalog`]) и данных справки ([`crate::help_data`]). Тест `wiki_files_are_in_sync` не даёт файлам
 //! разойтись с кодом; обновить: `UPDATE_WIKI=1 cargo test -p options wiki_files_are_in_sync`.
-//! Страницы «Начало» и «HD-ресурсы» ([`START_PAGES`], [`HD_PAGES`]) пишутся руками: генератор их не
+//! Страницы из [`manual_pages`] пишутся руками: генератор их не
 //! трогает, только ставит ссылки в оглавление. Разделы `## …` оглавления — группы меню вики на сайте.
 use crate::catalog::{
-    self, group_options, section, sections, Def, Group, Kind, Level, OptionDef, Origin,
-    LAUNCH_FLAGS,
+    self, group_options, section, sections, Def, Group, Kind, OptionDef, Origin, LAUNCH_FLAGS,
 };
 use crate::help_data::{help, Apply};
 use crate::keymap;
 use crate::paths::CONFIG_SUBDIR;
 use std::fmt::Write as _;
+
+mod yolo;
 
 /// Где лежит справка в сети: по ссылке `…/<страница>.md#<якорь>` открывается строка ключа в таблице.
 pub const WIKI_BASE_URL: &str = "https://github.com/petrpopov/kdr/blob/master/docs/wiki/";
@@ -80,30 +81,150 @@ pub struct CliFlag {
 
 /// Все флаги командной строки игры (`kdgame::core::cli`; тест игры `launch_flag_catalog_matches_cli` следит, что игра каждый узнаёт).
 pub const CLI_FLAGS: &[CliFlag] = &[
-    CliFlag { arg: "-nointro", value: "", for_players: true, text: "Не играть вступительные заставки при запуске." },
-    CliFlag { arg: "-nofilms", value: "", for_players: true, text: "Не играть ролики вообще: ни заставки, ни ролик начала новой игры, ни ролики сценария. Видеотека «Ролики» в меню работает как обычно." },
-    CliFlag { arg: "-fs", value: "", for_players: true, text: "На один запуск: полный экран без рамки (в режиме «Окно» — окно без рамки на весь рабочий стол). Перекрывает `port.window.mode`." },
-    CliFlag { arg: "-windowed", value: "", for_players: true, text: "На один запуск: обычное окно. Перекрывает `port.window.mode`." },
-    CliFlag { arg: "-nolog", value: "", for_players: true, text: "Не писать лог запуска в `kdrport_logs/`. То же делает `port.log.enabled = 0`." },
-    CliFlag { arg: "-console", value: "", for_players: true, text: "На один запуск разрешить консоль на тильде без записи в настройки. Читерские команды консоли по-прежнему просят режим разработчика." },
-    CliFlag { arg: "-level", value: "<имя уровня>", for_players: false, text: "Сразу войти в уровень, минуя главное меню (например `h_house`)." },
-    CliFlag { arg: "-load", value: "<сохранение>", for_players: false, text: "Сразу загрузить сохранение, минуя главное меню." },
-    CliFlag { arg: "-config", value: "<имя>", for_players: false, text: "Принимается, но пока ничего не меняет." },
-    CliFlag { arg: "-notriggers", value: "", for_players: false, text: "Заменить сюжет пустым: ни триггеров, ни квестов, ни вступительных сцен. Уровень живёт без сценария." },
-    CliFlag { arg: "-debugport", value: "<порт>", for_players: false, text: "Открыть отладочный порт `127.0.0.1:<порт>`: скрипт `tools/kdr_debug.py` спрашивает состояние живой игры, ставит паузу и делает шаги. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-sandbox", value: "", for_players: false, text: "Песочница: уровень на весь сеанс вне боя, персонажа можно водить и стрелять без структуры ходов. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-possess-any", value: "", for_players: false, text: "Курсор выбирает любое тело, а не только отряд. Переключается клавишами Ctrl+P. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-autoturn", value: "", for_players: false, text: "Ход игрока завершается автоматически: ходят только стороны ИИ. Нужен для запуска без клавиатуры. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-freelook", value: "", for_players: false, text: "Мышь захватывается и вращает камеру; клавиша T переключает режим. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-path-preview", value: "", for_players: false, text: "Рисовать маршрут до хекса под курсором ещё до приказа. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-pose", value: "x,y,z,курс,наклон", for_players: false, text: "Поставить камеру уровня в точную позу (пять чисел, углы в градусах). Нужен, чтобы два кадра совпали точно. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-entry", value: "<1…8>", for_players: false, text: "Направить камеру уровня на точку перехода с этим номером. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-phase", value: "<число>", for_players: false, text: "Фаза кампании, в которой стартует уровень. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-give", value: "<имя предмета>", for_players: false, text: "Выдать этот предмет в руки каждому вооружённому телу уровня (имя из таблиц оружия, гранат, снаряжения). Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-seedanger", value: "<число>", for_players: false, text: "Закрепить «опасность» для музыки: сумму очков видимых врагов, по которой выбирается тема боя. Включает режим разработчика на этот запуск." },
-    CliFlag { arg: "-rngseed", value: "<число>", for_players: false, text: "Посеять случайность известным числом, чтобы расстановка повторилась при следующем таком запуске." },
-    CliFlag { arg: "-scenario", value: "<файл>", for_players: false, text: "Файл сценария для прогонщика без окна (`kdr-harness`). Обычная игра его не читает." },
-    CliFlag { arg: "-headless", value: "", for_players: false, text: "Работать без окна. Ставит прогонщик; обычная игра флаг игнорирует." },
+    CliFlag {
+        arg: "-nointro",
+        value: "",
+        for_players: true,
+        text: "Пропустить заставки перед меню.",
+    },
+    CliFlag {
+        arg: "-nofilms",
+        value: "",
+        for_players: true,
+        text: "Пропустить заставки и сюжетные ролики. Раздел «Ролики» остаётся доступен.",
+    },
+    CliFlag {
+        arg: "-fs",
+        value: "",
+        for_players: true,
+        text: "Полный экран без рамки на один запуск.",
+    },
+    CliFlag {
+        arg: "-windowed",
+        value: "",
+        for_players: true,
+        text: "Обычное окно на один запуск.",
+    },
+    CliFlag {
+        arg: "-nolog",
+        value: "",
+        for_players: true,
+        text: "Не записывать журнал запуска.",
+    },
+    CliFlag {
+        arg: "-console",
+        value: "",
+        for_players: true,
+        text: "Разрешить [игровую консоль](console.md) на один запуск.",
+    },
+    CliFlag {
+        arg: "-level",
+        value: "<имя уровня>",
+        for_players: false,
+        text: "Открыть карту без главного меню (например, `h_house`).",
+    },
+    CliFlag {
+        arg: "-load",
+        value: "<сохранение>",
+        for_players: false,
+        text: "Загрузить сохранение без главного меню.",
+    },
+    CliFlag {
+        arg: "-config",
+        value: "<имя>",
+        for_players: false,
+        text: "Принимается, но не действует.",
+    },
+    CliFlag {
+        arg: "-notriggers",
+        value: "",
+        for_players: false,
+        text: "Запустить карту без сюжета и заданий.",
+    },
+    CliFlag {
+        arg: "-debugport",
+        value: "<порт>",
+        for_players: false,
+        text: "Открыть отладочный порт `127.0.0.1:<порт>`.",
+    },
+    CliFlag {
+        arg: "-sandbox",
+        value: "",
+        for_players: false,
+        text: "Разрешить ходить и стрелять вне очерёдности ходов.",
+    },
+    CliFlag {
+        arg: "-possess-any",
+        value: "",
+        for_players: false,
+        text: "Разрешить управление любым персонажем. Переключение: Ctrl+P.",
+    },
+    CliFlag {
+        arg: "-autoturn",
+        value: "",
+        for_players: false,
+        text: "Автоматически завершать ход игрока.",
+    },
+    CliFlag {
+        arg: "-freelook",
+        value: "",
+        for_players: false,
+        text: "Поворачивать камеру мышью. Переключение: T.",
+    },
+    CliFlag {
+        arg: "-path-preview",
+        value: "",
+        for_players: false,
+        text: "Показывать путь к клетке под курсором до приказа.",
+    },
+    CliFlag {
+        arg: "-pose",
+        value: "x,y,z,курс,наклон",
+        for_players: false,
+        text: "Задать координаты и углы камеры (в градусах).",
+    },
+    CliFlag {
+        arg: "-entry",
+        value: "<1…8>",
+        for_players: false,
+        text: "Направить камеру на указанную точку перехода.",
+    },
+    CliFlag {
+        arg: "-phase",
+        value: "<число>",
+        for_players: false,
+        text: "Задать начальную фазу кампании.",
+    },
+    CliFlag {
+        arg: "-give",
+        value: "<имя предмета>",
+        for_players: false,
+        text: "Выдать предмет в руки всем вооружённым персонажам на карте.",
+    },
+    CliFlag {
+        arg: "-seedanger",
+        value: "<число>",
+        for_players: false,
+        text: "Задать уровень опасности для выбора боевой музыки.",
+    },
+    CliFlag {
+        arg: "-rngseed",
+        value: "<число>",
+        for_players: false,
+        text: "Задать зерно генератора для повторяемой расстановки.",
+    },
+    CliFlag {
+        arg: "-scenario",
+        value: "<файл>",
+        for_players: false,
+        text: "Указать файл сценария для `kdr-harness`.",
+    },
+    CliFlag {
+        arg: "-headless",
+        value: "",
+        for_players: false,
+        text: "Запустить `kdr-harness` без окна.",
+    },
 ];
 
 /// Значок опции, которую добавил порт (у оригинала её нет), на обычных вкладках окна и в справке.
@@ -178,6 +299,39 @@ fn key_link(from_page: &str, key: &str) -> String {
     format!("[`{key}`]({target}#{})", help_anchor(key))
 }
 
+fn wiki_label(def: &OptionDef) -> &str {
+    yolo::copy(def.key).map_or(def.label, |(label, _)| label)
+}
+
+// Сохраняет старый якорь при переименовании раздела на GitHub и сайте.
+fn render_section(out: &mut String, title: &str, old_title: &str) {
+    if title != old_title {
+        let slug = old_title
+            .split_whitespace()
+            .map(|word| help_anchor(word))
+            .collect::<Vec<_>>()
+            .join("-");
+        let _ = writeln!(out, "<a id=\"{slug}\"></a>\n");
+    }
+    let _ = writeln!(out, "## {title}\n");
+}
+
+fn section_title(group: Group, title: &'static str) -> &'static str {
+    match (group, title) {
+        (Group::Video, "Картинка") => "Графика",
+        (Group::Sound, "Меню") => "Звуки меню",
+        (Group::Gameplay, "Основное") => "Сложность, анимация и подсказки",
+        (Group::Gameplay, "Сохранения") => "Автосохранения",
+        (Group::Gameplay, "Удобство") => "Катсцены и инвентарь",
+        (Group::Camera, "Камера") => "Скорость камеры",
+        (Group::Camera, "Следить за движением") => "Слежение за движением",
+        (Group::Camera, "Следить за стрельбой") => "Слежение за стрельбой",
+        (Group::Interface, "На карте") => "Интерфейс на карте",
+        (Group::Interface, "Меню и загрузка") => "Меню и экран загрузки",
+        _ => title,
+    }
+}
+
 /// Строка таблицы ключа: название (★ у опций порта) с якорем и ключом, описание, значения, умолчание, ↻.
 fn render_row(out: &mut String, def: &OptionDef) {
     let entry = help(def.key);
@@ -187,16 +341,16 @@ fn render_row(out: &mut String, def: &OptionDef) {
         String::new()
     };
     // Текст справки заменяет короткую подсказку каталога; нет его — выводится подсказка.
-    let text = entry
-        .map(|e| e.details)
-        .filter(|d| !d.is_empty())
+    let text = yolo::copy(def.key)
+        .map(|(_, text)| text)
+        .or_else(|| entry.map(|e| e.details).filter(|d| !d.is_empty()))
         .unwrap_or(def.hint);
     let restart = entry.is_some_and(|e| e.apply == Apply::Restart);
     let _ = writeln!(
         out,
         "| {}**{}**{mark}<br>`{}` | {} | {} | {} | {} |",
         anchor_tag(def.key),
-        cell(def.label),
+        cell(wiki_label(def)),
         def.key,
         cell(text),
         cell(&values_text(def.kind, def.default)),
@@ -235,16 +389,22 @@ fn render_group(group: Group) -> String {
             continue;
         }
         if !name.is_empty() {
-            let _ = writeln!(out, "## {name}\n");
+            render_section(&mut out, section_title(group, name), name);
         }
         out.push_str(TABLE_HEAD);
         for def in rows {
             render_row(&mut out, def);
         }
         out.push('\n');
+        if group == Group::Yolo && *name == "Инвентарь и торговля" {
+            let _ = writeln!(out, "См. также [«Быстрая сортировка инвентаря»](gameplay.md#portyolosort_hotkey) во вкладке «Игровой процесс».\n");
+        }
     }
     if group == Group::Input {
         out.push_str(&render_keys_section());
+    }
+    if group == Group::Debug {
+        out.push_str(DEBUG_GUIDE);
     }
     out.truncate(out.trim_end().len());
     out.push('\n');
@@ -254,20 +414,22 @@ fn render_group(group: Group) -> String {
 fn group_title(group: Group) -> String {
     match group {
         Group::Legacy => "Служебное и устаревшее".to_owned(),
+        Group::Yolo => "YOLO Mode".to_owned(),
+        Group::Debug => "Диагностика".to_owned(),
         _ => group.title().to_owned(),
     }
 }
 
 fn group_intro(group: Group) -> &'static str {
     match group {
-        Group::Video => "Окно, картинка, тени и освещение.",
-        Group::Sound => "Громкости, музыка и реплики.",
-        Group::Input => "Мышь и клавиши; список клавиш ниже.",
-        Group::Gameplay => "Сложность, скорость, автосейвы и удобства.",
-        Group::Camera => "За кем следит камера и как быстро едет.",
-        Group::Interface => "Подсветки и надписи на карте, размер интерфейса, вид меню и загрузки.",
-        Group::Yolo => "Опции порта, которые меняют механику и игровой процесс. Работают только при включённом `port.yolo.enabled`.",
-        Group::Debug => "Режим разработчика, журнал, консоль и отладочный порт.",
+        Group::Video => "Режим окна, разрешение, масштаб 3D, освещение и тени.",
+        Group::Sound => "Громкость, музыка и частота реплик.",
+        Group::Input => "Чувствительность мыши и список клавиш.",
+        Group::Gameplay => "Сложность, скорость анимации, автосейвы, катсцены и сортировка инвентаря.",
+        Group::Camera => "Скорость камеры и слежение за движением и стрельбой.",
+        Group::Interface => "Масштаб интерфейса, надписи на карте, меню и экран загрузки.",
+        Group::Yolo => "Опции вкладки YOLO меняют игровой процесс. Для них нужен общий переключатель `port.yolo.enabled`. Опции на других вкладках включаются отдельно.",
+        Group::Debug => "Журналы, режим разработчика, снимок сцены и отладочный порт.",
         Group::Legacy => "Служебные ключи: обычно их не правят руками.",
     }
 }
@@ -301,23 +463,39 @@ fn render_keys_section() -> String {
 fn render_launch_flags() -> String {
     let mut out = String::new();
     out.push_str("# Флаги запуска\n\n[К оглавлению справки](README.md)\n\n");
-    out.push_str("Флаги пишутся после имени программы: `kdrport -nointro -windowed`. Неизвестные флаги игнорируются.\n\n");
+    out.push_str("Укажите флаги после имени программы: `kdrport -nointro -windowed`. Неизвестные флаги игнорируются.\n\n");
     out.push_str("## Окно запуска\n\n");
     let _ = writeln!(
         out,
-        "Галки вкладки «Запуск» окна `kdrport-options` добавляют флаги к «Запуск игры».\n"
+        "Галки на вкладке «Запуск» добавляют флаги при запуске игры.\n"
     );
-    out.push_str("| Галка | Флаг | Что делает |\n|---|---|---|\n");
-    for flag in LAUNCH_FLAGS.iter().filter(|f| f.level == Level::Basic) {
-        let _ = writeln!(out, "| {} | `{}` | {} |", flag.label, flag.arg, flag.hint);
+    out.push_str("| Опция | Флаг | Что делает |\n|---|---|---|\n");
+    for flag in LAUNCH_FLAGS {
+        let arg = flag.arg.split_whitespace().next().unwrap_or(flag.arg);
+        let hint = if arg == "-debugport" {
+            "Открыть отладочный порт `127.0.0.1:7777`."
+        } else {
+            CLI_FLAGS
+                .iter()
+                .find(|item| item.arg == arg)
+                .map_or(flag.hint, |item| item.text)
+        };
+        let _ = writeln!(out, "| {} | `{}` | {hint} |", flag.label, flag.arg);
     }
-    for (title, for_players) in [
-        ("Флаги для игроков", true),
-        ("Флаги для разработки и проверок", false),
+    for (title, include) in [
+        ("Флаги для игроков", is_player_flag as fn(&CliFlag) -> bool),
+        ("Флаги для разработки", is_game_debug_flag),
+        ("Только для автоматических сценариев", is_harness_flag),
     ] {
-        let _ = writeln!(out, "\n## {title}\n");
+        out.push('\n');
+        let old_title = if title == "Флаги для разработки" {
+            "Флаги для разработки и проверок"
+        } else {
+            title
+        };
+        render_section(&mut out, title, old_title);
         out.push_str("| Флаг | Значение | Что делает |\n|---|---|---|\n");
-        for flag in CLI_FLAGS.iter().filter(|f| f.for_players == for_players) {
+        for flag in CLI_FLAGS.iter().filter(|f| include(f)) {
             let value = if flag.value.is_empty() {
                 "—".to_owned()
             } else {
@@ -327,12 +505,27 @@ fn render_launch_flags() -> String {
         }
     }
     out.push_str("\n## Режим разработчика\n\n");
-    out.push_str(
-        "Любой отладочный флаг включает режим разработчика на этот запуск, что бы ни стояло в ",
-    );
+    out.push_str("Режим разработчика включается на один запуск, если указан один из этих флагов: `-debugport`, `-sandbox`, `-possess-any`, `-autoturn`, `-freelook`, `-path-preview`, `-pose`, `-entry`, `-phase`, `-give`, `-seedanger`.\n\n");
+    out.push_str("Без этих флагов режим задаётся настройкой ");
     out.push_str(&key_link("launch-flags.md", "port.debug.enabled"));
     out.push_str(".\n");
     out
+}
+
+fn is_player_flag(flag: &CliFlag) -> bool {
+    flag.for_players
+}
+
+fn is_game_debug_flag(flag: &CliFlag) -> bool {
+    !flag.for_players && !is_harness_flag(flag) && !is_inactive_flag(flag)
+}
+
+fn is_harness_flag(flag: &CliFlag) -> bool {
+    matches!(flag.arg, "-scenario" | "-headless")
+}
+
+fn is_inactive_flag(flag: &CliFlag) -> bool {
+    flag.arg == "-config"
 }
 
 /// Страница справки, которую пишут руками, а не строят из каталога: файл в `docs/wiki/`,
@@ -344,30 +537,37 @@ pub struct ManualPage {
     pub intro: &'static str,
 }
 
-/// Раздел «Начало»: первый запуск и частые вопросы.
+/// Раздел «Запуск и помощь»: первый запуск и частые вопросы.
 pub const START_PAGES: &[ManualPage] = &[
     ManualPage {
         file: "getting-started.md",
-        title: "Первый запуск",
-        intro: "Где порт ищет игру, установщик без Windows, несколько игр, где лежат настройки и сейвы.",
+        title: "Запуск",
+        intro: "Поиск игры, распаковка установщика, несколько установок, папки настроек и сейвов.",
     },
     ManualPage {
         file: "faq.md",
-        title: "Частые вопросы",
-        intro: "Игра не находится, нет звука или роликов, чёрный экран, как вернуть всё как в оригинале.",
+        title: "Решение проблем",
+        intro: "Поиск игры, звук, ролики, вылеты, сброс настроек и отчёты об ошибках.",
     },
 ];
+
+/// Страница «Игровая консоль» в разделе диагностики.
+const CONSOLE_PAGES: &[ManualPage] = &[ManualPage {
+    file: "console.md",
+    title: "Игровая консоль",
+    intro: "Открытие консоли, клавиши и список команд.",
+}];
 
 /// Раздел «HD-ресурсы».
 pub const HD_PAGES: &[ManualPage] = &[ManualPage {
     file: "hd-resources.md",
     title: "HD-ресурсы",
-    intro: "Интерфейс в 4× и ролики в 2×: загрузка во вкладке «HD-ресурсы» окна настроек.",
+    intro: "Интерфейс в 4× и ролики в 2×. Установка, обновление и свои файлы.",
 }];
 
 /// Все страницы, которые пишутся руками.
 pub fn manual_pages() -> impl Iterator<Item = &'static ManualPage> {
-    START_PAGES.iter().chain(HD_PAGES)
+    START_PAGES.iter().chain(CONSOLE_PAGES).chain(HD_PAGES)
 }
 
 fn render_manual_links(out: &mut String, pages: &[ManualPage]) {
@@ -380,13 +580,13 @@ fn render_manual_links(out: &mut String, pages: &[ManualPage]) {
     }
 }
 
-/// Оглавление справки. Разделы второго уровня (`## Начало`, `## Настройки`, `## HD-ресурсы`) —
+/// Оглавление справки. Разделы второго уровня (`## Запуск и помощь`, `## Настройки`, `## HD-ресурсы`) —
 /// группы бокового меню вики на сайте, ссылки `### [Название](файл.md)` — её страницы.
 fn render_readme() -> String {
     let mut out = String::new();
     out.push_str("# Справка по KDRPort\n\n");
-    out.push_str("Первый запуск, что делает каждая настройка, флаги запуска и HD-ресурсы.\n\n");
-    out.push_str("## Начало\n\n");
+    out.push_str("Запуск игры, настройки, команды консоли и HD-ресурсы.\n\n");
+    out.push_str("<a id=\"начало\"></a>\n\n## Запуск и помощь\n\n");
     render_manual_links(&mut out, START_PAGES);
     out.push_str("## Настройки\n\n");
     out.push_str("Что делает каждая настройка и какие у неё значения. Где они хранятся:\n\n");
@@ -395,6 +595,10 @@ fn render_readme() -> String {
         "- `system.*`, `game.*` — файл `{CONFIG_SUBDIR}/system.cfg` рядом с игрой, у каждой игры свой.\n- `port.*`, клавиши и флаги запуска — папка настроек KDRPort (`port.cfg`, `keys.cfg`, `launcher.cfg`), одна на все игры.\n"
     );
     for group in WIKI_GROUPS {
+        if group == Group::Debug {
+            out.push_str("## Консоль и диагностика\n\n");
+            render_manual_links(&mut out, CONSOLE_PAGES);
+        }
         let defs = group_options(group);
         if defs.is_empty() {
             continue;
@@ -404,7 +608,11 @@ fn render_readme() -> String {
             "### [{}]({}.md)\n\n{}\n",
             group_title(group),
             group_slug(group),
-            group_intro(group)
+            if group == Group::Yolo {
+                "Отряд, бой, транспорт, инвентарь и другие опции режима."
+            } else {
+                group_intro(group)
+            }
         );
         for def in defs {
             let _ = writeln!(
@@ -413,22 +621,48 @@ fn render_readme() -> String {
                 def.key,
                 group_slug(group),
                 help_anchor(def.key),
-                def.label
+                wiki_label(def)
             );
         }
         out.push('\n');
     }
     out.push_str("### [Флаги запуска](launch-flags.md)\n\n");
-    out.push_str("Флаги командной строки игры и галки окна запуска.\n\n");
+    out.push_str("Опции окна запуска и параметры командной строки.\n\n");
     out.push_str("## HD-ресурсы\n\n");
     render_manual_links(&mut out, HD_PAGES);
-    out.push_str(TUNING_SECTION);
+    out.pop(); // Оставляем один завершающий перевод строки.
     out
 }
 
-/// Раздел о файле параметров порта (`kdgame::core::tuning`): список параметров со справкой пишет сама игра (`tuning dump`).
-const TUNING_SECTION: &str = "## Файл параметров\n\n\
-`kdrport_tuning.toml` в папке настроек KDRPort: камера, двойной щелчок, лимиты осколков и прочие числа. Файла нет — всё по умолчанию. Команда консоли `tuning dump` записывает шаблон со всеми параметрами, `tuning reload` перечитывает файл.\n";
+const DEBUG_GUIDE: &str = r#"## Журнал запуска
+
+Порт хранит последние 20 журналов в папке `kdrport_logs` внутри каталога игры. В имени файла указаны дата и время запуска.
+
+Если игра зависла или закрылась с ошибкой, приложите журнал этого запуска, название карты и шаги воспроизведения.
+
+Запись в файл можно отключить настройкой «Лог запуска» или флагом [`-nolog`](launch-flags.md#флаги-для-игроков).
+
+<a id="режим-разработчика-и-снимок-сцены"></a>
+
+## Режим разработчика
+
+Режим разработчика открывает дополнительные команды [игровой консоли](console.md) и клавиши отладки. Например, инспектор гекса (по умолчанию X) показывает сведения о клетке под курсором.
+
+## Снимок сцены
+
+При ошибке отрисовки наведите курсор на проблемное место и нажмите F11. Приложите к отчёту PNG из `kdrport_logs` (или рабочей папки) и журнал запуска.
+
+## Локальный отладочный порт
+
+Порт доступен только с этого компьютера (`127.0.0.1`). По умолчанию он закрыт.
+
+- Настройка `port.yolo.debug_port` читается при запуске. Значение `0` отключает порт, ненулевое задаёт его номер. Ни YOLO, ни режим разработчика не включаются.
+- Флаг [`-debugport`](launch-flags.md#флаги-для-разработки) имеет приоритет над настройкой и включает режим разработчика на один запуск.
+
+## Файл параметров порта
+
+Файл `kdrport_tuning.toml` в папке настроек KDRPort задаёт параметры камеры, ввода и эффектов. Без файла действуют значения по умолчанию. См. [команду tuning](console.md#cmd-tuning).
+"#;
 
 /// Все файлы справки: (имя файла в `docs/wiki/`, содержимое).
 #[must_use]
@@ -575,7 +809,7 @@ mod tests {
                 .collect();
             assert_eq!(rows.len(), 1, "{}: нет строки с якорем в {page}", def.key);
             assert!(
-                rows[0].contains(&format!("**{}**", def.label))
+                rows[0].contains(&format!("**{}**", wiki_label(def)))
                     && rows[0].contains(&format!("<br>`{}` |", def.key)),
                 "{}: в строке нет названия или ключа: {}",
                 def.key,

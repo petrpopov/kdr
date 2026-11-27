@@ -608,6 +608,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn console_wiki_matches_the_command_registry() {
+        let wiki = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/wiki/console.md"
+        ));
+        let mut rows: std::collections::BTreeMap<&str, (&str, &str)> =
+            std::collections::BTreeMap::new();
+        for line in wiki.lines() {
+            let Some(row) = line.strip_prefix("| <a id=\"cmd-") else {
+                continue;
+            };
+            let (name, columns) = row.split_once("\"></a>").expect("command anchor");
+            let mut columns = columns.trim_end_matches(" |").split(" | ");
+            let syntax = columns.next().expect("command syntax").trim_matches('`');
+            let description = columns.next().expect("command description");
+            assert!(!description.is_empty(), "{name}");
+            let developer_only = columns.next().expect("developer mode column");
+            assert!(columns.next().is_none(), "{name}: extra column");
+            assert!(
+                rows.insert(name, (syntax, developer_only)).is_none(),
+                "{name}: duplicate row"
+            );
+        }
+
+        for command in Registry::builtin().all() {
+            let (syntax, developer_only) = rows.remove(command.name).unwrap_or_else(|| {
+                panic!("{}: no entry in docs/wiki/console.md", command.name);
+            });
+            assert_eq!(
+                syntax.replace("\\|", "|"),
+                command.usage,
+                "{}",
+                command.name
+            );
+            assert_eq!(
+                developer_only,
+                if needs_developer_mode(command.name) {
+                    "Да"
+                } else {
+                    "Нет"
+                },
+                "{}",
+                command.name
+            );
+        }
+        assert!(rows.is_empty(), "unknown commands: {:?}", rows.keys());
+    }
+
+    #[test]
     fn words_split_on_spaces_and_keep_quoted_groups() {
         assert_eq!(
             split_words("give  notebook  amc4"),
