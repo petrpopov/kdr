@@ -392,12 +392,16 @@ impl GameScene {
                             .map_or(SNAPSHOT_ACTION, |playing| playing.action());
                         crate::logic::idle::should_restart(current, action)
                     });
-                    let clip = self.note_action_played(shooter, action);
-                    self.outbox.shot = Some(ClipOrder {
-                        body: shooter,
-                        action,
-                        clip,
+                    let clip = self.with_brawl_presentation(shot.brawl_hidden, |scene| {
+                        scene.note_action_played(shooter, action)
                     });
+                    if !shot.brawl_hidden {
+                        self.outbox.shot = Some(ClipOrder {
+                            body: shooter,
+                            action,
+                            clip,
+                        });
+                    }
                     if sets_deadline {
                         // {ДИЗ 0x448B40} `sub_448B40`: невидимое тело и мир под занавесом отвечают сроком `now`.
                         let seconds =
@@ -421,7 +425,11 @@ impl GameScene {
                         shot.activity.set_deadline(clock + seconds);
                     }
                 }
-                ShootOrder::FireOne => bullet_missed = !self.fire_one_bullet(&mut shot, clock),
+                ShootOrder::FireOne => {
+                    bullet_missed = !self.with_brawl_presentation(shot.brawl_hidden, |scene| {
+                        scene.fire_one_bullet(&mut shot, clock)
+                    });
+                }
                 // `sub_5475E0(entity, remembered cell)` — см. док метода.
                 ShootOrder::GoHome => {}
             }
@@ -440,17 +448,24 @@ impl GameScene {
         for hit in shot.activity.take_arrivals() {
             let hit_body = hit.outcome.hit.then_some(hit.target).flatten();
             let outer_aim = self.inflight.strike_aim.replace(activity_target);
-            match shell_blast {
-                Some(template) => self.shell_arrival(shooter, &hit, template, &hit_effect),
-                None => self.apply_bullet_arrival(shooter, hit, &hit_effect),
-            }
-            self.inflight.strike_aim = outer_aim;
-            if let Some(aim) = activity_target {
-                self.shoot_snd_player_under_fire(shooter, aim);
-            } else {
-                self.voices.record_shot_at_point(shooter);
-            }
-            self.shoot_snd_player_explosion(shooter, hit_body, &hit_effect);
+            // Случайное попадание по отряду оставляем видимым, как и взрыв у его ног.
+            let hidden = shot.brawl_hidden
+                && !hit_body.is_some_and(|body| self.in_squad_word(body))
+                && !shell_blast
+                    .is_some_and(|blast| self.brawl_blast_reaches_squad(hit.point, blast.radius));
+            self.with_brawl_presentation(hidden, |scene| {
+                match shell_blast {
+                    Some(template) => scene.shell_arrival(shooter, &hit, template, &hit_effect),
+                    None => scene.apply_bullet_arrival(shooter, hit, &hit_effect),
+                }
+                scene.inflight.strike_aim = outer_aim;
+                if let Some(aim) = activity_target {
+                    scene.shoot_snd_player_under_fire(shooter, aim);
+                } else {
+                    scene.voices.record_shot_at_point(shooter);
+                }
+                scene.shoot_snd_player_explosion(shooter, hit_body, &hit_effect);
+            });
         }
         self.inflight.arrivals_live = None;
         if busy {
@@ -458,7 +473,9 @@ impl GameScene {
             return;
         }
         // Деструктор `ActivityStatusSender` (`sub_5C11D0`): код сущности `43` с грузом `{1}` — активность закончилась. Автомат `sub_583B20` считает ПРОМАХИ (выстрел по записанной цели без попадания); третий подряд — реплика «critical miss».
-        self.shoot_snd_player_activity_finished(shooter);
+        self.with_brawl_presentation(shot.brawl_hidden, |scene| {
+            scene.shoot_snd_player_activity_finished(shooter);
+        });
         eprintln!(
             "kdrport level {}: SHOT DONE {shooter} -> {target:?} (camera={}, {} fired)",
             self.level.name,
@@ -662,7 +679,8 @@ impl GameScene {
         let first_pass = !shot.sound_started || shot.fire_mode != accuracy::FireMode::Autoshot;
         shot.sound_started = true;
         // {ДИЗ 0x5BA230} слот 2 игрока эффектов (звук и вспышка первой пули) живёт в той же ветке `sub_4037C0() != 0`, что трассер: под занавесом выстрел беззвучен.
-        if first_pass && !shot.shot_sound.is_empty() && self.world_is_drawn() {
+        let visible = !self.inflight.brawl_presentation_hidden && self.world_is_drawn();
+        if first_pass && !shot.shot_sound.is_empty() && visible {
             let variant = sound::variant_path(&shot.shot_sound);
             self.audio
                 .sound
@@ -670,9 +688,7 @@ impl GameScene {
         }
         // {ДИЗ sub_5BA440} Слот 2 игрока эффектов: вспышка дула по двухточечной `play` (`sub_546DD0` → `sub_49BF30`) от дула к концу пути пули. Как и вся картинка выстрела, только под поднятым занавесом (`sub_4037C0`).
         // Слот 2 зовёт слот 5 стрелка на каждой пуле, есть вспышка или нет: у машины это переключает флаг костей дула ([`Self::flash_muzzle`]).
-        let flash_at = self
-            .world_is_drawn()
-            .then(|| self.flash_muzzle(shooter_index, Vec3::from_array(muzzle)));
+        let flash_at = visible.then(|| self.flash_muzzle(shooter_index, Vec3::from_array(muzzle)));
         if let Some(flash_at) = flash_at.filter(|_| !shot.flash_effect.is_empty()) {
             let clock = self.world.clock_seconds;
             self.audio.effects.play_two_point(

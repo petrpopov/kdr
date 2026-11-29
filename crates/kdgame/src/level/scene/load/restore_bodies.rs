@@ -90,6 +90,7 @@ impl GameScene {
                 action,
                 since_clock: self.world.clock_seconds - CORPSE_SETTLED_SECONDS,
                 clip: death_clip,
+                hidden_brawl: false,
             },
         ));
         let figure = drawn.and_then(|drawn| self.world.prepared.characters.get(drawn));

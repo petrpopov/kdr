@@ -634,8 +634,19 @@ impl GameScene {
                 };
                 // Реестр переезжает сам — сцена сдаёт его в держатель, и конструктор назначения берёт в аренду РОВНО ЕГО ([`super::entities`]). Сдаётся ДО постройки `next`: тот при загрузке сносит чужих ([`level_enter_sweep`]), и это должно случиться с реестром, на который `self` уже не смотрит.
                 // Между сдачей и приёмником `self` тел не читает — бойцы сняты выше, в `carried_squad`. Уход с карты — событие 0 спавнера — пишет `saves\levels.dat` ([`crate::logic::levels_dat`]); снимок берётся ДО постройки назначения.
-                // {РЕШ YOLO} Кого из техники увозим — решает участок, через который уходит отряд.
-                self.pack_transport(Some(slot));
+                // {РЕШ YOLO} Техника едет только через участок выхода внутри одного эпизода.
+                // Сравниваем с конечной картой после пропуска заглушки, до записи памяти машин:
+                // оставшаяся машина не должна быть помечена как увезённая.
+                let same_episode = table
+                    .get(&from)
+                    .zip(table.get(&destination))
+                    .is_some_and(|(source, target)| source.episode == target.episode);
+                if !same_episode {
+                    eprintln!(
+                        "kdrport level {from}: exit {slot} to {destination:?}: перенос техники возможен только внутри одного эпизода"
+                    );
+                }
+                self.pack_transport(same_episode.then_some(slot));
                 self.remember_open_doors_on_leave();
                 crate::logic::levels_dat::write_on_leave();
                 self.stow_entities_for_arrival();

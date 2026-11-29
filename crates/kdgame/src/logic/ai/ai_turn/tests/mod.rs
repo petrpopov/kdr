@@ -53,7 +53,7 @@ struct FakeWorld {
     /// Тела, которые НЕ смотрят на клетку погони ([`AiWorld::faces_hex`]); доворот ([`AiWorld::turn_toward_hex`]) их отсюда убирает.
     looking_away: BTreeSet<usize>,
     /// Каждый поставленный доворот к клетке.
-    looked_toward: Vec<(usize, usize)>,
+    looked_toward: Vec<(usize, usize, Option<usize>)>,
     /// Какие тела выбирали точку и в какие точки реально пошли.
     draws: Vec<usize>,
     walked_to: Vec<(usize, usize)>,
@@ -540,11 +540,11 @@ impl AiWorld for FakeWorld {
         !self.looking_away.contains(&body)
     }
 
-    fn turn_toward_hex(&mut self, body: usize, hex: usize) -> bool {
+    fn turn_toward_hex(&mut self, body: usize, hex: usize, last_enemy: Option<usize>) -> bool {
         if !self.looking_away.remove(&body) {
             return false;
         }
-        self.looked_toward.push((body, hex));
+        self.looked_toward.push((body, hex, last_enemy));
         true
     }
 

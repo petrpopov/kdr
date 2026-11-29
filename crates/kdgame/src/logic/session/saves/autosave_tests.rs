@@ -16,20 +16,18 @@ fn tokens_expand_with_leading_zeros() {
     assert_eq!(autosave_description("YY.MM.DD", moment()), "26.10.02");
 }
 
-/// Шаблоны по умолчанию разворачиваются целиком и укладываются в строку панели без обрезки.
+/// Штатные имена укладываются в строку и различаются при автосейвах в одну минуту.
 #[test]
-fn the_defaults_fit_the_panel_row() {
-    for template in [AUTOSAVE_TURN_NAME_DEFAULT, AUTOSAVE_LEVEL_NAME_DEFAULT] {
+fn the_defaults_show_seconds_and_fit_the_panel_row() {
+    for (template, title) in [
+        (AUTOSAVE_TURN_NAME_DEFAULT, "Ход"),
+        (AUTOSAVE_LEVEL_NAME_DEFAULT, "Карта"),
+    ] {
         let name = autosave_description(template, moment());
-        assert!(
-            name.chars().count() < DESCRIPTION_MAX_CHARS,
-            "{template:?} -> {name:?} упирается в ширину строки"
-        );
-        assert!(
-            name.contains("09:05"),
-            "{template:?} -> {name:?}: время не развернулось"
-        );
-        assert_ne!(name, template, "шаблон не развернулся");
+        let next = autosave_description(template, moment() + time::Duration::seconds(1));
+        assert_eq!(name, format!("{title} 09:05:07"));
+        assert_eq!(next, format!("{title} 09:05:08"));
+        assert!(name.chars().count() <= DESCRIPTION_MAX_CHARS);
     }
 }
 

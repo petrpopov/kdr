@@ -66,6 +66,8 @@ pub struct PatrolNode {
     pub(super) phase: TurnPhase,
     pub(super) patrol_target: Option<usize>,
     pub(super) last_enemy_seen: Option<usize>,
+    // {ВЫВ YOLO} Для показа доворота: чей это след. Не участвует в решениях патруля.
+    last_enemy_body: Option<usize>,
     pub(super) patient: Option<usize>,
     pub(super) last_trigger: Option<PursuitTrigger>,
     /// Триггер, по которому узел ВОШЁЛ в погоню в этом тике и чью клетку ещё не забрали (consume-проводка тика, [`Self::take_entered_trigger`]).
@@ -89,6 +91,7 @@ impl PatrolNode {
             phase: TurnPhase::Clear,
             patrol_target: None,
             last_enemy_seen: None,
+            last_enemy_body: None,
             patient: None,
             last_trigger: None,
             trigger_pending: false,
@@ -112,6 +115,14 @@ impl PatrolNode {
     #[must_use]
     pub fn last_enemy_seen(&self) -> Option<usize> {
         self.last_enemy_seen
+    }
+
+    pub(crate) fn last_enemy_body(&self) -> Option<usize> {
+        self.last_enemy_body
+    }
+
+    pub(crate) fn set_last_enemy_body(&mut self, body: Option<usize>) {
+        self.last_enemy_body = body;
     }
 
     /// Точка `+80/+84`: она же точка патруля, точка сбора и клетка погони (док типа).

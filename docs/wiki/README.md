@@ -12,11 +12,11 @@
 
 ### [Решение проблем](faq.md)
 
-Поиск игры, звук, ролики, вылеты, сброс настроек и отчёты об ошибках.
+Поиск игры, звук, ролики, вылеты, сброс настроек и отчеты об ошибках.
 
 ## Настройки
 
-Что делает каждая настройка и какие у неё значения. Где они хранятся:
+Что делает каждая настройка и какие у нее значения. Где они хранятся:
 
 - `system.*`, `game.*` – файл `kdrport_config/system.cfg` рядом с игрой, у каждой игры свой.
 - `port.*`, клавиши и флаги запуска – папка настроек KDRPort (`port.cfg`, `keys.cfg`, `launcher.cfg`), одна на все игры.
@@ -28,7 +28,7 @@
 - [`port.window.mode`](video.md#portwindowmode) – Режим окна
 - [`port.window.width`](video.md#portwindowwidth) – Ширина
 - [`port.window.height`](video.md#portwindowheight) – Высота
-- [`port.window.maximized`](video.md#portwindowmaximized) – Открывать окно развёрнутым
+- [`port.window.maximized`](video.md#portwindowmaximized) – Открывать окно развернутым
 - [`port.window.remember_size`](video.md#portwindowremember_size) – Запоминать размер окна настроек
 - [`port.video.scale3d`](video.md#portvideoscale3d) – Масштаб 3D
 - [`system.video.gamma`](video.md#systemvideogamma) – Гамма
@@ -54,7 +54,7 @@
 - [`game.sound.voicesvol`](sound.md#gamesoundvoicesvol) – Громкость голосов
 - [`system.sound.themes`](sound.md#systemsoundthemes) – Музыкальные темы
 - [`port.yolo.music_peace_only`](sound.md#portyolomusic_peace_only) – Мирная музыка в бою
-- [`port.yolo.music_no_heavy`](sound.md#portyolomusic_no_heavy) – Без тяжёлой темы боя
+- [`port.yolo.music_no_heavy`](sound.md#portyolomusic_no_heavy) – Без тяжелой темы боя
 - [`port.yolo.voice_command_chance`](sound.md#portyolovoice_command_chance) – Реплики в ответ на приказы
 - [`port.yolo.voice_miss_chance`](sound.md#portyolovoice_miss_chance) – Реплики после промахов
 - [`port.yolo.voice_lazy_player_chance`](sound.md#portyolovoice_lazy_player_chance) – Реплики персонажей во время безделья
@@ -109,7 +109,7 @@
 - [`port.yolo.peace_hide_move_cost`](interface.md#portyolopeace_hide_move_cost) – Скрытие цены хода вне боя
 - [`port.yolo.map_banner`](interface.md#portyolomap_banner) – Название карты при загрузке
 - [`port.yolo.map_banner_seconds`](interface.md#portyolomap_banner_seconds) – Время надписи, с
-- [`port.yolo.fps_counter`](interface.md#portyolofps_counter) – Счётчик FPS
+- [`port.yolo.fps_counter`](interface.md#portyolofps_counter) – Счетчик FPS
 - [`port.yolo.game_stats`](interface.md#portyologame_stats) – Статистика отряда и заданий
 - [`port.menu.blur_background`](interface.md#portmenublur_background) – Размытый фон меню
 - [`port.menu.blur_brightness`](interface.md#portmenublur_brightness) – Яркость размытого фона

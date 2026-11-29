@@ -227,6 +227,8 @@ pub struct PlayingAction {
     pub(in crate::level::scene) since_clock: f32,
     /// Выбранный вариант строки ≙ `+0x160` оригинала (`[ДИЗ 0x44A1FA: mov dword ptr [ebx + 0x160], edi]` пишет `sub_44A000`, тот же заход сущности, что смена `+0x158`). `None` — ячейка строки пуста (счёт 0): у оригинала `sub_44A000` на ней выходит, не играя ничего, у порта это место занимает собственный жребий инстанса (`crate::level::skin_pass::Instance::restore_action`, ветка `fixed_clip: None`). Пишет [`GameScene::note_action_played`] жребием `сцена::rng.next_below(счёт)` по ячейке текущей стойки ([`crate::level::skin_pass::StancePools::cell`]), каким выбирается и клип смерти; читает [`GameScene::all_body_actions`] при пересборке — заказанный вариант переживает её.
     pub(in crate::level::scene) clip: Option<usize>,
+    /// Дедлайн и жребий клипа нужны логике, но пересборка не должна показать скрытый заказ.
+    pub(in crate::level::scene) hidden_brawl: bool,
 }
 
 impl PlayingAction {

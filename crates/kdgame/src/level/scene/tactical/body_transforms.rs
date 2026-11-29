@@ -129,6 +129,12 @@ impl GameScene {
         let body = self.world.entities.payload_mut(index)?;
         let current = body.playing.map_or(SNAPSHOT_ACTION, PlayingAction::action);
         if !crate::logic::idle::should_restart(current, action) {
+            if let Some(playing) = body.playing.as_mut() {
+                if playing.hidden_brawl && !self.inflight.brawl_presentation_hidden {
+                    playing.hidden_brawl = false;
+                    playing.since_clock = clock;
+                }
+            }
             return body.playing.and_then(PlayingAction::clip);
         }
         let clip = if cell_count == 0 {
@@ -141,6 +147,7 @@ impl GameScene {
             action,
             since_clock: clock,
             clip,
+            hidden_brawl: self.inflight.brawl_presentation_hidden,
         });
         // Хвост `sub_448B40` здесь же, после записи состояния: драйвер играет реплику ПО БИТУ — бит `4` («ранен») → строка `hurt` (ключ `5`, позиционная). Только `Action::Hurt`: `Fall` — бит `0x40`, ветки с ключом не имеет. Гейта повтора не нужно: досюда доходит ТОЛЬКО настоящая смена состояния.
         // {ПСК sub_448B40}: все вызовы `sub_444510` под `+585 != 0` (нарисовано) — невидимое тело не отзывается голосом.
@@ -167,6 +174,9 @@ impl GameScene {
             .filter_map(|index| {
                 let drawn = self.drawn_body(index)?;
                 let playing = self.world.entities.payload(index)?.playing?;
+                if playing.hidden_brawl {
+                    return None;
+                }
                 Some((
                     drawn,
                     playing.action(),

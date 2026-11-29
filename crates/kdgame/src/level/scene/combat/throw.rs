@@ -18,6 +18,9 @@ impl GameScene {
         // у оригинала летит МОДЕЛЬ (fiery_granade.skel), а не частица (ОТСТУПЛЕНИЕ).
         let mut groups: Vec<(String, Vec<crate::level::particles::ParticleSprite>)> = Vec::new();
         for throw in &self.inflight.throws {
+            if throw.brawl_hidden {
+                continue;
+            }
             let Some((flight, started)) = throw.flight.as_ref() else {
                 continue;
             };
@@ -263,7 +266,7 @@ impl GameScene {
             return false;
         }
         let probability = attack::hit_probability(accuracy_percent);
-        // YOLO «не показывать бой ИИ с ИИ»: бросок ИИ в тело ИИ, чей взрыв не накрывает отряд, — без камеры и со сроками клипов «сейчас» ([`Self::ai_brawl_hidden_strike`]; выключено — `false`). Полёт гранаты длится как у невидимого броска.
+        // YOLO «не показывать бой ИИ с ИИ»: бросок ИИ в тело ИИ, чей взрыв не накрывает отряд, — без камеры и со сроками клипов «сейчас» ([`Self::ai_brawl_hidden_strike`]; выключено — `false`). Точка приземления считается и для скрытого броска.
         let blast_radius = match &payload {
             ThrowPayload::Grenade(grenade) => Some(grenade.range as f32),
             ThrowPayload::Shield(_) | ThrowPayload::Camera(..) => None,
@@ -381,12 +384,16 @@ impl GameScene {
                                         .map_or(SNAPSHOT_ACTION, |playing| playing.action());
                                     crate::logic::idle::should_restart(current, action)
                                 });
-                        let clip = self.note_action_played(throw.thrower, action);
-                        self.outbox.throw = Some(ClipOrder {
-                            body: throw.thrower,
-                            action,
-                            clip,
+                        let clip = self.with_brawl_presentation(throw.brawl_hidden, |scene| {
+                            scene.note_action_played(throw.thrower, action)
                         });
+                        if !throw.brawl_hidden {
+                            self.outbox.throw = Some(ClipOrder {
+                                body: throw.thrower,
+                                action,
+                                clip,
+                            });
+                        }
                         if sets_deadline {
                             // {ДИЗ 0x448B40} `sub_448B40`: невидимое тело и мир под занавесом отвечают сроком `now`.
                             let seconds = if switches
@@ -413,34 +420,48 @@ impl GameScene {
                                 matches!(item, carried::Carried::Grenade(name)
                                     if name.eq_ignore_ascii_case("plasma_bomb"))
                             });
-                        if plasma {
-                            self.dispatch_entity_event(
-                                throw.thrower,
-                                EntityEvent::PLASMA_BOMB_THROWN,
-                                EventArg::None,
-                            );
-                        }
-                        match throw.payload {
-                            ThrowPayload::Grenade(_) => {
-                                self.release_grenade(
+                        self.with_brawl_presentation(throw.brawl_hidden, |scene| {
+                            if plasma {
+                                scene.dispatch_entity_event(
                                     throw.thrower,
-                                    throw.slot,
-                                    aim,
-                                    &mut throw.flight,
+                                    EntityEvent::PLASMA_BOMB_THROWN,
+                                    EventArg::None,
                                 );
                             }
-                            ThrowPayload::Shield(_) | ThrowPayload::Camera(..) => {
-                                self.release_shield(
-                                    throw.thrower,
-                                    throw.slot,
-                                    aim,
-                                    &mut throw.flight,
-                                );
+                            match throw.payload {
+                                ThrowPayload::Grenade(_) => {
+                                    scene.release_grenade(
+                                        throw.thrower,
+                                        throw.slot,
+                                        aim,
+                                        &mut throw.flight,
+                                    );
+                                }
+                                ThrowPayload::Shield(_) | ThrowPayload::Camera(..) => {
+                                    scene.release_shield(
+                                        throw.thrower,
+                                        throw.slot,
+                                        aim,
+                                        &mut throw.flight,
+                                    );
+                                }
                             }
-                        }
+                        });
                         if let Some((flight, started)) = throw.flight.as_ref() {
-                            // Порог `manager+52`: длительность проигранного эффекта полёта.
-                            throw.detonate_at = Some(started + flight.duration);
+                            // Летящая граната могла отклониться к отряду: такое попадание
+                            // не прячем. Траектория и точка взрыва считаются в обоих случаях.
+                            if let ThrowPayload::Grenade(grenade) = &throw.payload {
+                                throw.brawl_hidden &= !self.brawl_blast_reaches_squad(
+                                    flight.landing,
+                                    grenade.range as f32,
+                                );
+                            }
+                            let duration = if throw.brawl_hidden {
+                                0.0
+                            } else {
+                                flight.duration
+                            };
+                            throw.detonate_at = Some(started + duration);
                         }
                     }
                 }
@@ -473,7 +494,11 @@ impl GameScene {
                     self.inflight.last_flight =
                         throw.flight.as_ref().map(|(flight, _)| flight.clone());
                     let outer_aim = self.inflight.strike_aim.replace(throw.target);
-                    self.detonate_grenade(thrower, &grenade, landing);
+                    let hidden = throw.brawl_hidden
+                        && !self.brawl_blast_reaches_squad(landing, grenade.range as f32);
+                    self.with_brawl_presentation(hidden, |scene| {
+                        scene.detonate_grenade(thrower, &grenade, landing);
+                    });
                     self.inflight.strike_aim = outer_aim;
                     // Запись умирает вместе со взрывом: manager+60 = 0, state == 2 — активности больше нет.
                 }

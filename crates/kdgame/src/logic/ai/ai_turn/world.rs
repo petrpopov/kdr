@@ -292,8 +292,8 @@ pub trait AiWorld {
     fn faces_hex(&self, _body: usize, _hex: usize) -> bool {
         true
     }
-    /// `sub_5B81F0(курс, 0x87)`: повернуть тело к клетке `hex`. `false` — поворот не поставлен.
-    fn turn_toward_hex(&mut self, _body: usize, _hex: usize) -> bool {
+    /// `sub_5B81F0(курс, 0x87)`: повернуть тело к клетке `hex`. `last_enemy` передаётся только для показа YOLO и не меняет курс. `false` — поворот не поставлен.
+    fn turn_toward_hex(&mut self, _body: usize, _hex: usize, _last_enemy: Option<usize>) -> bool {
         false
     }
     /// Спавн-клетка тела: дом `thinkReturn2Base` (`+44/+48` узла, пишет конструктор класса из клетки старта; у порта `PopulationPlacement::spawn_hex`). `None` — «дома нет», и состояние отвечает «доигран», а не ходит вечно в никуда.

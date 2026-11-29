@@ -400,11 +400,16 @@ impl AiWorld for GameScene {
     }
 
     /// `sub_5B81F0(курс, 0x87)` к клетке — тот же `RotateActivity`, что доворот на цель.
-    fn turn_toward_hex(&mut self, body: usize, hex: usize) -> bool {
+    fn turn_toward_hex(&mut self, body: usize, hex: usize, last_enemy: Option<usize>) -> bool {
         let Some(wanted) = self.ai_facing_to_hex(body, hex) else {
             return false;
         };
-        self.queue_rotation(body, wanted, activity::MASK_ROTATE_AIM)
+        let last_enemy = last_enemy.filter(|&target| {
+            self.try_body(target).is_some()
+                && !self.is_gone(target)
+                && self.hostile_between(body, target)
+        });
+        self.queue_rotation_with_target(body, wanted, activity::MASK_ROTATE_AIM, last_enemy)
     }
 
     /// `sub_5B64B0` — подбор аптечек в радиусе 1.5 на клетке прибытия (`Self::ai_pick_up_ground`, маска 32, в РЮКЗАК с ценой ОД за предмет).

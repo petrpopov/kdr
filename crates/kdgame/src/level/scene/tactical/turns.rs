@@ -193,7 +193,7 @@ impl GameScene {
         let Some(wanted) = self.facing_from_body_to(body, target) else {
             return false;
         };
-        self.queue_rotation(body, wanted, activity::MASK_ROTATE_AIM)
+        self.queue_rotation_with_target(body, wanted, activity::MASK_ROTATE_AIM, Some(target))
     }
 
     /// `sub_5AE170` целиком: оценить поворот через [`movepoints::turn_cost`] (`sub_527830`), затем построить `RotateActivity` вокруг цены (`sub_5ADFC0` → `sub_5BC980`).
@@ -204,6 +204,16 @@ impl GameScene {
         body: usize,
         target_facing: f32,
         mask: u32,
+    ) -> bool {
+        self.queue_rotation_with_target(body, target_facing, mask, None)
+    }
+
+    pub(in crate::level::scene) fn queue_rotation_with_target(
+        &mut self,
+        body: usize,
+        target_facing: f32,
+        mask: u32,
+        attack_target: Option<usize>,
     ) -> bool {
         let Some(placement) = self.try_body(body) else {
             return false;
@@ -223,7 +233,10 @@ impl GameScene {
             None => (0, 0.0),
         };
         // YOLO «не показывать бой ИИ с ИИ»: поворот ИИ, в бою которого отряд не участвует, — сразу и без камеры ([`Self::ai_brawl_hidden_walk`]; выключено — `false`).
-        let brawl_hidden = self.ai_brawl_hidden_walk(body);
+        let brawl_hidden = match attack_target {
+            Some(target) => self.ai_brawl_hidden_aim_turn(body, target),
+            None => self.ai_brawl_hidden_walk(body),
+        };
         let camera_follows = !brawl_hidden && self.shows_rotate_of(body);
         // Старт `RotateActivity`: код `43` с грузом `0` стирает ячейку тела в таблице недошедших.
         self.note_activity_started(body);
@@ -231,7 +244,7 @@ impl GameScene {
             self.build_camera_take(body, body);
         }
         if brawl_hidden {
-            self.note_ai_brawl_hidden(body, None, "turn");
+            self.note_ai_brawl_hidden(body, attack_target, "turn");
         } else {
             // Слот 4: обёртка `DamageTake` по биту маски `0x80` ({ДИЗ 0x52ACE6}).
             self.build_damage_take(body);
