@@ -370,7 +370,8 @@ impl GameScene {
         let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
         let aabb = object.box_aabb();
         // (2а) Стекло: собрать мировые треугольники ДО скрытия дроу и нарезать осколки (sub_4D0430); их дроу добавляются к слепку уровня.
-        let shards_spawned = if crush == objects::CrushType::Glass {
+        let brawl_hidden = self.inflight.brawl_presentation_hidden;
+        let shards_spawned = if !brawl_hidden && crush == objects::CrushType::Glass {
             self.spawn_glass_shards(placement, name, hitpoint)
         } else {
             0
@@ -391,7 +392,11 @@ impl GameScene {
                 }
             }
         }
-        let debris_spawned = self.play_destruction_effects(crush, at, aabb, hitpoint, name);
+        let debris_spawned = if brawl_hidden {
+            0
+        } else {
+            self.play_destruction_effects(crush, at, aabb, hitpoint, name)
+        };
         eprintln!(
             "kdrport level {}: SMASH {name:?}: материал {crush:?}, центр {at:?}, сломал {cause}, \
              скрыто дроу {hidden}, обломков {debris_spawned}, осколков {shards_spawned}",

@@ -239,6 +239,9 @@ impl GameScene {
 
     /// Реплика банка тела через арбитраж приоритета `sub_444510`; «кому», «какая строка» и «плоская ли» приходят готовыми ([`sound::VoiceLine`], [`sound::event_voice`]). Схема ищется по `sys_name` тела, как в [`Self::play_voice`]; приоритет — колонка `Priority` ([`sound::SoundSchemes::priority`]), откуда его берёт `sub_447440`.
     pub(in crate::level::scene) fn play_bank_voice(&mut self, body: usize, line: sound::VoiceLine) {
+        if self.inflight.brawl_presentation_hidden {
+            return;
+        }
         let Some((scheme, position)) = self
             .try_body(body)
             .map(|placement| (placement.sys_name.clone(), placement.position))

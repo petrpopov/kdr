@@ -299,10 +299,6 @@ fn key_link(from_page: &str, key: &str) -> String {
     format!("[`{key}`]({target}#{})", help_anchor(key))
 }
 
-fn wiki_label(def: &OptionDef) -> &str {
-    yolo::copy(def.key).map_or(def.label, |(label, _)| label)
-}
-
 // Сохраняет старый якорь при переименовании раздела на GitHub и сайте.
 fn render_section(out: &mut String, title: &str, old_title: &str) {
     if title != old_title {
@@ -341,8 +337,7 @@ fn render_row(out: &mut String, def: &OptionDef) {
         String::new()
     };
     // Текст справки заменяет короткую подсказку каталога; нет его — выводится подсказка.
-    let text = yolo::copy(def.key)
-        .map(|(_, text)| text)
+    let text = yolo::description(def.key)
         .or_else(|| entry.map(|e| e.details).filter(|d| !d.is_empty()))
         .unwrap_or(def.hint);
     let restart = entry.is_some_and(|e| e.apply == Apply::Restart);
@@ -350,7 +345,7 @@ fn render_row(out: &mut String, def: &OptionDef) {
         out,
         "| {}**{}**{mark}<br>`{}` | {} | {} | {} | {} |",
         anchor_tag(def.key),
-        cell(wiki_label(def)),
+        cell(def.label),
         def.key,
         cell(text),
         cell(&values_text(def.kind, def.default)),
@@ -621,7 +616,7 @@ fn render_readme() -> String {
                 def.key,
                 group_slug(group),
                 help_anchor(def.key),
-                wiki_label(def)
+                def.label
             );
         }
         out.push('\n');
@@ -664,6 +659,11 @@ const DEBUG_GUIDE: &str = r#"## Журнал запуска
 Файл `kdrport_tuning.toml` в папке настроек KDRPort задаёт параметры камеры, ввода и эффектов. Без файла действуют значения по умолчанию. См. [команду tuning](console.md#cmd-tuning).
 "#;
 
+// Правило русской редакции сайта и справки для всего Markdown.
+fn wiki_spelling(text: &str) -> String {
+    text.replace('ё', "е").replace('Ё', "Е")
+}
+
 /// Все файлы справки: (имя файла в `docs/wiki/`, содержимое).
 #[must_use]
 pub fn render_wiki() -> Vec<(String, String)> {
@@ -678,7 +678,9 @@ pub fn render_wiki() -> Vec<(String, String)> {
     // В русской справке используем короткое тире; отдельное тире в пустой
     // ячейке таблицы (например, флаг без значения) оставляем как знак пропуска.
     for (_, body) in &mut files {
-        *body = body.replace(" — ", " – ").replace("| – |", "| — |");
+        *body = wiki_spelling(body)
+            .replace(" — ", " – ")
+            .replace("| – |", "| — |");
     }
     files
 }
@@ -809,7 +811,7 @@ mod tests {
                 .collect();
             assert_eq!(rows.len(), 1, "{}: нет строки с якорем в {page}", def.key);
             assert!(
-                rows[0].contains(&format!("**{}**", wiki_label(def)))
+                rows[0].contains(&format!("**{}**", wiki_spelling(def.label)))
                     && rows[0].contains(&format!("<br>`{}` |", def.key)),
                 "{}: в строке нет названия или ключа: {}",
                 def.key,

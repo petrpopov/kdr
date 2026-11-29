@@ -10,6 +10,19 @@ system.video.triple \"0\"\r
 system.sound.volume \"100\"\r
 ";
 #[test]
+fn autosave_name_templates_upgrade_old_defaults_only() {
+    for (key, old, expected) in [
+        (YOLO_AUTOSAVE_TURN_NAME_KEY, "Ход DD.MM HH:mm", AUTOSAVE_TURN_NAME_DEFAULT),
+        (YOLO_AUTOSAVE_LEVEL_NAME_KEY, "Карта DD.MM HH:mm", AUTOSAVE_LEVEL_NAME_DEFAULT),
+    ] {
+        let config = SystemConfig::parse(&format!("{key} \"{old}\""));
+        assert_eq!(config.text(key), expected);
+        let custom = SystemConfig::parse(&format!("{key} \"Мой DD.MM HH:mm\""));
+        assert_eq!(custom.text(key), "Мой DD.MM HH:mm");
+    }
+}
+
+#[test]
 fn parses_dotted_keys() {
     let c = SystemConfig::parse(SAMPLE);
     assert_eq!(c.get_int("system.video.bpp"), Some(32));

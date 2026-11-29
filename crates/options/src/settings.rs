@@ -75,7 +75,7 @@ impl Settings {
                 "port.window.mode" => mode_seen = true,
                 _ => {}
             }
-            settings.set_raw(key, raw);
+            settings.set_raw(key, crate::catalog::upgrade_autosave_name_template(key, raw));
         }
         // {ОТСТ решение владельца} Файл прежнего порта нёс `system.video.windowed`: значение переезжает в режим окна, если режима в файле ещё нет.
         if let (false, Some(windowed)) = (mode_seen, legacy_windowed) {
@@ -345,6 +345,19 @@ fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_autosave_name_defaults_upgrade_without_replacing_custom_templates() {
+        for (key, old, expected) in [
+            ("port.yolo.autosave_turn_name", "Ход DD.MM HH:mm", crate::catalog::AUTOSAVE_TURN_NAME_DEFAULT),
+            ("port.yolo.autosave_level_name", "Карта DD.MM HH:mm", crate::catalog::AUTOSAVE_LEVEL_NAME_DEFAULT),
+        ] {
+            let settings = Settings::parse(&format!("{key} \"{old}\""));
+            assert_eq!(settings.get(key), &Value::Text(expected.into()));
+            let custom = Settings::parse(&format!("{key} \"Мой DD.MM HH:mm\""));
+            assert_eq!(custom.get(key), &Value::Text("Мой DD.MM HH:mm".into()));
+        }
+    }
 
     #[test]
     fn defaults_write_every_registered_key_in_the_games_format() {

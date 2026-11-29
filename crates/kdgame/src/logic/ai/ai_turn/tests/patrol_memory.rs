@@ -93,6 +93,7 @@ fn a_chase_toward_the_enemys_own_cell_turns_toward_him_on_the_next_turn() {
             aimed_at_target: true,
             ..Inputs::default()
         });
+        node.set_last_enemy_body(Some(9));
         // Враг скрылся: погоня к его клетке.
         node.tick(&Inputs {
             in_combat: true,
@@ -116,6 +117,7 @@ fn a_chase_toward_the_enemys_own_cell_turns_toward_him_on_the_next_turn() {
         }),
         "поворот к месту, где видел врага, а не нога патруля"
     );
+    assert_eq!(world.looked_toward, vec![(1, TARGET_HEX, Some(9))]);
     assert!(world.draws.is_empty(), "точку патруля не тянули");
     assert_eq!(
         side.node_of(1).map(|n| n.state()),

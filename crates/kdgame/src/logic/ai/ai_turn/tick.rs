@@ -773,6 +773,12 @@ fn tick_patrol_node(
     }
     let before = node.state();
     let ticked = node.tick(&ins);
+    if node.state() == PatrolState::Attack
+        && sensed.target_hex.is_some()
+        && sensed.target_hex == node.last_enemy_seen()
+    {
+        node.set_last_enemy_body(sensed.target);
+    }
     // «я увидел врага!» у патруля: в thinkPatrol/thinkThingTake/thinkCure/thinkPursuit, всегда с 22.0 (`0x697c30`); thinkAttack не рассылает.
     if let Some(target) = sensed.target {
         if node.state() == PatrolState::Attack

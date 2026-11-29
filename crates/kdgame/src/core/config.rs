@@ -429,14 +429,12 @@ pub const YOLO_MODERN_GLASS_KEY: &str = "port.yolo.modern_glass";
 pub const YOLO_AUTOSAVE_TURN_KEY: &str = "port.yolo.autosave_turn";
 /// Ключ порта: шаблон подписи автосейва хода ([`crate::logic::saves::autosave_description`]).
 pub const YOLO_AUTOSAVE_TURN_NAME_KEY: &str = "port.yolo.autosave_turn_name";
-/// Умолчание [`YOLO_AUTOSAVE_TURN_NAME_KEY`]: 15 знаков, влезает в строку панели (18).
-pub const AUTOSAVE_TURN_NAME_DEFAULT: &str = "Ход DD.MM HH:mm";
+pub use options::catalog::AUTOSAVE_TURN_NAME_DEFAULT;
 /// Ключ порта: YOLO «автосейв при смене карты» (слот `save1`), см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::autosave_before_exit`.
 pub const YOLO_AUTOSAVE_LEVEL_KEY: &str = "port.yolo.autosave_level";
 /// Ключ порта: шаблон подписи автосейва смены карты ([`crate::logic::saves::autosave_description`]).
 pub const YOLO_AUTOSAVE_LEVEL_NAME_KEY: &str = "port.yolo.autosave_level_name";
-/// Умолчание [`YOLO_AUTOSAVE_LEVEL_NAME_KEY`]: 17 знаков, влезает в строку панели (18).
-pub const AUTOSAVE_LEVEL_NAME_DEFAULT: &str = "Карта DD.MM HH:mm";
+pub use options::catalog::AUTOSAVE_LEVEL_NAME_DEFAULT;
 /// Ключ порта: YOLO «надпись „Карта … загружена“» вверху экрана после загрузки карты, см. [`crate::core::yolo::flag`] и `level::scene::ui::map_banner`.
 pub const YOLO_MAP_BANNER_KEY: &str = "port.yolo.map_banner";
 /// Ключ порта: сколько секунд держится надпись [`YOLO_MAP_BANNER_KEY`] ([`MAP_BANNER_SECONDS_RANGE`]).
@@ -889,7 +887,12 @@ impl SystemConfig {
         let mut kv = HashMap::new();
         while let Some(key) = read_key(buf, &mut pos) {
             if let Some(value) = read_value(buf, &mut pos) {
-                kv.insert(key, value);
+                let upgraded = options::catalog::upgrade_autosave_name_template(&key, &value);
+                if upgraded == value {
+                    kv.insert(key, value);
+                } else {
+                    kv.insert(key, upgraded.to_owned());
+                }
             }
             // Неудачное значение не перечитывается как ключ: `sub_48F810` возвращается к началу цикла, `pos`
             // уже съеден скан-ом `read_value`.

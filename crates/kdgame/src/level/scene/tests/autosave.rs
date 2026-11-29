@@ -20,9 +20,9 @@ fn description(dir: &std::path::Path, slot: SaveSlot) -> String {
         .description
 }
 
-/// Подпись шаблона до первого поля даты: её автосейв пишет как есть.
+/// Подпись штатного шаблона до поля времени: её автосейв пишет как есть.
 fn template_prefix(template: &str) -> &str {
-    template.split("DD").next().unwrap_or(template)
+    template.split_once("HH").map_or(template, |(prefix, _)| prefix)
 }
 
 fn done(dir: &std::path::Path) {

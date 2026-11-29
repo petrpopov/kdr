@@ -200,6 +200,120 @@ fn with_the_option_an_ai_shot_at_ai_ends_at_once_and_without_the_camera() {
     );
 }
 
+/// Мир уже открыт камерой другого действия: скрытый залп всё равно не заказывает эффекты.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn ai_brawl_shot_presentation_is_hidden_even_when_the_world_is_drawn() {
+    for option in [false, true] {
+        set_test_flag(YOLO_HIDE_AI_BRAWL_KEY, Some(option));
+        let Stage {
+            mut scene,
+            crusader,
+            police,
+            ..
+        } = brawl_stage(false);
+        scene.audio.effects.clear();
+        scene.debug_set_current_mp(crusader, 999);
+        assert!(scene.fire_between(crusader, police));
+        let mut presented = false;
+        // Тикаем саму активность, не форму скрытого движения: карта остаётся открыта.
+        for _ in 0..300 {
+            assert!(scene.world_is_drawn(), "стенд: карта открыта");
+            scene.world.clock_seconds += FRAME.as_secs_f32();
+            scene.advance_active_shot(FRAME.as_secs_f32());
+            presented |= scene.take_shot_action().is_some() || !scene.audio.effects.is_empty();
+            if scene.inflight.shot.is_none() {
+                break;
+            }
+        }
+        let trace = scene.debug_drain_trace();
+        assert!(trace.iter().any(|event| event.kind == "shot_hit"));
+        assert!(trace.iter().any(|event| event.kind == "shot_done"));
+        assert_eq!(presented, !option, "показ залпа на открытой карте");
+    }
+    set_test_flag(YOLO_HIDE_AI_BRAWL_KEY, None);
+}
+
+/// Бросок рассчитывает посадку и взрыв, но не показывает клип, полёт и взрыв ИИ вне отряда.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn ai_brawl_grenade_presentation_is_hidden_even_when_the_world_is_drawn() {
+    for option in [false, true] {
+        set_test_flag(YOLO_HIDE_AI_BRAWL_KEY, Some(option));
+        let Stage {
+            mut scene,
+            crusader,
+            police,
+            ..
+        } = brawl_stage(false);
+        let squad: Vec<_> = scene
+            .body_numbers()
+            .filter(|&body| scene.in_squad_word(body))
+            .collect();
+        for body in squad {
+            scene.body_mut(body).position[0] += 100.0;
+        }
+        scene.audio.effects.clear();
+        scene.debug_set_current_mp(crusader, 999);
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(crusader).inventory.slot_count())
+            .start;
+        scene
+            .body_mut(crusader)
+            .inventory
+            .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
+        assert!(scene.fire_between(crusader, police));
+        assert_eq!(scene.inflight.throws[0].brawl_hidden, option);
+        let mut presented = false;
+        for _ in 0..600 {
+            assert!(scene.world_is_drawn(), "стенд: карта открыта");
+            scene.world.clock_seconds += FRAME.as_secs_f32();
+            scene.advance_active_throw(FRAME.as_secs_f32());
+            presented |= scene.take_throw_action().is_some()
+                || !scene.grenade_flight_sprites().is_empty()
+                || !scene.audio.effects.is_empty();
+            if scene.inflight.throws.is_empty() {
+                break;
+            }
+        }
+        assert!(
+            scene.inflight.last_flight.is_some(),
+            "физика броска посчитана"
+        );
+        assert!(scene.inflight.last_blast.is_some(), "граната взорвалась");
+        assert_eq!(presented, !option, "показ броска на открытой карте");
+    }
+    set_test_flag(YOLO_HIDE_AI_BRAWL_KEY, None);
+}
+
+/// Доворот перед атакой знает её цель, даже если проверка для бесцельной ходьбы отвечает «нет».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_ai_aim_turn_uses_its_attack_target_instead_of_the_walk_category() {
+    set_test_flag(YOLO_HIDE_AI_BRAWL_KEY, Some(true));
+    let Stage {
+        mut scene,
+        squad,
+        crusader,
+        police,
+    } = brawl_stage(true);
+    scene.debug_face_toward(crusader, squad);
+    assert!(!scene.ai_brawl_hidden_walk(crusader));
+    scene.debug_drain_trace();
+    assert!(scene.start_ai_turn(crusader, police));
+    scene.advance_camera_take();
+    let trace = scene.debug_drain_trace();
+    assert!(trace.iter().any(|event| event.kind == "ai_brawl_hidden"));
+    assert!(!trace.iter().any(|event| event.kind == "camera_focus"));
+
+    assert!(scene.start_ai_turn(crusader, squad));
+    assert!(!scene
+        .debug_drain_trace()
+        .iter()
+        .any(|event| event.kind == "ai_brawl_hidden"));
+    set_test_flag(YOLO_HIDE_AI_BRAWL_KEY, None);
+}
+
 /// Действия против отряда показываются и с галкой: крестоносец, враждебный отряду и видящий бойца, идёт и стреляет в реальном времени, камера следит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

@@ -61,7 +61,9 @@ impl GameScene {
         killer: Option<usize>,
     ) {
         // Смерть — событие `3` шины игры и событие `6` сущности: обёртки `DamageTake` и наблюдатель смерти `EntityTake` (`sub_52FE20`, `sub_52FF50`) смотрят её, пока тело ещё нарисовано на месте.
-        self.note_body_death_for_camera(index);
+        if !self.inflight.brawl_presentation_hidden || self.in_squad_word(index) {
+            self.note_body_death_for_camera(index);
+        }
         self.announce_death(index, killer, torn_apart);
         self.stop_walk_on_death(index);
         // Для строки журнала о гибели техники: имя, слот и число инстансов ДО снятия (после записи уже нет).
@@ -337,11 +339,15 @@ impl GameScene {
         if let Some((death_effect, death_damage, death_radius, position)) = vehicle_death {
             // 1. Эффект: `sub_546990(entity, &pos)` + `sub_546EA0(v22, pos, pos)` — «посадка на землю» ([`Self::play_explosion_effect`]), масштаб `1071225242 = 1.8f` ([`effects::VEHICLE_DEATH_PLAY_ARG`], как и `1.7` наземной перегрузки, порт не воспроизводит — назначение числа не установлено).
             //    Тело уже исчезает: `sub_546430` освобождает слот показа, останков НЕТ.
-            if effects::playable(&death_effect) {
-                self.play_explosion_effect(&death_effect, position);
-            }
-            // 2. Урон по площади — настоящий взрыв (`sub_585100` → `ParadiseExpMan` → `sub_430BD0`) через blast-механику порта; убийца тот же. Цепь конечна: взрыв смерти соседа-техники проходит через тот же сторож «раздевается ровно один раз», раздетое тело повторный взрыв не играет.
-            self.deliver_vehicle_death_blast(death_damage, death_radius, position, killer);
+            let hidden = self.inflight.brawl_presentation_hidden
+                && !self.brawl_blast_reaches_squad(position, death_radius);
+            self.with_brawl_presentation(hidden, |scene| {
+                if effects::playable(&death_effect) {
+                    scene.play_explosion_effect(&death_effect, position);
+                }
+                // 2. Урон по площади — настоящий взрыв (`sub_585100` → `ParadiseExpMan` → `sub_430BD0`) через blast-механику порта; убийца тот же. Цепь конечна: взрыв смерти соседа-техники проходит через тот же сторож «раздевается ровно один раз», раздетое тело повторный взрыв не играет.
+                scene.deliver_vehicle_death_blast(death_damage, death_radius, position, killer);
+            });
         }
     }
 
@@ -532,7 +538,9 @@ impl GameScene {
         }
         // Декаль смерти ≙ `sub_546CC0`: обе ЧЕЛОВЕЧЕСКИЕ стратегии гибели (`sub_582180` и торговая `sub_5823E0`) играют систему `hit_blood_spot` ([`effects::HIT_BLOOD_SPOT`], «большое пятно крови») в позиции тела — «посадкой на землю» `sub_49CE60`, декаль-слой (31) на посадочной z + 0.1.
         // Гейт — ключ `blood` из `unit_inv.txt` ([`crate::logic::unit_inv::UnitInv::blood`], поставочный `1`): выключенный флаг — пятна не играются. `RemovedFromScene` (бит `0x200000`, тело разорвано) сюда не доходит; порядок «пятно vs слот показа» у оригинала не дочитан — ОТСТУПЛЕНИЕ.
-        if self.level.unit_inv.is_some_and(|inv| inv.blood > 0.0)
+        let hidden = self.inflight.brawl_presentation_hidden;
+        if !hidden
+            && self.level.unit_inv.is_some_and(|inv| inv.blood > 0.0)
             && effects::playable(effects::HIT_BLOOD_SPOT)
         {
             let ground = self.ground_z_at(position);
@@ -564,10 +572,32 @@ impl GameScene {
         let playing = drawn.and(shoot_activity::anim_action(shoot_activity::ANIM_DEATH).map(
             |action| PlayingAction {
                 action,
-                since_clock: self.world.clock_seconds,
+                // Как при загрузке сохранённого трупа: сразу итоговая поза, без клипа падения.
+                since_clock: if hidden {
+                    let duration = stance_pools
+                        .as_ref()
+                        .and_then(|pools| pools.death.get(death_clip.unwrap_or(0)))
+                        .map_or(0.0, |clip| clip.duration() / self.world.anispeed);
+                    self.world.clock_seconds - duration
+                } else {
+                    self.world.clock_seconds
+                },
                 clip: death_clip,
+                hidden_brawl: false,
             },
         ));
+        if let (Some(drawn), Some(playing), Some(gpu)) = (drawn, playing, self.world.gpu.as_mut()) {
+            if hidden {
+                gpu.restore_character_action_override(
+                    drawn,
+                    playing.action(),
+                    playing.since_clock(),
+                    death_clip,
+                );
+            } else {
+                gpu.set_character_action_clip_override(drawn, playing.action(), death_clip);
+            }
+        }
         self.log_death_floor(index, position);
         let display = CorpseDisplay {
             drawn,
@@ -584,9 +614,6 @@ impl GameScene {
                 ..remains
             }),
         };
-        if let (Some(drawn), Some(playing), Some(gpu)) = (drawn, playing, self.world.gpu.as_mut()) {
-            gpu.set_character_action_clip_override(drawn, playing.action(), death_clip);
-        }
         self.objects.corpses.lay(index, display);
     }
 }

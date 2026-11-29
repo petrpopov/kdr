@@ -504,6 +504,7 @@ impl GameScene {
             last_flight: None,
             arrivals_live: None,
             strike_aim: None,
+            brawl_presentation_hidden: false,
             last_shot_from_rear: None,
             line_refusals: Vec::new(),
             machine_ammo: std::collections::BTreeMap::new(),

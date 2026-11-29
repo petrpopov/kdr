@@ -59,7 +59,7 @@ impl GameScene {
     /// Сыграть звук именованной системы эффекта в точке мира — замена `FixedSound`/`ActiveSound`, которые строит конструктор эффекта (`sub_4D2A50` и соседи). Имя целиком из данных: СИСТЕМА — из `hit_effect` патрона или гранаты, ФАЙЛ — из колонки `Sound File` системы.
     /// Под занавесом (`byte_70BC94 == 0`) звук не создаётся вовсе: `FixedSound::ctor` (`sub_4FA810`, {ДИЗ 0x4FA810}) строит голос только при `sub_4037C0() != 0`.
     pub(in crate::level::scene) fn play_effect_sound(&mut self, system: &str, at: [f32; 3]) {
-        if !self.world_is_drawn() {
+        if self.inflight.brawl_presentation_hidden || !self.world_is_drawn() {
             return;
         }
         let Some((group, variant)) = self.audio.effect_table.system_sound(system) else {
@@ -94,7 +94,7 @@ impl GameScene {
         to: [f32; 3],
     ) {
         // {ДИЗ 0x5BA080} `sub_5BA080`: эффект попадания (слот 4 игрока эффектов) создаётся только когда мир рисуется (`sub_4037C0() != 0`); урон от этого не зависит.
-        if !self.world_is_drawn() {
+        if self.inflight.brawl_presentation_hidden || !self.world_is_drawn() {
             return;
         }
         let clock = self.world.clock_seconds;
@@ -106,6 +106,9 @@ impl GameScene {
     /// Взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только из этого набора.
     /// Звук — здесь же, а не у вызывающих: его строит конструктор СЛОЯ (`GrenadeEffect` ctor `sub_4D8240` → `FixedSound` `sub_4FA810`, ячейка `Sound File` строки системы), ни `sub_5BE9C0` (callees без звука), ни `sub_5824F0` своего звука не зовут. Раньше звук играл только вызывающий-граната, и смерть техники (ворота тюрьмы, `hit_large_g_explosion` → `explodes/ex1`) взрывалась беззвучно.
     pub(in crate::level::scene) fn play_explosion_effect(&mut self, system: &str, at: [f32; 3]) {
+        if self.inflight.brawl_presentation_hidden {
+            return;
+        }
         self.play_effect_sound(system, at);
         let ground = self.ground_z_at(at);
         let clock = self.world.clock_seconds;
@@ -125,7 +128,7 @@ impl GameScene {
     ) -> f32 {
         let clock = self.world.clock_seconds;
         // {ДИЗ 0x5BA230} `sub_5BA230`: под занавесом (`sub_4037C0() == 0`) время полёта пули 0 (`*(rec+0x4C) = dword_70D960`, «сейчас») и трассер не создаётся.
-        if !self.world_is_drawn() {
+        if self.inflight.brawl_presentation_hidden || !self.world_is_drawn() {
             return clock;
         }
         self.audio

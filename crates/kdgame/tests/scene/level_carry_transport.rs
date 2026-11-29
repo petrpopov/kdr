@@ -6,6 +6,8 @@ use kdgame::core::config::{CARRY_ROBOTS_KEY, CARRY_TRANSPORT_KEY, KEEP_VEHICLES_
 use kdgame::core::yolo;
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
+use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::logic::spawn::load_spawn_table;
 use skin_ui::scene::{GpuScene, SceneCmd, SceneNode};
 use std::rc::Rc;
 
@@ -425,6 +427,127 @@ fn a_hacked_robot_off_the_exit_or_without_its_option_stays_behind() {
         let mut next = cross(&mut h_house, H_HOUSE_TO_REDHOT, "redhot");
         let redhot = scene(&mut next);
         assert!(redhot.debug_hack_vehicle_roster().is_empty());
+    }
+}
+
+/// Расстановка для проверки смены эпизода: берём прототипы из поставки, но начинаем
+/// сразу на выходе. Сторона отряда у дрона — состояние ПОСЛЕ взлома.
+fn stage_crossing_body(
+    scene: &mut GameScene,
+    source: &str,
+    name: &str,
+    team: &str,
+    hex: usize,
+) -> usize {
+    let assets = Assets::new(game_dir());
+    let mut row = load_spawn_table(&assets, source)
+        .expect("поставочная расстановка")
+        .entries
+        .into_iter()
+        .find(|row| row.people == name)
+        .expect("поставочный прототип");
+    row.phase.clear();
+    row.quantity = 1;
+    row.team = team.into();
+    let regions: Vec<_> = scene
+        .debug_grid()
+        .expect("сетка")
+        .properties
+        .iter()
+        .filter(|p| !p.region_name.is_empty())
+        .map(|p| p.region_name.clone())
+        .collect();
+    for region in regions {
+        row.zone = region;
+        let number = scene.debug_spawn_row(row.clone(), hex);
+        if number != 0 {
+            return number;
+        }
+    }
+    panic!("не удалось поставить {name}");
+}
+
+#[test]
+fn crossing_an_episode_boundary_leaves_the_equipment_behind() {
+    use std::time::Duration;
+    use winit::keyboard::KeyCode;
+
+    let _flags = Flags::set(true, true, false);
+    for (from, slot, to, with_car) in [
+        ("cityhall", 4, "lift", false),
+        ("gigamarket", 6, "hall", true),
+        // Прямой выход из промежуточной карты: в сюжете вместо него
+        // отряд уводит movie(episode4,dock), где переноса уже нет.
+        ("spaceport_temp", 2, "dock", false),
+    ] {
+        runtime::install(PolRuntime::from_sources(vec![(
+            "__sys.act".to_owned(),
+            b"strigger go_highcity = context(lift_temp,0) : movie(episode2,lift).
+              strigger go_skycity = context(hall_temp,0) : movie(episode3,hall).
+"
+            .to_vec(),
+        )]));
+        let mut start = load(from);
+        for number in start.body_numbers().collect::<Vec<_>>() {
+            start.debug_disappear_body(number);
+        }
+        let cells = zone(&start, slot);
+        let car = with_car.then(|| {
+            let car = stage_crossing_body(&mut start, "redhot", "car_01", "none", cells[0]);
+            let driver = stage_crossing_body(&mut start, "redhot", "jerom", "player", cells[1]);
+            assert!(start.debug_board_carrier(car, driver));
+            assert!(park_wholly_on(&mut start, car, slot));
+            car
+        });
+        let free = |scene: &GameScene| {
+            *cells
+                .iter()
+                .find(|&&hex| scene.debug_occupant_of_hex(hex).is_none())
+                .expect("свободный гекс выхода")
+        };
+        let hex = free(&start);
+        stage_crossing_body(&mut start, "h_house", "player", "player", hex);
+        let hex = free(&start);
+        let drone = stage_crossing_body(&mut start, "redhot", "patrol_drone", "player", hex);
+        let candidates = start.debug_transport_to_carry(Some(slot));
+        assert!(candidates.contains(&drone), "дрон готов к переносу: {from}");
+        if let Some(car) = car {
+            assert!(
+                candidates.contains(&car),
+                "машина готова к переносу: {from}"
+            );
+        }
+        assert_eq!(start.debug_party_exit().map(|(slot, _)| slot), Some(slot));
+
+        let mut command = start.debug_go_through_exit(slot);
+        if start.debug_movie_playing() {
+            kdgame::testkit::press_key(&mut start, KeyCode::Escape);
+            command = start.tick(Duration::from_millis(50), &mut kdgame::testkit::ctx());
+        }
+        let SceneCmd::Switch(SceneNode::Gpu(mut arrival)) = command else {
+            panic!("не состоялся переход {from} → {to}");
+        };
+        let next = scene(&mut arrival);
+        assert_eq!(next.debug_level_name(), to);
+        assert!(
+            !next
+                .bodies()
+                .any(|(_, body)| body.team == "player" && body.is_robot && !body.is_gone()),
+            "дрон не должен ехать: {from} → {to}"
+        );
+        if let Some(car) = car {
+            assert!(
+                next.try_body(car)
+                    .is_none_or(|body| body.sys_name != "car_01" || body.is_gone()),
+                "машина не должна ехать: {from} → {to}"
+            );
+            let (driver, _) = next
+                .bodies()
+                .find(|(_, body)| body.sys_name == "jerom" && body.team == "player")
+                .expect("водитель доехал пешком");
+            assert_eq!(next.debug_body_carrier(driver), None);
+            assert!(next.drawn_body(driver).is_some());
+        }
     }
 }
 

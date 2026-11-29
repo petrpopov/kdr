@@ -79,7 +79,9 @@ impl GameScene {
     ) {
         // Урон (отрицательное Δ) — событие `5` шины игры: его слушают обёртки `DamageTake` активностей ИИ ({ДИЗ 0x585086..0x58509B}, жертва первой).
         if delta < 0 {
-            self.note_damage_for_camera(index);
+            if !self.inflight.brawl_presentation_hidden || self.in_squad_word(index) {
+                self.note_damage_for_camera(index);
+            }
         }
         {
             let Some(placement) = self.try_body_mut(index) else {
@@ -525,11 +527,13 @@ impl GameScene {
                 Action::Hurt
             };
             let clip = self.note_action_played(target_index, action);
-            self.outbox.hit = Some(ClipOrder {
-                body: target_index,
-                action,
-                clip,
-            });
+            if !self.inflight.brawl_presentation_hidden {
+                self.outbox.hit = Some(ClipOrder {
+                    body: target_index,
+                    action,
+                    clip,
+                });
+            }
         }
     }
 
@@ -563,7 +567,7 @@ impl GameScene {
             self.play_body_hit_effect(&system, victim, impact);
         }
         // Кровь — не безусловна: повреждатель `sub_584D60` зовёт драйвер цели ТОЛЬКО по двум поводам ({ДИЗ 0x584D60}: слот 1 при первой же строке урона типа 1/3 больше 10 у живой цели или при смерти без разрыва, слот 0 при смерти с разрывом `0x200000`). У техники драйвера нет (`GroundHumanDriver`: оба слота `nullsub`).
-        if !target_is_tech {
+        if !target_is_tech && !self.inflight.brawl_presentation_hidden {
             let eye = self
                 .entity_world_position(shooter)
                 .map_or(victim, |position| {

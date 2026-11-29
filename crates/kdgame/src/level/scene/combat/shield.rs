@@ -269,16 +269,20 @@ impl GameScene {
         let (_, blast) = self.inflight.shield_arrivals.swap_remove(index);
         let system = effects::ShotEffects::name_for(effects::OUTCOME_HIT_SHIELD, "").to_owned();
         let system = system.as_str();
-        if !system.is_empty() {
-            // Звук слоя играет [`Self::play_explosion_effect`]. `sub_5BA080` зовёт слот 4 игрока эффектов (`sub_5BA5E0`) → `sub_546EA0`: «посадка на землю» (Ground), единственный маршрут, что порождает `ShieldEffect` (40) и `FlashEffect` (29/32) строки `hit_shield`.
-            self.play_explosion_effect(system, point);
-        }
-        if let Some(template) = blast {
-            let blast = explosion::Blast { point, ..template };
-            let spare = blast.spares_shooter().then_some(shooter);
-            // Эффект исхода `5` уже сыгран выше: `ParadiseExpMan` своих эффектов не играет.
-            self.detonate_blast(shooter, &blast, "", "shield", spare);
-        }
+        let hidden = self.inflight.brawl_presentation_hidden
+            && !blast.is_some_and(|blast| self.brawl_blast_reaches_squad(point, blast.radius));
+        self.with_brawl_presentation(hidden, |scene| {
+            if !system.is_empty() {
+                // Звук слоя играет [`Self::play_explosion_effect`]. `sub_5BA080` зовёт слот 4 игрока эффектов (`sub_5BA5E0`) → `sub_546EA0`: «посадка на землю» (Ground), единственный маршрут, что порождает `ShieldEffect` (40) и `FlashEffect` (29/32) строки `hit_shield`.
+                scene.play_explosion_effect(system, point);
+            }
+            if let Some(template) = blast {
+                let blast = explosion::Blast { point, ..template };
+                let spare = blast.spares_shooter().then_some(shooter);
+                // Эффект исхода `5` уже сыгран выше: `ParadiseExpMan` своих эффектов не играет.
+                scene.detonate_blast(shooter, &blast, "", "shield", spare);
+            }
+        });
         true
     }
 

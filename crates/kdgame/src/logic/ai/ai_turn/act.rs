@@ -628,18 +628,18 @@ impl AiSide {
             }
             // Нога `sub_5A1E80`: та же ходьба, но клетка — общая точка `+80/+84`.
             PatrolState::Pursuit => {
-                let cell = match self.nodes.get(&body) {
-                    Some(Node::Patrol(node)) => node.patrol_target(),
-                    _ => None,
+                let (cell, last, enemy) = match self.nodes.get(&body) {
+                    Some(Node::Patrol(node)) => (
+                        node.patrol_target(),
+                        node.last_enemy_seen(),
+                        node.last_enemy_body(),
+                    ),
+                    _ => (None, None, None),
                 };
                 // Дошёл: поворот к месту, где видел врага (`sub_5A1E80`, ветка «стоим на клетке погони»).
                 if cell.is_some() && world.body_hex(body) == cell {
-                    let last = match self.nodes.get(&body) {
-                        Some(Node::Patrol(node)) => node.last_enemy_seen(),
-                        _ => None,
-                    };
                     if let Some(hex) = last {
-                        if world.turn_toward_hex(body, hex) {
+                        if world.turn_toward_hex(body, hex, enemy) {
                             return Some(Act::LookToward { body, hex });
                         }
                     }
@@ -651,15 +651,11 @@ impl AiSide {
                         }
                         // Пустой маршрут (к клетке врага не пройти — на ней стоит он сам): `sub_5A1E80` пишет в `+80/+84` СВОЮ клетку и держит фазу 2; следующий проход стоит «на клетке погони» и поворачивается к `+92/+96`. Порт делает этот поворот сразу.
                         let here = world.body_hex(body);
-                        let last = match self.nodes.get_mut(&body) {
-                            Some(Node::Patrol(node)) => {
-                                node.set_patrol_target(here);
-                                node.last_enemy_seen()
-                            }
-                            _ => None,
-                        };
+                        if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                            node.set_patrol_target(here);
+                        }
                         match last {
-                            Some(hex) if world.turn_toward_hex(body, hex) => {
+                            Some(hex) if world.turn_toward_hex(body, hex, enemy) => {
                                 Some(Act::LookToward { body, hex })
                             }
                             _ => None,

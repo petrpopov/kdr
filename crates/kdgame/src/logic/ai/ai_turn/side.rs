@@ -244,6 +244,13 @@ impl AiSide {
     /// и указывает на следующего).
     pub fn forget_body(&mut self, body: usize) {
         self.nodes.remove(&body);
+        for node in self.nodes.values_mut() {
+            if let Node::Patrol(node) = node {
+                if node.last_enemy_body() == Some(body) {
+                    node.set_last_enemy_body(None);
+                }
+            }
+        }
         self.spent.remove(&body);
         self.repositioned.remove(&body);
         self.new_enemy_interrupts.remove(&body);
