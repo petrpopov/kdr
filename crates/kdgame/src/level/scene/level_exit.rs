@@ -174,6 +174,31 @@ impl GameScene {
         }
     }
 
+    fn transport_slot(&self, table: &LevelTable, slot: u8, destination: &str) -> Option<u8> {
+        table
+            .get(&self.level.name)
+            .zip(table.get(destination))
+            .is_some_and(|(source, target)| source.episode == target.episode)
+            .then_some(slot)
+    }
+
+    pub(in crate::level::scene) fn exit_confirmation(&self, slot: u8, label: &str) -> String {
+        let warning = cached_level_table(&self.level.assets).and_then(|table| {
+            let destination = self.exit_destination(&table, slot)?;
+            let final_map = self
+                .transit_route(&destination)
+                .map_or(destination, |(_, next)| next);
+            let carry_slot = self.transport_slot(&table, slot, &final_map);
+            self.transport_exit_warning(slot, carry_slot, label)
+        });
+        warning.unwrap_or_else(|| {
+            self.level
+                .strings
+                .get(EXIT_LEVEL_QUESTION_KEY)
+                .replacen("%s", label, 1)
+        })
+    }
+
     /// Какие слоты точек перехода ЭТОЙ карты сейчас куда-то ведут ≙ слово `*(dword_70FC4C + 16)`, которое переписывает `sub_549CF0` и читает `sub_5498A0`. Выводится, не кэшируется ([`crate::logic::pol::world::ScriptWorld::refresh_exit_mask`]: у порта нет слова для кэша).
     /// Зоны — из `.grid` ([`CrossingPoints`]), тест 1 `sub_5498A0`; каждая затем идёт через [`Self::exit_destination`] за тестами 2 и 3.
     #[must_use]
@@ -191,38 +216,146 @@ impl GameScene {
             .collect()
     }
 
-    /// {РЕШ YOLO «Отряд больше шести»} Участки выхода короче отряда достраиваются соседними свободными гексами ([`crate::logic::crossing_widen`]): `party_joint_masks().len()` — сколько гексов нужно (каждое пешее тело и каждая техника отряда занимают по одному). Без опции — ничего. Правит сырую и запечатанную сетку одинаково и сбрасывает кэш подсветки, чтобы красные хексы появились сразу.
+    /// Короткие участки выхода расширяются под фактический отряд: пешие тела
+    /// и носители требуют по клетке. Выключение вербовки не затрагивает уже большой отряд.
     pub(in crate::level::scene) fn widen_exits_for_party(&mut self) {
-        if !self.big_squad() {
+        let footprints = self.crewed_vehicle_footprints();
+        if !self.supports_large_squad() && footprints.is_empty() {
             return;
         }
-        let target = self.party_joint_masks().len();
-        self.widen_exits_to(target);
+        let extra = footprints
+            .iter()
+            .map(|(_, cells)| cells.len().saturating_sub(1))
+            .sum::<usize>();
+        let target = self.party_joint_masks().len() + extra;
+        self.widen_exit_grid(target, &footprints);
     }
 
     /// Тело [`Self::widen_exits_for_party`] с заданным числом гексов (швы тестов зовут его с размером, которого отряд на карте ещё не набрал).
     pub(in crate::level::scene) fn widen_exits_to(&mut self, target: usize) {
-        if !self.big_squad() {
-            return;
+        if self.supports_large_squad() {
+            self.widen_exit_grid(target, &[]);
         }
+    }
+
+    fn widen_exit_grid(&mut self, target: usize, footprints: &[(usize, Vec<usize>)]) {
+        let available = self.exit_cell_availability();
         let Some(grid) = self.world.grid.as_mut() else {
             return;
         };
-        let report = crate::logic::crossing_widen::widen_crossings(grid, target);
-        if report.is_empty() {
-            return;
-        }
-        if let Some(sealed) = self.world.sealed_grid.as_mut() {
-            crate::logic::crossing_widen::widen_crossings(sealed.door_edges_mut(), target);
-        }
-        for row in &report {
+        use crate::logic::crossing_widen::{
+            include_vehicle_footprints, mirror_crossing_joints, widen_crossings_around,
+        };
+        let widen = |grid: &mut Grid| {
+            let reserved = include_vehicle_footprints(grid, footprints, |at| available[at]);
+            let report = widen_crossings_around(grid, target, |at| available[at]);
+            (reserved, report)
+        };
+        let (mut changed, report) = if let Some(sealed) = self.world.sealed_grid.as_mut() {
+            let (reserved, report) = widen(sealed.crossing_joints_mut());
+            if reserved || report.iter().any(|row| row.after > row.before) {
+                mirror_crossing_joints(sealed, grid);
+            }
+            (reserved, report)
+        } else {
+            widen(grid)
+        };
+        for row in report.iter().filter(|row| row.after > row.before) {
+            changed = true;
             eprintln!(
                 "kdrport level {}: YOLO выход {}: гексов {} -> {} (отряд {target})",
                 self.level.name, row.slot, row.before, row.after
             );
         }
-        self.overlay.anchored = None;
-        self.overlay.cache = None;
+        if changed {
+            self.overlay.invalidate();
+        }
+    }
+
+    fn exit_cell_availability(&self) -> Vec<bool> {
+        self.occupancy_by_hex()
+            .into_iter()
+            .map(|owner| owner.is_none_or(|owner| self.in_squad_word(owner as usize)))
+            .collect()
+    }
+
+    /// Если ни одной соседней проходимой клетки уже не добавить, не требуем
+    /// одновременной расстановки. Каждый пеший должен сам дойти до *этой*
+    /// зоны; носители по-прежнему обязаны стоять на ней одновременно.
+    fn gather_at_tight_exit(&mut self) -> Option<(u8, String)> {
+        if !self.supports_large_squad()
+            || !self.party_is_not_empty()
+            || !self.party_carriers_are_ours()
+        {
+            self.world.exit_gathering = None;
+            return None;
+        }
+        let grid = self
+            .world
+            .sealed_grid
+            .as_deref()
+            .or(self.world.grid.as_ref())?;
+        let table = cached_level_table(&self.level.assets)?;
+        let points = CrossingPoints::from_grid(grid);
+        let masks = self.party_joint_masks();
+        let available = self.exit_cell_availability();
+        let previous = self.world.exit_gathering.as_ref().map(|(slot, _)| *slot);
+        let (slot, bit, destination, _) = points
+            .numbers()
+            .filter_map(|slot| {
+                let bit = 1u32 << (slot - 1);
+                let inside = masks.iter().filter(|(_, _, mask)| mask & bit != 0).count();
+                let capacity = points
+                    .hexes(slot)
+                    .iter()
+                    .filter(|&&at| available[at] && !hex::hex_is_solid(&grid.hexes[at]))
+                    .count();
+                if inside == 0 || capacity >= masks.len() {
+                    return None;
+                }
+                let destination = self.exit_destination(&table, slot)?;
+                Some((slot, bit, destination, inside))
+            })
+            .max_by_key(|&(slot, _, _, inside)| {
+                (Some(slot) == previous, inside, std::cmp::Reverse(slot))
+            })?;
+
+        let (slot_in_progress, gathered) = self
+            .world
+            .exit_gathering
+            .get_or_insert_with(|| (slot, BTreeSet::new()));
+        if *slot_in_progress != slot {
+            *slot_in_progress = slot;
+            gathered.clear();
+        }
+        gathered.retain(|number| masks.iter().any(|(live, _, _)| live == number));
+        gathered.extend(
+            masks
+                .iter()
+                .filter(|(_, _, mask)| mask & bit != 0)
+                .map(|&(number, _, _)| number),
+        );
+        let (ready, total) = masks
+            .iter()
+            .fold((0, 0), |(ready, total), &(number, _, mask)| {
+                let is_person = self
+                    .world
+                    .entities
+                    .entry(number)
+                    .is_some_and(|entry| entry.word().kind() == registry::KIND_PEOPLE);
+                let present = mask & bit != 0 || (is_person && gathered.contains(&number));
+                (ready + usize::from(present), total + 1)
+            });
+        if ready != total {
+            self.post_message(format!(
+                "Тесный выход: собрались {ready} из {total}. Подведите остальных и нажмите Enter."
+            ));
+            return None;
+        }
+        let named = table
+            .get(&destination)
+            .map_or(destination.clone(), |entry| entry.display_name.clone());
+        Some((slot, named))
     }
 
     /// Конец хода ≙ ветка `Enter` `sub_56A420`. {ДИЗ} `sub_56A420` `0x56A4A9..0x56A4C4`:
@@ -243,17 +376,14 @@ impl GameScene {
         // YOLO «автосейв перед концом хода»: мир ещё стоит в ходе игрока (ввод свободен, очередь актов пуста).
         self.autosave(Autosave::Turn);
         self.widen_exits_for_party();
-        let Some((slot, destination)) = self.party_exit() else {
+        let Some((slot, destination)) = self.party_exit().or_else(|| self.gather_at_tight_exit())
+        else {
             self.begin_catch_up();
             return;
         };
         let (width, height) = self.ui_canvas_i32();
         // `sub_492000(buf, str_res("gf_can_exit_level"), sub_5229E0(dest))` — один `%s`, колонка `LevelName` назначения. Подставляется, а не форматируется: предложение — поставочные данные, `format!` не берёт шаблон времени выполнения.
-        let sentence =
-            self.level
-                .strings
-                .get(EXIT_LEVEL_QUESTION_KEY)
-                .replacen("%s", &destination, 1);
+        let sentence = self.exit_confirmation(slot, &destination);
         let Some(question) = crate::shell::question_box::QuestionBox::ask(
             &self.level.assets,
             &self.level.strings,
@@ -357,6 +487,7 @@ impl GameScene {
             // `sub_569F30` оставил `this[6] = 4`: ход проходит, отряд остаётся.
             Answer::No => {
                 self.questions.exit = None;
+                self.world.exit_gathering = None;
                 self.begin_catch_up();
                 Some(SceneCmd::Redraw)
             }
@@ -593,6 +724,9 @@ impl GameScene {
                             (next, crossing, Some(destination))
                         }
                     };
+                if !self.can_land_whole_squad(&destination) {
+                    return None;
+                }
                 // `on_leave_level(<from>[, <to>])` — ДО построения следующего уровня:
                 // `clear_nturns_a = on_leave_level(h_house) | … : reset(nturns)` должен сработать,
                 // пока кампания ещё на `h_house`; второй аргумент — НАЗНАЧЕНИЕ (`a_system.act:137`:
@@ -637,16 +771,13 @@ impl GameScene {
                 // {РЕШ YOLO} Техника едет только через участок выхода внутри одного эпизода.
                 // Сравниваем с конечной картой после пропуска заглушки, до записи памяти машин:
                 // оставшаяся машина не должна быть помечена как увезённая.
-                let same_episode = table
-                    .get(&from)
-                    .zip(table.get(&destination))
-                    .is_some_and(|(source, target)| source.episode == target.episode);
-                if !same_episode {
+                let carry_slot = self.transport_slot(&table, slot, &destination);
+                if carry_slot.is_none() {
                     eprintln!(
                         "kdrport level {from}: exit {slot} to {destination:?}: перенос техники возможен только внутри одного эпизода"
                     );
                 }
-                self.pack_transport(same_episode.then_some(slot));
+                self.pack_transport(carry_slot);
                 self.remember_open_doors_on_leave();
                 crate::logic::levels_dat::write_on_leave();
                 self.stow_entities_for_arrival();
@@ -798,6 +929,9 @@ impl GameScene {
             );
             return None;
         }
+        if !self.can_land_whole_squad(destination) {
+            return None;
+        }
         // `on_leave_level(<from>, <to>)` ДО построения следующего уровня, как в `arrive_through_exit` (триггер на него должен сработать, пока кампания ещё здесь). И здесь мгновенные акты сигнала ухода доигрываются сразу ([`crate::logic::pol::runtime::PolRuntime::leave_level_flushing_signal`]) — до объявления context назначением;
         // ⚠️ только сигнальный хвост, чужие акты доигрывают по кадру (разбор — у брата выше).
         let assets = std::rc::Rc::clone(&self.level.assets);
@@ -830,6 +964,27 @@ impl GameScene {
         crate::logic::levels_dat::write_on_leave();
         self.stow_entities_for_arrival();
         Some(incoming)
+    }
+
+    /// Невозможную высадку на модовую карту отклоняем ДО сноса/сдачи реестра:
+    /// лучше остаться на месте с целым отрядом, чем молча высадить лишь часть.
+    fn can_land_whole_squad(&mut self, destination: &str) -> bool {
+        let size = self.carried_squad().len();
+        if size <= squad::NORMAL_RECRUIT_LIMIT {
+            return true;
+        }
+        let room = load_grid(&self.level.assets, destination)
+            .0
+            .map_or(0, |grid| squad::standing_cell_count(&grid));
+        if room >= size {
+            return true;
+        }
+        let message = format!(
+            "Переход отменён: на карте {destination} нет места для всего отряда ({room} из {size})."
+        );
+        eprintln!("kdrport level {}: {message}", self.level.name);
+        self.post_message(message);
+        false
     }
 }
 

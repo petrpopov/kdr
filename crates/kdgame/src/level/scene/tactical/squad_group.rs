@@ -275,9 +275,38 @@ impl GameScene {
             }
         }
         let from_target = PassField::compute(sealed, target, occupant_lookup(&occupancy));
-        let ranked = group_cells::ranked_cells(&from_target, |hex| {
-            occupancy.get(hex).copied().flatten().is_some()
-        });
+        let occupied = |hex: usize| occupancy.get(hex).copied().flatten().is_some();
+        let mut ranked = group_cells::ranked_cells(&from_target, occupied);
+        let joint = |hex: usize| {
+            sealed
+                .hexes
+                .get(hex)
+                .and_then(|cell| sealed.property_of(cell))
+                .map_or(0, |property| property.joint)
+        };
+        let exit = self
+            .open_exit_slots()
+            .into_iter()
+            .map(|slot| 1u32 << (slot - 1))
+            .find(|bit| joint(target) & bit != 0);
+        let outside_exit = |hex| exit.is_some_and(|bit| joint(hex) & bit == 0);
+        let distance = |hex| {
+            from_target
+                .distance(hex)
+                .unwrap_or_else(|| u32::try_from(sealed.hexes.len()).unwrap_or(u32::MAX))
+        };
+        if let Some(bit) = exit {
+            // Дорисованный участок может огибать соседнюю зону. Волна из
+            // точки не обязана видеть всякую клетку, до которой дойдёт боец.
+            let known: BTreeSet<_> = ranked.iter().copied().collect();
+            ranked.extend((0..sealed.hexes.len()).filter(|&hex| {
+                joint(hex) & bit != 0
+                    && !occupied(hex)
+                    && !known.contains(&hex)
+                    && !hex::hex_is_solid(&sealed.hexes[hex])
+            }));
+            ranked.sort_unstable_by_key(|&hex| (outside_exit(hex), distance(hex), hex));
+        }
         let movers: Vec<usize> = (0..members.len()).filter(|&m| !standing[m]).collect();
         // Достижимость — волной каждого бойца от его клетки, сквозь своих (тем же правилом, что путь [`Self::player_route_ignoring`]).
         let fields: Vec<Option<PassField>> = movers
@@ -294,9 +323,23 @@ impl GameScene {
                 Some(self.walker_pass_field(body, sealed, placement.hex, &own))
             })
             .collect();
-        let ring = |hex: usize| from_target.distance(hex).unwrap_or(u32::MAX);
+        // Выгоднее занять ещё одну красную клетку, чем сократить все маршруты.
+        // Штраф передаём и в жадный решатель для групп свыше 13 бойцов.
+        let penalty =
+            u32::try_from(sealed.hexes.len().saturating_mul(movers.len() + 1)).unwrap_or(u32::MAX);
+        let prioritize = |hex, score: u32| {
+            if outside_exit(hex) {
+                score.saturating_add(penalty)
+            } else {
+                score
+            }
+        };
+        let ring = |hex| prioritize(hex, distance(hex));
         let cells = group_cells::assign_group_cells(&ranked, movers.len(), ring, |mover, hex| {
-            fields[mover].as_ref().and_then(|field| field.distance(hex))
+            fields[mover]
+                .as_ref()
+                .and_then(|field| field.distance(hex))
+                .map(|score| prioritize(hex, score))
         });
         for (&member, &cell) in movers.iter().zip(&cells) {
             round.assigned[member] = cell;

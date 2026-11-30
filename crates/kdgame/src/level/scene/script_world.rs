@@ -511,7 +511,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         // Ворота три и четыре `sub_5C62E0` в порядке оригинала: оба отказывают для скрипта МОЛЧА (акт получает `false`), но постят строку `str_res`, игрок узнаёт причину.
         let (candidate_rank, candidate_cannot_dismiss) = (placement.rank, placement.cannot_dismiss);
-        if let Some(refusal) = self.join_refusal(candidate_rank, candidate_cannot_dismiss) {
+        if let Some(refusal) = self.join_refusal(sys_id, candidate_rank, candidate_cannot_dismiss) {
             let shown = self.shown_body_name(index);
             let line = str_res::format1(self.level.strings.get(refusal), &shown);
             self.post_message(line);
@@ -600,7 +600,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 || placement.section != Section::People
                 || placement.team == squad::PLAYER_TEAM
                 || self
-                    .join_refusal(placement.rank, placement.cannot_dismiss)
+                    .join_refusal(sys_id, placement.rank, placement.cannot_dismiss)
                     .is_some();
             if refused || placement.cannot_dismiss {
                 eprintln!(

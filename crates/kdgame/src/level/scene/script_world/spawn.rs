@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// В поставочных `city_bus_NN[_2]a/b` буква — остановка, `_2` — другой вагон.
+/// Для прочих скриптовых носителей подходит только восстановление того же имени.
+fn hull_family(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    if let Some(stem) = lower.strip_suffix(['a', 'b']) {
+        if stem.strip_prefix("city_bus_").is_some_and(|number| {
+            !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit() || b == b'_')
+        }) {
+            return stem.to_owned();
+        }
+    }
+    lower
+}
+
 impl GameScene {
     /// Тело `disappear` по номерам: всё, что глагол делает после выбора тел по имени.
     pub(in crate::level::scene) fn disappear_numbers(&mut self, bodies: &[usize]) {
@@ -26,16 +40,20 @@ impl GameScene {
         // курсор — значение). Экипаж исчезающего носителя не выбрасывается сразу: трамвай
         // `china_town` «ездит» телепортом `_bus_turn.act` (`disappear`+`spawnz` одним триггером).
         // ОТСТУПЛЕНИЕ: оригинал бросает экипаж «в никуда»; порт держит пассажиров «в пути»
-        // ([`RespawnCrew`]): первый `spawnz` техники в прогоне забирает их в новый корпус, иначе
+        // ([`RespawnCrew`]): только продолжение их собственного корпуса забирает их, иначе
         // [`GameScene::pump_campaign`] выбросит остаток вокруг СТАРОГО места (путь гибели носителя:
         // `sub_5824F0` → `{ДИЗ 0x582666}`).
         for &number in &bodies {
             if self.crew_count_of(number) == 0 {
                 continue;
             }
-            let (hex, rings) = {
+            let (hex, rings, family) = {
                 let placement = self.body(number);
-                (placement.hex, placement.footprint_rings)
+                (
+                    placement.hex,
+                    placement.footprint_rings,
+                    hull_family(&placement.sys_name),
+                )
             };
             let passengers: Vec<usize> = self
                 .world
@@ -60,6 +78,7 @@ impl GameScene {
             );
             // Дедлайн фолбэка: 2 с игрового времени — запас поверх межкадровых разрывов листьев одного акта (обычно 1–2 кадра по 16–50 мс).
             self.world.respawn_crew.push(RespawnCrew {
+                hull_family: family,
                 hex,
                 rings,
                 passengers,
@@ -387,48 +406,43 @@ impl GameScene {
         }
     }
 
-    /// Первый заспавненный корпус техники забирает ждущих пассажиров исчезнувшего носителя.
+    /// Только одноимённый корпус или следующая остановка того же вагона.
     pub(super) fn pick_up_waiting_crew(&mut self, vehicles_before: &[usize]) {
-        // Если этим же скриптовым прогоном «уехал» носитель (`disappear` положил экипаж в [`World::respawn_crew`]), первый заспавненный корпус техники ЗАБИРАЕТ ждущих пассажиров:
-        // трамвай телепортируется `disappear(city_bus_02) & spawnz(city_bus_02a)`, боец «едет» с ним (фигуры остаются запаркованными, выделение и HUD не меняются). FIFO: порядок `spawnz` в акте = порядку `disappear`.
-        if !self.world.respawn_crew.is_empty() {
-            let new_hull = self
+        if self.world.respawn_crew.is_empty() {
+            return;
+        }
+        let new_hulls: Vec<_> = self
+            .world
+            .entities
+            .walk(
+                registry::KIND_VEHICLE,
+                registry::ANY_TEAM,
+                registry::ANY_PLACE,
+            )
+            .filter(|(number, _)| !vehicles_before.contains(number))
+            .map(|(number, entry)| (number, hull_family(&entry.payload().placement().sys_name)))
+            .collect();
+        for (hull, family) in new_hulls {
+            let Some(index) = self
                 .world
-                .entities
-                .walk(
-                    registry::KIND_VEHICLE,
-                    registry::ANY_TEAM,
-                    registry::ANY_PLACE,
-                )
-                .map(|(number, _)| number)
-                .find(|number| !vehicles_before.contains(number));
-            if let Some(hull) = new_hull {
-                if let Some(waiting) = self.world.respawn_crew.first().cloned() {
-                    let boarded = waiting.passengers.len();
-                    let mut missed = Vec::new();
-                    for &passenger in &waiting.passengers {
-                        if self.try_body(passenger).is_some() && self.board_carrier(hull, passenger)
-                        {
-                            continue;
-                        }
-                        missed.push(passenger);
-                    }
-                    if missed.is_empty() {
-                        self.world.respawn_crew.remove(0);
-                    } else {
-                        self.world.respawn_crew[0].passengers = missed;
-                    }
-                    eprintln!(
-                        "kdrport level {}: respawned hull #{hull} picked up {boarded} waiting \
-                         passenger(s) of a vanished carrier ({} still waiting)",
-                        self.level.name,
-                        self.world
-                            .respawn_crew
-                            .iter()
-                            .map(|crew| crew.passengers.len())
-                            .sum::<usize>()
-                    );
-                }
+                .respawn_crew
+                .iter()
+                .position(|crew| crew.hull_family == family)
+            else {
+                continue;
+            };
+            let mut waiting = self.world.respawn_crew.remove(index);
+            let before = waiting.passengers.len();
+            waiting.passengers.retain(|&passenger| {
+                self.try_body(passenger).is_some() && !self.board_carrier(hull, passenger)
+            });
+            eprintln!(
+                "kdrport level {}: hull #{hull} ({family}) picked up {} passenger(s)",
+                self.level.name,
+                before - waiting.passengers.len()
+            );
+            if !waiting.passengers.is_empty() {
+                self.world.respawn_crew.insert(index, waiting);
             }
         }
     }

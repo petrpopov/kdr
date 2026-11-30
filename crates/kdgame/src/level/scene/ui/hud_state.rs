@@ -50,12 +50,6 @@ impl GameScene {
     pub(in crate::level::scene) fn hud_state(&self) -> crate::level::hud::HudState {
         use crate::level::hud::{HudState, MonitorRow, SelectedBody, MONITORS};
 
-        // YOLO «Отряд больше шести»: пул панелей растёт до предела отряда порта; без опции — родные шесть.
-        let capacity = if self.big_squad() {
-            squad::YOLO_SQUAD_MAX
-        } else {
-            MONITORS
-        };
         // YOLO «группа отряда»: подсвечен каждый член группы (у оригинала флаг выделения на каждом теле, `ctx+0x30`).
         let highlighted =
             |index: usize| self.world.selected == Some(index) || self.world.group.contains(&index);
@@ -65,7 +59,6 @@ impl GameScene {
             .filter_map(|index| self.try_body(index).map(|row| (index, row)))
             // {ДИЗ} `HumanIcons::sub_570C70` — близнец `RobotIcons::sub_570D30` и ЕДИНСТВЕННЫЙ обработчик, заводящий `PersonIconMgr::Icon`. Порядок проверок: `0x570C9E call dword ptr [eax + 0x14]` (слот 5 = AsHuman()), `0x570CA5 je 0x570CCD` (NULL → выход, строки НЕ будет), `0x570CA9 call 0x516670` (team), `0x570CAE cmp eax, 4 ; jne` (ровно player). Тела слотов — по три байта: `0x4ED350 = xor eax,eax; ret` (NULL) и `0x514BB0 = mov eax,ecx; ret` (this); у `VehicleEntity` слот 5 отдаёт NULL, а `this` отдаёт слот 7 (`AsVehicle`) — его спрашивает менеджер ВЕРХНИХ панелей. Тело машины отсеивается ДО проверки команды, и взломанный робот не занимает строку в отряде ни при каких условиях; его место — своя панель `VehicleMonitor`. Прятать портрет у техники, оставляя ей строку, — неверная имитация (владелец видел пустую аватарку у взломанного дрона): строки нет вовсе.
             // Порядок берётся ЕДИНСТВЕННЫМ источником — [`Self::squad_panel_order`], тем же, что индексирует цифровой ряд: два порядка разошлись бы так, как разошлись раньше (панель показывала хакера первым, а `1` звала Джоба).
-            .take(capacity)
             .map(|(index, placement)| MonitorRow {
                 body: index,
                 // `sub_4666F0` пишет `itoa` живого пула; `maxhealth` — его `max`.
@@ -174,7 +167,7 @@ impl GameScene {
 
         // Модель ([`MessageLog::lines`]) хранит ВСЮ историю; [`Self::message_window`] показывает последние `message_extent.lines()` со сдвигом [`MessageLog::scroll`] — ПОСТРОЧНЫМ скроллом, который крутят левые стрелки панели `message_scroll_up`/`message_scroll_down` (`sub_465BD0`); `message_extent_px` несёт полушаговый размер, по которому ходят правый столбик `message_up`/`message_down` и `Num ±` (`sub_464BA0`/`sub_4647A0`).
         HudState {
-            monitor_capacity: capacity,
+            monitor_capacity: monitors.len().max(MONITORS),
             selected,
             monitors,
             in_combat: self.world.combat.current,

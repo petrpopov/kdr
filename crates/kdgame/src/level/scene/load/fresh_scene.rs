@@ -205,6 +205,7 @@ impl GameScene {
             grid,
             sealed_grid,
             squad,
+            exit_gathering: None,
             entities,
             // Реестр при сцене, в держатель не сдавался ([`super::entities`]).
             entities_lent_out: false,
@@ -317,6 +318,7 @@ impl GameScene {
             walker_orders: BTreeMap::new(),
             move_undo: BTreeMap::new(),
             move_undo_group_seq: 0,
+            move_undo_order_seq: 0,
             walker_before_bring: None,
             catching_up: false,
             end_turn_deferred: false,

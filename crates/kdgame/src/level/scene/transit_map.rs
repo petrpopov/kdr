@@ -42,6 +42,19 @@ pub(in crate::level::scene) enum TransitStep {
 }
 
 impl GameScene {
+    /// Ролик и конечная карта заглушки, без запуска ролика. Один разбор для
+    /// подтверждения выхода и самого переезда.
+    pub(in crate::level::scene) fn transit_route(
+        &self,
+        destination: &str,
+    ) -> Option<(String, String)> {
+        let assets = &self.level.assets;
+        crate::logic::pol::runtime::with(assets, |campaign| {
+            campaign.registry().transit_film(destination)
+        })
+        .filter(|(_, next)| assets.has_level(next))
+    }
+
     /// Разобрать назначение `destination`: обычная карта, заглушка с роликом впереди или заглушка,
     /// которую пора перешагнуть ([`crate::logic::pol::registry::Registry::transit_film`]).
     /// Следующая карта, не поставленная в данных, превращает заглушку в обычную карту.
@@ -50,19 +63,9 @@ impl GameScene {
         destination: &str,
         departure: TransitDeparture,
     ) -> TransitStep {
-        let assets = std::rc::Rc::clone(&self.level.assets);
-        let Some((film, next)) = crate::logic::pol::runtime::with(&assets, |campaign| {
-            campaign.registry().transit_film(destination)
-        }) else {
+        let Some((film, next)) = self.transit_route(destination) else {
             return TransitStep::Plain;
         };
-        if !assets.has_level(&next) {
-            eprintln!(
-                "kdrport level {}: заглушка {destination} ведёт на {next}, а её нет; грузим заглушку",
-                self.level.name
-            );
-            return TransitStep::Plain;
-        }
         let shown = self
             .shell
             .prefilmed

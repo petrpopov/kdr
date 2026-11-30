@@ -185,6 +185,10 @@ pub fn inactive_while(key: &str) -> Option<(&'static str, &'static str)> {
 #[must_use]
 pub fn active_only_with(key: &str) -> Option<(&'static str, &'static str)> {
     match key {
+        "port.yolo.music_no_heavy" | "port.yolo.music_peace_only" => Some((
+            "system.sound.themes",
+            "Недоступно: выключены «Музыкальные темы».",
+        )),
         "port.yolo.map_banner_seconds" => Some((
             "port.yolo.map_banner",
             "Недоступно: выключено «Название карты при загрузке».",

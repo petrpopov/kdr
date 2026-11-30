@@ -3,6 +3,90 @@
 use super::*;
 use crate::logic::placement::PopulationPlacement;
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_exit_question_warns_when_a_hacked_robot_cannot_cross_into_the_next_episode() {
+    use crate::logic::pol::runtime::{self, PolRuntime};
+
+    runtime::install(PolRuntime::from_sources(vec![(
+        "__sys.act".to_owned(),
+        b"strigger go_highcity = context(lift_temp,0) : movie(episode2,lift).".to_vec(),
+    )]));
+    let mut scene = real_level("cityhall");
+    let robot = scene
+        .bodies()
+        .find(|(_, body)| body.is_robot && !body.is_gone())
+        .expect("на карте есть робот")
+        .0;
+    assert!(scene.debug_set_body_team(robot, registry::TEAM_PLAYER_SQUAD));
+    let cell = |scene: &GameScene, slot| {
+        CrossingPoints::from_grid(scene.world.grid.as_ref().unwrap()).hexes(slot)[0]
+    };
+    crate::core::yolo::set_thread_flag(crate::core::config::CARRY_ROBOTS_KEY, Some(true));
+    assert!(scene.debug_teleport_body(robot, cell(&scene, 4)));
+    let cross_episode = scene.exit_confirmation(4, "Верхний город");
+    assert!(scene.debug_teleport_body(robot, cell(&scene, 1)));
+    let same_episode = scene.exit_confirmation(1, "Красные фонари");
+    crate::core::yolo::set_thread_flag(crate::core::config::CARRY_ROBOTS_KEY, None);
+
+    assert!(
+        cross_episode.contains("При смене эпизода техника не переедет"),
+        "{cross_episode}"
+    );
+    assert!(
+        !same_episode.contains("техника не переедет"),
+        "{same_episode}"
+    );
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_tight_exit_collects_the_whole_party_in_batches_not_just_the_first_batch() {
+    let assets = Rc::new(Assets::new(game_dir()));
+    install_triggerless_campaign();
+    let mut scene = GameScene::load(assets, "energy").expect("energy");
+    let party: Vec<_> = scene
+        .bodies()
+        .filter(|(_, body)| body.section == Section::People && !body.is_gone())
+        .map(|(number, _)| number)
+        .take(7)
+        .collect();
+    assert_eq!(party.len(), 7);
+    for &number in &party {
+        assert!(scene.debug_set_body_team(number, registry::TEAM_PLAYER_SQUAD));
+    }
+    let grid = scene.world.sealed_grid.as_mut().unwrap().door_edges_mut();
+    let cells = CrossingPoints::from_grid(grid).hexes(2).to_vec();
+    assert_eq!(cells.len(), 6);
+    // Модовая карта: края площадки закрыты. Не подменяем данные Joint,
+    // чтобы и Enter, и сбор видели тот же самый шипнутый выход.
+    for (at, hex) in grid.hexes.iter_mut().enumerate() {
+        if !cells.contains(&at) {
+            hex.costs.fill(100);
+        }
+    }
+    let outside = scene.body(party[6]).hex;
+    assert!(!cells.contains(&outside));
+    for (&number, &cell) in party.iter().zip(&cells) {
+        assert!(scene.debug_teleport_body(number, cell));
+    }
+    scene.request_end_turn();
+    assert!(
+        !scene.debug_exit_question_pending(),
+        "седьмой ещё не подходил"
+    );
+    assert_eq!(scene.debug_exit_hexes()[1].1, cells);
+    assert!(scene.debug_teleport_body(party[0], outside));
+    scene.request_end_turn();
+    assert!(
+        !scene.debug_exit_question_pending(),
+        "не подошедший всё ещё вне зоны"
+    );
+    assert!(scene.debug_teleport_body(party[6], cells[0]));
+    scene.request_end_turn();
+    assert!(scene.debug_exit_question_pending(), "все семь уже подошли");
+}
+
 /// Файл НЕ переводит угол сам. У приехавшего бойца нет строки расстановки: угол ему даёт жребий внутри `logic::squad::land` (`{ДИЗ 0x51098A…0x5109F6}`: один бросок вещественного потока × 2π), и в `PlacedCharacter::facing_degrees` он приходит ГОТОВЫМ, в градусах, `[0°, 360°]`. Повторный перевод превратил бы готовое число в час циферблата (`facing_degrees_from_clock_hour`) — диапазон `[-540, -210]`; два диапазона не пересекаются, проверка ловит подмену при любом выпавшем жребии.
 /// Само выпавшее число непредсказуемо (`Incoming::rng` = `None`, генератор от часов); равенство «угол = бросок × 2π» сторожит `a_landed_bodys_facing_is_a_full_turn_draw_and_not_the_no_direction_default` в `logic::squad`. Корпусный гейт `tests/logic_population.rs` подмены не видит: он грузит уровни БЕЗ приехавшего отряда, и сдвинутый вниз по потоку перевод всё равно дал бы допустимый `[-540, -210]`. Путь отряда различает два замысла, поэтому проверка здесь, на настоящем уровне, через приватный загрузчик прибытия.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
