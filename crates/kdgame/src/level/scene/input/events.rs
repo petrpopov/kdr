@@ -755,7 +755,8 @@ impl GameScene {
         }
     }
 
-    /// Цифровой ряд: выбор бойцов отряда (`1`..`8`) и значки (`9`, `0`).
+    /// Цифровой ряд: до восьми бойцов в оригинале, до десяти у большого отряда;
+    /// сочетания со значками сохраняют приоритет.
     fn digit_key(&mut self, code: KeyCode) {
         if let Some(slot) = self.input.keymap.hero_slot(code) {
             if self.selection_input_locked() {
@@ -764,17 +765,16 @@ impl GameScene {
                     "ввод игрока заперт (действие, чужой ход, разговор или дверь)",
                 );
             } else {
+                let squad_slot = slot <= 8 || self.supports_large_squad();
                 // YOLO «группа отряда»: Shift+цифра добавляет бойца в группу или убирает из неё.
-                if self.input.held_keys.shift && self.squad_group_on() && slot <= 8 {
+                if self.input.held_keys.shift && self.squad_group_on() && squad_slot {
                     self.toggle_squad_slot_in_group(slot as usize);
                     return;
                 }
                 let (ctrl, alt) = (self.input.held_keys.ctrl, self.input.held_keys.alt);
-                if !self.digit_icon_key(slot as usize, ctrl, alt) {
+                if !self.digit_icon_key(slot as usize, ctrl, alt) && squad_slot {
                     // {ДИЗ 0x56A420}: цифра БЕЗ модификатора идёт в отряд только при `v26 < 8` (`sub_56B8F0`) — клавиши `1`..`8`; `9` и `0` нужны лишь двум спискам значков выше.
-                    if slot <= 8 {
-                        self.select_squad_slot(slot as usize);
-                    }
+                    self.select_squad_slot(slot as usize);
                 }
             }
         }

@@ -20,7 +20,7 @@ impl GameScene {
             return false;
         }
         let (rank, cannot_dismiss) = (placement.rank, placement.cannot_dismiss);
-        if let Some(refusal) = self.join_refusal(rank, cannot_dismiss) {
+        if let Some(refusal) = self.join_refusal(sys_id, rank, cannot_dismiss) {
             let shown = self.shown_body_name(index);
             let line = str_res::format1(self.level.strings.get(refusal), &shown);
             self.post_message(line);
@@ -87,6 +87,9 @@ impl GameScene {
         placement.subteam = String::new();
         // И слово записи, `[ДИЗ 0x5C71BF: mov [ebp+0xc], 8]` → `sub_5287F0(тело, 8)`.
         self.world.entities.set_team(index, registry::TEAM_CIVILIAN);
+        if let Some((_, gathered)) = &mut self.world.exit_gathering {
+            gathered.remove(&index);
+        }
         self.world
             .squad
             .members

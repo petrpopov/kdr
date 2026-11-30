@@ -317,6 +317,8 @@ impl MusicDirector {
             return ThemeSwitch::Stop;
         }
         self.next_poll = 0.0;
+        // Настройки боя могли измениться, пока плеер не тикал.
+        self.current_index = yolo_cap(self.current_index);
         self.switch_to(self.current_index)
             .map_or(ThemeSwitch::Unchanged, ThemeSwitch::Start)
     }
@@ -464,6 +466,28 @@ mod tests {
         match player.set_disabled(false) {
             ThemeSwitch::Start(cue) => assert_eq!(cue.file, "sounds/themes/h_house_a.ogg"),
             other => panic!("ждали запуск темы, пришло {other:?}"),
+        }
+    }
+
+    #[test]
+    fn re_enabling_themes_never_starts_a_battle_theme_the_current_options_forbid() {
+        use crate::core::config::{MUSIC_NO_HEAVY_KEY, MUSIC_PEACE_ONLY_KEY};
+        use crate::core::yolo::set_thread_flag;
+
+        for (peace, no_heavy, wanted) in [(false, true, 2), (true, true, 1)] {
+            let mut player = director(table(), "h_house");
+            player.current_index = 3;
+            assert!(player.switch_to(3).is_some());
+            assert_eq!(player.set_disabled(true), ThemeSwitch::Stop);
+            set_thread_flag(MUSIC_PEACE_ONLY_KEY, Some(peace));
+            set_thread_flag(MUSIC_NO_HEAVY_KEY, Some(no_heavy));
+            let result = player.set_disabled(false);
+            set_thread_flag(MUSIC_PEACE_ONLY_KEY, None);
+            set_thread_flag(MUSIC_NO_HEAVY_KEY, None);
+            assert!(
+                matches!(&result, ThemeSwitch::Start(cue) if cue.index == wanted),
+                "peace={peace}, no_heavy={no_heavy}: {result:?}"
+            );
         }
     }
 

@@ -430,6 +430,48 @@ fn a_hacked_robot_off_the_exit_or_without_its_option_stays_behind() {
     }
 }
 
+#[test]
+fn a_scripted_transition_within_an_episode_does_not_carry_equipment() {
+    use kdgame::logic::pol::world::ScriptWorld;
+    use std::time::Duration;
+
+    let _flags = Flags::set(true, true, false);
+    let mut start = redhot_with_squad();
+    let redhot = scene(&mut start);
+    let car = the_car(redhot);
+    let car_name = redhot.body(car).sys_name.clone();
+    let crew = board_two(redhot, car);
+    assert!(park_wholly_on(redhot, car, REDHOT_TO_H_HOUSE));
+    let free_hex = zone(redhot, REDHOT_TO_H_HOUSE)
+        .into_iter()
+        .find(|&hex| redhot.debug_occupant_of_hex(hex).is_none())
+        .expect("свободная клетка выхода");
+    let drone = stage_crossing_body(redhot, "redhot", "patrol_drone", "player", free_hex);
+    let eligible = redhot.debug_transport_to_carry(Some(REDHOT_TO_H_HOUSE));
+    assert!(eligible.contains(&car) && eligible.contains(&drone));
+
+    runtime::install(PolRuntime::from_sources(Vec::new()));
+    redhot.request_level("h_house");
+    let SceneCmd::Switch(SceneNode::Gpu(mut arrival)) =
+        redhot.tick(Duration::from_millis(50), &mut kdgame::testkit::ctx())
+    else {
+        panic!("level(h_house) не сменил карту");
+    };
+    let h_house = scene(&mut arrival);
+    assert_eq!(h_house.debug_level_name(), "h_house");
+    assert_eq!(count_named(h_house, &car_name), 0, "машина не приехала");
+    assert!(!h_house
+        .bodies()
+        .any(|(_, body)| body.is_robot && body.team == "player" && !body.is_gone()));
+    for passenger in crew {
+        assert_eq!(h_house.debug_body_carrier(passenger), None);
+        assert!(
+            h_house.drawn_body(passenger).is_some(),
+            "экипаж приехал пешком"
+        );
+    }
+}
+
 /// Расстановка для проверки смены эпизода: берём прототипы из поставки, но начинаем
 /// сразу на выходе. Сторона отряда у дрона — состояние ПОСЛЕ взлома.
 fn stage_crossing_body(

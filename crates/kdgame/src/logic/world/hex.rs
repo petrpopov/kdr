@@ -388,6 +388,11 @@ impl SealedGrid {
         &mut self.0
     }
 
+    /// Дорисовка меток не трогает рёбра и не сбрасывает кеш поиска пути.
+    pub(crate) fn crossing_joints_mut(&mut self) -> &mut Grid {
+        &mut self.0
+    }
+
     /// Сколько раз брали [`Self::door_edges_mut`]: единственный путь, которым цены рёбер меняются после запечатки. Равенство счётчиков двух чтений одной сетки значит «рёбра те же».
     #[must_use]
     pub fn revision(&self) -> u64 {

@@ -562,10 +562,10 @@ impl OptionsApp {
             matches!(def.key, WIDTH_KEY | HEIGHT_KEY) && self.settings.window_by_screen();
         // HD-картинки без HD-файлов включать нечем: опция недоступна, подсказка ведёт на вкладку.
         let hd_missing = def.key == hd_page::HD_ART_KEY && !self.hd.has_layer();
-        let blocked = catalog::inactive_while(def.key)
-            .filter(|(other, _)| self.settings.flag(other))
+        let blocked = catalog::active_only_with(def.key)
+            .filter(|(owner, _)| !self.settings.flag(owner))
             .or_else(|| {
-                catalog::active_only_with(def.key).filter(|(owner, _)| !self.settings.flag(owner))
+                catalog::inactive_while(def.key).filter(|(other, _)| self.settings.flag(other))
             })
             .or_else(|| hd_missing.then_some((def.key, hd_page::HD_MISSING_HINT)));
         let editable = matches!(def.status, Status::Applied | Status::NotApplied)

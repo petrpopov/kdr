@@ -179,6 +179,16 @@ impl PopulationTables {
         give: Option<&str>,
         diagnostics: &mut BTreeSet<String>,
     ) -> Option<Self> {
+        Self::load_for_arrival(assets, level_name, give, diagnostics, false)
+    }
+
+    pub(super) fn load_for_arrival(
+        assets: &Assets,
+        level_name: &str,
+        give: Option<&str>,
+        diagnostics: &mut BTreeSet<String>,
+        has_incoming: bool,
+    ) -> Option<Self> {
         // Всё, что не зависит от уровня, — из кеша запуска; порядок диагностики и обрыва тот же, что при прежнем последовательном чтении.
         let shared = shared_population(assets);
         let people = match &shared.people {
@@ -193,6 +203,15 @@ impl PopulationTables {
         let locale2 = shared.locale2.clone();
         let table = match load_spawn_table(assets, level_name) {
             Ok(table) => table,
+            Err(crate::logic::spawn::SpawnFileError::Read { error, .. })
+                if has_incoming && error.kind() == std::io::ErrorKind::NotFound =>
+            {
+                // Пустая модовая карта без NPC всё равно должна принять отряд.
+                crate::logic::spawn::SpawnTable {
+                    level: level_name.to_owned(),
+                    entries: Vec::new(),
+                }
+            }
             Err(error) => {
                 diagnostics.insert(format!("no population: cannot read spawn table: {error}"));
                 return None;

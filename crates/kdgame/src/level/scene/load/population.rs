@@ -338,7 +338,13 @@ pub(in crate::level::scene) fn load_population(
     let loaded = match scripted.as_mut() {
         // Скриптовый проход `give` не знает (вызывающий подаёт `None`), поэтому кеш таблиц карты ему подходит.
         Some(pass) => pass.tables.get_or_load(assets, level_name, diagnostics),
-        None => PopulationTables::load(assets, level_name, give, diagnostics),
+        None => PopulationTables::load_for_arrival(
+            assets,
+            level_name,
+            give,
+            diagnostics,
+            incoming.is_some(),
+        ),
     };
     let Some(mut tables) = loaded else {
         return empty_assembly(carried_squad(incoming));
@@ -372,7 +378,19 @@ pub(in crate::level::scene) fn load_population(
     // ≙ `game.world.anispeed` (`0x441FE4`): скорость корневого движения ниже = `длина клипа / anispeed`, число обязано совпадать с `GameScene::anispeed` у рендерера.
     let anispeed = system_config.float("game.anispeed");
     // {РЕШ YOLO «Транспорт едет с отрядом»} Техника, которую заход не снёс, садится ПЕРВОЙ (ей нужен весь след); в вектор тел она идёт ПОСЛЕ людей, чтобы индексы `0..squad_landed` оставались индексами членов отряда. Без опции реестр техники отряда пуст и ветка ничего не делает.
-    let (carried_vehicles, unplaced_vehicles) = land_carried_vehicles(
+    // В большом отряде запасные клетки нужны людям, не стенам. Проверка
+    // перед уходом гарантировала место для каждого, если высаживать пешком.
+    let large_arrival =
+        incoming.filter(|arrival| arrival.squad.len() > squad::NORMAL_RECRUIT_LIMIT);
+    if large_arrival.is_some() {
+        for (at, cell) in grid.hexes.iter().enumerate() {
+            if hex::hex_is_solid(cell) {
+                occupied.claim(at);
+            }
+        }
+    }
+    let before_vehicles = large_arrival.map(|_| (occupied.clone(), *rng));
+    let (mut carried_vehicles, mut unplaced_vehicles) = land_carried_vehicles(
         grid,
         incoming,
         registry,
@@ -382,20 +400,44 @@ pub(in crate::level::scene) fn load_population(
         diagnostics,
     );
     // {РЕШ YOLO} Экипаж увезённой машины встаёт на её клетку и остаётся внутри.
-    let car_seats: BTreeMap<usize, (usize, f32)> = carried_vehicles
+    let mut car_seats: BTreeMap<usize, (usize, f32)> = carried_vehicles
         .iter()
         .map(|(placed, slot)| (*slot, (placed.hex, placed.facing_degrees)))
         .collect();
+    let seat_for = |member: &squad::SquadMember, seats: &BTreeMap<usize, (usize, f32)>| {
+        member
+            .body
+            .and_then(|body| registry.payload(body))
+            .and_then(Body::carrier)
+            .and_then(|carrier| seats.get(&carrier).copied())
+    };
+    if let (Some(arrival), Some((before, rng_before))) = (large_arrival, before_vehicles) {
+        let walking = arrival
+            .squad
+            .members
+            .iter()
+            .filter(|member| seat_for(member, &car_seats).is_none())
+            .count();
+        if (0..grid.hexes.len())
+            .filter(|&at| occupied.is_free(at))
+            .take(walking)
+            .count()
+            < walking
+        {
+            // Отказ от машин, а не от людей: экипаж займёт отдельные клетки.
+            unplaced_vehicles.extend(carried_vehicles.drain(..).map(|(_, slot)| slot));
+            car_seats.clear();
+            *rng = rng_before;
+            occupied = before;
+            diagnostics.insert(
+                "squad: не хватило места для техники и отряда; отряд прибыл пешком".to_owned(),
+            );
+        }
+    }
     let mut landed = land_arrived_squad(
         grid,
         incoming,
-        |member| {
-            member
-                .body
-                .and_then(|body| registry.payload(body))
-                .and_then(Body::carrier)
-                .and_then(|carrier| car_seats.get(&carrier).copied())
-        },
+        |member| seat_for(member, &car_seats),
         &mut occupied,
         rng,
         diagnostics,

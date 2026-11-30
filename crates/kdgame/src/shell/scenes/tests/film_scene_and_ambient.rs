@@ -275,6 +275,39 @@ fn the_main_menu_plays_its_theme_credits_swap_it_and_the_game_stops_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn disabling_musical_themes_also_stops_and_restores_menu_music() {
+    let _lock = crate::test_support::audio_singleton();
+    let (dir, _capture) = menu_theme_rig();
+    let key = "system.sound.themes";
+    let set = |n| {
+        crate::core::config::registry()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_int(key, n)
+    };
+    let previous = crate::core::config::registry_int(key);
+    set(0);
+    let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+    let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
+    let initial = playing_theme();
+    let mut ctx = crate::testkit::ctx();
+    set(1);
+    menu.tick(Duration::from_millis(16), &mut ctx);
+    let enabled = playing_theme();
+    set(0);
+    menu.tick(Duration::from_millis(16), &mut ctx);
+    menu.act(MenuAction::Credits);
+    let disabled = playing_theme();
+    set(previous);
+    crate::sound_with(|sound| sound.stop_theme());
+    muffle::Sound::shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(initial, None);
+    assert_eq!(enabled.as_deref(), Some("MAINMENU"));
+    assert_eq!(disabled, None);
+}
+
 /// Ролик с дорожкой: звук жив, пока ролик не кончился; скип режет его.
 #[test]
 fn a_film_clip_plays_its_soundtrack_and_skipping_cuts_it() {

@@ -268,6 +268,62 @@ fn a_group_order_sends_everyone_and_each_ends_on_his_own_cell() {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
+fn a_click_on_an_open_exit_places_the_group_on_red_cells_before_nearer_floor() {
+    let (mut scene, members) = trio(true);
+    without_enemies(&mut scene, &members);
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let target = far_target(&scene, scene.body(members[0]).hex);
+    let occupancy = scene.occupancy_by_hex();
+    let field = PassField::compute(
+        scene.world.sealed_grid.as_ref().unwrap(),
+        target,
+        occupant_lookup(&occupancy),
+    );
+    let mut red = vec![target];
+    red.extend(
+        (0..occupancy.len())
+            .filter(|&at| {
+                occupancy[at].is_none()
+                    && field
+                        .distance(at)
+                        .is_some_and(|hops| (3..=5).contains(&hops))
+            })
+            .take(2),
+    );
+    assert_eq!(red.len(), 3);
+    for grid in [
+        scene.world.grid.as_mut().unwrap(),
+        scene
+            .world
+            .sealed_grid
+            .as_mut()
+            .unwrap()
+            .crossing_joints_mut(),
+    ] {
+        // Контрольная зона: прочие клетки рядом с целью не красные.
+        for property in &mut grid.properties {
+            property.joint = 0;
+        }
+        let property = grid.properties.len();
+        grid.properties.push(crate::logic::grid::HexProperty {
+            joint: 1,
+            ..Default::default()
+        });
+        for &at in &red {
+            grid.hexes[at].property = Some(property);
+        }
+    }
+    let assigned: BTreeSet<_> = scene
+        .plan_group_cells_to(target)
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(assigned, red.into_iter().collect());
+    done();
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
 fn a_cell_held_by_a_stranger_is_not_handed_out() {
     let (mut scene, members) = trio(true);
     without_enemies(&mut scene, &members);
@@ -1259,6 +1315,7 @@ fn a_group_undo_is_refused_when_a_member_moved_alone_after_it() {
     let target = far_target(&scene, scene.body(members[0]).hex);
     assert!(scene.order_group_to_hex(target));
     run_out(&mut scene);
+    let after_group: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
     // Второй отдельно идёт дальше.
     assert!(scene.debug_select(members[1]));
     let alone = far_target(&scene, scene.body(members[1]).hex);
@@ -1275,11 +1332,23 @@ fn a_group_undo_is_refused_when_a_member_moved_alone_after_it() {
     let after: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
     assert_eq!(after, walked, "никто не вернулся");
     assert_eq!(scene.messages.lines.len(), lines + 1, "отказ сообщается");
-    // Сначала отменить одиночный ход второго — тогда групповой откатывается весь.
-    assert!(scene.debug_select(members[1]));
-    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
-    assert!(scene.debug_select(members[0]));
-    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyZ);
+    // При повторном выделении группы выбирается НОВЫЙ одиночный приказ,
+    // а не старый групповой, даже когда отпечатки необратимых событий равны.
+    chord(&mut scene, KeyCode::ControlLeft, KeyCode::KeyA);
+    let modifier = if cfg!(target_os = "macos") {
+        KeyCode::SuperLeft
+    } else {
+        KeyCode::ControlLeft
+    };
+    chord(&mut scene, modifier, KeyCode::KeyZ);
+    assert_eq!(
+        members
+            .iter()
+            .map(|&b| scene.body(b).hex)
+            .collect::<Vec<_>>(),
+        after_group
+    );
+    chord(&mut scene, modifier, KeyCode::KeyZ);
     let after: Vec<usize> = members.iter().map(|&b| scene.body(b).hex).collect();
     assert_eq!(after, before, "групповой ход откатился весь");
     set_test_flag(crate::core::config::YOLO_UNDO_MOVE_KEY, None);

@@ -205,6 +205,9 @@ impl GameScene {
     /// слота оставил бы её в ЧУЖОМ теле, а [`Self::update_cursor_pick`] (предикат ④) перестал бы
     /// его ловить ⇒ гасится как кнопка «глаза» ([`Camera::detach_from_person`]).
     pub(in crate::level::scene) fn forget_body_number(&mut self, number: usize) {
+        if let Some((_, gathered)) = &mut self.world.exit_gathering {
+            gathered.remove(&number);
+        }
         self.outbox.forget(number);
         self.debug.forget(number);
         self.turn.forget(number);

@@ -10,6 +10,39 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn carried_squad(&self) -> Squad {
         let mut squad = self.world.squad.clone();
+        // Сейв/мод может привести бойца прямо в реестр команды, минуя add_hero.
+        // Сохраняем порядок известных бойцов, но везём фактический живой состав.
+        let mut live: BTreeMap<_, _> = self
+            .player_squad_people()
+            .filter(|(_, body)| !body.is_gone())
+            .collect();
+        squad.members.retain_mut(|member| {
+            if let Some(number) = member.body {
+                live.get(&number)
+                    .is_some_and(|body| body.sys_name == member.person)
+                    && live.remove(&number).is_some()
+            } else {
+                // Скриптовое disappear не равно увольнению: такой боец остаётся
+                // членом отряда. Если тело уже вернулось, привязываем его снова.
+                if let Some((&number, _)) =
+                    live.iter().find(|(_, body)| body.sys_name == member.person)
+                {
+                    live.remove(&number);
+                    member.body = Some(number);
+                }
+                true
+            }
+        });
+        squad
+            .members
+            .extend(live.into_iter().map(|(number, body)| squad::SquadMember {
+                person: body.sys_name.clone(),
+                label: String::new(),
+                items: Vec::new(),
+                gait: body.gait,
+                stance: body.stance,
+                body: Some(number),
+            }));
         squad.adopt_poses(
             self.squad_body_indices()
                 .map(|number| {
@@ -263,16 +296,17 @@ impl GameScene {
     /// отряда) ворота пропускают ([`Self::player_body`]).
     pub(in crate::level::scene) fn join_refusal(
         &self,
+        candidate: &str,
         candidate_rank: i32,
         candidate_cannot_dismiss: bool,
     ) -> Option<&'static str> {
         let mut total = 0usize;
-        let mut same_kind = 0usize;
+        let mut dismissible = 0usize;
         // Обход реестра маской `(0x100, 4, 0x3B0000)` — `{ДИЗ 0x5C6504}` `push 0x3b0000 / push 4 / push 0x100`, см. [`Self::player_squad_people`]. Счётчики прежние: `v3` растёт ДО любого отбора (`{ДИЗ 0x5C672D: inc ebx}`), `v2` — только у тел с тем же байтом `+108`.
         for (_, placement) in self.player_squad_people() {
             total += 1;
-            if placement.cannot_dismiss == candidate_cannot_dismiss {
-                same_kind += 1;
+            if !placement.cannot_dismiss {
+                dismissible += 1;
             }
         }
         // {РЕШ YOLO «Отряд больше шести»} предел «5 на категорию» и «всего 8» заменяются одним: не больше, чем героев в игре ([`squad::YOLO_SQUAD_MAX`]). Без опции — оригинал, ниже.
@@ -282,13 +316,17 @@ impl GameScene {
             }
             return self.rank_refusal(candidate_rank);
         }
-        // `cmovne ecx, edx`: категория НЕнулевая → 5. Байт `+108` = `!cannot_dismiss`, поэтому «ненулевая» читается как «бойца можно выгнать».
-        let kind_limit = if candidate_cannot_dismiss {
-            squad::SQUAD_LIMIT
-        } else {
-            squad::SQUAD_KIND_LIMIT
-        };
-        if same_kind >= kind_limit || total >= squad::SQUAD_LIMIT {
+        // Выключатель не увольняет уже принятых. Но из шести (в том числе после
+        // увольнения лишних) снова сделать семь обычным наймом нельзя.
+        // Штатное исключение — неувольняемые сюжетные гости ВЗ в обычном отряде.
+        let mission_guest = candidate_cannot_dismiss
+            && matches!(candidate, "mortimer" | "morgan")
+            && self.level.assets.game() == crate::core::game_dir::GameKind::PowerOfLaw;
+        if total >= squad::SQUAD_LIMIT
+            || dismissible > squad::SQUAD_KIND_LIMIT
+            || (!mission_guest
+                && (total >= squad::NORMAL_RECRUIT_LIMIT || dismissible >= squad::SQUAD_KIND_LIMIT))
+        {
             return Some("gqs_can_not_add_hero");
         }
         self.rank_refusal(candidate_rank)
@@ -311,9 +349,19 @@ impl GameScene {
         crate::core::yolo::flag(crate::core::config::BIG_SQUAD_KEY)
     }
 
-    /// Клавиши `squad_columns_show` («+») и `squad_columns_hide` («−»): показать или свернуть столбики аватарок сверх шести. Без опции инертны.
+    /// Уже принятый большой отряд продолжает работать независимо от разрешения вербовки.
+    pub(in crate::level::scene) fn supports_large_squad(&self) -> bool {
+        self.big_squad()
+            || self
+                .player_squad_people()
+                .filter(|(_, body)| !body.is_gone())
+                .nth(squad::NORMAL_RECRUIT_LIMIT)
+                .is_some()
+    }
+
+    /// Клавиши `squad_columns_show` («+») и `squad_columns_hide` («−»): показать или свернуть столбики аватарок.
     pub(in crate::level::scene) fn set_squad_columns_folded(&mut self, folded: bool) {
-        if !self.big_squad() {
+        if !self.supports_large_squad() {
             return;
         }
         if let Some(hud) = self.ui.hud.as_mut() {

@@ -57,6 +57,8 @@ pub struct MenuScene {
     pub(super) screen_notes: Vec<String>,
     /// ≙ два амбиент-члена оболочки меню (`External+0x0C` noise.txt, `External+0x28` thunder.txt) и тикер — слот 2 `External` (`sub_47A7A0` → `sub_47B430` на обоих). Грузится в [`MenuScene::open`] рядом с темой `MAINMENU` (первые строки ctor'а `sub_477860`), тикает в [`MenuScene::tick`]; без данных — тишина.
     pub(super) ambient: MenuAmbient,
+    desired_theme: Option<&'static str>,
+    themes_on: bool,
     /// Строка-ссылка порта на GitHub внизу `MainMenu` ({ОТСТ добавка порта}, [`super::port_link`]).
     pub(super) port_link: super::port_link::PortLink,
     /// Строка версии оригинала «Ver. …» в левом нижнем углу ≙ виджет `version` `MenuMgr` (`sub_477CF0`, [`super::version_line`]); у ремастера и без номера — `None`.
@@ -160,6 +162,8 @@ impl MenuScene {
             saveload: None,
             screen_notes: Vec::new(),
             ambient: MenuAmbient::silent(),
+            desired_theme: None,
+            themes_on: crate::core::config::registry_flag("system.sound.themes"),
             port_link: Default::default(),
             version_line: None,
             dirty: true,
@@ -181,11 +185,28 @@ impl MenuScene {
         // ≙ `sub_47A8D0` из конструктора оболочки (`sub_477860`): блок `"MAINMENU"` из `interface.seng` (`sounds/themes/nightcity.ogg`, `repeat`).
         // Оригинал строит оболочку ЗАНОВО при каждом возврате (`sub_47A690` → `operator new` + `sub_477860`), а `MenuScene::open("MainMenu")` зовётся на тех же краях — boot (`app.rs::route_scene`) и выход с уровня (`level/scene.rs`). Подформы тему не трогают: `MenuMgr+0x60` внутри жизни меню не обнуляется. Без звука — тихий пропуск (`Sound::with` = None).
         if scene.active == "MainMenu" {
-            crate::sound_with(|sound| {
-                sound.play_theme(MENU_THEME);
-            });
+            scene.set_menu_theme(Some(MENU_THEME));
         }
         scene
+    }
+
+    fn set_menu_theme(&mut self, theme: Option<&'static str>) {
+        self.desired_theme = theme;
+        self.sync_menu_theme(true);
+    }
+
+    fn sync_menu_theme(&mut self, force: bool) {
+        let enabled = crate::core::config::registry_flag("system.sound.themes");
+        if force || enabled != self.themes_on {
+            self.themes_on = enabled;
+            crate::sound_with(|sound| {
+                if let Some(theme) = self.desired_theme.filter(|_| enabled) {
+                    sound.play_theme(theme);
+                } else {
+                    sound.stop_theme();
+                }
+            });
+        }
     }
 
     /// Включить/выключить принудительную пересборку холста на каждом кадре ([`Self::always_rebuild`]).
@@ -357,11 +378,9 @@ impl MenuScene {
 
         // ≙ слот 17 `CreditsMenu` (`sub_477050`): показ (аргумент 1) создаёт сессию и играет блок `"CREDITS"` из `interface.seng` (title01.ogg), вытесняя MAINMENU (у muffle одна тема); скрытие (0) уничтожает сессию. MAINMENU не возобновляется (`MenuMgr+0x60` не обнуляется), меню молчит до перестройки оболочки `{ВЫВ по ДИЗ}`.
         if name == "CreditsMenu" {
-            crate::sound_with(|sound| {
-                sound.play_theme(CREDITS_THEME);
-            });
+            self.set_menu_theme(Some(CREDITS_THEME));
         } else if leaving_credits {
-            crate::sound_with(|sound| sound.stop_theme());
+            self.set_menu_theme(None);
         }
         self.previous_active = name;
     }
@@ -641,6 +660,7 @@ impl Scene for MenuScene {
             self.dirty = true;
             return SceneCmd::Redraw;
         }
+        self.sync_menu_theme(false);
         // Новый кадр декорации-ролика меняет холст; тик без нового кадра (клип ~15 к/с при ~100 тиках/с) — нет.
         for video in &mut self.videos {
             if video.tick(dt) {

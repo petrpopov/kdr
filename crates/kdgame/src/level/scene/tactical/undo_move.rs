@@ -50,6 +50,8 @@ pub(in crate::level::scene) struct MoveUndo {
     pub(in crate::level::scene) gait: movepoints::Gait,
     /// Номер группового приказа: снимки с одним номером откатываются вместе.
     pub(in crate::level::scene) group: Option<u32>,
+    /// Порядок принятых приказов, независимый от границы необратимых событий.
+    pub(in crate::level::scene) order: u64,
     /// Состав группового приказа (все тела со снимком этого номера): откат — всё или ничего, у каждого из них снимок приказа обязан быть верхним.
     pub(in crate::level::scene) group_bodies: Vec<usize>,
 }
@@ -104,13 +106,14 @@ impl GameScene {
             stance: placement.stance,
             gait: placement.gait,
             group: None,
+            order: 0,
             group_bodies: Vec::new(),
         })
     }
 
     /// Сшить верхние снимки отмены тел `bodies` в один групповой приказ (YOLO «группа отряда»): отмена откатывает их одной записью.
     pub(in crate::level::scene) fn tag_group_undo(&mut self, bodies: &[usize]) {
-        if bodies.len() < 2 {
+        if bodies.len() < 2 || !yolo_on(crate::core::config::YOLO_UNDO_MOVE_KEY) {
             return;
         }
         self.turn.move_undo_group_seq += 1;
@@ -123,6 +126,7 @@ impl GameScene {
                 .and_then(|stack| stack.last_mut())
             {
                 top.group = Some(id);
+                top.order = self.turn.move_undo_order_seq;
                 top.group_bodies = bodies.to_vec();
             }
         }
@@ -131,6 +135,8 @@ impl GameScene {
     /// Приказ принят и ходьба пошла: снимок встаёт в стопку, отпечаток необратимого берётся ТЕПЕРЬ (старт ходьбы сам пишет `walk_start` -- обратимое).
     pub(in crate::level::scene) fn push_move_undo(&mut self, mut snapshot: MoveUndo) {
         snapshot.epoch = self.bus.irreversible_events;
+        self.turn.move_undo_order_seq += 1;
+        snapshot.order = self.turn.move_undo_order_seq;
         let stack = self.turn.move_undo.entry(snapshot.body).or_default();
         let depth = crate::core::tuning::tuning().tactical.undo_depth;
         // `>=` и срез, а не `== → remove(0)`: глубину можно уменьшить на ходу (`tuning reload`).
@@ -193,7 +199,7 @@ impl GameScene {
         }
         let body = match self.world.selected {
             Some(body) => body,
-            // При группе -- член группы с самым свежим снимком; при равном отпечатке групповой снимок новее одиночного. {ВЫВ решение порта}
+            // При группе — последний принятый приказ, включая более свежий одиночный.
             None => match self
                 .world
                 .group
@@ -201,7 +207,7 @@ impl GameScene {
                 .copied()
                 .filter_map(|body| {
                     let top = self.turn.move_undo.get(&body)?.last()?;
-                    Some((body, (top.epoch, top.group)))
+                    Some((body, top.order))
                 })
                 .max_by_key(|&(_, key)| key)
             {

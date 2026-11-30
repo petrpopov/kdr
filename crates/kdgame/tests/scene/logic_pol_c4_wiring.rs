@@ -650,6 +650,7 @@ fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
 #[test]
 fn big_squad_option_lets_the_whole_crowd_in_and_gives_each_a_panel() {
     use kdgame::core::{config::BIG_SQUAD_KEY, yolo};
+    use kdgame::logic::pol::world::ScriptWorld;
     let base = game_dir();
     runtime::reset();
     campaign::reset();
@@ -666,19 +667,37 @@ fn big_squad_option_lets_the_whole_crowd_in_and_gives_each_a_panel() {
     yolo::set_thread_flag(BIG_SQUAD_KEY, Some(true));
     run_frames_answering(&mut scene, 120, true);
     let after = squad_bodies(&scene);
-    let monitors = scene.debug_hud_monitor_bodies();
-    yolo::set_thread_flag(BIG_SQUAD_KEY, None);
-    kdgame::logic::squad::roster::reset();
     assert_eq!(
         after.len(),
         9,
         "игрок плюс восемь кандидатов; стало {after:?}"
     );
-    assert_eq!(
-        monitors.len(),
-        9,
-        "у каждого бойца своя панель: {monitors:?}"
-    );
+    assert_eq!(scene.debug_hud_monitor_bodies().len(), 9);
+
+    yolo::set_thread_flag(BIG_SQUAD_KEY, Some(false));
+    let panels = scene.debug_hud_monitor_bodies();
+    assert_eq!(panels.len(), 9, "выключение не скрывает бойцов: {panels:?}");
+    kdgame::testkit::press_key(&mut scene, KeyCode::Digit9);
+    assert_eq!(scene.debug_snapshot().selected, Some(panels[8]));
+
+    let dismissed = ["downpeople_b", "downpeople", "gaper"];
+    for name in dismissed {
+        assert!(scene.squad_remove(name), "{name} должен уйти");
+        assert!(
+            !scene.squad_add(name),
+            "{name} не должен вернуться без галки"
+        );
+    }
+    assert_eq!(squad_bodies(&scene).len(), 6);
+    assert_eq!(scene.debug_hud_monitor_bodies().len(), 6);
+
+    yolo::set_thread_flag(BIG_SQUAD_KEY, Some(true));
+    for name in dismissed {
+        assert!(scene.squad_add(name), "{name} должен вернуться с галкой");
+    }
+    assert_eq!(scene.debug_hud_monitor_bodies().len(), 9);
+    yolo::set_thread_flag(BIG_SQUAD_KEY, None);
+    kdgame::logic::squad::roster::reset();
 }
 
 /// Аватарка бойца, вступившего ПОСЛЕ загрузки уровня: `job` на `china_town` `{ДАН}`, тройка

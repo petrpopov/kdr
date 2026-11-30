@@ -1292,7 +1292,7 @@ fn a_dead_vehicle_plays_its_death_effect_blasts_its_neighbour_and_drops_the_crew
 /// Скриптовый ПЕРЕЕЗД носителя (`disappear`+`spawnz` одним прогоном, как `_bus_turn.act` возит трамваи) УНОСИТ экипаж с собой: пассажиры ждут новый корпус ([`RespawnCrew`]) и садятся в него же, оставаясь запаркованными — боец «едет» (раньше трамвай уезжал и высаживал хакера там, где он садился). Пара трамвая честная: `city_bus_02` → `city_bus_02a`, обе строки china_town с ПУСТОЙ фазой (spawnz больше никого не пересоздаёт — jeep стоит фазой 0).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn a_respawned_carrier_picks_up_the_vanished_crew() {
+fn a_respawned_carrier_picks_up_only_its_own_vanished_crew() {
     // Трамвай ремастера — враг (`team=enemy`); сесть в него даёт только YOLO.
     set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, Some(true));
     let base = game_dir();
@@ -1305,7 +1305,7 @@ fn a_respawned_carrier_picks_up_the_vanished_crew() {
     crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
         vec![(
             "bus.act".to_owned(),
-            b"strigger bus_spawn = context(china_town,0) : spawnz(city_bus_02).\n".to_vec(),
+            b"strigger bus_spawn = context(china_town,0) : spawnz(city_bus_02) & spawnz(city_bus_02_2).\n".to_vec(),
         )],
     ));
     pin_level_rng("china_town");
@@ -1317,9 +1317,9 @@ fn a_respawned_carrier_picks_up_the_vanished_crew() {
 
     let bus = scene
         .bodies()
-        .find(|(_, placement)| placement.sys_name == "city_bus_02")
+        .find(|(_, placement)| placement.sys_name == "city_bus_02_2")
         .map(|(number, _)| number)
-        .expect("акт поставил трамвай city_bus_02");
+        .expect("акт поставил второй вагон");
     let beside = a_free_cell_beside(&scene, bus, 0);
     let moru = a_player_mechanic(&mut scene, beside);
     assert!(scene.debug_board_carrier(bus, moru));
@@ -1328,6 +1328,7 @@ fn a_respawned_carrier_picks_up_the_vanished_crew() {
     // Скриптовый переезд трамвая: исчез — появился, тем же прогоном (стриггер-очередь обходим: оба глагола напрямую, как их исполняет один ParallelAct акта).
     use crate::logic::pol::world::ScriptWorld as _;
     assert_eq!(scene.disappear("city_bus_02"), 1);
+    assert_eq!(scene.disappear("city_bus_02_2"), 1);
     // Разрыв листьев «в разных кадрах» (как живая очередь могла бы разнести start/update): полсекунды тиков — фолбэк-дедлайн (2 с) ещё НЕ наступил, экипаж обязан ждать.
     tick_china_town(&mut scene, 30);
     assert_eq!(
@@ -1343,13 +1344,19 @@ fn a_respawned_carrier_picks_up_the_vanished_crew() {
     assert_eq!(
         scene.spawn_by_sys_id("city_bus_02a"),
         1,
-        "наследник маршрута встал"
+        "первый вагон приехал раньше"
     );
+    assert_eq!(
+        scene.debug_body_carrier(moru),
+        None,
+        "чужой вагон не подбирает пассажира"
+    );
+    assert_eq!(scene.spawn_by_sys_id("city_bus_02_2a"), 1);
     let heir = scene
         .bodies()
-        .find(|(_, placement)| placement.sys_name == "city_bus_02a")
+        .find(|(_, placement)| placement.sys_name == "city_bus_02_2a")
         .map(|(number, _)| number)
-        .expect("spawnz поставил city_bus_02a");
+        .expect("spawnz поставил продолжение второго вагона");
 
     assert_eq!(
         scene.debug_body_carrier(moru),
@@ -1801,6 +1808,50 @@ fn with_the_yolo_flag_the_tram_takes_the_squad_aboard() {
         Some(registry::TEAM_PLAYER_SQUAD),
         "трамвай принял сторону севшего, как ничейный"
     );
+    set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, None);
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn passengers_of_the_second_tram_stay_with_it_through_both_stops() {
+    set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, Some(true));
+    let (mut scene, _, passenger) = china_town_with_a_scripted_tram().expect("Китайский квартал");
+    let body_named = |scene: &GameScene, name| {
+        scene
+            .bodies()
+            .find(|(_, body)| body.sys_name == name && !body.is_gone())
+            .unwrap_or_else(|| panic!("нет корпуса {name}"))
+            .0
+    };
+    assert_eq!(scene.spawn_by_sys_id("city_bus_02_2"), 1);
+    let second = body_named(&scene, "city_bus_02_2");
+    assert!(scene.debug_board_carrier(second, passenger));
+
+    for (first, second, next_first, next_second) in [
+        (
+            "city_bus_02",
+            "city_bus_02_2",
+            "city_bus_02a",
+            "city_bus_02_2a",
+        ),
+        (
+            "city_bus_02a",
+            "city_bus_02_2a",
+            "city_bus_02b",
+            "city_bus_02_2b",
+        ),
+    ] {
+        assert_eq!(scene.disappear(first), 1);
+        assert_eq!(scene.disappear(second), 1);
+        assert_eq!(scene.spawn_by_sys_id(next_first), 1);
+        assert_eq!(scene.debug_crew_count(body_named(&scene, next_first)), 0);
+        assert_eq!(scene.spawn_by_sys_id(next_second), 1);
+        assert_eq!(
+            scene.debug_body_carrier(passenger),
+            Some(body_named(&scene, next_second)),
+            "пассажир едет только во втором вагоне"
+        );
+    }
     set_test_flag(crate::core::config::YOLO_BOARD_TRAMS_KEY, None);
 }
 

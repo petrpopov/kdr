@@ -8,6 +8,14 @@ use crate::level::scene::*;
 use crate::logic::transport_carry::{self, Candidate, Rules, Verdict};
 use crate::logic::vehicle_memory;
 
+struct TransportCheck<'a> {
+    number: usize,
+    name: &'a str,
+    relevant: bool,
+    on_exit: bool,
+    verdict: Verdict,
+}
+
 impl GameScene {
     /// Что везём в этой игре: машины — у доремастера всегда (`{ДИЗ 0x55A360}`), у 1.64 по галке;
     /// роботов — только по галке.
@@ -20,11 +28,69 @@ impl GameScene {
         }
     }
 
-    /// Номера техники, которая уедет с отрядом через участок `slot` внутри эпизода.
-    /// `None` запрещает перенос: уход скриптом или смена эпизода.
-    /// Каждое решение, кроме «перенос выключен», пишется в журнал с причиной.
-    #[must_use]
-    pub(in crate::level::scene) fn transport_to_carry(&self, slot: Option<u8>) -> Vec<usize> {
+    /// Машины с пассажирами отряда, для которых нужна вся площадка, не только центр.
+    pub(in crate::level::scene) fn crewed_vehicle_footprints(&self) -> Vec<(usize, Vec<usize>)> {
+        let Some(grid) = self
+            .world
+            .grid
+            .as_ref()
+            .filter(|_| self.transport_rules().vehicles)
+        else {
+            return Vec::new();
+        };
+        self.world
+            .entities
+            .walk(
+                registry::KIND_VEHICLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .filter_map(|(_, entry)| {
+                let body = entry.payload();
+                let placement = body.placement();
+                (body.player_aboard > 0
+                    && placement.is_tech
+                    && !placement.is_robot
+                    && !placement.is_gone())
+                .then(|| {
+                    (
+                        placement.hex,
+                        spawn_runtime::footprint_hexes(
+                            grid,
+                            placement.hex,
+                            placement.footprint_rings,
+                        ),
+                    )
+                })
+            })
+            .collect()
+    }
+
+    pub(in crate::level::scene) fn transport_exit_warning(
+        &self,
+        slot: u8,
+        carry_slot: Option<u8>,
+        destination: &str,
+    ) -> Option<String> {
+        let checks = self.transport_checks(Some(slot));
+        let mut waiting_at_exit = checks.iter().filter(|check| {
+            check.on_exit && matches!(check.verdict, Verdict::Carried | Verdict::NotWhollyOnExit)
+        });
+        if carry_slot.is_none() {
+            if waiting_at_exit.next().is_some() {
+                return Some(format!(
+                    "При смене эпизода техника не переедет. Перейти в {destination}?"
+                ));
+            }
+        } else if waiting_at_exit.any(|check| check.verdict == Verdict::NotWhollyOnExit) {
+            return Some(format!(
+                "Машина не помещается в зоне выхода. Оставить её и перейти в {destination} пешком?"
+            ));
+        }
+        None
+    }
+
+    fn transport_checks(&self, slot: Option<u8>) -> Vec<TransportCheck<'_>> {
         let rules = self.transport_rules();
         if !rules.vehicles && !rules.robots {
             return Vec::new();
@@ -34,7 +100,7 @@ impl GameScene {
         };
         let zone: Option<Vec<usize>> =
             slot.map(|slot| CrossingPoints::from_grid(grid).hexes(slot).to_vec());
-        let mut carried = Vec::new();
+        let mut checks = Vec::new();
         for (number, entry) in self.world.entities.walk(
             registry::KIND_VEHICLE,
             registry::ANY_TEAM,
@@ -56,20 +122,37 @@ impl GameScene {
                     placement.footprint_rings,
                 ),
             };
-            let verdict = transport_carry::verdict(&candidate, zone.as_deref(), rules);
+            checks.push(TransportCheck {
+                number,
+                name: &placement.sys_name,
+                relevant: candidate.ours || candidate.player_aboard > 0,
+                on_exit: zone
+                    .as_ref()
+                    .is_some_and(|zone| zone.contains(&candidate.hex)),
+                verdict: transport_carry::verdict(&candidate, zone.as_deref(), rules),
+            });
+        }
+        checks
+    }
+
+    /// Номера техники, которая уедет с отрядом через участок `slot` внутри эпизода.
+    /// `None` запрещает перенос: уход скриптом или смена эпизода.
+    #[must_use]
+    pub(in crate::level::scene) fn transport_to_carry(&self, slot: Option<u8>) -> Vec<usize> {
+        let mut carried = Vec::new();
+        for check in self.transport_checks(slot) {
             // Чужая и ничья техника без бойцов — обычное население, о ней журнал молчит.
-            let worth_a_line =
-                verdict != Verdict::OptionOff && (candidate.ours || candidate.player_aboard > 0);
-            if worth_a_line {
+            if check.verdict != Verdict::OptionOff && check.relevant {
                 eprintln!(
-                    "kdrport level {}: техника #{number} {} -- {}",
+                    "kdrport level {}: техника #{} {} -- {}",
                     self.level.name,
-                    placement.sys_name,
-                    verdict.reason()
+                    check.number,
+                    check.name,
+                    check.verdict.reason()
                 );
             }
-            if verdict == Verdict::Carried {
-                carried.push(number);
+            if check.verdict == Verdict::Carried {
+                carried.push(check.number);
             }
         }
         carried
