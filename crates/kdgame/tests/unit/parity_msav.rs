@@ -146,8 +146,7 @@ fn the_levels_dat_file_of_the_original_holds_one_small_msav_per_map() {
         assert!(archive.chunk("level_objects_data").is_some());
         assert!(archive.chunk("level_all_dead_list").is_some());
     }
-    // Каталог записан с ошибкой оригинала (`sub_524390` пишет 16 байт значения, `sub_524090` читает 4):
-    // карты названы не все. Название блока `china_town` читается чисто.
+    // Проверяем соответствие имени `china_town` и смещения в этом образце.
     assert!(
         image
             .named
