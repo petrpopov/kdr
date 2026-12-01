@@ -199,6 +199,14 @@ impl GameScene {
         // Предикат уже установил, что слот держит оружие, строку которого несёт таблица, поэтому поиск не провалится: он здесь за ценой, не за проверкой.
         let (weapon, _ammo) = Self::body_weapon(placement, &self.level.item_tables)?;
         let cost = weapon.mp_to_reload;
+        // Звук успешной перезарядки — колонка `weapons.txt:ammo_load_sound` (`_r`-записи паков).
+        // {ВЫВ} поле семантически и есть звук перезарядки; сайта проигрывания в разобранном
+        // корпусе нет (`sub_568A90` и AI `sub_5B6A90` зовут только перенос патронов), поэтому
+        // размещение — решение порта: один раз после состоявшегося переноса, в точке тела
+        // (позиционная группа `onetime`, как выстрел), у игрока и у AI, идущего тем же путём.
+        // Пустое поле — тишина; отказ/нулевой перенос до этой строки не доходят.
+        let reload_sound = weapon.ammo_load_sound.clone();
+        let at = placement.position;
         let balance = placement.current_mp.unwrap_or(0);
         if !carried::reload_affordable(balance, cost, self.world.combat.current) {
             eprintln!(
@@ -233,6 +241,13 @@ impl GameScene {
                 done.ammo, done.before, done.after
             ),
         );
+        if !reload_sound.is_empty() {
+            self.audio.sound.emit_at(
+                crate::logic::sound::GROUP_ONETIME,
+                &crate::logic::sound::variant_path(&reload_sound),
+                at,
+            );
+        }
         Some(done)
     }
 

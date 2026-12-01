@@ -176,11 +176,26 @@ impl PolRuntime {
                 })
                 .collect();
         }
-        self.registry.level = save.context_level.clone();
+        // Хвост реестра ВЗ (`zzz_vz_patches.act`) в старом сейве
+        // отсутствует: его условия построены при загрузке с нулевыми счётчиками и после тихой
+        // перезаписи остались бы ложными навсегда. Пересчитываем ТОЛЬКО новые узлы, а префикс
+        // возвращаем из сейва: старые состояния не трогаются, уведомлений нет, одноразовые
+        // триггеры не переигрываются. Уровень на время пересчёта пуст — `context(...)` хвоста
+        // получит фронт от [`Self::enter_level`], а не сработает молча при загрузке. {ВЫВ ПОРТА}
+        let saved_level = save.context_level.clone();
+        self.registry.level.clear();
         self.registry.phase = save.context_phase;
         self.registry.episode = save.context_episode;
         self.registry.heroes = save.heroes.clone();
         self.registry.corpses = save.corpses.clone();
+        if self.refresh_vz_tail && save.conditions.len() < self.registry.condition_count() {
+            let base_conditions = self.registry.conditions[..save.conditions.len()].to_vec();
+            self.registry.cond_init_all();
+            for (node, saved) in self.registry.conditions.iter_mut().zip(base_conditions) {
+                *node = saved;
+            }
+        }
+        self.registry.level = saved_level;
         // `sub_5C2A50`: сброс кампании `sub_5C2970` (журнал — `sub_5CBCF0`) до чтения ключей.
         self.journal.clear();
         self.journal.restore(

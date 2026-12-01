@@ -182,6 +182,11 @@ pub const HELP: &[Help] = &[
     h("port.yolo.hide_ai_brawl", Now, "Бои фракций без участия отряда проходят мгновенно."),
     h("port.yolo.implant_extraction", Now, ""),
     h("port.yolo.keep_vehicles", NextTransition, ""),
+    h(
+        "port.yolo.manual_story_exit",
+        Now,
+        "Финал проверенной миссии начинается после разговора с собеседником. Награды и переход остаются исходными.",
+    ),
     h("port.yolo.map_banner", Now, ""),
     h("port.yolo.map_banner_seconds", Now, ""),
     h("port.yolo.modern_explosions", Now, ""),

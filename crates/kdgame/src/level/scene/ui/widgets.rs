@@ -54,6 +54,22 @@ pub(in crate::level::scene) const HERO_TRAIT_WIDGETS: [&str; 8] = [
     "health",
 ];
 
+/// Виджеты НАЗВАНИЙ характеристик на листе персонажа (`InventoryScreen.txt`, тип `static`): подпись
+/// нарисована в фоне, виджет несёт только область. Пара «виджет → `sys_name` строки
+/// `traits_desc.txt`»: у `wisdom` строка называется `intelligence` (так её строит `sub_58AB80`:
+/// индекс `4` → `"intelligence"`, и только по ней `sub_58A6B0` находит
+/// `traits_desc.<имя>.desc` в `locale2.txt`).
+pub(in crate::level::scene) const HERO_TRAIT_PLACES: [(&str, &str); 8] = [
+    ("strength_place", "strength"),
+    ("dexterity_place", "dexterity"),
+    ("reaction_place", "reaction"),
+    ("accuracy_place", "accuracy"),
+    ("wisdom_place", "intelligence"),
+    ("mechanics_place", "mechanics"),
+    ("sight_place", "sight"),
+    ("health_place", "health"),
+];
+
 /// Виджеты ПРАВОЙ колонки листа (`max` + имя левой) — блок B плюс временная прибавка (`sub_589BE0`); имена из шипнутого `InventoryScreen.txt` {ДАН}. Кнопки leveluper'а — `<имя левой колонки>_flash_plus`/`_flash_minus`, разбираются в `Self::handle_screen_widget` по [`HERO_TRAIT_WIDGETS`], чтобы порядок индексов жил в одном списке.
 pub(in crate::level::scene) const HERO_MAX_TRAIT_WIDGETS: [&str; 8] = [
     "maxstrength",

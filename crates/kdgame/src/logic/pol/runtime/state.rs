@@ -9,6 +9,23 @@ use rayon::prelude::*;
 /// сейвов ложатся на прежние номера. Порядок и индексы актов менять нельзя (сейвы).
 pub const APPENDED_FILE: &str = "zzz_kdr_patches.act";
 
+/// Имя добавочного файла правок «Власти Закона». Тот же контракт хвоста, что у
+/// [`APPENDED_FILE`]: `zzz_vz_patches.act` сортируется после всех файлов ВЗ (`z_update_01.act`),
+/// поэтому старые сейвы ВЗ ложатся на префикс, а новые узлы остаются свежими.
+pub const VZ_APPENDED_FILE: &str = "zzz_vz_patches.act";
+
+/// Известные добавочные файлы правок, по игре. Список закрыт и привязан к [`Assets::game`]:
+/// чужой добавочный файл (например, `zzz_kdr_patches.act` в установке ВЗ) НЕ становится хвостом и
+/// меняет форму реестра — старый сейв к нему не применяется.
+fn is_appended_file(name: &str, game: crate::core::game_dir::GameKind) -> bool {
+    use crate::core::game_dir::GameKind;
+    match game {
+        GameKind::KdrRemaster => name == APPENDED_FILE,
+        GameKind::PowerOfLaw => name == VZ_APPENDED_FILE,
+        GameKind::PreRemaster18 | GameKind::Unknown => false,
+    }
+}
+
 impl PolRuntime {
     /// Разобрать все `Scripts/acts/*.act` и собрать реестр (≙ загрузка в конструкторе `Shell`, `sub_5C8420`).
     #[must_use]
@@ -36,11 +53,16 @@ impl PolRuntime {
             }
         }
         let mut files_found = files_found;
-        // Исправления данных КДР лежат во внешних файлах слоя `kdrport_update/kdr/Scripts/acts/` (полная
-        // замена `__sys.act` и добавочный `zzz_kdr_patches.act`, `docs/data-priority.md`). Добавочный
-        // файл сортируется последним: его узлы — хвост реестра. Форма реестра БЕЗ него запоминается,
-        // чтобы сейв, записанный до правки, ложился на прежние номера ([`PolRuntime::apply_save`]).
-        let has_appended = sources.iter().any(|(name, _)| name == APPENDED_FILE);
+        // Исправления данных лежат во внешних файлах слоя `kdrport_update/<игра>/Scripts/acts/`
+        // (КДР — полная замена `__sys.act` и добавочный `zzz_kdr_patches.act`; ВЗ — добавочный
+        // `zzz_vz_patches.act`, `docs/data-priority.md`). Добавочный файл сортируется последним: его
+        // узлы — хвост реестра. Форма реестра БЕЗ него запоминается, чтобы сейв, записанный до
+        // правки, ложился на прежние номера ([`PolRuntime::apply_save`]).
+        let game = assets.game();
+        let appended = sources
+            .iter()
+            .filter(|(name, _)| is_appended_file(name, game))
+            .count();
         // Разбор текста — в потоках, по файлу на задачу; каждый файл разбирается ОДИН раз и идёт и в «базовую» форму, и в полную.
         let scripts: Vec<(String, Script)> = sources
             .into_par_iter()
@@ -53,7 +75,7 @@ impl PolRuntime {
         let base_scripts: Vec<(String, Script)> = if non_empty {
             scripts
                 .iter()
-                .filter(|(name, _)| name != APPENDED_FILE)
+                .filter(|(name, _)| !is_appended_file(name, game))
                 .cloned()
                 .collect()
         } else {
@@ -80,11 +102,10 @@ impl PolRuntime {
             )
         });
         runtime.base_shape = base_shape;
-        // Счёт файлов — про поставку: добавочный файл правок в нём не участвует.
-        if has_appended {
-            runtime.stats.files_parsed -= 1;
-            files_found -= 1;
-        }
+        runtime.refresh_vz_tail = game == crate::core::game_dir::GameKind::PowerOfLaw && appended > 0;
+        // Счёт файлов — про поставку: добавочные файлы правок в нём не участвуют.
+        runtime.stats.files_parsed -= appended;
+        files_found -= appended;
         runtime.stats.files_found = files_found;
         runtime.data = data;
         runtime
@@ -152,6 +173,7 @@ impl PolRuntime {
             bring_pending: Vec::new(),
             talk_partner: None,
             base_shape: None,
+            refresh_vz_tail: false,
         }
     }
 
@@ -383,4 +405,23 @@ pub(super) fn file_name(logical: &str) -> String {
         .next()
         .unwrap_or(logical)
         .to_ascii_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::game_dir::GameKind;
+
+    /// Добавочный файл чужой игры не становится хвостом: иначе префикс старого сейва поехал бы.
+    #[test]
+    fn appended_patch_files_are_scoped_to_their_game() {
+        assert!(is_appended_file(APPENDED_FILE, GameKind::KdrRemaster));
+        assert!(!is_appended_file(APPENDED_FILE, GameKind::PowerOfLaw));
+        assert!(is_appended_file(VZ_APPENDED_FILE, GameKind::PowerOfLaw));
+        assert!(!is_appended_file(VZ_APPENDED_FILE, GameKind::KdrRemaster));
+        for game in [GameKind::PreRemaster18, GameKind::Unknown] {
+            assert!(!is_appended_file(APPENDED_FILE, game));
+            assert!(!is_appended_file(VZ_APPENDED_FILE, game));
+        }
+    }
 }

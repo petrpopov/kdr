@@ -124,6 +124,7 @@ impl GameScene {
                     let (width, height) = self.ui_canvas_i32();
                     if self.describe_slot_item_at(x, y, width, height)
                         || self.describe_commodity_at(x, y, width, height)
+                        || self.describe_trait_at(x, y, width, height)
                     {
                         return SceneCmd::Redraw;
                     }
@@ -248,6 +249,55 @@ impl GameScene {
         true
     }
 
+    /// ПКМ по НАЗВАНИЮ характеристики на листе персонажа — `sub_58A620`: слот 3 `InventoryFormImp3`
+    /// зовёт `sub_58A6B0(индекс)` → `sub_58AB80` (индекс → `sys_name` строки `traits_desc.txt`) →
+    /// текст `traits_desc.<имя>.desc` из `locale2.txt` → `sub_550390`/`sub_54F7A0` открывают то же
+    /// окно описания, что и карточка предмета. Имя характеристики нарисовано в фоне листа, поэтому
+    /// проверяется область виджета `*_place` ([`HERO_TRAIT_PLACES`]); ПКМ по предмету спрашивается
+    /// РАНЬШЕ и остаётся без изменений. `false` — точка не на названии.
+    pub(in crate::level::scene) fn describe_trait_at(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> bool {
+        if self.ui.screens.current_name() != Some("InventoryScreen") {
+            return false;
+        }
+        self.layout_in_game_screens(width, height);
+        let Some(screen) = self.ui.in_game_screens.get("InventoryScreen") else {
+            return false;
+        };
+        let (origin_x, origin_y) = screen.origin();
+        let mut trait_name = None;
+        for (widget, sys_name) in HERO_TRAIT_PLACES {
+            let Some(widget) = screen.widget(widget).filter(|widget| widget.visible) else {
+                continue;
+            };
+            let (left, top, right, bottom) = widget.region.bounds();
+            if x >= left + origin_x
+                && x < right + origin_x
+                && y >= top + origin_y
+                && y < bottom + origin_y
+            {
+                trait_name = Some(sys_name);
+                break;
+            }
+        }
+        let Some(sys_name) = trait_name else {
+            return false;
+        };
+        // Текст берётся ТОЛЬКО из оверлея: собственная колонка `traits_desc.txt` у оригинала мертва
+        // (`sub_58A6B0` открывает файл только проверить `sys_name`), промах — пустая строка.
+        let text = self
+            .level
+            .locale2()
+            .field_owned("traits_desc", sys_name, "desc");
+        self.open_trait_description(text);
+        true
+    }
+
     /// ≙ `sub_56E1A0` ветка `0x70DA60`: `sub_516A10(sub_538050(выбранный), 2047)` — АКТИВНЫЙ предмет любого класса, не «оружие в руках»; нет предмета (`nullptr`) — экран не открывается.
     pub(in crate::level::scene) fn describe_active_item(&mut self) {
         let Some(index) = self.world.selected else {
@@ -270,6 +320,7 @@ impl GameScene {
         if matches!(below, GameScreenState::Inventory | GameScreenState::Trade) {
             self.ui.description_return = Some(below);
             self.ui.description_item = Some(item);
+            self.ui.description_trait = None;
             self.ui.screens.open(GameScreenState::Description);
             return;
         }
@@ -278,6 +329,28 @@ impl GameScene {
             self.ui.description_return = None;
         }
         self.ui.description_item = Some(item);
+        self.ui.description_trait = None;
+        self.open_screen(GameScreenState::Description);
+    }
+
+    /// Открыть то же окно `DescriptionScreen` с ТЕКСТОМ характеристики ([`Self::describe_trait_at`]):
+    /// предмет при этом не показывается, возврат — экран под окном, как у карточки. ≙ `sub_58A620` →
+    /// `sub_550390` → `sub_54F7A0`: второй слой поверх листа персонажа, а не `Screens::show`-переход.
+    pub(in crate::level::scene) fn open_trait_description(&mut self, text: String) {
+        use crate::logic::screens::GameScreenState;
+        let below = self.ui.screens.current();
+        if matches!(below, GameScreenState::Inventory | GameScreenState::Trade) {
+            self.ui.description_return = Some(below);
+            self.ui.description_item = None;
+            self.ui.description_trait = Some(text);
+            self.ui.screens.open(GameScreenState::Description);
+            return;
+        }
+        if below != GameScreenState::Description {
+            self.ui.description_return = None;
+        }
+        self.ui.description_item = None;
+        self.ui.description_trait = Some(text);
         self.open_screen(GameScreenState::Description);
     }
 
@@ -288,6 +361,7 @@ impl GameScene {
         if self.ui.screens.current() != GameScreenState::Description {
             return false;
         }
+        self.ui.description_trait = None;
         match self.ui.description_return.take() {
             Some(below) => self.ui.screens.open(below),
             None => self.open_screen(GameScreenState::None),

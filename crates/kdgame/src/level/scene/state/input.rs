@@ -131,6 +131,8 @@ pub(in crate::level::scene) struct UiRoot {
     pub(in crate::level::scene) widget_sounds: crate::shell::scenes::WidgetSoundPlayer,
     /// Предмет, чью карточку показывает `DescriptionScreen`: `DescDlg` (`sub_54F8F0`) получает предмет аргументом и читает карточку из него, а не из «оружия в руках»; ставит открыватель ([`GameScene::open_description_of`]).
     pub(in crate::level::scene) description_item: Option<crate::logic::carried::Carried>,
+    /// Текст характеристики, который показывает `DescriptionScreen` вместо карточки предмета: ПКМ по названию на листе персонажа ([`GameScene::open_trait_description`]) ставит `traits_desc.<имя>.desc` из `locale2.txt`. Живёт ровно как окно; предмет и характеристика взаимоисключающие.
+    pub(in crate::level::scene) description_trait: Option<String>,
     /// Какой экран лежал ПОД окном описания (инвентарь или торговля), чтобы закрытие описания вернуло его, а не сбросило всё в HUD. {ВЫВОД ПОРТА}: `Screens::show` стека не имеет; открыватель `sub_550410` кладёт `DescDlg` вторым слоем формы поверх, и Esc `DescDlg` (`sub_54F770`) гасит только его.
     pub(in crate::level::scene) description_return: Option<crate::logic::screens::GameScreenState>,
     /// Какой экран лежал ПОД биографией героя (`HeroInfoScreen`), чтобы закрытие вернуло его. {ДИЗ} `sub_45E4C0`: биография — не `Screens::show`, а вложенный цикл `ModalLoop`: прячет братьев (лист персонажа), показывает себя, крутит ввод, по выходу возвращает братьям прежнюю видимость.

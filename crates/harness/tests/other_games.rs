@@ -156,6 +156,27 @@ const CASES: &[Case] = &[
         scenario: "vz/vz_game_stats_kill.kdr",
         checks: &[],
     },
+    // ВЗ: разговор запускает исходный финал ровно один раз после зачистки.
+    Case {
+        name: "power_of_law_mayor_waits_for_a_player_talk",
+        game: VZ_DIR,
+        scenario: "vz/vz_manual_story_exit_west.kdr",
+        checks: &[
+            Check::Count("on_talk(mayor) -- разговор", 1, "разговор с мэром"),
+            Check::Count("trigger gigamarket_end fired", 1, "финал Гигамаркета"),
+            Check::Count("act level(suburb)", 1, "переход в пригород"),
+        ],
+    },
+    Case {
+        name: "power_of_law_silvio_waits_for_a_player_talk",
+        game: VZ_DIR,
+        scenario: "vz/vz_manual_story_exit_hover.kdr",
+        checks: &[
+            Check::Count("on_talk(silvio) -- разговор", 1, "разговор с Сильвио"),
+            Check::Count("trigger silvio_surrender_trigger fired", 1, "финал Тотализатора"),
+            Check::Count("act level(pd_5floor_ua)", 1, "переход в полицейское управление"),
+        ],
+    },
     // YOLO «статистика игры» на данных 1.8: человек и робот (`tech.txt` 1.8, `type = robot`) идут в свои группы.
     Case {
         name: "preremaster_game_stats_count_a_human_and_a_robot",

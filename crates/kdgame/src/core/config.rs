@@ -180,6 +180,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`YOLO_PEACE_HIDE_MOVE_COST_KEY`] — YOLO: вне боя ходовой курсор не подписывает цену хода в ОД (`0`: подписывает, как в оригинале);
 /// * [`YOLO_HIDE_AI_BRAWL_KEY`] — YOLO: в ходе ИИ действия, где отряд не участвует (ИИ против ИИ), проигрываются мгновенно и без камеры (`0`: показываются, как в оригинале);
 /// * [`YOLO_QUIET_QUESTS_KEY`] — YOLO: квестовый разговор по щелчку на персонаже идёт без реплик, в ленту пишется строка о квесте (`0`: реплики показываются, как в оригинале);
+/// * [`YOLO_MANUAL_STORY_EXIT_KEY`] — YOLO: проверенный финал ВЗ начинается после подхода и разговора с собеседником, а не сам по условию (`0`: как в оригинале; действует только на две проверенные пары);
 /// * [`YOLO_SKIP_CUTSCENES_KEY`] — YOLO: Esc во время катсцены `sscene` проматывает её до конца с тем же исходом (`0`: Esc в катсцене только закрывает реплику, как в оригинале);
 /// * [`YOLO_CLOSE_OPEN_DOORS_KEY`] — YOLO: щелчок «использовать» по створке открытой двери закрывает её (`0`: над открытой дверью курсор-стрелка, щелчок ничего не делает, как в оригинале);
 /// * [`YOLO_OPEN_DOORS_ON_WAY_KEY`] — YOLO: щелчок по объекту за закрытыми дверями ведёт бойца открывать двери на пути (`0`: «Вне пределов досягаемости», как в оригинале);
@@ -245,6 +246,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (YOLO_HIDE_AI_BRAWL_KEY, Setting::Int(0)),
     (YOLO_SKIP_CUTSCENES_KEY, Setting::Int(0)),
     (YOLO_QUIET_QUESTS_KEY, Setting::Int(0)),
+    (YOLO_MANUAL_STORY_EXIT_KEY, Setting::Int(0)),
     (YOLO_CLOSE_OPEN_DOORS_KEY, Setting::Int(0)),
     (YOLO_OPEN_DOORS_ON_WAY_KEY, Setting::Int(0)),
     (YOLO_BUY_TO_BACKPACK_KEY, Setting::Int(0)),
@@ -409,6 +411,10 @@ pub const YOLO_PEACE_HIDE_MOVE_COST_KEY: &str = "port.yolo.peace_hide_move_cost"
 pub const YOLO_HIDE_AI_BRAWL_KEY: &str = "port.yolo.hide_ai_brawl";
 /// Ключ порта: YOLO «квесты без разговоров», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и [`crate::logic::pol::quiet_talk`].
 pub const YOLO_QUIET_QUESTS_KEY: &str = "port.yolo.quiet_quests";
+/// Ключ порта: YOLO «финал миссии по разговору» — проверенный сюжетный финал ВЗ начинается после
+/// подхода и разговора с собеседником, см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и
+/// [`crate::logic::pol::story_exit`].
+pub const YOLO_MANUAL_STORY_EXIT_KEY: &str = "port.yolo.manual_story_exit";
 /// Ключ порта: YOLO «проматывать катсцены», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::start_cutscene_skip`.
 pub const YOLO_SKIP_CUTSCENES_KEY: &str = "port.yolo.skip_cutscenes";
 /// Ключ порта: YOLO «закрывать открытые двери щелчком», см. [`crate::core::yolo::flag`], [`PORT_DEFAULTS`] и `GameScene::open_door_refuses_use`.

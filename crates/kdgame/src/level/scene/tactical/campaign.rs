@@ -24,7 +24,11 @@ impl GameScene {
             "kdrport pol: entering level {level} episode {episode:?} phase {phase} with {} hero(es): {heroes:?}",
             heroes.len(),
         );
-        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
+        // YOLO «финал миссии по разговору»: подписи эффективных файлов проверяются ДО объявления
+        // уровня — первый передний фронт условия обязан уже видеть, можно ли его откладывать.
+        let assets = std::rc::Rc::clone(&self.level.assets);
+        crate::logic::pol::runtime::with(&assets, |campaign| {
+            campaign.prepare_story_exits(&assets);
             campaign.enter_level_in_episode(&level, episode, phase, &heroes);
         });
         // ≙ событие 1 наблюдателя спавнера (`UsualLevelEnter` `sub_5107C0`, `{ДИЗ 0x54E267}`): пул новостей перечитывается из news.txt по (episode, phase) кампании (`sub_52E960`→`sub_52EC30`). Без этого J на старте уровня показывал пустой лист — порт наполнял пул только актами add_news, которых в стартовых скриптах нет.
@@ -55,6 +59,10 @@ impl GameScene {
 
     /// Один кадр планировщика актов кампании ≙ `sub_5C27D0`, который ведёт покадровый апдейт оригинала; `dt` — та же реальная дельта, что взяли остальные активности кадра.
     pub(in crate::level::scene) fn pump_campaign(&mut self, dt: f32) {
+        // YOLO «финал миссии по разговору»: сверить ожидание с живым миром ДО тика очереди —
+        // исходный запуск и снятие ожидания должны попасть в этот же кадр. Вне `with` ниже:
+        // сверка берёт кампанию своим заёмом.
+        self.reconcile_story_exits();
         // `self.level.assets` — `Rc`, а замыканию ниже нужен свободный `self`: клонируем ручку, чтобы заём `self` кончился до того, как `with` возьмёт свой.
         let assets = std::rc::Rc::clone(&self.level.assets);
         crate::logic::pol::runtime::with(&assets, |campaign| {

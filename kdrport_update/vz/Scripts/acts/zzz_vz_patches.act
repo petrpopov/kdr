@@ -1,0 +1,25 @@
+// VZ data patches: appended tail. Sorted after every campaign file, so old save indices stay a prefix.
+// {DAN} gardens_action_a2 / gardens_help_a2 from BrainRipper v7 (third dialogue branch: no Bik-14).
+// {DAN} mark_un payments mirror money_trust_robot / money_add_trust_robot (two separate rules).
+
+strigger gardens_action_a2 = context(gardens) & nturns=2 & (law>=10 & (hero(charly) & nohero(bik14)))&f_b_fin=0 : gardens_help_a2.
+
+gardens_help_a2 = sscene(
+			spawnz(ultraops) & spawnz(ultraops_1)
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_e_0))			//"Это ликвидатор а16-32, прибыли в сектор под командование агента Чарли!"
+			& (camfocus(player) & say(player,player_law_e_0))				//"Агент Чарли???"
+			& (camfocus(charly) & say(charly,charly_law_e_0))				//"Катрин, я хочу тебе кое в чём признаться."
+			& (camfocus(charly) & say(charly,chalry_law_e_1))				//"Я - агент службы внутренней безопасности. Я была включена в твой отряд для наблюдения за работой патрулей в Нижнем, и видишь, дошла с тобой до конца.Это я вызывала всё время Ликвидаторов нам на подмогу, агенты внутренней службы имеют право!"
+			& (camfocus(player) & say(player,player_law_e_2))				//"Так всё это время ты шпионила за нами??"
+			& (camfocus(charly) & say(charly,chalry_law_e_2))				//"Это моя работа, сама видела как бывает. Возьми хотя бы тех же предателей в полицейском управлении. Внедриться в твой отряд - это был идеальный план. Благодаря этому мы уничтожили целое гнездо социально опасных элементов служащих в полиции. Пойми, по другому нельзя было. Закон один, для всех!"
+			& (camfocus(player) & say(player,player_law_e_3))				//"Хорошо, чарли... Это надеюсь настоящее имя??? Как бы там ни было, мы многое вместе прошли. Поэтому хрен с ним, что ты такая, главное что хакер неплохой!! Давай командуй своим бугаям, пущай разносят здесь всё к чертям!!!"
+			& (camfocus(charly) & say(charly,chalry_law_e_3))				//"Ты роличный полицейский Кэти, я сделала правильный выбор когда пошла к тебе в команду. Я знаю, ты хотела служить в элитном отряде, я думаю в управлении тебя ждёт сюрприз, когда вернёшься после миссии"
+			& (camfocus(player) & say(player,player_law_e_4))				//"Неужели я попаду во вновь комплектуемое Звено-14?"
+			& (camfocus(charly) & say(charly,chalry_law_e_4))				//"Ха - это Звено 14-то спец. подразделение??? Это напыщенные попугаи, кэти, когда ты придешь к нам, ты узнаешь что такое НАСТОЯЩИЕ спец. подразделения... Мы творим историю Кэти. И ты теперь тоже... С повышением, сестрёнка... Но поговорим мы об этом подробней в управлении а сейчас..."
+			& (camfocus(charly) & say(charly,chalry_law_e_5))				//"Ликвидатор а16-32, это агент Чарли, вы вовремя, рассредоточьте своих людей по сектору. подавляйте любое сопротивление, разрешаю полную дезактивацию сектора, так что можете применять любое доступное оружие.."
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_e_5))
+			& inc(f_b_fin)			//"Это ликвидатор а16-32, Приказ принят, агент Чарли, приступаем к тотальной дезактивации!!!"
+			);
+
+trigger money_trust_robot_mark_un = on_kill(mark_un):money(10).
+trigger money_add_trust_robot_mark_un = (on_dead(mark_un))&force_command=1:money(5).

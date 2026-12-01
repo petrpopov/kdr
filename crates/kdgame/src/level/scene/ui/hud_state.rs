@@ -133,6 +133,18 @@ impl GameScene {
             });
             // `sub_515D60(person, zone)` — `*(person + 23 + zone)`, коды зон `1 head, 2 body, 3 hands, 4 legs` — ровно слоты 1..4 того же блока из пяти dword, который уже моделирует `StatPenalties` (`pool+23..+27`).
             let slots = placement.stat_penalties.slots();
+            // Подпись патронов ВСТРОЕННОГО оружия техники: `tech.<sys_name>.ammo_info` из
+            // `locale2.txt` (`TechInfo::ammo_info`, `PeopleTables::localize`). Это ТИП боеприпаса,
+            // не остаток: строку остатка ведёт `machine_ammo_of`, и подменять её подписью нельзя.
+            // У техники без встроенного оружия (`tech_weapon: None`) подписи нет вовсе — у человека
+            // остаётся прежняя ветка активного патрона.
+            let tech_ammo_text = (placement.is_vehicle && placement.tech_weapon.is_some())
+                .then(|| {
+                    self.level
+                        .locale2()
+                        .field_owned("tech", &placement.sys_name, "ammo_info")
+                })
+                .unwrap_or_default();
             Some(SelectedBody {
                 wounds: [slots[1], slots[2], slots[3], slots[4]],
                 effects: 0,
@@ -149,10 +161,14 @@ impl GameScene {
                     .and_then(|item| item_common(item, &self.level.item_tables))
                     .map(|common| common.item_shader.clone())
                     .filter(|stem| !stem.is_empty()),
-                // {ВЫВОД ПОРТА} ветки не-оружия тоже пишут ЗДЕСЬ что-то (`sub_55EE80` для аптечки, `sub_55ED90` для прочего), но что именно они форматируют — не восстановлено. Пустая строка ничего не выдумывает; имя патрона было бы ложью, у него только ветка оружия.
-                ammo_text: armed
-                    .and_then(|(_, ammo)| ammo)
-                    .map_or(String::new(), |ammo| ammo.common.name.clone()),
+                // {ВЫВОД ПОРТА} ветки не-оружия тоже пишут ЗДЕСЬ что-то (`sub_55EE80` для аптечки, `sub_55ED90` для прочего), но что именно они форматируют — не восстановлено. Пустая строка ничего не выдумывает; имя патрона было бы ложью, у него только ветка оружия. Встроенное оружие техники — единственное исключение: подпись `tech.<имя>.ammo_info` описывает ТИП боеприпаса, а не остаток.
+                ammo_text: if placement.is_vehicle {
+                    tech_ammo_text
+                } else {
+                    armed
+                        .and_then(|(_, ammo)| ammo)
+                        .map_or(String::new(), |ammo| ammo.common.name.clone())
+                },
                 shot_costs,
                 // `sub_56F860` — единственная ветка, трогающая три кнопки режима огня вообще.
                 active_is_weapon: armed.is_some(),

@@ -70,6 +70,8 @@ mod logic_transitions;
 mod logic_turn_start;
 mod logic_ui_hidpi;
 mod logic_vision;
+mod logic_vz_data_patches;
+mod logic_vz_table_patches;
 mod logic_walk_interrupt;
 mod logic_weapon_unload;
 mod menu_version_line;

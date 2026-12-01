@@ -93,3 +93,36 @@ fn campaign_loads_with_the_external_patches_and_without_them() {
     // Счёт файлов — про поставку, добавочный в нём не участвует.
     assert_eq!(runtime.stats().files_found, plain.stats().files_found);
 }
+
+#[test]
+fn a_kdr_save_from_before_the_tail_leaves_its_conditions_untouched() {
+    if game_dir().join("kdrport_update").is_dir() {
+        kdgame::testkit::skip::no_data("в каталоге игры стоит свой kdrport_update");
+        return;
+    }
+    let (_, assets) = assets_pair();
+    // Тот же реестр, но до появления хвостового файла. Правленный __sys.act уже на месте.
+    let sources = assets
+        .list_directory("Scripts/acts")
+        .into_iter()
+        .filter_map(|path| {
+            let name = path.rsplit('/').next()?;
+            (name.ends_with(".act") && name != "zzz_kdr_patches.act").then(|| {
+                let bytes = assets.read_bytes(&path).expect("файл сценария");
+                (name.to_owned(), bytes)
+            })
+        })
+        .collect();
+    let mut save = PolRuntime::from_sources(sources).snapshot();
+    save.corpses.insert("gate_1".to_owned());
+
+    let mut runtime = PolRuntime::load(&assets);
+    let before = runtime.snapshot();
+    let base_len = save.conditions.len();
+    let tail = &before.conditions[base_len..];
+    assert!(!tail.is_empty(), "условия ворот находятся в хвосте");
+    runtime.apply_save(&save).expect("старая форма КДР принимается");
+    let after = runtime.snapshot();
+    assert!(after.corpses.contains("gate_1"));
+    assert_eq!(&after.conditions[base_len..], tail, "хвост КДР не пересчитывается");
+}

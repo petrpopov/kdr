@@ -86,15 +86,32 @@ impl GameScene {
 
     /// Карточка предмета для `DescriptionScreen`: `DescDlg` (`sub_54F8F0`) читает название, описание и две колонки «подпись — значение» из ПРЕДМЕТА, который ей передал открыватель ([`Self::open_description_of`]); состав колонок по классам — [`crate::logic::item_card::item_card`].
     fn sync_description_screen(&mut self) {
-        let card = self.ui.description_item.as_ref().and_then(|item| {
-            crate::logic::item_card::item_card(
-                item,
-                &self.level.item_tables,
-                &self.level.strings,
-                &self.level.unit_inv_extra(),
-            )
-        });
+        // Характеристика и предмет взаимоисключающие: ПКМ по названию ставит только текст
+        // `traits_desc.<имя>.desc` ([`Self::open_trait_description`]), карточка предмета — имя,
+        // описание и колонки ([`crate::logic::item_card::item_card`]).
+        let trait_text = self.ui.description_trait.clone();
+        let card = if trait_text.is_some() {
+            None
+        } else {
+            self.ui.description_item.as_ref().and_then(|item| {
+                crate::logic::item_card::item_card(
+                    item,
+                    &self.level.item_tables,
+                    &self.level.strings,
+                    &self.level.unit_inv_extra(),
+                )
+            })
+        };
         if let Some(screen) = self.ui.in_game_screens.get_mut("DescriptionScreen") {
+            if let Some(text) = trait_text {
+                // Заголовка и колонок у описания характеристики нет: оригинал показывает ровно
+                // текст `traits_desc.<имя>.desc`. Пустые строки — не выдуманная подпись.
+                set_widget_text(screen, "name", String::new());
+                set_widget_text(screen, "text", text);
+                set_widget_text(screen, "left", String::new());
+                set_widget_text(screen, "right", String::new());
+                return;
+            }
             let (name, description, left, right) = match card {
                 Some(card) => {
                     let (left, right) = item_card_columns(&card.rows);
@@ -115,6 +132,10 @@ impl GameScene {
         &self,
     ) -> Option<(String, crate::level::ui::Rect)> {
         if self.ui.screens.current() != crate::logic::screens::GameScreenState::Description {
+            return None;
+        }
+        // У описания характеристики картинки нет: она приходит только с карточкой предмета.
+        if self.ui.description_trait.is_some() {
             return None;
         }
         let item = self.ui.description_item.as_ref()?;

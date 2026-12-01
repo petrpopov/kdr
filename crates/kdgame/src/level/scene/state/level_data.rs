@@ -31,6 +31,8 @@ pub(in crate::level::scene) struct LevelData {
     pub(in crate::level::scene) unit_inv: Option<unit_inv::UnitInv>,
     /// Таблицы предметов поставки на весь уровень; носимый предмет называет запись по `sys_name` (`crate::logic::carried`).
     pub(in crate::level::scene) item_tables: ItemTables,
+    /// `Scripts/pol/locale2.txt` целиком — для текстов, которые не входят ни в одну типизированную таблицу: описания характеристик (`traits_desc.<имя>.desc`, читатель оригинала `sub_58A6B0`) и подпись патронов техники (`tech.<имя>.ammo_info`). Лениво, один раз на сцену; в сейв не идёт.
+    pub(in crate::level::scene) locale2: std::cell::OnceCell<crate::data::locale2::Locale2>,
     /// `tech.txt`, колонка `radius` по `sys_name` машины: радиус взрыва её снаряда ([`GameScene::tech_shell_radius`]). Читается лениво один раз на сцену и в сейв не идёт (запись тела хранит снимки колонок, но её формат закреплён сохранёнными файлами).
     pub(in crate::level::scene) tech_shell_radii:
         std::cell::OnceCell<std::collections::BTreeMap<String, f32>>,
@@ -94,6 +96,14 @@ pub(in crate::level::scene) struct LevelData {
 }
 
 impl LevelData {
+    /// Оверлей `locale2.txt` уровня: читается при первом показе текста, которого нет в типизированных
+    /// таблицах. Нет файла — пустой оверлей, каждый поиск промах
+    /// ([`crate::data::locale2::Locale2::load_or_empty`]).
+    pub(in crate::level::scene) fn locale2(&self) -> &crate::data::locale2::Locale2 {
+        self.locale2
+            .get_or_init(|| crate::data::locale2::Locale2::load_or_empty(&self.assets))
+    }
+
     /// Ключи `unit_inv.txt` сверх основных ([`unit_inv::UnitInvExtra`]). Файл не прочитан — значения
     /// образа: оригинал на таких данных тоже играет на начальных значениях глобалов (`{ДИЗ sub_531020}`
     /// пишет глобал только по встреченной строке).

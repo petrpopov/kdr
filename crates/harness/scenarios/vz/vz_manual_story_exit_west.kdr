@@ -1,0 +1,60 @@
+# ВЗ 1.64: зачистка не запускает финал до разговора с мэром.
+
+launch -level west_giga -nointro -nofilms -rngseed 19
+wait 2 ticks
+# Прямой вход на карту без отряда: назначаем одного местного бойца игроком.
+sandbox team bodyguard player
+sandbox god bodyguard on
+sandbox freeze_ai on
+# С этого гекса до мэра четыре шага.
+sandbox teleport bodyguard 567
+sandbox select bodyguard
+sandbox config port.yolo.enabled 1
+sandbox config port.yolo.manual_story_exit 1
+
+# Настоящие события гибели завершают исходное условие eliminate.
+sandbox kill mark_c
+sandbox kill mark_c
+sandbox kill mark_c
+sandbox kill mark_c
+sandbox kill mark_c
+sandbox kill mark_c
+sandbox kill mark_c
+sandbox kill cyber_patrol_a
+sandbox kill cyber_patrol_a
+sandbox kill cyber_patrol_a
+sandbox kill cyber_patrol_a
+sandbox kill cyber_patrol_a
+sandbox kill cyber_patrol
+sandbox kill cyber_patrol
+sandbox kill cyber_patrol
+sandbox kill cyber_patrol
+sandbox kill battlemaster
+expect bodies where subteam=delichi count==0
+wait screen DialogScreen timeout 900
+press Escape
+wait screen DialogScreen timeout 900
+press Escape
+
+# Вступление окончено. Финал не занимает очередь и не сменил карту.
+wait until script_holds no timeout 900
+wait 120 ticks
+expect script_holds no
+expect level west_giga
+
+# Шов вызывает обычный подход к NPC без зависимости от камеры и луча выбора.
+sandbox use_body mayor
+wait screen DialogScreen timeout 900
+press Escape
+wait screen DialogScreen timeout 900
+press Escape
+wait screen DialogScreen timeout 900
+press Escape
+wait screen DialogScreen timeout 900
+press Escape
+wait screen DialogScreen timeout 900
+press Escape
+wait screen DialogScreen timeout 900
+press Escape
+wait 120 ticks
+expect level suburb

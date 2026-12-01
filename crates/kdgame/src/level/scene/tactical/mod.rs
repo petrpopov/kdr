@@ -25,6 +25,7 @@ mod sight_batch;
 mod squad_group;
 mod stall_watch;
 mod stance;
+mod story_exit;
 mod treat_approach;
 mod turns;
 mod undo_move;

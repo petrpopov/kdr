@@ -162,7 +162,9 @@ pub fn section(key: &str) -> &'static str {
             | "port.yolo.carry_robots"
             | "port.yolo.keep_vehicles" => "Мир и транспорт",
             "port.yolo.auto_sort" | "port.yolo.buy_to_backpack" => "Инвентарь и торговля",
-            "port.yolo.object_labels" | "port.yolo.quiet_quests" => "Подсказки и сюжет",
+            "port.yolo.object_labels"
+            | "port.yolo.quiet_quests"
+            | "port.yolo.manual_story_exit" => "Подсказки и сюжет",
             _ => "",
         },
         Group::Input | Group::Debug | Group::Legacy => "",
@@ -571,6 +573,16 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.keep_vehicles", G::Yolo, Basic, K::Bool, D::Int(0),
         "Машина после возвращения", "Брошенная машина отряда ждёт там, где её оставили.",
         "Ключ порта: у оригинала машина живёт одну карту, при возврате таблица расстановки ставит её заново. Читает level::scene::world::transport (logic::vehicle_memory)."),
+    p(
+        "port.yolo.manual_story_exit",
+        G::Yolo,
+        Basic,
+        K::Bool,
+        D::Int(0),
+        "Финал миссии по разговору",
+        "В проверенных миссиях после боя финальная сцена начнётся, когда вы подойдёте к собеседнику. Остальные переходы не меняются.",
+        "Ключ порта: у оригинала финал запускает само условие (strigger). Откладываются только две проверенные пары ВЗ: gigamarket_end -> mayor_defence_1 (mayor, западные ворота) и silvio_surrender_trigger -> silvio_arrest (silvio, Тотализатор). Отпускает только настоящий подход и разговор игрока; программный talk его не засчитывает. У КДР, КДР 1.8, активного мода и изменённых файлов ВЗ поведение исходное. Читает logic::pol::story_exit.",
+    ),
     p("port.yolo.map_banner", G::Interface, Basic, K::Bool, D::Int(0),
         "Название карты при загрузке", "После загрузки карты вверху на несколько секунд появляется её название.",
         "Ключ порта: у оригинала имя карты видно только на экране загрузки (ld_loadlevel, LevelName из levels.txt/locale2). Читает level::scene::ui::map_banner."),

@@ -104,6 +104,7 @@ impl GameScene {
         Self {
             level: LevelData {
                 assets,
+                locale2: std::cell::OnceCell::new(),
                 tech_shell_radii: std::cell::OnceCell::new(),
                 tech_shots: std::cell::OnceCell::new(),
                 people_scuba: std::cell::OnceCell::new(),
@@ -598,6 +599,7 @@ impl GameScene {
             armed_screen_button: None,
             widget_sounds: crate::shell::scenes::WidgetSoundPlayer::default(),
             description_item: None,
+            description_trait: None,
             description_return: None,
             hero_info_return: None,
             scroll_hold: None,

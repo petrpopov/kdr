@@ -145,6 +145,7 @@
 - [`port.yolo.buy_to_backpack`](yolo.md#portyolobuy_to_backpack) – Покупки в рюкзак
 - [`port.yolo.object_labels`](yolo.md#portyoloobject_labels) – Подписи объектов по Tab
 - [`port.yolo.quiet_quests`](yolo.md#portyoloquiet_quests) – Квесты без диалогов
+- [`port.yolo.manual_story_exit`](yolo.md#portyolomanual_story_exit) – Финал миссии по разговору
 
 ## Консоль и диагностика
 

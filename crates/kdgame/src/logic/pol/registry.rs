@@ -60,7 +60,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::cond::{CondId, CondKind, CondNode, QuestPred, Subscriber, TaskPred};
-use super::counter::{CounterId, CounterNode, COUNTER_INITIAL_DEFAULT};
+use super::counter::{COUNTER_INITIAL_DEFAULT, CounterId, CounterNode};
 use super::quest::QuestNode;
 use super::signal::{BusLeaf, SignalKind, SignalSpec};
 use super::task::{BringClaim, SuspendedBring, TaskNode};
@@ -364,6 +364,14 @@ pub struct Registry {
     unresolved: Vec<UnresolvedRef>,
     duplicates: Vec<DuplicateName>,
     pending: Vec<FiredAct>,
+    /// YOLO «финал миссии по разговору»: проверенные записи игры и файлы, чьи подписи совпали.
+    /// В сейв не идут: после загрузки их заново ставит сцена (`prepare_story_exits`).
+    pub(super) story_exit_records: &'static [super::story_exit::StoryExit],
+    pub(super) story_exit_verified_files: Vec<&'static str>,
+    /// Ожидающие разговора проверенные финалы; производное состояние — не в сейве.
+    pub(super) story_exit_holds: Vec<super::story_exit::Hold>,
+    /// Номер сверки ожиданий: ожидание спрашивает дорогую достижимость подхода не каждый кадр.
+    pub(super) story_exit_clock: u64,
     /// YOLO «статистика игры»: исходы квестов идут в счёт партии ([`crate::logic::game_stats`]) только после сборки — тихий первый пересчёт `quest_reset_all` и пересборка при загрузке сейва не должны засчитать ничего.
     pub(super) count_quest_outcomes: bool,
 }
@@ -761,14 +769,45 @@ impl Registry {
     /// * callback идёт только на СМЕНУ, так что `value == true` — ПЕРЕДНИЙ фронт; при спаде ничего;
     /// * `trigger` срабатывает на каждом переднем фронте, всегда;
     /// * `strigger` срабатывает, пока флаг «сработал» чист, т.е. один раз.
+    ///
+    /// YOLO «финал миссии по разговору»: проверенный одноразовый финал на переднем фронте вместо
+    /// срабатывания записывает ожидание ([`super::story_exit`]). `fired` не ставится и акт в очередь
+    /// не идёт, пока игрок не подойдёт к собеседнику; спад условия ожидание снимает.
     pub(super) fn trigger_notify(&mut self, id: TriggerId, value: bool) {
         if !value {
+            self.story_exit_cancel(id);
             return;
         }
+        if self.triggers[id.index()].fired && self.triggers[id.index()].single_shot {
+            return;
+        }
+        if self.story_exit_waiting(id) {
+            return;
+        }
+        if let Some(record) = self.story_exit_record(id) {
+            if self.story_exit_verified_files.contains(&record.file) && super::story_exit::enabled()
+            {
+                eprintln!(
+                    "kdrport pol: story exit {} waits for talk({}) -- YOLO manual_story_exit",
+                    self.triggers[id.index()].name,
+                    record.speaker
+                );
+                self.story_exit_holds.push(super::story_exit::Hold {
+                    trigger: id,
+                    record,
+                    notified: false,
+                    next_check: 0,
+                });
+                return;
+            }
+        }
+        self.fire_trigger(id);
+    }
+
+    /// Пометить триггер сработавшим и поставить его акт в очередь — ровно то, что делал
+    /// [`Self::trigger_notify`] до YOLO-ожидания.
+    fn fire_trigger(&mut self, id: TriggerId) {
         let node = &mut self.triggers[id.index()];
-        if node.fired && node.single_shot {
-            return;
-        }
         node.fired = true;
         let fired = FiredAct {
             trigger: Some(id),
@@ -778,6 +817,155 @@ impl Registry {
             hook: None,
         };
         self.pending.push(fired);
+    }
+
+    /// Есть ли уже ожидание этого триггера.
+    fn story_exit_waiting(&self, id: TriggerId) -> bool {
+        self.story_exit_holds.iter().any(|hold| hold.trigger == id)
+    }
+
+    /// Проверенная запись для этого триггера (по эффективной форме объявления).
+    fn story_exit_record(&self, id: TriggerId) -> Option<&'static super::story_exit::StoryExit> {
+        self.story_exit_records
+            .iter()
+            .find(|record| super::story_exit::matches_trigger(self, id, record))
+    }
+
+    /// Условие триггера сейчас истинно (опубликованное `state` — его читает сам триггер).
+    #[must_use]
+    pub fn story_exit_condition(&self, id: TriggerId) -> bool {
+        self.triggers[id.index()]
+            .condition
+            .is_some_and(|root| self.conditions[root.index()].state)
+    }
+
+    /// Снять ожидание этого триггера (условие стало ложным).
+    fn story_exit_cancel(&mut self, id: TriggerId) {
+        self.story_exit_holds.retain(|hold| hold.trigger != id);
+    }
+
+    /// Проверить подписи эффективных файлов и запомнить, какие записи активны. Зовёт сцена ДО
+    /// объявления уровня: иначе первый же передний фронт ушёл бы в оригинальный запуск.
+    pub fn prepare_story_exits(&mut self, assets: &crate::data::Assets) {
+        let (records, verified) = super::story_exit::verify_effective_files(assets);
+        self.story_exit_records = records;
+        self.story_exit_verified_files = verified;
+        self.story_exit_holds.clear();
+    }
+
+    /// Восстановить ожидания для проверенных триггеров, чьё условие уже истинно, но которые ещё не
+    /// срабатывали. Нужно после загрузки сейва: загрузка пишет условия тихо, фронта нет.
+    ///
+    /// Заодно раздаёт номер сверки ожиданиям: достижимость подхода спрашивается не каждый кадр.
+    /// Возвращает снимок ожиданий для сцены.
+    pub fn story_exit_waits(&mut self) -> Vec<super::story_exit::Wait> {
+        self.story_exit_clock += 1;
+        let records = self.story_exit_records;
+        for record in records {
+            if !self.story_exit_verified_files.contains(&record.file) {
+                continue;
+            }
+            let Some(id) = self.trigger_by_name(record.trigger) else {
+                continue;
+            };
+            let (fired, single_shot) = {
+                let node = &self.triggers[id.index()];
+                (node.fired, node.single_shot)
+            };
+            if fired || !single_shot || !self.story_exit_condition(id) {
+                continue;
+            }
+            if !super::story_exit::matches_trigger(self, id, record) {
+                continue;
+            }
+            if !self.story_exit_waiting(id) {
+                eprintln!(
+                    "kdrport pol: story exit {} restored as waiting for talk({})",
+                    record.trigger, record.speaker
+                );
+                // После загрузки первый кадр может ещё не иметь тел отряда (расстановка/спавн
+                // доезжают позже): первую проверку подхода откладываем, чтобы не принять
+                // «бойца ещё нет на карте» за «подойти нельзя».
+                self.story_exit_holds.push(super::story_exit::Hold {
+                    trigger: id,
+                    record,
+                    notified: false,
+                    next_check: self.story_exit_clock + super::story_exit::RESTORE_SETTLE_CHECKS,
+                });
+            }
+        }
+        let clock = self.story_exit_clock;
+        self.story_exit_holds
+            .iter_mut()
+            .map(|hold| {
+                let check = clock >= hold.next_check;
+                if check {
+                    // Следующий вопрос миру — примерно через треть секунды (20 кадров 60 Гц).
+                    hold.next_check = clock + 20;
+                }
+                super::story_exit::Wait {
+                    trigger: hold.trigger,
+                    speaker: hold.record.speaker,
+                    notified: hold.notified,
+                    check,
+                }
+            })
+            .collect()
+    }
+
+    /// Запустить исходный финал из ожидания (один раз) или снять ожидание. `fire == false` —
+    /// снять молча: условие ложно либо уже начался выход/проигрыш.
+    pub(super) fn resolve_story_exit(&mut self, id: TriggerId, fire: bool) -> bool {
+        let Some(position) = self
+            .story_exit_holds
+            .iter()
+            .position(|hold| hold.trigger == id)
+        else {
+            return false;
+        };
+        self.story_exit_holds.remove(position);
+        if !fire {
+            return false;
+        }
+        if !self.story_exit_condition(id) {
+            return false;
+        }
+        let (fired, single_shot) = {
+            let node = &self.triggers[id.index()];
+            (node.fired, node.single_shot)
+        };
+        if fired && single_shot {
+            return false;
+        }
+        self.fire_trigger(id);
+        true
+    }
+
+    /// Настоящий разговор игрока с собеседником ожидающего финала: снять ожидание и запустить
+    /// исходный акт. Возвращает `true`, если был запущен финал.
+    pub(super) fn release_story_exit_for_talk(&mut self, target: &str) -> bool {
+        let waiting: Vec<TriggerId> = self
+            .story_exit_holds
+            .iter()
+            .filter(|hold| hold.record.speaker.eq_ignore_ascii_case(target))
+            .map(|hold| hold.trigger)
+            .collect();
+        let mut fired = false;
+        for id in waiting {
+            fired |= self.resolve_story_exit(id, true);
+        }
+        fired
+    }
+
+    /// Пометить, что текст «поговорите с …» уже показан.
+    pub fn mark_story_exit_notified(&mut self, id: TriggerId) {
+        if let Some(hold) = self
+            .story_exit_holds
+            .iter_mut()
+            .find(|hold| hold.trigger == id)
+        {
+            hold.notified = true;
+        }
     }
 
     /// Поставить акт в очередь, которую разбирает владелец планировщика; зовут callback триггера и

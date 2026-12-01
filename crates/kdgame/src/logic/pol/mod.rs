@@ -25,6 +25,7 @@
 //! | [`quest`] | the ten-state machine, its five handler edges and `qsend` | `PoL::Quest`, `sub_625E10` |
 //! | [`task`] | the completion criteria a quest is built out of | `PoL::Task` + 5 subclasses |
 //! | [`runtime`] | **the seam into the running game** — load, tick, signals | `sub_5C8420` |
+//! | [`story_exit`] | YOLO «финал миссии по разговору»: проверенные финалы ВЗ | — |
 //! | [`world`] | **the seam into the LEVEL** — what an act may touch | `sub_5C6A50`, `dword_70FD74`, `sub_576080`, `sub_5CA090`, `dword_70D3F4` |
 //!
 //! # Два факта о языке, которые легко понять наоборот
@@ -68,6 +69,7 @@ pub mod runtime;
 pub mod saves;
 pub mod sched;
 pub mod signal;
+pub mod story_exit;
 pub mod task;
 pub mod world;
 

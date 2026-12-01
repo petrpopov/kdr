@@ -146,7 +146,7 @@ impl GameScene {
         else {
             return;
         };
-        self.talk_to(pending.target, &target_name);
+        self.talk_to_player(pending.target, &target_name);
         // Дальше — только ветка торговца (`sub_572110`); у обычного NPC тело визитора кончилось.
         if self.body_stock(pending.target).is_none() {
             return;
@@ -192,7 +192,21 @@ impl GameScene {
     /// прилавка: «помощник», обход `on_talk`, ответ самого NPC, защёлка разговора. Зовут конец
     /// подхода ([`Self::finish_use_approach`]) и разговор по первой фразе 1.8
     /// ([`Self::advance_first_phrase`], `sub_57EEE0` — тот же обход, вид 2).
+    ///
+    /// Это ПРОГРАММНЫЙ тракт: YOLO «финал миссии по разговору» его не засчитывает. Настоящий
+    /// разговор игрока идёт через [`Self::talk_to_player`] после проверки соседства.
     pub(in crate::level::scene) fn talk_to(&mut self, target: usize, target_name: &str) {
+        self.talk_to_impl(target, target_name, false);
+    }
+
+    /// Настоящий разговор игрока: подход завершён [`Self::finish_use_approach`] и цель вплотную
+    /// проверена [`Self::use_target_adjacent`]. Только этот путь отпускает ожидающий проверенный
+    /// финал — программные вызовы [`Self::talk_to`] и сюжетные акты его не трогают.
+    pub(in crate::level::scene) fn talk_to_player(&mut self, target: usize, target_name: &str) {
+        self.talk_to_impl(target, target_name, true);
+    }
+
+    fn talk_to_impl(&mut self, target: usize, target_name: &str, by_player: bool) {
         // «Помощник»: событие 6 шины игры («начался разговор с партнёром», `sub_57EC00`).
         crate::logic::helper::event(&crate::logic::helper::HelperEvent::Talked(
             target_name.to_owned(),
@@ -203,10 +217,15 @@ impl GameScene {
         let assets = std::rc::Rc::clone(&self.level.assets);
         // Флаг Finder-акта уходит в разговор (образ подписчика BringSignal, который в обходе `on_talk` стоит раньше remind-подписчика: `sub_629260` → `sub_625B20`).
         let chatter_allowed = crate::logic::pol::runtime::with(&assets, |campaign| {
-            campaign.talk(target_name, &mut |item| {
+            let mut carried = |item: &str| {
                 use crate::logic::pol::world::ScriptWorld as _;
                 self.squad_carries(item)
-            })
+            };
+            if by_player {
+                campaign.talk_player(target_name, &mut carried)
+            } else {
+                campaign.talk(target_name, &mut carried)
+            }
         });
         // ≙ вторая половина `sub_5D04B0`: скрипт промолчал — отвечает сам NPC. Стоит ЗДЕСЬ, внутри события 7 и ДО гейтов торговли, как у оригинала. Первое условие оригинала («не предложили вступить в отряд», `sub_5C6BF0`) — [`Self::rejoin_offer`]. Второе («этот уже сказал сюжетную фразу в этом событии», `sub_5CF9F0`) у оригинала проверяется до того, как хоть одна поставленная реплика успела показаться, — работу делает третье, и оно здесь есть.
         // Первое условие оригинала (`sub_5C6BF0`): вернувшемуся в ростр предлагают вступить, и тогда болтовни нет.

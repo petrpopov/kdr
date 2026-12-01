@@ -1,0 +1,257 @@
+counter f_b_fin;
+counter agent_temp;
+
+law_quest_a_act_0 = sscene((camfocus(inside_agent)& say (inside_agent, agent_law_talk_a_0))		//"Я секретный агент на операции, только ты никому не говори!!"
+			& (camfocus(player) & say (player, player_law_a_0))				//"Да гонишь!!!"
+			& (camfocus(inside_agent)& say (inside_agent, agent_law_talk_a_1))		//"Блин, вот все бы не верили, а теперь, bз-за того что я стою на стороне света, на меня охотится проклятый снайпер!!!"
+			& (camfocus(player) & say (player, player_law_a_1))				//"снайпер??"
+			& (camfocus(inside_agent)& say (inside_agent, agent_law_talk_a_2))		//"Да, снайпер, дура что ли!!! Или по буквам повторить??? Сидит около дома мера. Я не на что не намекаю, но стоило бы наверно тебе подсобить мне мальца... ну там пристрелить его, или отвлечь стриптизом."
+			& (camfocus(player) & say (player, player_law_a_2))				//"Стриптизом? Да как ты смеешь!! Хотя если заплатят..."
+			& runz(inside_agent,inside_agent_place)
+			& (camfocus(maxim) & say (maxim, maxim_law_a_3))				//"Чёрт, этот гад шпионит за нашими, мочи гада и будешь счастлива!!!"
+			& (camfocus(player) & say (player, player_law_a_3))				//"Но он же белый и пушистый!!"
+			& (camfocus(charly) & say (charly, charly_law_a_3))				//"Да, давай делать как сказал великий маниту!!"
+			& qsend(law_a,quest_start_task_completed)
+			&give(database_conspiracy)
+			);
+
+law_quest_a_act_1 = sscene((camfocus(inside_agent)& say (inside_agent, agent_law_talk_a_0))		//"Я секретный агент на операции, только ты никому не говори!!"
+			& (camfocus(player) & say (player, player_law_a_0))				//"Да гонишь!!!"
+			& (camfocus(inside_agent)& say (inside_agent, agent_law_talk_a_1))		//"Блин, вот все бы не верили, а теперь, bз-за того что я стою на стороне света, на меня охотится проклятый снайпер!!!"
+			& (camfocus(player) & say (player, player_law_a_1))				//"снайпер??"
+			& (camfocus(inside_agent)& say (inside_agent, agent_law_talk_a_2))		//"Да, снайпер, дура что ли!!! Или по буквам повторить??? Сидит около дома мера. Я не на что не намекаю, но стоило бы наверно тебе подсобить мне мальца... ну там пристрелить его, или отвлечь стриптизом."
+			& (camfocus(player) & say (player, player_law_a_2))				//"Стриптизом? Да как ты смеешь!! Хотя если заплатят..."
+			& runz(inside_agent,inside_agent_place)
+			& qsend(law_a,quest_start_task_completed)
+			&give(database_conspiracy)
+			);
+			
+strigger law_quest_0 = (on_talk(inside_agent)) & context(plaza) &hero(maxim) & alive(police_sniper_1): law_quest_a_act_0;
+strigger law_quest_1 = (on_talk(inside_agent)) & context(plaza) &nohero(maxim) & alive(police_sniper_1): law_quest_a_act_1;
+
+
+
+
+
+quest law_a =
+	holder			:	inside_agent;
+	depends_on		:	context(plaza);
+	start_task		:	stub;
+	task			:	kill(police_sniper_1);
+	remind			:	on_talk(inside_agent);
+	on remind		:	say(inside_agent,inside_agent_remind);	
+	on complons		:	say (inside_agent, agent_law_talk_a_0)& add(rank,3) & inc(law) & disappear(inside_agent).
+	on success		:	add(rank,5) & inc(law) & eraserec(betray_0) &exp(1000);
+.
+
+
+law_quest_a1_act = sscene((camfocus(inside_agent)& say (inside_agent, agent_law_talk_a_4))		//"Отлично, снайпер уничтожен. Я  проинформирую больших шишек, какая ты клёвая! Зайди к офицеру внутренней службы! (рация)"
+			& (camfocus(player) & say (player, player_law_a_4))				//"Закон превыше всего! (рация)"
+			& (runz(inside_agent,inside_agent_unsummon) & camfollow(inside_agent))	
+			& disappear(inside_agent)	
+			& (camfocus(charly)& say (charly, charly_law_a_4))				//"Молодец Катюха!!"
+			& (camfocus(player) & say (player, player_law_a_5))				//"Да, копы меня не будут любить, но звания теперь будут просто сыпаться с неба!!!"
+			& (camfocus(maxim) & say (maxim, maxim_law_a_5))				//"Вот дура, а могла бы быть скалолазом!!!"
+			& qsend(law_a,quest_task_completed));
+
+strigger law_quest_a1 = alive(inside_agent) & context(plaza) & completed(law_a): law_quest_a1_act;
+
+
+
+strigger pd_next_phase = context(pd_5floor,2)&(law<=0&betray<=0): phase(3);
+strigger law_quest_b0 = (on_talk(security_officer) & law>=1) & alive(inside_agent) : law_b0 & inc(agent_temp);
+strigger law_quest_b1 = (on_talk(security_officer) & law>=1) & completed(dead(inside_agent))&agent_temp=0: law_b1;
+
+law_b0 =	sscene(
+			(camfocus(security_officer) & say(security_officer, security_law_b_0))		//"О, вот ты и зашла, отличненько!"
+			& say(player, player_law_b_0)							//"Ну дык, чего бы не зайти!"
+			& say(security_officer, security_law_b_1)					//"короче. чтобы мозги не промывать. в полиции заговор, кругом враги. Сейчас привезут важного свидетеля, а его враги попытаются замочить! Будет очень плохо если свидетель умрёт. найди и уничтожь врагов, пока они не уничтожили свидетеля!'
+			& say(player, player_law_b_1)							//"А как я их узнаю???"
+			& say(security_officer, security_law_b_2)					//"Дура что ли? А крассные квадратики в углу экрана тебе на что, вообще я не думаю что враг настолько туп чтобы нападать самостоятельно на виду у всего полицейского управления. Так что будем ждать чего нибудь необычного"
+			& spawn(inside_agent) & spawn(inside_agent_1) & spawn(witness) & spawn(ultraops_1) & spawn(ultraops_2) & spawn(police_sniper)
+			& say(security_officer, security_law_b_3)					//"На меня выходят по каналу связи! всем молчать!! В будущем такие хреновые системы связи что нихрена не слышно!!!"
+			& (camfocus(inside_agent_1) & say(inside_agent_1, agent_law_b_3))		//"мы прибыли в сектор!"
+			& (camfocus(security_officer) & say(security_officer, security_law_b_4))	//"О, как раз к чаю! Проверьте дорогу перед собой! Плюшек привезли???"
+			& (camfocus(inside_agent_1) & say(inside_agent_1, agent_law_b_4))		//"Да привезли! Ща, только дорогу проверим, и всё будет путём!"
+			& (camfocus(ultraops_1) & say(ultraops_1,ops_law_b_4))				//"Ликвидатор 4-32, несу плюшки!!"
+			& spawnz (cyber_spider_1)& spawnz (cyber_spider)& spawnz (patrol_drone) & spawnz(cyber_spider_2) & alignment(liar_t,htpd,enemy) & alignment(liar_t,player,enemy)
+			&  (cam(cam03,4) | walkz(ultraops_1,ambush_1) | walkz(ultraops_2,ambush_2))
+			& (camfocus(ultraops_2) & say(ultraops_2,ops_law_b_5))				//"Парни, это подстава, этих пауков здесь не должно быть, они сменили им программу!!! СПАСАЙСЯ!!!"
+			& (shoot(ultraops_1,cyber_spider_1) | shoot(ultraops_2,cyber_spider_2) | shoot(cyber_spider_2,ultraops_1) | kill(cyber_spider_1, ultraops_1))
+			& (shoot(cyber_spider_1,ultraops_1) | shoot(cyber_spider_1,ultraops_1) | kill(ultraops_2, cyber_spider_1))
+			& (shoot (ultraops_2, cyber_spider_2) | kill(cyber_spider_2,ultraops_2))
+			& (cam(cam03,2) |  walkz(cyber_spider_2,attack_zone))
+			& (camfocus(inside_agent_1) & say(inside_agent_1, agent_law_b_5))		//"П-А-М-А-Г-И-Т-Е!!!!"			
+			& (camfocus(security_officer) & say(security_officer, security_officer_talk_b_5))			//"Они перепрограммировали роботов, вот как они собирались напасть!!! Чё тупишь, спасай свидетеля!!!"
+			& camfocus(player) 
+			& addrec(law_b0,law_header_b0,law_entry_b0)					//"плохиши напали нв свидетеля, надо спасать!!!"
+			& alignment (liar_t, inside_security,enemy)
+			& alignment (liar_t, htpd,enemy)
+			);
+
+law_b1 =	sscene(
+			(camfocus(security_officer) & say(security_officer, security_law_b_0))		//", вот ты и зашла, отличненько!"
+			& say(player, player_law_b_0)							//"Ну дык, чего бы не зайти!"
+			& say(security_officer, security_law_b_1)					//"короче. чтобы мозги не промывать. в полиции заговор, кругом враги. Сейчас привезут важного свидетеля, а его враги попытаются замочить! Будет очень плохо если свидетель умрёт. найди и уничтожь врагов, пока они не уничтожили свидетеля!'
+			& say(player, player_law_b_1)							//"А как я их узнаю???"
+			& say(security_officer, security_law_b_2)					//"Дура что ли? А крассные квадратики в углу экрана тебе на что, вообще я не думаю что враг настолько туп чтобы нападать самостоятельно на виду у всего полицейского управления. Так что будем ждать чего нибудь необычного"
+			& spawn(inside_agent) & spawn(inside_agent_1) & spawn(witness) & spawn(ultraops_1) & spawn(ultraops_2) & spawn(police_sniper)
+			& say(security_officer, security_law_b_3)					//"На меня выходят по каналу связи! всем молчать!! В будущем такие хреновые системы связи что нихрена не слышно!!!"
+			& (camfocus(inside_agent_1) & say(inside_agent_1, agent_law_b_3))		//"мы прибыли в сектор!"
+			& (camfocus(security_officer) & say(security_officer, security_law_b_4))	//"О, как раз к чаю! Проверьте дорогу перед собой! Плюшек привезли???"
+			& (camfocus(inside_agent_1) & say(inside_agent_1, agent_law_b_4))		//"Да привезли! Ща, только дорогу проверим, и всё будет путём!"
+			& (camfocus(ultraops_1) & say(ultraops_1,ops_law_b_4))				//"Ликвидатор 4-32, несу плюшки!!"
+			& spawnz (cyber_spider_1)& spawnz (cyber_spider)& spawnz (patrol_drone) & spawnz(cyber_spider_2) & alignment(liar_t,htpd,enemy) & alignment(liar_t,player,enemy)
+			&  (cam(cam03,4) | walkz(ultraops_1,ambush_1) | walkz(ultraops_2,ambush_2))
+			& (camfocus(ultraops_2) & say(ultraops_2,ops_law_b_5))				//"Парни, это подстава, этих пауков здесь не должно быть, они сменили им программу!!! СПАСАЙСЯ!!!"
+			& (shoot(ultraops_1,cyber_spider_1) | shoot(ultraops_2,cyber_spider_2) | shoot(cyber_spider_2,ultraops_1) | kill(cyber_spider_1, ultraops_1))
+			& (shoot(cyber_spider_1,ultraops_1) | shoot(cyber_spider_1,ultraops_1) | kill(ultraops_2, cyber_spider_1))
+			& (shoot (ultraops_2, cyber_spider_2) | kill(cyber_spider_2,ultraops_2))
+			& (cam(cam03,2) | walkz(cyber_spider_2,attack_zone))
+			& (camfocus(inside_agent_1) & say(inside_agent_1, agent_law_b_5))		//"П-А-М-А-Г-И-Т-Е!!!!"			
+			& (camfocus(security_officer) & say(security_officer, security_officer_talk_b_5))			//"Они перепрограммировали роботов, вот как они собирались напасть!!! Чё тупишь, спасай свидетеля!!!"
+			& camfocus(maxim) & say(maxim,maxim_law_b6)					//"Катюх, забей. Этот свидетель заложит нормальных пацанов, нехай дохнет!
+			& addrec(law_b1,law_header_b1,law_entry_b1)					//"плохиши напали нв свидетеля, надо спасать!!! Но максим говорит что так ему и надо!!!"			
+			& alignment (liar_t, inside_security,enemy)
+			& alignment (liar_t, htpd,enemy)
+			);
+
+
+strigger law_win = context(pd_5floor,2) & completed(eliminate(liar_t,pd_5floor))&alive(witness) : katy_win.
+
+katy_win	=  sscene(	
+			(camfocus(security_officer) & say(security_officer, security_law_c_0))		//"молодца!"
+			& exp(1000) & add(rank,3) & inc(law) & inc(law) & inc(trust) & dec(betray) & eraserec(law_b0)
+			& say(player, player_law_c_0)							//"Служу Системе!"
+			& say(security_officer, security_law_c_1)					//"Всё, свидетеля увели давать показания, как то очень уж странно всё это. свидетель то не такой уж и важный... чую подвох, кидают нас в чём то, а в чём - не пойму!"
+			& say(player, player_law_c_1)							//"Да ладно, бросай нервничать - мы победили. Пошли пьянствовать!!!"
+			& disappear(inside_agent) & disappear(inside_agent_1) & disappear(witness)
+			& say(security_officer, security_law_c_2)					//"Чу!!! Слышу я чьи-то шаги..."
+			& camfocus(player)
+			& runz(alan, alan_crime) & kill(alan,security_officer) & runz(alan,alan_spawn)
+			& say(player,player_law_c_3)							//"Эй, какого хрена, я с человеком разговариваю!!!"
+			& say(advise_officer,advise_law_c3)						//"Ээээ, кто там меня слышит.. у нас тут проблемы... только что был застрелен офицер службы внутренней безопасности!!! (всё с помехами)
+			& say(player,player_law_d_4)							//"Я знаю, это сделал Алан!!!"
+			& say(advise_officer,advise_law_c4)						//"В башне контроля должна быть плёнка запись с камер скрытого наблюдения. таких полно в раздевалке!!!"
+			& say(player,player_law_c_4)							//"Камеры в раздевалке???"
+			& say(charly,charly_law_c4)							//"Ха, всё для твоей безопасности!!"			
+			& say(maxim,maxim_law_c4)							//"Не волнуйся ты так, Кэти, ты отлично выглядишь... у меня есть пара записей с тобой..."			
+			& say(player,player_law_c_5)							//"ВОТ ЧЁРТ!!!"
+			& addrec(law_c,law_header_c, law_entry_c)					//"офицера службы безопасности замочили. Нападение на свидетеля был лишь отвлекающий манёвр... в раздевалке есть камеры наблюдения, запись с них можно стрясти с техников!"
+			&eraserec(law_b1) & eraserec(law_b0)
+			& inc(tempo)
+			);
+
+
+strigger law_lose = on_dead(witness) : katy_lose.
+
+katy_lose	= sscene(	
+			(camfocus(security_officer) & say(security_officer, security_law_d_0))		//"Вот дерьмо, свидетель погиб!!!"
+			& dec(rank) & dec(rank) & dec(law) & dec(trust) & inc(betray) & inc(betray) & eraserec(law_b1)
+			& say(player, player_law_d_0)							//"Оппа- фигня вышла!"
+			& say(security_officer, security_law_d_1)					//"Всё равно! как то очень уж странно всё это. свидетель то не такой уж и важный... чую подвох, кидают нас в чём то, а в чём - не пойму!"
+			& say(player, player_law_d_1)							//"Вот веришь - нет, мне ща ну настолько по барабану на этого свидетеля!!! Тут бы от спятивших роботов отбиться!!!"
+			& say(security_officer, security_law_c_2)					//"Чу!!! Слышу я чьи-то шаги..."
+			& camfocus(player)
+			& runz(alan, alan_crime) & kill(alan,security_officer) & runz(alan,alan_spawn)
+			& say(player,player_law_c_3)							//"Эй, какого хрена, я с человеком разговариваю!!!"
+			& say(advise_officer,advise_law_c3)						//"Ээээ, кто там меня слышит.. у нас тут проблемы... только что был застрелен офицер службы внутренней безопасности!!! (всё с помехами)
+			& say(player,player_law_d_4)							//"Я знаю, это сделали сумасшедшие роботы!!!"
+			& say(advise_officer,advise_law_c4)						//"В башне контроля должна быть плёнка запись с камер скрытого наблюдения. таких полно в раздевалке!!!"
+			& say(player,player_law_c_4)							//"Камеры в раздевалке???"
+			& say(charly,charly_law_c4)							//"Ха, всё для твоей безопасности!!"			
+			& say(maxim,maxim_law_c4)							//"Не волнуйся ты так, Кэти, ты отлично выглядишь... у меня есть пара записей с тобой..."			
+			& say(player,player_law_c_5)							//"ВОТ ЧЁРТ!!!"
+			& addrec(law_c,law_header_c, law_entry_c)					//"офицера службы безопасности замочили. Нападение на свидетеля был лишь отвлекающий манёвр... в раздевалке есть камеры наблюдения, запись с них можно стрясти с техников!"
+			& inc(tempo)
+			);
+
+strigger get_the_tape = on_use(video_console) & tempo>=1 : katrin_get_the_tape;
+
+katrin_get_the_tape = sscene(
+			qsend(betrayers_d_0,quest_start_task_completed) & qsend(betrayers_d_1,quest_start_task_completed) & eraserec(law_c) & addrec(betray_3,betray_header_3,betray_entry_3) //"У меня есть кристал с записью убийства. Этот кристалл нужно либо отдать офицеру-наставнику и тогда алану труба, или алану, и тогда мне дадут кучу экспы!"
+			& give(tape)
+			& (camfocus(charly) & say(charly,charly_law_c7))				//"Отлично! Теперь надо отнести кристалл офицеру_наставнику, и подонка арестуют!!!"			
+			& (camfocus(maxim) & say(maxim,maxim_law_c7))					//"Я бы на твоём месте не торопился к офицеру наставнику. В конце концов что такого, замочили шпика, из-за этого подставлять офицера как-то неудобно. Давай лучше отдадим её Алану, он в долгу не останется, я уверен!"			
+			& (camfocus(bik14) & say(bik14,bik14_law_c_7))					//"Слушайте, мне всё равно кому там вы этот кристал понесёте, просто из чисто теоретического интереса вопрос.... а там предыдущих записей на нём нет? ну там как женщины-полицейские на работу приходят... переодеваются так сказать... ну это я так, из чистолго любопытства..."
+			);
+
+strigger gigamarket_action_a = context(west_giga) & nturns>4 & law=10 & (alive(battlemaster) & hero(charly)) : gigamarket_help_a.
+strigger gigamarket_action_b = context(west_giga) & nturns>4 & ((law>=5 & law<10) & betray<5) & (alive(battlemaster) & hero(charly)) : gigamarket_help_b.			
+
+gigamarket_help_a = sscene(
+			spawnz(ultraops)&spawnz(ultraops_1)
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_d_0))				//"Это отряд ликвидаторов 3-2-16. прибыли в сектор, вызываю офицера полиции Катрин"
+			& (camfocus(player) & say(player,player_law_d_00))					//"Это Катрин, чё надо???"
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_d_1))				//"Это ликвидатор е714 отряда 3-2-16. Приказ начальника службы безопасности обеспечивать Вам любую поддержку в ходе данной миссии"
+			& (camfocus(player) & say(player,player_law_d_01))					//"Слава тебе, яйца!! А я то думала так никакой пользы от этоих долбанных стукачей уже не будет, так и будут квестами засыпать, почём зря."
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_d_2))				//"Дололжите обстановку в секторе!"
+			& (camfocus(bik14) & say(bik14,bik14_law_d_2))						//"Какая еще может быть обстановка!! ХРЕНОВО НАМ!!!"
+			& (camfocus(player) & say(player,player_law_d_02))					//"Самая задница - Бог войны. Остальное мелочи!"
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_d_3))				//"Мы им займёмся!!"
+			& give(mag36_base)
+			);
+
+gigamarket_help_b = sscene(
+			spawnz(ultraops_2)&spawnz(ultraops_1)
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_d_1))			//"Это ликвидатор е714 отряда 3-2-16. Приказ начальника службы безопасности обеспечивать Вам любую поддержку в ходе данной миссии"
+			& (camfocus(player) & say(player,player_law_d_1))				//"Слава тебе, яйца!! А я то думала так никакой пользы от этоих долбанных стукачей уже не будет, так и будут квестами засыпать, почём зря."
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_d_2))			//"Дололжите обстановку в секторе!"
+			& (camfocus(bik14) & say(bik14,bik14_law_d_2))					//"Какая еще может быть обстановка!! ХРЕНОВО НАМ!!!"
+			& (camfocus(player) & say(player,player_law_d_2))				//"Самая задница - Бог войны. Остальное мелочи!"
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_d_3))				//"Мы им займёмся!!"
+			& give(mag36_base)
+			);
+
+strigger gardens_action_a0 = context(gardens) & nturns=2 & (law>=10 & (hero(charly)&hero(bik14)& nohero(fich)))&f_b_fin=0 : gardens_help_a0.
+strigger gardens_action_a1 = context(gardens) & nturns=2 & (law>=10 & (hero(charly) & hero(bik14) & hero(fich)))&f_b_fin=0  : gardens_help_a1.
+
+
+
+
+gardens_help_a1 = sscene(
+			spawnz(ultraops) & spawnz(ultraops_1)
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_e_0))			//"Это ликвидатор а16-32, прибыли в сектор под командование агента Чарли!"
+			& (camfocus(player) & say(player,player_law_e_0))   				//"Агент Чарли???"
+			& (camfocus(charly) & say(charly,charly_law_e_0))				//"Катрин, я хочу тебе кое в чём признаться."
+			& (camfocus(bik14) & say(bik14,bik14_law_e_0))					//"О нет, только не сопливые признания в любви под конец игры!!!"
+			& (camfocus(player) & say(player,player_law_e_1))				//"А чё, две девочки любящие друг друга - это сейчас модно!"
+			& (camfocus(charly) & say(charly,chalry_law_e_1))				//"Я - агент службы внутренней безопасности. Я была включена в твой отряд для наблюдения за работой патрулей в Нижнем, и видишь, дошла с тобой до конца.Это я вызывала всё время Ликвидаторов нам на подмогу, агенты внутренней службы имеют право!"
+			& (camfocus(player) & say(player,player_law_e_2))				//"Так всё это время ты шпионила за нами??"
+			& (camfocus(charly) & say(charly,chalry_law_e_2))				//"Это моя работа, сама видела как бывает. Возьми хотя бы тех же предателей в полицейском управлении. Внедриться в твой отряд - это был идеальный план. Благодаря этому мы уничтожили целое гнездо социально опасных элементов служащих в полиции. Пойми, по другому нельзя было. Закон один, для всех!"
+			& (camfocus(fich) & say(fich,fich_law_e_2))					//"Вот тебе раз, если щас еще крыса объявит что она секретный агент правительства марса, я уже не удивлюсь!"
+			& (camfocus(bik14) & say(bik14,bik14_law_e_2))					//"не, не объявлю, было бы слишком наивно думать что я так запросто сознаюсь!"
+			& (camfocus(player) & say(player,player_law_e_3))				//"Хорошо, чарли... Это надеюсь настоящее имя??? Как бы там ни было, мы многое вместе прошли. Поэтому хрен с ним, что ты такая, главное что хакер неплохой!! Давай командуй своим бугаям, пущай разносят здесь всё к чертям!!!"
+			& (camfocus(charly) & say(charly,chalry_law_e_3))				//"Ты роличный полицейский Кэти, я сделала правильный выбор когда пошла к тебе в команду. Я знаю, ты хотела служить в элитном отряде, я думаю в управлении тебя ждёт сюрприз, когда вернёшься после миссии"
+			& (camfocus(player) & say(player,player_law_e_4))				//"Неужели я попаду во вновь комплектуемое Звено-14?"
+			& (camfocus(charly) & say(charly,chalry_law_e_4))				//"Ха - это Звено 14-то спец. подразделение??? Это напыщенные попугаи, кэти, когда ты придешь к нам, ты узнаешь что такое НАСТОЯЩИЕ спец. подразделения... Мы творим историю Кэти. И ты теперь тоже... С повышением, сестрёнка... Но поговорим мы об этом подробней в управлении а сейчас..."
+			& (camfocus(charly) & say(charly,chalry_law_e_5))				//"Ликвидатор а16-32, это агент Чарли, вы вовремя, рассредоточьте своих людей по сектору. подавляйте любое сопротивление, разрешаю полную дезактивацию сектора, так что можете применять любое доступное оружие.."
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_e_5))			//"Это ликвидатор а16-32, Приказ принят, агент Чарли, приступаем к тотальной дезактивации!!!"
+			& (camfocus(bik14) & say(bik14,bik14_law_e_5))					//"Эй эй!!! Стойте!!! а мне никто ничего не хочет сказать про блестящее будущее, карьеру и всё такое? Я тоже в отряде почти как с самого начала?"
+			& (camfocus(charly) & say(charly,chalry_law_e_6))				//"А с тобой, блохастый, мы поговорим отдельно..."
+			& (camfocus(bik14) & say(bik14,bik14_law_e_6))					//"Вот чёрт!! Нет чтобы сразу сказать, вот тебе БиК орден спасителя человечества, пожизненнаЯ пенсия и ключи от виллы в секторе курортов..."
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_e_6))			//"Это ликвидатор а16-32, Ликвидаторы на позициях, готовы к началу операции!!!"
+			& (camfocus(charly) & say(charly,chalry_law_e_7))				//"Приступайте. И еще, увидите странную кибернетическую крысу - не стреляйте в неё, она с нами!!!"
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_e_7))
+			& inc(f_b_fin)			//"Крыса??? хмммм... Принято!"
+			);
+
+gardens_help_a0 = sscene(
+			spawnz(ultraops) & spawnz(ultraops_1)
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_e_0))			//"Это ликвидатор а16-32, прибыли в сектор под командование агента Чарли!"
+			& (camfocus(player) & say(player,player_law_e_0))				//"Агент Чарли???"
+			& (camfocus(charly) & say(charly,charly_law_e_0))				//"Катрин, я хочу тебе кое в чём признаться."
+			& (camfocus(bik14) & say(bik14,bik14_law_e_0))					//"О нет, только не сопливые признания в любви под конец игры!!!"
+			& (camfocus(player) & say(player,player_law_e_1))				//"А чё, две девочки любящие друг друга - это сейчас модно!"
+			& (camfocus(charly) & say(charly,chalry_law_e_1))				//"Я - агент службы внутренней безопасности. Я была включена в твой отряд для наблюдения за работой патрулей в Нижнем, и видишь, дошла с тобой до конца.Это я вызывала всё время Ликвидаторов нам на подмогу, агенты внутренней службы имеют право!"
+			& (camfocus(player) & say(player,player_law_e_2))				//"Так всё это время ты шпионила за нами??"
+			& (camfocus(charly) & say(charly,chalry_law_e_2))				//"Это моя работа, сама видела как бывает. Возьми хотя бы тех же предателей в полицейском управлении. Внедриться в твой отряд - это был идеальный план. Благодаря этому мы уничтожили целое гнездо социально опасных элементов служащих в полиции. Пойми, по другому нельзя было. Закон один, для всех!"
+			& (camfocus(player) & say(player,player_law_e_3))				//"Хорошо, чарли... Это надеюсь настоящее имя??? Как бы там ни было, мы многое вместе прошли. Поэтому хрен с ним, что ты такая, главное что хакер неплохой!! Давай командуй своим бугаям, пущай разносят здесь всё к чертям!!!"
+			& (camfocus(charly) & say(charly,chalry_law_e_3))				//"Ты роличный полицейский Кэти, я сделала правильный выбор когда пошла к тебе в команду. Я знаю, ты хотела служить в элитном отряде, я думаю в управлении тебя ждёт сюрприз, когда вернёшься после миссии"
+			& (camfocus(player) & say(player,player_law_e_4))				//"Неужели я попаду во вновь комплектуемое Звено-14?"
+			& (camfocus(charly) & say(charly,chalry_law_e_4))				//"Ха - это Звено 14-то спец. подразделение??? Это напыщенные попугаи, кэти, когда ты придешь к нам, ты узнаешь что такое НАСТОЯЩИЕ спец. подразделения... Мы творим историю Кэти. И ты теперь тоже... С повышением, сестрёнка... Но поговорим мы об этом подробней в управлении а сейчас..."
+			& (camfocus(charly) & say(charly,chalry_law_e_5))				//"Ликвидатор а16-32, это агент Чарли, вы вовремя, рассредоточьте своих людей по сектору. подавляйте любое сопротивление, разрешаю полную дезактивацию сектора, так что можете применять любое доступное оружие.."
+			& (camfocus(ultraops_1) & say(ultraops_1,ultra_law_e_5))
+			& inc(f_b_fin)			//"Это ликвидатор а16-32, Приказ принят, агент Чарли, приступаем к тотальной дезактивации!!!"
+			);
+

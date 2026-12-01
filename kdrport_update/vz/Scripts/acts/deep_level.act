@@ -1,0 +1,514 @@
+counter otk_dv.
+counter b_k.
+counter h_k.
+counter synd_help.
+counter liar_help.
+counter layer_dead_del.
+
+
+strigger syndicate_desc=context(pd_5floor_1,11)&alive(igor):inc(synd_help).
+
+strigger test=context(pd_5floor_1,11)&liar_help=0: phase(12).
+
+strigger st_dl_1 = context(pd_5floor_1,11)&liar_help=1&completed(dead(igor)): alan_dl.
+
+alan_dl =  sscene(  spawnz(alan)
+		  // & (camfollow(alan)|walkz(alan,alan_run_1))
+	   	   & say(alan,alan_dl_1)
+		   & say(player,katy_dl_1)
+		   & say(alan,alan_dl_2)
+		   & say(player,katy_dl_2)
+		   & say(alan,alan_dl_3)
+		   & say(player,katy_dl_3)
+		   & say(alan,alan_dl_4)
+		   & say(player,katy_dl_4)
+		   & say(alan,alan_dl_5)
+		   & say(player,katy_dl_5)
+		   & say(alan,alan_dl_6)
+		   & say(player,katy_dl_6)
+		   & say(alan,alan_dl_7)
+		   & say(player,katy_dl_7)
+		   & say(alan,alan_dl_8)
+		   & say(player,katy_dl_8)
+		   & say(alan,alan_dl_9)
+		   & say(player,katy_dl_9)
+		   & give(alan_order)
+		   & spawnz(pilot)
+	  	   );
+
+quest alan_mis =
+	holder			:	pilot;
+	task			:	bring2(alan_order,pilot); 
+	end_task		:	talk2(pilot);
+	on pre_success		:	say(pilot, pilot_access);
+	on success		:	reset(nturns_a)&reset(nturns)& level(delichi_l1); 
+.
+
+
+strigger st_deli = context(delichi_l1) &liar_help=1&synd_help=0& nturns=0&layer_dead_del=0: deli_talk.
+
+
+deli_talk = 	sscene( spawnz(soldier_a)&spawnz(soldier_b)&spawnz(soldier_c)
+			&camfocus(soldier_a)&(shoot(soldier_a,sectarian_1)|shoot(soldier_b,sectarian_1)|shoot(soldier_c,sectarian_1))
+			& open(del_off_door_main01)&(runz(mad_preacher,mad_death)|camfollow(mad_preacher))
+			&  say(mad_preacher,mad_preacher_deli_1)
+			& say(soldier_a,solder_deli_1)
+			& say(mad_preacher,mad_preacher_deli_2)
+			& say(soldier_a,solder_deli_2)
+			& kill(soldier_a,mad_preacher)
+			& say(player,katy_deli_1)
+			& say(bik14,bik14_deli_1)
+			& say(bik22,bik22_deli_1)
+			& say(bik14,bik14_deli_1a)
+			& say(player,katy_deli_2)
+			& say(bik14,bik14_deli_2)&inc(can_use)
+			& disable_level(c_road44_1)
+			);
+
+			
+strigger deli_1 = context(delichi_l1)&liar_help=1&synd_help=0 & nturns>2 &layer_dead_del=0: deli_talk_1.	
+
+deli_talk_1 = sscene(  spawnz(alan)&spawnz(stormtrooper)
+		     & say(alan,alan_deli_1)
+		     & say(player,katy_deli_3)
+		     & say(alan,alan_deli_2)
+		     & camfocus(Console_04)
+		     & wait(2)
+		     & say(player,katy_deli_4)
+		     & disappear(alan)
+		     );
+		     
+		     
+strigger deli_2 = context(delichi_l1)&liar_help=1&synd_help=0 & on_use(Console_04) &layer_dead_del=0: deli_talk_2.	
+
+deli_talk_2 = sscene(  spawnz(layer_1)&runz(layer_1,layer_death)
+		     & runz(player,l_d)
+		     & say(layer_1,layer_deli_1)
+		     & say(player,katy_deli_5)
+		     & say(layer_1,layer_deli_2)
+		     & say(player,katy_deli_6)
+		     & wait(1)
+		     & kill(player,layer_1)
+		     & cam(camera02,2)
+		     & say(bik22,bik22_deli_2)
+		     & disappear(haker)
+		     & spawnz(haker)&runz(haker,haker_run_3)
+		     & say(haker,haker_deli_1) 
+		     & inc(layer_dead_del)
+		     & alignment(new_church,player,enemy)
+		     & alignment(new_church,liar,enemy)
+		     & alignment(inside_security,player,enemy)&spawnz(soldier_e)
+		     );	
+
+strigger dead_haker = context(delichi_l1) &on_dead(haker)& h_k=0: sscene( camfocus(haker) & wait(3) & loosegame).
+
+		     
+trigger deli_chet=context(delichi_l1)&liar_help=1&synd_help=0 &layer_dead_del=1 & on_start_turn : inc(nturns_a);	
+
+
+strigger deli_3 = context(delichi_l1) & nturns_a>2 &liar_help=1&synd_help=0: deli_talk_3.	
+
+deli_talk_3 = sscene(  spawnz(advise_officer_1)
+		     & (camfollow(advise_officer_1)|walkz(advise_officer_1,advise_officer_run_1))
+		     & say(advise_officer_1,advise_officer_deli_1)
+		     & say(player,katy_deli_6a)
+		     & say(advise_officer_1,advise_officer_deli_2)
+		     & camfocus(advise_officer_1)
+		     & spawnz(alan)
+		     //& walkz(alan,alan_run_1)
+		     & say(alan,alan_deli_3)
+		     & say(advise_officer_1,advise_officer_deli_3)
+		     & say(alan,alan_deli_4)
+		     & kill(alan,advise_officer_1)
+		     & say(alan,alan_deli_5)
+		     & say(player,katy_deli_6b)
+		     & say(bik14,bik14_deli_3)
+		     & say(bik22,bik22_deli_3)
+		     & say(alan,alan_deli_6)
+		     & say(player,katy_deli_7)
+		     & say(bik22,bik22_deli_4)
+		     & disappear(alan)&alignment(inside_security,player,enemy)&alignment(inside_security,liar,enemy)
+		      );	
+		     
+
+strigger deli_4 = context(delichi_l1)&liar_help=1&synd_help=0 & nturns_a>2 & hero(arthur) : deli_talk_4.	
+
+deli_talk_4 = 	sscene(   (camfollow(arthur)|runz(arthur,arthur_run_1))
+			& (camfollow(player)|runz(player,arthur_run_1))
+			& spawnz(alan)
+			& say(arthur,arthur_deli_1)
+			& say(player,katy_deli_8)
+			& say(arthur,arthur_deli_2)
+			& say(alan,alan_deli_7)
+			& say(player,katy_deli_9)
+			& say(arthur,arthur_deli_3)
+			& kill(player,arthur)
+			& say(player,katy_deli_10)
+			& say(alan,alan_deli_8)
+			& say(player,katy_deli_11)
+			&disappear(alan)
+			);
+			
+			
+			
+strigger deli_5 = context(delichi_l1)&liar_help=1&synd_help=0 & nturns_a>3 : deli_talk_5.	
+
+deli_talk_5 = sscene(  spawnz(fake_inside_agent)
+		     & say(fake_inside_agent,agent_deli_1)
+		     );	
+		     
+
+strigger deli_6 = context(delichi_l1)&liar_help=1&synd_help=0  & nturns_a>6 : deli_talk_6.	
+
+deli_talk_6 = sscene(  spawnz(fake_ultraops_1)
+		     & say(fake_ultraops_1,ultraops_1_deli_1)
+		     & say(fake_inside_agent,agent_deli_2)
+		     & say(fake_ultraops_1,ultraops_1_deli_2)
+		     );	
+		     
+		     
+strigger deli_7 = context(delichi_l1)&liar_help=1&synd_help=0  & nturns_a>9 : deli_talk_7.	
+
+deli_talk_7 = sscene(  spawnz(fake_ultraops_2)
+		     & say(fake_ultraops_2,ultraops_2_deli_1)
+		     & say(player,katy_deli_12)
+		     );	
+		     
+		     
+strigger deli_8 = context(delichi_l1)&liar_help=1&synd_help=0  & nturns_a>12 : deli_talk_8.	
+
+deli_talk_8 = sscene(  spawnz(fake_havok)
+		     & say(fake_havok,destroyer_deli_1)
+		     & say(fake_ultraops_2,ultraops_2_deli_2)
+		     & say(fake_havok,destroyer_deli_2)
+		     );	
+trigger deli_121 = context(delichi_l1)& completed(eliminate(inside_security,delichi_l1))&liar_help=1&synd_help=0 &nturns_a<=13 :sscene( spawnz(fake_inside_agent)& camfocus(fake_inside_agent)& wait(2)&say(player,player_suburb_1)).	     
+
+
+trigger deli_122 = context(delichi_l1)& completed(eliminate(liar,delichi_l1))&liar_help=0&synd_help=1&nturns_a<=10 :sscene( spawnz(fake_stormtrooper_1)&camfocus(fake_stormtrooper_1)& wait(2)&say(player,player_suburb_1)).	     
+
+
+strigger deli_9 = context(delichi_l1)&completed(eliminate(inside_security,delichi_l1))&liar_help=1 &synd_help=0 &nturns_a>13: deli_talk_9.
+
+deli_talk_9 = sscene(	spawnz(alan)
+		      & runz(player,katy_run_1)
+		      & say(player,katy_deli_13)
+		      & say(alan,alan_deli_9)
+		      & say(player,katy_deli_14)
+		      & say(alan,alan_deli_10)
+		      & say(player,katy_deli_15)
+		      & say(alan,alan_deli_11)
+		      & say(player,katy_deli_16)
+		      & say(alan,alan_deli_12)
+		      & say(haker,haker_deli_2)
+		      & say(alan,alan_deli_13)
+		      & (camfollow(haker)|runz(haker,haker_run_2))
+		      & say(haker,haker_deli_3)
+		      & inc(h_k)
+		      & wait(1)
+		      & kill(player,haker)
+		      & wait(1)
+		      & say(alan,alan_deli_14)
+		      & say(player,katy_deli_17) 
+		      & say(alan,alan_deli_15)
+		      & say(player,katy_deli_18)  
+		      & say(alan,alan_deli_16)
+		      & runz(alan,alan_run_2)
+		      & disappear(alan)
+		      & spawnz(alin) & spawnz(mission_officer) &spawnz(police_w)&spawnz(controller)&spawnz(controller_n)
+		      & camfocus(mission_officer)
+		      & say(mission_officer,mission_officer_deli_1)
+		      & say(alin,alin_deli_1)
+		      & say(player,katy_deli_19)
+		      & say(mission_officer,mission_officer_deli_2)
+		      & say(player,katy_deli_20)
+		      & say(mission_officer,mission_officer_deli_3)
+		      & say(player,katy_deli_21)
+		      );
+		      
+		      
+strigger deli_10 = context(delichi_l1) &liar_help=1&synd_help=0 & on_talk(mission_officer): deli_talk_10.		      
+
+deli_talk_10 = sscene(  say(mission_officer,mission_officer_deli_4)
+		      & say(player,katy_deli_22)
+		      & say(mission_officer,mission_officer_deli_5)
+		      & say(player,katy_deli_23)
+		      & say(mission_officer,mission_officer_deli_6))
+		      & phase(12)& level(pd_5floor_1);
+
+strigger k_return = context(pd_5floor_1,12) &liar_help=1&synd_help=0 : return_talk.
+
+return_talk = sscene(   disappear(advise_officer)  
+		      & say(mission_officer,mission_officer_kr_1)
+		      & say(mission_officer,mission_officer_kr_2)
+		      & spawnz(fake_police_n)& spawnz(fake_inside_agent)& spawnz(inside_agent_1)& spawnz(police_sniper)
+		      & say(fake_police_n,police_1_kr_1)
+		      & say(fake_inside_agent,police_2_kr_1)
+		      & say(inside_agent_1,controller_1_kr_1)
+		      & say(mission_officer,mission_officer_kr_1)
+		      & say(mission_officer,mission_officer_kr_3)
+		      & say(police_sniper,controller_2_kr_1)
+		      & say(fake_police_n,police_1_kr_2)
+		      & give(super_strength_amplifier)&money(5000)
+		      & say(mission_officer,mission_officer_kr_4)
+		      & disappear(inside_agent_1)& disappear(police_sniper)&disappear(fake_police_n)&disappear(fake_inside_agent)
+		      & walkz(mission_officer,mission_officer_run_1)
+		      & spawnz(alan)
+		      & runz(alan,alan_run_1)
+		      & say(alan,alan_kr_1)
+		      & say(player,katy_kr_1)
+		      & say(alan,alan_kr_2)
+		      & say(player,katy_kr_2)
+		      & say(alan,alan_kr_3)
+		      & say(player,katy_kr_2)
+		      & say(alan,alan_kr_4)
+		      & give(r_order_4)&give(r_order_5)
+		      & walkz(alan,alan_run_2)
+		      & disappear(alan)
+		      & say(bik14,bik14_kr_1)
+		      & say(bik22,bik22_kr_1)
+		      & say(bik14,bik14_kr_2)
+		      & say(player,katy_kr_3)&reset(can_use)
+		      );
+		      
+		      
+		      
+
+strigger st_dl_2 = context(pd_5floor_1,11)&liar_help=1&alive(igor) : igor_dl.
+
+igor_dl =  sscene(   spawnz(igor)
+		   & say(igor,igor_dli_1)
+	   	   & say(player,katy_dli_1)
+	   	   & say(igor,igor_dli_2)
+	   	   & say(player,katy_dli_2)
+	   	   & say(igor,igor_dli_3)
+	   	   & say(player,katy_dli_3)
+	   	   & say(igor,igor_dli_4)
+	   	   & say(player,katy_dli_4)
+	   	   & say(igor,igor_dli_5)
+	   	   & say(player,katy_dli_5)
+	   	   & say(igor,igor_dli_6)
+	   	   & say(player,katy_dli_6)
+	   	   & say(igor,igor_dli_7)
+	   	   & say(player,katy_dli_7)
+	   	   & say(igor,igor_dli_8)
+	   	   & say(player,katy_dli_8)
+	   	   & say(igor,igor_dli_9)
+	   	   & say(player,katy_dli_9)
+	   	   & say(igor,igor_dli_10)
+	   	   & say(player,katy_dli_10)
+	   	   & say(igor,igor_dli_11)
+	   	   & say(player,katy_dli_11)
+	   	   & say(igor,igor_dli_12)
+	   	   & say(player,katy_dli_12)
+	   	   & say(igor,igor_dli_13)
+	   	   & say(player,katy_dli_13)
+	   	   & say(igor,igor_dli_14)
+	   	   & say(player,katy_dli_14)
+	   	   & say(igor,igor_dli_15)
+	   	   & say(player,katy_dli_15)
+	   	   & say(igor,igor_dli_16)
+	   	   & disappear(igor)
+	   	   & say(player,katy_dli_16)
+	   	   & spawnz(pilot)	   
+		   & give(igor_order)&give(r_order_18)&give(r_order_19)
+	  	   );
+
+quest igor_mis =
+	holder			:	pilot;
+	task			:	bring2(igor_order,pilot); 
+	end_task		:	talk2(pilot);
+	on pre_success		:	say(pilot, pilot_access);
+	on success		:	reset(nturns_a)&reset(nturns)& disable_level(pd_5floor_1)&level(delichi_l1); 
+.
+
+
+
+strigger deep_lev = context(delichi_l1) &liar_help=1&synd_help=1 : deep_talk.
+
+deep_talk = sscene( say(player,katy_delich_1)&spawnz(borm_1)
+//		  & say(arthur,arthur_delich_1)
+		  & say(borm_1,borm_delich_1)
+		  & say(player,katy_delich_2)&inc(can_use)
+		  & alignment(player,syndicate,friends)
+		  & disable_level(c_road44_1)
+		  );
+		  
+
+strigger deep_lev_1 = context(delichi_l1) &liar_help=1&synd_help=1& on_use(del_off_door_main01): deep_talk_1.
+
+deep_talk_1 = sscene(  say(player,katy_delich_3)
+		     & say(borm_1,borm_delich_2)
+		     & say(player,katy_delich_4)
+		     & say(borm_1,borm_delich_3)&disappear(borm_1)
+		     & say(layer,layer_delich_1)
+		     & say(mad_preacher,mad_preacher_delich_1)&spawnz(borm)
+		     & say(borm,borm_delich_4)
+		     & say(player,katy_delich_5)
+		     & alignment(new_church,player,enemy)
+		     & spawnz(soldier_e)
+		     & inc(otk_dv)
+		     );
+
+trigger delich_chet=context(delichi_l1)&liar_help=1&synd_help=1 & on_start_turn : inc(nturns_a);
+
+
+
+strigger deep_lev_2 = context(delichi_l1) &liar_help=1 &synd_help=1 & otk_dv=1 & nturns_a>1: deep_talk_2.
+
+deep_talk_2 = sscene(  spawnz(alan)&spawnz(igor)
+		     & say(player,katy_delich_6)
+		     & say(alan,alan_delich_1)
+		     & say(igor,igor_delich_1)
+		     & say(alan,alan_delich_2)
+		     & say(player,katy_delich_7)
+		     & say(alan,alan_delich_3)
+		     & say(igor,igor_delich_2)
+		     & say(alan,alan_delich_4)
+		     & say(igor,igor_delich_3)
+		     & say(alan,alan_delich_5)
+		     & say(igor,igor_delich_4)&add(ph,10)   
+		     );	
+		     
+strigger deep_lev_3 = context(delichi_l1)  &liar_help=1&synd_help=1&on_dead(igor)& nturns_a>1: deep_talk_3.
+
+deep_talk_3 = 	sscene( spawnz(fake_stormtrooper_1)&spawnz(soldier_a)&spawnz(soldier_b)&spawnz(soldier_c)
+			& say(soldier_a,solder_delich_1)
+	     		& say(alan,alan_delich_6)
+		        & say(player,katy_delich_8)
+		     	& say(alan,alan_delich_7)&open(del_off_door02)
+		     	& spawnz(haker) &(runz(haker,haker_run_1)|camfollow(haker))
+		     	& say(haker,haker_delich_1)
+		     	& say(borm,borm_delich_5)
+		     	& inc(b_k)
+		     	& wait(2)
+		     	& kill(haker,borm)
+		     	& wait(1)
+		     	& say(alan,alan_delich_8)
+		     	& runz(alan,alan_run_1)&disappear(alan)
+		     	& reset(nturns_a)&add(synd_help,-1)&add(ph,-10) & inc(layer_dead_del)
+		     	);
+		     	
+		     	
+		     	
+strigger deep_lev_4 = context(delichi_l1) &liar_help=1&synd_help=1&on_dead(alan)& nturns_a>1: deep_talk_4.
+
+deep_talk_4 = 	sscene( spawnz(fake_stormtrooper)&spawnz(soldier_a)&spawnz(soldier_b)&spawnz(soldier_c)
+			& say(fake_stormtrooper,stormtrooper_delich_1)
+	     		& say(igor,igor_delich_5)
+		     	& say(player,katy_delich_9)
+		     	& say(igor,igor_delich_6)     	
+		     	& runz(igor,igor_run_1)&disappear(igor)
+		     	& say(player,katy_delich_10)
+		     	& say(borm,borm_delich_6)
+		     	& add(liar_help,-1)
+		     	& reset(nturns_a)
+		     	);
+		     	
+
+trigger delich_chet_1=context(delichi_l1)&liar_help=0&synd_help=1 & on_start_turn : inc(nturns_a);
+		     			     
+
+strigger deep_lev_5 = context(delichi_l1) &liar_help=0&synd_help=1&nturns_a>2: deep_talk_5.
+
+deep_talk_5 = 	sscene(   spawnz(fake_police)&spawnz(cyber_spider)
+			& say(fake_police,police_1_delich_1)
+			& say(fake_stormtrooper,stormtrooper_delich_2)
+			& say(fake_police,police_1_delich_2)
+		     	);
+		     	
+		     	
+strigger deep_lev_6 = context(delichi_l1)&liar_help=0&synd_help=1&nturns_a>5: deep_talk_6.
+
+deep_talk_6 = 	sscene(   spawnz(storm_tank)&spawnz(fake_stormtrooper_1)&spawnz(fake_havok_1)
+			& say(fake_havok_1,destroyer_delich_1)
+			& say(fake_stormtrooper_1,stormtrooper_delich_3)
+			& say(fake_havok_1,destroyer_delich_2)
+			& say(fake_stormtrooper_1,stormtrooper_delich_4)
+			& say(fake_destroyer,destroyer_delich_3)
+		     	);	
+		     	
+		     	
+strigger deep_lev_7 = context(delichi_l1) &liar_help=0&synd_help=1&nturns_a>7: deep_talk_7.
+
+deep_talk_7 = 	sscene(   spawnz(fake_police_n)&spawnz(fake_stormtrooper)
+			& say(fake_police_n,police_2_delich_1)
+			& say(fake_stormtrooper,stormtrooper_delich_5)
+			& say(fake_police_n,police_2_delich_2)
+			);
+
+strigger dead_borm = context(delichi_l1) &on_dead(borm)& b_k=0: sscene( camfocus(borm) & wait(3) & loosegame).
+			
+strigger deep_lev_8 = context(delichi_l1) &liar_help=0&synd_help=1&nturns_a>10: deep_talk_8.
+
+deep_talk_8 = 	sscene(   spawnz(fake_police)&spawnz(fake_stormtrooper_2)
+			& say(borm,borm_delich_7)
+			& say(player,katy_delich_11)
+			& say(borm,borm_delich_8)
+			& say(player,katy_delich_12)
+			& say(borm,borm_delich_9)
+			& (camfollow(borm)|runz(borm,borm_run_1))
+			& destruct(delichi_lift_4)
+			& say(borm,borm_delich_10)
+//			& say(arthur,arthur_delich_2)
+			& say(borm,borm_delich_11)
+			& (camfollow(borm)|runz(borm,borm_run_2))
+			& say(borm,borm_delich_12)
+			& inc(b_k)
+			& camfocus(borm)
+			& wait(1)
+			& kill(fake_police,borm)
+			& wait(1)
+			& say(player,katy_delich_13)
+			& enable_level(c_road44_1) 		
+			);
+			
+			
+			
+strigger c_road44_st = context(c_road44_1) &liar_help=0&synd_help=1: c_road44_1.
+
+c_road44_1 = sscene(  say(player,katy_road_1)&spawnz(mini_bus)&disappear(soldier_elite)
+		    & spawnz(fake_stormtrooper)&spawnz(cyber_spider)&spawnz(fake_inside_agent)&spawnz(igor)&spawnz(soldier_c)
+		    & spawnz(sectarian_1)
+		    & say(igor,igor_road_1)
+		    & say(player,katy_road_2)
+		    & say(igor,igor_road_2)
+		    & say(player,katy_road_3)
+		    & say(igor,igor_road_3)
+		    & say(player,katy_road_4)
+		    & say(igor,igor_road_4)
+		    & say(fake_stormtrooper,stormtrooper_road_1)
+		    & say(fake_inside_agent,police_1_road_1)
+		    & say(player,katy_road_5)&enable_level(pd_5floor_1)&disappear(igor)&phase(12)&reset(can_use)&spawnz(drone_observer)
+		    );
+		    
+		    
+		    
+strigger st_5floor = on_leave_level(c_road44_1) &liar_help=0&synd_help=1: st_5floor_1.
+
+st_5floor_1 = 	sscene(   say(advise_officer,advise_officer_5floor_1)
+		    	& say(player,katy_5floor_1)
+		    	& say(advise_officer,advise_officer_5floor_2)
+		    	& say(player,katy_5floor_2)
+		    	& say(advise_officer,advise_officer_5floor_3)
+		    	& runz(advise_officer,advise_officer_run_1)
+		    	& spawnz(igor)&runz(igor,igor_run_1)
+		    	& say(igor,igor_5floor_1)
+		    	& say(player,katy_5floor_3)
+		    	& say(igor,igor_5floor_2)
+		    	& say(player,katy_5floor_4)
+		    	& say(igor,igor_5floor_3)
+		    	& say(player,katy_5floor_5)
+		    	& say(igor,igor_5floor_4)
+		    	& say(player,katy_5floor_6)
+		    	& say(igor,igor_5floor_5)
+		    	& say(player,katy_5floor_7)
+		    	& say(igor,igor_5floor_6)
+		    	& give(super_mind_implant)&give(r_order_20)
+		    	& runz(igor,igor_run_2)&exp(5000)
+		    	& disappear(igor)
+		    	& runz(advise_officer,advise_officer_run_2)
+		    	& say(advise_officer,advise_officer_5floor_4)  	
+		    	);
+		    		    
+					     	     			     	  

@@ -233,6 +233,27 @@ impl PolRuntime {
     /// рассылки, подавляя remind этого же разговора (`sub_625CF0`). Порт зовёт половину «нашёл»
     /// здесь по позиции подписчика — `Registry::note_bring_finder`.
     pub fn talk(&mut self, target_sys_name: &str, carried: &mut dyn FnMut(&str) -> bool) -> bool {
+        self.talk_impl(target_sys_name, carried, false)
+    }
+
+    /// Тот же тракт разговора, но начатый НАСТОЯЩИМ подходом игрока к собеседнику и прошедший
+    /// штатную проверку соседства (`GameScene::finish_use_approach`). Только такой разговор
+    /// отпускает ожидающий финал YOLO «финал миссии по разговору»; программный [`Self::talk`]
+    /// (сюжетные акты, `advance_first_phrase`, тесты) финал не запускает.
+    pub fn talk_player(
+        &mut self,
+        target_sys_name: &str,
+        carried: &mut dyn FnMut(&str) -> bool,
+    ) -> bool {
+        self.talk_impl(target_sys_name, carried, true)
+    }
+
+    fn talk_impl(
+        &mut self,
+        target_sys_name: &str,
+        carried: &mut dyn FnMut(&str) -> bool,
+        by_player: bool,
+    ) -> bool {
         self.talks += 1;
         self.talk_partner = Some(target_sys_name.to_owned());
         eprintln!(
@@ -246,6 +267,15 @@ impl PolRuntime {
         self.registry.note_bring_finder(target_sys_name, carried);
         self.registry.signal(SignalKind::Talk, target_sys_name);
         self.pump();
+        // YOLO «финал миссии по разговору»: настоящий подход игрока к своему собеседнику отпускает
+        // ожидающий проверенный финал. Ставим его акт ПОСЛЕ актов `on_talk`: исходный финал теперь
+        // начинается разговором, а не сам по себе. Программный вызов тракта сюда не доходит.
+        if by_player && self.registry.release_story_exit_for_talk(target_sys_name) {
+            eprintln!(
+                "kdrport pol: story exit released by player talk({target_sys_name}) -- the original act runs"
+            );
+            self.pump();
+        }
         // Обход выдач доливается ДО конца разговора: непронесённые и неживые заявки снимаются
         // здесь, внутри импульса (≙ гейтам Finder/`sub_629330`), и в очереди выдач остаются только
         // реальные вопросы. Иначе гейт прилавка и болтовни видит голову «не несём», разрешает
@@ -289,5 +319,234 @@ impl PolRuntime {
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn talks(&self) -> u64 {
         self.talks
+    }
+
+    /// Проверить подписи эффективных файлов проверенных финалов (YOLO «финал миссии по разговору»).
+    /// Зовёт сцена ДО объявления уровня: иначе первый передний фронт условия ушёл бы в исходный
+    /// запуск.
+    pub fn prepare_story_exits(&mut self, assets: &crate::data::Assets) {
+        self.registry.prepare_story_exits(assets);
+    }
+
+    /// Снимок ожидающих финалов; заодно восстанавливает их после загрузки сейва (условия легли
+    /// тихо, фронта не было) и раздаёт номер сверки — подход перепроверяется не каждый кадр.
+    pub fn story_exit_waits(&mut self) -> Vec<crate::logic::pol::story_exit::Wait> {
+        self.registry.story_exit_waits()
+    }
+
+    /// Запустить исходный финал из ожидания (`fire`) или снять ожидание. `true` — акт поставлен в
+    /// очередь.
+    pub fn story_exit_resolve(
+        &mut self,
+        trigger: crate::logic::pol::registry::TriggerId,
+        fire: bool,
+    ) -> bool {
+        let fired = self.registry.resolve_story_exit(trigger, fire);
+        if fired {
+            self.pump();
+        }
+        fired
+    }
+
+    /// Текст «поговорите с …» по этому ожиданию уже показан.
+    pub fn mark_story_exit_notified(&mut self, trigger: crate::logic::pol::registry::TriggerId) {
+        self.registry.mark_story_exit_notified(trigger);
+    }
+}
+
+#[cfg(test)]
+mod story_exit_tests {
+    use super::*;
+    use crate::core::game_dir::GameKind;
+    use crate::logic::pol::registry::TriggerId;
+    use crate::logic::pol::story_exit::{self, FileSignature, StoryExit};
+
+    const PROBE: &str = "probe.act";
+    const PROBE_SOURCE: &str = "strigger fin = context(here) & alive(npc) : final_act.\n\
+                               final_act = exp(5000).\n";
+    static TEST_RECORDS: &[StoryExit] = &[StoryExit {
+        game: GameKind::PowerOfLaw,
+        file: PROBE,
+        signature: FileSignature { len: 0, crc32: 0 },
+        trigger: "fin",
+        act: "final_act",
+        speaker: "npc",
+    }];
+
+    fn runtime() -> (PolRuntime, TriggerId) {
+        let mut runtime =
+            PolRuntime::from_sources(vec![(PROBE.to_owned(), PROBE_SOURCE.as_bytes().to_vec())]);
+        runtime.registry.story_exit_records = TEST_RECORDS;
+        runtime.registry.story_exit_verified_files = vec![PROBE];
+        let id = runtime
+            .registry
+            .trigger_by_name("fin")
+            .expect("триггер fin");
+        (runtime, id)
+    }
+
+    fn option(forced: bool) {
+        crate::core::yolo::set_thread_override(Some(forced));
+        crate::core::yolo::set_thread_flag(story_exit::KEY, Some(forced));
+    }
+
+    fn clear_option() {
+        crate::core::yolo::set_thread_override(None);
+        crate::core::yolo::set_thread_flag(story_exit::KEY, None);
+    }
+
+    #[test]
+    fn option_off_keeps_the_original_order() {
+        clear_option();
+        option(false);
+        let (mut runtime, id) = runtime();
+        runtime.registry.trigger_notify(id, true);
+        let fired = runtime.registry.take_fired();
+        assert_eq!(fired.len(), 1, "исходный запуск ровно один");
+        assert_eq!(fired[0].name, "fin");
+        assert!(runtime.registry.triggers[id.index()].fired);
+        assert!(runtime.registry.story_exit_holds.is_empty());
+        clear_option();
+    }
+
+    #[test]
+    fn option_on_holds_until_a_player_talk_releases_it_once() {
+        option(true);
+        let (mut runtime, id) = runtime();
+        let condition = runtime.registry.triggers[id.index()]
+            .condition
+            .expect("условие fin");
+        runtime.registry.conditions[condition.index()].state = true;
+        runtime.registry.conditions[condition.index()].internal = true;
+        runtime.registry.trigger_notify(id, true);
+        assert!(
+            !runtime.registry.triggers[id.index()].fired,
+            "fired не ставится до разговора"
+        );
+        assert!(runtime.registry.take_fired().is_empty());
+        assert_eq!(runtime.registry.story_exit_holds.len(), 1);
+
+        // Программный тракт (сюжетный акт/тест) ожидание НЕ отпускает.
+        runtime.talk("npc", &mut |_| false);
+        assert!(!runtime.registry.triggers[id.index()].fired);
+        assert_eq!(runtime.registry.story_exit_holds.len(), 1);
+
+        // Настоящий разговор игрока после подхода — отпускает и ставит исходный акт.
+        runtime.talk_player("npc", &mut |_| false);
+        assert!(runtime.registry.triggers[id.index()].fired);
+        assert!(runtime.registry.story_exit_holds.is_empty());
+        assert!(runtime.fired().iter().any(|name| name == "fin"));
+        assert!(!runtime.queue().is_empty(), "исходный финал в очереди");
+
+        // Повторный разговор ничего не повторяет.
+        runtime.talk_player("npc", &mut |_| false);
+        assert_eq!(
+            runtime.fired().iter().filter(|name| *name == "fin").count(),
+            1
+        );
+        clear_option();
+    }
+
+    #[test]
+    fn a_talk_with_another_npc_does_not_release() {
+        option(true);
+        let (mut runtime, id) = runtime();
+        let condition = runtime.registry.triggers[id.index()]
+            .condition
+            .expect("условие fin");
+        runtime.registry.conditions[condition.index()].state = true;
+        runtime.registry.trigger_notify(id, true);
+        runtime.talk_player("someone_else", &mut |_| false);
+        assert!(!runtime.registry.triggers[id.index()].fired);
+        assert_eq!(runtime.registry.story_exit_holds.len(), 1);
+        clear_option();
+    }
+
+    #[test]
+    fn a_talk_before_the_condition_does_not_fire_and_a_later_talk_does() {
+        option(true);
+        let (mut runtime, id) = runtime();
+        // Разговор ДО выполнения исходного условия ничего не запускает.
+        runtime.talk_player("npc", &mut |_| false);
+        assert!(!runtime.registry.triggers[id.index()].fired);
+        assert!(runtime.registry.story_exit_holds.is_empty());
+        // Условие выполнилось — ждём; повторный разговор запускает исходный финал.
+        let condition = runtime.registry.triggers[id.index()]
+            .condition
+            .expect("условие fin");
+        runtime.registry.conditions[condition.index()].state = true;
+        runtime.registry.conditions[condition.index()].internal = true;
+        runtime.registry.trigger_notify(id, true);
+        assert_eq!(runtime.registry.story_exit_holds.len(), 1);
+        runtime.talk_player("npc", &mut |_| false);
+        assert!(runtime.registry.triggers[id.index()].fired);
+        assert_eq!(
+            runtime.fired().iter().filter(|name| *name == "fin").count(),
+            1
+        );
+        clear_option();
+    }
+
+    #[test]
+    fn a_trigger_outside_the_verified_list_fires_immediately() {
+        option(true);
+        let mut runtime = PolRuntime::from_sources(vec![(
+            PROBE.to_owned(),
+            "strigger other = context(here) : other_act.\nother_act = exp(1).\n"
+                .as_bytes()
+                .to_vec(),
+        )]);
+        runtime.registry.story_exit_records = TEST_RECORDS;
+        runtime.registry.story_exit_verified_files = vec![PROBE];
+        let id = runtime
+            .registry
+            .trigger_by_name("other")
+            .expect("триггер other");
+        runtime.registry.trigger_notify(id, true);
+        assert!(runtime.registry.triggers[id.index()].fired);
+        assert!(runtime.registry.story_exit_holds.is_empty());
+        clear_option();
+    }
+
+    #[test]
+    fn a_falling_condition_cancels_the_hold() {
+        option(true);
+        let (mut runtime, id) = runtime();
+        runtime.registry.trigger_notify(id, true);
+        assert_eq!(runtime.registry.story_exit_holds.len(), 1);
+        runtime.registry.trigger_notify(id, false);
+        assert!(runtime.registry.story_exit_holds.is_empty());
+        assert!(!runtime.registry.triggers[id.index()].fired);
+        clear_option();
+    }
+
+    #[test]
+    fn a_ready_trigger_is_restored_after_a_silent_load_and_fires_once() {
+        clear_option();
+        let (mut runtime, id) = runtime();
+        // Загрузка пишет состояние условия тихо: фронта нет, ожидание восстанавливает сверка.
+        let condition = runtime.registry.triggers[id.index()]
+            .condition
+            .expect("условие fin");
+        runtime.registry.conditions[condition.index()].state = true;
+        runtime.registry.conditions[condition.index()].internal = true;
+        let waits = runtime.story_exit_waits();
+        assert_eq!(waits.len(), 1);
+        assert_eq!(waits[0].trigger, id);
+        assert!(
+            !waits[0].check,
+            "первая сверка после загрузки отложена: тела отряда могут ещё доезжать"
+        );
+        let mut due = false;
+        for _ in 0..=story_exit::RESTORE_SETTLE_CHECKS {
+            due |= runtime.story_exit_waits()[0].check;
+        }
+        assert!(due, "после осадки подход перепроверяется");
+        // Опция выключена — исходный финал запускается один раз.
+        assert!(runtime.story_exit_resolve(id, true));
+        assert!(runtime.registry.triggers[id.index()].fired);
+        assert!(runtime.fired().iter().any(|name| name == "fin"));
+        assert!(!runtime.story_exit_resolve(id, true), "второго запуска нет");
+        assert!(runtime.story_exit_waits().is_empty());
     }
 }

@@ -1,0 +1,178 @@
+counter q_reset.
+counter order_1.
+counter order_2.
+counter order_3.
+counter order_4.
+counter order_5.
+counter order_6.
+counter order_7.
+counter order_8.
+counter order_9.
+counter order_10.
+counter order_11.
+counter order_12.
+counter order_13.
+
+trigger q_res= q_reset=0 : reset(order_1_q)&reset(order_2_q)&reset(order_3_q)&reset(order_4_q)&reset(order_5_q)&reset(order_6_q)&reset(order_7_q)&reset(order_8_q)&reset(order_9_q)&reset(order_10_q)&reset(order_11_q)&reset(order_12_q)&reset(order_13_q).
+
+//trigger cannot_use_drone= can_use=1&on_talk(drone_observer):say(drone_observer,cannot_use).
+strigger plaza_drone_spawnz=context(plaza_1):spawnz(drone_observer).
+strigger trash_drone_spawnz=context(trash):spawnz(drone_observer).
+strigger m_ship_drone_spawnz=context(m_ship):spawnz(drone_observer).
+
+quest order_1_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_1,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_1);
+	on success		:	inc(order_1)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_1=order_1>0&on_start_turn:inc(order_1).
+strigger order_1_use=order_1>3:sscene(spawnz(controller_r)&camfocus(controller_r)&wait(2)&reset(order_1)&reset(q_reset)).
+
+quest order_2_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_2,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_2);
+	on success		:	inc(order_2)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_2=order_2>0&on_start_turn:inc(order_2).
+strigger order_2_use=order_2>3:sscene(spawnz(police_r)&camfocus(police_r)&wait(2)&reset(order_2)&reset(q_reset)).
+
+quest order_3_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_3,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_3);
+	on success		:	inc(order_3)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_3=order_3>0&on_start_turn:inc(order_3).
+strigger order_3_use=order_3>3:sscene(spawnz(havok_r)&camfocus(havok_r)&wait(2)&reset(order_3)&reset(q_reset)).
+
+quest order_4_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_4,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_4);
+	on success		:	inc(order_4)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_4=order_4>0&on_start_turn:inc(order_4).
+strigger order_4_use=order_4>3:sscene(spawnz(stormtrooper_r)&camfocus(stormtrooper_r)&wait(2)&reset(order_4)&reset(q_reset)).
+
+quest order_5_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_5,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_5);
+	on success		:	inc(order_5)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_5=order_5>0&on_start_turn:inc(order_5).
+strigger order_5_use=order_5>3:sscene(spawnz(police_sniper_r)&camfocus(police_sniper_r)&wait(2)&reset(order_5)&reset(q_reset)).
+
+quest order_6_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_6,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_6);
+	on success		:	inc(order_6)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_6=order_6>0&on_start_turn:inc(order_6).
+strigger order_6_use=order_6>3:sscene(spawnz(ultraops_r)&camfocus(ultraops_r)&wait(2)&reset(order_6)&reset(q_reset)).
+
+quest order_7_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_7,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_7);
+	on success		:	inc(order_7)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_7=order_7>0&on_start_turn:inc(order_7).
+strigger order_7_use=order_7>3:sscene(spawnz(patrol_drone_r)&camfocus(patrol_drone_r)&wait(2)&reset(order_7)&reset(q_reset)).
+
+quest order_8_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_8,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_8);
+	on success		:	inc(order_8)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_8=order_8>0&on_start_turn:inc(order_8).
+strigger order_8_use=order_8>3:sscene(spawnz(cyber_spider_r)&camfocus(cyber_spider_r)&wait(2)&reset(order_8)&reset(q_reset)).
+
+quest order_9_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_9,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_9);
+	on success		:	inc(order_9)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_9=order_9>0&on_start_turn:inc(order_9).
+strigger order_9_use=order_9>3:sscene(spawnz(cyber_spider_small_r)&camfocus(cyber_spider_small_r)&wait(2)&reset(order_9)&reset(q_reset)).
+
+
+quest order_10_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_10,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_10);
+	on success		:	inc(order_10)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_10=order_10>0&on_start_turn:inc(order_10).
+strigger order_10_use=order_10>3:sscene(spawnz(rc_tank_r)&camfocus(rc_tank_r)&wait(2)&reset(order_10)).
+
+quest order_11_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_11,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_11);
+	on success		:	inc(order_11)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_11=order_11>0&on_start_turn:inc(order_11).
+strigger order_11_use=order_11>3:sscene(spawnz(mortar_tank_r)&camfocus(mortar_tank_r)&wait(2)&reset(order_11)&reset(q_reset)).
+
+quest order_12_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_12,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_12);
+	on success		:	inc(order_12)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_12=order_12>0&on_start_turn:inc(order_12).
+strigger order_12_use=order_12>3:sscene(spawnz(armored_vechicle_r)&camfocus(armored_vechicle_r)&wait(2)&reset(order_12)&reset(q_reset)).
+
+quest order_13_q =
+	depends_on		:	can_use=0;
+	holder			:	drone_observer;
+	task			:	bring2(r_order_13,drone_observer); 
+	end_task		:	talk2(drone_observer);
+	on pre_success		:	say(drone_observer, drone_use_13);
+	on success		:	inc(order_13)&say(drone_observer,drone_used)&inc(q_reset);
+.
+
+trigger order_13=order_13>0&on_start_turn:inc(order_13).
+strigger order_13_use=order_13>3:sscene(spawnz(police_car_r)&spawnz(police_driver_r)&camfocus(police_car_r)&wait(2)&reset(order_13)&reset(q_reset)).

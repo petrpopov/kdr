@@ -90,6 +90,7 @@ mod ui_textbox_scroll;
 mod undo_move;
 mod unit_inv_keys;
 mod voices;
+mod vz_ui_audio;
 mod walkers;
 mod world;
 
