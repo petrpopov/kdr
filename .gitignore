@@ -1,6 +1,4 @@
 # --- Python venv / headless IDA ---
-topaz.key
-fai.key
 .venv-ida/
 __pycache__/
 *.pyc
@@ -93,4 +91,3 @@ node_modules/
 
 # --- Release packaging (ci/package.sh) ---
 dist/
-2.1.md
