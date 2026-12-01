@@ -638,7 +638,8 @@ pub struct ModelTracerSystem {
     pub(super) flight_time: f32,
     /// `Gravitation` (только id 39; 0 у линейного 38).
     pub(super) gravity: f32,
-    /// Старт-часы (слот 10 `sub_4E6910` — только записывает время).
+    /// Старт-часы (слот 10 `sub_4E6910` — только записывает время): у параболы 39 — момент спавна
+    /// (см. [`Self::new`]), у прямого 38 — первый тик (см. [`Self::new_line`]).
     pub(super) started_at: Option<f32>,
     /// Базис модели — столбцы локальных X, Y, Z в мире: у 38 из направления полёта, у 39 тождество.
     /// `None` — полёт строго вертикален: у оригинала `normalize(d × Z)` делит на ноль, матрица из
@@ -659,6 +660,12 @@ pub struct ModelTracerDraw {
 }
 
 impl ModelTracerSystem {
+    /// Класс 39 (`TracerParabolaModel`): дуга `from → to` с баллистической поправкой z.
+    ///
+    /// `started_at` — старт-часы: вызывающий передаёт `Some(now)` спавна. Парабола стартует в момент
+    /// спавна, потому что прилёт урона отсчитан от того же `now` (`effects::shot_flight_time` =
+    /// `now + dist/VelFactor`): голова приходит в `to` ровно к попаданию. С первым тиком дуга
+    /// отставала бы на кадр. `None` — старт первым тиком, так строит прямой 38.
     #[must_use]
     pub fn new(
         skeleton: &str,
@@ -667,6 +674,7 @@ impl ModelTracerSystem {
         gravity: f32,
         from: [f32; 3],
         to: [f32; 3],
+        started_at: Option<f32>,
     ) -> Self {
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         let distance = (dx * dx + dy * dy + dz * dz).sqrt();
@@ -691,13 +699,14 @@ impl ModelTracerSystem {
             velocity,
             flight_time,
             gravity,
-            started_at: None,
+            started_at,
             basis: Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
         }
     }
 
     /// Класс 38 (`TracerLineModel`): та же арифметика полёта, базис — из направления
     /// ({ДИЗ 0x4DD7B8..0x4DD94C}, см. доку класса); класс 39 строится [`Self::new`] с тождеством.
+    /// Старт — первым тиком (`started_at: None`), как у оригинала.
     #[must_use]
     pub fn new_line(
         skeleton: &str,
@@ -706,7 +715,7 @@ impl ModelTracerSystem {
         from: [f32; 3],
         to: [f32; 3],
     ) -> Self {
-        let mut system = Self::new(skeleton, skin, vel_factor, 0.0, from, to);
+        let mut system = Self::new(skeleton, skin, vel_factor, 0.0, from, to, None);
         system.basis = line_basis(from, to);
         system
     }
@@ -760,7 +769,8 @@ impl ModelTracerSystem {
     }
 
     /// Слот 2 (`sub_4DEE10`/`sub_4E6C60`): модель на кадр — базис ctor, перенос = голова полёта.
-    /// `None` до первого тика (головы ещё нет: слот 1 пишет её первым) и у вырожденного базиса.
+    /// `None` у прямого 38 до первого тика (головы ещё нет: слот 1 пишет её первым; парабола 39
+    /// нарисована уже с момента спавна) и у вырожденного базиса.
     #[must_use]
     pub fn model_draw(&self, now: f32) -> Option<ModelTracerDraw> {
         self.started_at?;

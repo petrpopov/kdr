@@ -143,6 +143,56 @@ fn damage_type_of_kind(kind: i32) -> DamageType {
     }
 }
 
+/// «Граната вообще заденет эту цель» — те же правила слотов, что у [`deliver`], при идеальном
+/// затухании (`falloff == 1`): `true`, если хоть одна доставленная запись даст положительные очки
+/// здоровья, шока или электричества.
+///
+/// Нужно выбору гранаты ИИ ДО броска: `sub_5B7900` цели не получает (берёт первую гранату склада),
+/// поэтому порт спрашивает цель заранее и исключает бесполезные пары. [ВЫВ] Отличие от 1.64 по
+/// согласованию владельца: исключаются только гранаты без урона И без применимого эффекта у этой
+/// цели; подбор гранат без цели не меняется.
+///
+/// Техника читает только первую запись (`vehicle` → слоты 2-3 не доставляются, как в [`deliver`]),
+/// поэтому `police_shock_grenade` (`0 none` + `15 shock`) роботу не делает ничего, а `army_grenade`
+/// (`90 strike`) снимает 90. У человека те же `15 shock` снимают очки хода — эффект применим, и
+/// бросок по человеку сохраняется. Нулевой по здоровью, но применимый эффект (`shock`,
+/// `electric`) тоже считается применимым.
+#[must_use]
+pub fn grenade_affects(
+    grenade: &crate::logic::items::GrenadeInfo,
+    vehicle: bool,
+    resistances: Resistances,
+) -> bool {
+    let blast = Blast::from_grenade(grenade, [0.0; 3]);
+    for (slot, &(kind, amount)) in blast.damage.iter().enumerate() {
+        // Слот 1 техники — единственный доставляемый (`sub_585100`); остальные не трогают её вовсе.
+        if vehicle && slot > 0 {
+            break;
+        }
+        let damage_type = damage_type_of_kind(kind);
+        // Тот же пропуск, что в [`deliver`]: ноль количества или неизвестный вид после масштаба.
+        if amount.trunc() as i32 == 0
+            || matches!(damage_type, DamageType::None | DamageType::Unknown)
+        {
+            continue;
+        }
+        if slot == 0 {
+            // Слот 1 идёт в здоровье при ЛЮБОМ виде и без сопротивления (`damage::apply_block`).
+            return true;
+        }
+        let points = match damage::route(amount, damage_type, resistances) {
+            DamageOutcome::Health(points)
+            | DamageOutcome::Shock(points)
+            | DamageOutcome::Electric(points) => points,
+            DamageOutcome::Nothing => 0,
+        };
+        if points > 0 {
+            return true;
+        }
+    }
+    false
+}
+
 /// Нижний и верхний угол объёма тела, до которого взрыв меряет расстояние: цилиндр наведения ([`BODY_PICK_RADIUS`], [`BODY_PICK_HEIGHT`]) от ступней, описанный осевым боксом.
 /// {ПСК sub_401760} `0x4017F0..0x401887`: оригинал меряет до мирового AABB тела (`entity+0x214..+0x22C`, его строит `sub_44B470` из локального бокса модели), а не до точки ног. Это ЗАПАСНОЙ объём — для цели без ящика позы ([`BlastTarget::volume`]): у крупной техники (`battlemaster`, корпус на 3 м над ногами) цилиндр человека не доставал до точки разрыва на корпусе, и снаряд, попавший в робота, «не ловил никого».
 pub(crate) fn body_volume(position: [f32; 3]) -> ([f32; 3], [f32; 3]) {
@@ -254,4 +304,76 @@ pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<Bla
     }
 
     hits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logic::items::{DamageType, GrenadeInfo};
+
+    fn grenade(
+        basic_damage: i32,
+        basic_type: DamageType,
+        additional_damage: i32,
+        additional_type: DamageType,
+    ) -> GrenadeInfo {
+        GrenadeInfo {
+            range: 5,
+            basic_damage,
+            basic_damage_type: basic_type,
+            additional_damage,
+            additional_damage_type: additional_type,
+            ..GrenadeInfo::default()
+        }
+    }
+
+    /// Шоковая граната (`0 none` + `15 shock`) роботу не делает НИЧЕГО: техника несёт только
+    /// первую запись урона (`deliver`), а у неё нулевой урон. Армейская (`90 strike`) его бьёт.
+    #[test]
+    fn a_damage_less_grenade_is_useless_against_a_robot_and_a_strike_one_is_not() {
+        let shock = grenade(0, DamageType::None, 15, DamageType::Shock);
+        let strike = grenade(90, DamageType::Strike, 5, DamageType::Flame);
+        assert!(!grenade_affects(&shock, true, Resistances::default()));
+        assert!(grenade_affects(&strike, true, Resistances::default()));
+        // Тот же шок по ЧЕЛОВЕКУ — применимый эффект: очки хода.
+        assert!(grenade_affects(&shock, false, Resistances::default()));
+    }
+
+    /// Сопротивление съедает эффект целиком: 15 шока при 100% — ноль, граната бесполезна. Ударная
+    /// запись сопротивления не читает (слот 1 идёт в здоровье), 145% огня её не отменяет.
+    #[test]
+    fn resistances_can_turn_the_only_effect_into_nothing() {
+        let shock = grenade(0, DamageType::None, 15, DamageType::Shock);
+        assert!(!grenade_affects(
+            &shock,
+            false,
+            Resistances {
+                shock: 100,
+                ..Resistances::default()
+            }
+        ));
+        let fiery = grenade(10, DamageType::Flame, 0, DamageType::None);
+        assert!(grenade_affects(
+            &fiery,
+            false,
+            Resistances {
+                flame: 145,
+                ..Resistances::default()
+            }
+        ));
+    }
+
+    /// Пропуск слота требует НУЛЯ И количества, И вида (`deliver`): `0 shock` не доставляется.
+    /// Слот 1 идёт в здоровье при любом виде без сопротивления — шок в нём бьёт и технику.
+    #[test]
+    fn a_zero_amount_slot_is_skipped_whatever_its_type() {
+        let empty = grenade(0, DamageType::Shock, 0, DamageType::None);
+        assert!(!grenade_affects(&empty, false, Resistances::default()));
+        let first_slot_shock = grenade(5, DamageType::Shock, 0, DamageType::None);
+        assert!(grenade_affects(
+            &first_slot_shock,
+            true,
+            Resistances::default()
+        ));
+    }
 }

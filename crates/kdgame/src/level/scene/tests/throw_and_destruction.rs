@@ -1210,13 +1210,9 @@ fn the_selection_ring_of_a_seated_body_is_drawn_around_the_carrier() {
     );
 }
 
-/// Щит БРОСАЮТ тем же путём, что гранату (`ThingThrowManager` `sub_5AE600`: класс `& 0x300` → `CameraShieldThrowManager`), но он не взрывается: по прилёту `sub_5BEEE0` ставит запись в пул щитов в ТОЧКЕ ПРИЦЕЛА, предмет уходит из рюкзака,
-/// живёт `charge` ходов игрока (`sub_52C4C0`) и пока стоит, держит эффект `effects_visuals`. Радиус — колонка `range`.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_thrown_shield_stands_where_it_was_aimed_lives_its_charge_in_turns_and_leaves_the_pack() {
-    let mut scene = real_h_house();
-    let thrower = scene
+/// Метатель игрока h_house со статами `people.txt` — стенд бросков экрана.
+fn a_shield_thrower(scene: &GameScene) -> usize {
+    scene
         .bodies()
         .find(|(_, placement)| {
             turn::side_of_team(&placement.team) == Some(turn::Side::Player)
@@ -1224,7 +1220,11 @@ fn a_thrown_shield_stands_where_it_was_aimed_lives_its_charge_in_turns_and_leave
                 && placement.dexterity.is_some()
         })
         .map(|(number, _)| number)
-        .expect("h_house places a player body with people.txt stats");
+        .expect("h_house places a player body with people.txt stats")
+}
+
+/// Кладёт `standart_shield` в слот 24 и делает его активным; возврат — `charge` и `range` строки `equipment.txt`.
+fn arm_a_shield(scene: &mut GameScene, thrower: usize) -> (i32, f32) {
     let row = scene
         .level
         .item_tables
@@ -1239,6 +1239,24 @@ fn a_thrown_shield_stands_where_it_was_aimed_lives_its_charge_in_turns_and_leave
     scene.body_mut(thrower).inventory = storage;
     scene.body_mut(thrower).fast_access = true;
     scene.body_mut(thrower).fast_access_slot = Some(24);
+    (charge, range)
+}
+
+/// Кадр настоящего цикла броска: часы уровня вперёд на кадр, затем тик активных бросков (НЕ [`GameScene::debug_finish_throw`]).
+fn step_throw_frame(scene: &mut GameScene, dt: f32) {
+    scene.world.clock_seconds += dt;
+    scene.advance_active_throw(dt);
+}
+
+/// Щит БРОСАЮТ тем же путём, что гранату (`ThingThrowManager` `sub_5AE600`: класс `& 0x300` → `CameraShieldThrowManager`), но он не взрывается: по прилёту `sub_5BEEE0` ставит запись в пул щитов, предмет уходит из рюкзака,
+/// живёт `charge` ходов игрока (`sub_52C4C0`) и пока стоит, держит эффект `effects_visuals`. Радиус — колонка `range`.
+/// {ВЫВ} Правило порта: полёт кончается ПЕРВЫМ контактом (отражённого сегмента нет), поэтому запись встаёт в ФАКТИЧЕСКОЙ точке посадки, а не в точке прицела, как у стока.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_thrown_shield_stands_on_its_actual_landing_lives_its_charge_and_leaves_the_pack() {
+    let mut scene = real_h_house();
+    let thrower = a_shield_thrower(&scene);
+    let (charge, range) = arm_a_shield(&mut scene, thrower);
     let aim = {
         let at = scene.body(thrower).position;
         [at[0] + 1.0, at[1], at[2]]
@@ -1251,7 +1269,28 @@ fn a_thrown_shield_stands_where_it_was_aimed_lives_its_charge_in_turns_and_leave
         scene.debug_shields().is_empty(),
         "nothing stands before the shield lands"
     );
-    scene.debug_finish_throw();
+    // Время и точка установки — настоящими кадрами, без `debug_finish_throw`: срок полёта берём у живой активности.
+    let frame = 1.0 / 30.0;
+    let (mut due, mut placed_at) = (None, None);
+    for _ in 0..600 {
+        step_throw_frame(&mut scene, frame);
+        if let Some((_, deadline)) = scene
+            .debug_active_throw()
+            .filter(|(_, deadline)| *deadline < f32::MAX)
+        {
+            due.get_or_insert(deadline);
+        }
+        if !scene.debug_shields().is_empty() {
+            placed_at = Some(scene.world.clock_seconds);
+            break;
+        }
+    }
+    let due = due.expect("the flight starts and gets a detonation deadline");
+    let placed_at = placed_at.expect("the shield lands");
+    assert!(
+        placed_at > due && placed_at <= due + 2.0 * frame,
+        "the shield is placed on the first frame past the flight deadline: due {due:.3}, placed {placed_at:.3}"
+    );
     assert_eq!(
         scene.body(thrower).inventory.slot(24),
         None,
@@ -1260,9 +1299,22 @@ fn a_thrown_shield_stands_where_it_was_aimed_lives_its_charge_in_turns_and_leave
     let shields = scene.debug_shields();
     assert_eq!(shields.len(), 1, "one shield stands: {shields:?}");
     let (at, turns, radius) = shields[0];
+    let flight = scene
+        .debug_last_flight()
+        .expect("the flight is recorded")
+        .clone();
     assert_eq!(
-        at, aim,
-        "it stands EXACTLY where it was aimed (`this+4 = *a3`)"
+        flight.bounces, 1,
+        "the shield flight ends on its first contact, with no reflected segment"
+    );
+    assert!(
+        (at[0] - flight.landing[0]).abs() < 1e-3 && (at[1] - flight.landing[1]).abs() < 1e-3,
+        "the record stands where the parabola landed: placed {at:?}, landing {:?}",
+        flight.landing
+    );
+    assert!(
+        (at[0] - aim[0]).hypot(at[1] - aim[1]) < 0.5 && (at[2] - aim[2]).abs() < 0.1,
+        "a short throw still lands beside the aim: placed {at:?}, aim {aim:?}"
     );
     assert_eq!(turns, charge, "lifetime is the `charge` column");
     assert!(
@@ -1287,6 +1339,151 @@ fn a_thrown_shield_stands_where_it_was_aimed_lives_its_charge_in_turns_and_leave
     assert!(
         !scene.audio.effects.live_systems().contains(&"spc_shield"),
         "and its effect is stopped with it"
+    );
+}
+
+/// {ВЫВ} Предел отскоков `unit_inv.txt` не двигает экран: при `0` и `1` одинаковы время полёта и точка
+/// установки, отскок ровно один (первый контакт). Обычная граната предел читает по-прежнему: `0` — один
+/// отскок, `1` — два.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_shield_ignores_the_bounce_limit_while_grenades_keep_it() {
+    let frame = 1.0 / 30.0;
+    let shield_flight = |limit: i32| -> (f32, [f32; 3], u32) {
+        let mut scene = real_h_house();
+        let thrower = a_shield_thrower(&scene);
+        arm_a_shield(&mut scene, thrower);
+        let mut inv = scene.level.unit_inv.expect("unit_inv.txt loads");
+        inv.grenade_max_bounce = limit;
+        scene.level.unit_inv = Some(inv);
+        let aim = {
+            let at = scene.body(thrower).position;
+            [at[0] + 1.0, at[1], at[2]]
+        };
+        assert!(scene.debug_throw_between(thrower, aim), "бросок состоялся");
+        for _ in 0..600 {
+            step_throw_frame(&mut scene, frame);
+            if !scene.debug_shields().is_empty() {
+                let flight = scene.debug_last_flight().expect("полёт записан").clone();
+                let (at, _, _) = scene.debug_shields()[0];
+                return (flight.duration, at, flight.bounces);
+            }
+        }
+        panic!("экран не встал при пределе отскоков {limit}");
+    };
+    let (duration0, at0, bounces0) = shield_flight(0);
+    let (duration1, at1, bounces1) = shield_flight(1);
+    assert_eq!(
+        (duration0, at0, bounces0),
+        (duration1, at1, bounces1),
+        "экран не зависит от предела отскоков"
+    );
+    assert_eq!(bounces0, 1, "экран кончается первым контактом");
+
+    let grenade_bounces = |limit: i32| -> u32 {
+        let mut scene = real_h_house();
+        let thrower = a_shield_thrower(&scene);
+        let mut inv = scene.level.unit_inv.expect("unit_inv.txt loads");
+        inv.grenade_max_bounce = limit;
+        scene.level.unit_inv = Some(inv);
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(thrower).inventory.slot_count())
+            .start;
+        scene.body_mut(thrower).fast_access = false;
+        scene
+            .body_mut(thrower)
+            .inventory
+            .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
+        let aim = {
+            let at = scene.body(thrower).position;
+            [at[0] + 1.0, at[1], at[2]]
+        };
+        assert!(
+            scene.debug_throw_between(thrower, aim),
+            "бросок гранаты состоялся"
+        );
+        scene.debug_finish_throw();
+        scene
+            .debug_last_flight()
+            .expect("полёт гранаты записан")
+            .bounces
+    };
+    assert_eq!(
+        grenade_bounces(0),
+        1,
+        "обычная граната: предел 0 — один отскок"
+    );
+    assert_eq!(
+        grenade_bounces(1),
+        2,
+        "обычная граната: предел 1 — два отскока"
+    );
+}
+
+/// {ВЫВ} Препятствие перед точкой прицела: полёт кончается на стеклянной панели, а опоры под её точкой
+/// контакта нет — экран не создаётся (ни в панели, ни за ней). Предмет при этом уже покинул рюкзак.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_shield_thrown_at_a_point_behind_a_pane_stops_at_the_pane_and_is_not_created() {
+    let mut scene = real_level("police_dept");
+    let crossing = super::breakage::find_a_pane_crossing(&mut scene);
+    let thrower = scene
+        .bodies()
+        .find(|(_, placement)| placement.strength.is_some() && placement.dexterity.is_some())
+        .map(|(number, _)| number)
+        .expect("police_dept places a body with people.txt stats");
+    {
+        let body = scene.body_mut(thrower);
+        body.strength = Some(90);
+        body.dexterity = Some(90);
+    }
+    assert!(scene.debug_teleport_body(thrower, crossing.from_hex));
+    arm_a_shield(&mut scene, thrower);
+    let aim = scene.world.grid.clone().expect("сетка").hexes[crossing.to_hex].center;
+    assert!(scene.debug_throw_between(thrower, aim), "бросок состоялся");
+    scene.debug_finish_throw();
+    let flight = scene.debug_last_flight().expect("полёт записан").clone();
+    let start_side = super::breakage::side(
+        scene.world.grid.clone().expect("сетка").hexes[crossing.from_hex].center,
+        crossing.crossing,
+        crossing.normal,
+    );
+    assert!(
+        super::breakage::side(flight.landing, crossing.crossing, crossing.normal) * start_side
+            > 0.0,
+        "посадка экрана на стороне бросающего, до панели: {:?}",
+        flight.landing
+    );
+    assert!(
+        scene.debug_shields().is_empty(),
+        "под точкой контакта с панелью нет опоры — экран не создаётся: {:?}",
+        scene.debug_shields()
+    );
+    assert_eq!(
+        scene.body(thrower).inventory.slot(24),
+        None,
+        "предмет уже покинул рюкзак на кадре броска"
+    );
+}
+
+/// Опора под посадкой: ровная поверхность принимается, висящая над ней точка — нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_shield_stand_needs_a_surface_right_under_the_landing() {
+    let scene = real_h_house();
+    let at = scene.body(a_shield_thrower(&scene)).position;
+    let floor = scene
+        .shield_stand([at[0] + 1.0, at[1], at[2]])
+        .expect("пол под точкой броска");
+    assert!(
+        (floor[2] - at[2]).abs() < 0.1,
+        "опора — пол на уровне клетки: {floor:?} против {at:?}"
+    );
+    assert!(
+        scene
+            .shield_stand([at[0] + 1.0, at[1], at[2] + 5.0])
+            .is_none(),
+        "висящая точка без опоры в пределах допуска не принимается"
     );
 }
 

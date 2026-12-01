@@ -595,9 +595,9 @@ fn resistance_is_a_percentage_truncated_toward_zero() {
     assert_eq!(resisted(10.0, 33), 6);
 }
 
-/// Незажатый случай, о котором док модуля: сопротивление за 100 превращает урон в лечение. Закреплено, чтобы будущей правке «это же надо зажать» пришлось спорить с тестом.
+/// Сырая формула сохраняет знак. Ограничение для огня применяет `route`.
 #[test]
-fn a_resistance_past_one_hundred_heals_instead_of_hurting() {
+fn raw_resistance_past_one_hundred_returns_negative_points() {
     // Поставляемое electric_res `motty` 100 плюс +90 `electric_implant`.
     assert_eq!(resisted(50.0, 190), -45);
 }
@@ -634,6 +634,20 @@ fn flame_reaches_health_but_is_resisted() {
         route(100.0, DamageType::Flame, r),
         DamageOutcome::Health(60)
     );
+}
+
+#[test]
+fn flame_resistance_cannot_heal() {
+    for (flame, expected) in [(99, 1), (100, 0), (145, 0)] {
+        let resistance = Resistances {
+            flame,
+            ..Default::default()
+        };
+        assert_eq!(
+            route(128.0, DamageType::Flame, resistance),
+            DamageOutcome::Health(expected)
+        );
+    }
 }
 
 /// Shock и electric идут в свои пулы (очки хода, точность), а не сливаются в здоровье.

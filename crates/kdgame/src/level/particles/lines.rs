@@ -176,7 +176,8 @@ pub struct TailSystem {
     pub(super) velocity: [f32; 3],
     /// `|to − from| / VelFactor` (ctor +164) — время полёта пули.
     pub(super) flight_time: f32,
-    /// Старт-часы (слот 10): первый тик стартует эффект, `None` — ещё не тикал.
+    /// Старт-часы (слот 10): `None` — ещё не тикал (прямой хвост 9 стартует первым тиком);
+    /// у параболы 10 — момент спавна ([`Self::new_parabola`]).
     pub(super) started_at: Option<f32>,
     /// `this[44]` (+176): до какого момента рождения уже выданы.
     pub(super) emitted_until: f32,
@@ -253,6 +254,10 @@ impl TailSystem {
 
     /// `TailCircleEffect` (id 28) — «круговой» хвост: колонки и цикл затяжек те же (парсер case 28 ≙ case 9; ctor `sub_4E4A10` общий, фабрики пишут `TailCircleEffect::vftable` `0x689BD0` поверх), отлична отрисовка — плоские диски ⟂ линии полёта.
     /// `TailParabolaEffect` (id 10) — «хвост гранаты»: колонки `SizeBegin SizeEnd VelFactor Gravitation LifeTime Frequency` (case 10 ≙ case 9 плюс `Gravitation`), ctor `sub_4E4DE0` = общий `sub_4E4A10` + vtable `0x68B730` и баллистическая поправка z-скорости; тик `sub_4E6320` рождает затяжки ВДОЛЬ ДУГИ, отрисовка — билборды типа Tail (draw `sub_4E6A20` общий).
+    ///
+    /// `now` — момент спавна: парабола стартует им, а не первым тиком. Прилёт урона отсчитан от того
+    /// же момента (`effects::shot_flight_time` = `now + dist/VelFactor`), поэтому дуга не отстаёт от
+    /// попадания на кадр. Прямой хвост 9 по-прежнему стартует первым тиком.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn new_parabola(
@@ -265,6 +270,7 @@ impl TailSystem {
         from: [f32; 3],
         to: [f32; 3],
         seed: u32,
+        now: f32,
     ) -> Self {
         let mut system = Self::new(
             size_begin, size_end, vel_factor, life_time, frequency, from, to, seed,
@@ -273,6 +279,9 @@ impl TailSystem {
         system.velocity[2] =
             (to[2] - from[2]) / system.flight_time - gravitation * system.flight_time * 0.5;
         system.gravity = gravitation;
+        // Старт-часы и последняя эмиссия — момент спавна (прямой хвост ставит их первым тиком).
+        system.started_at = Some(now);
+        system.emitted_until = now;
         system
     }
 

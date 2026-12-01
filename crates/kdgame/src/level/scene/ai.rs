@@ -332,11 +332,39 @@ impl GameScene {
     }
 
     /// `sub_5B7900` — граната в руки ([`ai_inv::switch_to_grenade`]); у машины склада нет: `None`.
-    pub(super) fn ai_switch_to_grenade(&mut self, body: usize) -> Option<bool> {
+    ///
+    /// Цель (`Some`) сужает выбор до гранат, которые этой цели что-то сделают
+    /// ([`ai_inv::switch_to_applicable_grenade`], [`crate::logic::blast::grenade_affects`]).
+    /// `None` — подбор без цели: прежний `sub_5B7900`, первая граната склада.
+    pub(super) fn ai_switch_to_grenade(
+        &mut self,
+        body: usize,
+        target: Option<usize>,
+    ) -> Option<bool> {
         if self.try_body(body)?.is_vehicle {
             return None;
         }
-        self.with_cloned_inventory(body, ai_inv::switch_to_grenade)
+        let profile = target
+            .and_then(|target| self.try_body(target))
+            .map(|victim| (victim.is_vehicle, victim.resistances));
+        let mut inventory = self.try_body(body)?.inventory.clone();
+        let switched = match profile {
+            Some((vehicle, resistances)) => {
+                let switched = ai_inv::switch_to_applicable_grenade(
+                    &mut inventory,
+                    &self.level.item_tables,
+                    |grenade| crate::logic::blast::grenade_affects(grenade, vehicle, resistances),
+                );
+                // Отказ не оставляет гранату активной: её бросил бы следующий `fire`.
+                if !switched {
+                    ai_inv::stow_hand_grenades(&mut inventory);
+                }
+                switched
+            }
+            None => ai_inv::switch_to_grenade(&mut inventory),
+        };
+        self.try_body_mut(body)?.inventory = inventory;
+        Some(switched)
     }
 
     /// `sub_5B85B0` — самолечение раненого узла активной аптечкой. Порядок тела: `sub_5B5100 >= 100.0` → 0 (НЕ таймер регенерации `A[19]`); запас аптечек с удалением пустышек (`sub_5B5B70`); переключение активного предмета на аптечку (`sub_5B79E0`); лечение себя (`sub_5B4490(body, body)`).
@@ -564,7 +592,16 @@ impl GameScene {
     }
 
     /// Гранатная ветка `thinkAttack` штурмовика — шов [`AiWorld::arm_grenade`] (см. его док в `scene.rs`); тело здесь, где живут остальные `ai_inv`-помощники.
+    ///
+    /// Выбор сужен ЦЕЛЬЮ: берётся граната, которая этой цели что-то сделает
+    /// ([`crate::logic::blast::grenade_affects`]; согласованное отличие от 1.64 — см.
+    /// [`ai_inv::switch_to_applicable_grenade`]). Если таких гранат нет, руки возвращаются к
+    /// оружию, и вызывающий стреляет: бесполезный бросок не ставится.
     pub(super) fn ai_arm_grenade(&mut self, body: usize, target: usize) -> bool {
+        let (vehicle, resistances) = match self.try_body(target) {
+            Some(victim) => (victim.is_vehicle, victim.resistances),
+            None => return false,
+        };
         // `v79`: `sub_5B77E0(me, &AssaultWeaponComparator)` — лучшее штурмовое оружие В РУКИ.
         let mut inventory = match self.try_body(body) {
             Some(placement) => placement.inventory.clone(),
@@ -575,31 +612,59 @@ impl GameScene {
             &self.level.item_tables,
             ai_inv::WeaponComparator::Assault,
         );
-        // `sub_5B7900`: гранаты нет — гейт закрыт, руки не тронуты.
-        if !ai_inv::switch_to_grenade(&mut inventory) {
-            return false;
-        }
+        // `sub_5B7900`: пригодной для ЭТОЙ цели гранаты нет — гейт закрыт.
+        let ready = ai_inv::switch_to_applicable_grenade(
+            &mut inventory,
+            &self.level.item_tables,
+            |grenade| crate::logic::blast::grenade_affects(grenade, vehicle, resistances),
+        );
         // У оригинала `sub_5B4310` вызывается ПОСЛЕ переключения рук и видит его след (`sub_516A10(inv, 2047)` читает руки): побочка пишется обратно ДО проверки.
         if let Some(live) = self.try_body_mut(body) {
             live.inventory = inventory;
         }
-        if armed && !self.ai_grenade_hits_group(body, target) {
-            // Провал гейта: хвост ветки повторяет `sub_5B77E0` — оружие в руки, граната в рюкзак, — и вызывающий падает к обычному выстрелу тем же кадром.
-            let mut inventory = match self.try_body(body) {
-                Some(placement) => placement.inventory.clone(),
-                None => return false,
-            };
-            ai_inv::equip_best(
-                &mut inventory,
-                &self.level.item_tables,
-                ai_inv::WeaponComparator::Assault,
-            );
-            if let Some(live) = self.try_body_mut(body) {
-                live.inventory = inventory;
+        if !ready {
+            // Хвост ветки повторяет `sub_5B77E0` — оружие в руки. Годного ствола может не быть
+            // вовсе: тогда граната осталась бы АКТИВНОЙ, и `fire` (`walker_shot` → `fire_between`)
+            // бросил бы её. Поэтому руки в любом случае освобождаются от гранат.
+            self.ai_equip_assault_weapon(body);
+            if let Some(mut inventory) = self
+                .try_body(body)
+                .map(|placement| placement.inventory.clone())
+            {
+                if ai_inv::stow_hand_grenades(&mut inventory) > 0 {
+                    if let Some(live) = self.try_body_mut(body) {
+                        live.inventory = inventory;
+                    }
+                }
             }
             return false;
         }
+        if armed && !self.ai_grenade_hits_group(body, target) {
+            // Провал гейта: хвост ветки повторяет `sub_5B77E0` — оружие в руки, граната в рюкзак, — и вызывающий падает к обычному выстрелу тем же кадром.
+            self.ai_equip_assault_weapon(body);
+            return false;
+        }
         true
+    }
+
+    /// Хвост гранатной ветки на провал: `sub_5B77E0` — лучшее штурмовое оружие В РУКИ (граната
+    /// уходит в рюкзак). `false` — тела нет или ствола не нашлось.
+    fn ai_equip_assault_weapon(&mut self, body: usize) -> bool {
+        let Some(mut inventory) = self
+            .try_body(body)
+            .map(|placement| placement.inventory.clone())
+        else {
+            return false;
+        };
+        let armed = ai_inv::equip_best(
+            &mut inventory,
+            &self.level.item_tables,
+            ai_inv::WeaponComparator::Assault,
+        );
+        if let Some(live) = self.try_body_mut(body) {
+            live.inventory = inventory;
+        }
+        armed
     }
 
     /// Читает-пишет склад тела через копию (шов для [`ai_inv`]-помощников, работающих над `&mut Inventory`, пока сцена держит другое тело). `false`/`None` — тела нет.

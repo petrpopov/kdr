@@ -1232,3 +1232,466 @@ fn a_driven_vehicle_walks_and_bills_its_own_speed_per_hex() {
         "очки водителя изменила езда"
     );
 }
+
+// Гранатная ветка ИИ против робота: выбор гранаты получает цель.
+
+/// Имена гранат в складе тела в порядке слотов.
+fn grenade_names(scene: &GameScene, body: usize) -> Vec<String> {
+    scene
+        .body(body)
+        .inventory
+        .iter_items()
+        .filter_map(|(_, item)| match item {
+            carried::Carried::Grenade(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Заменить все гранаты склада заданным списком (порядок — порядок подсумка).
+fn seat_grenades(scene: &mut GameScene, body: usize, names: &[&str]) {
+    let body_ref = scene.body_mut(body);
+    let slots: Vec<usize> = body_ref
+        .inventory
+        .iter_group(crate::logic::death::Group::Backpack)
+        .filter_map(|(slot, item)| matches!(item, carried::Carried::Grenade(_)).then_some(slot))
+        .collect();
+    let hands: Vec<usize> = body_ref
+        .inventory
+        .iter_group(crate::logic::death::Group::Hands)
+        .filter_map(|(slot, item)| matches!(item, carried::Carried::Grenade(_)).then_some(slot))
+        .collect();
+    for slot in slots.into_iter().chain(hands) {
+        let _ = body_ref.inventory.take(slot);
+    }
+    for name in names {
+        let _ = body_ref.inventory.insert(
+            crate::logic::death::Group::Backpack,
+            carried::Carried::Grenade((*name).to_owned()),
+        );
+    }
+}
+
+/// «Куча» для гранатной пары «ИИ против РОБОТА»: штурмовик-полицейский против живого робота
+/// `h_house`. `seat_assault_grenadier` даёт штурмовика с оружием и трёх тело-человек; робот —
+/// `patrol_drone` (техника, слоты урона 2-3 взрыв ей не доставляются).
+///
+/// Три вещи, без которых боевой кадр не доходит до гранаты:
+/// * **сторона врага — только штурмовик**, а враги у него — только робот и человек-свидетель:
+///   `side_bodies` читает строку `team` расстановки, враждебность — слово записи;
+/// * **штурмовик на ГЕКСЕ** в 6.2–7.5 юнитах от робота с линией обзора: `firing_cell` выбирает
+///   клетку вокруг `body_hex`, а `debug_place_body` гекс не двигает;
+/// * **`MP = 25`**: у штурмового класса выбор клетки обстрела идёт ПЕРВЫМ, и на полном запасе
+///   тело уходит с места, теряет робота из виду и уходит в `Sweep`. Малый запас сжимает диск до
+///   своей клетки, и кадр падает к гранатной ветке.
+fn seat_ai_grenadier_against_a_robot(scene: &mut GameScene) -> (usize, usize, usize) {
+    let (assault, human, witness) = seat_assault_grenadier(scene);
+    let robot = scene
+        .bodies()
+        .find(|(number, placement)| {
+            *number != assault
+                && placement.is_vehicle
+                && placement.is_robot
+                && placement.health.is_some()
+        })
+        .map(|(number, _)| number)
+        .expect("h_house ships patrol drones");
+    // Прочие тела — СОЮЗНИКИ штурмовика: слово записи той же подкоманды, строка расстановки
+    // «player» (иначе они попали бы в ход стороны врага).
+    let ally_subteam = scene.body(assault).subteam.clone();
+    let allies: Vec<usize> = scene
+        .body_numbers()
+        .filter(|&n| n != assault && n != robot && n != human)
+        .collect();
+    for n in allies {
+        scene.body_mut(n).team = "player".to_owned();
+        scene.body_mut(n).subteam = ally_subteam.clone();
+        scene.world.entities.set_team(n, registry::TEAM_ENEMY);
+    }
+    // Робот и свидетель враждебны словом записи, но строка «player» держит их вне хода врага.
+    for n in [robot, human] {
+        scene.body_mut(n).team = "player".to_owned();
+    }
+    let robot_at = scene.body(robot).position;
+    // Свидетель вплотную к роботу: гейт группы `sub_5B4310` ищет ВТОРОГО врага в радиусе взрыва.
+    let _ = scene.debug_place_body(human, [robot_at[0] + 0.7, robot_at[1], robot_at[2]]);
+    let _ = scene.debug_place_body(witness, [2.5, 30.3, 0.1]);
+    // Настоящий гекс в 6.2–7.5 юнитах, откуда робот виден.
+    let grid = scene.world.grid.as_ref().expect("h_house ships a grid");
+    let mut candidates: Vec<(usize, f32)> = grid
+        .hexes
+        .iter()
+        .enumerate()
+        .map(|(hex, cell)| {
+            let dx = cell.center[0] - robot_at[0];
+            let dy = cell.center[1] - robot_at[1];
+            (hex, (dx * dx + dy * dy).sqrt())
+        })
+        .filter(|(_, distance)| (6.2..=7.5).contains(distance))
+        .collect();
+    candidates.sort_by(|a, b| {
+        (a.1 - 6.5)
+            .abs()
+            .partial_cmp(&(b.1 - 6.5).abs())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let mut seated = None;
+    for (hex, _) in candidates {
+        if scene.debug_teleport_body(assault, hex)
+            && AiWorld::sense(scene, assault).target == Some(robot)
+        {
+            seated = Some(hex);
+            break;
+        }
+    }
+    seated.expect("a hex in 6.2-7.5 units with a clear sight of the robot");
+    scene.body_mut(assault).current_mp = Some(25);
+    scene.body_mut(assault).facing_degrees = 90.0;
+    (assault, robot, human)
+}
+
+/// Что боевой кадр стороны сделал с целью.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AiAttack {
+    /// Не добрался до выстрела/броска.
+    None,
+    /// Выстрел стволом.
+    Shot,
+    /// Бросок гранаты (полёт поставлен).
+    Thrown,
+}
+
+/// Прогнать настоящий ход стороны врага до первого действия по `robot`: поиск действия — машина
+/// [`ai_turn::AiSide::tick`] над сценой, бросок/выстрел — шов [`AiWorld::fire`] той же машины.
+/// После действия полёт/выстрел доигрываются [`GameScene::tick`].
+fn play_enemy_turn_at(scene: &mut GameScene, assault: usize, robot: usize) -> AiAttack {
+    scene.debug_pin_combat_mode(Some(true));
+    let mut side =
+        ai_turn::AiSide::new(i32::try_from(turn::Side::Enemy.code()).expect("a side code fits"));
+    let mut ctx = crate::testkit::ctx();
+    let frame = std::time::Duration::from_millis(16);
+    for _turn in 0..12 {
+        if scene.is_dead(assault) || scene.is_dead(robot) {
+            break;
+        }
+        side.begin_turn();
+        for _frame in 0..1200 {
+            if !AiWorld::in_combat(scene) {
+                break;
+            }
+            let ticked = side.tick(scene);
+            if matches!(
+                ticked.acted,
+                Some(ai_turn::Act::Fire { body, target }) if body == assault && target == robot
+            ) {
+                let thrown = scene
+                    .debug_active_throw()
+                    .is_some_and(|(thrower, _)| thrower == assault);
+                if thrown {
+                    for _ in 0..900 {
+                        if scene.debug_active_throw().is_none() {
+                            break;
+                        }
+                        scene.tick(frame, &mut ctx);
+                    }
+                    return AiAttack::Thrown;
+                }
+                for _ in 0..900 {
+                    if scene.debug_shot_shooter().is_none() {
+                        break;
+                    }
+                    scene.tick(frame, &mut ctx);
+                }
+                return AiAttack::Shot;
+            }
+            if ticked.done {
+                break;
+            }
+            scene.tick(frame, &mut ctx);
+        }
+    }
+    AiAttack::None
+}
+
+/// ДЕФЕКТ, ЗАКРЕПЛЁННЫЙ ТЕСТОМ: `sub_5B7900` цели не получает и берёт ПЕРВУЮ гранату склада.
+/// Поставочные данные: `police_shock_grenade` — `basic_dmg 0 none` + `additional 15 shock`, а
+/// взрыв по технике несёт только первую запись (`blast::deliver`: `vehicle` → слоты 2-3
+/// пропускаются), то есть роботу она не делает НИЧЕГО. `army_grenade` (`basic 90 strike`) его
+/// убивает. Отличие от 1.64 согласовано владельцем: бесполезная для цели граната не бросается.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_assault_ai_throws_the_grenade_that_hurts_the_robot() {
+    install_triggerless_campaign();
+    let mut scene = real_h_house();
+    let (assault, robot, _human) = seat_ai_grenadier_against_a_robot(&mut scene);
+    // Поставочная ручная граната — прочь; бесполезная лежит ПЕРВОЙ, полезная второй.
+    seat_grenades(
+        &mut scene,
+        assault,
+        &["police_shock_grenade", "army_grenade"],
+    );
+    // Фактический урон пары по ЭТОМУ роботу — по его же профилю, до броска.
+    let tables = &scene.level.item_tables;
+    let vehicle = scene.body(robot).is_vehicle;
+    let resistances = scene.body(robot).resistances;
+    let affects = |name: &str| {
+        let grenade = tables.grenades.get(name).expect("shipped row");
+        crate::logic::blast::grenade_affects(grenade, vehicle, resistances)
+    };
+    assert!(
+        !affects("police_shock_grenade"),
+        "15 шока не доставляются технике: граната бесполезна"
+    );
+    assert!(affects("army_grenade"), "90 ударного бьёт эту технику");
+    let before = scene.body(robot).health.expect("робот живой").current;
+
+    assert_eq!(
+        play_enemy_turn_at(&mut scene, assault, robot),
+        AiAttack::Thrown,
+        "штурмовик обязан бросить ПРИГОДНУЮ гранату, а не первую из подсумка"
+    );
+    assert_eq!(
+        grenade_names(&scene, assault),
+        vec!["police_shock_grenade".to_owned()],
+        "брошена армейская, шоковая осталась"
+    );
+    let after = scene.body(robot).health.map(|health| health.current);
+    assert!(
+        scene.is_dead(robot) || after.is_some_and(|after| after < before),
+        "робот не пострадал: hp до {before}, после {after:?}"
+    );
+}
+
+/// Обратная сторона фильтра: пригодной гранаты нет — бесполезная остаётся в подсумке, а ход
+/// уходит в обычное действие (`sub_5B7900 == 0` закрывает гейт, руки возвращаются к оружию).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_assault_ai_keeps_a_grenade_that_cannot_hurt_the_robot() {
+    install_triggerless_campaign();
+    let mut scene = real_h_house();
+    let (assault, robot, _human) = seat_ai_grenadier_against_a_robot(&mut scene);
+    seat_grenades(&mut scene, assault, &["police_shock_grenade"]);
+    assert!(
+        !scene.ai_arm_grenade(assault, robot),
+        "бесполезную для робота гранату гейт не пропускает"
+    );
+    assert_eq!(
+        grenade_names(&scene, assault),
+        vec!["police_shock_grenade".to_owned()],
+        "граната не потрачена"
+    );
+    assert!(
+        scene
+            .body(assault)
+            .inventory
+            .iter_group(crate::logic::death::Group::Hands)
+            .any(|(_, item)| matches!(item, carried::Carried::Weapon { .. })),
+        "в руках ствол, а не бесполезная граната"
+    );
+    assert_ne!(
+        play_enemy_turn_at(&mut scene, assault, robot),
+        AiAttack::Thrown,
+        "бросок бесполезной гранаты не поставлен"
+    );
+    assert_eq!(
+        grenade_names(&scene, assault),
+        vec!["police_shock_grenade".to_owned()],
+        "и после хода граната на месте"
+    );
+}
+
+/// Граната с НУЛЕВЫМ уроном, но применимым эффектом остаётся годной против человека: 15 шока
+/// снимают очки хода, и фильтр обязан это видеть (а не судить по классу предмета).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_zero_damage_shock_grenade_stays_usable_against_a_human() {
+    let mut scene = real_h_house();
+    let (assault, human, _witness) = seat_assault_grenadier(&mut scene);
+    seat_grenades(&mut scene, assault, &["police_shock_grenade"]);
+    let vehicle = scene.body(human).is_vehicle;
+    let resistances = scene.body(human).resistances;
+    assert!(!vehicle, "свидетель — человек");
+    let grenade = scene
+        .level
+        .item_tables
+        .grenades
+        .get("police_shock_grenade")
+        .expect("shipped row");
+    assert!(
+        crate::logic::blast::grenade_affects(grenade, vehicle, resistances),
+        "15 шока без сопротивления — применимый эффект"
+    );
+    assert!(
+        scene.ai_arm_grenade(assault, human),
+        "по человеку шоковая граната остаётся броском"
+    );
+    assert_eq!(
+        grenade_names(&scene, assault),
+        vec!["police_shock_grenade".to_owned()],
+        "граната в складе одна и не потрачена"
+    );
+    assert!(
+        scene
+            .body(assault)
+            .inventory
+            .iter_group(crate::logic::death::Group::Hands)
+            .any(|(_, item)| matches!(item, carried::Carried::Grenade(name) if name == "police_shock_grenade")),
+        "в руках та же шоковая граната"
+    );
+}
+
+/// Убрать из склада всё оружие и патроны: годного ствола нет.
+fn strip_weapons(scene: &mut GameScene, body: usize) {
+    let body_ref = scene.body_mut(body);
+    let slots: Vec<usize> = body_ref
+        .inventory
+        .iter_items()
+        .filter_map(|(slot, item)| {
+            matches!(
+                item,
+                carried::Carried::Weapon { .. } | carried::Carried::Ammo { .. }
+            )
+            .then_some(slot)
+        })
+        .collect();
+    for slot in slots {
+        let _ = body_ref.inventory.take(slot);
+    }
+}
+
+/// Держат ли АКТИВНЫЕ руки гранату.
+fn hands_hold_grenade(scene: &GameScene, body: usize) -> bool {
+    scene
+        .body(body)
+        .inventory
+        .iter_group(crate::logic::death::Group::Hands)
+        .any(|(_, item)| matches!(item, carried::Carried::Grenade(_)))
+}
+
+/// Положить гранату в единственный слот рук — состояние после гейта верха `sub_5B7900` без ствола.
+fn put_grenade_in_hands(scene: &mut GameScene, body: usize) {
+    let hand_slot = crate::logic::death::Group::Hands
+        .range(scene.body(body).inventory.slot_count())
+        .start;
+    let body_ref = scene.body_mut(body);
+    let slots: Vec<usize> = body_ref
+        .inventory
+        .iter_items()
+        .filter_map(|(slot, item)| matches!(item, carried::Carried::Grenade(_)).then_some(slot))
+        .collect();
+    let mut grenade = None;
+    for slot in slots {
+        grenade = body_ref.inventory.take(slot).or(grenade);
+    }
+    let grenade = grenade.expect("the arrangement put a grenade in the backpack");
+    body_ref.inventory.place(hand_slot, grenade);
+}
+
+/// БЛОКЕР ИТОГОВОГО РЕВЬЮ: без годного ствола и патронов отказ гранатной ветки оставлял
+/// бесполезную гранату АКТИВНОЙ, и `fire` (путь `walker_shot` → `fire` → `fire_between`) бросал её.
+/// Тело без оружия не может стрелять, поэтому бросок был чистой потерей гранаты и хода.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_refused_grenade_never_stays_active_without_a_usable_gun() {
+    install_triggerless_campaign();
+    let mut scene = real_h_house();
+    let (assault, robot, _human) = seat_ai_grenadier_against_a_robot(&mut scene);
+    seat_grenades(&mut scene, assault, &["police_shock_grenade"]);
+    strip_weapons(&mut scene, assault);
+    put_grenade_in_hands(&mut scene, assault);
+    assert!(
+        !AiWorld::sense(&scene, assault).has_usable_weapon,
+        "предусловие: годного ствола нет"
+    );
+    assert!(
+        hands_hold_grenade(&scene, assault),
+        "предусловие: бесполезная граната активна"
+    );
+
+    assert!(
+        !scene.ai_arm_grenade(assault, robot),
+        "граната бесполезна для робота — гейт закрыт"
+    );
+    assert!(
+        !hands_hold_grenade(&scene, assault),
+        "отказ оставил бесполезную гранату активной: её бросит следующий fire"
+    );
+    // Тот же вызов, что делает `walker_shot`, когда «прицелен»: бросок не должен ставиться.
+    let _ = AiWorld::fire(&mut scene, assault, robot);
+    assert!(
+        scene.debug_active_throw().is_none(),
+        "fire поставил бросок бесполезной гранаты"
+    );
+    // Настоящий ход стороны: тоже без броска, граната цела.
+    assert_ne!(
+        play_enemy_turn_at(&mut scene, assault, robot),
+        AiAttack::Thrown,
+        "бесполезная граната ушла броском без ствола"
+    );
+    assert_eq!(
+        grenade_names(&scene, assault),
+        vec!["police_shock_grenade".to_owned()],
+        "граната не потрачена"
+    );
+}
+
+/// Набить рюкзак до отказа (у порта рюкзак растёт, поэтому «отказ» — его текущая длина).
+fn fill_backpack(scene: &mut GameScene, body: usize, count: usize) -> usize {
+    let body_ref = scene.body_mut(body);
+    let mut filled = 0;
+    for _ in 0..count {
+        if body_ref
+            .inventory
+            .insert(
+                crate::logic::death::Group::Backpack,
+                carried::Carried::Ammo {
+                    ammo: "standart_shell".to_owned(),
+                    count: Some(30),
+                },
+            )
+            .is_ok()
+        {
+            filled += 1;
+        }
+    }
+    filled
+}
+
+/// Набитый рюкзак не стоит гранаты, а `fire` не бросает бесполезную активную гранату, даже если
+/// склад её не принял. У порта `Inventory::insert` для рюкзака растёт и не отказывает, поэтому
+/// отказ склада моделируется возвратом гранаты в руки после отказа ветки — это ровно то состояние,
+/// в котором раньше `fire_between` бросал её.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_packed_backpack_never_costs_the_grenade_and_fire_still_refuses_it() {
+    install_triggerless_campaign();
+    let mut scene = real_h_house();
+    let (assault, robot, _human) = seat_ai_grenadier_against_a_robot(&mut scene);
+    seat_grenades(&mut scene, assault, &["police_shock_grenade"]);
+    strip_weapons(&mut scene, assault);
+    assert_eq!(fill_backpack(&mut scene, assault, 300), 300, "рюкзак набит");
+    let grenades = grenade_names(&scene, assault);
+    assert_eq!(grenades, vec!["police_shock_grenade".to_owned()]);
+    put_grenade_in_hands(&mut scene, assault);
+
+    assert!(!scene.ai_arm_grenade(assault, robot), "граната бесполезна");
+    assert_eq!(
+        grenade_names(&scene, assault),
+        grenades,
+        "отказ не потерял гранату"
+    );
+
+    // Отказ склада оставил гранату активной — последний рубеж `fire` не бросает её.
+    put_grenade_in_hands(&mut scene, assault);
+    assert!(hands_hold_grenade(&scene, assault), "граната активна");
+    assert!(
+        !AiWorld::fire(&mut scene, assault, robot),
+        "fire отказал бесполезной гранате"
+    );
+    assert!(scene.debug_active_throw().is_none(), "бросок не поставлен");
+    assert_eq!(
+        grenade_names(&scene, assault),
+        grenades,
+        "и после fire граната цела"
+    );
+}

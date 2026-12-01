@@ -98,8 +98,8 @@ pub const HELP: &[Help] = &[
         Now,
         HIDDEN_NOTE,
     ),
-    h("game.hidden_movement.enemy_related.move", Now, ""),
-    h("game.hidden_movement.enemy_related.shoot", Now, ""),
+    h("game.hidden_movement.enemy_related.move", Now, HIDDEN_NOTE),
+    h("game.hidden_movement.enemy_related.shoot", Now, HIDDEN_NOTE),
     h("game.hidden_movement.friend_related.move", Now, HIDDEN_NOTE),
     h(
         "game.hidden_movement.friend_related.shoot",

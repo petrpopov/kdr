@@ -80,6 +80,10 @@ impl ParticleSystem {
     /// Строит систему, которую описывает определение эффекта, или `None`, когда класс не из тех, что рисует порт. Неподдерживаемый класс остаётся неразрешённым и считается, а не рисуется молча как нечто иное.
     ///
     /// `to` — вторая точка для ДВУХТОЧЕЧНЫХ классов: `LineEffect` получает ОБЕ точки, `DirectSparkles`/`ShootSmokeEffect` — нормализованную разность ({ДИЗ} `sub_49CE60` case 20). Одноточечные вызовы передают `to == from`, что даёт нулевое направление.
+    ///
+    /// `now` — момент спавна: старт `LineEffect` ([`LineSystem::new`]) и парабол
+    /// `TracerParabolaModel`/`TailParabolaEffect`, у которых прилёт урона отсчитан от того же `now`
+    /// (`effects::shot_flight_time`).
     #[must_use]
     pub fn from_def(
         def: &EffectDef,
@@ -394,6 +398,7 @@ impl ParticleSystem {
                 ctx.origin,
                 ctx.to,
             ))),
+            // id 39: старт — момент спавна `now`: дуга приходит в `to` ровно к прилёту урона, отсчитанному от того же `now` (`effects::shot_flight_time`). Прямой 38 (выше) стартует первым тиком, как у оригинала.
             "TracerParabolaModel" => Some(Self::ModelTracer(ModelTracerSystem::new(
                 &def.material,
                 &def.sound,
@@ -401,6 +406,7 @@ impl ParticleSystem {
                 def.param(1).unwrap_or(0.0),
                 ctx.origin,
                 ctx.to,
+                Some(ctx.now),
             ))),
             _ => None,
         }
@@ -409,7 +415,7 @@ impl ParticleSystem {
     /// Хвосты гранаты, блик, пятно декора.
     fn from_def_tails_and_decor(def: &EffectDef, ctx: SpawnCtx) -> Option<Self> {
         match def.class.as_str() {
-            // id 10: хвост гранаты — колонки `SizeBegin SizeEnd VelFactor Gravitation LifeTime Frequency` (парсер case 10: case 9 + Gravitation); баллистическая дуга приходит в to.z к прилёту.
+            // id 10: хвост гранаты — колонки `SizeBegin SizeEnd VelFactor Gravitation LifeTime Frequency` (парсер case 10: case 9 + Gravitation); баллистическая дуга приходит в to.z к прилёту. Старт — момент спавна `now`, как у параболы 39; прямой хвост 9 стартует первым тиком.
             "TailParabolaEffect" => Some(Self::Tail(TailSystem::new_parabola(
                 def.param(0)?,
                 def.param(1)?,
@@ -420,6 +426,7 @@ impl ParticleSystem {
                 ctx.origin,
                 ctx.to,
                 ctx.seed,
+                ctx.now,
             ))),
             // id 28: круговой хвост — колонки ТЕ ЖЕ пять (парсер case 28 ≙ case 9), ctor `sub_4E4A10` общий; фабрики пишут vtable `0x689BD0` — рисуется дисками.
             "TailCircleEffect" => Some(Self::Tail(TailSystem::new_circle(

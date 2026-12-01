@@ -1417,6 +1417,106 @@ fn a_tail_parabola_smokes_along_the_ballistic_arc() {
     assert!(system.is_exhausted(9.5), "список пуст И полёт окончен");
 }
 
+/// Привязка параболы к МОМЕНТУ СПАВНА: `from_def` получает `now`, и дуга (`TracerParabolaModel` 39,
+/// `TailParabolaEffect` 10) стартует им, а не первым тиком. Прилёт урона отсчитан от того же `now`
+/// (`effects::shot_flight_time` = `now + dist/VelFactor`), поэтому голова приходит в `to` ровно к
+/// попаданию, а не на кадр позже. Прямые слои (38/9) старт не меняют: у оригинала он первым тиком.
+#[test]
+fn a_parabola_anchors_its_flight_to_the_spawn_instant() {
+    const SPAWN: f32 = 5.0;
+    const TICK: f32 = 5.5;
+    let head = |system: &ParticleSystem, at: f32| {
+        let draw = system.model_draw(at).expect("модель рисуется");
+        glam::Mat4::from_cols_array(&draw.matrix).transform_point3(glam::Vec3::ZERO)
+    };
+    // 39: модель нарисована уже в момент спавна — без единого тика.
+    let mut row = def(
+        "TracerParabolaModel",
+        "fiery_granade.skel",
+        &["15.0", "-9.8"],
+    );
+    row.sound = "shells/grenade.skin".to_owned();
+    let mut model = ParticleSystem::from_def(&row, [0.0; 3], [15.0, 0.0, 0.0], 1.0, 3, SPAWN)
+        .expect("row parses");
+    assert!(
+        head(&model, SPAWN).length() < 1e-4,
+        "спавн и есть старт: голова в from"
+    );
+    // Прилёт урона = SPAWN + dist/VelFactor = 6.0: дуга приходит в `to` ровно тогда.
+    let arrival = head(&model, SPAWN + 1.0);
+    assert!(
+        (arrival - glam::Vec3::new(15.0, 0.0, 0.0)).length() < 1e-3,
+        "голова в to к прилёту: {arrival:?}"
+    );
+    // Первый тик в 5.5 не стартует дугу заново: возраст 0.5 с при полёте 1 с — вершина дуги.
+    model.update(TICK);
+    let mid = head(&model, TICK);
+    assert!(
+        (mid - glam::Vec3::new(7.5, 0.0, 1.225)).length() < 1e-3,
+        "вершина дуги отсчитана от спавна: {mid:?}"
+    );
+    // Прямой 38 старт не меняет: до первого тика модели нет.
+    let line = ParticleSystem::from_def(
+        &tracer_line_model_row(),
+        [0.0; 3],
+        [15.0, 0.0, 0.0],
+        1.0,
+        3,
+        SPAWN,
+    )
+    .expect("row parses");
+    assert!(
+        line.model_draw(SPAWN).is_none(),
+        "прямой 38: старт — первый тик, как у оригинала"
+    );
+    // 10: затяжки дуги тоже отсчитаны от спавна — после ПЕРВОГО тика 0.5 с полёта уже выкурено.
+    let mut tail = ParticleSystem::from_def(
+        &tail_parabola_row(),
+        [0.0; 3],
+        [20.0, 0.0, 0.0],
+        1.0,
+        3,
+        SPAWN,
+    )
+    .expect("row parses");
+    tail.update(TICK);
+    let ParticleSystem::Tail(inner) = &tail else {
+        panic!("Tail: {tail:?}");
+    };
+    assert!(
+        !inner.puffs.is_empty(),
+        "полёт от спавна: за 0.5 с затяжки уже есть"
+    );
+    let first_birth = inner
+        .puffs
+        .iter()
+        .map(|puff| puff.birth)
+        .fold(f32::MAX, f32::min);
+    assert!(
+        first_birth < TICK,
+        "первая затяжка родилась до первого тика: {first_birth}"
+    );
+    assert!(
+        inner.puffs.iter().any(|puff| puff.position[2] > 0.5),
+        "затяжки подняты дугой над прямой: {:?}",
+        inner
+            .puffs
+            .iter()
+            .map(|puff| puff.position[2])
+            .collect::<Vec<_>>()
+    );
+    // Прямой 9 старт не меняет: первый тик только взводит счётчик.
+    let mut straight =
+        ParticleSystem::from_def(&tail_row(), [0.0; 3], [20.0, 0.0, 0.0], 1.0, 3, SPAWN)
+            .expect("row parses");
+    straight.update(TICK);
+    assert_eq!(
+        straight.particle_count(),
+        0,
+        "прямой 9: первый тик только стартует"
+    );
+}
+
 /// Шипнутая строка `flash_small_snow`, слой `TailCircleEffect` (те же пять колонок, что у `TailEffect`).
 fn tail_circle_row() -> EffectDef {
     def(

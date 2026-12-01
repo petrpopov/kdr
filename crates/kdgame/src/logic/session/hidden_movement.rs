@@ -20,15 +20,15 @@
 //! Это биты `move`; МАТЧЕР ХОДЬБЫ не читает `0x200`, `0x800`, `0x2000` (`shoot`). Слот → фабрика (гейт маски): 3
 //! (`sub_52AB50`, `0x2`) ← ход `sub_5AD870`; 4 (`sub_52AC50`, `0x10`) ← ПОВОРОТ `sub_5ADFC0`; 7 (`sub_52AD60`, `0x4`) ←
 //! ВЫСТРЕЛ `sub_5AE2E0`; 8 (`sub_52AEC0`, `0x8`) ← БРОСОК `sub_5AE600`. Выстрел/бросок спрашивают СВОЙ
-//! матчер ([`CameraMask::matches_shoot`], `sub_5285A0`, биты shoot); поставляемый дублированный
-//! указатель зажигает `0x200` от ключа хода врага: дефект про КЛЮЧ, не про мёртвый бит.
+//! матчер ([`CameraMask::matches_shoot`], `sub_5285A0`, биты shoot); бит `0x200` порт берёт из ключа
+//! `enemy_related.shoot`, а не из повторяющего указатель хода оригинала.
 //!
 //! # Как показ происходит
 //!
 //! Совпадение строит `AIUtilsDetail::EntityTake` и передаёт в ctor активности (`sub_5AD870` -> `sub_5BB5D0`): объект слежения — часть активности. Он НЕ показывает всё подряд: его кадр (`sub_52AA30`, `crate::logic::camera_take`) наводит камеру и опускает занавес, только если тело НАРИСОВАНО (замечено отрядом).
 //! Невидимое тело камеру не трогает вовсе. Ходьба же ускоряется не камерой, а мувером: `sub_4507D0` проходит весь путь за кадр, если тело не нарисовано ИЛИ мир не рисуется (занавес поднят) — см. `GameScene::advance_active_movement`. Ускорение «догоняющими шагами» порта, которого у оригинала нет, снято.
 //! Модуль воспроизводит МАСКУ, МАТЧЕР и скан ключей конфигуратора ([`checkboxes`],
-//! [`CHECKBOX_TABLE`]) с дублированным указателем.
+//! [`CHECKBOX_TABLE`]); дублированный указатель оригинала на ключ хода не воспроизводится.
 
 /// База, которую оригинал всегда добавляет ИЛИ к маске хода компьютерной стороны.
 pub const BASE_MASK: u32 = 255;
@@ -42,10 +42,10 @@ pub const THROW_SLOT_GATE: u32 = 0x8;
 /// Бит гейта камеры ВЫСТРЕЛА (слот 7 `CameramanImp`, `sub_52AD60`). Часть [`BASE_MASK`], поэтому ход компьютера всегда пропускает вопрос; флажки решают лишь ветку «та же команда» ([`CameraMask::matches_shoot`]).
 pub const SHOT_GATE: u32 = 0x4;
 
-/// Биты флажков, нужные модулю, названные по РОЛИ, которую даёт им матчер. Это НЕ имена config-ключей: `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md` записывает поставляемый дефект: бит `0x200` зажигает ключ *хода врага*, а не стрельбы врага, потому что собственный конфигуратор оригинала повторяет указатель.
+/// Биты флажков, нужные модулю, названные по РОЛИ, которую даёт им матчер. Каждый бит зажигается своим ключом из [`CHECKBOX_TABLE`]; в оригинале указатель ключа стрельбы врага повторял указатель хода.
 /// Название константы по ключу, которому она «должна» принадлежать, зашило бы дефект в словарь порта; поэтому каждое имя говорит, какой бит МАТЧЕР читает для какого кандидата. Читает [`CameraMask::matches_shoot`] (`sub_5285A0`), собственный матчер камеры ВЫСТРЕЛА/БРОСКА.
 pub const ENEMY_MOVE: u32 = 0x100;
-/// Читает [`CameraMask::matches_shoot`] (слот 7/8). В данных зажигается ключом хода врага: дублированный указатель ([`CHECKBOX_TABLE`]).
+/// Читает [`CameraMask::matches_shoot`] (слот 7/8). Зажигается ключом стрельбы врага ([`CHECKBOX_TABLE`]); оригинал читал вместо него ключ хода.
 pub const ENEMY_SHOOT: u32 = 0x200;
 pub const FRIEND_MOVE: u32 = 0x400;
 /// Читает [`CameraMask::matches_shoot`].
@@ -65,11 +65,10 @@ pub const CIVILIAN_HUMAN_SHOOT: u32 = 0x20000;
 /// Скан флажков `sub_50DC20` таблицей: какой ключ настроек зажигает какой бит. Конфигуратор не называет ключи: идёт по индексам `9..=18` таблицы указателей `off_7035F8` и спрашивает `sub_522910` (`sub_522910(i)` = `sub_48F550(off_7035F8[i])`), ИЛИ-я `0x100 << (i - 9)`.
 /// Массив — этот срез таблицы, снятый с образа по `0x7035F8`, с битом каждого индекса.
 ///
-/// Запись `1` не опечатка, а поставляемый дефект: индексы `9` и `10` держат ОДИН указатель (`0x6827BC`), так что бит `0x200` зажигает ключ **хода** врага, а `game.hidden_movement.enemy_related.shoot` не читается ничем во всём образе, хотя зарегистрирован `sub_4908A0` и имеет флажок на экране настроек.
-/// Порт воспроизводит дефект (запись: `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md`).
+/// Индексы `9` и `10` в оригинале держат ОДИН указатель (`0x6827BC`): бит `0x200` зажигался ключом **хода** врага, а `game.hidden_movement.enemy_related.shoot` не читался ничем во всём образе. Порт этот дефект не воспроизводит: запись `10` читает собственный ключ стрельбы врага.
 pub const CHECKBOX_TABLE: [(&str, u32); 10] = [
     ("game.hidden_movement.enemy_related.move", 0x100),
-    ("game.hidden_movement.enemy_related.move", 0x200),
+    ("game.hidden_movement.enemy_related.shoot", 0x200),
     ("game.hidden_movement.friend_related.move", 0x400),
     ("game.hidden_movement.friend_related.shoot", 0x800),
     ("game.hidden_movement.neutral_related.move", 0x1000),
@@ -205,7 +204,7 @@ impl CameraMask {
     }
 
     /// `sub_5285A0`, матчер SHOOT: зеркало [`Self::matches`], читающее биты флажков SHOOT (`0x200`/`0x800`/`0x2000` и пара стороны 8 `0x8000`/`0x20000`) вместо биты хода. Его слот 7 `CameramanImp` спрашивает в ветке «та же команда» правила выстрела (`sub_52AD60`) о СТРЕЛКЕ.
-    /// Поставляемый дефект флажка переносится без изменений: бит `0x200` зажигает ключ ХОДА врага (`off_7035F8[10]` повторяет `off_7035F8[9]`), так что на данных выстрел врага своей команды проходит, хотя ни один ключ бит выстрела врага не пишет.
+    /// Бит `0x200` зажигает ключ стрельбы врага (`CHECKBOX_TABLE`); в оригинале `off_7035F8[10]` повторял `off_7035F8[9]`, то есть ключ хода.
     /// `Candidate::AlwaysShown` (тип 4) здесь тоже проходит, как в голове `sub_5285A0`, которая, как и у `sub_5284D0`, дополнительно требует у тела `armed4` — то же условие паники (`sub_516650`), что у `sub_5284D0`.
     #[must_use]
     pub fn matches_shoot(self, candidate: Candidate) -> bool {
@@ -236,28 +235,22 @@ mod tests {
         assert!(mask.shows(Slot::Rotate, Candidate::Body(Category::Enemy)));
     }
 
-    /// Поставляемый дефект закреплён, чтобы никто его не «починил»: снятие ключа SHOOT врага ничего не меняет, потому что `off_7035F8[10]` повторяет указатель хода врага; снятие ключа хода врага снимает ОБА бита.
+    /// Ключи хода и стрельбы врага независимы: каждый снимает РОВНО свой бит, второй остаётся. Оригинал повторял указатель, и снятие ключа хода снимало оба бита.
     #[test]
-    fn the_enemy_shoot_checkbox_is_wired_to_nothing() {
+    fn the_enemy_move_and_shoot_keys_are_independent() {
         let shoot_off = crate::core::config::SystemConfig::parse(
             "game.hidden_movement.enemy_related.shoot \"0\"\r\n",
         );
-        assert_eq!(
-            checkboxes(|key| shoot_off.flag(key)),
-            0x3FF00,
-            "the enemy shoot key must not affect the word at all"
-        );
+        let word = checkboxes(|key| shoot_off.flag(key));
+        assert_eq!(word & ENEMY_SHOOT, 0, "the shoot key clears 0x200");
+        assert_eq!(word & ENEMY_MOVE, ENEMY_MOVE, "the move key keeps 0x100");
 
         let move_off = crate::core::config::SystemConfig::parse(
             "game.hidden_movement.enemy_related.move \"0\"\r\n",
         );
         let word = checkboxes(|key| move_off.flag(key));
-        assert_eq!(word & ENEMY_MOVE, 0);
-        assert_eq!(
-            word & ENEMY_SHOOT,
-            0,
-            "the duplicated pointer means one key clears two bits"
-        );
+        assert_eq!(word & ENEMY_MOVE, 0, "the move key clears 0x100");
+        assert_eq!(word & ENEMY_SHOOT, ENEMY_SHOOT, "the shoot key keeps 0x200");
     }
 
     /// Два слотовых гейта — РАЗНЫЕ биты, и тесты должны уметь их различать: с одним `0x2` слот хода проходит гейт, а слот выстрела нет, и наоборот с одним `0x10`. Без этого перестановка констант оставила бы зелёными все остальные тесты.
@@ -333,17 +326,10 @@ mod tests {
     // `Slot::Rotate` идёт через тот же матчер.
 
     #[test]
-    fn shoot_slot_uses_enemy_move_bit() {
-        let mask = CameraMask(BASE_MASK | ENEMY_MOVE);
-        assert!(
-            mask.shows(Slot::Rotate, Candidate::Body(Category::Enemy)),
-            "shoot slot reads move bits -- this is the original's bug"
-        );
-        let mask_only_shoot = CameraMask(BASE_MASK | ENEMY_SHOOT);
-        assert!(
-            !mask_only_shoot.shows(Slot::Rotate, Candidate::Body(Category::Enemy)),
-            "shoot slot does NOT read shoot bits -- this is the original's bug"
-        );
+    fn rotate_slot_uses_enemy_move_bit() {
+        let enemy = Candidate::Body(Category::Enemy);
+        assert!(CameraMask(BASE_MASK | ENEMY_MOVE).shows(Slot::Rotate, enemy));
+        assert!(!CameraMask(BASE_MASK | ENEMY_SHOOT).shows(Slot::Rotate, enemy));
     }
 
     // Ход игрока: `matches(AlwaysShown)` истинно, но `shows` ложно.

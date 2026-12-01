@@ -195,7 +195,7 @@ pub struct Resistances {
 /// Что делает цифра урона, когда известен её тип.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DamageOutcome {
-    /// Очки, снимаемые с пула HP. Отрицательное — сопротивление выше `100`, удар ЛЕЧИТ (достижимо с имплантом).
+    /// Очки, снимаемые с пула HP. Порт не превращает сопротивление огню выше 100% в лечение.
     Health(i32),
     /// `shock` (код 2): HP не трогает, `sub_5844B0` снимает очки хода (`pool+3`, `sub_518DF0`) и копит перенос штрафа на ближайшие ходы (`sub_514350` → `sub_5147A0`); цифра уже после сопротивления.
     Shock(i32),
@@ -213,8 +213,8 @@ pub fn route(amount: f32, damage_type: DamageType, resistances: Resistances) -> 
         DamageType::Strike | DamageType::Energy | DamageType::Explosive => {
             DamageOutcome::Health(amount.trunc() as i32)
         }
-        // 6: HP, но с сопротивлением.
-        DamageType::Flame => DamageOutcome::Health(resisted(amount, resistances.flame)),
+        // 6: защита выше 100% не превращает огненный урон в лечение.
+        DamageType::Flame => DamageOutcome::Health(resisted(amount, resistances.flame).max(0)),
         // 2 и 4: тоже с сопротивлением, но не в HP.
         DamageType::Shock => DamageOutcome::Shock(resisted(amount, resistances.shock)),
         DamageType::Electric => DamageOutcome::Electric(resisted(amount, resistances.electric)),
@@ -298,7 +298,7 @@ pub struct SlotOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlockOutcome {
     pub slots: [SlotOutcome; 3],
-    /// Очки, снимаемые с пула HP, по слотам, которые до него доходят. Может быть отрицательным: сопротивление flame выше `100` лечит (док модуля).
+    /// Очки, снимаемые с пула HP, по слотам, которые до него доходят.
     pub health_lost: i32,
     /// `v42` оригинала: то, чем кормятся [`tears_the_body_apart`] и [`hit_reaction`].
     pub total: i32,

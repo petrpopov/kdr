@@ -277,7 +277,8 @@ pub trait AiWorld {
         None
     }
     /// `sub_5B7900`: граната — в руки ([`crate::logic::ai_inv::switch_to_grenade`]); `false` — гранат нет. `None` — как у [`Self::equip_best_weapon`].
-    fn switch_to_grenade(&mut self, _body: usize) -> Option<bool> {
+    /// `target` (`Some`) сужает выбор до гранат, пригодных для этой цели ([`crate::logic::ai_inv::switch_to_applicable_grenade`]); `None` — подбор без цели, прежний `sub_5B7900`.
+    fn switch_to_grenade(&mut self, _body: usize, _target: Option<usize>) -> Option<bool> {
         None
     }
     /// `sub_5B6CA0(me, a2, a3)`: бросок режима огня ПЕРЕД выстрелом (`sub_5B71A0` строит выстрел уже в нём). Пороги — класса тела; техника не бросает. `true` — режим сменился, и «прицелен» надо переспросить. По умолчанию мир режимов не держит: `false`.

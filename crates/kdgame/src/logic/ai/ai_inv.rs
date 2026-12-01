@@ -235,6 +235,76 @@ pub fn switch_to_grenade(inventory: &mut Inventory<Carried>) -> bool {
     }
 }
 
+/// Убрать гранаты из АКТИВНЫХ рук в рюкзак. Отказ гранатной ветки не должен оставлять гранату
+/// активным предметом: `fire` бросает то, что стоит активным (`fire_between`), и хвост
+/// `walker_shot` позвал бы его — бесполезная граната ушла бы броском, даже когда годного ствола
+/// нет вовсе.
+///
+/// Возвращает число переложенных.
+pub fn stow_hand_grenades(inventory: &mut Inventory<Carried>) -> usize {
+    let hands: Vec<usize> = inventory
+        .iter_group(Group::Hands)
+        .filter_map(|(slot, item)| matches!(item, Carried::Grenade(_)).then_some(slot))
+        .collect();
+    let mut moved = 0;
+    for slot in hands {
+        // Копия ДО вставки: `insert` потребляет предмет, а `GroupFull` его не возвращает.
+        // Сначала кладём копию, и только успех снимает оригинал из рук: отказавший склад
+        // (например, полный рюкзак) не должен стоить гранаты.
+        let Some(item) = inventory.slot(slot).cloned() else {
+            continue;
+        };
+        if inventory.insert(Group::Backpack, item).is_ok() {
+            inventory.take(slot);
+            moved += 1;
+        }
+    }
+    moved
+}
+
+/// [`switch_to_grenade`] с ЦЕЛЬЮ: тело берёт только гранату, которая этой цели что-то сделает
+/// ([`crate::logic::blast::grenade_affects`] — урон или применимый эффект после правил слотов и
+/// сопротивлений). Тело `sub_5B7900` цели не получает и берёт ПЕРВУЮ гранату склада, поэтому
+/// штурмовик бросал `police_shock_grenade` (`0 none` + `15 shock`) в робота и тратил её впустую;
+/// фильтр стоит здесь, у выбора для атаки, а подбор гранат без цели остаётся прежним.
+///
+/// Гранату без строки `grenades.txt` атакой не берём: `throw_between` такую не бросает вовсе, и
+/// «применимой» она не бывает.
+///
+/// Граната, уже лежащая в руках, проходит тот же фильтр: бесполезную в руках он меняет на
+/// пригодную из рюкзака, а не оставляет (`v12+4 != v10+4` у тела проверяет ЛЮБУЮ гранату).
+pub fn switch_to_applicable_grenade(
+    inventory: &mut Inventory<Carried>,
+    tables: &ItemTables,
+    keep: impl Fn(&crate::logic::items::GrenadeInfo) -> bool,
+) -> bool {
+    let grenade = inventory
+        .iter_group(Group::Everything)
+        .find_map(|(slot, item)| {
+            item.grenade(tables)
+                .filter(|grenade| keep(grenade))
+                .map(|_| slot)
+        });
+    let Some(grenade) = grenade else {
+        return false;
+    };
+    // Пригодная граната уже в руках — перекладки нет.
+    if Group::Hands
+        .range(inventory.slot_count())
+        .contains(&grenade)
+    {
+        return true;
+    }
+    move_hands_to_backpack(inventory);
+    if !has_free_hands_slot(inventory) {
+        return false;
+    }
+    match inventory.take(grenade) {
+        Some(item) => inventory.insert(Group::Hands, item).is_ok(),
+        None => false,
+    }
+}
+
 /// `sub_5B5B70`: «запас аптечек, попутно удаляющий опустевшие»: перебор маски 32; экземпляр с исчерпанным зарядом (`charge == Some(0)`) изымается (`sub_51F670` + destroy), первый живой → `true`; перебор пуст → `false`.
 ///
 /// Заряд `None` («не задан ни экземпляром, ни строкой»; тот же случай, на котором `treatment_verdict` отвечает NoMedikit) опустевшим не считается: удалять нечего.
@@ -652,6 +722,174 @@ mod tests {
             "ствол в рюкзаке"
         );
         assert!(inventory.slot(grenade_slot).is_none());
+    }
+
+    // -- выбор гранаты ДЛЯ ЦЕЛИ ------------------------------------------------
+
+    fn grenade_row(
+        sys_name: &str,
+        basic_damage: i32,
+        basic_type: DamageType,
+        additional_damage: i32,
+        additional_type: DamageType,
+    ) -> crate::logic::items::GrenadeInfo {
+        crate::logic::items::GrenadeInfo {
+            common: common(sys_name),
+            range: 5,
+            basic_damage,
+            basic_damage_type: basic_type,
+            additional_damage,
+            additional_damage_type: additional_type,
+            ..crate::logic::items::GrenadeInfo::default()
+        }
+    }
+
+    fn robot() -> impl Fn(&crate::logic::items::GrenadeInfo) -> bool {
+        |grenade| crate::logic::blast::grenade_affects(grenade, true, Default::default())
+    }
+
+    #[test]
+    fn the_grenade_that_hurts_the_target_wins_over_the_first_in_the_backpack() {
+        let mut tables = tables();
+        // `sub_5B7900` берёт первую гранату склада; шок технике не доставляется, ударная бьёт.
+        tables.grenades.insert(
+            "dud".to_owned(),
+            grenade_row("dud", 0, DamageType::None, 15, DamageType::Shock),
+        );
+        tables.grenades.insert(
+            "real".to_owned(),
+            grenade_row("real", 90, DamageType::Strike, 0, DamageType::None),
+        );
+        let mut inventory = Inventory::new();
+        inventory
+            .insert(Group::Hands, gun("pistol", Some(9)))
+            .expect("hands");
+        inventory
+            .insert(Group::Backpack, Carried::Grenade("dud".to_owned()))
+            .expect("backpack");
+        inventory
+            .insert(Group::Backpack, Carried::Grenade("real".to_owned()))
+            .expect("backpack");
+
+        assert!(switch_to_applicable_grenade(
+            &mut inventory,
+            &tables,
+            robot()
+        ));
+        assert_eq!(
+            hands_items(&inventory),
+            vec![&Carried::Grenade("real".to_owned())],
+            "бесполезная пропущена, пригодная в руках"
+        );
+        assert!(
+            backpack_items(&inventory)
+                .iter()
+                .any(|(_, item)| *item == &Carried::Grenade("dud".to_owned())),
+            "бесполезная осталась в рюкзаке"
+        );
+    }
+
+    #[test]
+    fn no_applicable_grenade_leaves_the_hands_alone() {
+        let mut tables = tables();
+        tables.grenades.insert(
+            "dud".to_owned(),
+            grenade_row("dud", 0, DamageType::None, 15, DamageType::Shock),
+        );
+        let mut inventory = Inventory::new();
+        inventory
+            .insert(Group::Hands, gun("pistol", Some(9)))
+            .expect("hands");
+        inventory
+            .insert(Group::Backpack, Carried::Grenade("dud".to_owned()))
+            .expect("backpack");
+        assert!(!switch_to_applicable_grenade(
+            &mut inventory,
+            &tables,
+            robot()
+        ));
+        assert_eq!(hands_items(&inventory), vec![&gun("pistol", Some(9))]);
+        assert!(
+            backpack_items(&inventory)
+                .iter()
+                .any(|(_, item)| *item == &Carried::Grenade("dud".to_owned())),
+            "бесполезная на месте"
+        );
+    }
+
+    #[test]
+    fn an_applicable_grenade_already_in_the_hands_stays_there() {
+        let mut tables = tables();
+        tables.grenades.insert(
+            "real".to_owned(),
+            grenade_row("real", 90, DamageType::Strike, 0, DamageType::None),
+        );
+        let mut inventory = Inventory::new();
+        inventory
+            .insert(Group::Hands, Carried::Grenade("real".to_owned()))
+            .expect("hands");
+        assert!(switch_to_applicable_grenade(
+            &mut inventory,
+            &tables,
+            robot()
+        ));
+        assert_eq!(
+            hands_items(&inventory),
+            vec![&Carried::Grenade("real".to_owned())],
+            "перекладки нет"
+        );
+    }
+
+    #[test]
+    fn stowing_a_grenade_never_loses_it_when_the_backpack_is_packed() {
+        let mut inventory = Inventory::new();
+        inventory
+            .insert(Group::Hands, Carried::Grenade("frag".to_owned()))
+            .expect("hands");
+        // Рюкзак набит до отказа: у порта он растёт, поэтому «полный» — текущая длина.
+        for _ in 0..512 {
+            inventory
+                .insert(Group::Backpack, pack(1))
+                .expect("backpack");
+        }
+        let before = inventory.iter_items().count();
+        assert_eq!(stow_hand_grenades(&mut inventory), 1);
+        assert_eq!(
+            inventory.iter_items().count(),
+            before,
+            "предмет не потерян: столько же, сколько было"
+        );
+        assert!(
+            !inventory
+                .iter_group(Group::Hands)
+                .any(|(_, item)| matches!(item, Carried::Grenade(_))),
+            "руки свободны"
+        );
+        assert!(
+            inventory
+                .iter_items()
+                .any(|(_, item)| *item == Carried::Grenade("frag".to_owned())),
+            "граната в рюкзаке"
+        );
+    }
+
+    #[test]
+    fn an_unbacked_grenade_name_is_not_a_grenade_for_an_attack() {
+        let tables = tables();
+        let mut inventory = Inventory::new();
+        inventory
+            .insert(Group::Backpack, Carried::Grenade("mod_only".to_owned()))
+            .expect("backpack");
+        assert!(
+            !switch_to_applicable_grenade(&mut inventory, &tables, |_| true),
+            "строки grenades.txt нет — броском не станет"
+        );
+        // Без цели прежнее тело берёт ЛЮБУЮ гранату, даже без строки таблицы.
+        assert!(switch_to_grenade(&mut inventory));
+        assert_eq!(
+            hands_items(&inventory),
+            vec![&Carried::Grenade("mod_only".to_owned())]
+        );
     }
 
     #[test]

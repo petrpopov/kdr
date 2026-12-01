@@ -245,6 +245,28 @@ impl AiWorld for GameScene {
     }
 
     fn fire(&mut self, body: usize, target: usize) -> bool {
+        // Последний рубеж перед броском: граната в АКТИВНОМ предмете, которая этой цели ничего не
+        // сделает, не бросается. Выбор гранаты уже отсекает такие пары
+        // ([`crate::logic::ai_inv::switch_to_applicable_grenade`]), но отказ склада мог оставить
+        // гранату активной — тогда `fire_between` бросил бы её впустую.
+        let useless = self.try_body(body).and_then(|placement| {
+            let slot = Self::throw_item_slot_of(placement)?;
+            let grenade = placement
+                .inventory
+                .slot(slot)?
+                .grenade(&self.level.item_tables)?;
+            let victim = self.try_body(target)?;
+            (!crate::logic::blast::grenade_affects(grenade, victim.is_vehicle, victim.resistances))
+                .then(|| grenade.common.sys_name.clone())
+        });
+        if let Some(name) = useless {
+            eprintln!(
+                "kdrport level {}: body {body} will not throw «{name}» at #{target}: \
+                 the blast cannot affect that body",
+                self.level.name
+            );
+            return false;
+        }
         // Подветка броска акта атаки ИИ `sub_5B6E20`: перед созданием `ThrowActivity` он спрашивает `sub_5B5E50` «безопасен ли бросок» ([`Self::throw_is_safe`]; у оригинала вызывающий один), подавая предмет, который уже достал. Отказ не бросает: `false`, машина листает остальные действия кадра.
         // Дверь ИИ нарочно, а не общий [`Self::fire_between`]: путь игрока (`sub_567EE0`) этой проверки не делает. Предмет без строки `grenades.txt` (камера/щит проходят ту же маску) вопроса не получает — радиуса у порта для него нет ([`Self::throw_is_safe`]).
         let item_range = self
@@ -359,8 +381,8 @@ impl AiWorld for GameScene {
     }
 
     /// `sub_5B7900` — граната в руки (`Self::ai_switch_to_grenade`).
-    fn switch_to_grenade(&mut self, body: usize) -> Option<bool> {
-        self.ai_switch_to_grenade(body)
+    fn switch_to_grenade(&mut self, body: usize, target: Option<usize>) -> Option<bool> {
+        self.ai_switch_to_grenade(body, target)
     }
 
     /// `sub_5B6CA0(me, a2, a3)` — ОДИН бросок общего генератора (`sub_510BE0`) перекатывает режим огня перед выстрелом (`sub_489F90` пишет `GraphHuman+84`, `sub_5B71A0` строит выстрел уже в нём). Пороги — константы вызовов (`sub_59CEB0`: 80/15, `sub_5A00D0`: 5/10, `sub_5A5B10`: 30/15), техника режим не перекатывает.

@@ -3,23 +3,23 @@
 use super::*;
 
 /// Пара точек по разные стороны стеклянной панели: отрезок на высоте глаз режет ТОЛЬКО эту панель (уровень и остальные объекты его не трогают).
-struct PaneCrossing {
-    pane: String,
-    from_hex: usize,
-    to_hex: usize,
+pub(super) struct PaneCrossing {
+    pub(super) pane: String,
+    pub(super) from_hex: usize,
+    pub(super) to_hex: usize,
     /// Точка и нормаль пересечения панели отрезком.
-    crossing: [f32; 3],
-    normal: [f32; 3],
+    pub(super) crossing: [f32; 3],
+    pub(super) normal: [f32; 3],
 }
 
-fn side(point: [f32; 3], crossing: [f32; 3], normal: [f32; 3]) -> f32 {
+pub(super) fn side(point: [f32; 3], crossing: [f32; 3], normal: [f32; 3]) -> f32 {
     (0..3)
         .map(|axis| (point[axis] - crossing[axis]) * normal[axis])
         .sum()
 }
 
 /// Первая подходящая пара гексов за стеклом в `police_dept`.
-fn find_a_pane_crossing(scene: &mut GameScene) -> PaneCrossing {
+pub(super) fn find_a_pane_crossing(scene: &mut GameScene) -> PaneCrossing {
     let grid = scene.world.grid.clone().expect("сетка");
     let panes: Vec<(usize, String, [f32; 3])> = scene
         .objects

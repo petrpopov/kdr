@@ -437,12 +437,30 @@ impl GameScene {
                                         &mut throw.flight,
                                     );
                                 }
-                                ThrowPayload::Shield(_) | ThrowPayload::Camera(..) => {
+                                // {ВЫВ} Правило экрана: полёт кончается ПЕРВЫМ контактом, отражённого сегмента нет.
+                                // Предел `0`: цикл `sub_40DA40` пишет узел на первом ударе и выходит. `-1` не годится —
+                                // проверка `bounces > max_bounce` срабатывает до первого шага и обнуляет полёт.
+                                ThrowPayload::Shield(_) => {
                                     scene.release_shield(
                                         throw.thrower,
                                         throw.slot,
                                         aim,
                                         &mut throw.flight,
+                                        0,
+                                    );
+                                }
+                                // Камера летит прежним путём: предел отскоков из `unit_inv.txt`.
+                                ThrowPayload::Camera(..) => {
+                                    let bounces = scene.level.unit_inv.map_or(
+                                        crate::logic::unit_inv::GRENADE_MAX_BOUNCE_DEFAULT,
+                                        |inv| inv.grenade_max_bounce,
+                                    );
+                                    scene.release_shield(
+                                        throw.thrower,
+                                        throw.slot,
+                                        aim,
+                                        &mut throw.flight,
+                                        bounces,
                                     );
                                 }
                             }
@@ -473,11 +491,28 @@ impl GameScene {
         for throw in core::mem::take(&mut self.inflight.throws) {
             match throw.detonate_at {
                 Some(due) if self.world.clock_seconds > due => {
-                    // Щит не взрывается: `sub_5BEEE0` кладёт его в пул ТОЧНО в точке прицела (`manager+4..12`, не в конце полёта).
+                    // Полилиния последнего полёта — приёмочный шов; пишется для любого броска (запись здесь:
+                    // ниже активность покидает очередь). Экран и камера тоже несут полёт `_GrenadeTracer`.
+                    self.inflight.last_flight =
+                        throw.flight.as_ref().map(|(flight, _)| flight.clone());
+                    // Щит не взрывается: `sub_5BEEE0` кладёт его в пул. {ВЫВ} Правило порта для экрана:
+                    // запись встаёт в ФАКТИЧЕСКОЙ точке посадки (первый контакт полёта), а не в точке прицела;
+                    // без опоры под точкой экран не создаётся (иначе он встал бы в воздухе или в препятствии).
                     let grenade = match &throw.payload {
                         ThrowPayload::Grenade(grenade) => (**grenade).clone(),
                         ThrowPayload::Shield(charge) => {
-                            self.place_shield(throw.activity.aim, charge);
+                            let landing = throw
+                                .flight
+                                .as_ref()
+                                .map_or(throw.activity.aim, |(flight, _)| flight.landing);
+                            match self.shield_stand(landing) {
+                                Some(at) => self.place_shield(at, charge),
+                                None => eprintln!(
+                                    "kdrport level {}: shield {} landed at {landing:?} with no \
+                                     standable surface under it; not placed",
+                                    self.level.name, throw.thrower
+                                ),
+                            }
                             continue;
                         }
                         ThrowPayload::Camera(charge, team) => {
@@ -490,9 +525,6 @@ impl GameScene {
                         .flight
                         .as_ref()
                         .map_or(throw.activity.aim, |(flight, _)| flight.landing);
-                    // Полилиния последнего полёта — приёмочный шов (запись здесь: ниже активность покидает очередь).
-                    self.inflight.last_flight =
-                        throw.flight.as_ref().map(|(flight, _)| flight.clone());
                     let outer_aim = self.inflight.strike_aim.replace(throw.target);
                     let hidden = throw.brawl_hidden
                         && !self.brawl_blast_reaches_squad(landing, grenade.range as f32);
@@ -673,18 +705,20 @@ impl GameScene {
         }
     }
 
-    /// Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), точка падения — ровно точка прицела (разброса нет: `this+4 = *a3`), полёт тот же `_GrenadeTracer`;
+    /// Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), разброса нет (`this+4 = *a3`), полёт тот же `_GrenadeTracer`;
     /// пока длится эффект полёта (`this+16`), щит в воздухе, потом `sub_5BEEE0` кладёт его в пул ([`Self::place_shield`]).
+    /// {ВЫВ} Правило порта для ЭКРАНА: полёт кончается первым контактом (предел `max_bounce = 0`, отражённого
+    /// сегмента нет), а запись встаёт в фактической точке посадки ([`Self::shield_stand`]). Сток ставит экран
+    /// в точку прицела после задержки полёта; отскоки у него меняют только задержку. `-1` не годится: цикл
+    /// `sub_40DA40` выходит до первого шага и полёт обнуляется.
     pub(in crate::level::scene) fn release_shield(
         &mut self,
         thrower: usize,
         slot: usize,
         aim: [f32; 3],
         flight: &mut Option<(crate::logic::grenade::Flight, f32)>,
+        max_bounce: i32,
     ) {
-        let Some(inv) = self.level.unit_inv else {
-            return;
-        };
         let Some(placement) = self.try_body(thrower) else {
             return;
         };
@@ -703,14 +737,31 @@ impl GameScene {
         let computed = self.throw_flight(
             from,
             aim,
-            inv.grenade_max_bounce,
+            max_bounce,
             crate::logic::grenade::MAX_FLIGHT_TIME,
         );
         eprintln!(
-            "kdrport level {}: shield {thrower} released: aim {aim:?}, flight {:.2}s",
-            self.level.name, computed.duration
+            "kdrport level {}: shield {thrower} released: aim {aim:?}, flight {:.2}s, landing {:?}",
+            self.level.name, computed.duration, computed.landing
         );
         *flight = Some((computed, started));
+    }
+
+    /// Опора под фактической посадкой экрана: луч вниз от точки контакта в пределах [`SHIELD_LANDING_DROP`].
+    /// `None` — опоры нет (полёт кончился в воздухе) или она глубоко ниже (контакт со стеной/сводом):
+    /// экран не ставится, чтобы не создать его внутри препятствия. {ВЫВ} Проверка поверхности перед
+    /// [`Self::place_shield`]; луч видит и меши объектов (`nearest_world_hit`), как трасса полёта.
+    #[must_use]
+    pub(in crate::level::scene) fn shield_stand(&self, landing: [f32; 3]) -> Option<[f32; 3]> {
+        let hit = nearest_world_hit(
+            &self.level,
+            &self.objects,
+            self.world.clock_seconds,
+            [landing[0], landing[1], landing[2] + SHIELD_LANDING_LIFT],
+            [0.0, 0.0, -1.0],
+            SHIELD_LANDING_LIFT + SHIELD_LANDING_DROP,
+        )?;
+        Some([landing[0], landing[1], hit.point[2]])
     }
 
     /// Детонация — `sub_5BE9C0`: эффект/звук/урон/двери/поджиг в КОНЕЧНОЙ точке полилинии, когда часы догнали порог. Механика взрыва перенесена из [`Self::throw_between`] без изменений (только точка и момент).
@@ -928,3 +979,11 @@ pub(in crate::level::scene) struct BulletTraceEnd {
     /// Тело, в которое упёрлась трасса (исход `3`), и дистанция до его объёма.
     pub(in crate::level::scene) body: Option<(usize, f32)>,
 }
+
+/// Подъём луча опоры над точкой посадки экрана, метры: точка контакта вытолкнута вдоль нормали
+/// на `reflect-distance` (`0.01`), луч обязан начаться выше неё.
+const SHIELD_LANDING_LIFT: f32 = 0.05;
+
+/// Насколько ниже точки посадки ещё может лежать опора, метры. Контакт со стеной или сводом
+/// оставляет под точкой пол далеко внизу — такой экран не ставится. {ВЫВ} Порог порта.
+const SHIELD_LANDING_DROP: f32 = 0.3;

@@ -68,7 +68,8 @@ impl AiSide {
         // Руки перекладываются здесь, поэтому «прицелен» переспрашивается у мира уже со стволом в руках: `sense` снимал руки гейта верха, где у патруля граната.
         let mut aimed = sensed.aimed_at_target;
         if sensed.patrols && !sensed.tech {
-            if world.switch_to_grenade(body) == Some(true) && world.fire(body, target) {
+            if world.switch_to_grenade(body, Some(target)) == Some(true) && world.fire(body, target)
+            {
                 return Some(Act::Fire { body, target });
             }
             match world.equip_best_weapon(body, crate::logic::ai_inv::WeaponComparator::Patrol) {

@@ -869,5 +869,5 @@ fn arm_at_think_top(
     body: usize,
     comparator: crate::logic::ai_inv::WeaponComparator,
 ) -> Option<bool> {
-    Some(world.equip_best_weapon(body, comparator)? || world.switch_to_grenade(body)?)
+    Some(world.equip_best_weapon(body, comparator)? || world.switch_to_grenade(body, None)?)
 }

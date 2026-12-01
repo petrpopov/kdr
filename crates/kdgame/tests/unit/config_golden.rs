@@ -92,8 +92,8 @@ fn hidden_movement_checkboxes_round_trip_between_options_window_and_game() {
                 other.rec
             );
         }
-        // Маска хода ИИ теряет биты ровно тех строк таблицы, что читают этот ключ (у
-        // `enemy_related.shoot` таких нет — поставляемый дефект `off_7035F8`).
+        // Маска хода ИИ теряет биты ровно тех строк таблицы, что читают этот ключ (у каждого
+        // ключа одна строка, включая `enemy_related.shoot`).
         let lost: u32 = CHECKBOX_TABLE
             .iter()
             .filter(|(table_key, _)| *table_key == key)

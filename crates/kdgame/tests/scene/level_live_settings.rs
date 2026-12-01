@@ -123,9 +123,7 @@ fn a_setting_changed_mid_level_reaches_that_level() {
     // ...а теперь игрок снимает галку во внутриигровом меню: `ok` пишет реестр.
     {
         let mut config = registry().lock().unwrap_or_else(|e| e.into_inner());
-        // ⚠️ Имена — из таблицы порта, не руками: в ней десять записей на ВОСЕМЬ ключей
-        // (`enemy_related.move` дважды — воспроизведённый shipped-баг), выдуманное имя тихо ничего
-        // не выключило бы.
+        // Берём все десять ключей из таблицы порта.
         for (key, _) in kdgame::logic::hidden_movement::CHECKBOX_TABLE {
             config.set_int(key, 0);
         }

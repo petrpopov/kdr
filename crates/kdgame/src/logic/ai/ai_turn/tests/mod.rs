@@ -357,7 +357,7 @@ impl AiWorld for FakeWorld {
         }
         Some(has_gun)
     }
-    fn switch_to_grenade(&mut self, body: usize) -> Option<bool> {
+    fn switch_to_grenade(&mut self, body: usize, _target: Option<usize>) -> Option<bool> {
         if !self.models_inventory {
             return None;
         }
