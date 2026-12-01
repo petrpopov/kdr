@@ -1,5 +1,7 @@
 # NEXT SESSION — execute kdgame M2.1 (lightmaps). No planning needed.
 
+> Historical session notes. The original plan is stored in [archive.tar.xz](../../archive.tar.xz) as `archive/superpowers/plans/2026-07-28-kdgame-m2.1-lightmaps.md`.
+
 **You are on branch `feat/kdgame-m2.1-lightmaps` (cut from `main` @ M2 merge `eef32c7`).** Everything
 below is decided. Do NOT re-plan or re-recon — just execute.
 

@@ -108,7 +108,7 @@ All tests green → `superpowers:finishing-a-development-branch` (merge/PR).
   → `ida_auto.auto_wait()` → `ida_hexrays.decompile`. Tools in `tools/`.
 - **mingw-w64** (brew): `i686-w64-mingw32-*` (32-bit), CMake presets, `build.sh`.
 - **Frida** (exe only): module-local `<module>/faithful/oracle/.venv-frida` + matching x86 `frida-server` (guest or wine).
-- Full RE/run/build detail: `docs/archive/01-reconstruction-flow.md`, `archive/02-run-and-debug.md`, `archive/03-build.md`.
+- Full RE/run/build detail: [reconstruction flow](01-reconstruction-flow.md), [run and debug](02-run-and-debug.md), [build](03-build.md).
 
 ## Per-module checklist (copy this for each new module)
 - [ ] Phase 0: recon note (entry points, exports, target fns + ABI) via idalib on a /tmp copy
@@ -128,11 +128,11 @@ transport with no Frida).
 
 ---
 
-## Правила работы (выжимка; полный архив — `docs/archive/REGLAMENT.md`)
+## Правила работы (выжимка; полный текст — [регламент](REGLAMENT.md))
 
 Порядок задачи: **разведка → спека → реализация → проводка → проверки → проверка глазами
 владельца**. Задача не закрыта, пока владелец не подтвердил. Очередь работ и задачи —
-`notebook-todo.md`. Разборы раундов — в `docs/archive.tar.xz` (`archive/history/`).
+в [списке задач](notebook-todo.md). Разборы раундов — в [архиве](../archive.tar.xz) (`archive/history/`).
 
 **Четыре запрета агенту-реализатору:**
 
@@ -174,4 +174,4 @@ python3 tools/portmap_gen.py                                # wired=false не �
 двум агентам одно рабочее дерево — только если НИ ОДИН не правит файлы; порождаемые файлы
 (`portmap.generated.json`) конфликтуют всегда — разрешать перегенерацией.
 
-Реестр повторяющихся ошибок (17 классов) и ограничения корпуса — `docs/archive/REGLAMENT.md` §6–7.
+Реестр повторяющихся ошибок (17 классов) и ограничения корпуса — [регламент](REGLAMENT.md), §6–7.

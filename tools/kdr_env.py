@@ -10,7 +10,7 @@
 [env] не кладут: cargo подставил бы его и в `cargo run` игры, перебив выбор в окне настроек).
 Остальные: KDR_STOCK_DIR («Власть Закона» 1.64), KDR_PC18_DIR (КДР до ремастера),
 KDR_RECON_DIR (корпус kdr-recon). Игр три — на каждую одна переменная, версий не различаем.
-Подробно — docs/DEVELOPMENT.md.
+Подробно — docs/archive/DEVELOPMENT.md.
 
 Из Python:   from kdr_env import env_dir; game = env_dir("KDR_GAME_DIR")
 Из shell:    GAME="$(python3 "$REPO/tools/kdr_env.py" KDR_GAME_DIR)" || exit 1
@@ -83,7 +83,7 @@ def env_dir(name: str, required: bool = True):
         name = f"{GAME_DIR} (или {REMASTER_DIR})"
     sys.exit(
         f"переменная {name} не задана: задайте её в окружении или в .cargo/config.toml "
-        f"секцией [env] вне репозитория (см. docs/DEVELOPMENT.md)"
+        f"секцией [env] вне репозитория (см. docs/archive/DEVELOPMENT.md)"
     )
 
 

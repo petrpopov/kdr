@@ -1,7 +1,7 @@
 //! Пути к данным игры и помощники, общие для всех тестов `kdgame` (внутри крейта, `tests/*`,
 //! harness): один экземпляр в [`crate::testkit`].
 //! Данные — ТОЛЬКО по переменным окружения, имена определены в одном месте — крейт
-//! `kdr_test_paths` (`crates/test_paths`); умолчаний-путей машины нет (`docs/DEVELOPMENT.md`):
+//! `kdr_test_paths` (`crates/test_paths`); умолчаний-путей машины нет (`docs/archive/DEVELOPMENT.md`):
 //!
 //! | переменная            | что                                                   |
 //! |-----------------------|-------------------------------------------------------|
@@ -33,7 +33,7 @@ pub fn game_dir() -> PathBuf {
         panic!(
             "не заданы ни KDR_GAME_DIR, ни KDR_REMASTER_DIR. Тесты слоёв scene/corpus/gpu читают \
              настоящую установку игры: задайте KDR_REMASTER_DIR в .cargo/config.toml вне \
-             репозитория (или KDR_GAME_DIR в окружении, см. docs/DEVELOPMENT.md) или не \
+             репозитория (или KDR_GAME_DIR в окружении, см. docs/archive/DEVELOPMENT.md) или не \
              включайте эти слои"
         );
     };

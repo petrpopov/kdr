@@ -1,6 +1,6 @@
 # kdgame — the pixel-fidelity visual gate is DEFERRED
 
-The canonical module flow (`docs/00-canonical-module-flow.md`) ends every module with a
+The canonical module flow (`docs/archive/00-canonical-module-flow.md`) ends every module with a
 **differential oracle**: run the ORIGINAL binary and this port on the same input and diff the
 OUTPUTS, never a fabricated golden. For M2's level renderer that oracle is **a single reference
 frame from the original, at a known camera pose, compared against the port's own render of the

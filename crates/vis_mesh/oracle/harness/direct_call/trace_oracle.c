@@ -1,6 +1,6 @@
 /* trace_oracle.c — the DIFFERENTIAL ORACLE's original-side agent for `vis_mesh.dll`.
  *
- * Transport: DLL direct-call under wine (docs/00-canonical-module-flow.md — LoadLibrary +
+ * Transport: DLL direct-call under wine (docs/archive/00-canonical-module-flow.md — LoadLibrary +
  * GetProcAddress, NO Frida; Frida is the exe/kdgame transport). The load half of this was already
  * de-risked by load_spike.c (see README.md).
  *

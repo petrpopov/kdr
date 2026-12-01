@@ -28,7 +28,7 @@ fn paks_under(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
 fn known_keys_open_every_game_version() {
     let installs = kdr_test_paths::installs();
     if installs.is_empty() {
-        eprintln!("skip: не задана ни одна установка игры (см. docs/DEVELOPMENT.md)");
+        eprintln!("skip: не задана ни одна установка игры (см. docs/archive/DEVELOPMENT.md)");
         return;
     }
     let mut failed = Vec::new();

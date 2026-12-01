@@ -1,4 +1,4 @@
-//! Аудит ключей `system.cfg` (`docs/options-keys-audit.md`): то, что проверяется без данных игры.
+//! Аудит ключей `system.cfg` (`docs/archive/audit/options-keys-audit.md`): то, что проверяется без данных игры.
 
 use kdgame::core::config::SystemConfig;
 

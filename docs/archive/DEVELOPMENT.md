@@ -1,10 +1,10 @@
 # KDRPort — для разработчика
 
-Описание для игроков — [README](../README.md), справка по настройкам — [docs/wiki](wiki/README.md). Пути — от корня репозитория.
+Описание для игроков — [README](../../README.md), справка по настройкам — [docs/wiki](../wiki/README.md). Пути — от корня репозитория.
 
 KDRPort — движок «Код Доступа: Рай», переписанный на Rust. Исходников оригинала нет: поведение восстановлено по исполняемым файлам и данным и сверено с оригиналом.
 
-Порядок работы с модулями — [`docs/00-canonical-module-flow.md`](00-canonical-module-flow.md), задачи — [`notebook-todo.md`](../notebook-todo.md), слои тестов — [`crates/kdgame/tests/README.md`](../crates/kdgame/tests/README.md).
+Порядок работы с модулями — [инструкция по модулям](00-canonical-module-flow.md), задачи — [список задач](notebook-todo.md), слои тестов — [справка по тестам](../../crates/kdgame/tests/README.md).
 
 ## 1. Что поставить
 
@@ -40,7 +40,7 @@ cargo build --release --target x86_64-pc-windows-gnu -p kdr-game -p options_ui  
 cargo build --profile debugging -p kdr-game                                       # для отладчика
 ```
 
-Папка игры — та, где лежит `Data/`. Без `KDR_GAME_DIR` порт ищет игру сам (раздел 5). Флаги запуска — [docs/wiki/launch-flags.md](wiki/launch-flags.md).
+Папка игры — та, где лежит `Data/`. Без `KDR_GAME_DIR` порт ищет игру сам (раздел 5). Флаги запуска — [docs/wiki/launch-flags.md](../wiki/launch-flags.md).
 
 ## 3. Тесты и проверки
 

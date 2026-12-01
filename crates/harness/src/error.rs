@@ -15,7 +15,7 @@ pub enum HarnessError {
     /// прогонщика нет.
     #[error(
         "не заданы ни KDR_GAME_DIR, ни KDR_REMASTER_DIR -- прогон сценариев требует папку игры \
-         (см. docs/DEVELOPMENT.md)"
+         (см. docs/archive/DEVELOPMENT.md)"
     )]
     GameDirNotSet,
     /// wgpu не нашёл адаптер.

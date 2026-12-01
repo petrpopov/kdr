@@ -2,7 +2,7 @@
 
 > Спека модуля: `docs/superpowers/specs/2026-07-24-startup-launcher-rust-port-design.md`.
 > Карта целевых функций (RVA): `crates/startup/oracle/map/StartUp.json`.
-> Канонический флоу модуля: `docs/00-canonical-module-flow.md`.
+> Канонический флоу модуля: `docs/archive/00-canonical-module-flow.md`.
 
 Это финальная recon-заметка первого исполняемого файла порта. Всё ниже снято прямым
 декомпилом `StartUp.exe` через idalib (image base `0x400000`, работа по копии `/tmp/StartUp.exe`).

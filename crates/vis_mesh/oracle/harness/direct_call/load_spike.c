@@ -2,7 +2,7 @@
  * wine and one trivial exported getter is callable, without a crash. This diffs NOTHING: no MASCEV04
  * mesh ships to trace (see ../../DEFERRED-ORACLE.md), so there is no output to compare. It only
  * de-risks the FUTURE differential oracle's transport (LoadLibrary/GetProcAddress under wine, the
- * DLL direct-call transport per docs/00-canonical-module-flow.md — no Frida).
+ * DLL direct-call transport per docs/archive/00-canonical-module-flow.md — no Frida).
  *
  * Build+run:  ./build.sh   (i686-w64-mingw32-gcc -> load_spike.exe, stages the DLLs in a run dir)
  *             wine load_spike.exe <game_dir>

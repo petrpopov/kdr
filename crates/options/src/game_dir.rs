@@ -16,7 +16,7 @@
 //!    текущая папка.
 //!
 //! Зашитых путей машины разработчика нет ни в какой сборке: разработчик задаёт `KDR_GAME_DIR`
-//! (см. `docs/DEVELOPMENT.md`).
+//! (см. `docs/archive/DEVELOPMENT.md`).
 //!
 //! Список лежит в папке пользователя ([`user_dir_for`]), формат — [`crate::installs`]:
 //! * macOS `~/Library/Application Support/KDRPort/installs.txt`;

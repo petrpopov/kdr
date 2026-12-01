@@ -66,7 +66,7 @@ is already ported (C++, merged to `main`) and is **out of scope** here (an exe, 
 may be revisited later).
 
 ### 2.3 Verification — the differential oracle (language-independent)
-Per the canonical flow (`docs/00-canonical-module-flow.md`), we diff **outputs against the
+Per the canonical flow (`docs/archive/00-canonical-module-flow.md`), we diff **outputs against the
 original binary**, not bytes. Two ground-truth sources, used per capability:
 
 1. **Static ground truth** where it exists → byte/semantic compare in a Rust `cargo test`:

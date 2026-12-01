@@ -1,5 +1,7 @@
 # YOLO «группа отряда» — план реализации
 
+> Архив выполненного плана. Актуальное описание реализации находится в связанной спецификации.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Цель:** выделение отряда группой (Ctrl/Cmd+A, Shift+цифра), групповой приказ идти (каждому своя клетка), групповые R/S/W, групповая отмена хода; Cmd вместо Ctrl на macOS.
@@ -8,13 +10,13 @@
 
 **Стек:** Rust, крейт `kdgame` (слои `logic` → `level/scene`), крейт `options` (каталог/раскладка/справка).
 
-**Спека:** `docs/superpowers/specs/2026-10-17-yolo-squad-group-order-design.md`.
+**Спека:** [дизайн группового приказа](../../../superpowers/specs/2026-10-17-yolo-squad-group-order-design.md).
 
 ---
 
 ## Правила проекта (читать до начала)
 
-- `docs/00-canonical-module-flow.md`, раздел «Правила работы». Это функция порта, которой у
+- [Порядок работы с модулями](../../00-canonical-module-flow.md), раздел «Правила работы». Это функция порта, которой у
   оригинала нет: в комментариях `{ВЫВ решение порта}`; адреса оригинала не выдумывать.
 - Тесты kdgame только в dev-профиле, НЕ задавать `CARGO_TARGET_DIR`. Полный прогон дерева —
   только по слову владельца; гонять точечно.
@@ -1558,7 +1560,7 @@ git commit -m "YOLO группа: R/S/W меняют стойку всей гр�
 
 **Files:**
 - Modify: `docs/ENGINE-FEATURES.md` (если в нём есть раздел YOLO — строка про группу; `grep -n "concurrent_orders" docs/ENGINE-FEATURES.md`)
-- Modify: `notebook-todo.md` (пункт 1 YOLO — пометить «сделано, ждёт проверки владельца»; пункт про параллельные приказы — по итогу Task 0)
+- Modify: [список задач](../../notebook-todo.md) (пункт 1 YOLO — пометить «сделано, ждёт проверки владельца»; пункт про параллельные приказы — по итогу Task 0)
 
 - [ ] **Step 1:** Документация по образцу строк `concurrent_orders`.
 - [ ] **Step 2: Проверки перед сдачей:**

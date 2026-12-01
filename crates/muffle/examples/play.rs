@@ -10,7 +10,7 @@ fn main() {
     let unpacked = || {
         kdr_test_paths::var(kdr_test_paths::GAME_DIR)
             .expect(
-                "задайте KDR_GAME_DIR — папка игры (см. docs/DEVELOPMENT.md) или пути аргументами",
+                "задайте KDR_GAME_DIR — папка игры (см. docs/archive/DEVELOPMENT.md) или пути аргументами",
             )
             .join("Data_unpacked")
     };

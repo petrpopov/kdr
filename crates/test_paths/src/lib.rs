@@ -1,7 +1,7 @@
 //! Где лежат данные игр для тестов, примеров и харнесса — ЕДИНСТВЕННОЕ место, где названы
 //! переменные окружения. Умолчаний нет: путей машины разработчика в репозитории быть не должно.
 //! Значения задаёт разработчик — в окружении или в `.cargo/config.toml` секцией `[env]` вне
-//! репозитория (у владельца — в родительском каталоге, см. `docs/DEVELOPMENT.md`).
+//! репозитория (у владельца — в родительском каталоге, см. `docs/archive/DEVELOPMENT.md`).
 //!
 //! Основная установка — `KDR_GAME_DIR`, если он задан ЯВНО, иначе `KDR_REMASTER_DIR`. Сам
 //! `KDR_GAME_DIR` в `[env]` класть нельзя: cargo подставил бы его и в `cargo run` игры и окна
@@ -76,7 +76,7 @@ fn shown(name: &str) -> String {
 #[must_use]
 pub fn require_game_dir() -> PathBuf {
     var(GAME_DIR).unwrap_or_else(|| {
-        panic!("задайте {GAME_DIR} или {REMASTER_DIR} — папка игры (см. docs/DEVELOPMENT.md)")
+        panic!("задайте {GAME_DIR} или {REMASTER_DIR} — папка игры (см. docs/archive/DEVELOPMENT.md)")
     })
 }
 
@@ -87,7 +87,7 @@ pub fn dir(name: &str) -> Option<PathBuf> {
     match var(name) {
         None => {
             let name = shown(name);
-            eprintln!("skip: переменная {name} не задана (путь к данным, см. docs/DEVELOPMENT.md)");
+            eprintln!("skip: переменная {name} не задана (путь к данным, см. docs/archive/DEVELOPMENT.md)");
             None
         }
         Some(path) if !path.is_dir() => {
@@ -106,7 +106,7 @@ pub fn game_subdir(override_var: &str, sub: &str) -> Option<PathBuf> {
     let found = var(override_var).or_else(|| var(GAME_DIR).map(|game| game.join(sub)));
     if found.is_none() {
         eprintln!(
-            "skip: не заданы ни {override_var}, ни {GAME_DIR}/{REMASTER_DIR} (путь к данным, см. docs/DEVELOPMENT.md)"
+            "skip: не заданы ни {override_var}, ни {GAME_DIR}/{REMASTER_DIR} (путь к данным, см. docs/archive/DEVELOPMENT.md)"
         );
     }
     found

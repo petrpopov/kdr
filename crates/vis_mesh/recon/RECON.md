@@ -374,7 +374,7 @@ show the stale-OBB false-miss directly; (c) sweep ray *direction* around a fixed
 4. `MeshState` (node-tree world matrices, `setWorld`/`calcObb`, `traceRay`/`traceRayWithGroup`) +
    `MeshStateAnim::update`.
 
-**Oracle = direct-call (DLL, wine on Mac — NO Frida)**, per `docs/00-canonical-module-flow.md` (DLL ⇒
+**Oracle = direct-call (DLL, wine on Mac — NO Frida)**, per `docs/archive/00-canonical-module-flow.md` (DLL ⇒
 direct-call transport). Load the **original `vis_mesh.dll` + its dependency DLLs** (`vis.dll`,
 `Storage.dll`, `mll_fs.dll`, `mutual.dll`, `stlport`, `MSVCR110` — all ship in the game dir), embed a real
 mesh via `MeshMgr::embedMesh` (feed a real `.mll*`/model stream from `Data_unpacked/`), build a

@@ -1,7 +1,7 @@
 # vis_mesh — the wine direct-call oracle harness
 
 Two programs live here, both built by `build.sh` and run under wine against the ORIGINAL DLLs (the
-DLL direct-call transport per `docs/00-canonical-module-flow.md` — **no Frida**):
+DLL direct-call transport per `docs/archive/00-canonical-module-flow.md` — **no Frida**):
 
 | file | verifies? | what it does |
 |---|---|---|

@@ -4,7 +4,7 @@ Auto-verify **this module's** reimplementation (`crates/options`) by **calling t
 original function and diffing the output**. It answers "does our reimpl behave like the
 original binary?" with captured evidence, and the check runs in **every native build** with no
 binary and no Frida. This oracle belongs to `crates/options` (the C++ reconstruction it was first built for is gone);
-the replay is the Rust test `crates/options/tests/oracle_replay.rs`. The generic method is `../../../docs/00-canonical-module-flow.md`.
+the replay is the Rust test `crates/options/tests/oracle_replay.rs`. The generic method is `../../../docs/archive/00-canonical-module-flow.md`.
 
 Spec: `../../../docs/superpowers/specs/2026-07-21-differential-oracle-framework-design.md`
 Plan: `../../../docs/superpowers/plans/2026-07-21-differential-oracle-framework.md`

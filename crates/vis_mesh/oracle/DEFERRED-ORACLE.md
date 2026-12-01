@@ -6,7 +6,7 @@
 > converges. What follows is the correction, the transport, the results, and the one divergence the
 > oracle actually found. The filename is kept because other documents reference it.
 
-The canonical module flow (`docs/00-canonical-module-flow.md`) ends every module with a
+The canonical module flow (`docs/archive/00-canonical-module-flow.md`) ends every module with a
 **differential oracle**: call the ORIGINAL binary and our reimplementation on the same inputs and
 diff the OUTPUTS, never bytes, never a fabricated golden.
 
@@ -39,7 +39,7 @@ So the oracle never needed the `SKN2 → MASCEV04` conversion as an input. It ne
 
 ## 2. Transport — DLL direct-call under wine, no Frida
 
-Per `docs/00-canonical-module-flow.md` (DLL ⇒ direct-call; Frida is the exe/kdgame transport).
+Per `docs/archive/00-canonical-module-flow.md` (DLL ⇒ direct-call; Frida is the exe/kdgame transport).
 `harness/direct_call/load_spike.c` had already proved `LoadLibrary`+`GetProcAddress` works for the
 whole dependency chain. The verifying agent is `harness/direct_call/trace_oracle.c`:
 
