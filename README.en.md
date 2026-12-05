@@ -38,13 +38,13 @@
 
 ---
 
-## Supported Games
+## Supported Reality 4.13 Games
 
 | Game | Required Version | Notes |
 |---|---|---|
-| **Paradise Cracked** («Код Доступа: Рай») | `1.8.0` | Runs on the Power of Law engine logic (original shooting & endless turn-based mode bugs fixed) |
-| **Paradise Cracked Remaster** («Код Доступа: Рай. Ремастер») | `2.04` and newer | Supports unpacking `2.05`, `2.1` installers and ZIP archives |
-| **Power of Law: Police Stories** («Власть Закона») | `1.64` | Full compatibility with original campaigns and game data |
+| **Paradise Cracked** («Код Доступа: Рай») | `1.8.0` | Runs on the Power of Law engine logic (includes peaceful mode and first-person view) |
+| **Paradise Cracked Remaster** («Код Доступа: Рай. Ремастер») | `2.04` and newer | Tested on versions 2.04+ from the Remaster team; since these are unrelated projects, compatibility is 99.95% rather than a 100% guarantee |
+| **Power of Law: Police Stories** («Власть Закона») | `1.64` | Original Power of Law (non-Police Stories) should also work, but has not been tested |
 
 > [!IMPORTANT]
 > **Game data is NOT included.** You must provide your own copy of the game (the `Data` directory containing `.pak` archives). Original `.exe` and Windows DLLs are not required.
@@ -55,11 +55,12 @@
 
 - **Pure-Rust native engine** — `wgpu` + `winit` graphics and `cpal` + `symphonia` audio replace DirectDraw / Direct3D 7, with no Wine or compatibility layers.
 - **Widescreen & modern displays** — arbitrary resolutions, windowed / borderless fullscreen / exclusive fullscreen modes, expanded horizontal FOV without vertical cropping, integer & auto UI scaling, and blurred backdrops for 4:3 menus.
-- **KDRPort Options** — multi-installation manager, key rebinding, mod switcher, JSON save editor (with legacy `.sav` import), and built-in [HD Pack](https://github.com/petrpopov/kdrport-hd/releases) downloader (4× UI art & 2× AV1 videos).
+- **KDRPort Options** — multi-installation manager, key rebinding, mod switcher, JSON save editor (with legacy `.sav` import), and built-in [HD Packs](docs/wiki/hd-resources.md) downloader (4× UI art & 2× AV1 videos).
 - **Built-in video playback** — plays original Bink1 (`.bik`) cinematics directly with zero external codecs.
 - **Installer unpacker (no Windows needed)** — extracts game assets straight from setup `.exe` or `.zip` files in the launcher UI or via `kdrport --unpack-installer`.
 - **[YOLO Mode](docs/wiki/yolo.md)** — opt-in quality-of-life & gameplay tweaks (disabled by default): squads larger than 6 members, multi-unit selection & concurrent orders, undo move (`Ctrl+Z`), tram boarding, transferring vehicles & drones between levels, implant extraction, and more.
 - **Original engine fixes** — dozens of crashes, lightmap bounds errors, stuck AI turns, division-by-zero bugs, and data parser failures fixed ([full list](docs/ENGINE-FIXES.md)); non-destructive data fixes in `kdrport_update/` layer cleanly over original `.pak` files.
+- **Original mod support** — original game mods are supported in theory, though they haven't been thoroughly tested and bugs may occur. If you run into problems, please [open an issue](https://github.com/petrpopov/kdr/issues).
 
 ---
 
@@ -70,19 +71,19 @@
     <td width="50%" align="center">
       <img src="docs/images/screen-access-code.webp" alt="Paradise Cracked 1.8.0 running on KDRPort">
       <br>
-      <sub><b>Paradise Cracked (1.8.0)</b> — widescreen tactical view</sub>
+      <sub><b>Paradise Cracked (1.8.0)</b> — Original</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/screen-access-code-remaster.webp" alt="Paradise Cracked Remaster running on KDRPort">
       <br>
-      <sub><b>Paradise Cracked Remaster (2.04+)</b> — cyber-noir squad action</sub>
+      <sub><b>Paradise Cracked Remaster</b> — by the <a href="https://paradisecracked.ru">Remaster team</a></sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/screen-rule-of-law.webp" alt="Power of Law running on KDRPort">
       <br>
-      <sub><b>Power of Law (1.64)</b> — police squad and dynamic shadows</sub>
+      <sub><b>Power of Law (1.64)</b></sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/screen-options.webp" alt="KDRPort Options settings window">
@@ -94,22 +95,49 @@
 
 ---
 
+## YOLO Mode
+
+Nobody asked for these changes, but I made them anyway — I wanted to drop a few restrictions and make the game the way I'd always imagined it. All options are off by default and can be toggled in settings. **Now you can:**
+
+- Remove implants (finally!) — with penalties.
+- Turn off the annoying heavy music.
+- Recruit more than six characters into your squad.
+- Issue orders to multiple squad members at once.
+- Undo your last move if you misclicked.
+- Run without losing accuracy.
+- Highlight all interactive doors and safes with `Tab`.
+- Click interactive objects behind closed doors.
+- Carry drones and vehicles from map to map.
+
+See the full list in the [YOLO Mode guide](docs/wiki/yolo.md).
+
+---
+
 ## Quick Start
 
-1. Download the build for your OS from [**Releases**](https://github.com/petrpopov/kdr/releases/latest) (or [kdrport.ru/en/download](https://kdrport.ru/en/download)):
-   - **Windows** x64 (`.zip`)
-   - **macOS** 11+ Universal — Intel & Apple Silicon (`.dmg`)
-   - **Linux** x64 (`.tar.gz`)
-2. Extract the archive, or drag `KDRPort.app` and `KDRPort Options.app` from the DMG into **Applications**.
-3. Launch **KDRPort** (or **KDRPort Options**). If your game is not detected automatically, point to the folder containing `Data`, or click **"Extract game from installer…"** to unpack a Windows setup file directly.
+Download the build for your OS from [**Releases**](https://github.com/petrpopov/kdr/releases/latest) or [kdrport.ru/en/download](https://kdrport.ru/en/download).
 
-You can also unpack an installer from the command line:
+### Windows
+
+- Extract the `.zip` anywhere and run `kdrport.exe` (settings: `kdrport-options.exe`).
+- The build is unsigned: if SmartScreen shows a warning, click **"More info" → "Run anyway"**.
+
+### macOS
+
+- Open the `.dmg` (macOS 11+, Intel & Apple Silicon) and drag `KDRPort.app` and `KDRPort Options.app` into **Applications**.
+- The app is unsigned, so remove quarantine from Terminal before the first launch:
 
 ```sh
-kdrport --unpack-installer <installer_file> <target_dir>
+xattr -c "/Applications/KDRPort.app"
+xattr -c "/Applications/KDRPort Options.app"
 ```
 
-Multiple game installations (Original, Remaster, Power of Law) can be managed side by side, or overridden via the `KDR_GAME_DIR` environment variable. See the [Getting Started guide](docs/wiki/getting-started.md) for details.
+### Linux
+
+- Extract the `.tar.gz` and run `./kdrport` (settings: `./kdrport-options`).
+- If a file won't start, make it executable: `chmod +x kdrport kdrport-options`.
+
+On first launch, point to your installed game folder (`Data`) or click **"Extract game from installer…"** (or via CLI: `kdrport --unpack-installer <installer_file> <target_dir>`). See the [Getting Started guide](docs/wiki/getting-started.md) for details.
 
 ---
 
