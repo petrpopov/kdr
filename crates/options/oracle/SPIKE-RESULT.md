@@ -21,7 +21,7 @@ wrong config-passing model would have produced garbage defaults.
   unknown — _can Frida instrument an emulated x86 process?_ — is **answered YES**.
 - Transport: an **x86 `frida-server` (17.16.3, matching the Mac `frida`)** runs inside the
   guest; the Mac driver (`spike.py`) connects to it as a **remote device over TCP**
-  (`10.211.55.7:27042`) and spawns/instruments the target there. No Python needed in the
+  (`10.211.x.x` -> `<guest-ip>:27042`) and spawns/instruments the target there. No Python needed in the
   guest; the agent source + map are injected/passed over the wire.
 - The agent reads the produced cfg **in-guest** (Frida `File` API) and returns it over RPC,
   so no shared filesystem between Mac and guest is required.
@@ -38,7 +38,7 @@ wrong config-passing model would have produced garbage defaults.
 5. Guest: run `frida-server.exe -l 0.0.0.0:27042` (started via `prlctl exec`, session 0 /
    SYSTEM — fine for a headless call).
 6. Mac: `oracle/.venv-frida/bin/python oracle/harness/spike.py --env parallels-win11-remote-x86
-   --host 10.211.55.7:27042 --exe "C:\spike\Options.exe" --cwd "C:\spike"`
+   --host <guest-ip>:27042 --exe "C:\spike\Options.exe" --cwd "C:\spike"`
 
 ## Captured default `system.cfg` (proof)
 

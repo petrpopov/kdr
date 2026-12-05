@@ -197,7 +197,7 @@ vtable `0x68FDAC` `[ДАН]`) пишет/читает куски ниже. Пр�
 
 ## 5. Где взять настоящие сейвы оригинала
 
-**Найдены (2026-10-07):** `~/.wine/drive_c/users/petrpopov/AppData/Roaming/KDRemaster/polmis/Saves/`
+**Найдены (2026-10-07):** `~/.wine/drive_c/users/<user>/AppData/Roaming/KDRemaster/polmis/Saves/`
 (`save2..save6.sav`, `levels.dat`; первая карта — `h_house`). Копии для тестов —
 `crates/kdgame/tests/fixtures/msav/` (`save2..save6.sav`, `levels.dat`). Ниже — прежняя запись.
 

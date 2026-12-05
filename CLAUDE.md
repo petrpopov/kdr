@@ -23,4 +23,3 @@
 - Пути к играм — только переменные окружения (`KDR_GAME_DIR` явно, иначе `KDR_REMASTER_DIR`; `KDR_STOCK_DIR`, `KDR_PC18_DIR`, `KDR_RECON_DIR` — по одной на игру, версии не различаются; описание — `docs/archive/DEVELOPMENT.md`). Значения машины владельца — в `../.cargo/config.toml` секцией `[env]` (вне репозитория; cargo подставляет сам, скрипты читают через `tools/kdr_env.py`). `KDR_GAME_DIR` туда не класть: при `cargo run` он перебил бы выбор игры в окне настроек. Путей машины в репозиторий не писать.
 - Сток для сравнения: `$KDR_STOCK_DIR/`.
 - Пароли паков: у каждой версии свой, лежат в `kdr-recon/PASSWORDS.md`; порт хранит только ключи шифра (`crates/mll_fs/src/pak_keys.rs`, генерирует `kdr-recon/tools/pak_keys.py`) и подбирает ключ к паку сам. Распаковать вручную: `unzip -P '<pw>' file.pak -d out/`.
-- Память: engram (проект `kdr`) + `~/.claude/projects/-Users-petrpopov-Developer-projects-main-kdr/memory/`.

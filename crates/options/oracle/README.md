@@ -52,7 +52,7 @@ O=crates/options/oracle
 python3 $O/harness/fuzz.py --out /tmp/fuzz_cases --count 32   # deterministic (seed 1337)
 $O/.venv-frida/bin/python $O/harness/capture_options.py --in /tmp/fuzz_cases \
   --out crates/options/tests/golden/Options \
-  --host 10.211.55.7:27042 --exe "C:\\spike\\Options.exe" --cwd "C:\\spike"
+  --host <guest-ip>:27042 --exe "C:\\spike\\Options.exe" --cwd "C:\\spike"
 
 # Stage 3 — replay (every build; no binary/Frida):
 cargo test -p options --test oracle_replay      # replays the goldens

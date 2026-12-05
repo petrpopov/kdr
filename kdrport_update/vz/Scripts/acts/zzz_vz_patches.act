@@ -1,5 +1,5 @@
 // VZ data patches: appended tail. Sorted after every campaign file, so old save indices stay a prefix.
-// {DAN} gardens_action_a2 / gardens_help_a2 from BrainRipper v7 (third dialogue branch: no Bik-14).
+// {DAN} gardens_action_a2 / gardens_help_a2 (third dialogue branch: no Bik-14).
 // {DAN} mark_un payments mirror money_trust_robot / money_add_trust_robot (two separate rules).
 
 strigger gardens_action_a2 = context(gardens) & nturns=2 & (law>=10 & (hero(charly) & nohero(bik14)))&f_b_fin=0 : gardens_help_a2.

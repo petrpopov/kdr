@@ -31,7 +31,7 @@ ToolSearch(query="select:mcp__codebase-memory-mcp__search_code,mcp__codebase-mem
 Имя проекта — ровно эта строка, менять нельзя:
 
 ```
-Users-petrpopov-.cache-kdr-recon-kdgame-index_src
+Users-<user>-.cache-kdr-recon-kdgame-index_src
 ```
 
 У каждой функции в графе есть `docstring` — паспорт: адрес, размер, кто её вызывает,
@@ -44,7 +44,7 @@ Users-petrpopov-.cache-kdr-recon-kdgame-index_src
 **1. Что уже разобрано по теме** — начинай отсюда, чтобы не переоткрывать открытое:
 
 ```
-search_code(project="Users-petrpopov-.cache-kdr-recon-kdgame-index_src",
+search_code(project="Users-<user>-.cache-kdr-recon-kdgame-index_src",
             pattern="KNOWN: .*lightmap", regex=true, limit=20)
 ```
 

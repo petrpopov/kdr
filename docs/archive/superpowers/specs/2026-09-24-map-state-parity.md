@@ -13,7 +13,7 @@
    вскрываемая всегда.
 
 ## Фактура оригинала (все адреса — kdgame.exe 1.64 = КДР; [ВЕЩ] = вещдок,
-`~/.wine/drive_c/users/petrpopov/AppData/Roaming/KDRemaster/polmis/Saves/levels.dat`,
+`~/.wine/drive_c/users/<user>/AppData/Roaming/KDRemaster/polmis/Saves/levels.dat`,
 сброшен движком при живом тесте владельца 2026-09-24 03:08)
 
 * Счётчики убитых — синглтон `0x710E74` (создаётся один раз `sub_5792A0`,

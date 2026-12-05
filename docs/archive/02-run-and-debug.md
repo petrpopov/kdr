@@ -20,7 +20,7 @@ WINE="/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine"
   Значит: wine — для быстрой проверки логики, Parallels — для верности реальной ОС.
 
 ## B. Parallels «Windows 11» через `prlctl` — реальная ОС, я вижу и управляю
-VM запущена, интерактивный юзер `petrpopov` в **session 1 (console, Active)**.
+VM запущена, интерактивный юзер `<user>` в **session 1 (console, Active)**.
 
 ### Выполнить команду в госте (⚠️ session 0, БЕЗ интерактива)
 ```bash
@@ -52,7 +52,7 @@ Ctrl=29, Shift=42, Down=80, Up=72. (`--scancode 0x38` НЕ принимаетс�
 ```bash
 VM="Windows 11"
 prlctl exec "$VM" schtasks /create /tn OptRun /tr "C:\opttest\Options.exe" \
-  /sc ONCE /st 00:00 /ru petrpopov /it /f
+  /sc ONCE /st 00:00 /ru <user> /it /f
 prlctl exec "$VM" schtasks /run /tn OptRun          # запустится в session 1
 sleep 3; prlctl capture "$VM" -f /tmp/g.png          # смотрю окно
 # убрать: prlctl exec "$VM" schtasks /delete /tn OptRun /f
@@ -63,7 +63,7 @@ sleep 3; prlctl capture "$VM" -f /tmp/g.png          # смотрю окно
 ### Гость видит файлы Mac
 Через общие папки: `\\Mac\Home\...` (мой home) и диск **`Z:`**. Диск `Y:` = внешний T7.
 Так гость запускает мой свежий билд без копирования:
-`\\Mac\Home\Developer\projects\main\kdr\Options\build\Options.exe`.
+`\\Mac\Home\<repo>\Options\build\Options.exe`.
 
 ---
 

@@ -12,7 +12,7 @@ skipped with a recorded reason until the real config-load entry point is identif
 Usage (in the spike-confirmed remote-guest environment):
   python capture_options.py --in /tmp/fuzz_cases \
       --out crates/options/tests/golden/Options \
-      --host 10.211.55.7:27042 --exe "C:\\spike\\Options.exe" --cwd "C:\\spike"
+      --host <guest-ip>:27042 --exe "C:\\spike\\Options.exe" --cwd "C:\\spike"
 """
 import argparse
 import json
