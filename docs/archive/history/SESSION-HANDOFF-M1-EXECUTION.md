@@ -1,6 +1,6 @@
 # kdgame Milestone 1 — handoff продолжения выполнения (сессия 2026-07-24, вечер)
 
-> Историческая заметка. План и спецификация доступны в [архиве](../../archive.tar.xz), в каталогах `archive/superpowers/plans/` и `archive/superpowers/specs/`.
+> Историческая заметка. План и спецификация сохранены в истории git в каталогах `archive/superpowers/plans/` и `archive/superpowers/specs/`.
 
 > **Что это:** мид-экзекьюшн handoff. План М1 выполнен до середины Task 7.1 **inline**
 > (НЕ subagent-driven — пользователь так попросил). Продолжать отсюда БЕЗ ре-планирования:

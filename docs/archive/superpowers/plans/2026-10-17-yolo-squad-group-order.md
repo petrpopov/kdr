@@ -10,7 +10,7 @@
 
 **Стек:** Rust, крейт `kdgame` (слои `logic` → `level/scene`), крейт `options` (каталог/раскладка/справка).
 
-**Спека:** [дизайн группового приказа](../../../superpowers/specs/2026-10-17-yolo-squad-group-order-design.md).
+**Спека:** [дизайн группового приказа](../specs/2026-10-17-yolo-squad-group-order-design.md).
 
 ---
 

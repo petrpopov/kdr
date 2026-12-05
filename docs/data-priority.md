@@ -15,7 +15,7 @@
    текстов-пояснений в папке нет.
 3. **Перевод данных 1.8 `kdrport_converted/`** — только у КДР 1.8 (`GameKind::PreRemaster18`):
    файлы формата ремастера, которые переводчик (`crates/kdgame/src/data/convert_pc18/`,
-   `docs/preremaster-convert-spec.md`) пишет при старте из старых таблиц (`locale.txt`,
+   `docs/archive/preremaster-convert-spec.md`) пишет при старте из старых таблиц (`locale.txt`,
    `locale2.txt`, `random_phrases.txt`, `pc18_*.act`, дописанные `spawn/*.txt`). Лежит в
    `<игра>/kdrport_converted/`; если туда писать нельзя — в профиле пользователя
    (`KDRemaster/kdrport_converted/<отпечаток>/`). Входы переводчик читает через весь VFS (с модом
@@ -44,13 +44,13 @@
 Что лежит в каталогах игр:
 - `kdr/` — исправленный `Scripts/acts/__sys.act` (сцена штурма тюрьмы играет один раз),
   добавочный `Scripts/acts/zzz_kdr_patches.act` (ворота тюрьмы). Картинок Помощника здесь больше
-  нет: у ремастера (`kdgame.exe`) Помощника в движке нет вовсе (`docs/spec-b3a-helper.md`), а у 1.8
+  нет: у ремастера (`kdgame.exe`) Помощника в движке нет вовсе (`docs/archive/spec-b3a-helper.md`), а у 1.8
   свои картинки лежат в `res.pak`;
 - `vz/` — исправления сценариев, реплик, таблиц оружия и паники для «Полицейских историй» 1.64.
   Дополнительные условия и выплаты лежат в `Scripts/acts/zzz_vz_patches.act` в конце реестра.
   Это сохраняет индексы исходных сценариев для старых сохранений. Порт не меняет игровые паки;
 - `pc18/` — таблицы данных ремастера, которых нет у 1.8 (очки хода `unit_inv.txt` и др.,
-  `docs/preremaster-1.8.md`).
+  `docs/archive/preremaster-1.8.md`).
 
 Старые версии порта держали правки КДР прямо в корне (`kdr_update/`, потом `kdrport_update/`);
 при запуске `kdr_update/` переносится в `kdrport_update/kdr/` (`options::migrate_legacy_layout`).

@@ -91,3 +91,8 @@ node_modules/
 
 # --- Release packaging (ci/package.sh) ---
 dist/
+
+# --- Local agent skills & temp ---
+.agents/
+skills-lock.json
+.tmp/
