@@ -1,33 +1,167 @@
-# KDRPort
+<div align="center">
 
-Новый движок для «Кода Доступа: Рай» и «Власти Закона». Написан с нуля на Rust. Игры запускаются на современных Windows, macOS и Linux без Wine, эмуляторов и старых DLL.
+<img src="docs/images/logo.png" width="88" height="88" alt="KDRPort">
 
-[**Скачать KDRPort**](https://github.com/petrpopov/kdr/releases/latest) · [Справка](docs/wiki/README.md) · [Ошибки и исправления](docs/ENGINE-FIXES.md)
+<h1>KDRPort</h1>
+
+<p>
+  <strong>Кроссплатформенный игровой движок для «Кода Доступа: Рай» и «Власти Закона».</strong><br>
+  Написан с нуля на Rust — запускается нативно на Windows, macOS и Linux без Wine, эмуляторов и старых DLL.
+</p>
+
+<p>
+  Русский · <a href="README.en.md">English</a>
+</p>
+
+<p>
+  <a href="https://github.com/petrpopov/kdr/releases/latest"><strong>Скачать релиз</strong></a> ·
+  <a href="https://kdrport.ru">Сайт проекта</a> ·
+  <a href="docs/wiki/README.md">Справка</a> ·
+  <a href="docs/ENGINE-FEATURES.md">Возможности</a> ·
+  <a href="docs/ENGINE-FIXES.md">Исправления</a>
+</p>
+
+<p>
+  <a href="https://github.com/petrpopov/kdr/releases/latest"><img src="https://img.shields.io/badge/version-v0.2.0-D6598F?style=flat-square&labelColor=2B1B29" alt="Version v0.2.0"></a>
+  <img src="https://img.shields.io/badge/Rust-2021-D6598F?style=flat-square&labelColor=2B1B29&logo=rust&logoColor=F2E6E0" alt="Written in Rust">
+  <img src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-D6598F?style=flat-square&labelColor=2B1B29" alt="Platforms: Windows, macOS, Linux">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-D6598F?style=flat-square&labelColor=2B1B29" alt="License: Apache-2.0"></a>
+</p>
+
+<br>
+
+<img src="docs/images/showcase.gif" width="800" alt="Геймплей KDRPort в «Коде Доступа: Рай», «Ремастере» и «Власти Закона»">
+<br>
+<sub>«Код Доступа: Рай», «Код Доступа: Рай. Ремастер» и «Власть Закона» на современном движке KDRPort.</sub>
+
+</div>
+
+---
 
 ## Совместимые игры
 
-- «Код Доступа: Рай» — **1.8.0**.
-- «Код Доступа: Рай. Ремастер» — **2.04 и новее**.
-- «Власть Закона: Полицейские Истории» — **1.64**.
+| Игра | Поддерживаемая версия | Примечание |
+|---|---|---|
+| **Код Доступа: Рай** (*Paradise Cracked*) | `1.8.0` | Работает на логике движка «Власти Закона» (без ошибок стрельбы и бесконечного боя) |
+| **Код Доступа: Рай. Ремастер** | `2.04` и новее | Поддерживается распаковка установщиков `2.05`, `2.1` и ZIP-архивов |
+| **Власть Закона: Полицейские Истории** | `1.64` | Полная совместимость с оригинальными кампаниями и данными |
 
-Игры не входят в комплект. Нужны данные своей копии игры, а не оригинальный `.exe`.
+> [!IMPORTANT]
+> **Игровые данные не входят в комплект.** Для работы нужна ваша собственная копия игры (папка `Data` с `.pak`-архивами). Оригинальный `.exe` и Windows-библиотеки не требуются.
+
+---
+
+## Ключевые возможности
+
+- **Нативный рендеринг и звук на Rust** — графический стек `wgpu` + `winit` и аудиодвижок `cpal` + `symphonia` вместо DirectDraw / Direct3D 7, без Wine и эмуляции.
+- **Широкий экран и масштаб интерфейса** — любые разрешения, режим окна, полный экран без рамки, расширенный горизонтальный обзор без обрезки по вертикали, масштабирование HUD и размытый фон для меню 4:3.
+- **KDRPort Options** — менеджер нескольких установок, переназначение клавиш, выбор модов, редактор сохранений (JSON и импорт старых `.sav`) и загрузка [HD-паков](docs/wiki/hd-resources.md) (интерфейс 4×, ролики 2× AV1).
+- **Встроенный декодер видео** — оригинальные ролики Bink (`.bik`) воспроизводятся напрямую, без сторонних кодеков.
+- **Распаковка установщиков без Windows** — достаёт игровые данные из setup `.exe` и `.zip` прямо в окне запуска или через `kdrport --unpack-installer`.
+- **[YOLO Mode](docs/wiki/yolo.md)** — отключаемый набор улучшений геймплея (по умолчанию выключен): отряд больше 6 бойцов, групповое выделение и одновременные приказы, отмена хода (`Ctrl+Z`), поездки на трамвае, перенос машин и дронов между картами, извлечение имплантов и другое.
+- **Исправлены ошибки оригинала** — устранены десятки вылетов, ошибок освещения, зависаний хода ИИ и падений парсеров данных (см. [полный список](docs/ENGINE-FIXES.md)); правки данных из `kdrport_update/` применяются неразрушающе поверх оригинальных паков.
+
+---
+
+## Скриншоты
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/screen-access-code.webp" alt="Код Доступа: Рай 1.8.0 в KDRPort">
+      <br>
+      <sub><b>Код Доступа: Рай (1.8.0)</b> — широкий экран и современный рендер</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/screen-access-code-remaster.webp" alt="Код Доступа: Рай. Ремастер в KDRPort">
+      <br>
+      <sub><b>Код Доступа: Рай. Ремастер (2.04+)</b> — ночной мегаполис и отряд</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/screen-rule-of-law.webp" alt="Власть Закона: Полицейские Истории в KDRPort">
+      <br>
+      <sub><b>Власть Закона (1.64)</b> — тактический отряд и тени</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/screen-options.webp" alt="Окно настроек KDRPort Options">
+      <br>
+      <sub><b>KDRPort Options</b> — настройки, установки, сейвы и HD-паки</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Быстрый старт
 
-1. Скачайте сборку для своей системы: Windows x64, macOS 11+ (Intel и Apple Silicon) или Linux x64.
-2. Распакуйте архив или перенесите приложения из DMG в «Программы».
-3. Запустите KDRPort. Если игра не нашлась, укажите папку с `Data`.
+1. Скачайте сборку для вашей системы на странице [**Releases**](https://github.com/petrpopov/kdr/releases/latest) (или на [kdrport.ru/download](https://kdrport.ru/download)):
+   - **Windows** x64 (`.zip`)
+   - **macOS** 11+ Universal — Intel и Apple Silicon (`.dmg`)
+   - **Linux** x64 (`.tar.gz`)
+2. Распакуйте архив или перенесите `KDRPort.app` и `KDRPort Options.app` из DMG в «Программы».
+3. Запустите **KDRPort** (или **KDRPort Options**). Если игра не найдена автоматически, укажите папку с установленной игрой (где находится `Data`) или нажмите **«Распаковать игру из установщика…»**, чтобы извлечь данные из setup-файла без Windows.
 
-Если у вас только установщик игры, KDRPort Options может распаковать его без Windows. Подробнее — в [справке по запуску](docs/wiki/getting-started.md).
+Из терминала распаковать установщик можно командой:
 
-## Что нового
+```sh
+kdrport --unpack-installer <файл_установщика> <папка_назначения>
+```
 
-- Современные разрешения, широкоформатный режим и масштабирование интерфейса.
-- KDRPort Options: настройки, переназначение клавиш и запуск любой из установленных игр.
-- Отдельные [HD-паки](docs/wiki/hd-resources.md) для интерфейса и роликов.
-- [YOLO Mode](docs/wiki/yolo.md): больше шести бойцов в отряде, групповые приказы, отмена хода и извлечение имплантов. Эти опции по умолчанию выключены.
-- [Консоль](docs/wiki/console.md), автоматические сохранения и конвертер старых сейвов.
+Поддерживается одновременное хранение нескольких установок (доремастер, Ремастер, «Власть Закона») и запуск с переменной окружения `KDR_GAME_DIR`. Подробнее — в [руководстве по запуску](docs/wiki/getting-started.md).
 
-[Все возможности](docs/ENGINE-FEATURES.md) · [Решение проблем](docs/wiki/faq.md)
+---
 
-KDRPort — независимый любительский проект. Код открыт по лицензии [Apache 2.0](LICENSE); на игровые данные лицензия не распространяется.
+## Сборка из исходников
+
+Требуется установленный [Rust](https://rustup.rs/) (edition 2021). На **Linux** дополнительно нужны заголовочные файлы ALSA и `pkg-config`:
+
+```sh
+# Ubuntu / Debian
+sudo apt install build-essential pkg-config libasound2-dev
+
+# Fedora
+sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel
+```
+
+Сборка движка (`kdrport`) и окна настроек (`kdrport-options`):
+
+```sh
+git clone https://github.com/petrpopov/kdr.git
+cd kdr
+cargo build --release --locked -p kdr-game -p options_ui
+```
+
+Готовые бинарники появятся в `target/release/`:
+
+```sh
+# Запуск окна настроек
+./target/release/kdrport-options
+
+# Или прямой запуск игры
+KDR_GAME_DIR=/path/to/game ./target/release/kdrport
+```
+
+---
+
+## Документация
+
+| Раздел | Описание |
+|---|---|
+| [Оглавление справки](docs/wiki/README.md) | Все настройки графики, звука, камеры, интерфейса и управления |
+| [Быстрый старт](docs/wiki/getting-started.md) | Поиск игры, распаковка установщиков, пути конфигов и сейвов |
+| [YOLO Mode](docs/wiki/yolo.md) | Подробное описание опциональных улучшений геймплея |
+| [HD-ресурсы](docs/wiki/hd-resources.md) | Установка интерфейса 4× и роликов 2× через Options |
+| [Консоль](docs/wiki/console.md) и [Диагностика](docs/wiki/debug.md) | Команды игровой консоли, журналы запуска и флаги |
+| [Возможности порта](docs/ENGINE-FEATURES.md) | Сводка того, что добавил KDRPort |
+| [Ошибки и исправления](docs/ENGINE-FIXES.md) | Какие баги оригинала исправлены и что работает иначе |
+| [Решение проблем](docs/wiki/faq.md) | Ответы на частые вопросы |
+
+---
+
+## Лицензия
+
+KDRPort — независимый открытый проект. Исходный код распространяется по лицензии [Apache License 2.0](LICENSE) (см. также [NOTICE](NOTICE)).
+
+Игровые данные «Кода Доступа: Рай» и «Власти Закона» (паки, карты, текстуры, звук, видео, тексты) в поставку не входят, лицензией Apache 2.0 не покрываются и принадлежат своим правообладателям.
