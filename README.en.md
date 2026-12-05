@@ -43,7 +43,7 @@
 | Game | Required Version | Notes |
 |---|---|---|
 | **Paradise Cracked** («Код Доступа: Рай») | `1.8.0` | Runs on the Power of Law engine logic (includes peaceful mode and first-person view) |
-| **Paradise Cracked Remaster** («Код Доступа: Рай. Ремастер») | `2.04` and newer | Tested on versions 2.04+ from the Remaster team; since these are unrelated projects, compatibility is 99.95% rather than a 100% guarantee |
+| **[Paradise Cracked Remaster](https://paradisecracked.ru)** («Код Доступа: Рай. Ремастер») | `2.04` and newer | Tested on versions 2.04+ from the [Remaster team](https://paradisecracked.ru); since these are unrelated projects, compatibility is 99.95% rather than a 100% guarantee |
 | **Power of Law: Police Stories** («Власть Закона») | `1.64` | Original Power of Law (non-Police Stories) should also work, but has not been tested |
 
 > [!IMPORTANT]
