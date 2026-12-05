@@ -1,6 +1,6 @@
 # Образ сборщика KDR на сервере CI (main): Linux x86_64 и Windows x86_64 (mingw-w64).
 # Собирается на сервере: docker build -t kdr-ci-linux:1 -f ci/linux.Dockerfile ci
-# Версию Rust поднимать вместе с локальным тулчейном и тегом образа в .woodpecker/*.yaml.
+# Версию Rust поднимать вместе с локальным тулчейном.
 FROM rust:1.97.1-bookworm
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
