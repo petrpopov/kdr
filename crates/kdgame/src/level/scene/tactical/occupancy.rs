@@ -12,6 +12,7 @@ impl GameScene {
 
     /// Занятость для волны, которую ведёт ИИ-тело `mover`: клетки, занятые им САМИМ, свободны. Тест прохода `{ДИЗ sub_55AC80}` блокирует клетку, только когда её оккупант не ходящий (`v9 != *(this + 1)`), — весь габарит, а не одна стартовая клетка: паук (`small`, семь клеток) иначе не выходил из центра своего корпуса, и каждый выбор точки ИИ отвечал «мне некуда ходить».
     /// У хода игрока то же делает [`Self::walker_occupancy`] (с правилом «давить врагов», которое ИИ-сторону не касается).
+    #[cfg(test)]
     pub(in crate::level::scene) fn occupancy_for_mover(&self, mover: usize) -> Vec<Option<u32>> {
         let mut occupancy = self.occupancy_by_hex();
         if let Ok(own) = u32::try_from(mover) {
@@ -53,32 +54,39 @@ impl GameScene {
         })
     }
 
-    /// Целая волна тела ИИ `body` от `start` — [`Self::occupancy_for_mover`] + [`Self::walker_pass_field`] через кеш ([`WaveCache`]): тот же мир, то же тело и та же клетка дают то же поле, второй раз его не заливают. `None` — у уровня нет сетки.
+    /// Целая волна тела ИИ `body` от `start` — своя занятость снята из снимка для [`Self::walker_pass_field`] через кеш ([`WaveCache`]): тот же мир, то же тело и та же клетка дают то же поле, второй раз его не заливают. `None` — у уровня нет сетки.
     pub(in crate::level::scene) fn mover_wave(
         &self,
         body: usize,
         start: usize,
+    ) -> Option<std::sync::Arc<PassField>> {
+        self.mover_wave_bounded(body, start, Bound::Whole)
+    }
+
+    /// Проверяем полную волну; на промахе плотная карта получается из того же
+    /// снимка, а укороченная волна НИКОГДА не подменяет полную в кеше.
+    pub(in crate::level::scene) fn mover_wave_bounded(
+        &self,
+        body: usize,
+        start: usize,
+        bound: Bound,
     ) -> Option<std::sync::Arc<PassField>> {
         let key = self.wave_key(body, start)?;
         let sealed = self.world.sealed_grid.as_ref()?;
         if let Some(found) = self.cached_wave(&key) {
             return Some(found);
         }
-        let occupancy = self.occupancy_for_mover(body);
-        let field = std::sync::Arc::new(self.walker_pass_field(body, sealed, start, &occupancy));
-        if let Ok(mut cache) = self.world.wave_cache.lock() {
-            cache.insert(key, std::sync::Arc::clone(&field));
+        let len = self.world.grid.as_ref().map_or(0, |grid| grid.hexes.len());
+        let occupancy = dense_for_mover(&key.cells, len, body);
+        let field = std::sync::Arc::new(
+            self.walker_pass_field_bounded(body, sealed, start, bound, &occupancy),
+        );
+        if bound == Bound::Whole {
+            if let Ok(mut cache) = self.world.wave_cache.lock() {
+                cache.insert(key, std::sync::Arc::clone(&field));
+            }
         }
         Some(field)
-    }
-
-    /// Волна из кеша, если она там уже есть; считать не берётся.
-    pub(in crate::level::scene) fn cached_mover_wave(
-        &self,
-        body: usize,
-        start: usize,
-    ) -> Option<std::sync::Arc<PassField>> {
-        self.cached_wave(&self.wave_key(body, start)?)
     }
 
     fn cached_wave(&self, key: &WaveKey) -> Option<std::sync::Arc<PassField>> {
@@ -355,4 +363,66 @@ impl GameScene {
         }
         occupied
     }
+}
+
+/// Сначала разрешаем наложения «первый занял», только ПОТОМ снимаем весь корпус
+/// самого ходока. Иначе другое тело займёт перекрытую им клетку.
+fn dense_for_mover(cells: &[(u32, u32)], len: usize, mover: usize) -> Vec<Option<u32>> {
+    let mut dense = vec![None; len];
+    for &(hex, body) in cells {
+        if let Some(slot) = dense.get_mut(hex as usize) {
+            slot.get_or_insert(body);
+        }
+    }
+    if let Ok(own) = u32::try_from(mover) {
+        for &(hex, body) in cells {
+            if body == own {
+                if let Some(slot @ Some(_)) = dense.get_mut(hex as usize) {
+                    if *slot == Some(own) {
+                        *slot = None;
+                    }
+                }
+            }
+        }
+    }
+    dense
+}
+
+#[cfg(test)]
+#[test]
+fn mover_overlap_removes_only_the_winning_occupant() {
+    let cells = [(1, 7), (1, 8), (2, 8), (2, 7), (3, 7), (99, 9)];
+    assert_eq!(dense_for_mover(&cells, 4, 7), [None, None, Some(8), None]);
+}
+
+/// Затраты собственно на ключ (без плотной карты) отдельно от заливки.
+#[cfg(test)]
+#[test]
+#[ignore = "замер с данными, --ignored --nocapture"]
+fn mover_wave_key_timing() {
+    use std::{hint::black_box, time::Instant};
+    let scene = crate::testkit::load_level("china_town");
+    let (body, start) = scene
+        .bodies()
+        .map(|(i, p)| (i, p.hex))
+        .next()
+        .expect("тело");
+    let t = Instant::now();
+    for _ in 0..1000 {
+        black_box(scene.wave_key(body, start).unwrap());
+    }
+    let key_time = t.elapsed() / 1000;
+    let key = scene.wave_key(body, start).unwrap();
+    let sealed = scene.world.sealed_grid.as_ref().unwrap();
+    let occupancy = scene.occupancy_for_mover(body);
+    let t = Instant::now();
+    for _ in 0..100 {
+        black_box(scene.walker_pass_field(body, sealed, start, &occupancy));
+    }
+    eprintln!(
+        "china_town: key={key_time:?}, cells={} capacity_bytes={}, flood={:?}",
+        key.cells.len(),
+        key.cells.capacity() * std::mem::size_of::<(u32, u32)>(),
+        t.elapsed() / 100
+    );
 }

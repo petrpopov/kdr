@@ -566,6 +566,14 @@ fn a_fog_hidden_body_loses_its_shadow_until_the_fog_lifts() {
 
     skin.update(&queue, 0.0);
     shadows.update(&queue, &skin, 0.0);
+    let bytes = shadows.vertex_upload_bytes();
+    assert!(bytes > 0);
+    shadows.update(&queue, &skin, 0.01);
+    assert_eq!(
+        shadows.vertex_upload_bytes(),
+        bytes,
+        "неизменный поток залит повторно"
+    );
     let (hu, hv) = shadows.quad_half_extents(0);
     assert!(
         hu > 0.0 && hv > 0.0,
@@ -605,6 +613,14 @@ fn a_fog_hidden_body_loses_its_shadow_until_the_fog_lifts() {
     assert!(
         hu > 0.0 && hv > 0.0,
         "увиденное тело возвращает тень ({hu}, {hv})"
+    );
+    let before = shadows.vertex_upload_bytes();
+    assert!(before > bytes);
+    shadows.update(&queue, &skin, 4.0); // все сроки созрели, но сама поза та же
+    assert_eq!(
+        shadows.vertex_upload_bytes(),
+        before,
+        "поза неизменна даже при due"
     );
 }
 

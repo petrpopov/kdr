@@ -4,7 +4,7 @@
 //! с контекстом провала) и `trace.jsonl` (вся трасса игры) — всегда; PNG только по команде
 //! `screenshot`. Итог печатается в stdout по-русски.
 use crate::error::HarnessError;
-use crate::host::{Host, TICK};
+use crate::host::{Host, LogicCapture, SURFACE, TICK};
 use crate::html;
 use crate::json;
 use crate::scenario::{Cmd, Cond, HeldWant, ParseError, Scenario, Step};
@@ -12,6 +12,7 @@ use crate::step::execute_step;
 use kdgame::core::cli::LaunchOptions;
 use kdgame::level::scene::{GameScene, TraceEvent, WorldSnapshot};
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -90,6 +91,9 @@ impl RunOutcome {
 
 /// Запустить сценарий: boot игры, шаги, отчёты в `out_dir`.
 pub fn run(text: &str, name: &str, out_dir: &Path) -> RunOutcome {
+    let mut perf = std::env::var("KDR_HARNESS_PERF_MAP")
+        .ok()
+        .map(LogicCapture::new);
     let started = Instant::now();
     let mut steps_out = Vec::new();
     let scenario = match crate::scenario::parse(text) {
@@ -106,10 +110,12 @@ pub fn run(text: &str, name: &str, out_dir: &Path) -> RunOutcome {
                 event_counts: BTreeMap::new(),
             };
             write_reports(out_dir, &outcome, &[], None);
+            write_perf(out_dir, &outcome, perf.as_ref(), None, false);
             return outcome;
         }
     };
     let rng_seed = rng_seed_of(&scenario);
+    let boot_started = perf.as_ref().map(|_| Instant::now());
     let mut host = match boot_host(&scenario) {
         Ok(host) => host,
         Err(error) => {
@@ -124,15 +130,28 @@ pub fn run(text: &str, name: &str, out_dir: &Path) -> RunOutcome {
                 event_counts: BTreeMap::new(),
             };
             write_reports(out_dir, &outcome, &[], rng_seed);
+            write_perf(out_dir, &outcome, perf.as_ref(), None, false);
             return outcome;
         }
     };
+    if let (Some(mut capture), Some(boot_started)) = (perf.take(), boot_started) {
+        capture.boot = boot_started.elapsed();
+        host.perf = Some(capture);
+    }
     let mut ok = true;
+    let mut incomplete_wait_ticks = false;
     // Скорость семплирования ожиданий (`set_speed <n>`): проверять условия раз в n тиков.
     let mut sample_every = 1u32;
     for step in &scenario.steps {
         let step_started = Instant::now();
+        let wait_started = match step.cmd {
+            Cmd::WaitTicks(count) if host.perf.is_some() => Some((host.ticks(), count)),
+            _ => None,
+        };
         let (step_ok, note) = execute_step(&mut host, step, out_dir, &mut sample_every);
+        if let Some((started, count)) = wait_started {
+            incomplete_wait_ticks |= perf_wait_was_short(started, host.ticks(), count);
+        }
         let context = if step_ok {
             None
         } else {
@@ -172,7 +191,225 @@ pub fn run(text: &str, name: &str, out_dir: &Path) -> RunOutcome {
         event_counts,
     };
     write_reports(out_dir, &outcome, &trace, rng_seed);
+    if host.perf.is_some() {
+        write_perf(
+            out_dir,
+            &outcome,
+            host.perf.as_ref(),
+            host.game(),
+            incomplete_wait_ticks,
+        );
+    }
     outcome
+}
+
+fn perf_wait_was_short(before: u64, after: u64, requested: u32) -> bool {
+    after - before < u64::from(requested)
+}
+
+/// Отдельный машинный артефакт; не часть обычного вердикта сценария.
+fn write_perf(
+    out_dir: &Path,
+    run: &RunOutcome,
+    capture: Option<&LogicCapture>,
+    game: Option<&GameScene>,
+    incomplete_wait_ticks: bool,
+) {
+    if let Some(capture) = capture {
+        if let Err(error) = std::fs::write(
+            out_dir.join("perf-logic.json"),
+            perf_report(run, capture, game, incomplete_wait_ticks),
+        ) {
+            eprintln!("kdrport harness: perf-logic.json: {error}");
+        }
+    }
+}
+
+fn perf_report(
+    run: &RunOutcome,
+    capture: &LogicCapture,
+    game: Option<&GameScene>,
+    incomplete_wait_ticks: bool,
+) -> String {
+    let optional_ns =
+        |value: Option<Duration>| value.map_or_else(json::null, |d| d.as_nanos().to_string());
+    let seed = kdgame::logic::rng::pinned_seed();
+    let (rng, snapshot) = game.map_or_else(
+        || (json::null(), json::null()),
+        |game| {
+            let (integer, real) = game.debug_perf_rng();
+            (
+                format!("[{integer}, {real}]"),
+                json::string(&format!("{:?}", game.debug_snapshot())),
+            )
+        },
+    );
+    let mut samples = String::with_capacity(capture.samples.len() * 60 + 2);
+    samples.push('[');
+    for (index, (tick, elapsed_ns)) in capture.samples.iter().enumerate() {
+        if index != 0 {
+            samples.push(',');
+        }
+        let _ = write!(
+            samples,
+            r#"{{"tick":{tick},"phase":"logic","elapsed_ns":{elapsed_ns}}}"#
+        );
+    }
+    samples.push(']');
+    let dropped = capture.map_ticks - capture.samples.len() as u64;
+    // Quit по-прежнему может завершить обычный сценарий успешно, но такой
+    // прогон несравним, если до части заданной нагрузки он не дошёл.
+    let all_steps_ran = run.steps_planned == Some(run.steps.len());
+    let valid =
+        run.ok && all_steps_ran && !incomplete_wait_ticks && capture.map_ticks > 0 && dropped == 0;
+    json::object(&[
+        ("valid", json::boolean(valid)),
+        (
+            "incomplete_wait_ticks",
+            json::boolean(incomplete_wait_ticks),
+        ),
+        ("scenario", json::string(&run.name)),
+        ("mode", json::string("headless_logic")),
+        ("map", json::string(&capture.level)),
+        ("dt_ns", TICK.as_nanos().to_string()),
+        ("viewport_px", format!("[{}, {}]", SURFACE.0, SURFACE.1)),
+        ("arch", json::string(std::env::consts::ARCH)),
+        ("os", json::string(std::env::consts::OS)),
+        (
+            "rayon_num_threads_override",
+            std::env::var("RAYON_NUM_THREADS")
+                .ok()
+                .map_or_else(json::null, |value| json::string(&value)),
+        ),
+        (
+            "seed",
+            seed.map_or_else(json::null, |seed| seed.to_string()),
+        ),
+        ("boot_ns", capture.boot.as_nanos().to_string()),
+        ("map_enter_ns", optional_ns(capture.entered)),
+        (
+            "first_controllable_logic_tick_ns",
+            optional_ns(capture.controllable),
+        ),
+        ("actual_ticks", run.ticks.to_string()),
+        ("map_ticks", capture.map_ticks.to_string()),
+        ("dropped_samples", dropped.to_string()),
+        (
+            "final_map",
+            game.map_or_else(json::null, |game| json::string(game.debug_level_name())),
+        ),
+        ("final_rng", rng),
+        ("final_world_debug", snapshot),
+        ("samples", samples),
+    ])
+}
+
+#[cfg(test)]
+mod perf_tests {
+    use super::*;
+
+    #[test]
+    fn perf_rejects_empty_series() {
+        let run = RunOutcome {
+            name: "no map ticks".to_owned(),
+            ok: true,
+            ticks: 1,
+            elapsed: Duration::ZERO,
+            steps: vec![],
+            steps_planned: Some(0),
+            fatal: None,
+            event_counts: BTreeMap::new(),
+        };
+        let report = perf_report(
+            &run,
+            &LogicCapture::new("missing_map".to_owned()),
+            None,
+            false,
+        );
+        assert!(report.contains(r#""map_ticks": 0"#));
+        assert!(report.contains(r#""valid": false"#), "{report}");
+    }
+
+    #[test]
+    fn perf_rejects_an_early_exit_with_remaining_steps() {
+        let run = RunOutcome {
+            name: "quit before workload".to_owned(),
+            ok: true,
+            ticks: 2,
+            elapsed: Duration::ZERO,
+            steps: vec![StepOutcome {
+                line_no: 1,
+                line: "wait 2 ticks".to_owned(),
+                ok: true,
+                note: String::new(),
+                millis: 0,
+                context: None,
+            }],
+            steps_planned: Some(2),
+            fatal: None,
+            event_counts: BTreeMap::new(),
+        };
+        let mut capture = LogicCapture::new("china_town".to_owned());
+        capture.samples.push((1, 200));
+        capture.map_ticks = 1;
+        let report = perf_report(&run, &capture, None, false);
+        assert!(report.contains(r#""valid": false"#), "{report}");
+    }
+
+    #[test]
+    fn perf_rejects_an_early_exit_inside_the_last_wait() {
+        let run = RunOutcome {
+            name: "quit inside wait".to_owned(),
+            ok: true,
+            ticks: 15,
+            elapsed: Duration::ZERO,
+            steps: vec![StepOutcome {
+                line_no: 1,
+                line: "wait 1000 ticks".to_owned(),
+                ok: true,
+                note: String::new(),
+                millis: 0,
+                context: None,
+            }],
+            steps_planned: Some(1),
+            fatal: None,
+            event_counts: BTreeMap::new(),
+        };
+        let mut capture = LogicCapture::new("china_town".to_owned());
+        capture.samples.push((11, 200));
+        capture.map_ticks = 1;
+        let short_wait = perf_wait_was_short(10, run.ticks, 1000);
+        assert!(short_wait);
+        assert!(!perf_wait_was_short(10, 1010, 1000));
+        let report = perf_report(&run, &capture, None, short_wait);
+        assert!(
+            report.contains(r#""incomplete_wait_ticks": true"#),
+            "{report}"
+        );
+        assert!(report.contains(r#""valid": false"#), "{report}");
+    }
+
+    #[test]
+    fn perf_accepts_only_complete_series() {
+        let run = RunOutcome {
+            name: "map ticks".to_owned(),
+            ok: true,
+            ticks: 2,
+            elapsed: Duration::ZERO,
+            steps: vec![],
+            steps_planned: Some(0),
+            fatal: None,
+            event_counts: BTreeMap::new(),
+        };
+        let mut capture = LogicCapture::new("china_town".to_owned());
+        capture.samples.push((1, 200));
+        capture.map_ticks = 1;
+        assert!(perf_report(&run, &capture, None, false).contains(r#""valid": true"#));
+        capture.map_ticks += 1;
+        let report = perf_report(&run, &capture, None, false);
+        assert!(report.contains(r#""dropped_samples": 1"#));
+        assert!(report.contains(r#""valid": false"#));
+    }
 }
 
 /// Зерно RNG из флагов `launch` — для шапки отчёта (`-rngseed 7` → 7).

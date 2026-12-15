@@ -5,6 +5,7 @@ use crate::level::dds;
 use skin_ui::raster::Canvas;
 use std::fmt;
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -228,8 +229,80 @@ pub fn texture_shared(assets: &Assets, logical: &str) -> Result<Arc<DecodedTextu
 /// Декодированная текстура с отметкой отката расширения: что запомнить в кеше запуска.
 struct CachedTexture {
     texture: Arc<DecodedTexture>,
-    /// `(запрошенный, подменный)` логические пути, если сработал откат расширения: на попадании в кеш отметка ставится заново, как при настоящем чтении.
-    fallback: Option<(String, String)>,
+    /// Подменный логический путь, если сработал откат расширения; отметку ставит каждый немолчаливый вызывающий.
+    fallback: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_texture_decode_shares_the_arc_and_keeps_fallback_diagnostics() {
+        let dir = std::env::temp_dir().join(format!("kdr-texture-race-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut tga = vec![0_u8; 18 + 1024 * 1024 * 3];
+        tga[2] = 2; // Uncompressed true colour.
+        tga[12..14].copy_from_slice(&1024_u16.to_le_bytes());
+        tga[14..16].copy_from_slice(&1024_u16.to_le_bytes());
+        tga[16] = 24;
+        std::fs::write(dir.join("race.tga"), &tga).unwrap();
+        std::fs::write(dir.join("broken.tga"), b"broken TGA").unwrap();
+        let assets = Assets::with_mod(dir.clone(), "");
+        let start = std::sync::Barrier::new(8);
+        let copies = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..8)
+                .map(|at| {
+                    let (start, assets) = (&start, &assets);
+                    scope.spawn(move || {
+                        start.wait();
+                        if at % 2 == 0 {
+                            cached_texture(assets, "race.dds", false).unwrap()
+                        } else {
+                            texture_shared(assets, "RACE.DDS").unwrap()
+                        }
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let distinct = copies
+            .iter()
+            .map(Arc::as_ptr)
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(
+            distinct.len(),
+            1,
+            "concurrent readers decoded {} copies",
+            distinct.len()
+        );
+        assert_eq!(
+            assets.drain_texture_fallback_diagnostics(),
+            [(String::from("race.dds"), String::from("race.tga"))]
+        );
+        let warm = cached_texture(&assets, "race.dds", false).unwrap();
+        assert!(Arc::ptr_eq(&warm, &copies[0]));
+        assert!(assets.texture_fallback_diagnostics().is_empty());
+        assert!(matches!(
+            cached_texture(&assets, "broken.dds", false),
+            Err(AssetError::DecodeTexture { .. })
+        ));
+        assert!(assets.texture_fallback_diagnostics().is_empty());
+        assert!(matches!(
+            texture_shared(&assets, "broken.dds"),
+            Err(AssetError::DecodeTexture { .. })
+        ));
+        assert_eq!(
+            assets.texture_fallback_diagnostics(),
+            [(String::from("broken.dds"), String::from("broken.tga"))]
+        );
+        std::fs::write(dir.join("broken.tga"), tga).unwrap();
+        assert!(texture_shared(&assets, "broken.dds").is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 /// Текстура из кеша запуска ([`Assets::memo`]) либо декодированная и запомненная. `name` нормализован. Ошибки не кешируются (редкий путь, диагностика отсутствия ставится при каждом промахе).
@@ -238,39 +311,46 @@ fn cached_texture(
     name: &str,
     note: bool,
 ) -> Result<Arc<DecodedTexture>, AssetError> {
-    if let Some(hit) = assets.memo().get_heavy::<CachedTexture>(name) {
-        if let (true, Some((from, to))) = (note, &hit.fallback) {
-            assets.note_texture_fallback(from.clone(), to.clone());
+    let note_fallback = |fallback: Option<&str>| {
+        if let (true, Some(resolved)) = (note, fallback) {
+            assets.note_texture_fallback(name.to_owned(), resolved.to_owned());
         }
-        return Ok(Arc::clone(&hit.texture));
-    }
-    let fallback = assets
-        .resolve_texture_path_quiet(name)
-        .and_then(|(_, resolved)| resolved)
-        .map(|resolved| (name.to_owned(), resolved));
-    let texture = Arc::new(decode_texture_file(assets, name, note)?);
-    // Собственная цепочка mip-уровней строится здесь же: `decode_textures` зовёт это из рабочих потоков, поэтому к `GpuLevel::create` она уже готова и повторный заход на карту её не пересчитывает.
-    let generated_weight: usize = texture
-        .generated_mips()
-        .iter()
-        .map(|mip| mip.rgba.len())
-        .sum();
-    let weight = generated_weight
-        + texture.rgba.len()
-        + texture
-            .shipped_mips
+    };
+    match assets.memo().try_get_or_make_heavy(name, || {
+        let Some((path, fallback)) = assets.resolve_texture_path_quiet(name) else {
+            return Err((
+                AssetError::Missing {
+                    logical: name.to_owned(),
+                },
+                None,
+            ));
+        };
+        let texture = match decode_texture_at(path, name.to_owned(), fallback.as_deref()) {
+            Ok(texture) => Arc::new(texture),
+            Err(error) => return Err((error, fallback)),
+        };
+        // Собственная цепочка готова к `GpuLevel::create` и считается только раз вместе с декодом.
+        let weight = texture
+            .generated_mips()
             .iter()
+            .chain(&texture.shipped_mips)
             .map(|mip| mip.rgba.len())
-            .sum::<usize>();
-    assets.memo().put_heavy(
-        name,
-        Arc::new(CachedTexture {
-            texture: Arc::clone(&texture),
-            fallback,
-        }),
-        weight,
-    );
-    Ok(texture)
+            .sum::<usize>()
+            + texture.rgba.len();
+        Ok((CachedTexture { texture, fallback }, weight))
+    }) {
+        Ok(cached) => {
+            note_fallback(cached.fallback.as_deref());
+            Ok(Arc::clone(&cached.texture))
+        }
+        Err((error, fallback)) => {
+            if note && matches!(error, AssetError::Missing { .. }) {
+                assets.note_missing_texture(name.to_owned());
+            }
+            note_fallback(fallback.as_deref());
+            Err(error)
+        }
+    }
 }
 
 /// Проверка длины байтов RGBA8, общая для [`DecodedTexture::new`] и построения [`MipLevel`] (путь цепочки mip-уровней DDS в `Assets::texture_rgba`).
@@ -450,7 +530,7 @@ impl LevelAssets for Assets {
     }
 
     fn texture_rgba(&self, logical: &str) -> Result<DecodedTexture, AssetError> {
-        decode_texture_file(self, logical, true)
+        decode_texture_file(self, logical)
     }
 
     fn interface_texture_with(
@@ -464,61 +544,56 @@ impl LevelAssets for Assets {
                 return DecodedTexture::from_canvas(canvas);
             }
         }
-        decode_texture_file(self, logical, true)
+        decode_texture_file(self, logical)
     }
 }
 
-/// Тело [`LevelAssets::texture_rgba`]. `note == false` — молчаливый прогрев кеша: откат расширения и отсутствие в диагностику не пишутся (их отметит настоящее использование, [`Assets::note_texture_use`]).
-fn decode_texture_file(
-    assets: &Assets,
-    logical: &str,
-    note: bool,
+/// Некешируемый путь `LevelAssets` и интерфейса всегда ведёт диагностику.
+fn decode_texture_file(assets: &Assets, logical: &str) -> Result<DecodedTexture, AssetError> {
+    let logical = normalize_logical(logical);
+    let Some((path, resolved)) = assets.resolve_texture_path(&logical) else {
+        assets.note_missing_texture(logical.clone());
+        return Err(AssetError::Missing { logical });
+    };
+    decode_texture_at(path, logical, resolved.as_deref())
+}
+
+fn decode_texture_at(
+    path: PathBuf,
+    logical: String,
+    resolved: Option<&str>,
 ) -> Result<DecodedTexture, AssetError> {
-    {
-        let logical = normalize_logical(logical);
-        let found = if note {
-            assets.resolve_texture_path(&logical)
-        } else {
-            assets.resolve_texture_path_quiet(&logical)
-        };
-        let Some((path, resolved)) = found else {
-            if note {
-                assets.note_missing_texture(logical.clone());
-            }
-            return Err(AssetError::Missing { logical });
-        };
-        // Декодируем по расширению, реально найденному на диске (попадание отката может его изменить, например ссылка `.tga`, разрешившаяся в поставочного соседа `.dds`).
-        let decode_logical = resolved.unwrap_or_else(|| logical.clone());
-        let bytes = std::fs::read(path).map_err(|source| AssetError::Io {
-            logical: logical.clone(),
-            context: "read texture",
-            source,
-        })?;
-        // `.dds` получает декодер DDS; любое другое расширение (на практике всегда `.tga`, единственный другой формат, который понимает этот декодер) идёт через TGA. Несвязанный формат, разрешённый откатом (например, неподдерживаемый сосед `.jpg`/`.bmp`/`.pcx`), здесь чисто падает с типизированной `TgaError`, так как его заголовок не пройдёт проверку TGA, — никогда не паника и не молча декодированный мусор.
-        if decode_logical.ends_with(".dds") {
-            // Читает СОБСТВЕННУЮ встроенную mip-цепочку файла (сначала уровень 0), а не только уровень 0: поставочные mip-уровни предпочтительнее сгенерированных там, где они есть. `dds::decode_mip_chain` всегда возвращает хотя бы один уровень, так что `mip_levels` не паникует на пустом результате.
-            let mut mip_levels = dds::decode_mip_chain(&bytes)
-                .map_err(|source| AssetError::DecodeDds { logical, source })?;
-            let base = mip_levels.remove(0);
-            let texture = DecodedTexture::from_canvas(base)?;
-            let shipped_mips = mip_levels
-                .into_iter()
-                .map(|canvas| -> Result<MipLevel, AssetError> {
-                    let rgba = canvas_to_rgba(&canvas);
-                    validate_rgba_dimensions(canvas.w, canvas.h, rgba.len())?;
-                    Ok(MipLevel {
-                        width: canvas.w,
-                        height: canvas.h,
-                        rgba,
-                    })
+    // Декодируем по расширению, реально найденному на диске (попадание отката может его изменить, например ссылка `.tga`, разрешившаяся в поставочного соседа `.dds`).
+    let is_dds = resolved.unwrap_or(&logical).ends_with(".dds");
+    let bytes = std::fs::read(path).map_err(|source| AssetError::Io {
+        logical: logical.clone(),
+        context: "read texture",
+        source,
+    })?;
+    // `.dds` получает декодер DDS; любое другое расширение (на практике всегда `.tga`, единственный другой формат, который понимает этот декодер) идёт через TGA. Несвязанный формат, разрешённый откатом (например, неподдерживаемый сосед `.jpg`/`.bmp`/`.pcx`), здесь чисто падает с типизированной `TgaError`, так как его заголовок не пройдёт проверку TGA, — никогда не паника и не молча декодированный мусор.
+    if is_dds {
+        // Читает СОБСТВЕННУЮ встроенную mip-цепочку файла (сначала уровень 0), а не только уровень 0: поставочные mip-уровни предпочтительнее сгенерированных там, где они есть. `dds::decode_mip_chain` всегда возвращает хотя бы один уровень, так что `mip_levels` не паникует на пустом результате.
+        let mut mip_levels = dds::decode_mip_chain(&bytes)
+            .map_err(|source| AssetError::DecodeDds { logical, source })?;
+        let base = mip_levels.remove(0);
+        let texture = DecodedTexture::from_canvas(base)?;
+        let shipped_mips = mip_levels
+            .into_iter()
+            .map(|canvas| -> Result<MipLevel, AssetError> {
+                let rgba = canvas_to_rgba(&canvas);
+                validate_rgba_dimensions(canvas.w, canvas.h, rgba.len())?;
+                Ok(MipLevel {
+                    width: canvas.w,
+                    height: canvas.h,
+                    rgba,
                 })
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(texture.with_shipped_mips(shipped_mips))
-        } else {
-            let canvas = skin_ui::tga::decode(&bytes)
-                .map_err(|source| AssetError::DecodeTexture { logical, source })?;
-            DecodedTexture::from_canvas(canvas)
-        }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(texture.with_shipped_mips(shipped_mips))
+    } else {
+        let canvas = skin_ui::tga::decode(&bytes)
+            .map_err(|source| AssetError::DecodeTexture { logical, source })?;
+        DecodedTexture::from_canvas(canvas)
     }
 }
 

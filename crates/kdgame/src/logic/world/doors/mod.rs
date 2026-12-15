@@ -458,6 +458,11 @@ impl Clone for PoseCache {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static GET_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Doors {
     /// Позы кусков детали номер `part` из `parts` деталей сцены в фазе `phase`: из кеша, если фаза та же бит в бит, иначе `build` и запоминание. `build` обязан быть чистой функцией детали и фазы.
     pub fn cached_poses(
@@ -590,6 +595,8 @@ impl Doors {
 
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&Door> {
+        #[cfg(test)]
+        GET_CALLS.set(GET_CALLS.get() + 1);
         // Ключи реестра в нижнем регистре; имена короче 64 байт приводятся на стеке, без выделения (вызывается на каждую деталь каждого луча).
         let bytes = name.as_bytes();
         if bytes.len() <= 64 {

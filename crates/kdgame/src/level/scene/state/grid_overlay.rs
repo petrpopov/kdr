@@ -357,6 +357,45 @@ impl GridOverlay {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static OCCUPANCY_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// На промахе плотная карта и ключ относятся к одной и той же неподвижной сцене.
+#[cfg(test)]
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn mover_wave_miss_visits_occupants_once() {
+    let mut scene = crate::testkit::load_level("h_house");
+    let (body, start) = scene
+        .bodies()
+        .map(|(i, p)| (i, p.hex))
+        .next()
+        .expect("тело");
+    scene.world.wave_cache = Default::default();
+    let sealed = scene.world.sealed_grid.as_ref().unwrap();
+    let reference = scene.walker_pass_field(body, sealed, start, &scene.occupancy_for_mover(body));
+    OCCUPANCY_WALKS.set(0);
+    let wave = scene.mover_wave(body, start).unwrap();
+    assert_eq!(*wave, reference);
+    assert_eq!(
+        OCCUPANCY_WALKS.get(),
+        1,
+        "повторный обход тел на одном промахе"
+    );
+    for _ in 0..2 {
+        OCCUPANCY_WALKS.set(0);
+        let hit = scene.mover_wave(body, start).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&wave, &hit));
+        assert_eq!(
+            OCCUPANCY_WALKS.get(),
+            1,
+            "проверяем живой ключ, не строим плотную карту"
+        );
+    }
+}
+
 impl World {
     /// Какой номер сущности (если есть) стоит на каждом гексе — источник данных замыкания `occupant` в [`PassField::compute`]/[`PassField::border`]: размещённое тело блокирует волну пути (проведи её в `PassField::compute`, «чтобы тела блокировали путь»). Идентификатор тела у порта — НОМЕР СУЩНОСТИ, приведённый к `u32`: это не «ближайшая замена», а тот номер, что у оригинала лежит внутри сущности (`[ДИЗ 0x516F35: mov [ecx+4], eax]`).
     /// «Вектор не меняется после загрузки» — снятая правда: `disappear` освобождает номер, `spawnz` занимает заново. Уникальность на время ОДНОГО счёта `PassField` уцелела — это всё, чего требует контракт `occupant`: карта строится заново на каждый промах кеша [`GridOverlay::anchored`], мир между постройкой и потреблением не меняется.
@@ -394,6 +433,8 @@ impl World {
 
     /// Обход ВСЕХ пар «клетка — тело», в порядке реестра и габарита; общее для [`Self::occupancy_by_hex`] и [`Self::occupancy_cells`], чтобы карта и сигнатура не разошлись.
     fn for_each_occupied_hex(&self, mut visit: impl FnMut(usize, u32)) {
+        #[cfg(test)]
+        OCCUPANCY_WALKS.set(OCCUPANCY_WALKS.get() + 1);
         let Some(grid) = self.grid.as_ref() else {
             return;
         };
@@ -410,6 +451,14 @@ impl World {
         {
             // Труп маршрут не блокирует: оригинал ходит по своим мёртвым, а порт не должен позволить телу, убитому в дверном проёме, запечатать уровень. После обычной смерти запись СНИМАЕТСЯ, вещи роняет [`crate::logic::death::die_over_hex`], труп переезжает в свой дом ([`WorldObjects::corpses`]), так что до обхода мёртвое тело обычно не доходит; проверка не перестраховка: `FeralCarDeathStrategy` отвечает `0` (`{ДИЗ 0x582164: xor al,al}`), и ТАКАЯ сущность после гибели в реестре остаётся — её обход обязан пропустить.
             if placement.is_gone() {
+                continue;
+            }
+            // Самое частое тело — пешее. Не строим одноклеточный Vec на
+            // каждого человека даже при попадании в кеш волны.
+            if placement.footprint_rings == 0 {
+                if grid.coords(placement.hex).is_some() {
+                    visit(placement.hex, index as u32);
+                }
                 continue;
             }
             for hex in GameScene::footprint_hexes(grid, placement) {

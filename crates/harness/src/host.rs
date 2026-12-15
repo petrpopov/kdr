@@ -27,7 +27,7 @@ use skin_ui::window::{letterbox, InputRouter, InputTarget};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 use winit::keyboard::KeyCode;
 
@@ -80,6 +80,31 @@ impl Watch {
     }
 }
 
+/// Пишется после серии. При заполнении сохраняет начало и считает пропуски.
+pub(crate) struct LogicCapture {
+    pub level: String,
+    pub boot: Duration,
+    pub entered: Option<Duration>,
+    pub controllable: Option<Duration>,
+    pub samples: Vec<(u64, u128)>,
+    pub map_ticks: u64,
+    started: Instant,
+}
+
+impl LogicCapture {
+    pub fn new(level: String) -> Self {
+        Self {
+            level,
+            boot: Duration::ZERO,
+            entered: None,
+            controllable: None,
+            samples: Vec::with_capacity(65_536),
+            map_ticks: 0,
+            started: Instant::now(),
+        }
+    }
+}
+
 /// Headless-хост: держит сцену, ввод и накопленную трассу.
 pub struct Host {
     driver: SceneDriver,
@@ -96,6 +121,7 @@ pub struct Host {
     watch: Watch,
     gpu: Option<OffscreenGpu>,
     finished: bool,
+    pub(crate) perf: Option<LogicCapture>,
 }
 
 impl Host {
@@ -185,6 +211,7 @@ impl Host {
             watch: Watch::default(),
             gpu: None,
             finished: false,
+            perf: None,
         }
     }
 
@@ -225,14 +252,46 @@ impl Host {
         if self.finished {
             return;
         }
+        let started = self.perf.as_ref().and_then(|perf| {
+            self.game()
+                .filter(|game| game.debug_level_name() == perf.level)
+                .map(|_| Instant::now())
+        });
         let cmd = self.with_scene(|scene, ctx| match scene {
             SceneNode::Canvas(scene) => scene.tick(TICK, ctx),
             SceneNode::Gpu(scene) => scene.tick(TICK, ctx),
         });
         self.apply(cmd);
         self.ticks += 1;
+        if self.perf.is_some() {
+            self.record_perf_tick(started);
+        }
         self.drain_game_trace();
         self.pump_watch();
+    }
+
+    fn record_perf_tick(&mut self, started: Option<Instant>) {
+        let elapsed = started.map(|start| start.elapsed().as_nanos());
+        let Some(mut perf) = self.perf.take() else {
+            return;
+        };
+        if let Some(game) = self
+            .game()
+            .filter(|game| game.debug_level_name() == perf.level)
+        {
+            let since_start = perf.started.elapsed();
+            perf.entered.get_or_insert(since_start);
+            if let Some(elapsed) = elapsed {
+                perf.map_ticks += 1;
+                if perf.samples.len() < perf.samples.capacity() {
+                    perf.samples.push((self.ticks, elapsed));
+                }
+                if perf.controllable.is_none() && game.debug_perf_controllable() {
+                    perf.controllable = Some(since_start);
+                }
+            }
+        }
+        self.perf = Some(perf);
     }
 
     /// Прогнать `n` тиков.

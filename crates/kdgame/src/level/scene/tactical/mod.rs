@@ -30,9 +30,13 @@ mod treat_approach;
 mod turns;
 mod undo_move;
 mod use_approach;
+#[cfg(test)]
+pub(in crate::level::scene) use sight_batch::SIGHT_TIMING;
 pub(in crate::level::scene) use sight_batch::{SightMode, SightObserver};
 mod vision;
 pub(in crate::level::scene) use vision::part_poses;
+#[cfg(test)]
+pub(in crate::level::scene) use vision::LIVE_POSE_CALLS;
 mod walkers;
 mod yolo_gate;
 

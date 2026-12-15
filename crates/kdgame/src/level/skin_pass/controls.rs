@@ -3,6 +3,13 @@
 use super::*;
 
 impl SkinPass {
+    #[cfg(feature = "gpu")]
+    pub(crate) fn animation_rng(&self, index: usize) -> Option<(u32, u32)> {
+        self.instances
+            .get(index)
+            .map(|instance| instance.rng.states())
+    }
+
     /// Размер населения и суммарные число вершин и индексов по всем кускам каждого тела ([`crate::level::gpu::GpuLevel::character_stats`]). Сумма индексов ловит индексный буфер, молча усечённый до меньшего числа треугольников, чем у куска исходного `.SKIN`: по одним `vertices` это не видно — длина [`crate::model::skin_mesh::MeshPiece::uvs`] (то, что отдаёт `vertex_count`) при обрезке только СПИСКА индексов не меняется.
     #[must_use]
     pub fn stats(&self) -> (usize, usize, usize) {

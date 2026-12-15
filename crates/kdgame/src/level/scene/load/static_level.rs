@@ -46,7 +46,15 @@ pub(in crate::level::scene) fn project_static_and_placed_meshes(
 pub(in crate::level::scene) fn project_placed_objects(
     document: &LevelDocument,
 ) -> Vec<(usize, RenderMesh, Option<Vec<Matrix3>>)> {
+    project_placed_objects_with(document, obb_from_points)
+}
+
+fn project_placed_objects_with(
+    document: &LevelDocument,
+    mut local_obb: impl FnMut(&[Point3]) -> Obb3,
+) -> Vec<(usize, RenderMesh, Option<Vec<Matrix3>>)> {
     let mut renders = Vec::with_capacity(document.object_placements.len());
+    let mut local_bounds = vec![None; document.shared_meshes.len()];
     for (placement_index, placement) in document.object_placements.iter().enumerate() {
         // `LevelDocument` проверяет границы индекса при разборе; защитный гвард оставлен, чтобы вручную собранный публичный документ не мог уронить проекцию сцены.
         let Some(mesh) = document.shared_meshes.get(placement.shared_mesh_index) else {
@@ -55,20 +63,24 @@ pub(in crate::level::scene) fn project_placed_objects(
         // Анимируемая деталь: ключи хранит размещение, локальные миры кусков нужны сборке кадра. Критерий оригинала тот же: объект с длительностью <= 0.001 дверью не остаётся (`sub_4364D0`, {ДИЗ}).
         let animated = !placement.anim.is_empty();
         let mut local_worlds = animated.then(Vec::new);
-        let mut render = mesh.render_mesh();
+        let mut pieces = mesh.render_pieces();
+        let local_bounds = local_bounds[placement.shared_mesh_index].get_or_insert_with(|| {
+            pieces
+                .iter()
+                .map(|piece| local_obb(&piece.positions))
+                .collect::<Vec<_>>()
+        });
+        // Нельзя переносить агрегированный OBB rest pose: обхват изменится при повороте.
+        // Как раньше, трансформируем коробку каждой части и объединяем по порядку.
         let mut bounds = Obb3::empty();
-        for piece in &mut render.pieces {
+        for (piece, local_bound) in pieces.iter_mut().zip(local_bounds) {
             if let Some(worlds) = &mut local_worlds {
                 worlds.push(piece.world);
             }
             piece.world = mat_mul(&placement.world, &piece.world);
-            bounds = obb_union(
-                &bounds,
-                &obb_transform(&obb_from_points(&piece.positions), &piece.world),
-            );
+            bounds = obb_union(&bounds, &obb_transform(local_bound, &piece.world));
         }
-        render.bounds = bounds;
-        renders.push((placement_index, render, local_worlds));
+        renders.push((placement_index, RenderMesh { pieces, bounds }, local_worlds));
     }
     renders
 }
@@ -1049,5 +1061,94 @@ pub(in crate::level::scene) fn load_grid(
     match Grid::parse(level_name, &bytes) {
         Ok(grid) => (Some(grid), None),
         Err(error) => (None, Some(format!("cannot parse grid: {error}"))),
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    use crate::data::level::document::ObjectPlacement;
+    use crate::data::level::keyanim::TransKey;
+    use vis_mesh::mesh::{Mesh, RawPiece};
+    const IDENTITY: Matrix3 = Matrix3([
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ]);
+
+    #[test]
+    fn repeated_reflected_placement_scans_each_local_piece_once() {
+        let triangle = RawPiece {
+            name: "triangle".into(),
+            node_index: 0,
+            material_index: u32::MAX,
+            vertices: vec![
+                Point3([1.0, 0.0, 0.0]),
+                Point3([4.0, 0.0, 0.0]),
+                Point3([1.0, 2.0, 0.0]),
+            ],
+            normals: vec![],
+            tex_coords: vec![],
+            indices: vec![0, 1, 2],
+        };
+        let placement = ObjectPlacement {
+            path: "static".into(),
+            shared_mesh_index: 0,
+            world: IDENTITY,
+            anim: Default::default(),
+            properties: vec![],
+        };
+        let mut reflected = placement.clone();
+        reflected.world.0[0] = -1.0;
+        reflected.world.0[12] = 10.0;
+        reflected.anim.trans.push(TransKey {
+            t: 1.0,
+            pos: [0.0; 3],
+        });
+        let mut invalid = placement.clone();
+        invalid.shared_mesh_index = 100;
+        let document = LevelDocument {
+            shared_meshes: vec![Mesh {
+                name: "shared".into(),
+                nodes: vec![],
+                materials: vec![],
+                poly_groups: vec![],
+                raw_pieces: vec![triangle],
+            }],
+            static_meshes: vec![],
+            deferred_object_placements: vec![],
+            effect_placements: vec![],
+            deferred_effect_placements: vec![],
+            sound_placements: vec![],
+            deferred_sound_placements: vec![],
+            object_placements: vec![placement, invalid, reflected],
+            basis: None,
+            lightmap: None,
+            sections: vec![],
+            routes: vec![],
+            consumed: 0,
+        };
+
+        let mut scans = 0;
+        let renders = project_placed_objects_with(&document, |positions| {
+            scans += 1;
+            obb_from_points(positions)
+        });
+        let [(first_id, first, first_local), (second_id, second, second_local)] =
+            renders.as_slice()
+        else {
+            panic!("expected the two valid placements, got {}", renders.len());
+        };
+        assert_eq!((*first_id, *second_id), (0, 2));
+        assert_eq!(first.bounds.center, [2.5, 1.0, 0.0]);
+        assert_eq!(second.bounds.center, [7.5, 1.0, 0.0]);
+        assert_eq!(first.bounds.half, second.bounds.half);
+        let mut expected = first.pieces[0].clone();
+        expected.world = document.object_placements[2].world;
+        assert_eq!(second.pieces[0], expected);
+        assert!(first_local.is_none());
+        assert_eq!(second_local.as_deref(), Some(&[IDENTITY][..]));
+        assert_eq!(
+            scans, 1,
+            "local OBB was recomputed for the same shared mesh"
+        );
     }
 }

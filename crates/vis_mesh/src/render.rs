@@ -59,8 +59,19 @@ impl Mesh {
     pub fn render_mesh(&self) -> RenderMesh {
         let node_worlds = rest_pose_worlds(self);
         let bounds = render_bounds(self, &node_worlds);
-        let pieces = self
-            .raw_pieces
+        let pieces = self.project_pieces(&node_worlds);
+        RenderMesh { pieces, bounds }
+    }
+
+    /// Pieces in the mesh rest pose, without fitting an aggregate box.
+    /// Placed instances compute bounds after composing their placement transform.
+    #[must_use]
+    pub fn render_pieces(&self) -> Vec<RenderPiece> {
+        self.project_pieces(&rest_pose_worlds(self))
+    }
+
+    fn project_pieces(&self, node_worlds: &[Matrix3]) -> Vec<RenderPiece> {
+        self.raw_pieces
             .iter()
             .map(|piece| {
                 let world = node_worlds
@@ -87,7 +98,6 @@ impl Mesh {
                     world,
                 }
             })
-            .collect();
-        RenderMesh { pieces, bounds }
+            .collect()
     }
 }

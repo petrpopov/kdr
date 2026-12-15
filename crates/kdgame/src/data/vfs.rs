@@ -15,7 +15,7 @@ use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Куда под корнем игры материализуются записи паков: точечный каталог рядом с `kdrport_logs/`/`saves/` движка — не индексируется и не перечисляется.
 mod prefetch;
@@ -101,6 +101,8 @@ pub struct Assets {
     hd_found: Vec<(PathBuf, usize)>,
     /// Корень материализованных записей паков (см. модуль).
     cache_dir: PathBuf,
+    /// Общая очередь промахов для путевых запросов и прогрева этой установки.
+    materializations: Arc<Materializations>,
     missing_texture_diagnostics: Mutex<BTreeSet<String>>,
     texture_fallback_diagnostics: Mutex<BTreeMap<String, String>>,
     /// Какая игра под `base`: определяется по данным один раз при построении VFS (`options::game_kind`).
@@ -271,6 +273,7 @@ impl Assets {
             hd_sources,
             hd_found,
             cache_dir,
+            materializations: Default::default(),
             missing_texture_diagnostics: Mutex::new(BTreeSet::new()),
             texture_fallback_diagnostics: Mutex::new(BTreeMap::new()),
             detection,
@@ -355,7 +358,14 @@ impl Assets {
     ///
     /// Кэш раскладывается по пакам (`<кэш>/<метка пака>/<имя>`): одно логическое имя из разных паков (Data и мод) — разные файлы, и включение/выключение мода не подсовывает чужую копию.
     fn materialize(&self, normalized: &str, tag: &str) -> Option<PathBuf> {
-        materialize_in(&self.system, &self.cache_dir, normalized, tag).map(|(path, _)| path)
+        materialize_in(
+            &self.system,
+            &self.cache_dir,
+            &self.materializations,
+            normalized,
+            tag,
+        )
+        .map(|(path, _)| path)
     }
 
     /// Определение экрана `scripts/interface/<Name>.txt` — путь, который `sub_48A730` строит из собственного префикса `"scripts/interface/"` фабрики и суффикса `".txt"`. Разрешается через VFS-индекс, а не прямым соединением каталога: десять экранов движка шипятся ТОЛЬКО в паке `datavz` (среди них `PanicScreen.txt`, к тому же в `Scripts/Interface/` с заглавной `I`), прямое соединение их не видит. Из-за этого `FormMgr::enter_panic` считался заблокированным на «`PanicScreen.txt` нет в паках КДР» — он есть, это соединение и создавало видимость отсутствия.
@@ -876,10 +886,15 @@ fn drop_legacy_flat_cache(cache: &Path) {
     }
 }
 
-/// Тело [`Assets::materialize`] без `Assets`: так же его зовёт фоновое упреждающее чтение ([`Prefetch`]). Второй элемент — извлекали ли файл сейчас (`false`: он уже лежал в кэше).
+/// По одной выполняющейся распаковке на физическую цель кэша установки. После завершения запись убирается в том числе при ошибке.
+type Materializations = Mutex<HashMap<PathBuf, Arc<OnceLock<bool>>>>;
+
+/// Тело [`Assets::materialize`] без `Assets`: так же его зовёт фоновое упреждающее чтение ([`Prefetch`]).
+/// Второй элемент — распаковал ли файл сам вызывающий.
 fn materialize_in(
     system: &mll_fs::System,
     cache_dir: &Path,
+    materializations: &Materializations,
     normalized: &str,
     tag: &str,
 ) -> Option<(PathBuf, bool)> {
@@ -887,6 +902,33 @@ fn materialize_in(
     if target.is_file() {
         return Some((target, false));
     }
+    let flight = {
+        let mut pending = materializations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(pending.entry(target.clone()).or_default())
+    };
+    let mut leader = false;
+    let mut extracted = false;
+    let available = *flight.get_or_init(|| {
+        leader = true;
+        // Пока регистрировали промах, файл мог появиться (в том числе из другого процесса).
+        if target.is_file() {
+            return true;
+        }
+        extracted = extract_pack_entry(system, normalized, &target).is_some();
+        extracted
+    });
+    if leader {
+        materializations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&target);
+    }
+    available.then_some((target, extracted))
+}
+
+fn extract_pack_entry(system: &mll_fs::System, normalized: &str, target: &Path) -> Option<()> {
     let bytes = system.read(&mll_fs::FsPath::new(normalized)).ok()?;
     let parent = target.parent()?;
     fs::create_dir_all(parent).ok()?;
@@ -906,13 +948,13 @@ fn materialize_in(
         return None;
     }
     // Конкурентный извлекатель мог выиграть гонку; в любом случае цель теперь существует.
-    if fs::rename(&staging, &target).is_err() {
+    if fs::rename(&staging, target).is_err() {
         let _ = fs::remove_file(&staging);
         if !target.is_file() {
             return None;
         }
     }
-    Some((target, true))
+    Some(())
 }
 
 /// Корень кэша материализации: `<base>/.kdrport_cache`, когда корень игры доступен для записи, иначе временный каталог машины (установка только для чтения всё равно получает работающий VFS).
@@ -1586,6 +1628,83 @@ mod vfs_order_tests {
         // Промах всё равно отвечает формой рабочего каталога и читается как отсутствующий.
         assert!(assets.asset("sounds/none.wav") == root.0.join("sounds/none.wav"));
         assert!(assets.read_bytes("does/not/exist.txt").is_none());
+    }
+
+    #[test]
+    fn concurrent_materialization_reads_the_pack_once() {
+        let root = TempRoot::new("concurrent-cache");
+        let payload = vec![0x5a; 4 * 1024 * 1024];
+        let name = "maps/house.mllev";
+        root.pak("Data", "d.pak", &[(name, &payload)]);
+        let assets = Assets::with_mod(root.0.clone(), "");
+        let Source::Vfs(tag) = &assets.index[name] else {
+            panic!("expected a pack entry");
+        };
+        let cache_dir = root.0.join("cold-cache");
+        let start = std::sync::Barrier::new(8);
+        let extracted = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..8)
+                .map(|_| {
+                    // Like Prefetch, these readers hold clones of the same mounted system.
+                    let system = assets.system.clone();
+                    let materializations = Arc::clone(&assets.materializations);
+                    let (start, cache_dir) = (&start, &cache_dir);
+                    scope.spawn(move || {
+                        start.wait();
+                        let (path, extracted) =
+                            materialize_in(&system, cache_dir, &materializations, name, tag)
+                                .unwrap();
+                        assert_eq!(path, cache_dir.join(tag.as_ref()).join(name));
+                        usize::from(extracted)
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .sum::<usize>()
+        });
+        assert_eq!(
+            std::fs::read(cache_dir.join(tag.as_ref()).join(name)).unwrap(),
+            payload
+        );
+        assert_eq!(
+            extracted, 1,
+            "{extracted} competing reads of the same pack entry"
+        );
+    }
+
+    #[test]
+    fn failed_materialization_can_be_retried() {
+        let root = TempRoot::new("cache-retry");
+        let name = "maps/house.mllev";
+        root.pak("Data", "d.pak", &[(name, b"LEVELBYTES")]);
+        let assets = Assets::with_mod(root.0.clone(), "");
+        let Source::Vfs(tag) = &assets.index[name] else {
+            panic!("expected a pack entry");
+        };
+        let cache_dir = root.0.join("cold-cache");
+        let target = cache_dir.join(tag.as_ref()).join(name);
+        std::fs::create_dir_all(&target).unwrap();
+        assert!(materialize_in(
+            &assets.system,
+            &cache_dir,
+            &assets.materializations,
+            name,
+            tag
+        )
+        .is_none());
+        std::fs::remove_dir(&target).unwrap();
+        assert_eq!(
+            materialize_in(
+                &assets.system,
+                &cache_dir,
+                &assets.materializations,
+                name,
+                tag
+            ),
+            Some((target, true))
+        );
     }
 
     /// Скан скриптов звука и перечисление каталога идут по VFS: содержимое паков перечисляется (в нижнем регистре), каталог кэша в листинг не протекает.

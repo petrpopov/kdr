@@ -23,7 +23,24 @@ pub(super) const SUBMISSION_ORDER: [SubmissionGroup; 4] = [
     SubmissionGroup::Transparent,
 ];
 
+#[cfg(feature = "gpu")]
+thread_local! {
+    static SCREEN_UNIFORM_WRITES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 impl GpuLevel {
+    /// Состояние двух потоков жребия анимации — только для проверки скрытых кадров.
+    #[cfg(feature = "gpu")]
+    pub fn animation_rng(&self, index: usize) -> Option<(u32, u32)> {
+        self.character_pass.as_ref()?.animation_rng(index)
+    }
+
+    /// Диагностика GPU-теста: записи камеры и gamma на этом потоке.
+    #[cfg(feature = "gpu")]
+    pub fn screen_uniform_writes() -> u64 {
+        SCREEN_UNIFORM_WRITES.get()
+    }
+
     pub fn render(
         &mut self,
         frame: &mut GpuFrame<'_>,
@@ -68,9 +85,17 @@ impl GpuLevel {
         validate_target_limits(frame.width, frame.height, &limits)?;
         self.check_prepared_identity(prepared)?;
         self.refresh_targets(frame, &limits)?;
-        self.upload_camera(frame, camera);
-        self.upload_draw_uniforms(frame, prepared, camera, clock_seconds);
-        self.upload_blit_uniform(frame, gamma);
+        // Слить очередь оверрайдов матриц ДО цикла uniform — контракт «вызывающий кладёт, `render` заливает»; повторные пуши одного дроу безвредны (побеждает последний), сцена пушит каждый кадр только свои анимируемые детали.
+        for (draw_index, model) in self.pending_draw_model_overrides.drain(..) {
+            self.draw_model_overrides.insert(draw_index, model);
+        }
+        // Обновление поз ниже читает Camera на CPU, но скрытый кадр не
+        // кодирует ни одного прохода, читающего uniform камеры, стадий или blit.
+        if draw {
+            self.upload_camera(frame, camera);
+            self.upload_draw_uniforms(frame, prepared, camera, clock_seconds);
+            self.upload_blit_uniform(frame, gamma);
+        }
         // {ПСК sub_4034F0} 3D-блок кадра гасит `byte_70BC94` (его пишет `sub_522560` из `HMForm`): под занавесом мир не рисуется вовсе, а не рисуется и затирается чёрным. Занавес и ролик этот кадр всё равно закрывают целиком.
         if !self.pending_curtain {
             self.route_modern_fx(frame, prepared);
@@ -91,8 +116,10 @@ impl GpuLevel {
         }
         if draw {
             self.encode_present_pass(frame);
+            // pending_ui — полный текущий снимок, а не очередь изменений:
+            // первый показ после скрытой серии увидит и новый атлас, и новый размер.
+            self.draw_interface(frame);
         }
-        self.draw_interface(frame, draw);
         Ok(())
     }
 
@@ -190,6 +217,8 @@ impl GpuLevel {
     /// Заливка uniform камеры.
     fn upload_camera(&self, frame: &GpuFrame<'_>, camera: &Camera) {
         let aspect = frame.width as f32 / frame.height as f32;
+        #[cfg(feature = "gpu")]
+        SCREEN_UNIFORM_WRITES.set(SCREEN_UNIFORM_WRITES.get() + 1);
         frame.queue.write_buffer(
             &self.camera_buffer,
             0,
@@ -217,10 +246,6 @@ impl GpuLevel {
         // `clock_seconds`. Стадия бывает обеими сразу (слои облаков skybox, `MULTIPASS-AND-SKY.md`
         // Q4), поэтому ОДИН цикл; остальные uniform пишутся при `create`.
         let sky_model = Mat4::from_translation(camera.position()).to_cols_array();
-        // Слить очередь оверрайдов матриц ДО цикла uniform — контракт «вызывающий кладёт, `render` заливает»; повторные пуши одного дроу безвредны (побеждает последний), сцена пушит каждый кадр только свои анимируемые детали.
-        for (draw_index, model) in self.pending_draw_model_overrides.drain(..) {
-            self.draw_model_overrides.insert(draw_index, model);
-        }
         for (draw_index, draw) in self.draws.iter().enumerate() {
             let prepared_draw = &prepared.draws[draw_index];
             let is_sky = draw.floor == Floor::Sky;
@@ -259,6 +284,8 @@ impl GpuLevel {
     /// Uniform present-blit.
     fn upload_blit_uniform(&self, frame: &GpuFrame<'_>, gamma: f32) {
         // Побайтно точное разрешение (решение о пространстве смешивания): `frame.format.is_srgb()` значит, что железо само кодирует при записи, поэтому blit обязан предварительно декодировать (`gamma_to_linear`) всё, что сэмплирует из уже гамма-кодированной промежуточной цели, возвращая точные байты; не-sRGB `frame.format` поправки не требует.
+        #[cfg(feature = "gpu")]
+        SCREEN_UNIFORM_WRITES.set(SCREEN_UNIFORM_WRITES.get() + 1);
         frame.queue.write_buffer(
             &self.blit_uniform,
             0,
@@ -538,7 +565,7 @@ impl GpuLevel {
     }
 
     /// Интерфейс последним, поверх готового кадра.
-    fn draw_interface(&mut self, frame: &mut GpuFrame<'_>, draw: bool) {
+    fn draw_interface(&mut self, frame: &mut GpuFrame<'_>) {
         // Интерфейс последним, поверх готового кадра: отдельный проход с `LoadOp::Load`, а не ещё один draw внутри blit-прохода выше — blit ОЧИЩАЕТ вложение, и нарисованное до него стёрлось бы, а оверлею нужно альфа-смешивание с тем, что blit только что записал.
         {
             let ui = self.ui_pass.get_or_insert_with(|| {
@@ -555,7 +582,7 @@ impl GpuLevel {
             );
         }
         if let Some(ui) = self.ui_pass.as_ref() {
-            if draw && ui.quads_drawn() > 0 {
+            if ui.quads_drawn() > 0 {
                 let mut pass = frame
                     .encoder
                     .begin_render_pass(&wgpu::RenderPassDescriptor {

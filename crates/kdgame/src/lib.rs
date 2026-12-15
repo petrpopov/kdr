@@ -11,10 +11,10 @@
 /// затеняет макрос прелюдии только для кода ниже по файлу.
 macro_rules! eprintln {
     () => {
-        ::std::eprintln!("{}", $crate::core::log::stamp())
+        $crate::core::log::emit($crate::core::log::stamp(), None)
     };
     ($($arg:tt)*) => {
-        ::std::eprintln!("{} {}", $crate::core::log::stamp(), ::std::format_args!($($arg)*))
+        $crate::core::log::emit($crate::core::log::stamp(), Some(::std::format_args!($($arg)*)))
     };
 }
 

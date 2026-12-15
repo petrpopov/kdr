@@ -405,6 +405,7 @@ pub fn run_scenes<S: SoundPlayer>(
         last_video_log: None,
         redraw_ours: std::cell::Cell::new(false),
         stats: crate::loop_stats::LoopStats::from_env(),
+        frame_perf: crate::loop_stats::FramePerf::from_env(),
         occluded: occlusion_override == Some(true),
         occlusion_override,
         cursor_applied: None,
@@ -509,6 +510,7 @@ struct SceneRuntime<S> {
     redraw_ours: std::cell::Cell<bool>,
     /// Счётчики тиков и показов для разработчика (`KDR_LOOP_STATS`).
     stats: Option<crate::loop_stats::LoopStats>,
+    frame_perf: Option<crate::loop_stats::FramePerf>,
     /// Окно целиком закрыто другими окнами, свёрнуто или на неактивном рабочем столе (`WindowEvent::Occluded`): кадр не готовится и не показывается, тики идут как всегда.
     occluded: bool,
     /// Разработчик зафиксировал видимость на весь запуск ([`OCCLUSION_VAR`]): `Some(true)` — окно всегда закрыто, `Some(false)` — всегда видно; события `Occluded` ничего не меняют.
@@ -767,11 +769,18 @@ impl<S: SoundPlayer> SceneRuntime<S> {
     }
 
     fn tick(&mut self, dt: Duration, el: &ActiveEventLoop) {
+        let started = self.frame_perf.as_mut().and_then(|perf| {
+            perf.tick += 1;
+            matches!(self.driver.scene(), SceneNode::Gpu(_)).then(Instant::now)
+        });
         let cmd = self.with_scene(|scene, ctx| match scene {
             SceneNode::Canvas(scene) => scene.tick(dt, ctx),
             SceneNode::Gpu(scene) => scene.tick(dt, ctx),
         });
         self.apply(cmd, el, true);
+        if let (Some(perf), Some(started), Some(gfx)) = (&mut self.frame_perf, started, &self.gfx) {
+            perf.record("logic", started, (gfx.config.width, gfx.config.height));
+        }
     }
 
     fn input_target(&self) -> InputTarget {
@@ -825,6 +834,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         }
         let world_resolution = self.world_resolution();
         let Some(gfx) = self.gfx.as_ref() else { return };
+        let started = self.frame_perf.as_ref().map(|_| Instant::now());
         if self
             .unseen_target
             .as_ref()
@@ -879,7 +889,19 @@ impl<S: SoundPlayer> SceneRuntime<S> {
             scene.render_unseen(&mut ctx, &mut frame);
         }
         // Отправка (пусть пустая) сливает записи в буферы за этот кадр: иначе они копились бы в очереди все часы, что окно закрыто.
+        let submit = self
+            .frame_perf
+            .as_mut()
+            .zip(started)
+            .map(|(perf, started)| {
+                perf.record("unseen_prepare", started, (width, height));
+                Instant::now()
+            });
         gfx.queue.submit(std::iter::once(encoder.finish()));
+        if let (Some(perf), Some(started), Some(submit)) = (&mut self.frame_perf, started, submit) {
+            perf.record("unseen_submit", submit, (width, height));
+            perf.record("unseen_cpu", started, (width, height));
+        }
     }
 
     fn present(&mut self, el: &ActiveEventLoop) {
@@ -946,7 +968,26 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                 gfx.last_canvas = None;
                 gfx.canvas_serial += 1;
                 self.scene_canvas = None;
-                let output = match surface_texture_or_action(gfx.surface.get_current_texture()) {
+                let size = (gfx.config.width, gfx.config.height);
+                let started = self.frame_perf.as_ref().map(|_| Instant::now());
+                let output = surface_texture_or_action(gfx.surface.get_current_texture());
+                let prepare = self
+                    .frame_perf
+                    .as_mut()
+                    .zip(started)
+                    .map(|(perf, started)| {
+                        perf.record(
+                            if output.is_ok() {
+                                "shown_acquire"
+                            } else {
+                                "acquire_miss"
+                            },
+                            started,
+                            size,
+                        );
+                        Instant::now()
+                    });
+                let output = match output {
                     Ok(output) => output,
                     Err(action) => match action {
                         SurfaceErrorAction::Reconfigure => {
@@ -1007,11 +1048,29 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                             path,
                         )
                     });
+                let submit = self
+                    .frame_perf
+                    .as_mut()
+                    .zip(prepare)
+                    .map(|(perf, prepare)| {
+                        perf.record("shown_prepare", prepare, size);
+                        Instant::now()
+                    });
                 gfx.queue.submit(std::iter::once(encoder.finish()));
+                let present = self.frame_perf.as_mut().zip(submit).map(|(perf, submit)| {
+                    perf.record("shown_submit", submit, size);
+                    Instant::now()
+                });
                 if let Some(shot) = shot {
                     shot.finish(&gfx.device);
                 }
                 gfx.queue.present(output);
+                if let (Some(perf), Some(started), Some(present)) =
+                    (&mut self.frame_perf, started, present)
+                {
+                    perf.record("shown_present_and_readback", present, size);
+                    perf.record("shown_cpu", started, size);
+                }
             }
         }
     }
@@ -1363,6 +1422,11 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
     /// Fires for every way the loop stops, including OS-initiated termination (`Cmd+Q` on
     /// macOS) where `run_app` never returns to its caller. See [`run_scenes`]'s doc comment.
     fn exiting(&mut self, _el: &ActiveEventLoop) {
+        if let Some(perf) = self.frame_perf.take() {
+            if let Err(error) = perf.write() {
+                eprintln!("skin_ui: KDR_FRAME_PERF: {error}");
+            }
+        }
         if let Some(on_shutdown) = self.on_shutdown.take() {
             on_shutdown();
         }

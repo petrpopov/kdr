@@ -596,23 +596,13 @@ impl GameScene {
         if budget == 0 {
             return None;
         }
-        let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
         let start = mover.hex;
         // Целая волна идёт через кеш ([`WaveCache`]): та же, что `sense` залил этому телу в этом мире. В бою нужны только гексы в пределах лимита, и без готовой целой волны заливка дальше лимита не идёт. Выбранная точка лежит в пределах лимита, так что поле, оставленное ходьбе, ей хватает: спуск читает расстояния не дальше цели.
         let field = if budget == u32::MAX {
             self.mover_wave(body, start)?
-        } else if let Some(whole) = self.cached_mover_wave(body, start) {
-            whole
         } else {
-            let occupancy = self.occupancy_for_mover(body);
-            std::sync::Arc::new(self.walker_pass_field_bounded(
-                body,
-                sealed,
-                start,
-                Bound::Depth(budget),
-                &occupancy,
-            ))
+            self.mover_wave_bounded(body, start, Bound::Depth(budget))?
         };
         let candidates: Vec<usize> = field
             .reachable(budget)
@@ -881,20 +871,9 @@ impl GameScene {
         if mover.hex == target {
             return None;
         }
-        let field = match kept.or_else(|| self.cached_mover_wave(body, mover.hex)) {
-            Some(field) => field,
-            None => {
-                let occupancy = self.occupancy_for_mover(body);
-                // Спуск читает только расстояния до цели: дальше неё волна не нужна.
-                std::sync::Arc::new(self.walker_pass_field_bounded(
-                    body,
-                    sealed,
-                    mover.hex,
-                    Bound::Target(target),
-                    &occupancy,
-                ))
-            }
-        };
+        // Спуск читает только расстояния до цели: на промахе дальше неё не льём.
+        let field =
+            kept.or_else(|| self.mover_wave_bounded(body, mover.hex, Bound::Target(target)))?;
         let path = field.path_to(sealed, target)?;
         if path.is_empty() {
             return None;

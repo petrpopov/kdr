@@ -2,6 +2,28 @@
 
 use crate::level::scene::*;
 
+impl GameScene {
+    /// Диагностический снимок, не потребляет бросков.
+    #[doc(hidden)]
+    pub fn debug_perf_rng(&self) -> (u32, u32) {
+        self.world.rng.states()
+    }
+
+    /// Тактическая форма уже доступна игроку после входа.
+    #[doc(hidden)]
+    pub fn debug_perf_controllable(&self) -> bool {
+        !self.level_frame_hidden()
+            && !self.game_form_under_modal()
+            && self.ui.screens.current_name().is_none()
+            && !self.console_open()
+            && self.navigation.flag_desc.is_none()
+            && self.journal.question.is_none()
+            && self.journal.editor.is_none()
+            && !self.player_input_locked()
+            && !self.game_form_held_by_script()
+    }
+}
+
 impl GpuScene for GameScene {
     fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
         // Номер тика растёт на КАЖДЫЙ кадр логики, до ранних выходов: ось времени для событий и снимков.
@@ -1085,4 +1107,56 @@ pub(in crate::level::scene) fn clear_error_frame(frame: &mut GpuFrame<'_>) {
             multiview_mask: None,
             timestamp_writes: None,
         });
+}
+
+#[cfg(test)]
+mod perf_tests {
+    use super::*;
+    use crate::testkit;
+
+    fn player_ready() -> GameScene {
+        let mut scene = testkit::load_china_town();
+        testkit::quiet_after_load();
+        for _ in 0..32 {
+            if scene.debug_perf_controllable() {
+                return scene;
+            }
+            testkit::tick(&mut scene, testkit::DT);
+        }
+        panic!("fixture never reached player control");
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+    fn perf_controllable_rejects_modal_question() {
+        let mut scene = player_ready();
+        let question = crate::shell::question_box::QuestionBox::ask(
+            &scene.level.assets,
+            &scene.level.strings,
+            "Покинуть карту?".to_owned(),
+            (800, 600),
+        )
+        .expect("поставочный QuestionBox");
+        scene.questions.exit = Some(level_exit::ExitQuestion { question, slot: 1 });
+        assert!(!scene.debug_perf_controllable());
+        scene.questions.exit = None;
+        assert!(scene.debug_perf_controllable());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+    fn perf_controllable_rejects_open_screen() {
+        let mut scene = player_ready();
+        scene
+            .ui
+            .screens
+            .show(crate::logic::screens::GameScreenState::Journal);
+        assert!(!scene.level_frame_hidden(), "проверяем экран, а не занавес");
+        assert!(!scene.debug_perf_controllable());
+        scene
+            .ui
+            .screens
+            .show(crate::logic::screens::GameScreenState::None);
+        assert!(scene.debug_perf_controllable());
+    }
 }

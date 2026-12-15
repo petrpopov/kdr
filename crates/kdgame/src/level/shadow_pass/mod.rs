@@ -503,6 +503,10 @@ pub struct ShadowPassSetup<'a> {
 
 /// Всё для рисования теней всего населения уровня.
 pub struct ShadowPass {
+    /// Изменился состав выводимых вершин (создание, туман, смена геометрии).
+    vertices_dirty: bool,
+    #[cfg(feature = "gpu")]
+    vertex_bytes: u64,
     pipeline: Arc<wgpu::RenderPipeline>,
     /// По группе привязки на кусок массива силуэтов ([`Self::silhouettes`]).
     texture_bind_groups: Vec<wgpu::BindGroup>,
@@ -689,6 +693,9 @@ impl ShadowPass {
             chunk_layers,
             chunk_starts: Vec::new(),
             jobs: Vec::new(),
+            #[cfg(feature = "gpu")]
+            vertex_bytes: 0,
+            vertices_dirty: true,
             due_jobs: 0,
             scratches: (0..rebuild_workers())
                 .map(|_| RebuildScratch::new(edge))
@@ -796,8 +803,6 @@ impl ShadowPass {
     /// ([`super::gpu::PreparedLevel::characters`]); `characters.character_count() ==
     /// self.states.len()` не перепроверяется (идентичность снимка — `GpuLevel::render`).
     pub fn update(&mut self, queue: &wgpu::Queue, characters: &SkinPass, now: f32) {
-        self.vertices.clear();
-        self.chunk_starts.clear();
         // Сначала решаем, кого пора перестроить (по порядку, как раньше), потом перестраиваем всех созревших разом: их работа друг от друга не зависит и идёт по потокам.
         self.due_jobs = 0;
         for index in 0..self.states.len() {
@@ -818,12 +823,40 @@ impl ShadowPass {
                 self.schedule_rebuild(characters, index, now);
             }
         }
+        // Обход сроков выше всё равно нужен: в частности, первый Death пишет
+        // death_seen_at. Если заданий нет и туман тот же, поток не изменился.
+        if self.due_jobs == 0 && !self.vertices_dirty {
+            return;
+        }
         self.run_rebuilds(queue, characters);
+        self.vertices_dirty = false;
+        self.chunk_starts.clear();
+        let mut count = 0usize;
+        let mut dirty: Option<std::ops::Range<usize>> = None;
         for index in 0..self.states.len() {
             let (_, layer) = self.slot(index);
             if layer == 0 {
-                self.chunk_starts.push(self.vertices.len() as u32);
+                self.chunk_starts.push(count as u32);
             }
+            // Сверяем в момент выдачи вершины (включая слой/UV), без второго
+            // буфера и без полного прохода после сборки. Изменённый диапазон один.
+            let mut emit = |vertex: ShadowVertex| {
+                let changed = match self.vertices.get_mut(count) {
+                    Some(old) if bytemuck::bytes_of(old) == bytemuck::bytes_of(&vertex) => false,
+                    Some(old) => {
+                        *old = vertex;
+                        true
+                    }
+                    None => {
+                        self.vertices.push(vertex);
+                        true
+                    }
+                };
+                if changed {
+                    dirty.get_or_insert(count..count + 1).end = count + 1;
+                }
+                count += 1;
+            };
             // Тень невидимого врага (туман войны) вырождается в точку: нулевая площадь при том же одиночном
             // draw ([`Self::draw`] рисует весь буфер одним диапазоном). Силуэт скрытому не пересобираем:
             // увидели — ближайший срок (`shadow_rate`) вернёт всё.
@@ -836,7 +869,7 @@ impl ShadowPass {
                     .iter()
                     .zip(triangle_uvs_for(self.edge))
                 {
-                    self.vertices.push(ShadowVertex {
+                    emit(ShadowVertex {
                         position: ground.to_array(),
                         uv,
                         color: [1.0, 1.0, 1.0, SHADOW_ALPHA],
@@ -848,7 +881,7 @@ impl ShadowPass {
             if let Some(projected) = &self.states[index].projected {
                 // Тень, лёгшая на геометрию: меш под телом ({ДИЗ vt[17]}); пустой — под ним ничего нет.
                 for &(position, uv) in projected {
-                    self.vertices.push(ShadowVertex {
+                    emit(ShadowVertex {
                         position,
                         uv,
                         color: [1.0, 1.0, 1.0, SHADOW_ALPHA],
@@ -862,7 +895,7 @@ impl ShadowPass {
                 .iter()
                 .zip(triangle_uvs_for(self.edge))
             {
-                self.vertices.push(ShadowVertex {
+                emit(ShadowVertex {
                     position: corners[triangle_corner].to_array(),
                     uv,
                     color: [1.0, 1.0, 1.0, SHADOW_ALPHA],
@@ -870,9 +903,22 @@ impl ShadowPass {
                 });
             }
         }
-        if !self.vertices.is_empty() {
-            queue.write_buffer(&self.vertex, 0, bytemuck::cast_slice(&self.vertices));
+        self.vertices.truncate(count);
+        if let Some(range) = dirty {
+            let offset = range.start * std::mem::size_of::<ShadowVertex>();
+            let bytes = bytemuck::cast_slice(&self.vertices[range]);
+            #[cfg(feature = "gpu")]
+            {
+                self.vertex_bytes += bytes.len() as u64;
+            }
+            queue.write_buffer(&self.vertex, offset as u64, bytes);
         }
+    }
+
+    /// Переданные байты вершин (без текстур), только для GPU-проверок.
+    #[cfg(feature = "gpu")]
+    pub fn vertex_upload_bytes(&self) -> u64 {
+        self.vertex_bytes
     }
 
     /// Переводит проход в режим `SimpleShadow` (`shadowquality == 1`): во все слои кладётся одна текстура `simpleshadow.tga` (`rgba` — `edge`×`edge`, квадрат: проход создан с `edge` = её сторона), силуэты больше не строятся. `false`, если размер не сходится (проход остаётся силуэтным).
@@ -880,6 +926,7 @@ impl ShadowPass {
         if rgba.len() != layer_bytes_for(self.edge) {
             return false;
         }
+        self.vertices_dirty = true;
         self.simple = true;
         for index in 0..self.uploaded_hashes.len() {
             let (chunk, layer) = self.slot(index);
@@ -920,7 +967,10 @@ impl ShadowPass {
     /// Тела, чью тень НЕ рисуем (туман войны) — тот же набор, что прячет
     /// [`super::skin_pass::SkinPass::draw_with_hidden`]. Вызывающий кладёт, [`Self::update`] заливает.
     pub fn set_unseen(&mut self, unseen: &std::collections::HashSet<usize>) {
-        self.unseen.clone_from(unseen);
+        if &self.unseen != unseen {
+            self.unseen.clone_from(unseen);
+            self.vertices_dirty = true;
+        }
     }
 
     /// Включает или выключает параллельное перестроение (по умолчанию включено); картинка и байты слоёв от этого не зависят (проверяется тестом).
@@ -1016,6 +1066,7 @@ impl ShadowPass {
         &mut self,
         geometry: Option<std::sync::Arc<crate::logic::world_trace::WorldTrace>>,
     ) {
+        self.vertices_dirty = true;
         self.geometry = geometry;
         for state in &mut self.states {
             state.last_update = None;

@@ -5,6 +5,11 @@ use crate::level::scene::*;
 use rayon::prelude::*;
 use std::rc::Rc;
 
+#[cfg(test)]
+thread_local! {
+    pub(in crate::level::scene) static SIGHT_TIMING: std::cell::Cell<Option<(usize, std::time::Duration, std::time::Duration)>> = const { std::cell::Cell::new(None) };
+}
+
 /// Сколько лучей-кандидатов должно набраться, чтобы раздача по потокам окупилась.
 pub(in crate::level::scene) const PARALLEL_MIN_JOBS: usize = 24;
 
@@ -44,15 +49,15 @@ enum Slot {
 }
 
 /// Замороженные двери: створки с позами в живой фазе. Ссылки на матрицы живут в `holders`, которые не покидают главный поток.
-struct DoorSnapshot<'a> {
-    parts: Vec<(&'a [WorldTrace], &'a [doors::PartPose])>,
+pub(super) struct DoorSnapshot<'a, P> {
+    parts: Vec<(&'a [WorldTrace], P)>,
 }
 
-impl DoorSnapshot<'_> {
+impl<P: AsRef<[doors::PartPose]>> DoorSnapshot<'_, P> {
     /// То же, что [`GameScene::door_vision_occluded`], но без обращений к сцене.
-    fn occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+    pub(super) fn occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
         for (traces, poses) in &self.parts {
-            for (trace, &(_, inverse)) in traces.iter().zip(poses.iter()) {
+            for (trace, &(_, inverse)) in traces.iter().zip(poses.as_ref()) {
                 let local_from = inverse.transform_point3(glam::Vec3::from(from));
                 let local_to = inverse.transform_point3(glam::Vec3::from(to));
                 if trace.occluded(local_from.to_array(), local_to.to_array()) {
@@ -73,6 +78,11 @@ impl GameScene {
         keep: impl Fn(usize, usize) -> bool,
         mode: SightMode,
     ) -> Vec<Option<Vec<usize>>> {
+        #[cfg(test)]
+        let began = SIGHT_TIMING.get().map(|_| std::time::Instant::now());
+        // Место в обходе плотно даже при дырках в номерах реестра. Один наблюдатель
+        // не повторяет ни одной цели, ему не нужен временный массив.
+        let mut target_poses = Vec::new();
         let trace = &self.level.vision_world_trace;
         let use_trace = !trace.is_empty();
         let mut jobs: Vec<SightJob> = Vec::new();
@@ -84,17 +94,27 @@ impl GameScene {
                 continue;
             };
             let mut slots = Vec::new();
-            for (other_index, target) in self.bodies() {
+            for (slot, (other_index, target)) in self.bodies().enumerate() {
                 if other_index == index || !keep(index, other_index) {
                     continue;
                 }
                 // ЖИВАЯ поза цели: идущая цель видна там, где она сейчас.
-                let target_pose = self.live_pose(other_index).unwrap_or(LivePose {
-                    position: target.position,
-                    hex: target.hex,
-                    facing_degrees: target.facing_degrees,
-                });
-                let crouching = target.stance.is_crouching();
+                let read_pose = || {
+                    let pose = self.live_pose(other_index).unwrap_or(LivePose {
+                        position: target.position,
+                        hex: target.hex,
+                        facing_degrees: target.facing_degrees,
+                    });
+                    (pose, target.stance.is_crouching())
+                };
+                let (target_pose, crouching) = if observers.len() == 1 {
+                    read_pose()
+                } else {
+                    if slot >= target_poses.len() {
+                        target_poses.resize(slot + 1, None);
+                    }
+                    *target_poses[slot].get_or_insert_with(read_pose)
+                };
                 if who.scanner_xray && target.section != Section::Vehicles {
                     let seen =
                         vision::body_in_cone(&who.spectator, target_pose.position, crouching);
@@ -139,18 +159,13 @@ impl GameScene {
             SightMode::Parallel => true,
             SightMode::Auto => jobs.len() >= PARALLEL_MIN_JOBS,
         };
-        let seen: Vec<bool> = if parallel && !jobs.is_empty() {
-            self.trace_jobs_parallel(&jobs)
-        } else {
-            jobs.iter()
-                .map(|job| {
-                    job.points.iter().flatten().any(|&point| {
-                        !trace.occluded(job.eye, point)
-                            && !self.door_vision_occluded(job.eye, point)
-                    })
-                })
-                .collect()
-        };
+        #[cfg(test)]
+        let prepared = began.map(|_| std::time::Instant::now());
+        let seen = self.trace_sight_jobs(&jobs, parallel);
+        #[cfg(test)]
+        if let (Some(began), Some(prepared)) = (began, prepared) {
+            SIGHT_TIMING.set(Some((jobs.len(), prepared - began, prepared.elapsed())));
+        }
         plan.into_iter()
             .map(|slots| {
                 slots.map(|slots| {
@@ -167,36 +182,84 @@ impl GameScene {
             .collect()
     }
 
-    /// Лучи пакета по замороженному снимку: статичная трасса видимости и позы створок в живой фазе (считаются здесь, на главном потоке; в потоки уходят только ссылки на данные).
-    fn trace_jobs_parallel(&self, jobs: &[SightJob]) -> Vec<bool> {
-        let trace = &self.level.vision_world_trace;
-        // Позы — `Rc` (кеш сцены), владеют ими локальные держатели; в потоки идут срезы.
-        let holders: Vec<(usize, Rc<[doors::PartPose]>)> = (0..self.objects.anim_parts.len())
-            .filter_map(|index| {
-                part_poses(
-                    &self.objects.doors,
-                    &self.objects.anim_parts,
-                    index,
-                    self.world.clock_seconds,
-                )
-                .map(|poses| (index, poses))
-            })
-            .collect();
-        let snapshot = DoorSnapshot {
-            parts: holders
+    /// Владельцы поз остаются в запросе на главном потоке, даже если его лучи считает Rayon.
+    pub(super) fn sight_doors(&self) -> DoorSnapshot<'_, Rc<[doors::PartPose]>> {
+        DoorSnapshot {
+            parts: self
+                .level
+                .door_vision
                 .iter()
-                .filter_map(|(index, poses)| {
-                    Some((&**self.level.door_vision.get(*index)?, &**poses))
+                .zip(self.objects.anim_parts.iter())
+                .enumerate()
+                .filter_map(|(index, (traces, _))| {
+                    let poses = part_poses(
+                        &self.objects.doors,
+                        &self.objects.anim_parts,
+                        index,
+                        self.world.clock_seconds,
+                    )?;
+                    Some((traces.as_ref(), poses))
                 })
                 .collect(),
-        };
-        jobs.par_iter()
-            .with_min_len(4)
-            .map(|job| {
-                job.points.iter().flatten().any(|&point| {
-                    !trace.occluded(job.eye, point) && !snapshot.occluded(job.eye, point)
-                })
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::level::scene) fn test_trace_sight_rays(
+        &self,
+        rays: &[([f32; 3], [f32; 3])],
+        parallel: bool,
+    ) -> Vec<bool> {
+        let jobs: Vec<_> = rays
+            .iter()
+            .map(|&(eye, point)| SightJob {
+                eye,
+                points: [Some(point), None],
             })
-            .collect()
+            .collect();
+        self.trace_sight_jobs(&jobs, parallel)
+    }
+
+    fn trace_sight_jobs(&self, jobs: &[SightJob], parallel: bool) -> Vec<bool> {
+        let trace = &self.level.vision_world_trace;
+        let mut holders = None;
+        let mut seen = Vec::with_capacity(jobs.len());
+        // Не готовить позы для пустого пакета или если вся видимость отсечена статикой.
+        // Считаем префикс лишь раз; по первому открытому лучу снимок готов и для потоков.
+        for job in jobs {
+            seen.push(job.points.iter().flatten().any(|&point| {
+                !trace.occluded(job.eye, point)
+                    && !holders
+                        .get_or_insert_with(|| self.sight_doors())
+                        .occluded(job.eye, point)
+            }));
+            if parallel && holders.is_some() {
+                break;
+            }
+        }
+        let start = seen.len();
+        if start < jobs.len() {
+            let holders = holders
+                .as_ref()
+                .expect("параллельный хвост следует за открытым лучом");
+            let snapshot = DoorSnapshot {
+                parts: holders
+                    .parts
+                    .iter()
+                    .map(|(trace, poses)| (*trace, poses.as_ref()))
+                    .collect(),
+            };
+            seen.resize(jobs.len(), false);
+            seen[start..]
+                .par_iter_mut()
+                .zip(&jobs[start..])
+                .with_min_len(4)
+                .for_each(|(seen, job)| {
+                    *seen = job.points.iter().flatten().any(|&point| {
+                        !trace.occluded(job.eye, point) && !snapshot.occluded(job.eye, point)
+                    });
+                });
+        }
+        seen
     }
 }

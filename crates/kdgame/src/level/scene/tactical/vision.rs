@@ -2,6 +2,11 @@
 
 use crate::level::scene::*;
 
+#[cfg(test)]
+thread_local! {
+    pub(in crate::level::scene) static LIVE_POSE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl GameScene {
     /// Трасса ВИДИМОСТИ уровня по настоящим треугольникам (`LevelData::vision_world_trace`): тот же тип [`WorldTrace`], построенный по маске [`vision_trace_geometry`] — верхние этажи, крыши и прозрачные/`nonsolid` грани остаются, потому что маска запроса видимости ({ДИЗ sub_581CA0} = `1`, {ДИЗ sub_425B50}) игнорирует только грани бита 0. Открыта для тех же вызывающих, что `LevelData::world_trace` (корпусные тесты, меряющие ответ боевого пути видимости).
     #[must_use]
@@ -113,6 +118,8 @@ impl GameScene {
     /// Где тело ПО-НАСТОЯЩЕМУ: идущее тело живёт на [`ActiveMovement::body`], а [`PopulationPlacement`](crate::logic::placement::PopulationPlacement) дописывается лишь по концу ходьбы ([`Self::entity_world_position`]). Оригинал считает видимость по живой позиции (маркер идущего тела сидит на нём, `UpdateVisMapDrv` пересчитывает на каждом гексе).
     /// Возвращает позицию, гекс и курс в градусах; `None`, если тела нет.
     pub(in crate::level::scene) fn live_pose(&self, index: usize) -> Option<LivePose> {
+        #[cfg(test)]
+        LIVE_POSE_CALLS.set(LIVE_POSE_CALLS.get() + 1);
         let placement = self.try_body(index)?;
         if let Some(active) = self.movement.active.iter().find(|a| a.index == index) {
             return Some(LivePose {
@@ -500,6 +507,7 @@ impl GameScene {
             from_hex,
             scanner_xray,
         } = self.sight_observer(index)?;
+        let mut doors = None;
         Some(
             self.bodies()
                 .filter(move |&(other_index, _)| other_index != index && keep(other_index))
@@ -529,7 +537,11 @@ impl GameScene {
                         // Собственная трасса запроса видимости: её маска оставляет грани, которые игровая трасса отбрасывает (см. [`LevelData::vision_world_trace`]).
                         Some(&self.level.vision_world_trace),
                         // Живые двери, как у `walk_eye_sees`.
-                        &mut |from, to| self.door_vision_occluded(from, to),
+                        &mut |from, to| {
+                            doors
+                                .get_or_insert_with(|| self.sight_doors())
+                                .occluded(from, to)
+                        },
                     )
                 })
                 .map(|(other_index, _)| other_index),

@@ -7,12 +7,13 @@
 //!
 //! Поведение игры не меняется: прогрев ничего не сообщает и ничего не кладёт в `Assets`; что не
 //! успел, главный поток прочитает сам, как и раньше.
-use super::{materialize_in, normalize_logical, Assets, Source};
+use super::{materialize_in, normalize_logical, Assets, Materializations, Source};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Потоков ввода-вывода: глубина очереди запросов к диску (на SSD хватило бы и меньше, на USB — не мало).
 const IO_THREADS: usize = 8;
@@ -38,6 +39,7 @@ const PICTURE_EXTENSIONS: [&str; 5] = [".tga", ".dds", ".jpg", ".png", ".bmp"];
 pub struct Prefetch {
     system: mll_fs::System,
     cache_dir: PathBuf,
+    materializations: Arc<Materializations>,
     entries: Vec<(String, Source)>,
     /// Картинки, на которые ссылаются экраны: только ключи `pictures/`, чтобы поток не держал весь индекс.
     pictures: HashMap<String, Source>,
@@ -46,6 +48,9 @@ pub struct Prefetch {
 impl Assets {
     /// Старт процесса: общие таблицы, шрифты, экраны и их картинки, плюс файлы стартового уровня (`-level`), если он известен. Возвращается сразу, чтение идёт в фоновом потоке.
     pub fn prefetch_startup(&self, level: Option<&str>) {
+        if std::env::var_os("KDR_NO_PREFETCH").is_some() {
+            return;
+        }
         let level = level.map(normalize_logical);
         let mut plan = self.prefetch_plan(|key| {
             STARTUP_DIRS.iter().any(|dir| key.starts_with(dir))
@@ -63,6 +68,9 @@ impl Assets {
 
     /// Начало загрузки уровня: файлы, названные по уровню (карта, сетка, `scripts/spawn/<уровень>.txt`, …). Возвращается сразу.
     pub fn prefetch_level(&self, level: &str) {
+        if std::env::var_os("KDR_NO_PREFETCH").is_some() {
+            return;
+        }
         let level = normalize_logical(level);
         let plan = self.prefetch_plan(|key| is_level_file(key, &level));
         plan.spawn();
@@ -80,6 +88,7 @@ impl Assets {
         Prefetch {
             system: self.system.clone(),
             cache_dir: self.cache_dir.clone(),
+            materializations: Arc::clone(&self.materializations),
             entries,
             pictures: HashMap::new(),
         }
@@ -96,9 +105,8 @@ impl Prefetch {
             .collect();
     }
 
-    /// `KDR_NO_PREFETCH=1` — выключить прогрев (сравнительные замеры).
     fn spawn(self) {
-        if self.entries.is_empty() || std::env::var_os("KDR_NO_PREFETCH").is_some() {
+        if self.entries.is_empty() {
             return;
         }
         let _ = std::thread::Builder::new()
@@ -145,9 +153,13 @@ impl Prefetch {
         match source {
             Source::Disk(path) => read_through(path),
             Source::Vfs(tag) => {
-                if let Some((path, extracted)) =
-                    materialize_in(&self.system, &self.cache_dir, key, tag)
-                {
+                if let Some((path, extracted)) = materialize_in(
+                    &self.system,
+                    &self.cache_dir,
+                    &self.materializations,
+                    key,
+                    tag,
+                ) {
                     // Только что записанный файл лежит в кеше ОС сам; лежавший с прошлого запуска надо прочитать.
                     if !extracted {
                         read_through(&path);
