@@ -18,8 +18,10 @@
 и опись `<корень>/<игра>/hd_manifest.txt` (`crc32 оригинала<TAB>логическое имя`): порт берёт
 HD-файл, только если сумма оригинала, который он открывает, совпала. Файл с той же суммой в описи
 и готовым выводом пропускается — повторный прогон делает только новое и изменившееся.
+Для сборки нескольких игр укажите одинаковый --cache <каталог>: повторные TGA с теми же
+исходными байтами и моделью копируются без запуска сети. Не пишите в установленный пак.
 """
-import argparse, subprocess, sys, tempfile, zlib
+import argparse, hashlib, shutil, subprocess, sys, tempfile, zlib
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
@@ -113,27 +115,47 @@ def main():
     ap.add_argument("--only", default="", help="подстрока логического имени (без регистра)")
     ap.add_argument("--redo-scanlined", action="store_true",
                     help="переделать картинки с полосками, даже если они уже готовы")
+    ap.add_argument("--cache", type=Path, help="общий кэш TGA между играми по SHA-256 исходника и модели")
     args = ap.parse_args()
 
     lines = args.list.read_text().splitlines()
     assert lines[0].startswith("# "), "первая строка списка — # <игра>"
     root = args.dst / lines[0][2:].strip()
     manifest_path = root / "hd_manifest.txt"
+    if (root / "objects").exists():
+        ap.error("Это установленный объектный пак. Для сборки укажите отдельный каталог.")
     manifest = read_manifest(manifest_path)
+    pending = {}
+    copies = []
+    cache = args.cache
+    if cache:
+        cache.mkdir(parents=True, exist_ok=True)
     todo = []
     for line in lines[1:]:
         logical, _, src = line.partition("\t")
         if args.only.lower() not in logical.lower():
             continue
-        crc = f"{zlib.crc32(Path(src).read_bytes()):08x}"
+        raw = Path(src).read_bytes()
+        crc = f"{zlib.crc32(raw):08x}"
         if manifest.get(logical) == crc and (root / logical).exists():
             if not (args.redo_scanlined and scanlined(load(Path(src))[0])):
                 continue
+        if cache and not args.redo_scanlined:
+            key = hashlib.sha256(f"v1:{args.model}:{K}:".encode() + raw).hexdigest()
+            cached = cache / (key + ".tga")
+            if cached.is_file() or cached in pending:
+                copies.append((cached, logical, crc))
+                continue
+            pending[cached] = logical
         todo.append((logical, Path(src), crc))
     print(f"{root}: к обработке {len(todo)} из {len(lines) - 1}")
-    if not todo:
+    if not todo and not copies:
         return
-    tmp = Path(tempfile.mkdtemp())
+    with tempfile.TemporaryDirectory() as work:
+        process(args, root, manifest_path, manifest, todo, pending, copies, Path(work))
+
+
+def process(args, root, manifest_path, manifest, todo, pending, copies, tmp):
     ins, outs = tmp / "in", tmp / "out"
     ins.mkdir(); outs.mkdir()
     meta = {}
@@ -146,7 +168,8 @@ def main():
         Image.fromarray(bleed(rgb, alpha).round().clip(0, 255).astype(np.uint8)).save(ins / f"{i}.png")
         meta[i] = (logical, crc, rgb, alpha)
     # один запуск на весь список: модель грузится один раз
-    subprocess.run([str(UPSCAYL / "bin/upscayl-bin"), "-i", str(ins), "-o", str(outs),
+    if meta:
+        subprocess.run([str(UPSCAYL / "bin/upscayl-bin"), "-i", str(ins), "-o", str(outs),
                     "-m", str(UPSCAYL / "models"), "-n", args.model, "-s", str(K), "-f", "png"],
                    check=True, capture_output=True)
     bad = []
@@ -165,8 +188,21 @@ def main():
         score = psnr(back, rgb, alpha > 0)
         if score < SUSPICIOUS_PSNR:
             bad.append((score, logical))
+    ready = {entry[0] for entry in meta.values()}
+    for cached, logical in pending.items():
+        if logical in ready:
+            with tempfile.NamedTemporaryFile(dir=cached.parent, delete=False) as f:
+                temp = Path(f.name)
+            shutil.copyfile(root / logical, temp)
+            temp.replace(cached)
+    for cached, logical, crc in copies:
+        if cached.exists():
+            out = root / logical
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(cached, out)
+            manifest[logical] = crc
     manifest_path.write_text("".join(f"{crc}\t{logical}\n" for logical, crc in sorted(manifest.items())))
-    print(f"готово: {len(meta)} файлов (модель {args.model})")
+    print(f"готово: {len(meta)} через {args.model}, из кэша: {sum(c.is_file() for c, _, _ in copies)}")
     for score, logical in sorted(bad):
         print(f"  посмотреть глазами: {logical} (PSNR {score:.1f})")
 

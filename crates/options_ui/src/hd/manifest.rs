@@ -13,6 +13,7 @@
 //! Поле `parts` необязательно: если архив разбит на части (ограничение размера файла выпуска), там
 //! список таких же объектов (`file`, `url`, `sha256`, `size`), а архив — их склейка по порядку. Тогда
 //! `url` у самого пака не нужен, а `sha256` пака (если задан) — сумма всей склейки.
+//! `layers` — самостоятельные архивы объектов; в отличие от `parts`, их нельзя склеивать.
 use serde::Deserialize;
 
 /// Весь манифест.
@@ -47,6 +48,9 @@ pub struct Pack {
     /// Части разбитого архива по порядку; пусто — архив одним файлом.
     #[serde(default)]
     pub parts: Vec<Part>,
+    /// Независимые общие и индивидуальные архивы игры.
+    #[serde(default)]
+    pub layers: Vec<Part>,
 }
 
 /// Один скачиваемый файл: весь архив или его часть.
@@ -101,7 +105,9 @@ impl Pack {
     /// Что скачивать: части по порядку, а без частей — сам архив одним файлом.
     #[must_use]
     pub fn downloads(&self) -> Vec<Part> {
-        if self.parts.is_empty() {
+        if !self.layers.is_empty() {
+            self.layers.clone()
+        } else if self.parts.is_empty() {
             vec![Part {
                 file: self.file.clone(),
                 url: self.url.clone(),
@@ -116,10 +122,10 @@ impl Pack {
     /// Полный размер скачивания (сумма частей, если они есть).
     #[must_use]
     pub fn total_size(&self) -> u64 {
-        if self.parts.is_empty() {
+        if self.parts.is_empty() && self.layers.is_empty() {
             self.size
         } else {
-            self.parts.iter().map(|part| part.size).sum()
+            self.parts.iter().chain(&self.layers).map(|p| p.size).sum()
         }
     }
 
@@ -128,13 +134,22 @@ impl Pack {
         if self.game.trim().is_empty() || !safe_file_name(name) {
             return Err(format!("HD-пак «{name}»: нет игры или кривое имя файла"));
         }
-        if self.parts.is_empty() {
+        if !self.layers.is_empty()
+            && (!self.parts.is_empty() || !self.url.is_empty() || !self.sha256.is_empty())
+        {
+            return Err(format!("HD-пак «{name}»: смешаны разные форматы архивов"));
+        }
+        if self.parts.is_empty() && self.layers.is_empty() {
             check_part(name, &self.url, &self.sha256)?;
         } else {
             if !self.sha256.is_empty() && !is_sha256(&self.sha256) {
                 return Err(format!("HD-пак «{name}»: кривая контрольная сумма"));
             }
-            for part in &self.parts {
+            let mut names = std::collections::HashSet::new();
+            for part in self.parts.iter().chain(&self.layers) {
+                if !names.insert(part.file.to_ascii_lowercase()) {
+                    return Err(format!("HD-пак «{name}»: повтор имени архива"));
+                }
                 if !safe_file_name(&part.file) {
                     return Err(format!("HD-пак «{name}»: кривое имя части «{}»", part.file));
                 }

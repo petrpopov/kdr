@@ -478,3 +478,80 @@ fn install_end_to_end_from_a_local_server() {
     let _ = std::fs::remove_dir_all(&game);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn shared_layers_install_together_and_bad_updates_preserve_previous_pack() {
+    let dir = scratch("layers");
+    let cancel = AtomicBool::new(false);
+    let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let name = format!("objects/{hash}.tga");
+    let map = format!("# kdr\n12345678\ta.tga\t{hash}\n11111111\tb.tga\t{hash}\n");
+    let paths = [dir.join("common"), dir.join("game")];
+    let write = |i: usize, name: &str, data: &[u8]| {
+        std::fs::write(&paths[i], tar_zst(&[(name, data)])).unwrap()
+    };
+    let install =
+        |version| archive::unpack_layers(&paths, &dir, "kdr", version, &cancel, &mut |_| {});
+    write(0, &name, b"abc");
+    write(1, "hd_manifest.txt", map.as_bytes());
+    assert_eq!(install("1").unwrap(), Unpacked::Done(2));
+    assert_eq!(std::fs::read(dir.join("kdr").join(&name)).unwrap(), b"abc");
+    write(
+        1,
+        "hd_manifest.txt",
+        map.replace("# kdr", "# vz").as_bytes(),
+    );
+    assert!(install("2").is_err());
+    write(1, "hd_manifest.txt", map.as_bytes());
+    for (bad, data) in [
+        (&name[..], "bad"),
+        ("escape.tga", "abc"),
+        ("hd_manifest.txt", "abc"),
+    ] {
+        write(0, bad, data.as_bytes());
+        assert!(install("2").is_err());
+    }
+    write(0, &name, b"abc");
+    write(1, "hd_manifest.txt", map.replace(hash, SUM).as_bytes());
+    assert!(install("2").is_err());
+    assert_eq!(
+        archive::read_version(&dir.join("kdr")).as_deref(),
+        Some("1")
+    );
+    assert!(!dir.join(".kdr.unpacking").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn layer_downloads_are_not_split_archive_parts() {
+    let layer =
+        format!(r#"{{"file":"common.tar.zst","url":"https://x/a","size":10,"sha256":"{SUM}"}}"#);
+    let parse = |extra: &str| {
+        Manifest::parse(&format!(
+            r#"{{"version":"1","packs":[{{"game":"kdr","file":"kdr","layers":[{layer}]{extra}}}]}}"#
+        ))
+    };
+    let manifest = parse("").unwrap();
+    let pack = manifest.pack_for("kdr").unwrap();
+    assert_eq!(pack.downloads(), pack.layers);
+    assert_eq!(pack.total_size(), 10);
+    assert!(parse(&format!(r#","parts":[{layer}]"#)).is_err());
+}
+
+/// Запускать отдельно с KDR_HD_MANIFEST_URL и новым пустым KDR_HD_TEST_ROOT.
+#[test]
+#[ignore = "скачивает все паки в отдельный тестовый каталог"]
+fn verify_release_layers() {
+    let root = PathBuf::from(std::env::var("KDR_HD_TEST_ROOT").unwrap());
+    assert!(!root.exists());
+    for game in ["kdr", "pc18", "vz"] {
+        let base = root.join(game);
+        std::fs::create_dir_all(&base).unwrap();
+        let result =
+            super::job::install_for_test(&base, game, &AtomicBool::new(false), &mut |_| {});
+        assert!(
+            matches!(result, super::job::Outcome::Installed { .. }),
+            "{result:?}"
+        );
+    }
+}

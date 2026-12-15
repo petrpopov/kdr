@@ -45,8 +45,8 @@ fn update_layers(
 /// Каталог HD-картинок интерфейса: подкаталоги по играм — те же, что у `kdrport_update` ([`options::game_kind::GameKind::update_subdirs`]), пути внутри — как в игре. В общий индекс эти файлы НЕ входят (HD-файл подменил бы оригинал везде, с неправильным размером): искать их можно только через [`Assets::hd_picture`].
 pub const HD_DIR_NAME: &str = options::paths::HD_SUBDIR;
 
-/// Опись в корне каждого каталога HD-слоя: строки `crc32<TAB>логическое имя` — контрольная сумма ОРИГИНАЛА, из которого сделан HD-файл (пишет `tools/hd/upscale.py`). HD-файл без записи или с другой суммой не берётся: одинаковый размер не доказывает, что картинка та же (рамка меню ремастера лежит в `kdr_scripts` и перекрывает рамку ВЗ того же размера; мод может подменить картинку так же).
-pub const HD_MANIFEST_NAME: &str = "hd_manifest.txt";
+/// Опись в корне каждого каталога HD-слоя: строки `crc32<TAB>логическое имя[<TAB>sha256 HD-объекта]` — контрольная сумма ОРИГИНАЛА, из которого сделан HD-файл (пишет `tools/hd/upscale.py`). HD-файл без записи или с другой суммой не берётся: одинаковый размер не доказывает, что картинка та же (рамка меню ремастера лежит в `kdr_scripts` и перекрывает рамку ВЗ того же размера; мод может подменить картинку так же).
+pub const HD_MANIFEST_NAME: &str = options::hd_map::MANIFEST;
 
 /// Корни HD-слоя по возрастанию приоритета: «слабые» — рядом с каждым корнем поставки (`kdrport_hd` возле каждого `kdrport_update` из `extra_update`), затем «пользовательский» — HD-пак, поставленный окном настроек в папку пользователя, когда в каталог игры писать нельзя ([`options::paths::hd_user_dir`]), последним «сильный» — `<игра>/kdrport_hd`. Существование не проверяется.
 fn hd_roots(extra_update: &[PathBuf], user: Option<PathBuf>, base: &Path) -> Vec<PathBuf> {
@@ -71,19 +71,37 @@ fn hd_layers(
         .collect()
 }
 
-/// Опись одного каталога HD-слоя в `into`. Нет файла — ничего; кривые строки пропускаются.
-fn read_hd_manifest(dir: &Path, into: &mut HashMap<String, u32>) {
-    let Ok(text) = fs::read_to_string(dir.join(HD_MANIFEST_NAME)) else {
-        return;
-    };
+/// Разрешаем объект только внутри своего слоя. Отсутствующий объект не должен
+/// менять CRC файла из нижнего слоя. Старые описи с двумя полями остаются рабочими.
+fn read_hd_manifest(
+    dir: &Path,
+    layer: &mut HashMap<String, Source>,
+    into: &mut HashMap<String, u32>,
+) {
+    layer.remove(HD_MANIFEST_NAME);
+    let text = fs::read_to_string(dir.join(HD_MANIFEST_NAME)).unwrap_or_default();
     for line in text.lines() {
-        let Some((crc, logical)) = line.split_once('\t') else {
-            continue;
-        };
-        if let Ok(crc) = u32::from_str_radix(crc.trim(), 16) {
-            into.insert(normalize_logical(logical.trim()), crc);
+        if let Some(entry) = options::hd_map::parse(line) {
+            if let Some(Source::Disk(path)) = layer.get(&entry.object) {
+                layer.insert(entry.logical, Source::Disk(path.clone()));
+                into.insert(entry.original.to_owned(), entry.crc);
+            }
+        } else if let Some((crc, name)) = line.split_once('\t') {
+            if name.contains('\t') {
+                continue;
+            }
+            if let Ok(crc) = u32::from_str_radix(crc.trim(), 16) {
+                let key = normalize_logical(name.trim());
+                let hd = key
+                    .strip_suffix(".bik")
+                    .map_or_else(|| key.clone(), |stem| format!("{stem}.mkv"));
+                if layer.contains_key(&hd) {
+                    into.insert(key, crc);
+                }
+            }
         }
     }
+    layer.retain(|name, _| !name.starts_with("objects/"));
 }
 
 /// Шипнутая раскладка данных игры под установкой ParadiseCrackedRemaster.
@@ -251,7 +269,15 @@ impl Assets {
         ) {
             let mut layer = HashMap::new();
             walk_disk_root(&dir, &dir, &mut layer);
-            read_hd_manifest(&dir, &mut hd_sources);
+            // Замена без собственной описи не наследует чужой CRC.
+            for name in layer.keys() {
+                if let Some(stem) = name.strip_suffix(".mkv") {
+                    hd_sources.remove(&format!("{stem}.bik"));
+                } else {
+                    hd_sources.remove(name);
+                }
+            }
+            read_hd_manifest(&dir, &mut layer, &mut hd_sources);
             if !layer.is_empty() {
                 hd_found.push((dir, layer.len()));
             }
@@ -1423,6 +1449,30 @@ mod vfs_order_tests {
         assert!(!root.0.join("kdr_update").exists());
         assert!(!root.0.join(".kdr_vfs_cache").exists());
         assert_eq!(a.read_bytes("x/m.txt").unwrap(), b"moved\n");
+    }
+
+    #[test]
+    fn hd_objects_resolve_aliases_and_movies_but_not_missing_objects() {
+        let root = TempRoot::new("hd_objects");
+        root.file("Maps/h_house.mllev", b"L");
+        let hash = "a".repeat(64);
+        root.file(&format!("kdrport_hd/kdr/objects/{hash}.tga"), b"hd");
+        root.file(&format!("kdrport_hd/kdr/objects/{hash}.mkv"), b"film");
+        root.file("kdrport_hd/kdr/hd_manifest.txt", format!(
+            "00112233\tp/a.tga\t{hash}\n00112234\tp/b.tga\t{hash}\n00112235\tvideo/a.bik\t{hash}\n00112236\tp/c.tga\t{}\n",
+            "b".repeat(64)).as_bytes());
+        let a = Assets::with_mod(root.0.clone(), "");
+        let path = a.hd_picture("P/A.TGA").unwrap();
+        assert_eq!(a.hd_picture("p/b.tga"), Some(path));
+        assert_eq!(a.hd_source_crc("p/b.tga"), Some(0x00112234));
+        assert_eq!(a.hd_source_crc("video/a.bik"), Some(0x00112235));
+        assert_eq!(
+            fs::read(a.hd_picture("video/a.mkv").unwrap()).unwrap(),
+            b"film"
+        );
+        assert!(a.hd_picture("p/c.tga").is_none());
+        assert!(a.hd_source_crc("p/c.tga").is_none());
+        assert!(a.hd_picture(&format!("objects/{hash}.tga")).is_none());
     }
 
     /// HD-слой: файл ищется по имени игры (регистр и `\\` не важны), `common/` виден всем, каталог чужой игры и служебные `._*` (macOS на exFAT) нет; в общий индекс HD-файл не попадает, оригинал читается как раньше.

@@ -74,10 +74,25 @@ pub fn unpack(
     cancel: &AtomicBool,
     on_file: &mut dyn FnMut(usize),
 ) -> Result<Unpacked, String> {
+    replace_pack(root, game, version, |staging| {
+        unpack_into(archive, staging, game, cancel, on_file)
+    })
+}
+
+/// Общая транзакция для единого архива и набора независимых слоёв.
+fn replace_pack(
+    root: &Path,
+    game: &str,
+    version: &str,
+    extract: impl FnOnce(&Path) -> Result<Unpacked, String>,
+) -> Result<Unpacked, String> {
+    if !matches!(game, "pc18" | "kdr" | "vz") {
+        return Err("Неизвестная игра HD-пака".into());
+    }
     let staging = staging_dir(root, game);
     remove_tree_tolerant(&staging);
     std::fs::create_dir_all(&staging).map_err(|error| super::net::disk_error(&staging, &error))?;
-    let result = unpack_into(archive, &staging, game, cancel, on_file);
+    let result = extract(&staging);
     let count = match result {
         Ok(Unpacked::Done(count)) => count,
         other => {
@@ -115,6 +130,101 @@ pub fn unpack(
     remove_tree_tolerant(&old);
     remove_tree_tolerant(&staging);
     Ok(Unpacked::Done(count))
+}
+
+/// Каждый слой — целый tar.zst. Все объекты выбранной игры живут в её каталоге:
+/// удаление/обновление одной установки не затрагивает остальные.
+pub(super) fn unpack_layers(
+    paths: &[PathBuf],
+    root: &Path,
+    game: &str,
+    version: &str,
+    cancel: &AtomicBool,
+    on_file: &mut dyn FnMut(usize),
+) -> Result<Unpacked, String> {
+    use options::hd_map::{parse, MANIFEST};
+    use std::collections::HashSet;
+    replace_pack(root, game, version, |staging| {
+        let dir = staging.join(game);
+        std::fs::create_dir_all(dir.join("objects"))
+            .map_err(|e| super::net::disk_error(&dir, &e))?;
+        let mut files = HashSet::new();
+        let broken = |e: std::io::Error| format!("ошибка чтения слоя HD ({e})");
+        for path in paths {
+            let input = File::open(path).map_err(|e| super::net::disk_error(path, &e))?;
+            let decoder = zstd::stream::read::Decoder::new(input).map_err(broken)?;
+            let mut tar = tar::Archive::new(decoder);
+            for item in tar.entries().map_err(broken)? {
+                if cancel.load(Ordering::Relaxed) {
+                    return Ok(Unpacked::Cancelled);
+                }
+                let mut entry = item.map_err(broken)?;
+                let name = String::from_utf8(entry.path_bytes().into_owned())
+                    .map_err(|_| "Неверное имя файла HD")?;
+                let hash = name
+                    .strip_prefix("objects/")
+                    .and_then(|f| f.strip_suffix(".tga").or_else(|| f.strip_suffix(".mkv")));
+                if !entry.header().entry_type().is_file()
+                    || !(name == MANIFEST || hash.is_some_and(super::manifest::is_sha256))
+                    || !files.insert(name.clone())
+                {
+                    return Err(format!("Недопустимый или повторный файл HD: {name}"));
+                }
+                let dest = dir.join(&name);
+                let mut file =
+                    File::create_new(&dest).map_err(|e| super::net::disk_error(&dest, &e))?;
+                let mut hasher = Sha256::new();
+                let mut buf = [0; 65536];
+                loop {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Ok(Unpacked::Cancelled);
+                    }
+                    let n = entry.read(&mut buf).map_err(broken)?;
+                    if n == 0 {
+                        break;
+                    }
+                    std::io::Write::write_all(&mut file, &buf[..n])
+                        .map_err(|e| super::net::disk_error(&dest, &e))?;
+                    hasher.update(&buf[..n]);
+                }
+                if let Some(expected) = hash {
+                    let actual: String = hasher
+                        .finalize()
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect();
+                    if actual != expected {
+                        return Err(format!("Повреждён объект HD: {name}"));
+                    }
+                }
+                on_file(files.len());
+            }
+        }
+        let text = std::fs::read_to_string(dir.join(MANIFEST)).map_err(broken)?;
+        let mut rows = text.lines();
+        if rows.next() != Some(format!("# {game}").as_str()) {
+            return Err("Опись HD другой игры".into());
+        }
+        let mut names = HashSet::new();
+        let mut objects = HashSet::new();
+        for row in rows {
+            let entry = parse(row).ok_or("Ошибка строки описи HD")?;
+            if !names.insert(entry.logical) || !files.contains(&entry.object) {
+                return Err(format!(
+                    "Повтор имени или отсутствует объект HD: {}",
+                    entry.original
+                ));
+            }
+            objects.insert(entry.object);
+        }
+        if objects.is_empty() || objects.len() + 1 != files.len() {
+            return Err("Состав слоёв HD не соответствует описи".into());
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(Unpacked::Cancelled);
+        }
+        Ok(Unpacked::Done(files.len()))
+    })
 }
 
 fn unpack_into(

@@ -54,7 +54,13 @@ pub struct HdSource {
 }
 
 /// Потоки декодера: ядер хватает на пару кадров вперёд, но игре нужно оставить остальные.
-fn decoder_threads() -> u32 {
+fn decoder_threads(width: u32) -> u32 {
+    // rav1d 1.1: при параллельной обработке CDEF проверка DisjointMut
+    // прерывает процесс на границе строк. Маленьким петлям меню не нужна
+    // параллельная обработка, в отладочных сборках не рискуем и на фильмах.
+    if cfg!(debug_assertions) || width <= 512 {
+        return 1;
+    }
     std::thread::available_parallelism()
         .map_or(2, |n| u32::try_from(n.get()).unwrap_or(2))
         .clamp(1, 4)
@@ -125,7 +131,7 @@ impl HdSource {
                 return None;
             }
         };
-        let mut decoder = match hdclip::av1::Decoder::new(decoder_threads(), 2) {
+        let mut decoder = match hdclip::av1::Decoder::new(decoder_threads(expected.0), 2) {
             Ok(d) => d,
             Err(e) => {
                 warn(&e.to_string());

@@ -289,6 +289,7 @@ fn real_hd_files_open_and_play_in_full() {
     let games = [
         (Some(crate::testkit::game_dir()), "kdr"),
         (crate::testkit::stock_dir(), "vz"),
+        (crate::testkit::pc18_dir(), "pc18"),
     ];
     for (game, sub) in games {
         let Some(game) = game else { continue };
@@ -311,16 +312,11 @@ fn real_hd_files_open_and_play_in_full() {
             Assets::with_update_dirs(game.clone(), "", &[])
         };
         for line in manifest.lines() {
-            let Some((_, logical)) = line.split_once('\t') else {
+            let Some(logical) = line.split('\t').nth(1) else {
                 continue;
             };
             let logical = logical.trim();
-            if !logical.ends_with(".bik")
-                || !hd_root
-                    .join(sub)
-                    .join(logical.replace(".bik", ".mkv"))
-                    .is_file()
-            {
+            if !logical.ends_with(".bik") {
                 continue;
             }
             let bik = assets.asset(logical);

@@ -64,7 +64,8 @@ def read_manifest(path):
     out = {}
     if path.exists():
         for line in path.read_text().splitlines():
-            crc, _, logical = line.partition("\t")
+            crc, _, rest = line.partition("\t")
+            logical = rest.partition("\t")[0]
             if logical:
                 out[logical] = crc
     return out
@@ -80,6 +81,13 @@ def update_manifest(path, logical, crc):
 
 
 def out_path(root, logical):
+    if (root / "objects").is_dir():
+        for line in (root / "hd_manifest.txt").read_text().splitlines():
+            fields = line.split("\t")
+            if len(fields) == 3 and fields[1] == logical:
+                sha = fields[2]
+                if len(sha) == 64 and all(c in "0123456789abcdef" for c in sha):
+                    return root / "objects" / (sha + ".mkv")
     return root / ((logical[:-4] if logical.lower().endswith(".bik") else logical) + ".mkv")
 
 
@@ -300,6 +308,8 @@ def main():
     assert lines[0].startswith("# "), "первая строка списка — # <подкаталог игры>"
     root = a.dst / lines[0][2:].strip()
     root.mkdir(parents=True, exist_ok=True)
+    if (root / "objects").exists():
+        ap.error("Это установленный объектный пак. Используйте его как --reuse, а не для записи.")
     manifest_path = root / "hd_manifest.txt"
 
     def log(msg):

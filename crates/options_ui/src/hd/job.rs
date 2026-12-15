@@ -231,19 +231,23 @@ fn install(
     if cancel.load(Ordering::Relaxed) {
         return Ok(Outcome::Cancelled);
     }
-    let mut reader: Box<dyn Read> = Box::new(std::io::empty());
-    for path in &paths {
-        let file = std::fs::File::open(path).map_err(|error| net::disk_error(path, &error))?;
-        reader = Box::new(reader.chain(file));
-    }
-    let expected_files = pack.files;
-    let unpacked = archive::unpack(reader, &root, game, &pack.version, cancel, &mut |files| {
+    let mut progress = |files: usize| {
         send(Progress {
             stage: Stage::Unpack,
             done: files as u64,
-            total: expected_files,
-        });
-    })?;
+            total: pack.files,
+        })
+    };
+    let unpacked = if pack.layers.is_empty() {
+        let mut reader: Box<dyn Read> = Box::new(std::io::empty());
+        for path in &paths {
+            let file = std::fs::File::open(path).map_err(|error| net::disk_error(path, &error))?;
+            reader = Box::new(reader.chain(file));
+        }
+        archive::unpack(reader, &root, game, &pack.version, cancel, &mut progress)?
+    } else {
+        archive::unpack_layers(&paths, &root, game, &pack.version, cancel, &mut progress)?
+    };
     let files = match unpacked {
         Unpacked::Done(files) => files,
         Unpacked::Cancelled => return Ok(Outcome::Cancelled),
