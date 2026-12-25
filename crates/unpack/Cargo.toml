@@ -8,6 +8,9 @@ description = "Распаковщик установщиков игр (Inno Setu
 
 # Всё на чистом Rust: кросс-сборка под mingw/mac/linux без C-библиотек.
 [dependencies]
+tempfile = "3"
+# Для отдельного ZIP проверяем в том числе центральный каталог и конец архива.
+zip = { version = "7", default-features = false }
 # zlib (архив PyInstaller) и deflate (zip). Бэкенд по умолчанию — miniz_oxide (Rust).
 flate2 = "1"
 # LZMA1/LZMA2 блоков и кусков Inno Setup. Без кодировщика и xz.

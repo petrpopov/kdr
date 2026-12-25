@@ -160,7 +160,7 @@ impl eframe::App for Host {
             HostState::Pick(picker) => {
                 let mut action = None;
                 eframe::egui::CentralPanel::default().show(ui, |ui| {
-                    action = picker.show(ui);
+                    action = picker.show(ui, frame);
                 });
                 if let Some(action) = action {
                     picker.apply(action, &mut |path| options::game_dir::remember(path));

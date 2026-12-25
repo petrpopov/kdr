@@ -1,6 +1,6 @@
 # Linux: ярлыки
 
-Без установщика. Вручную: бинари `kdrport` и `kdrport-options` — в `PATH`; `kdrport.desktop` и
+Без установщика. Вручную: добавьте в `PATH` всю распакованную папку `KDRPort` (оставьте `kdrport_update` рядом с программами); `kdrport.desktop` и
 `kdrport-options.desktop` — в `~/.local/share/applications/`; `kdrport.png` — в
 `~/.local/share/icons/hicolor/256x256/apps/kdrport.png` (`gtk-update-icon-cache` по желанию).
 Иконка — «синий кристалл» оригинала (`assets/icons/README.md`).

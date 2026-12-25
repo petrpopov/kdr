@@ -555,3 +555,99 @@ fn verify_release_layers() {
         );
     }
 }
+
+#[test]
+fn a_manual_or_modified_hd_layer_cannot_be_replaced_or_deleted() {
+    let root = scratch("protect-hd");
+    let dir = root.join("kdr");
+    let manual = dir.join("mine.tga");
+    let pack = tar_zst(&[("kdr/owned.tga", b"from Options")]);
+    let install = || {
+        archive::unpack(
+            &pack[..],
+            &root,
+            "kdr",
+            "v1",
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(&manual, b"mine").unwrap();
+    assert!(install().is_err());
+    assert_eq!(std::fs::read(&manual).unwrap(), b"mine");
+    std::fs::remove_file(&manual).unwrap();
+    install().unwrap();
+    std::fs::write(&manual, b"added").unwrap();
+    assert!(archive::remove(&root, "kdr").is_err());
+    assert!(install().is_err());
+    assert_eq!(std::fs::read(&manual).unwrap(), b"added");
+    std::fs::remove_file(&manual).unwrap();
+    std::fs::write(dir.join("owned.tga"), b"user changes").unwrap();
+    assert!(install().is_err());
+    assert!(archive::remove(&root, "kdr").is_err());
+    assert_eq!(
+        std::fs::read(dir.join("owned.tga")).unwrap(),
+        b"user changes"
+    );
+}
+
+#[test]
+fn cancelling_at_last_hd_file_keeps_previous_pack_and_unrelated_folders() {
+    let root = scratch("hd-cancel-last");
+    let cancel = AtomicBool::new(false);
+    let initial = tar_zst(&[("kdr/a", b"old")]);
+    archive::unpack(&initial[..], &root, "kdr", "v1", &cancel, &mut |_| {}).unwrap();
+    for sibling in [".kdr.old", ".kdr.unpacking"] {
+        std::fs::create_dir(root.join(sibling)).unwrap();
+        std::fs::write(root.join(sibling).join("user"), b"mine").unwrap();
+    }
+    let fresh = tar_zst(&[("kdr/a", b"new")]);
+    let result = archive::unpack(&fresh[..], &root, "kdr", "v2", &cancel, &mut |_| {
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed)
+    })
+    .unwrap();
+    assert_eq!(result, Unpacked::Cancelled);
+    assert_eq!(std::fs::read(root.join("kdr/a")).unwrap(), b"old");
+    for sibling in [".kdr.old", ".kdr.unpacking"] {
+        assert_eq!(
+            std::fs::read(root.join(sibling).join("user")).unwrap(),
+            b"mine"
+        );
+    }
+}
+
+#[test]
+fn legacy_upgrade_saves_the_entire_previous_folder_and_never_clobbers_a_backup() {
+    let root = scratch("hd-backup");
+    let dir = root.join("kdr");
+    std::fs::create_dir(&dir).unwrap();
+    let stamp = dir.join(options::paths::HD_VERSION_FILE);
+    std::fs::write(&stamp, "legacy\n").unwrap();
+    std::fs::write(dir.join("mine"), b"user").unwrap();
+    let pack = tar_zst(&[("kdr/owned", b"pack")]);
+    let install = || {
+        archive::unpack(
+            &pack[..],
+            &root,
+            "kdr",
+            "v2",
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+    };
+    install().unwrap();
+    assert_eq!(
+        std::fs::read(root.join("kdr.backup/mine")).unwrap(),
+        b"user"
+    );
+    assert_eq!(std::fs::read(dir.join("owned")).unwrap(), b"pack");
+    std::fs::write(&stamp, "legacy2\n").unwrap();
+    assert!(install().is_err());
+    assert!(archive::remove(&root, "kdr").is_err());
+    assert_eq!(
+        std::fs::read(root.join("kdr.backup/mine")).unwrap(),
+        b"user"
+    );
+    assert_eq!(std::fs::read(dir.join("owned")).unwrap(), b"pack");
+}

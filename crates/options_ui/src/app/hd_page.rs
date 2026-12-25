@@ -341,6 +341,13 @@ impl OptionsApp {
                         None => format!("без метки версии, {} файлов", item.files),
                     },
                 );
+            let backup = dir.with_extension("backup");
+            if backup.exists() {
+                ui.label(format!(
+                    "Резервная копия прежнего HD-пака: {}",
+                    backup.display()
+                ));
+            }
             let place = if user_layer {
                 "Папка пользователя"
             } else {

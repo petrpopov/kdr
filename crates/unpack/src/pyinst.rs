@@ -102,10 +102,11 @@ pub(crate) fn extract(file: &mut File, sink: &mut Sink<'_>) -> Result<()> {
     let raw = sink.counting(file.take(data.comp_size));
     let raw = BufReader::with_capacity(1 << 20, raw);
     if data.zlib {
-        zipstream::extract(ZlibDecoder::new(raw), sink)
+        zipstream::extract(ZlibDecoder::new(raw), sink)?;
     } else {
-        zipstream::extract(raw, sink)
+        zipstream::extract(raw, sink)?;
     }
+    Ok(())
 }
 
 fn find_cookie(file: &mut File) -> Result<Option<u64>> {

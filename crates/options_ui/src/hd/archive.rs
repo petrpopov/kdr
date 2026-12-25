@@ -1,10 +1,8 @@
 //! Проверка и распаковка HD-пака, установленные паки, удаление.
 //!
 //! Архив `.tar.zst` с корнем `<игра>/...` распаковывается во временный каталог рядом с местом
-//! установки (`<корень HD>/.<игра>.unpacking`), туда же пишется метка версии
-//! ([`options::paths::HD_VERSION_FILE`]), и только потом каталог переименовывается в
-//! `<корень HD>/<игра>`: игра никогда не видит полураспакованный слой. Прежняя версия на время
-//! замены отодвигается в `.<игра>.old` и удаляется после.
+//! установки. Только проверенный пакет с меткой версии и отпечатком подменяет
+//! активный слой. Старый пакет без отпечатка сохраняется как `<игра>.backup`.
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -55,9 +53,118 @@ pub enum Unpacked {
     Cancelled,
 }
 
-/// Временный каталог распаковки игры `game` в корне `root`.
-fn staging_dir(root: &Path, game: &str) -> PathBuf {
-    root.join(format!(".{game}.unpacking"))
+/// Подпись состава пака, включая имена и содержимое. Одной метки версии недостаточно:
+/// после установки пользователь мог добавить или заменить собственные картинки.
+fn fingerprint(dir: &Path) -> Result<String, String> {
+    fn visit(dir: &Path, root: bool, hash: &mut Sha256) -> std::io::Result<()> {
+        let mut entries = std::fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for entry in entries {
+            let name = entry.file_name();
+            if root && name == HD_VERSION_FILE {
+                continue;
+            }
+            let name = name.as_encoded_bytes();
+            hash.update((name.len() as u64).to_le_bytes());
+            hash.update(name);
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                hash.update(b"d");
+                visit(&entry.path(), false, hash)?;
+            } else if kind.is_file() {
+                hash.update(b"f");
+                let mut file = File::open(entry.path())?;
+                hash.update(file.metadata()?.len().to_le_bytes());
+                let mut buf = [0; 65536];
+                loop {
+                    let n = file.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    hash.update(&buf[..n]);
+                }
+            } else {
+                return Err(std::io::Error::other(
+                    "в каталоге HD есть ссылка или особый файл",
+                ));
+            }
+        }
+        hash.update(0u64.to_le_bytes());
+        Ok(())
+    }
+    let mut hash = Sha256::new();
+    visit(dir, true, &mut hash).map_err(|e| super::net::disk_error(dir, &e))?;
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Отодвигаем старую папку только после проверки. Старую однострочную метку
+/// понимаем, но не считаем разрешением удалить неизвестные файлы.
+struct Previous {
+    path: PathBuf,
+    legacy: bool,
+}
+
+impl Previous {
+    fn take(target: &Path) -> Result<Self, String> {
+        let protected = || {
+            format!(
+            "Папка {} содержит ручные или изменённые HD-файлы. Сохраните её отдельно перед установкой.",
+            target.display()
+        )
+        };
+        let meta = target
+            .symlink_metadata()
+            .map_err(|e| super::net::disk_error(target, &e))?;
+        if !meta.is_dir() {
+            return Err(protected());
+        }
+        let stamp = target.join(HD_VERSION_FILE);
+        let empty = std::fs::read_dir(target)
+            .map_err(|e| super::net::disk_error(target, &e))?
+            .next()
+            .is_none();
+        let legacy = if empty {
+            false
+        } else {
+            if !stamp.symlink_metadata().is_ok_and(|m| m.is_file()) {
+                return Err(protected());
+            }
+            let text =
+                std::fs::read_to_string(&stamp).map_err(|e| super::net::disk_error(&stamp, &e))?;
+            let mut lines = text.lines();
+            if lines.next().is_none_or(|s| s.trim().is_empty()) {
+                return Err(protected());
+            }
+            match lines.next() {
+                None => true,
+                Some(expected) if expected == fingerprint(target)? => false,
+                Some(_) => return Err(protected()),
+            }
+        };
+        let path = target.with_extension(if legacy { "backup" } else { "previous" });
+        match path.symlink_metadata() {
+            Ok(_) => {
+                return Err(format!(
+                    "Перенесите прежнюю копию {} перед продолжением.",
+                    path.display()
+                ))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(super::net::disk_error(&path, &e)),
+        }
+        std::fs::rename(target, &path).map_err(|e| super::net::disk_error(target, &e))?;
+        Ok(Self { path, legacy })
+    }
+
+    fn discard_verified(self) -> Result<(), String> {
+        if !self.legacy {
+            remove_tree_tolerant(&self.path);
+            if self.path.exists() {
+                return Err(format!("Не удалось удалить {}", self.path.display()));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Распаковывает `.tar.zst` из `archive` (склейка частей — вызывающий даёт один поток) в
@@ -74,7 +181,7 @@ pub fn unpack(
     cancel: &AtomicBool,
     on_file: &mut dyn FnMut(usize),
 ) -> Result<Unpacked, String> {
-    replace_pack(root, game, version, |staging| {
+    replace_pack(root, game, version, cancel, |staging| {
         unpack_into(archive, staging, game, cancel, on_file)
     })
 }
@@ -84,51 +191,71 @@ fn replace_pack(
     root: &Path,
     game: &str,
     version: &str,
+    cancel: &AtomicBool,
     extract: impl FnOnce(&Path) -> Result<Unpacked, String>,
 ) -> Result<Unpacked, String> {
     if !matches!(game, "pc18" | "kdr" | "vz") {
         return Err("Неизвестная игра HD-пака".into());
     }
-    let staging = staging_dir(root, game);
-    remove_tree_tolerant(&staging);
-    std::fs::create_dir_all(&staging).map_err(|error| super::net::disk_error(&staging, &error))?;
-    let result = extract(&staging);
-    let count = match result {
-        Ok(Unpacked::Done(count)) => count,
-        other => {
-            remove_tree_tolerant(&staging);
-            return other;
-        }
+    std::fs::create_dir_all(root).map_err(|e| super::net::disk_error(root, &e))?;
+    let staging = tempfile::Builder::new()
+        .prefix(".hd-unpack-")
+        .tempdir_in(root)
+        .map_err(|e| super::net::disk_error(root, &e))?;
+    let Unpacked::Done(count) = extract(staging.path())? else {
+        return Ok(Unpacked::Cancelled);
     };
-    let fresh = staging.join(game);
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(Unpacked::Cancelled);
+    }
+    let fresh = staging.path().join(game);
     if !fresh.is_dir() {
-        remove_tree_tolerant(&staging);
         return Err(format!(
             "в архиве нет каталога «{game}/» — это пак другой игры"
         ));
     }
-    let stamp = fresh.join(HD_VERSION_FILE);
-    if let Err(error) = std::fs::write(&stamp, format!("{}\n", version.trim())) {
-        remove_tree_tolerant(&staging);
-        return Err(super::net::disk_error(&stamp, &error));
+    let version = version.trim();
+    if version.is_empty() || version.contains(['\n', '\r']) {
+        return Err("Неверная версия HD-пака".into());
     }
+    let stamp = fresh.join(HD_VERSION_FILE);
+    let digest = fingerprint(&fresh)?;
+    std::fs::write(&stamp, format!("{version}\n{digest}\n"))
+        .map_err(|e| super::net::disk_error(&stamp, &e))?;
     let target = root.join(game);
-    let old = root.join(format!(".{game}.old"));
-    remove_tree_tolerant(&old);
-    if target.exists() {
-        if let Err(error) = std::fs::rename(&target, &old) {
-            remove_tree_tolerant(&staging);
-            return Err(super::net::disk_error(&target, &error));
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(Unpacked::Cancelled);
+    }
+    let previous = if target
+        .try_exists()
+        .map_err(|e| super::net::disk_error(&target, &e))?
+    {
+        Some(Previous::take(&target)?)
+    } else {
+        None
+    };
+    // Проверка прежнего HD-пака тоже может занять время.
+    if cancel.load(Ordering::Relaxed) {
+        if let Some(old) = previous {
+            std::fs::rename(&old.path, &target)
+                .map_err(|e| super::net::disk_error(&old.path, &e))?;
         }
+        return Ok(Unpacked::Cancelled);
     }
     if let Err(error) = std::fs::rename(&fresh, &target) {
-        // Вернуть прежнюю версию на место.
-        let _ = std::fs::rename(&old, &target);
-        remove_tree_tolerant(&staging);
+        if let Some(old) = previous {
+            std::fs::rename(&old.path, &target).map_err(|e| {
+                format!(
+                    "Не удалось восстановить HD-пак ({e}); прежние файлы сохранены в {}",
+                    old.path.display()
+                )
+            })?;
+        }
         return Err(super::net::disk_error(&target, &error));
     }
-    remove_tree_tolerant(&old);
-    remove_tree_tolerant(&staging);
+    if let Some(old) = previous {
+        old.discard_verified()?;
+    }
     Ok(Unpacked::Done(count))
 }
 
@@ -144,7 +271,7 @@ pub(super) fn unpack_layers(
 ) -> Result<Unpacked, String> {
     use options::hd_map::{parse, MANIFEST};
     use std::collections::HashSet;
-    replace_pack(root, game, version, |staging| {
+    replace_pack(root, game, version, cancel, |staging| {
         let dir = staging.join(game);
         std::fs::create_dir_all(dir.join("objects"))
             .map_err(|e| super::net::disk_error(&dir, &e))?;
@@ -360,10 +487,7 @@ pub fn remove(root: &Path, game: &str) -> Result<(), String> {
             dir.display()
         ));
     }
-    remove_tree_tolerant(&dir);
-    if dir.exists() {
-        return Err(format!("{}: не удалось удалить", dir.display()));
-    }
+    Previous::take(&dir)?.discard_verified()?;
     // Пустой корень (остался только он) — тоже убрать; чужие файлы рядом не трогаются.
     if std::fs::read_dir(root).is_ok_and(|mut entries| entries.next().is_none()) {
         let _ = std::fs::remove_dir(root);

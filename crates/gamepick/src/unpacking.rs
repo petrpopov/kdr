@@ -25,26 +25,13 @@ pub enum Outcome {
     Failed(String),
 }
 
-/// Системные диалоги: файл установщика, затем папка назначения. `None` — отмена любого.
-#[must_use]
-pub fn pick_installer_and_target() -> Option<(PathBuf, PathBuf)> {
-    let installer = rfd::FileDialog::new()
-        .set_title("Файл установщика игры")
-        .add_filter("Установщик или архив", &["exe", "EXE", "zip", "ZIP"])
-        .add_filter("Все файлы", &["*"])
-        .pick_file()?;
-    let folder = rfd::FileDialog::new()
-        .set_title("Куда распаковать игру")
-        .pick_folder()?;
-    Some((installer.clone(), unpack_target(&folder, &installer)))
-}
-
 /// Каталог распаковки: пустая (или ещё не существующая) папка — она сама; иначе подпапка с
 /// именем файла установщика без расширения.
 #[must_use]
 pub fn unpack_target(folder: &Path, installer: &Path) -> PathBuf {
-    let empty = std::fs::read_dir(folder).map_or(true, |mut entries| entries.next().is_none());
-    if empty {
+    // Ошибка доступа не означает, что каталог пуст: unpack проверит его и вернёт причину.
+    let occupied = std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some());
+    if !occupied {
         return folder.to_path_buf();
     }
     let stem = installer
@@ -63,6 +50,8 @@ pub struct UnpackJob {
     installer: PathBuf,
     dest: PathBuf,
     cancel: Arc<AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
+    close_requested: bool,
     events: Receiver<Message>,
     last: Option<unpack::Progress>,
 }
@@ -74,7 +63,7 @@ impl UnpackJob {
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
         let (from, to, stop) = (installer.clone(), dest.clone(), Arc::clone(&cancel));
-        std::thread::spawn(move || {
+        let worker = std::thread::spawn(move || {
             let mut on_progress = |progress: &unpack::Progress| {
                 let _ = tx.send(Message::Progress(progress.clone()));
                 ctx.request_repaint();
@@ -96,13 +85,31 @@ impl UnpackJob {
             installer,
             dest,
             cancel,
+            worker: Some(worker),
+            close_requested: false,
             events: rx,
             last: None,
         }
     }
 
-    /// Забирает события потока; `Some` — распаковка кончилась.
-    pub fn poll(&mut self) -> Option<Outcome> {
+    /// При закрытии окна ждём удаления временных файлов, не блокируя интерфейс.
+    pub fn poll(&mut self, ctx: &egui::Context) -> Option<Outcome> {
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.close_requested = true;
+            self.cancel.store(true, Ordering::Relaxed);
+        }
+        let outcome = self.receive();
+        if self.close_requested {
+            ctx.send_viewport_cmd(if outcome.is_some() {
+                egui::ViewportCommand::Close
+            } else {
+                egui::ViewportCommand::CancelClose
+            });
+        }
+        outcome
+    }
+
+    fn receive(&mut self) -> Option<Outcome> {
         loop {
             match self.events.try_recv() {
                 Ok(Message::Progress(progress)) => self.last = Some(progress),
@@ -141,6 +148,16 @@ impl UnpackJob {
     }
 }
 
+// И при нештатном закрытии не оставляем поток писать после уничтожения окна.
+impl Drop for UnpackJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 /// Строка итога: сколько записано, что за игра.
 #[must_use]
 pub fn report(summary: &unpack::Summary, dest: &Path) -> String {
@@ -156,6 +173,36 @@ pub fn report(summary: &unpack::Summary, dest: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropping_the_view_cancels_and_joins_its_worker() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&cancel);
+        let (tx, rx) = channel();
+        let (signal, done) = channel();
+        let worker = std::thread::spawn(move || {
+            let _tx = tx;
+            for _ in 0..1000 {
+                if stopped.load(Ordering::Relaxed) {
+                    signal.send(()).unwrap();
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        });
+        let job = UnpackJob {
+            installer: PathBuf::new(),
+            dest: PathBuf::new(),
+            cancel: Arc::clone(&cancel),
+            worker: Some(worker),
+            close_requested: false,
+            events: rx,
+            last: None,
+        };
+        drop(job);
+        assert!(cancel.load(Ordering::Relaxed));
+        assert_eq!(done.try_recv(), Ok(()));
+    }
 
     #[test]
     fn empty_folder_is_used_as_is_otherwise_a_subfolder() {

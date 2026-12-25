@@ -304,7 +304,7 @@ fn render_section(out: &mut String, title: &str, old_title: &str) {
     if title != old_title {
         let slug = old_title
             .split_whitespace()
-            .map(|word| help_anchor(word))
+            .map(help_anchor)
             .collect::<Vec<_>>()
             .join("-");
         let _ = writeln!(out, "<a id=\"{slug}\"></a>\n");

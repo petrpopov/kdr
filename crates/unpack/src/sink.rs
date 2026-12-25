@@ -155,14 +155,16 @@ impl<'p> Sink<'p> {
         Ok(())
     }
 
-    pub(crate) fn finish(self) -> Summary {
+    pub(crate) fn finish(self) -> Result<Summary> {
         self.read.set(self.total);
-        let _ = (self.progress)(&Progress {
+        if !(self.progress)(&Progress {
             done: self.total,
             total: self.total,
             file: String::new(),
-        });
-        self.summary
+        }) {
+            return Err(UnpackError::Cancelled);
+        }
+        Ok(self.summary)
     }
 }
 

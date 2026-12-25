@@ -15,7 +15,10 @@
 //! ([`unpacking`]) и «Выход».
 #![forbid(unsafe_code)]
 
+mod dialogs;
 pub mod unpacking;
+
+pub use dialogs::{Dialogs, Selection};
 
 use options::game_dir::{validate_game_dir, Lookup};
 use options::installs::{Install, Installs};
@@ -39,15 +42,11 @@ pub enum Action {
     Choose(PathBuf),
     /// «Повторить»: проверить тот же запомненный путь заново.
     Retry,
-    /// «Распаковать игру из установщика…»: (файл установщика, каталог распаковки). Распаковку
-    /// запускает окно ([`unpacking::UnpackJob`]), по готовности — [`Action::Choose`] каталога.
-    Unpack(PathBuf, PathBuf),
     /// «Выход».
     Exit,
 }
 
 /// Состояние окна выбора.
-#[derive(Debug, Clone)]
 pub struct Picker {
     /// Запомненный, но недоступный путь (`None` — просто «укажите папку»).
     pub unavailable: Option<PathBuf>,
@@ -59,6 +58,8 @@ pub struct Picker {
     pub exit: bool,
     /// Сохранённые установки и доступна ли папка сейчас (проверяется один раз, при открытии окна).
     pub installs: Vec<(Install, bool)>,
+    dialogs: Dialogs,
+    job: Option<Box<unpacking::UnpackJob>>,
 }
 
 impl Picker {
@@ -76,6 +77,8 @@ impl Picker {
             message: None,
             chosen: None,
             exit: false,
+            dialogs: Dialogs::default(),
+            job: None,
             installs: installs
                 .items()
                 .iter()
@@ -99,7 +102,6 @@ impl Picker {
     ) {
         match action {
             Action::Exit => self.exit = true,
-            Action::Unpack(..) => {}
             Action::Choose(path) => match validate_game_dir(&path) {
                 Ok(_) => {
                     self.message = remember(&path)
@@ -143,8 +145,23 @@ impl Picker {
         }
     }
 
-    /// Рисует окно и возвращает нажатое действие (системный диалог папки открывается здесь же).
-    pub fn show(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+    /// Оба окна первого запуска обрабатывают диалоги и распаковку одинаково.
+    pub fn show(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame) -> Option<Action> {
+        if let Some(job) = &mut self.job {
+            let Some(outcome) = job.poll(ui.ctx()) else {
+                ui.add_space(12.0);
+                job.show(ui);
+                return None;
+            };
+            self.job = None;
+            match outcome {
+                unpacking::Outcome::Done { dest, .. } => return Some(Action::Choose(dest)),
+                unpacking::Outcome::Failed(reason) => self.message = Some(reason),
+            }
+        }
+        if self.dialogs.busy() {
+            ui.disable();
+        }
         let mut action = None;
         ui.add_space(12.0);
         ui.heading(self.heading());
@@ -177,67 +194,46 @@ impl Picker {
                 action = Some(Action::Retry);
             }
             if ui.button(ADD_LABEL).clicked() {
-                if let Some(path) = pick_folder_dialog() {
-                    action = Some(Action::Choose(path));
-                }
+                self.dialogs.pick_game(frame);
             }
             if ui
                 .button(unpacking::UNPACK_LABEL)
                 .on_hover_text(unpacking::UNPACK_HINT)
                 .clicked()
             {
-                if let Some((installer, dest)) = unpacking::pick_installer_and_target() {
-                    action = Some(Action::Unpack(installer, dest));
-                }
+                self.dialogs.pick_installer(frame);
             }
             if ui.button("Выход").clicked() {
                 action = Some(Action::Exit);
             }
         });
-        action
+        match self.dialogs.poll(ui.ctx()) {
+            Some(Selection::Game(path)) => Some(Action::Choose(path)),
+            Some(Selection::Unpack { installer, dest }) => {
+                self.job = Some(Box::new(unpacking::UnpackJob::start(
+                    installer,
+                    dest,
+                    ui.ctx().clone(),
+                )));
+                None
+            }
+            None => action,
+        }
     }
-}
-
-/// Системный диалог выбора папки (кнопка [`ADD_LABEL`]): `None` — отмена.
-#[must_use]
-pub fn pick_folder_dialog() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_title("Папка с игрой")
-        .pick_folder()
 }
 
 struct WindowApp {
     picker: Picker,
     result: Arc<Mutex<Option<PathBuf>>>,
-    /// Идущая распаковка установщика (пока она идёт, окно показывает только её).
-    job: Option<unpacking::UnpackJob>,
 }
 
 impl eframe::App for WindowApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let mut action = None;
-        if let Some(outcome) = self.job.as_mut().and_then(unpacking::UnpackJob::poll) {
-            self.job = None;
-            match outcome {
-                unpacking::Outcome::Done { dest, .. } => action = Some(Action::Choose(dest)),
-                unpacking::Outcome::Failed(reason) => self.picker.message = Some(reason),
-            }
-        }
-        egui::CentralPanel::default().show(ui, |ui| match &self.job {
-            Some(job) => {
-                ui.add_space(12.0);
-                job.show(ui);
-            }
-            None => action = action.take().or_else(|| self.picker.show(ui)),
-        });
-        if let Some(Action::Unpack(installer, dest)) = &action {
-            self.job = Some(unpacking::UnpackJob::start(
-                installer.clone(),
-                dest.clone(),
-                ctx.clone(),
-            ));
-        } else if let Some(action) = action {
+        let action = egui::CentralPanel::default()
+            .show(ui, |ui| self.picker.show(ui, frame))
+            .inner;
+        if let Some(action) = action {
             self.picker
                 .apply(action, &mut |path| options::game_dir::remember(path));
         }
@@ -262,7 +258,6 @@ pub fn run_window(lookup: Lookup) -> Option<PathBuf> {
     let app = WindowApp {
         picker,
         result: Arc::clone(&result),
-        job: None,
     };
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -401,7 +396,7 @@ mod tests {
         // Окно с этим списком рисуется.
         let ctx = egui::Context::default();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let _ = picker.show(ui);
+            let _ = picker.show(ui, &eframe::Frame::_new_kittest());
         });
         output.textures_delta.clear();
         // Выбор из списка — тот же путь, что из диалога: проверка и запоминание.

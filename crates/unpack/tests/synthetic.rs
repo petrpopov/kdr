@@ -579,6 +579,88 @@ fn a_plain_zip_is_unpacked_too() {
 }
 
 #[test]
+fn reinstalling_over_a_used_folder_preserves_progress() {
+    let dir = scratch("zip-reinstall");
+    let file = dir.join("setup.zip");
+    let dest = dir.join("setup");
+    std::fs::create_dir(&dest).unwrap();
+    let bytes = zip(&[("saves/save0.json", b"initial", false)]);
+    std::fs::write(&file, bytes).unwrap();
+    unpack::unpack(&file, &dest, &mut |_| true).unwrap();
+    let save = dest.join("saves/save0.json");
+    std::fs::write(&save, b"user progress").unwrap();
+
+    let result = unpack::unpack(&file, &dest, &mut |_| true);
+    assert_eq!(std::fs::read(save).unwrap(), b"user progress");
+    assert!(result.is_err());
+}
+
+#[test]
+fn a_nonempty_folder_is_refused_even_without_a_name_collision() {
+    let dir = scratch("zip-occupied");
+    let file = dir.join("setup.zip");
+    let dest = dir.join("setup");
+    std::fs::create_dir(&dest).unwrap();
+    std::fs::write(dest.join("other.txt"), b"mine").unwrap();
+    std::fs::write(&file, game_zip().0).unwrap();
+    assert!(unpack::unpack(&file, &dest, &mut |_| true).is_err());
+    assert_eq!(std::fs::read(dest.join("other.txt")).unwrap(), b"mine");
+    assert_eq!(std::fs::read_dir(dest).unwrap().count(), 1);
+}
+
+#[test]
+fn a_zip_interrupted_between_files_is_not_a_complete_install() {
+    let dir = scratch("zip-interrupted");
+    let file = dir.join("data.zip");
+    let dest = dir.join("game");
+    let mut bytes = zip(&[
+        ("Data/Res.pak", b"one", false),
+        ("Maps/h_house.mllev", b"two", false),
+        ("Data/next.pak", b"three", false),
+    ]);
+    // Успели получить два целых файла, но даже не начали заголовок третьего.
+    let third = bytes.windows(4).rposition(|w| w == b"PK\x03\x04").unwrap();
+    bytes.truncate(third);
+    std::fs::write(&file, bytes).unwrap();
+    assert!(unpack::unpack(&file, &dest, &mut |_| true).is_err());
+    assert!(!dest.exists() || std::fs::read_dir(dest).unwrap().next().is_none());
+}
+
+#[test]
+fn a_bad_second_zip_entry_rolls_back_the_first_file() {
+    let dir = scratch("zip-bad-second");
+    let file = dir.join("data.zip");
+    let dest = dir.join("game");
+    std::fs::create_dir(&dest).unwrap();
+    let mut bytes = zip(&[
+        ("Data/Res.pak", b"first", false),
+        ("Maps/h_house.mllev", b"second", false),
+    ]);
+    let body = bytes.windows(6).position(|w| w == b"second").unwrap();
+    bytes[body] ^= 1;
+    std::fs::write(&file, bytes).unwrap();
+    assert!(matches!(
+        unpack::unpack(&file, &dest, &mut |_| true),
+        Err(unpack::UnpackError::Corrupt(_))
+    ));
+    assert!(std::fs::read_dir(dest).unwrap().next().is_none());
+}
+
+#[test]
+fn cancelling_after_one_file_rolls_back_and_allows_retry() {
+    let dir = scratch("zip-cancel-late");
+    let file = dir.join("data.zip");
+    let dest = dir.join("game");
+    let (bytes, kept) = game_zip();
+    std::fs::write(&file, bytes).unwrap();
+    let result = unpack::unpack(&file, &dest, &mut |p| p.file != "binks-kdr/logo.bik");
+    assert!(matches!(result, Err(unpack::UnpackError::Cancelled)));
+    assert!(!dest.exists() || std::fs::read_dir(&dest).unwrap().next().is_none());
+    let summary = unpack::unpack(&file, &dest, &mut |_| true).unwrap();
+    check_zip_output(&dest, &summary, &kept);
+}
+
+#[test]
 fn cancelling_stops_and_leaves_no_partial_file() {
     let dir = scratch("cancel");
     let (data_zip, _) = game_zip();
@@ -600,4 +682,43 @@ fn garbage_is_not_an_installer() {
         unpack::identify(&file),
         Err(unpack::UnpackError::UnknownFormat)
     ));
+}
+
+#[test]
+fn a_truncated_central_directory_is_not_an_install() {
+    let dir = scratch("zip-tail");
+    let file = dir.join("data.zip");
+    let dest = dir.join("game");
+    let mut bytes = game_zip().0;
+    bytes.truncate(bytes.len() - 3);
+    std::fs::write(&file, bytes).unwrap();
+    assert!(unpack::unpack(&file, &dest, &mut |_| true).is_err());
+    assert!(!dest.exists());
+}
+
+#[test]
+fn a_file_created_during_extraction_prevents_publication() {
+    let dir = scratch("occupied-late");
+    let file = dir.join("data.zip");
+    let dest = dir.join("game");
+    std::fs::create_dir(&dest).unwrap();
+    std::fs::write(&file, game_zip().0).unwrap();
+    let result = unpack::unpack(&file, &dest, &mut |_| {
+        std::fs::write(dest.join("mine"), b"value").unwrap();
+        true
+    });
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(dest.join("mine")).unwrap(), b"value");
+    assert_eq!(std::fs::read_dir(dest).unwrap().count(), 1);
+}
+
+#[test]
+fn cancel_at_final_progress_does_not_publish_the_game() {
+    let dir = scratch("zip-last-progress");
+    let file = dir.join("data.zip");
+    let dest = dir.join("game");
+    std::fs::write(&file, game_zip().0).unwrap();
+    let result = unpack::unpack(&file, &dest, &mut |p| !p.file.is_empty());
+    assert!(matches!(result, Err(unpack::UnpackError::Cancelled)));
+    assert!(!dest.exists());
 }

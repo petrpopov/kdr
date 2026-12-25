@@ -172,7 +172,7 @@ impl Installs {
             }
             let fields: Vec<&str> = line.splitn(3, '\t').collect();
             let (mark, game, path) = match fields.as_slice() {
-                [mark, game, path] => (mark.trim(), GameKind::from_id(game.trim()), path.trim()),
+                [mark, game, path] => (mark.trim(), GameKind::from_id(game.trim()), *path),
                 _ => ("", GameKind::Unknown, line.trim()),
             };
             if path.is_empty() {
@@ -274,6 +274,13 @@ mod tests {
         }
         assert_eq!(GameKind::from_id("unknown"), GameKind::Unknown);
         assert_eq!(GameKind::from_id("будущая"), GameKind::Unknown);
+    }
+
+    #[test]
+    fn tab_separated_paths_preserve_significant_spaces() {
+        let list = Installs::parse("\tkdr\t/Игра\n*\tkdr\t/Игра \r\n");
+        assert_eq!(list.items().len(), 2);
+        assert_eq!(list.last().unwrap().path, Path::new("/Игра "));
     }
 
     #[test]

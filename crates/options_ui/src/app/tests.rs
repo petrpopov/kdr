@@ -128,7 +128,7 @@ fn the_install_list_shows_the_open_root_and_forgets_only_the_entry() {
     let ctx = egui::Context::default();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         let ctx = ui.ctx().clone();
-        app.bottom_bar(ui, &ctx);
+        app.bottom_bar(ui, &ctx, &eframe::Frame::_new_kittest());
         app.launch_page(ui);
     });
     output.textures_delta.clear();
@@ -449,4 +449,23 @@ fn hd_art_follows_the_installed_pack() {
     assert!(!app.settings.flag(hd_page::HD_ART_KEY));
     assert!(!app.dirty());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cannot_handoff_the_window_until_unpack_is_collected() {
+    let (mut app, root) = app("unpack-switch", false);
+    app.use_installs_dir(Some(root.join("user")));
+    let next = root.join("other");
+    make_game(&next);
+    app.unpack_job = Some(gamepick::unpacking::UnpackJob::start(
+        root.join("missing.zip"),
+        root.join("out"),
+        egui::Context::default(),
+    ));
+    app.change_game_dir(next.clone());
+    assert!(app.take_new_root().is_none());
+    assert!(app.installs.is_empty());
+    app.unpack_job = None;
+    app.change_game_dir(next.clone());
+    assert_eq!(app.take_new_root(), Some(next));
 }

@@ -11,6 +11,7 @@ name = "kdrport-options"
 path = "src/main.rs"
 
 [dependencies]
+tempfile = "3"
 options = { path = "../options" }
 gamepick = { path = "../gamepick" }
 # Движок в окно не собирается: проверку, запись и конвертацию сейвов и каталог предметов делает

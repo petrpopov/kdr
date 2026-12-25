@@ -117,6 +117,7 @@ pub struct OptionsApp {
     available: Vec<bool>,
     /// Папка пользователя, где лежит список; `None` — список только в памяти (тесты).
     installs_dir: Option<PathBuf>,
+    dialogs: gamepick::Dialogs,
     /// Идущая распаковка установщика («Распаковать игру из установщика…»).
     unpack_job: Option<gamepick::unpacking::UnpackJob>,
     /// Вкладка «HD-ресурсы»: пак открытой установки и фоновая загрузка.
@@ -287,6 +288,7 @@ impl OptionsApp {
             installs: Installs::default(),
             available: Vec::new(),
             installs_dir: None,
+            dialogs: gamepick::Dialogs::default(),
             unpack_job: None,
             hd,
             logos: None,
@@ -403,12 +405,8 @@ impl OptionsApp {
             });
     }
 
-    fn bottom_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        if let Some(outcome) = self
-            .unpack_job
-            .as_mut()
-            .and_then(gamepick::unpacking::UnpackJob::poll)
-        {
+    fn bottom_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, frame: &eframe::Frame) {
+        if let Some(outcome) = self.unpack_job.as_mut().and_then(|job| job.poll(ctx)) {
             self.unpack_job = None;
             self.finish_unpack(outcome);
         }
@@ -433,7 +431,9 @@ impl OptionsApp {
             .inner_margin(egui::Margin::symmetric(10, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                self.install_picker(ui);
+                ui.add_enabled_ui(self.unpack_job.is_none() && !self.dialogs.busy(), |ui| {
+                    self.install_picker(ui, frame);
+                });
                 if let Some(job) = &self.unpack_job {
                     ui.add_space(4.0);
                     job.show(ui);
@@ -441,6 +441,9 @@ impl OptionsApp {
             });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
+            if self.unpack_job.is_some() || self.dialogs.busy() {
+                ui.disable();
+            }
             let launch = egui::Button::new(
                 RichText::new("Запуск игры")
                     .size(theme::SIZE_TAB)
@@ -826,6 +829,9 @@ impl OptionsApp {
     /// и (если это не открытый сейчас каталог) уходит окну-хозяину: настройки пересобираются по её
     /// `kdrport_config/system.cfg`.
     pub(super) fn change_game_dir(&mut self, path: PathBuf) {
+        if self.unpack_job.is_some() {
+            return;
+        }
         match options::game_dir::validate_game_dir(&path) {
             Err(reason) => {
                 self.message = Some((format!("{}: {reason}", folder_name(&path)), true));
@@ -843,7 +849,7 @@ impl OptionsApp {
 
     /// Выпадающий список установок, «Добавить каталог игры…» и «Распаковать игру из установщика…»
     /// (низ окна, над «Запуск игры»). Узкое окно — кнопки второй строкой.
-    fn install_picker(&mut self, ui: &mut egui::Ui) {
+    fn install_picker(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame) {
         let rows = self.install_rows();
         let current = rows
             .iter()
@@ -853,9 +859,6 @@ impl OptionsApp {
                 |(item, _)| format!("{} — {}", item.game_label(), folder_name(&item.path)),
             );
         let mut picked: Option<PathBuf> = None;
-        let mut add = false;
-        let mut unpack = false;
-        let unpack_idle = self.unpack_job.is_none();
         let root = self.root.clone();
         let mut combo = |ui: &mut egui::Ui, width: f32| {
             egui::ComboBox::from_id_salt("installs")
@@ -884,15 +887,11 @@ impl OptionsApp {
         };
         let mut buttons = |ui: &mut egui::Ui| {
             use gamepick::unpacking::{UNPACK_HINT, UNPACK_LABEL};
-            if ui
-                .add_enabled(unpack_idle, egui::Button::new(UNPACK_LABEL))
-                .on_hover_text(UNPACK_HINT)
-                .clicked()
-            {
-                unpack = true;
+            if ui.button(UNPACK_LABEL).on_hover_text(UNPACK_HINT).clicked() {
+                self.dialogs.pick_installer(frame);
             }
             if ui.button(gamepick::ADD_LABEL).clicked() {
-                add = true;
+                self.dialogs.pick_game(frame);
             }
         };
         // Кнопки справа, список забирает оставшуюся ширину; не помещается — кнопки строкой ниже.
@@ -921,13 +920,9 @@ impl OptionsApp {
         if let Some(path) = picked {
             self.change_game_dir(path);
         }
-        if add {
-            if let Some(path) = gamepick::pick_folder_dialog() {
-                self.change_game_dir(path);
-            }
-        }
-        if unpack {
-            if let Some((installer, dest)) = gamepick::unpacking::pick_installer_and_target() {
+        match self.dialogs.poll(ui.ctx()) {
+            Some(gamepick::Selection::Game(path)) => self.change_game_dir(path),
+            Some(gamepick::Selection::Unpack { installer, dest }) => {
                 self.message = None;
                 self.unpack_job = Some(gamepick::unpacking::UnpackJob::start(
                     installer,
@@ -935,6 +930,7 @@ impl OptionsApp {
                     ui.ctx().clone(),
                 ));
             }
+            None => {}
         }
     }
 
@@ -1237,14 +1233,14 @@ fn default_text(def: &OptionDef) -> String {
 }
 
 impl eframe::App for OptionsApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll_hd();
         egui::Panel::left("tabs")
             .resizable(false)
             .exact_size(theme::SIDE_WIDTH)
             .show(ui, |ui| self.side_panel(ui));
-        egui::Panel::bottom("buttons").show(ui, |ui| self.bottom_bar(ui, &ctx));
+        egui::Panel::bottom("buttons").show(ui, |ui| self.bottom_bar(ui, &ctx, frame));
         egui::CentralPanel::default().show(ui, |ui| {
             // У редактора сейвов свои прокрутки в двух половинах окна: общая сделала бы их бесконечно высокими.
             if self.tab == Tab::Saves {

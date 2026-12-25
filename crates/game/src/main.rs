@@ -63,7 +63,7 @@ fn ask_game_dir() -> Option<std::path::PathBuf> {
         return None;
     }
     let text = String::from_utf8(output.stdout).ok()?;
-    let line = text.lines().next()?.trim();
+    let line = text.lines().next()?;
     (!line.is_empty()).then(|| std::path::PathBuf::from(line))
 }
 

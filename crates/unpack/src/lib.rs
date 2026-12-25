@@ -78,6 +78,8 @@ pub enum UnpackError {
     NoDataZip,
     #[error("опасный путь внутри установщика: {0}")]
     UnsafePath(String),
+    #[error("путь «{0}» уже занят. Выберите новую или пустую папку для установки")]
+    Occupied(PathBuf),
     #[error("распаковка отменена")]
     Cancelled,
 }
@@ -103,11 +105,9 @@ pub fn identify(path: &Path) -> Result<Format> {
     Err(UnpackError::UnknownFormat)
 }
 
-/// Распаковывает данные игры из `installer` в каталог `dest` (создаётся; существующие файлы
-/// перезаписываются). `progress` зовётся по ходу работы; вернул `false` — распаковка
-/// прерывается с [`UnpackError::Cancelled`] (уже извлечённые файлы остаются, недописанный —
-/// удаляется).
-///
+/// Распаковывает данные игры из `installer` в новую или пустую папку `dest`.
+/// Работа идёт в соседнем временном каталоге. При ошибке или отмене (ответ `false`
+/// от `progress`) прежнее содержимое не затрагивается, временные файлы удаляются.
 /// # Errors
 /// Формат не узнан или не поддержан, файл повреждён (контрольные суммы проверяются), ошибка
 /// записи, отмена.
@@ -117,21 +117,70 @@ pub fn unpack(
     progress: &mut dyn FnMut(&Progress) -> bool,
 ) -> Result<Summary> {
     let format = identify(installer)?;
-    std::fs::create_dir_all(dest)?;
-    let mut sink = sink::Sink::new(dest.to_path_buf(), format.clone(), progress);
+    check_destination(dest)?;
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".kdr-unpack-")
+        .tempdir_in(parent)?;
+    let mut sink = sink::Sink::new(staging.path().to_owned(), format.clone(), progress);
     let mut file = File::open(installer)?;
     match format {
         Format::InnoSetup(_) => inno::extract(&mut file, &mut sink)?,
         Format::PyInstaller => pyinst::extract(&mut file, &mut sink)?,
         Format::Zip => {
             let total = file.metadata()?.len();
+            // Отдельный ZIP можно перематывать: проверяем конец и каталог до извлечения.
+            // У вложенного data.zip в PyInstaller доступен только поток.
+            let expected = zip::ZipArchive::new(&mut file)
+                .map_err(|e| UnpackError::Corrupt(format!("zip: {e}")))?
+                .len();
             file.seek(SeekFrom::Start(0))?;
             sink.set_total(total);
             let reader = sink.counting(std::io::BufReader::with_capacity(1 << 20, file));
-            zipstream::extract(reader, &mut sink)?;
+            let entries = zipstream::extract(reader, &mut sink)?;
+            if entries != expected {
+                return Err(UnpackError::Corrupt(
+                    "zip: число записей не совпадает с каталогом".into(),
+                ));
+            }
         }
     }
-    Ok(sink.finish())
+    let summary = sink.finish()?;
+    // Во время долгой распаковки в папке могли появиться чужие файлы.
+    check_destination(dest)?;
+    // Windows не разрешает rename поверх даже пустого каталога. remove_dir
+    // (НЕ рекурсивный) откажет, если с момента проверки появились файлы.
+    #[cfg(windows)]
+    let was_empty = if dest.try_exists()? {
+        std::fs::remove_dir(dest)?;
+        true
+    } else {
+        false
+    };
+    if let Err(error) = std::fs::rename(staging.path(), dest) {
+        #[cfg(windows)]
+        if was_empty {
+            let _ = std::fs::create_dir(dest);
+        }
+        return Err(error.into());
+    }
+    let _ = staging.keep();
+    Ok(summary)
+}
+
+fn check_destination(dest: &Path) -> Result<()> {
+    match dest.symlink_metadata() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(meta) if meta.is_dir() && std::fs::read_dir(dest)?.next().transpose()?.is_none() => {
+            Ok(())
+        }
+        Ok(_) => Err(UnpackError::Occupied(dest.to_path_buf())),
+    }
 }
 
 /// Нужен ли файл порту: всё, кроме программ Windows (`.exe`, `.dll`) и настройки обёртки

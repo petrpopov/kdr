@@ -16,17 +16,22 @@ const END64: u32 = 0x0606_4b50;
 const DESCRIPTOR: u32 = 0x0807_4b50;
 
 /// Распаковывает поток zip в `sink`.
-pub(crate) fn extract(reader: impl Read, sink: &mut Sink<'_>) -> Result<()> {
+pub(crate) fn extract(reader: impl Read, sink: &mut Sink<'_>) -> Result<usize> {
+    let mut entries = 0;
     let mut reader = BufReader::with_capacity(1 << 20, reader);
     loop {
         let mut sig = [0u8; 4];
         if read_up_to(&mut reader, &mut sig)? < 4 {
-            // Конец потока без центрального каталога: всё, что было, уже прочитано.
-            return Ok(());
+            return Err(UnpackError::Corrupt(
+                "zip: архив оборван до каталога".into(),
+            ));
         }
         match u32::from_le_bytes(sig) {
-            LOCAL => entry(&mut reader, sink)?,
-            CENTRAL | END | END64 => return Ok(()),
+            LOCAL => {
+                entry(&mut reader, sink)?;
+                entries += 1;
+            }
+            CENTRAL | END | END64 => return Ok(entries),
             other => {
                 return Err(UnpackError::Corrupt(format!(
                     "zip: неожиданная сигнатура {other:#010x}"
