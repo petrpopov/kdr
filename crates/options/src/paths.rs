@@ -74,12 +74,16 @@ pub fn game_config_dir(game_root: &Path) -> Option<PathBuf> {
     dir_is_writable(&dir).then_some(dir)
 }
 
-/// Каталог `system.cfg`: `<корень>/kdrport_config` (основной) > профиль ремастера (запасной).
+/// Каталог `system.cfg`: папка игры, а для диска только для чтения — профиль этой установки.
 #[must_use]
 pub fn resolve_config_dir(game_root: Option<&Path>) -> PathBuf {
-    game_root
-        .and_then(game_config_dir)
-        .unwrap_or_else(profile_config_dir)
+    let Some(root) = game_root else {
+        return profile_config_dir();
+    };
+    game_config_dir(root).unwrap_or_else(|| {
+        let user = crate::game_dir::user_dir().unwrap_or_else(profile_config_dir);
+        crate::port_config::profile_in(&user, root)
+    })
 }
 
 pub use crate::game_dir::is_game_root;
@@ -504,7 +508,9 @@ mod tests {
     fn an_unusable_root_falls_back_to_the_profile() {
         let blocker = scratch("blocker").join("file");
         std::fs::write(&blocker, b"not a dir").unwrap();
-        assert_eq!(resolve_config_dir(Some(&blocker)), profile_config_dir());
+        let fallback = resolve_config_dir(Some(&blocker));
+        assert_ne!(fallback, profile_config_dir());
+        assert_ne!(fallback, resolve_config_dir(Some(&blocker.join("another"))));
         assert_eq!(resolve_config_dir(None), profile_config_dir());
     }
 }

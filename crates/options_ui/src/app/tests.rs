@@ -7,7 +7,7 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
-fn app(tag: &str, show_all: bool) -> (OptionsApp, PathBuf) {
+pub(super) fn app(tag: &str, show_all: bool) -> (OptionsApp, PathBuf) {
     let dir = scratch(tag);
     let cfg = dir.join("kdrport_config").join("system.cfg");
     (
@@ -225,76 +225,52 @@ fn save_writes_the_games_file_and_keeps_foreign_keys() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Две установки с общей папкой порта: настройки порта одни (окно второй игры видит правку,
-/// сделанную в первой), ключи игры у каждой свои; клавиши и флаги запуска — в общей папке.
 #[test]
-fn port_settings_are_shared_between_installs_and_game_keys_are_not() {
-    let base = scratch("shared");
+fn separate_profiles_keep_window_keys_launch_flags_and_unsaved_edits_local() {
+    let base = scratch("profiles");
     let user = base.join("user");
-    std::fs::create_dir_all(&user).unwrap();
-    std::fs::write(options::port_config::path_in(&user), "").unwrap();
     let open = |game: &str| {
         let root = base.join(game);
-        let cfg = root.join("kdrport_config").join("system.cfg");
-        OptionsApp::with_paths(root, cfg, Some(user.clone()), false, None, Plan::default())
+        make_game(&root);
+        let cfg = root.join("kdrport_config/system.cfg");
+        let profile = options::port_config::prepare_in(&user, &root).unwrap();
+        let mut app =
+            OptionsApp::with_paths(root, cfg, Some(profile), false, None, Plan::default());
+        app.use_installs_dir(Some(user.clone()));
+        app
     };
-    let mut kdr = open("kdr");
-    assert!(kdr.settings.window_by_screen(), "умолчание — по экрану");
-    assert_eq!(kdr.keys_path, user.join("keys.cfg"));
-    assert_eq!(kdr.launcher_path, user.join("launcher.cfg"));
-    kdr.set_window_size(Some((2560, 1440)));
-    kdr.settings.set("game.type", Value::Int(0));
-    assert!(kdr.save());
-
-    let pc18 = open("pc18");
-    assert_eq!(
-        pc18.window_size(),
-        Some((2560, 1440)),
-        "один размер на все игры"
-    );
-    assert_eq!(pc18.settings.int("game.type"), 2, "ключ игры — свой");
-    let kdr_text = std::fs::read_to_string(&kdr.cfg_path).unwrap();
-    assert!(!kdr_text.contains("port."), "{kdr_text}");
-    let shared = std::fs::read_to_string(options::port_config::path_in(&user)).unwrap();
-    assert!(shared.contains("port.window.width \"2560\""), "{shared}");
-    assert!(!shared.contains("game."), "{shared}");
-    let _ = std::fs::remove_dir_all(&base);
-}
-
-/// Смена установки при несохранённых правках порта: правки едут в окно новой установки (не
-/// теряются), а запись кладёт их один раз в общий файл.
-#[test]
-fn switching_installs_carries_unsaved_port_edits_once() {
-    let base = scratch("switch");
-    let user = base.join("user");
-    std::fs::create_dir_all(&user).unwrap();
-    std::fs::write(options::port_config::path_in(&user), "").unwrap();
-    let open = |game: &str| {
-        let root = base.join(game);
-        let cfg = root.join("kdrport_config").join("system.cfg");
-        OptionsApp::with_paths(root, cfg, Some(user.clone()), false, None, Plan::default())
-    };
-    let mut first = open("kdr");
+    let mut first = open("1.8");
+    first.set_window_size(Some((2560, 1440)));
     first.settings.set(YOLO_KEY, Value::Int(1));
     first.settings.set("game.type", Value::Int(0));
     first.assign("run", "KeyU", false);
-    let mut second = open("vz");
-    second.adopt_unsaved_port_edits(&first);
-    assert!(second.settings.flag(YOLO_KEY));
-    assert_eq!(
-        second.settings.int("game.type"),
-        2,
-        "ключ игры не переезжает"
-    );
-    assert_eq!(second.keymap.keys("run"), ["KeyU"]);
-    assert!(second.dirty());
+    first.prefs.set("nointro", true);
+    let other = base.join("remaster");
+    make_game(&other);
+    first.change_game_dir(other.clone());
+    assert_eq!(first.switch_request, Some(other));
+    assert!(first.take_new_root().is_none());
+    assert!(first.installs.is_empty());
+    assert!(first.save());
+    let mut second = open("remaster");
+    assert_eq!(second.window_size(), None);
+    assert!(!second.settings.flag(YOLO_KEY));
+    assert_eq!(second.settings.int("game.type"), 2);
+    assert_eq!(second.keymap.keys("run"), ["KeyR"]);
+    assert!(!second.prefs.is_on("nointro"));
+    assert!(!second.dirty());
+    second.set_window_size(Some((1280, 720)));
     assert!(second.save());
-    let shared = std::fs::read_to_string(options::port_config::path_in(&user)).unwrap();
-    assert_eq!(shared.matches("port.yolo.enabled").count(), 1);
-    assert!(shared.contains("port.yolo.enabled \"1\""));
-    assert!(!second.cfg_path.with_file_name("keys.cfg").exists());
-    assert!(user.join("keys.cfg").is_file());
-    let _ = std::fs::remove_dir_all(&base);
+    let first = open("1.8");
+    assert!(first.settings.flag(YOLO_KEY));
+    assert_eq!(first.window_size(), Some((2560, 1440)));
+    assert_eq!(first.keymap.keys("run"), ["KeyU"]);
+    assert!(first.prefs.is_on("nointro"));
+    assert_ne!(first.port_path, second.port_path);
+    assert!(!user.join("port.cfg").exists());
+    assert!(!std::fs::read_to_string(first.cfg_path)
+        .unwrap()
+        .contains("port."));
 }
 
 /// «По экрану» в списке размеров: выбор числа и возврат к умолчанию; страница рисуется в обоих видах.
@@ -468,4 +444,141 @@ fn cannot_handoff_the_window_until_unpack_is_collected() {
     app.unpack_job = None;
     app.change_game_dir(next.clone());
     assert_eq!(app.take_new_root(), Some(next));
+}
+
+fn render_frame(
+    app: &mut OptionsApp,
+    ctx: &egui::Context,
+    size: egui::Vec2,
+    time: f64,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        time: Some(time),
+        events,
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
+    });
+    output.textures_delta.clear();
+    output
+}
+
+fn press(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+#[test]
+fn keyboard_search_jumps_to_action_subtab_without_changing_settings() {
+    let (mut app, _) = app("find-by-key", false);
+    let ctx = egui::Context::default();
+    setup_style(&ctx);
+    let size = egui::vec2(820.0, 620.0);
+    for (i, events) in [
+        vec![],
+        vec![press(egui::Key::F, egui::Modifiers::COMMAND)],
+        vec![egui::Event::Text("port.key.quick_save".into())],
+        vec![press(egui::Key::Enter, egui::Modifiers::NONE)],
+        vec![],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let _ = render_frame(&mut app, &ctx, size, i as f64 * 0.1, events);
+    }
+    assert_eq!(app.tab, Tab::Group(catalog::Group::Input));
+    assert_eq!(app.keys_tab, options::keymap::Section::Screens);
+    assert!(!app.dirty());
+}
+
+fn visible_text(frame: &egui::FullOutput, label: &str) -> Option<egui::Rect> {
+    frame.shapes.iter().find_map(|s| {
+        let egui::Shape::Text(text) = &s.shape else {
+            return None;
+        };
+        let rect = text.visual_bounding_rect();
+        (text.galley.text().starts_with(label) && s.clip_rect.contains_rect(rect)).then_some(rect)
+    })
+}
+
+#[test]
+fn mouse_search_reveals_a_distant_disabled_setting_without_enabling_it() {
+    let (mut app, _) = app("find-by-mouse", false);
+    let ctx = egui::Context::default();
+    setup_style(&ctx);
+    let mut time = 0.0;
+    let mut frame = |events| {
+        time += 0.05;
+        render_frame(&mut app, &ctx, egui::vec2(760.0, 560.0), time, events)
+    };
+    frame(vec![]);
+    frame(vec![press(egui::Key::F, egui::Modifiers::COMMAND)]);
+    frame(vec![egui::Event::Text(
+        "port.yolo.script_doors_no_wait".into(),
+    )]);
+    let popup = frame(vec![]);
+    let label = "Не ждать открытия двери";
+    let pos = visible_text(&popup, label)
+        .expect("вариант в списке")
+        .center();
+    for pressed in [true, false] {
+        frame(vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+    }
+    for _ in 0..15 {
+        frame(vec![]);
+    }
+    assert!(
+        visible_text(&frame(vec![]), label).is_some(),
+        "строка прокручена в видимую область"
+    );
+    assert_eq!(app.tab, Tab::Group(catalog::Group::Yolo));
+    assert!(!app.settings.flag(YOLO_KEY));
+    assert!(!app.dirty());
+}
+
+#[test]
+fn narrow_and_default_windows_keep_slider_values_and_actions_visible() {
+    for size in [
+        egui::vec2(640.0, 432.0),
+        egui::vec2(760.0, 560.0),
+        egui::vec2(980.0, 700.0),
+        crate::window_state::DEFAULT_INNER_SIZE,
+    ] {
+        let (mut app, _) = app("slider-layout", false);
+        app.tab = Tab::Group(catalog::Group::Sound);
+        app.settings.set("game.sound.musicvol", Value::Int(100));
+        let ctx = egui::Context::default();
+        setup_style(&ctx);
+        for i in 0..3 {
+            let _ = render_frame(&mut app, &ctx, size, i as f64 * 0.1, vec![]);
+        }
+        let out = render_frame(&mut app, &ctx, size, 0.3, vec![]);
+        for text in [
+            "Громкость музыки",
+            "100",
+            "Запуск",
+            "Применить",
+            "Отмена",
+            "Добавить",
+            "Распаковать",
+        ] {
+            assert!(visible_text(&out, text).is_some(), "{text} at {size:?}");
+        }
+    }
 }

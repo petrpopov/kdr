@@ -23,13 +23,13 @@ pub const REMEMBER_KEY: &str = "port.window.remember_size";
 pub const FILE_NAME: &str = "options_window.ron";
 
 /// Наименьший размер окна (логические точки): уже вёрстка вкладок не помещается.
-pub const MIN_INNER_SIZE: Vec2 = vec2(760.0, 500.0);
+pub const MIN_INNER_SIZE: Vec2 = vec2(640.0, 420.0);
 
 /// Размер окна по умолчанию (первый запуск, нет сохранённого).
-pub const DEFAULT_INNER_SIZE: Vec2 = vec2(980.0, 700.0);
+pub const DEFAULT_INNER_SIZE: Vec2 = vec2(1160.0, 760.0);
 
 /// Запас под заголовок окна и панели системы: окно на весь монитор без него вылезает за край.
-const MONITOR_MARGIN: Vec2 = vec2(0.0, 40.0);
+const MONITOR_MARGIN: Vec2 = vec2(0.0, 48.0);
 
 /// Где хранить состояние окна. `None` — не хранить: размер задан флагом (`--size`, снимки должны быть
 /// одинаковыми) или папки пользователя нет.
@@ -52,14 +52,12 @@ pub fn unused_path() -> PathBuf {
 
 /// Размер, до которого надо поправить окно на первом кадре, или `None`, если он уже годится.
 /// `inner` — текущий внутренний размер, `monitor` — размер текущего монитора (точки), если известен.
-/// Сначала ужатие до монитора (минус запас под заголовок), потом минимум: минимум главнее монитора —
-/// окно уже минимального вёрстка не выдерживает, а система такое окно всё равно не даст.
+/// Экран ограничивает и начальный размер, и минимум для необычно маленьких рабочих областей.
 pub fn fit_inner_size(inner: Vec2, monitor: Option<Vec2>, min: Vec2) -> Option<Vec2> {
-    let mut fit = inner;
+    let mut fit = inner.max(min);
     if let Some(monitor) = monitor.filter(|m| m.x > 0.0 && m.y > 0.0) {
-        fit = fit.min(monitor - MONITOR_MARGIN);
+        fit = fit.min((monitor - MONITOR_MARGIN).max(Vec2::splat(1.0)));
     }
-    fit = fit.max(min);
     ((fit - inner).length() > 0.5).then_some(fit)
 }
 
@@ -110,23 +108,31 @@ mod tests {
             Some(vec2(1440.0, 900.0)),
             MIN_INNER_SIZE,
         );
-        assert_eq!(fit, Some(vec2(1000.0, 860.0)));
+        assert_eq!(fit, Some(vec2(1000.0, 900.0 - MONITOR_MARGIN.y)));
     }
 
     #[test]
-    fn minimum_size_wins() {
+    fn minimum_size_is_limited_by_the_display() {
         let fit = fit_inner_size(
             vec2(300.0, 200.0),
             Some(vec2(1920.0, 1080.0)),
             MIN_INNER_SIZE,
         );
         assert_eq!(fit, Some(MIN_INNER_SIZE));
-        // Монитор меньше минимума: минимум.
+        // Размер не должен вылезать за маленький монитор.
         let fit = fit_inner_size(
             vec2(1000.0, 700.0),
             Some(vec2(640.0, 480.0)),
             MIN_INNER_SIZE,
         );
-        assert_eq!(fit, Some(MIN_INNER_SIZE));
+        assert_eq!(fit, Some(vec2(640.0, 432.0)));
+    }
+
+    #[test]
+    fn fresh_window_is_wide_but_stays_on_small_screens() {
+        assert_eq!(DEFAULT_INNER_SIZE, vec2(1160.0, 760.0));
+        let fit =
+            fit_inner_size(DEFAULT_INNER_SIZE, Some(vec2(640.0, 480.0)), MIN_INNER_SIZE).unwrap();
+        assert!(fit.x <= 640.0 && fit.y <= 440.0);
     }
 }

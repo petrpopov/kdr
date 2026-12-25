@@ -228,6 +228,7 @@ impl Installs {
     /// Ошибка создания папки или записи файла.
     pub fn save(&self, user_dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(user_dir)?;
+        crate::port_config::snapshot_legacy(user_dir)?;
         std::fs::write(user_dir.join(INSTALLS_FILE), self.render())?;
         let legacy = user_dir.join(LEGACY_FILE);
         if legacy.is_file() {

@@ -15,8 +15,8 @@
 //!   реестр. Итог: файл = свежий файл + собственные правки игры; на спорном ключе побеждает игра.
 //!
 //! Файлов два ({ДИЗ ПОРТА} решение владельца 2026-10-13, `options::port_config`): `system.cfg` игры
-//! (ключи игры) и общий `port.cfg` в папке пользователя (`port.*`). У каждого свой снимок и своя
-//! подписка; каждый видит и пишет только свои ключи. Пока общего файла нет — один `system.cfg` со всеми
+//! (ключи игры) и файл `port.cfg` в профиле установки (`port.*`). У каждого свой снимок и своя
+//! подписка; каждый видит и пишет только свои ключи. Пока отдельного файла нет — один `system.cfg` со всеми
 //! ключами, как раньше.
 //!
 //! Влитые из файла значения доходят до потребителей так же, как правки внутриигрового окна:
@@ -190,7 +190,7 @@ impl FileSync {
     }
 }
 
-/// Процессное состояние: файлы и их снимки (один `system.cfg` или `system.cfg` игры + общий `port.cfg`). Порядок замков везде один: сначала реестр, потом это.
+/// Процессное состояние: файлы и их снимки (один `system.cfg` или `system.cfg` игры + профильный `port.cfg`). Порядок замков везде один: сначала реестр, потом это.
 static SYNC: Mutex<Vec<(FileSync, std::path::PathBuf)>> = Mutex::new(Vec::new());
 
 /// Запоминает, что игра прочитала из файла (зовёт [`config::init_registry`]).
@@ -458,7 +458,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// Два файла: `system.cfg` игры видит и пишет только ключи игры, общий `port.cfg` — только `port.*`; правка одного не трогает другой.
+    /// Два файла: `system.cfg` игры видит и пишет только ключи игры, профильный `port.cfg` — только `port.*`; правка одного не трогает другой.
     #[test]
     fn the_game_file_and_the_shared_port_file_each_keep_their_own_keys() {
         let d = dir("split");
@@ -470,11 +470,11 @@ mod tests {
         registry.overlay_port(&SystemConfig::parse(
             &std::fs::read_to_string(&port).unwrap(),
         ));
-        assert_eq!(registry.int("port.ui.scale"), 2, "общий файл главнее");
+        assert_eq!(registry.int("port.ui.scale"), 2, "отдельный файл главнее");
         let mut game_sync = FileSync::new_in(Scope::Game, registry.clone(), &game);
         let mut port_sync = FileSync::new_in(Scope::Port, registry.clone(), &port);
 
-        // Окно правит общий файл: доходит через его снимок, файл игры молчит.
+        // Окно правит отдельный файл: доходит через его снимок, файл игры молчит.
         put(&port, "port.ui.scale \"4\"\r\n");
         let t = Instant::now() + Duration::from_secs(10);
         assert!(game_sync.poll(&mut registry, &game, t).is_empty());

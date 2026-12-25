@@ -22,7 +22,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/petrpopov/kdr/releases/latest"><img src="https://img.shields.io/badge/version-v0.2.1-D6598F?style=flat-square&labelColor=2B1B29" alt="Version v0.2.1"></a>
+  <a href="https://github.com/petrpopov/kdr/releases/latest"><img src="https://img.shields.io/badge/version-v0.2.2-D6598F?style=flat-square&labelColor=2B1B29" alt="Version v0.2.2"></a>
   <img src="https://img.shields.io/badge/Rust-2021-D6598F?style=flat-square&labelColor=2B1B29&logo=rust&logoColor=F2E6E0" alt="Written in Rust">
   <img src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-D6598F?style=flat-square&labelColor=2B1B29" alt="Platforms: Windows, macOS, Linux">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-D6598F?style=flat-square&labelColor=2B1B29" alt="License: Apache-2.0"></a>

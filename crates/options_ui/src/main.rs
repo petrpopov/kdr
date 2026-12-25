@@ -135,8 +135,17 @@ impl Host {
                 v.fullscreen.unwrap_or(false),
             )
         });
-        let Some(inner) = inner else { return };
+        let (Some(inner), Some(screen)) = (inner, monitor) else {
+            return;
+        };
         self.fitted = true;
+        if let Some(min) = window_state::fit_inner_size(
+            window_state::MIN_INNER_SIZE,
+            Some(screen),
+            window_state::MIN_INNER_SIZE,
+        ) {
+            ctx.send_viewport_cmd(eframe::egui::ViewportCommand::MinInnerSize(min));
+        }
         if maximized || fullscreen {
             return;
         }
@@ -177,15 +186,7 @@ impl eframe::App for Host {
                 eframe::App::ui(app.as_mut(), ui, frame);
                 if let Some(root) = app.take_new_root() {
                     options::migrate_legacy_layout(&root);
-                    let mut next = Box::new(OptionsApp::new(
-                        root,
-                        self.show_all,
-                        self.tab,
-                        self.plan.take().unwrap_or_default(),
-                    ));
-                    // Общие настройки порта одни на все игры: несохранённые правки едут в окно новой установки.
-                    next.adopt_unsaved_port_edits(app);
-                    self.state = HostState::Options(next);
+                    self.state = self.options_for(root);
                 }
             }
         }
@@ -246,11 +247,16 @@ fn main() -> eframe::Result {
     // Запоминание окна — механизмом eframe, файл в папке пользователя. Флаг размера, снимок или
     // выключенная «Запоминать размер окна настроек» — окно как задано, ничего не читать и не писать.
     let user_dir = options::game_dir::user_dir();
-    let remember = user_dir.as_deref().is_none_or(|dir| {
-        options::settings::Settings::load(&options::port_config::path_in(dir))
-            .int(window_state::REMEMBER_KEY)
-            != 0
-    });
+    let remember = match (&start, user_dir.as_deref()) {
+        (Start::Options(root), Some(user)) => options::port_config::prepare_in(user, root)
+            .ok()
+            .is_none_or(|dir| {
+                options::settings::Settings::load(&options::port_config::path_in(&dir))
+                    .int(window_state::REMEMBER_KEY)
+                    != 0
+            }),
+        _ => true,
+    };
     let explicit = size.is_some() || plan.screenshot.is_some() || !remember;
     let store = window_state::store_path(explicit, user_dir.as_deref());
     let native = eframe::NativeOptions {

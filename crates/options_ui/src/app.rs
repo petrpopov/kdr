@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 mod hd_page;
 mod keys_page;
 mod rows;
+mod search;
+use search::{Search, Target};
 pub(crate) mod saves_page;
 
 /// Вкладка окна.
@@ -80,7 +82,7 @@ fn size_label(size: Option<(u32, u32)>) -> String {
 pub struct OptionsApp {
     root: PathBuf,
     cfg_path: PathBuf,
-    /// Общий файл настроек порта (`port.*`, `options::port_config`), если перенос сделан; `None` —
+    /// Файл профиля установки (`port.*`, `options::port_config`), если перенос сделан; `None` —
     /// всё в `cfg_path`, как раньше (и в тестах).
     port_path: Option<PathBuf>,
     launcher_path: PathBuf,
@@ -98,6 +100,7 @@ pub struct OptionsApp {
     saved_prefs: LaunchPrefs,
     mods: Vec<ModInfo>,
     tab: Tab,
+    search: Search,
     show_all: bool,
     message: Option<(String, bool)>,
     /// Картинки игр слева (КДР, ВЗ); `None` внутри — PNG не прочитался, на месте картинки пусто.
@@ -108,6 +111,8 @@ pub struct OptionsApp {
     saves: saves_page::SavesPage,
     /// Новая папка игры, выбранная в списке установок или добавленная: окно-хозяин пересоберёт настройки по ней.
     pending_root: Option<PathBuf>,
+    /// До ответа в диалоге не трогаем ни установки, ни их настройки.
+    switch_request: Option<PathBuf>,
     /// Игра в открытом каталоге (подпись, если его нет в списке).
     root_game: GameKind,
     /// Версия игры открытой установки ([`options::game_version::detect_version`]).
@@ -136,26 +141,29 @@ impl OptionsApp {
     #[must_use]
     pub fn new(root: PathBuf, show_all: bool, tab: Option<Tab>, plan: Plan) -> Self {
         let cfg_path = options::config_path(Some(&root));
-        // Общие настройки порта: при первом запуске — перенос из последней выбранной установки.
         let user_dir = options::game_dir::user_dir();
-        if let Some(dir) = &user_dir {
-            match options::port_config::migrate_in(dir, Some(&root)) {
-                Ok(done) => {
-                    if let Some(line) = done.describe(&options::port_config::path_in(dir)) {
-                        eprintln!("kdrport-options: {line}");
-                    }
-                }
-                Err(error) => eprintln!(
-                    "kdrport-options: общие настройки порта не созданы ({error}); port.* остаются в system.cfg игры"
-                ),
-            }
-        }
-        let port_dir = options::port_config::active_dir_in(user_dir.as_deref());
+        let profile = user_dir
+            .as_deref()
+            .map(|dir| options::port_config::prepare_in(dir, &root))
+            .transpose();
+        let (port_dir, error) = match profile {
+            Ok(dir) => (dir, None),
+            Err(error) => (
+                None,
+                Some((
+                    format!(
+                        "Не удалось открыть профиль: {error}. Используются настройки самой игры."
+                    ),
+                    true,
+                )),
+            ),
+        };
         let mut app = Self::with_paths(root, cfg_path, port_dir, show_all, tab, plan);
+        app.message = error;
         app.root_game = options::detect_game(&app.root);
         app.root_version = options::game_version::detect_version(&app.root, app.root_game);
         app.hd.set_game(app.root_game);
-        app.use_installs_dir(options::game_dir::user_dir());
+        app.use_installs_dir(user_dir);
         app
     }
 
@@ -227,7 +235,7 @@ impl OptionsApp {
         });
     }
 
-    /// То же с явным путём `system.cfg` и без общего файла порта (тесты не трогают настоящий файл игры).
+    /// То же с явным путём `system.cfg` и без отдельного файла порта (тесты не трогают настоящий файл игры).
     #[cfg(test)]
     #[must_use]
     pub fn with_config_path(
@@ -240,7 +248,7 @@ impl OptionsApp {
         Self::with_paths(root, cfg_path, None, show_all, tab, plan)
     }
 
-    /// Явные пути: `system.cfg` игры и папка общих файлов порта (`port.cfg`, `keys.cfg`,
+    /// Явные пути: `system.cfg` игры и папка профиля установки (`port.cfg`, `keys.cfg`,
     /// `launcher.cfg`); `port_dir` `None` — всё рядом с `system.cfg` игры.
     #[must_use]
     pub fn with_paths(
@@ -252,10 +260,10 @@ impl OptionsApp {
         plan: Plan,
     ) -> Self {
         let port_path = port_dir.as_deref().map(options::port_config::path_in);
-        let shared_dir = port_dir.unwrap_or_else(|| cfg_path.with_file_name(""));
-        let launcher_path = shared_dir.join(options::port_config::LAUNCHER_FILE);
+        let profile_dir = port_dir.unwrap_or_else(|| cfg_path.with_file_name(""));
+        let launcher_path = profile_dir.join(options::port_config::LAUNCHER_FILE);
         let settings = Settings::load_split(&cfg_path, port_path.as_deref());
-        let keys_path = shared_dir.join(options::keymap::FILE_NAME);
+        let keys_path = profile_dir.join(options::keymap::FILE_NAME);
         let keymap = Keymap::load(&keys_path);
         let prefs = LaunchPrefs::load(&launcher_path);
         let mods = options::scan_mods(&root.to_string_lossy());
@@ -279,10 +287,12 @@ impl OptionsApp {
             saved_prefs: prefs.clone(),
             prefs,
             mods,
+            search: Search::default(),
             tab: tab.unwrap_or(Tab::Group(catalog::Group::Video)),
             show_all,
             message: None,
             pending_root: None,
+            switch_request: None,
             root_game: GameKind::Unknown,
             root_version: None,
             installs: Installs::default(),
@@ -329,7 +339,7 @@ impl OptionsApp {
                 let shared = self
                     .port_path
                     .as_ref()
-                    .map(|path| format!(" и {} (общие настройки порта)", folder_name(path)))
+                    .map(|path| format!(" и {} (профиль установки)", folder_name(path)))
                     .unwrap_or_default();
                 self.message = Some((
                     format!("Сохранено: {}{shared}", self.shown(&self.cfg_path)),
@@ -392,14 +402,18 @@ impl OptionsApp {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for tab in tabs {
-                    if ui
-                        .selectable_label(
-                            self.tab == tab,
-                            RichText::new(tab.title()).size(theme::SIZE_TAB),
-                        )
-                        .clicked()
-                    {
+                    let button = ui.selectable_label(
+                        self.tab == tab,
+                        RichText::new(tab.title()).size(theme::SIZE_TAB),
+                    );
+                    if self.tab == tab && self.search.reveal_tab {
+                        button.scroll_to_me(None);
+                        self.search.reveal_tab = false;
+                    }
+                    if button.clicked() {
                         self.tab = tab;
+                        self.search = Search::default();
+                        self.capturing = None;
                     }
                 }
             });
@@ -444,14 +458,19 @@ impl OptionsApp {
             if self.unpack_job.is_some() || self.dialogs.busy() {
                 ui.disable();
             }
+            let compact = ui.available_width() < 520.0;
             let launch = egui::Button::new(
-                RichText::new("Запуск игры")
-                    .size(theme::SIZE_TAB)
-                    .strong()
-                    .color(Color32::WHITE),
+                RichText::new(if compact {
+                    "Запуск"
+                } else {
+                    "Запуск игры"
+                })
+                .size(theme::SIZE_TAB)
+                .strong()
+                .color(Color32::WHITE),
             )
             .fill(theme::ACCENT)
-            .min_size(egui::vec2(180.0, 34.0));
+            .min_size(egui::vec2(if compact { 104.0 } else { 180.0 }, 34.0));
             if ui.add(launch).clicked() && self.save() {
                 // Запущенная установка — последняя выбранная: с неё же начнёт `kdrport` без окна настроек.
                 let root = self.root.clone();
@@ -464,7 +483,7 @@ impl OptionsApp {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let size = egui::vec2(96.0, 30.0);
+                let size = egui::vec2(if compact { 66.0 } else { 96.0 }, 30.0);
                 if ui.add(egui::Button::new("Отмена").min_size(size)).clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
@@ -496,6 +515,7 @@ impl OptionsApp {
             rows::label_cell(ui, label_w, "Размер окна");
             egui::ComboBox::from_id_salt("window_size_presets")
                 .selected_text(size_label(current))
+                .truncate()
                 .width(control_w)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut picked, None, size_label(None));
@@ -533,28 +553,14 @@ impl OptionsApp {
         self.settings.set(HEIGHT_KEY, Value::Int(h));
     }
 
-    /// Правки общих настроек порта, ещё не сохранённые в `from` (окно до смены установки), переносятся
-    /// сюда: смена установки в списке не теряет их и не плодит (общий файл один).
-    pub fn adopt_unsaved_port_edits(&mut self, from: &OptionsApp) {
-        for key in from.settings.changed_keys(&from.saved) {
-            if options::port_config::is_port_key(&key) && catalog::find(&key).is_some() {
-                self.settings.set(&key, from.settings.get(&key).clone());
-            }
-        }
-        if from.keymap != from.saved_keymap {
-            self.keymap = from.keymap.clone();
-        }
-        if from.prefs != from.saved_prefs {
-            self.prefs = from.prefs.clone();
-        }
-    }
-
     /// Строка настройки в таблице; перед шириной окна — строка «Размер окна» со списком готовых размеров.
     fn option_row(&mut self, ui: &mut egui::Ui, table: &mut rows::Table, def: &'static OptionDef) {
         if def.key == WIDTH_KEY {
-            table.row(ui, |ui| self.window_size_picker(ui));
+            let row = table.row(ui, |ui| self.window_size_picker(ui));
+            self.search.mark(ui, Target::WindowSize, &row);
         }
-        table.row(ui, |ui| self.option_cells(ui, def));
+        let row = table.row(ui, |ui| self.option_cells(ui, def));
+        self.search.mark(ui, Target::Option(def.key), &row);
     }
 
     /// Подпись слева, контрол в колонке постоянной ширины, «↺» за ним, «?» у правого края; под ними подсказка.
@@ -719,7 +725,6 @@ impl OptionsApp {
     /// Вкладка настроек по разделам каталога. На YOLO всё, кроме выключателя, серое, пока он погашен; на
     /// обычных вкладках опции порта помечены значком (подпись о нём — под заголовком).
     fn group_page(&mut self, ui: &mut egui::Ui, group: catalog::Group) {
-        ui.heading(group.title());
         let mut defs = catalog::group_options(group);
         if !self.show_all {
             defs.retain(|def| def.level == Level::Basic);
@@ -764,7 +769,6 @@ impl OptionsApp {
     }
 
     fn mods_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Модификации");
         ui.add_space(6.0);
         let current_dir = self.settings.text("game.mod").to_owned();
         let selected = self.mods.iter().position(|m| m.dir == current_dir);
@@ -780,7 +784,7 @@ impl OptionsApp {
             |index| mod_title(&self.mods[index]),
         );
         let mut picked: Option<String> = None;
-        egui::ComboBox::from_id_salt("mods")
+        let combo = egui::ComboBox::from_id_salt("mods")
             .selected_text(selected_text)
             .width(360.0)
             .show_ui(ui, |ui| {
@@ -793,6 +797,7 @@ impl OptionsApp {
                     }
                 }
             });
+        self.search.mark(ui, Target::Mod, &combo.response);
         if let Some(dir) = picked {
             self.settings.set("game.mod", Value::Text(dir));
         }
@@ -832,6 +837,14 @@ impl OptionsApp {
         if self.unpack_job.is_some() {
             return;
         }
+        if self.dirty() && !options::installs::same_path(&path, &self.root) {
+            self.switch_request = Some(path);
+            return;
+        }
+        self.select_install(path);
+    }
+
+    fn select_install(&mut self, path: PathBuf) {
         match options::game_dir::validate_game_dir(&path) {
             Err(reason) => {
                 self.message = Some((format!("{}: {reason}", folder_name(&path)), true));
@@ -844,6 +857,43 @@ impl OptionsApp {
                     self.pending_root = Some(path);
                 }
             }
+        }
+    }
+
+    fn confirm_switch(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.switch_request.take() else {
+            return;
+        };
+        let reply = egui::Modal::new(egui::Id::new("switch_install")).show(ctx, |ui| {
+            ui.set_max_width(415.0);
+            ui.heading("Сохранить изменения?");
+            ui.label(format!(
+                "Настройки «{}» не сохранены. Перейти к «{}»?",
+                folder_name(&self.root),
+                folder_name(&path)
+            ));
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Сохранить и перейти").clicked() {
+                    Some(true)
+                } else if ui.button("Не сохранять").clicked() {
+                    Some(false)
+                } else if ui.button("Отмена").clicked() {
+                    ui.close();
+                    None
+                } else {
+                    None
+                }
+            })
+            .inner
+        });
+        match reply.inner {
+            Some(save) => {
+                if !save || self.save() {
+                    self.select_install(path);
+                }
+            }
+            None if !reply.should_close() => self.switch_request = Some(path),
+            None => {}
         }
     }
 
@@ -885,12 +935,29 @@ impl OptionsApp {
                 .response
                 .on_hover_text("Какую установку открывают настройки и запускает «Запуск игры».");
         };
+        let compact = ui.available_width() < 515.0;
         let mut buttons = |ui: &mut egui::Ui| {
             use gamepick::unpacking::{UNPACK_HINT, UNPACK_LABEL};
-            if ui.button(UNPACK_LABEL).on_hover_text(UNPACK_HINT).clicked() {
+            if ui
+                .button(if compact {
+                    "Распаковать…"
+                } else {
+                    UNPACK_LABEL
+                })
+                .on_hover_text(UNPACK_HINT)
+                .clicked()
+            {
                 self.dialogs.pick_installer(frame);
             }
-            if ui.button(gamepick::ADD_LABEL).clicked() {
+            if ui
+                .button(if compact {
+                    "Добавить игру…"
+                } else {
+                    gamepick::ADD_LABEL
+                })
+                .on_hover_text(gamepick::ADD_LABEL)
+                .clicked()
+            {
                 self.dialogs.pick_game(frame);
             }
         };
@@ -906,7 +973,13 @@ impl OptionsApp {
                     buttons(ui);
                 }
                 let width = ui.available_width() - label_width - ui.spacing().item_spacing.x;
-                combo(ui, width.max(160.0));
+                // У ComboBox width — минимум: ограничиваем и область раскладки.
+                // Иначе длинное имя папки сдвигает влево всю нижнюю панель.
+                ui.allocate_ui_with_layout(
+                    egui::vec2(width, 30.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| combo(ui, width),
+                );
                 ui.label(RichText::new("Игра").strong());
             },
         );
@@ -997,7 +1070,7 @@ impl OptionsApp {
         let rows: [(&str, &str, bool); 2] = [
             (
                 "Открыть папку настроек",
-                "Настройки порта (port.cfg, keys.cfg, launcher.cfg) и список установок — общие для всех игр.",
+                "Профиль этой установки: port.cfg, keys.cfg и launcher.cfg. У каждой папки игры свой набор настроек.",
                 true,
             ),
             (
@@ -1027,11 +1100,14 @@ impl OptionsApp {
         }
         if let Some(user) = clicked {
             let result = if user {
-                options::game_dir::user_dir()
+                self.port_path
+                    .as_ref()
+                    .and_then(|p| p.parent())
+                    .or_else(|| self.cfg_path.parent())
                     .ok_or_else(|| {
                         "Папка настроек не определена: нет домашней папки пользователя".to_owned()
                     })
-                    .and_then(|dir| crate::folders::open_folder(&dir, true))
+                    .and_then(|dir| crate::folders::open_folder(dir, true))
             } else {
                 crate::folders::open_folder(&self.root, false)
             };
@@ -1080,7 +1156,7 @@ impl OptionsApp {
                 continue;
             }
             let show_all = self.show_all;
-            table.row(ui, |ui| {
+            let row = table.row(ui, |ui| {
                 let (label_w, _) = cell_widths(ui);
                 let mut on = self.prefs.is_on(flag.id);
                 ui.horizontal(|ui| {
@@ -1098,6 +1174,7 @@ impl OptionsApp {
                     ui.label(RichText::new(flag.arg).monospace().weak().small());
                 }
             });
+            self.search.mark(ui, Target::Flag(flag.id), &row);
         }
         ui.add_space(8.0);
         rows::hint(
@@ -1202,8 +1279,10 @@ pub(crate) fn help_link(ui: &mut egui::Ui, url: &str, what: &str) {
 /// Ширины колонок строки настройки: подпись и контрол (остаток — «↺» и «?»).
 fn cell_widths(ui: &egui::Ui) -> (f32, f32) {
     let available = ui.available_width();
-    let label = rows::label_width(available);
-    let control = (available - label - 90.0).clamp(140.0, CONTROL_MAX);
+    // Отдельные резервы под число, сброс и справку: на узком экране
+    // переносим подпись, а не вытесняем значение из видимой части строки.
+    let label = rows::label_width(available).min((available - 270.0).max(108.0));
+    let control = (available - label - 96.0).clamp(100.0, CONTROL_MAX);
     (label, control)
 }
 
@@ -1212,7 +1291,7 @@ const CONTROL_MAX: f32 = 560.0;
 
 /// Ширина дорожки ползунка в колонке контрола шириной `width` (справа остаётся поле числа).
 fn slider_width(width: f32) -> f32 {
-    (width - 90.0).clamp(80.0, CONTROL_MAX - 90.0)
+    (width - 112.0).max(38.0)
 }
 
 /// Оформление окна — см. [`theme`].
@@ -1238,16 +1317,22 @@ impl eframe::App for OptionsApp {
         self.poll_hd();
         egui::Panel::left("tabs")
             .resizable(false)
-            .exact_size(theme::SIDE_WIDTH)
+            .exact_size(if ui.available_width() < 730.0 {
+                155.0
+            } else {
+                theme::SIDE_WIDTH
+            })
             .show(ui, |ui| self.side_panel(ui));
         egui::Panel::bottom("buttons").show(ui, |ui| self.bottom_bar(ui, &ctx, frame));
         egui::CentralPanel::default().show(ui, |ui| {
+            self.search_bar(ui);
             // У редактора сейвов свои прокрутки в двух половинах окна: общая сделала бы их бесконечно высокими.
             if self.tab == Tab::Saves {
                 self.saves.show(ui);
                 return;
             }
             egui::ScrollArea::vertical()
+                .id_salt(self.tab.title())
                 .auto_shrink([false, false])
                 .show(ui, |ui| match self.tab {
                     Tab::Group(group) => self.group_page(ui, group),
@@ -1257,6 +1342,7 @@ impl eframe::App for OptionsApp {
                     Tab::Launch => self.launch_page(ui),
                 });
         });
+        self.confirm_switch(&ctx);
         self.handle_screenshot(&ctx);
     }
 }

@@ -187,7 +187,7 @@ impl Settings {
         self.serialize_in(Scope::All)
     }
 
-    /// [`Self::serialize`] только для ключей `scope` (файл игры без `port.*`, общий файл — только они).
+    /// [`Self::serialize`] только для ключей `scope` (файл игры без `port.*`, отдельный файл — только они).
     #[must_use]
     pub fn serialize_in(&self, scope: Scope) -> String {
         let mut lines: BTreeMap<&str, String> = BTreeMap::new();
@@ -267,7 +267,7 @@ impl Settings {
         Ok(merged)
     }
 
-    /// Значения `port.*` берутся из `port` (общий файл порта), прежние `port.*` (в том числе чужие) убираются.
+    /// Значения `port.*` берутся из `port` (профильный файл порта), прежние `port.*` (в том числе чужие) убираются.
     pub fn overlay_port(&mut self, port: &Self) {
         for (key, value) in &port.values {
             if Scope::Port.contains(key) {
@@ -282,8 +282,8 @@ impl Settings {
         }
     }
 
-    /// Читает настройки из файла игры и, если есть общий файл порта (`port`), берёт `port.*` из него
-    /// (приоритет общего файла, см. [`crate::port_config`]).
+    /// Читает настройки из файла игры и, если есть профильный файл порта (`port`), берёт `port.*` из него
+    /// (приоритет отдельного файла, см. [`crate::port_config`]).
     #[must_use]
     pub fn load_split(game: &Path, port: Option<&Path>) -> Self {
         let mut settings = Self::load(game);
@@ -293,8 +293,8 @@ impl Settings {
         settings
     }
 
-    /// [`Self::save_merged`] по двум файлам: ключи игры — в `game` (без `port.*`), `port.*` — в общий
-    /// `port`. Без общего файла (`None`) — всё в `game`, как раньше. Возвращает то, что теперь на диске
+    /// [`Self::save_merged`] по двум файлам: ключи игры — в `game` (без `port.*`), `port.*` — в отдельный
+    /// `port`. Без отдельного файла (`None`) — всё в `game`, как раньше. Возвращает то, что теперь на диске
     /// (в том же виде, что [`Self::load_split`]).
     ///
     /// # Errors
@@ -489,7 +489,7 @@ mod tests {
         )
         .save(&game)
         .unwrap();
-        // Без общего файла — всё из файла игры.
+        // Без отдельного файла — всё из файла игры.
         assert_eq!(
             Settings::load_split(&game, Some(&port)).int("port.window.width"),
             1600
@@ -504,7 +504,7 @@ mod tests {
         assert_eq!(
             baseline.int("port.window.width"),
             2560,
-            "общий файл главнее"
+            "отдельный файл главнее"
         );
         assert_eq!(baseline.int("game.type"), 1, "ключи игры — из файла игры");
         assert!(!baseline.flag("port.yolo.enabled"));
@@ -525,7 +525,7 @@ mod tests {
         assert!(port_text.contains("port.window.width \"2560\""));
         assert!(
             !port_text.contains("game."),
-            "ключи игры в общий файл не идут"
+            "ключи игры в отдельный файл не идут"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

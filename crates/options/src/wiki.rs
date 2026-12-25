@@ -434,7 +434,7 @@ fn render_keys_section() -> String {
     let _ = writeln!(out, "## Клавиши\n");
     let _ = writeln!(
         out,
-        "Клавиши меняются на вкладке «Управление» окна `kdrport-options`. Esc, Shift, Ctrl и Alt не переназначаются.\n"
+        "Клавиши меняются на вкладке «Управление» окна `kdrport-options`. Esc, Shift, Ctrl и Alt не переназначаются. На Mac при стандартных назначениях работают также `Cmd+Shift+S` (быстрое сохранение), `Cmd+Shift+L` (быстрая загрузка) и `Cmd+/` (подсказка).\n"
     );
     out.push_str("| Раздел | Действие | Клавиши |\n|---|---|---|\n");
     for def in keymap::ACTIONS.iter().filter(|d| d.live && !d.advanced) {
@@ -587,7 +587,7 @@ fn render_readme() -> String {
     out.push_str("Что делает каждая настройка и какие у неё значения. Где они хранятся:\n\n");
     let _ = writeln!(
         out,
-        "- `system.*`, `game.*` — файл `{CONFIG_SUBDIR}/system.cfg` рядом с игрой, у каждой игры свой.\n- `port.*`, клавиши и флаги запуска — папка настроек KDRPort (`port.cfg`, `keys.cfg`, `launcher.cfg`), одна на все игры.\n"
+        "- `system.*`, `game.*` — файл `{CONFIG_SUBDIR}/system.cfg` рядом с игрой, у каждой игры свой.\n- `port.*`, клавиши и флаги запуска — отдельный профиль каждой установки в `profiles/` (`port.cfg`, `keys.cfg`, `launcher.cfg`).\n"
     );
     for group in WIKI_GROUPS {
         if group == Group::Debug {

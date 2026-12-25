@@ -12,7 +12,7 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VERSION=${1:-$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)}
-VERSION=${VERSION:-0.2.1}
+VERSION=${VERSION:-0.2.2}
 BIN=${2:-"$ROOT/target/release"}
 OUT=${3:-"$ROOT/target/macos-app"}
 ICONS="$ROOT/assets/icons"

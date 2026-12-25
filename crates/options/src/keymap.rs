@@ -1,7 +1,7 @@
 //! Раскладка клавиш: единый реестр действий игры и их переопределения из файла.
 //!
-//! Файл раскладки — `keys.cfg` в папке пользователя KDRPort, общий для всех игр (`crate::port_config`;
-//! пока общего `port.cfg` нет — прежний `<каталог игры>/kdrport_config/keys.cfg`) ({ВЫВ} решение порта: у оригинала файла
+//! Файл раскладки — `keys.cfg` в профиле выбранной установки (`crate::port_config`;
+//! пока `port.cfg` нет — прежний `<каталог игры>/kdrport_config/keys.cfg`) ({ВЫВ} решение порта: у оригинала файла
 //! раскладки нет — клавиши зашиты в `UsualInputManager::update`, `sub_56A420`, по таблице DIK
 //! `byte_70DB88[256]`; единственный «переключатель» раскладки — флаг `alternate-sit-key` из
 //! `scripts/version.txt` (`sub_55D7B0`), которого нет ни в одном паке). Формат — как у `system.cfg`:
@@ -410,7 +410,49 @@ impl Default for Keymap {
     }
 }
 
+/// Дублирующее сочетание для клавиатур Mac без отдельного ряда F-клавиш.
+/// Комбинации действуют только при штатной привязке и не пишутся в keys.cfg.
+#[derive(Clone, Copy, Debug)]
+pub struct MacShortcut {
+    pub key: &'static str,
+    pub shift: bool,
+    pub title: &'static str,
+}
+
 impl Keymap {
+    #[must_use]
+    pub fn mac_shortcut(&self, id: &str) -> Option<MacShortcut> {
+        let (key, shift, title) = match id {
+            "quick_save" => ("KeyS", true, "Cmd+Shift+S"),
+            "quick_load" => ("KeyL", true, "Cmd+Shift+L"),
+            "helper_hint" => ("Slash", false, "Cmd+/"),
+            _ => return None,
+        };
+        // Не перехватывать переназначенное пользователем Cmd-действие.
+        let conflict = ACTIONS.iter().any(|d| {
+            d.ctrl
+                && self.keys(d.id).contains(&key)
+                && !(shift && d.id == "sort_inventory" && self.is_default(d.id))
+        });
+        (self.is_default(id) && !conflict).then_some(MacShortcut { key, shift, title })
+    }
+
+    #[must_use]
+    pub fn binding_title(&self, def: &ActionDef, mac: bool) -> String {
+        let keys = self.keys(def.id);
+        if keys.is_empty() {
+            return "—".to_owned();
+        }
+        let mut titles = Vec::new();
+        if mac {
+            if let Some(shortcut) = self.mac_shortcut(def.id) {
+                titles.push(shortcut.title.to_owned());
+            }
+        }
+        titles.extend(keys.iter().map(|name| action_key_title(def, name, mac)));
+        titles.join(" / ")
+    }
+
     /// Клавиши по умолчанию: ровно прежнее поведение игры.
     #[must_use]
     pub fn defaults() -> Self {
@@ -667,6 +709,29 @@ mod tests {
                 assert!(known_key(key).is_some(), "{}: клавиша {key}", def.id);
             }
         }
+    }
+
+    #[test]
+    fn mac_equivalents_do_not_replace_function_keys_or_custom_bindings() {
+        let mut keys = Keymap::defaults();
+        for (id, name, title) in [
+            ("quick_save", "F5", "Cmd+Shift+S"),
+            ("quick_load", "F9", "Cmd+Shift+L"),
+            ("helper_hint", "F1", "Cmd+/"),
+        ] {
+            assert_eq!(keys.keys(id), [name]);
+            let def = find(id).unwrap();
+            assert_eq!(keys.binding_title(def, false), name);
+            assert_eq!(keys.binding_title(def, true), format!("{title} / {name}"));
+            keys.set(id, &["F6"]);
+            assert_eq!(keys.binding_title(def, true), "F6");
+            keys.set(id, &[]);
+            assert_eq!(keys.binding_title(def, true), "—");
+        }
+        assert_eq!(
+            keys.binding_title(find("sort_inventory").unwrap(), true),
+            "Cmd+S"
+        );
     }
 
     #[test]

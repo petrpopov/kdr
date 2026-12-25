@@ -222,7 +222,6 @@ impl OptionsApp {
     }
 
     pub(super) fn hd_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading("HD-ресурсы");
         rows::hint(
             ui,
             "Интерфейс в 4× и ролики в 2× — отдельная загрузка (несколько сотен мегабайт на игру), в установщик порта не входит.",

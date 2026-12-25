@@ -629,19 +629,15 @@ pub fn set_game_root(root: impl Into<PathBuf>) {
     *GAME_ROOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(root.into());
 }
 
-/// Каталог `system.cfg`: основной — `<каталог игры>/kdrport_config`; запасной — профиль ремастера.
-/// Корень — сообщённый [`set_game_root`] либо найденный `options::discover_game_root` (тесты).
-#[must_use]
-pub fn config_dir() -> PathBuf {
+fn config_root() -> Option<PathBuf> {
     let reported = GAME_ROOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let root = reported.or_else(options::discover_game_root);
-    options::resolve_config_dir(root.as_deref())
+    reported.or_else(options::discover_game_root)
 }
 
-/// Профильный каталог ремастера: источник разовой миграции и запасной путь порта.
+/// Настройки самой игры остаются рядом с ней; для дисков только для чтения — в её профиле.
 #[must_use]
-pub fn profile_config_dir() -> PathBuf {
-    options::paths::profile_config_dir()
+pub fn config_dir() -> PathBuf {
+    options::resolve_config_dir(config_root().as_deref())
 }
 
 /// Запись на диск разрешена только настоящему запуску игры: пока флаг не поднят, [`SystemConfig::save`]
@@ -674,42 +670,28 @@ pub fn forget_last_saved() {
     *LAST_SAVED.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// Папка общих настроек порта (`port.cfg`, `keys.cfg`; `options::port_config`), если общий файл уже есть; `None` — `port.*` и клавиши по-старому в [`config_dir`] игры. Папку пользователя можно подменить `KDR_USER_DIR`.
+/// Профиль именно открытой установки, также используемый KDRPort Options.
 #[must_use]
 pub fn port_dir() -> Option<PathBuf> {
-    options::port_config::active_dir_in(options::port_config::dir().as_deref())
+    let dir = options::port_config::profile_in(&options::port_config::dir()?, &config_root()?);
+    options::port_config::path_in(&dir).is_file().then_some(dir)
 }
 
-/// Общий файл порта (`<папка пользователя>/port.cfg`), если он есть ([`port_dir`]).
 #[must_use]
 pub fn port_file_path() -> Option<PathBuf> {
     port_dir().map(|dir| options::port_config::path_in(&dir))
 }
 
-/// Файл раскладки клавиш: общий (папка пользователя), если перенос сделан, иначе рядом с `system.cfg` игры.
 #[must_use]
 pub fn keys_file_path() -> PathBuf {
     options::keymap::keys_path(&port_dir().unwrap_or_else(config_dir))
 }
 
-/// Один раз создаёт общий файл порта из настроек последней выбранной установки (`options::port_config::migrate_in`). Только при включённой записи.
-fn migrate_port_config() {
-    if !writes_enabled() {
-        return;
-    }
-    let root = GAME_ROOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let Some(dir) = options::port_config::dir() else {
-        return;
-    };
-    match options::port_config::migrate_in(&dir, root.as_deref()) {
-        Ok(done) => {
-            if let Some(line) = done.describe(&options::port_config::path_in(&dir)) {
-                eprintln!("kdrport: {line}");
-            }
+pub(crate) fn prepare_profile(root: &std::path::Path) {
+    if let Some(user) = options::port_config::dir() {
+        if let Err(error) = options::port_config::prepare_in(&user, root) {
+            eprintln!("kdrport: не удалось открыть профиль установки ({error}); настройки остаются в system.cfg");
         }
-        Err(error) => eprintln!(
-            "kdrport: общие настройки порта не созданы ({error}); port.* остаются в system.cfg игры"
-        ),
     }
 }
 
@@ -717,28 +699,6 @@ fn migrate_port_config() {
 #[must_use]
 pub fn file_path() -> PathBuf {
     config_dir().join("system.cfg")
-}
-
-/// Один раз переносит настройки ремастера в файл порта: нового `system.cfg` ещё нет, а профильный
-/// есть — копия (старый остаётся). Только при включённой записи ([`enable_writes`]) и когда порт
-/// пишет в каталог игры: при запасном профильном пути копировать некуда.
-fn migrate_profile_config() {
-    if !writes_enabled() {
-        return;
-    }
-    let target = file_path();
-    let source = profile_config_dir().join("system.cfg");
-    if target == source || target.exists() || !source.is_file() {
-        return;
-    }
-    match std::fs::copy(&source, &target) {
-        Ok(_) => eprintln!(
-            "kdrport: system.cfg перенесён из профиля ({}) в каталог игры ({})",
-            source.display(),
-            target.display()
-        ),
-        Err(error) => eprintln!("kdrport: не удалось перенести system.cfg из профиля ({error})"),
-    }
 }
 
 /// ≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,
@@ -928,20 +888,21 @@ impl SystemConfig {
         if !writes_enabled() {
             return last_saved_text().map_or_else(Self::default, |text| Self::parse(&text));
         }
-        migrate_profile_config();
-        migrate_port_config();
+        if let Some(root) = config_root() {
+            prepare_profile(&root);
+        }
         let mut config = match std::fs::read_to_string(file_path()) {
             Ok(s) => Self::parse(&s),
             Err(_) => Self::default(),
         };
-        // Для `port.*` общий файл главнее файла игры (`options::port_config`).
+        // Для `port.*` профиль установки главнее файла игры (`options::port_config`).
         if let Some(port) = port_file_path().and_then(|path| std::fs::read_to_string(path).ok()) {
             config.overlay_port(&Self::parse(&port));
         }
         config
     }
 
-    /// `port.*` берутся из `port` (общий файл), прежние `port.*` убираются.
+    /// `port.*` берутся из `port` (отдельный файл), прежние `port.*` убираются.
     pub fn overlay_port(&mut self, port: &SystemConfig) {
         self.kv
             .retain(|key, _| !options::port_config::is_port_key(key));
@@ -974,7 +935,7 @@ impl SystemConfig {
         self.serialize_in(options::port_config::Scope::All)
     }
 
-    /// [`Self::serialize`] только для ключей `scope`: файл игры без `port.*`, общий файл — только они (`options::port_config`).
+    /// [`Self::serialize`] только для ключей `scope`: файл игры без `port.*`, отдельный файл — только они (`options::port_config`).
     #[must_use]
     pub fn serialize_in(&self, scope: options::port_config::Scope) -> Vec<u8> {
         let mut keys: Vec<&str> = DEFAULTS

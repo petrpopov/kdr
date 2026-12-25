@@ -67,8 +67,8 @@ impl Table {
             });
     }
 
-    /// Одна строка: внутренние отступы, фон через одну, линия снизу. Возвращает то, что вернула `add`.
-    pub fn row<R>(&mut self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    /// Прямоугольник строки нужен для перехода из поиска.
+    pub fn row(&mut self, ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> egui::Response {
         let fill = if self.next % 2 == 1 {
             theme::ROW_ALT
         } else {
@@ -92,7 +92,7 @@ impl Table {
             Stroke::new(1.0, theme::ROW_LINE),
         );
         ui.spacing_mut().item_spacing.y = spacing;
-        inner.inner
+        inner.response
     }
 }
 
@@ -128,18 +128,27 @@ pub fn label_cell_marked(ui: &mut Ui, width: f32, text: &str) -> egui::Response 
         |ui| {
             ui.set_min_width(width);
             ui.spacing_mut().item_spacing.x = 6.0;
-            let label = ui.add(
-                egui::Label::new(RichText::new(text).color(theme::TEXT))
-                    .wrap()
-                    .sense(egui::Sense::click()),
+            let mut job = egui::text::LayoutJob::default();
+            job.append(
+                text,
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::TextStyle::Body.resolve(ui.style()),
+                    color: theme::TEXT,
+                    ..Default::default()
+                },
             );
-            ui.label(
-                RichText::new(options::wiki::PORT_MARK)
-                    .color(theme::ACCENT)
-                    .small(),
-            )
-            .on_hover_text("Добавлено портом: в оригинальной игре этой настройки нет.");
-            label
+            job.append(
+                options::wiki::PORT_MARK,
+                6.0,
+                egui::TextFormat {
+                    font_id: egui::TextStyle::Small.resolve(ui.style()),
+                    color: theme::ACCENT,
+                    ..Default::default()
+                },
+            );
+            ui.add(egui::Label::new(job).wrap().sense(egui::Sense::click()))
+                .on_hover_text("Добавлено портом: в оригинальной игре этой настройки нет.")
         },
     )
     .inner

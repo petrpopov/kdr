@@ -12,8 +12,16 @@ system.sound.volume \"100\"\r
 #[test]
 fn autosave_name_templates_upgrade_old_defaults_only() {
     for (key, old, expected) in [
-        (YOLO_AUTOSAVE_TURN_NAME_KEY, "Ход DD.MM HH:mm", AUTOSAVE_TURN_NAME_DEFAULT),
-        (YOLO_AUTOSAVE_LEVEL_NAME_KEY, "Карта DD.MM HH:mm", AUTOSAVE_LEVEL_NAME_DEFAULT),
+        (
+            YOLO_AUTOSAVE_TURN_NAME_KEY,
+            "Ход DD.MM HH:mm",
+            AUTOSAVE_TURN_NAME_DEFAULT,
+        ),
+        (
+            YOLO_AUTOSAVE_LEVEL_NAME_KEY,
+            "Карта DD.MM HH:mm",
+            AUTOSAVE_LEVEL_NAME_DEFAULT,
+        ),
     ] {
         let config = SystemConfig::parse(&format!("{key} \"{old}\""));
         assert_eq!(config.text(key), expected);
@@ -439,61 +447,34 @@ fn save_then_load_round_trips_in_memory_while_writes_are_blocked() {
     );
 }
 
-/// Каталог игры известен — `system.cfg` порта в `<игра>/kdrport_config/`, а настройки ремастера из
-/// профиля при первом чтении копируются туда один раз (старый файл остаётся).
+/// Две установки, два профиля. У игры и Options совпадают пути, в том числе для keys.cfg.
 #[test]
-fn the_port_keeps_its_config_in_the_game_dir_and_migrates_the_profile_once() {
+fn the_port_loads_only_the_profile_of_the_selected_game() {
     let _env = lock_env();
-    let root = unique_scratch_dir("game-root");
-    let profile = unique_scratch_dir("fake-profile");
-    std::fs::create_dir_all(&profile).unwrap();
-    std::fs::write(profile.join("system.cfg"), "game.type \"5\"\r\n").unwrap();
-    // Подмена профиля: `HOME`/`APPDATA`/`XDG_CONFIG_HOME` на временный каталог ради `platform_config_dir`.
-    let saved: Vec<_> = ["HOME", "APPDATA", "XDG_CONFIG_HOME"]
-        .iter()
-        .map(|key| (*key, std::env::var_os(key)))
-        .collect();
-    let fake_home = unique_scratch_dir("fake-home");
-    let profile_dir = {
-        std::env::set_var("HOME", &fake_home);
-        std::env::set_var("APPDATA", &fake_home);
-        std::env::set_var("XDG_CONFIG_HOME", &fake_home);
-        profile_config_dir()
-    };
-    std::fs::create_dir_all(&profile_dir).unwrap();
-    std::fs::write(profile_dir.join("system.cfg"), "game.type \"5\"\r\n").unwrap();
-    std::fs::create_dir_all(&root).unwrap();
-
-    set_game_root(&root);
-    assert_eq!(config_dir(), root.join(CONFIG_SUBDIR));
-    // Миграция — запись на диск: включаем её только на время теста (под `lock_env`).
+    let base = unique_scratch_dir("profiles");
+    let user = base.join("user");
+    let old = std::env::var_os("KDR_USER_DIR");
+    std::env::set_var("KDR_USER_DIR", &user);
     super::testing::with_writes(|| {
-        let first = SystemConfig::load();
-        assert_eq!(first.int("game.type"), 5, "настройки ремастера подхвачены");
-        assert!(root.join(CONFIG_SUBDIR).join("system.cfg").is_file());
-        assert!(
-            profile_dir.join("system.cfg").is_file(),
-            "старый файл не удалён"
-        );
-        // Второй запуск: файл порта уже есть — профиль больше не копируется поверх.
-        std::fs::write(
-            root.join(CONFIG_SUBDIR).join("system.cfg"),
-            "game.type \"9\"\r\n",
-        )
-        .unwrap();
-        assert_eq!(SystemConfig::load().int("game.type"), 9);
-    });
-
-    *GAME_ROOT.lock().unwrap() = None;
-    for (key, value) in saved {
-        match value {
-            Some(value) => std::env::set_var(key, value),
-            None => std::env::remove_var(key),
+        for (name, value) in [("pc18", 1), ("remaster", 0), ("pc18", 1)] {
+            let root = base.join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            set_game_root(&root);
+            let folder = options::port_config::prepare_in(&user, &root).unwrap();
+            if name == "pc18" {
+                std::fs::write(folder.join("port.cfg"), "port.yolo.enabled \"1\"\n").unwrap();
+            }
+            assert_eq!(port_file_path(), Some(folder.join("port.cfg")));
+            assert_eq!(keys_file_path(), folder.join("keys.cfg"));
+            assert_eq!(SystemConfig::load().int("port.yolo.enabled"), value);
         }
+    });
+    *GAME_ROOT.lock().unwrap() = None;
+    match old {
+        Some(value) => std::env::set_var("KDR_USER_DIR", value),
+        None => std::env::remove_var("KDR_USER_DIR"),
     }
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&profile);
-    let _ = std::fs::remove_dir_all(&fake_home);
+    let _ = std::fs::remove_dir_all(base);
 }
 
 /// Каталог игры недоступен (нет и создать нельзя) — запасной профильный путь.
@@ -503,7 +484,7 @@ fn an_unusable_game_dir_falls_back_to_the_profile() {
     let blocker = unique_scratch_dir("blocker");
     std::fs::write(&blocker, b"file, not a dir").unwrap();
     set_game_root(&blocker);
-    assert_eq!(config_dir(), profile_config_dir());
+    assert_eq!(config_dir(), options::resolve_config_dir(Some(&blocker)));
     *GAME_ROOT.lock().unwrap() = None;
     let _ = std::fs::remove_file(&blocker);
 }

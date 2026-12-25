@@ -1,32 +1,17 @@
-//! Общие настройки ПОРТА — одни на все игры, в папке пользователя KDRPort.
+//! Отдельный профиль порта для каждой папки игры: profiles/<ключ установки>/.
+//! Внутри — port.cfg, keys.cfg и launcher.cfg. Список установок остаётся общим.
 //!
-//! {ДИЗ ПОРТА} (решение владельца 2026-10-13): у каждой игры свой `<игра>/kdrport_config/system.cfg`,
-//! и настройки порта (окно, масштаб интерфейса, YOLO, консоль, журнал) расходились между играми:
-//! на ремастере кадр 2560×1440, на свежей 1.8 — умолчание 1600×1200 с полосами. Теперь:
-//!
-//! * ключи `port.*` ([`is_port_key`]) живут в [`FILE_NAME`] в папке пользователя
-//!   ([`crate::game_dir::user_dir`], рядом с `installs.txt`);
-//! * раскладка клавиш (`keys.cfg`) и флаги запуска окна настроек (`launcher.cfg`) — там же
-//!   ([`SHARED_FILES`]);
-//! * ключи игры (`system.*`, `game.*` и прочие ключи оригинала) остаются в
-//!   `<игра>/kdrport_config/system.cfg`.
-//!
-//! Приоритет для `port.*`: общий файл > файл игры. Пока общего файла нет (или папки пользователя
-//! нет вовсе), `port.*` читаются из файла игры и пишутся туда же, как раньше. Когда общий файл
-//! есть, `port.*` в файле игры не читаются и при следующей записи файла игры из него уходят.
-//!
-//! Перенос ([`migrate_in`]): при первом запуске (игры или окна настроек), если общего файла ещё
-//! нет, `port.*` берутся из `system.cfg` последней выбранной установки (`installs.txt`), а если её
-//! файла нет — из файла запускаемой игры; `keys.cfg`/`launcher.cfg` копируются оттуда же. Пара
-//! `1600×1200` в переносимом файле — бывшее умолчание порта, которое игра писала при каждом выходе,
-//! а не выбор игрока: она переносится как «по экрану» ([`OLD_DEFAULT_SIZE`]).
+//! Версия 0.2.1 хранила одну раскладку и один набор опций на все игры. Перед первой
+//! записью списка или открытием профиля сохраняем снимок старого списка и настроек.
+//! Только уже известные установки получают эту копию, даже если внешний диск
+//! подключили позднее. Новая установка импортирует лишь собственный kdrport_config.
 use crate::settings::Settings;
 use std::path::{Path, PathBuf};
 
-/// Имя общего файла настроек порта в папке пользователя.
+/// Имя файла настроек порта в профиле установки.
 pub const FILE_NAME: &str = "port.cfg";
 
-/// Прочие общие файлы порта: раскладка клавиш и флаги запуска окна настроек.
+/// Прочие файлы профиля: раскладка клавиш и флаги запуска окна настроек.
 pub const SHARED_FILES: [&str; 2] = [crate::keymap::FILE_NAME, LAUNCHER_FILE];
 
 /// Флаги запуска окна настроек.
@@ -43,11 +28,11 @@ pub const WINDOW_HEIGHT_KEY: &str = "port.window.height";
 /// монитора. Умолчание порта; явное число в файле не трогается.
 pub const BY_SCREEN: i64 = 0;
 
-/// Бывшее умолчание размера (`1600×1200`, 2× холст меню): при переносе в общий файл становится
+/// Бывшее умолчание размера (`1600×1200`, 2× холст меню): при переносе в файл профиля становится
 /// «по экрану» (см. модуль).
 pub const OLD_DEFAULT_SIZE: (i64, i64) = (1600, 1200);
 
-/// Ключ порта (общий для всех игр), а не игры.
+/// Ключ порта, а не игры.
 #[must_use]
 pub fn is_port_key(key: &str) -> bool {
     key.starts_with(PORT_PREFIX)
@@ -56,11 +41,11 @@ pub fn is_port_key(key: &str) -> bool {
 /// Какие ключи пишет файл.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// Все (общего файла нет: прежний единый `system.cfg`).
+    /// Все (отдельного файла нет: прежний единый `system.cfg`).
     All,
-    /// Только ключи игры (`system.cfg` игры при наличии общего файла).
+    /// Только ключи игры (`system.cfg` игры при наличии отдельного файла).
     Game,
-    /// Только `port.*` (общий файл).
+    /// Только `port.*` (файл профиля).
     Port,
 }
 
@@ -75,24 +60,22 @@ impl Scope {
     }
 }
 
-/// Путь общего файла в папке пользователя.
+/// Путь к файлу настроек внутри профиля.
 #[must_use]
 pub fn path_in(user_dir: &Path) -> PathBuf {
     user_dir.join(FILE_NAME)
 }
 
-/// Папка общих файлов: папка пользователя этой ОС ([`crate::game_dir::user_dir`]).
+/// Общая папка пользователя этой ОС ([`crate::game_dir::user_dir`]).
 #[must_use]
 pub fn dir() -> Option<PathBuf> {
     crate::game_dir::user_dir()
 }
 
-/// Папка общих файлов, если общий файл в ней уже есть (перенос сделан): тогда `port.*`, клавиши и
-/// флаги запуска читаются оттуда. `None` — всё по-старому в `kdrport_config/` игры.
+/// Для двух одноимённых каталогов на разных дисках профили различны.
 #[must_use]
-pub fn active_dir_in(user_dir: Option<&Path>) -> Option<PathBuf> {
-    let dir = user_dir?;
-    path_in(dir).is_file().then(|| dir.to_path_buf())
+pub fn profile_in(user: &Path, root: &Path) -> PathBuf {
+    user.join("profiles").join(crate::paths::hd_game_key(root))
 }
 
 /// Размер в файле — «по экрану» (хоть одна из сторон [`BY_SCREEN`]).
@@ -101,85 +84,102 @@ pub fn size_is_by_screen(width: i64, height: i64) -> bool {
     width == BY_SCREEN || height == BY_SCREEN
 }
 
-/// Что сделал перенос.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Migration {
-    /// Общий файл уже был.
-    AlreadyDone,
-    /// Создан из `system.cfg` установки (путь файла-источника).
-    FromGame(PathBuf),
-    /// Источника не нашлось: создан с умолчаниями.
-    Defaults,
+const LEGACY: &str = "profiles/.shared-0.2.1";
+
+fn copy_optional(from: &Path, to: &Path) -> std::io::Result<()> {
+    for name in SHARED_FILES {
+        let path = from.join(name);
+        if path.try_exists()? {
+            create_once(&to.join(name), &std::fs::read(path)?)?;
+        }
+    }
+    Ok(())
 }
 
-impl Migration {
-    /// Строка для журнала; `None` — ничего не делалось.
-    #[must_use]
-    pub fn describe(&self, target: &Path) -> Option<String> {
-        match self {
-            Migration::AlreadyDone => None,
-            Migration::FromGame(source) => Some(format!(
-                "общие настройки порта перенесены из {} в {}",
-                source.display(),
-                target.display()
-            )),
-            Migration::Defaults => Some(format!(
-                "общие настройки порта созданы с умолчаниями: {}",
-                target.display()
-            )),
-        }
+fn create_once(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if path.try_exists()? {
+        return Ok(());
+    }
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    tmp.write_all(bytes)?;
+    match tmp.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e.error),
     }
 }
 
-/// `system.cfg` порта в каталоге установки (без создания папок).
-fn game_config_file(root: &Path) -> PathBuf {
-    root.join(crate::paths::CONFIG_SUBDIR).join("system.cfg")
+/// Снимок делается ДО записи новой установки в installs.txt. Каталог публикуется
+/// целиком: второй процесс не может увидеть наполовину перенесённую раскладку.
+pub(crate) fn snapshot_legacy(user: &Path) -> std::io::Result<()> {
+    let frozen = user.join(LEGACY);
+    if frozen.is_dir() || !path_in(user).try_exists()? {
+        return Ok(());
+    }
+    let profiles = user.join("profiles");
+    std::fs::create_dir_all(&profiles)?;
+    let tmp = tempfile::tempdir_in(&profiles)?;
+    let list = crate::installs::Installs::load(user);
+    std::fs::write(
+        tmp.path().join(crate::installs::INSTALLS_FILE),
+        list.render(),
+    )?;
+    std::fs::copy(path_in(user), path_in(tmp.path()))?;
+    copy_optional(user, tmp.path())?;
+    match std::fs::rename(tmp.path(), &frozen) {
+        Ok(()) => {
+            let _ = tmp.keep();
+            Ok(())
+        }
+        Err(_) if frozen.is_dir() => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
-/// Перенос при первом запуске (см. модуль). `current_root` — каталог запускаемой игры (запасной
-/// источник, если у последней выбранной установки файла нет).
+/// Открывает профиль установки. Никогда не выбирает источник по последней игре.
+/// Старые файлы не удаляются, пользовательские изменения не перезаписываются.
 ///
 /// # Errors
-/// Не создалась папка пользователя или не записался общий файл.
-pub fn migrate_in(user_dir: &Path, current_root: Option<&Path>) -> std::io::Result<Migration> {
-    let target = path_in(user_dir);
-    if target.exists() {
-        return Ok(Migration::AlreadyDone);
+/// Не удалось создать профиль или прочитать прежние настройки.
+pub fn prepare_in(user: &Path, root: &Path) -> std::io::Result<PathBuf> {
+    let profile = profile_in(user, root);
+    let target = path_in(&profile);
+    if target.is_file() {
+        return Ok(profile);
     }
-    let last = crate::installs::Installs::load(user_dir)
-        .last()
-        .map(|item| item.path.clone());
-    let source_root = last
-        .iter()
-        .map(PathBuf::as_path)
-        .chain(current_root)
-        .find(|root| game_config_file(root).is_file())
-        .map(Path::to_path_buf);
-    std::fs::create_dir_all(user_dir)?;
-    let Some(root) = source_root else {
-        std::fs::write(&target, Settings::defaults().serialize_in(Scope::Port))?;
-        return Ok(Migration::Defaults);
-    };
-    let source = game_config_file(&root);
-    let settings = port_settings_from(&Settings::load(&source));
-    std::fs::write(&target, settings.serialize_in(Scope::Port))?;
-    // Клавиши и флаги запуска — из той же установки, если у пользователя их ещё нет.
-    let source_dir = root.join(crate::paths::CONFIG_SUBDIR);
-    for name in SHARED_FILES {
-        let (from, to) = (source_dir.join(name), user_dir.join(name));
-        if from.is_file() && !to.exists() {
-            let _ = std::fs::copy(&from, &to);
+    snapshot_legacy(user)?;
+    std::fs::create_dir_all(&profile)?;
+    let frozen = user.join(LEGACY);
+    let known = frozen.is_dir()
+        && crate::installs::Installs::load(&frozen)
+            .position(root)
+            .is_some();
+    let local = root.join(crate::paths::CONFIG_SUBDIR);
+    let bytes = if known {
+        copy_optional(&frozen, &profile)?;
+        // На диске только для чтения 0.2.1 писала system.cfg в профиль KDRemaster.
+        // Переносим этот запасной файл только известной установке с тем же ограничением.
+        if root.is_dir() && !crate::paths::dir_is_writable(&local) {
+            let previous = crate::paths::profile_config_dir().join("system.cfg");
+            if previous.try_exists()? {
+                create_once(&profile.join("system.cfg"), &std::fs::read(previous)?)?;
+            }
         }
-    }
-    Ok(Migration::FromGame(source))
+        std::fs::read(path_in(&frozen))?
+    } else {
+        copy_optional(&local, &profile)?;
+        let game = Settings::load(&local.join("system.cfg"));
+        port_settings_from(&game)
+            .serialize_in(Scope::Port)
+            .into_bytes()
+    };
+    // port.cfg — признак, что перенос всех файлов завершён.
+    create_once(&target, &bytes)?;
+    Ok(profile)
 }
 
-/// [`migrate_in`] для папки пользователя этой ОС; нет папки — `None`.
-pub fn migrate(current_root: Option<&Path>) -> Option<std::io::Result<Migration>> {
-    dir().map(|dir| migrate_in(&dir, current_root))
-}
-
-/// Настройки, которые уходят в общий файл при переносе: как в файле игры, только бывшее
+/// Настройки, которые уходят в файл профиля при переносе: как в файле игры, только бывшее
 /// умолчание размера ([`OLD_DEFAULT_SIZE`]) становится «по экрану».
 #[must_use]
 pub fn port_settings_from(game: &Settings) -> Settings {
@@ -230,83 +230,63 @@ mod tests {
     }
 
     #[test]
-    fn the_last_selected_install_feeds_the_shared_file_once() {
-        let base = scratch("last");
-        let (user, remaster, pc18) = (base.join("user"), base.join("kdr"), base.join("pc18"));
-        game_with(
-            &remaster,
-            "port.window.width \"2560\"\r\nport.window.height \"1440\"\r\nport.yolo.enabled \"1\"\r\ngame.type \"0\"\r\n",
-        );
-        game_with(
-            &pc18,
-            "port.window.width \"1600\"\r\nport.window.height \"1200\"\r\n",
-        );
-        std::fs::write(
-            remaster.join(crate::paths::CONFIG_SUBDIR).join("keys.cfg"),
-            "port.key.end_turn \"KeyE\"\r\n",
-        )
-        .unwrap();
-        let mut list = crate::installs::Installs::default();
-        list.add(&pc18, GameKind::PreRemaster18);
-        list.select(&remaster, GameKind::KdrRemaster);
-        list.save(&user).unwrap();
-
-        // Запускается 1.8, но источник — последняя выбранная (ремастер).
-        let done = migrate_in(&user, Some(&pc18)).unwrap();
-        assert_eq!(
-            done,
-            Migration::FromGame(remaster.join("kdrport_config/system.cfg"))
-        );
-        let shared = Settings::load(&path_in(&user));
-        assert_eq!(shared.int(WINDOW_WIDTH_KEY), 2560);
-        assert_eq!(shared.int(WINDOW_HEIGHT_KEY), 1440);
-        assert!(shared.flag("port.yolo.enabled"));
-        let text = std::fs::read_to_string(path_in(&user)).unwrap();
-        assert!(
-            !text.contains("game.type"),
-            "ключи игры в общий файл не идут"
-        );
-        assert!(user.join("keys.cfg").is_file(), "раскладка перенесена");
-        // Повторно — ничего.
-        assert_eq!(
-            migrate_in(&user, Some(&pc18)).unwrap(),
-            Migration::AlreadyDone
-        );
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn the_old_written_default_size_becomes_by_screen() {
-        let base = scratch("olddefault");
-        let (user, pc18) = (base.join("user"), base.join("pc18"));
-        game_with(
-            &pc18,
-            "port.window.width \"1600\"\r\nport.window.height \"1200\"\r\nport.window.mode \"1\"\r\n",
-        );
-        // Списка нет: источник — запускаемая игра.
-        assert!(matches!(
-            migrate_in(&user, Some(&pc18)).unwrap(),
-            Migration::FromGame(_)
-        ));
-        let shared = Settings::load(&path_in(&user));
-        assert_eq!(shared.int(WINDOW_WIDTH_KEY), BY_SCREEN);
-        assert_eq!(shared.int(WINDOW_HEIGHT_KEY), BY_SCREEN);
-        assert_eq!(shared.int("port.window.mode"), 1, "режим переносится");
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn without_any_source_the_shared_file_holds_defaults() {
-        let base = scratch("nosource");
+    fn known_installs_keep_settings_but_new_installs_never_inherit() {
+        let base = scratch("profiles");
         let user = base.join("user");
-        assert_eq!(migrate_in(&user, None).unwrap(), Migration::Defaults);
-        let shared = Settings::load(&path_in(&user));
-        assert!(size_is_by_screen(
-            shared.int(WINDOW_WIDTH_KEY),
-            shared.int(WINDOW_HEIGHT_KEY)
-        ));
-        assert_eq!(active_dir_in(Some(&user)), Some(user.clone()));
-        assert_eq!(active_dir_in(Some(&base.join("nobody"))), None);
-        let _ = std::fs::remove_dir_all(&base);
+        let old1 = base.join("original/game");
+        let old2 = base.join("remaster/game");
+        let new = base.join("new/game");
+        let mut list = crate::installs::Installs::default();
+        list.add(&old1, GameKind::PreRemaster18);
+        list.select(&old2, GameKind::KdrRemaster);
+        list.save(&user).unwrap();
+        std::fs::write(path_in(&user), "port.yolo.enabled \"1\"\n").unwrap();
+        std::fs::write(user.join("keys.cfg"), "port.key.run \"KeyU\"\n").unwrap();
+        std::fs::write(user.join("launcher.cfg"), "nointro \"1\"\n").unwrap();
+        // Реальный первый запуск: сначала запоминается новая папка, потом строится окно.
+        list.select(&new, GameKind::KdrRemaster);
+        list.save(&user).unwrap();
+        let fresh = prepare_in(&user, &new).unwrap();
+        assert!(!Settings::load(&path_in(&fresh)).flag("port.yolo.enabled"));
+        assert!(!fresh.join("keys.cfg").exists());
+        assert!(!fresh.join("launcher.cfg").exists());
+        let a = prepare_in(&user, &old1).unwrap();
+        let b = prepare_in(&user, &old2).unwrap();
+        assert_ne!(a, b);
+        for profile in [&a, &b] {
+            for name in [FILE_NAME, "keys.cfg", "launcher.cfg"] {
+                assert_eq!(
+                    std::fs::read(profile.join(name)).unwrap(),
+                    std::fs::read(user.join(name)).unwrap()
+                );
+            }
+        }
+        std::fs::write(path_in(&a), "port.yolo.enabled \"0\"\n").unwrap();
+        assert!(
+            !Settings::load(&path_in(&prepare_in(&user, &old1).unwrap())).flag("port.yolo.enabled")
+        );
+        assert!(Settings::load(&path_in(&b)).flag("port.yolo.enabled"));
+        assert!(Settings::load(&path_in(&user)).flag("port.yolo.enabled"));
+    }
+
+    #[test]
+    fn fresh_install_imports_only_its_own_previous_files() {
+        let base = scratch("local-import");
+        let user = base.join("user");
+        let first = base.join("pc18");
+        let second = base.join("remaster");
+        game_with(&first, "port.window.width \"1600\"\nport.window.height \"1200\"\nport.window.mode \"1\"\nport.yolo.enabled \"1\"\n");
+        let src = first.join(crate::paths::CONFIG_SUBDIR);
+        std::fs::write(src.join("keys.cfg"), "port.key.run \"KeyU\"").unwrap();
+        let a = prepare_in(&user, &first).unwrap();
+        let b = prepare_in(&user, &second).unwrap();
+        let cfg = Settings::load(&path_in(&a));
+        assert_eq!(cfg.int(WINDOW_WIDTH_KEY), BY_SCREEN);
+        assert_eq!(cfg.int("port.window.mode"), 1);
+        assert!(cfg.flag("port.yolo.enabled"));
+        assert!(a.join("keys.cfg").is_file());
+        assert!(!b.join("keys.cfg").is_file());
+        assert!(!Settings::load(&path_in(&b)).flag("port.yolo.enabled"));
+        assert!(!path_in(&user).exists());
     }
 }

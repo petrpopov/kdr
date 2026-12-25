@@ -223,7 +223,8 @@ impl OptionsApp {
             );
         }
         for def in section_defs(self.keys_tab, self.show_all) {
-            table.row(ui, |ui| self.key_row(ui, def, layout));
+            let row = table.row(ui, |ui| self.key_row(ui, def, layout));
+            self.search.mark(ui, super::Target::Key(def.id), &row);
         }
         let conflicts = self.keymap.conflicts();
         if !conflicts.is_empty() {
@@ -286,16 +287,10 @@ impl OptionsApp {
     fn key_controls(&mut self, ui: &mut egui::Ui, def: &'static ActionDef) {
         let capturing_here = self.capturing.is_some_and(|(id, _)| id == def.id);
         ui.add_enabled_ui(def.live, |ui| {
-            let keys = self.keymap.keys(def.id);
             let text = if capturing_here {
                 "нажмите клавишу…".to_owned()
-            } else if keys.is_empty() {
-                "—".to_owned()
             } else {
-                keys.iter()
-                    .map(|k| keymap::action_key_title(def, k, MAC))
-                    .collect::<Vec<_>>()
-                    .join(" / ")
+                self.keymap.binding_title(def, MAC)
             };
             let color = if capturing_here {
                 theme::ACCENT

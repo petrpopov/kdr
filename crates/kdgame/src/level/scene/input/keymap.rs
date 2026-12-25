@@ -1,6 +1,6 @@
 //! Раскладка клавиш уровня: имена действий реестра ([`options::keymap`]) → коды winit.
 //!
-//! Реестр и файл `keys.cfg` (общий для всех игр в папке пользователя KDRPort, до переноса — `kdrport_config/keys.cfg` игры) живут в крейте `options` (их читает и окно `kdrport-options`);
+//! Реестр и файл `keys.cfg` (в профиле выбранной установки, до переноса — `kdrport_config/keys.cfg` игры) живут в крейте `options` (их читает и окно `kdrport-options`);
 //! здесь они один раз при сборке сцены превращаются в таблицу «код клавиши → действия». Умолчания
 //! реестра дают прежнюю, зашитую в код раскладку; нет файла — они и действуют. Новая раскладка
 //! подхватывается со следующей загрузки уровня.
@@ -11,6 +11,17 @@ use winit::keyboard::KeyCode;
 #[derive(Clone, Debug)]
 pub(in crate::level::scene) struct SceneKeymap {
     by_key: HashMap<KeyCode, Vec<&'static str>>,
+    #[cfg(any(target_os = "macos", test))]
+    mac: Vec<CommandAlias>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Debug)]
+struct CommandAlias {
+    key: KeyCode,
+    shift: bool,
+    function: KeyCode,
+    pressed: bool,
 }
 
 impl Default for SceneKeymap {
@@ -39,7 +50,50 @@ impl SceneKeymap {
                 }
             }
         }
-        Self { by_key }
+        Self {
+            by_key,
+            #[cfg(any(target_os = "macos", test))]
+            mac: options::keymap::ACTIONS
+                .iter()
+                .filter_map(|def| {
+                    let shortcut = keymap.mac_shortcut(def.id)?;
+                    Some(CommandAlias {
+                        key: key_code(shortcut.key)?,
+                        shift: shortcut.shift,
+                        function: key_code(def.default.first()?)?,
+                        pressed: false,
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    /// Обе границы жеста идут через обычные F-клавиши: в частности, подсказка
+    /// обрабатывается при отпускании, даже если Cmd уже отпущен.
+    #[cfg(any(target_os = "macos", test))]
+    pub(in crate::level::scene) fn command_alias(
+        &mut self,
+        code: KeyCode,
+        pressed: bool,
+        repeat: bool,
+        cmd: bool,
+        shift: bool,
+    ) -> KeyCode {
+        let Some(alias) = self.mac.iter_mut().find(|alias| alias.key == code) else {
+            return code;
+        };
+        if pressed && !repeat {
+            alias.pressed = cmd && shift == alias.shift;
+        }
+        let mapped = alias.pressed;
+        if !pressed {
+            alias.pressed = false;
+        }
+        if mapped {
+            alias.function
+        } else {
+            code
+        }
     }
 
     /// Действия, висящие на клавише (в порядке реестра).
@@ -210,5 +264,41 @@ mod tests {
         let keymap = SceneKeymap::from_keymap(&layout);
         assert!(keymap.is(KeyCode::KeyU, "run"));
         assert!(keymap.ids_for(KeyCode::KeyR).is_empty());
+    }
+    #[test]
+    fn mac_cmd_shortcuts_preserve_plain_keys_and_custom_bindings() {
+        let mut map = SceneKeymap::default();
+        for (physical, shift, expected) in [
+            (KeyCode::KeyS, true, KeyCode::F5),
+            (KeyCode::KeyL, true, KeyCode::F9),
+            (KeyCode::Slash, false, KeyCode::F1),
+        ] {
+            assert_eq!(
+                map.command_alias(physical, true, false, false, shift),
+                physical
+            );
+            assert_eq!(
+                map.command_alias(physical, true, false, true, shift),
+                expected
+            );
+            assert_eq!(
+                map.command_alias(physical, false, false, false, false),
+                expected
+            );
+            assert_eq!(
+                map.command_alias(physical, false, false, false, false),
+                physical
+            );
+        }
+        assert_eq!(
+            map.command_alias(KeyCode::KeyS, true, false, true, false),
+            KeyCode::KeyS
+        );
+        let mut keys = options::Keymap::defaults();
+        keys.set("quick_save", &["F6"]);
+        assert_eq!(
+            SceneKeymap::from_keymap(&keys).command_alias(KeyCode::KeyS, true, false, true, true),
+            KeyCode::KeyS
+        );
     }
 }

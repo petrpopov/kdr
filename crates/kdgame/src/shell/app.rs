@@ -13,7 +13,7 @@ use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use skin_ui::window::WindowPolicy;
 use std::rc::Rc;
 
-/// Размер окна порта берётся из настроек порта ([`SystemConfig::window`], ключи `port.window.*` общего файла `port.cfg`, {ОТСТ решение владельца}): оригинал размера окна не знал (`sub_46BCE0` закрепляет цель рендера 800×600, `system.video.width`/`height` не читал никто). Умолчание — «по экрану» (решение владельца 2026-10-13): полный экран рисует кадр в родном разрешении монитора, окно — 4/5 экрана в его пропорциях (`skin_ui::window::screen_fit_size`); монитор не найден — запасной `1600×1200` ([`crate::core::config::WINDOW_FALLBACK_SIZE`]).
+/// Размер окна порта берётся из настроек порта ([`SystemConfig::window`], ключи `port.window.*` файла профиля `port.cfg`, {ОТСТ решение владельца}): оригинал размера окна не знал (`sub_46BCE0` закрепляет цель рендера 800×600, `system.video.width`/`height` не читал никто). Умолчание — «по экрану» (решение владельца 2026-10-13): полный экран рисует кадр в родном разрешении монитора, окно — 4/5 экрана в его пропорциях (`skin_ui::window::screen_fit_size`); монитор не найден — запасной `1600×1200` ([`crate::core::config::WINDOW_FALLBACK_SIZE`]).
 /// Иконка окна и Dock: «синий кристалл» из ресурсов оригинального `kdgame.exe` (`assets/icons/README.md`), 64×64.
 const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../../../assets/icons/kdr-64.png");
 

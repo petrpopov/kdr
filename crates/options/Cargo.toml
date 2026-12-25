@@ -7,6 +7,8 @@ repository.workspace = true
 description = "Settings core of the port's Options (system.cfg store, Mods/ scan, video-mode dedupe) (the dialog is crates/options_ui, the C++ original reconstruction is gone)"
 
 [dependencies]
+# Атомарное создание профиля при разделении старых общих настроек.
+tempfile = "3"
 # Ключ шифра паков — главный признак игры (`game_kind`).
 mll_fs = { path = "../mll_fs" }
 # Быстрый поиск подстроки по exe (`game_version`).

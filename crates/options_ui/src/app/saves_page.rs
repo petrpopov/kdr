@@ -119,7 +119,6 @@ impl SavesPage {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
-        ui.heading("Сейвы");
         ui.label(
             RichText::new(
                 "Сейвы порта (JSON) из каталога saves. .sav оригинала здесь не правятся, их конвертирует блок «Конвертация» ниже. Копия прежнего файла — «имя.bak».",

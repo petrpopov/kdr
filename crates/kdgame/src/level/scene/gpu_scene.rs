@@ -203,6 +203,31 @@ impl GpuScene for GameScene {
         if self.start_cutscene_skip(&event) {
             return SceneCmd::Redraw;
         }
+        // Дополнительные сочетания Mac проходят те же проверки, что F1/F5/F9.
+        // Подменяем до защёлок: Cmd+Shift+L не должен одновременно показывать зоны.
+        #[cfg(target_os = "macos")]
+        let event = match event {
+            UiEvent::Key {
+                code,
+                state,
+                repeat,
+            } if !self.console_open() => {
+                let held = &self.input.held_keys;
+                let code = self.input.keymap.command_alias(
+                    code,
+                    state == UiElementState::Pressed,
+                    repeat,
+                    held.logo && !held.alt && !held.ctrl,
+                    held.shift,
+                );
+                UiEvent::Key {
+                    code,
+                    state,
+                    repeat,
+                }
+            }
+            other => other,
+        };
         self.latch_input(&event);
         // Снимок сцены для отладки: `F11` или `\` по умолчанию, действие `scene_dump` (на macOS `F11` перехватывает система без `Fn`), с `Shift` — весь уровень. Выше модальных слоёв: нужен и под меню, и под вопросом. Клавиши у оригинала нет.
         if let UiEvent::Key {

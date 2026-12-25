@@ -165,7 +165,7 @@ fn header(
     text.push_str(&format!(
         "настройки порта (port.*, клавиши): {}\n",
         config::port_file_path().map_or_else(
-            || "в system.cfg игры (общего port.cfg ещё нет)".to_owned(),
+            || "в system.cfg игры (port.cfg ещё нет)".to_owned(),
             |path| path.display().to_string()
         )
     ));
@@ -240,7 +240,8 @@ pub fn run_logged_parent() -> Option<i32> {
     }
     let root = crate::core::game_dir::base_dir();
     config::set_game_root(&root);
-    // Читается ТОЛЬКО файл, без `SystemConfig::load`: миграция профиля и прочие побочные действия — дело настоящего запуска. Ключ порта: из общего `port.cfg`, если он есть, иначе из `system.cfg` игры.
+    // До решения о запуске с журналом нужен профиль выбранной игры.
+    config::prepare_profile(&root);
     let config_text = config::port_file_path()
         .or_else(|| Some(config::file_path()))
         .and_then(|path| std::fs::read_to_string(path).ok());
