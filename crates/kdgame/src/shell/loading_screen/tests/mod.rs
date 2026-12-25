@@ -161,15 +161,11 @@ fn a_plain_background_keeps_the_plain_frame() {
 }
 
 /// Текст статуса на HD-кадре рисуется глифами HD-атласа в физических пикселях: там, где в 1× кадре есть чернила, в блоке 4×4 HD-кадра они тоже есть, а вне коробки строки HD-кадр чист.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn status_text_is_drawn_with_hd_glyphs_on_an_hd_frame() {
-    let Some(base) = game_dir() else {
-        return;
-    };
-    let assets = Assets::new(base);
-    let Some(font) = load_font(&assets, TITLE_FONT) else {
-        return;
-    };
+    let assets = Assets::new(crate::test_support::paths::game_dir());
+    let font = load_font(&assets, TITLE_FONT).expect("шрифт статуса из данных игры");
     let build = |hd: bool| {
         let mut screen = screen();
         let background = if hd {
@@ -178,9 +174,7 @@ fn status_text_is_drawn_with_hd_glyphs_on_an_hd_frame() {
             picture(800, 600, 0xFF00_0000)
         };
         screen.set_pictures(Some(background), None);
-        screen.set_font(Some(
-            load_font(&assets, TITLE_FONT).unwrap_or_else(|| font.clone()),
-        ));
+        screen.set_font(Some(font.clone()));
         screen.set_status("Старт уровня".to_owned());
         screen.render()
     };

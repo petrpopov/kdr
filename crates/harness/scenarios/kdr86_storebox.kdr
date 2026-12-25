@@ -10,8 +10,8 @@
 # (расхождение KDR-76 в KNOWN_DIVERGENCES.md) -- здесь оно и ловится.
 #
 # Актёр -- stormtrooper_2 с мудростью 61 (порог банкомата 60, строго больше):
-# teleport на уличную клетку 2652 -- в гексе от «киоска» банкомата (2744, заперт со всех
-# сторон), подход 2652 -> 2651 -- 1 гекс. «Забрал -- в кошельке»: money(1000) в оригинале
+# от 2464 до 2558 боец идёт пешком, а с 2652 уже может вскрыть банкомат без подхода.
+# «Забрал -- в кошельке»: money(1000) в оригинале
 # деньгами на курсоре не ходит, зачисляется в общий кошелёк отряда (sub_52C360),
 # как и деньги со слотов инвентаря.
 
@@ -25,7 +25,7 @@ sandbox spawn stormtrooper_2 4000
 sandbox team stormtrooper_2 player
 sandbox select stormtrooper_2
 sandbox wisdom stormtrooper_2 61
-sandbox teleport stormtrooper_2 2652
+sandbox teleport stormtrooper_2 2464
 # Вскрытие полным клик-трактом: подход и окно по прибытии.
 click object BMachine
 wait until trace has walk_end within 900 ticks timeout 1000

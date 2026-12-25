@@ -4,6 +4,17 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+/// На установке разработчика есть маленькая карта с игроком и контролёром.
+/// В поставке тот же состав для этих проверок даёт стартовая карта.
+fn player_test_level(assets: &kdgame::data::Assets) -> &'static str {
+    use kdgame::level::assets::LevelAssets;
+    if assets.has_level("h_sandbox") {
+        "h_sandbox"
+    } else {
+        "h_house"
+    }
+}
+
 mod build_smoke;
 mod convert_pc18;
 mod corpus_levels_table;

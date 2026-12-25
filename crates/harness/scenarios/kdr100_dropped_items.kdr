@@ -14,9 +14,10 @@
 # кормит GpuLevel::set_scattered_items). Условие `ground` мерит СОСТОЯНИЕ и было бы
 # зелёным и без рендера -- дефект, из-за которого дрожал владелец, он не поймал бы.
 #
-# Сюжет и вводные -- те же, что у kdr93 (china_town, киоск банкомата, гекс 2652):
-# жертва -- второй stormtrooper_2 на 2652; убийство по НОМЕРУ (64 при этом зерне --
-# тем же путём, каким kdr85 адресует заспавненных), чтобы не убить актёра-тёзку.
+# На china_town у street_trader и emily пустые рюкзаки. У самого штурмовика
+# в рюкзаке уже шесть пачек патронов: броня 6×7 туда не встаёт (PackIsFull).
+# Даже в пустом рюкзаке обычная раскладка кладёт винтовку 15×3 первой и
+# перекрывает широкую часть для брони. Поэтому добычу делят двое.
 
 launch -level china_town -rngseed 4242 -nointro -possess-any
 wait screen game timeout 1800
@@ -24,46 +25,42 @@ wait screen DialogScreen timeout 900
 press Escape
 expect screen game
 
-# Актёр -- свой боец с запасом очков хода на подъёмы.
-sandbox spawn stormtrooper_2 4000
-sandbox team stormtrooper_2 player
-sandbox select stormtrooper_2
-sandbox mp 1000 stormtrooper_2
-
-# Жертва на соседнем гексе и смерть: с трупа падает ~8 предметов (гриф с обоймой,
-# броня, аптечка...), всё -- на гекс 2652 с разбросом ±0.45.
+# Один штурмовик, поэтому выбираем жертву по имени, а не по номеру в реестре.
+sandbox team street_trader player
+sandbox select street_trader
+sandbox mp 1000 street_trader
 sandbox spawn stormtrooper_2 2652
-# Номер жертвы 64, а не 62: с 9363ad9b (обход шины сигналов в обратном порядке подписки,
-# [ДИЗ] sub_5CF650) стартовые акты china_town спавнят автобусы раньше, и 62 теперь —
-# постоянный автобус (как и в kdr117).
-sandbox kill 64
+sandbox kill stormtrooper_2
 
-# ⭐ НАРИСОВАННЫЙ слой: на гексе смерти стоят модели дропа, и патроны -- СВОЕЙ моделью
-# (item_model `shells_new/standart_rifle_shell`). КРАСНАЯ до KDR-100.
-expect ground standart_rifle_shell count>=1
-expect scatter skins/items count>=1
+# Проверяем и реестр, и модели в кадре: броня, винтовка, шесть пачек патронов.
+expect ground nohomoto_rp223 count==1
+expect ground standart_rifle_shell count==2
+expect scatter skins/items count==8
 expect scatter standart_rifle_shell count>=1
 
-# Подъём трактом ИГРОКА: боец встаёт НА гекс трупа и жмёт Z, пока гекс не опустеет
-# (PickUp::Nothing на пустом поле безвреден). Каждое поднятие уносит ОДНУ модель.
-sandbox teleport stormtrooper_2 2652
-sandbox pick_ground stormtrooper_2
-expect scatter skins/items count>=7
-sandbox pick_ground stormtrooper_2
-sandbox pick_ground stormtrooper_2
-sandbox pick_ground stormtrooper_2
-sandbox pick_ground stormtrooper_2
-sandbox pick_ground stormtrooper_2
-sandbox pick_ground stormtrooper_2
-sandbox pick_ground stormtrooper_2
-sandbox pick_ground stormtrooper_2
-sandbox pick_ground stormtrooper_2
-sandbox pick_ground stormtrooper_2
-# Гекс пуст -- и патронов в кадре нет. ⚠️ Разброс ±0.45 может занести предмет ЗА границу
-# гекса (у оригинала то же: полка S_GROUND и клавиша Z видят предметы СВОЕГО гекса,
-# sub_546900 переводит позицию предмета в гекс), поэтому весь список допускает максимум
-# одну такую пограничную модель.
+# Подъём клавишей Z убирает ровно модель брони, винтовка остаётся.
+sandbox teleport street_trader 2652
+sandbox pick_ground street_trader
+expect ground nohomoto_rp223 count==0
+expect ground grif count==1
+expect scatter skins/items count==7
+sandbox teleport street_trader 4000
+
+# Второй боец забирает винтовку и патроны с того же гекса.
+sandbox team emily player
+sandbox select emily
+sandbox mp 1000 emily
+sandbox teleport emily 2652
+sandbox pick_ground emily
+expect ground grif count==0
+expect scatter skins/items count==6
+sandbox pick_ground emily
+sandbox pick_ground emily
+sandbox pick_ground emily
+sandbox pick_ground emily
+sandbox pick_ground emily
+sandbox pick_ground emily
 expect ground standart_rifle_shell count==0
 expect scatter standart_rifle_shell count==0
-expect scatter skins/items count<=1
+expect scatter skins/items count==0
 dump trace tail 8

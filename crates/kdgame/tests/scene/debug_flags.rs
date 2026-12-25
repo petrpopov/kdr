@@ -290,16 +290,15 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
 #[test]
 fn give_fills_the_hands_pocket_not_only_the_held_model() {
     let assets_dir = game_dir();
-    if !assets_dir
-        .join("Data_unpacked/kdr_maps/Maps/h_sandbox.mllev")
-        .is_file()
-    {
-        panic!("KDR level corpus unavailable ({})", assets_dir.display());
-    }
-
     let assets = Rc::new(Assets::new(assets_dir.clone()));
+    let level = super::player_test_level(&assets);
     let tables = ItemTables::load(&assets).expect("item tables must parse");
-    let plain = GameScene::load(assets, "h_sandbox").expect("h_sandbox must load");
+    let plain = GameScene::load(assets, level).expect("test level must load");
+    let player = plain
+        .bodies()
+        .find(|(_, p)| p.team == "player" && p.sys_name == "player")
+        .map(|(index, _)| index)
+        .expect("на карте есть игрок");
     let armed_before: Vec<usize> = plain
         .bodies()
         .filter(|(_, placement)| carried::armed_slot(&placement.inventory, &tables).is_some())
@@ -313,14 +312,14 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
 
     let given = GameScene::load_debug(
         Rc::new(Assets::new(assets_dir)),
-        "h_sandbox",
+        level,
         &DebugOptions {
             give: Some("fiery_grenade".to_owned()),
             ..DebugOptions::default()
         },
         &SystemConfig::default(),
     )
-    .expect("h_sandbox must load with -give");
+    .expect("test level must load with -give");
     let grenades_after: Vec<usize> = given
         .bodies()
         .filter(|(_, placement)| carried::grenade_slot(&placement.inventory).is_some())
@@ -328,12 +327,12 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
         .collect();
 
     println!(
-        "h_sandbox: armed bodies {armed_before:?}, grenades in hands {grenades_before:?} -> \
+        "{level}: armed bodies {armed_before:?}, grenades in hands {grenades_before:?} -> \
          {grenades_after:?} with -give fiery_grenade"
     );
     assert!(
         !armed_before.is_empty(),
-        "h_sandbox must arm somebody, or this gate proves nothing"
+        "{level} must arm somebody, or this gate proves nothing"
     );
     assert!(
         !grenades_after.is_empty(),
@@ -345,13 +344,10 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
         grenades_after, armed_before,
         "-give must reach exactly the bodies whose own hands resolved, no more and no fewer"
     );
-    // Тело #1 — то, чей отказ печатал живой прогон (`body 0 holds no grenade`), и то, которым игрок
-    // ходит; гейт, не называющий его, дефекта бы не поймал. Номер сдвинулся с `0` на `1`: тело
-    // адресуется номером слота реестра, первый выдаваемый — `1` (`{ДИЗ 0x516EB7: mov eax, 1}`).
+    // У самого игрока (на h_sandbox #1, на h_house #3) граната должна оказаться в руках.
     assert!(
-        grenades_after.contains(&1),
-        "body #1 (the one the player drives, and the one the live log named) must be holding the \
-         given grenade"
+        grenades_after.contains(&player),
+        "player #{player} must be holding the given grenade"
     );
 }
 

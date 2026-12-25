@@ -11,10 +11,8 @@
 # НА ПОЛКУ ОКНА, не на пол (полка StoreBoxGround2 вместо UsualGround, sub_550850).
 # Прежняя версия сценария ждала money(1000) на полу -- та жизнь закончилась.
 #
-# Гекс банкомата (2744) заперт со всех шести рёбер -- «киоск»: боец подходит к соседней
-# уличной клетке 2651 (волна от 2652 достигает её за 1 шаг; замер -- в юнит-тестах
-# logic_container_use). Стартовый гекс 4000 из прежней версии сценария с подходом
-# не связан вовсе -- оттуда отказ gf_out_of_rng, что и показал красный прогон.
+# Банкомат (2744) доступен с 2652 без ходьбы. Чтобы проверить именно подход,
+# стартуем дальше по улице: в трассе ход с 2464 до 2558, затем открывается окно.
 #
 # Актёра даёт sandbox spawn: stormtrooper_2 -- единственные ЛЮДИ china_town с пустой
 # фазой, которых умеет ставить spawnz. Швы: spawn -> team player -> select -> wisdom ->
@@ -37,8 +35,8 @@ sandbox select stormtrooper_2
 # 60 == порог: нужно СТРОГО больше (sub_566F50: cmp wisdom, threshold; jle fail).
 # Отказ проверяем юнит-тестом logic_container_use; здесь сразу успешный случай.
 sandbox wisdom stormtrooper_2 61
-sandbox teleport stormtrooper_2 2652
-# Вскрытие ПОЛНЫМ клик-трактом: подход 1 гекс, окно по прибытии.
+sandbox teleport stormtrooper_2 2464
+# Вскрытие ПОЛНЫМ клик-трактом: подход и окно по прибытии.
 click object BMachine
 wait until trace has walk_end within 900 ticks timeout 1000
 expect screen InventoryScreen timeout 300

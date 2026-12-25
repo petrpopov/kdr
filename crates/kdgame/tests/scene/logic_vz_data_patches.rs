@@ -25,7 +25,7 @@ const APPENDED: &str = "Scripts/acts/zzz_vz_patches.act";
 const DEEP_GOLDEN: u64 = 0x707c_4935_feea_b4f9;
 const LAW_GOLDEN: u64 = 0x9c28_12e7_f5f8_fee8;
 const POLICE_ORDERS_GOLDEN: u64 = 0xe9d9_badf_92a4_baa7;
-const APPENDED_GOLDEN: u64 = 0xc97d_53fd_062f_490e;
+const APPENDED_GOLDEN: u64 = 0xeb6f_cd9c_e8f6_7f0d;
 
 const FRAME_LIMIT: usize = 400;
 

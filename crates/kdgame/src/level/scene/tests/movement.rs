@@ -92,15 +92,15 @@ fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
         "the party stands on h_house's crossing point 1"
     );
     let command = click_interface(&mut scene, &mut ctx, YES_BUTTON.0, YES_BUTTON.1);
-    assert!(
-        matches!(command, SceneCmd::Switch(SceneNode::Gpu(_))),
-        "«да» must switch the scene to the destination"
-    );
-
-    // 2. Та же функция, которую «да» только что выполнил (`arrive_through_exit`), но с прибывшей сценой в руках: `SceneCmd::Switch` снаружи непрозрачен. Состояние `scene` после шага 1 не изменилось — отряд на том же стыке.
-    let mut arrived = scene
-        .arrive_through_exit(1, None)
-        .expect("h_house's exit 1 leads to china_town, which ships a map");
+    // 2. «Да» уже передало реестр тел следующей сцене. Второй переход со
+    // старой карты отправил бы пустой отряд и проверял бы не результат клика.
+    let SceneCmd::Switch(SceneNode::Gpu(mut next)) = command else {
+        panic!("«да» must switch the scene to the destination");
+    };
+    let arrived = next
+        .as_any_mut()
+        .downcast_mut::<GameScene>()
+        .expect("переход ведёт в игровую сцену");
     assert_eq!(arrived.level.name, "china_town");
 
     // 3. Перекос, названный числами.
