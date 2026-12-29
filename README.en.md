@@ -191,6 +191,14 @@ KDR_GAME_DIR=/path/to/game ./target/release/kdrport
 
 ---
 
+## Where can I get the original game files?
+
+Fans of games built on the Reality 4.13 engine have collected download links in [this VK discussion (in Russian)](https://vk.ru/topic-215565701_49424403?offset=180).
+
+KDRPort does not distribute game files. The group is not affiliated with KDRPort or its website.
+
+---
+
 ## License
 
 KDRPort is an independent open-source project. Source code is licensed under the [Apache License 2.0](LICENSE) (see [NOTICE](NOTICE)).
